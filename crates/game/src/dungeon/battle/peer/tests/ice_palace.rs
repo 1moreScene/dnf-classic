@@ -430,7 +430,7 @@ fn white_land_amazones_follow_up() -> Result<()> {
         local.runtime.damage.random.borrow_mut().seed = (0..1000000)
             .find(|&seed| (crate::random::SeededRandom { seed }).next_value() % 100 == draw)
             .unwrap();
-        m.advance_amazones(&mut local, &party, &[], n as i32)?;
+        m.advance_downed_attack(&mut local, &party, &[], n as i32)?;
         assert_eq!(
             matches!(m.state,State::Attack(i) if m.data.skills[i].index==0),
             ok,

@@ -282,13 +282,25 @@ fn gunner_ranger_hawk_double() -> Result<()> {
         for now in (1..=8001).step_by(10) {
             let open = p.runtime.action.state == double::state()
                 && p.runtime.skills.skills[&51].enabled_for_state;
+            // 第二次接枪只在动作进入第 2 帧的瞬间按 X。不能等下一次更新才开放普攻。
+            let rethrow = if messages[0] == 2 && p.runtime.action.state == double::state()
+                && p.runtime.action.first_state_argument == Some(1)
+            {
+                let mut body = p.runtime.resources.motions.current().unwrap().1.clone();
+                body.advance(now)?.contains(&2)
+            } else {
+                false
+            };
             step(
                 &mut p,
                 now,
                 now == 1 || open && messages[0] == 1,
                 false,
-                open && messages[0] == 2,
+                rethrow,
             )?;
+            if rethrow {
+                assert!(p.runtime.pending_request().is_some_and(|q| q.state == double::state()));
+            }
             eye.update(now, &Default::default(), None)?;
             let mut out = Vec::new();
             p.apply_notifications(Some(&mut out))?;

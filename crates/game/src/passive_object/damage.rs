@@ -121,6 +121,8 @@ impl PassiveObject {
         if self.local_grass() {
             return Ok(());
         }
+        // 61F120 在 61EF80 之前执行，+274 按到达次数而非损失耐久计数。
+        if self.definition.index==30534 { self.stage.tower_hits+=1; }
         if self.wall_hp().is_some() {self.class_sound("CHILLINGF_ICEWALL_HIT");}
         if !stuck && self.max_durability().is_some_and(|max| max > 0) {
             if !self.remote
@@ -199,6 +201,7 @@ impl PassiveObject {
                 },
             });
         }
+        if self.deflect_hp().is_some() && self.hp.is_some_and(|old|old>hp) { self.deflect_hit(now)?; }
         self.hp = Some(hp);
         self.native_hp_changed(amount)?;
         self.stage.mechanism.amount = amount;

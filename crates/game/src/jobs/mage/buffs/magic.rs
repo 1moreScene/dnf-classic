@@ -121,6 +121,7 @@ impl Buffs {
         let clips = self.book_clips.as_ref().context("missing book layers")?;
         let layer = |clip: &EffectClip| -> Result<_> {
             Ok(crate::jobs::common::Visual {
+                projected_height: 0.,
                 path: clip.path,
                 animation: clip.start(now)?,
                 icon: None,
@@ -140,6 +141,7 @@ impl Buffs {
             .dispellable = false;
         if let Some(target) = target.filter(|id| Some(*id) != r.network_identity) {
             r.common_skills.party_effect = Some(PartyEffect {
+                priest: None,
                 nen: None,
                 target,
                 skill: 41,

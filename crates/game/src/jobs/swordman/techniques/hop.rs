@@ -83,6 +83,26 @@ impl HopSmash {
     }
 }
 impl Techniques {
+    /// 793780…7937F0 仅出手段回站立时读取当时的 S10，消息 0 暂时关闭受击框。
+    pub(in crate::jobs) fn leave_hop(
+        &self,
+        r: &mut CharacterRuntime,
+        next: Action,
+        modifier: &mut SkillModifierChain,
+    ) -> Result<()> {
+        if r.action.state.job::<State>() == Some(State::HopSmash)
+            && self.hop.power.is_some()
+            && next == Action::Standing
+        {
+            let duration = r.skills.skills[&ID].static_data(10, Some(modifier));
+            r.start_defense_event(
+                crate::character::runtime::DefenseEvent::DisableDamageBox,
+                duration,
+            )?;
+        }
+        Ok(())
+    }
+
     /// 79801D 攻速、距离、高度和段数使用四对独立静态列。
     pub(super) fn enter_hop(
         &mut self,

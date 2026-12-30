@@ -223,7 +223,7 @@ impl<'a> Scan<'a> {
     fn character(&mut self, player: &mut PlayerCharacter) -> Result<()> {
         let r = &mut player.runtime;
         let confused = r.has_active_status(ActiveStatus::Confuse);
-        let team = i32::from(r.pvp_group.unwrap_or(0));
+        let team = i32::from(r.combat_team());
         if !r.hp.dead && r.attack_enabled {
             let m = &r.resources.motions;
             let boxes = m.current_attack_boxes();

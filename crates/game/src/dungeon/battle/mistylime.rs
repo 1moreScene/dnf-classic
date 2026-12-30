@@ -24,19 +24,6 @@ pub(super) fn elemental_damage(attack:&AttackInfo,mut damage:i32)->(i32,Option<i
 }
 
 impl Monster {
-    /// 872C50 在 50B180 后按目标存在性进入原模式五，首次初始化与无目标待机保持原次序。
-    pub(super) fn advance_succubus_ai_mode(&mut self,target:bool,now:i32)->Result<()> {
-        if self.data.succubus.is_none() {return Ok(())}
-        self.advance_native_ai_mode_base(target,now)?;
-        match self.native_ai_mode.mode {
-            0=>self.initialize_native_ai_mode(now)?,
-            4|5 if !target=>self.change_native_ai_mode(13,now)?,
-            4|13|14|15 if target=>self.change_native_ai_mode(5,now)?,
-            _=>{},
-        }
-        Ok(())
-    }
-
     /// 原 CNMistylime 工厂的 +314 覆盖只改变本次结果，治疗提交仍复用 507180 的公共 HP 入口。
     pub(super) fn mistylime_damage(&mut self,attack:&AttackInfo,damage:i32,commit:bool,now:i32)->Result<i32> {
         if self.data.succubus!=Some(Class::CNMistylime) {return Ok(damage)}

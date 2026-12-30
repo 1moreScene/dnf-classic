@@ -1218,7 +1218,7 @@ impl Battle {
                         id,
                         p.runtime.position(),
                         p.runtime.height,
-                        p.runtime.pvp_group.unwrap_or(0),
+                        p.runtime.combat_team(),
                         0x111,
                     )
                 })

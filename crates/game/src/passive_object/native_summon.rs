@@ -6,7 +6,7 @@ use dnf_protocol::peer::{SummonMonster, SummonPacket};
 pub(super) struct Sources {
     declared: std::collections::BTreeMap<Identity, SummonPacket>,
     delivered: std::collections::BTreeSet<Identity>,
-    ready: Vec<SummonPacket>,
+    pub(super) ready: Vec<SummonPacket>,
 }
 
 impl ObjectWorld {
@@ -27,9 +27,10 @@ impl ObjectWorld {
     }
 
     /// 15 后的首个更新之前也能按原类声明验收 16，不把滞后的本地孵化帧当作网络字段。
-    pub(crate) fn native_summoner(&self, source: Identity) -> Result<Option<SummonPacket>> {
+    pub(crate) fn native_summoner(&self, source: Identity, index: u16) -> Result<Option<SummonPacket>> {
         if self.native_summons.delivered.contains(&source) { return Ok(None); }
         if let Some(o) = self.instances.iter().find(|o| o.peer_id == Some(source)) {
+            if let Some(packet) = o.rune_declaration(index) {return Ok(Some(packet));}
             if o.meteor.as_ref().is_some_and(|s|s.count>0) && !o.dead {return o.generator_declaration();}
             if let Some(packet) = o.overgrowth_summon_declaration()? { return Ok(Some(packet)); }
         }
@@ -47,7 +48,8 @@ impl ObjectWorld {
     }
 
     /// 收到有效 16 后核销来源；不同 UID 不能让同一颗种子再次召唤。
-    pub(crate) fn delivered_native_summon(&mut self, source: Identity) {
+    pub(crate) fn delivered_native_summon(&mut self, source: Identity, index: u16) {
+        if self.instances.iter_mut().any(|o|o.peer_id==Some(source) && o.finish_rune_summon(index)) { return; }
         if let Some(o)=self.instances.iter_mut().find(|o|o.peer_id==Some(source) && o.generator_durability().is_some())
             && let Some(state)=&mut o.meteor {
             state.count-=1;

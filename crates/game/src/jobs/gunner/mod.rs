@@ -5,6 +5,42 @@ use super::{
 };
 use crate::character::state::{CharacterState, JobState};
 use anyhow::Result;
+
+/// 05 确认的射击目标。受体先在观察席死亡时，已发出的 05、15 仍可能在路上。
+/// 退出动作即清空，旧身份只能校验本段射击，不能恢复拘束或参与位置跟随。
+#[derive(Clone, Copy, Debug, Default)]
+enum GrabShotTarget<T> {
+    #[default]
+    Empty,
+    Held(T),
+    Released(T),
+}
+
+impl<T: Copy> GrabShotTarget<T> {
+    /// 当前仍可跟随施放者的受体。
+    fn held(&self) -> Option<T> {
+        match self {
+            Self::Held(t) => Some(*t),
+            _ => None,
+        }
+    }
+
+    /// 只供本次已确认的发射与接收使用，不能由后续射击包另选目标。
+    fn shot(&self) -> Option<T> {
+        match self {
+            Self::Held(t) | Self::Released(t) => Some(*t),
+            Self::Empty => None,
+        }
+    }
+
+    /// 721C3C 由控制席判断是否续射。观察席只解绑，等发射方结束动作。
+    fn release(&mut self, controlling: bool) {
+        if let Self::Held(t) = *self {
+            *self = if controlling { Self::Empty } else { Self::Released(t) };
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GunnerState {
     AncientTrigger,
@@ -142,10 +178,20 @@ mod slide;
 mod learning_tests;
 pub(in crate::jobs) mod windmill;
 pub(in crate::jobs) mod at_ranger_sonic;
-pub(super) use shooting::Gunner;
+pub(super) use shooting::{GunResources, Gunner};
 
 use super::basic::{LaunchPhase, directions};
 use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
+
+/// DF2844 +648 → 6FE990。男女枪只限制武器部位，读取已进入的动作而非技能号或下一条请求。
+pub(super) fn can_change_equipment(slot: u16, state: CharacterState) -> bool {
+    slot != 9 || !(matches!(state, CharacterState::JumpAttack | CharacterState::NormalAttack)
+        || matches!(
+            state.job::<GunnerState>(),
+            Some(GunnerState::TreadShoot | GunnerState::RandomShoot | GunnerState::WalkShoot
+                | GunnerState::Desperado | GunnerState::MultiHeadShot)
+        ))
+}
 
 /// 70D975..70DA75 两种性别共用等级列与动作倍率。
 pub(super) fn parameters(v: &mut super::basic::LaunchValues<'_>) -> (i32, i32, i32, f32) {

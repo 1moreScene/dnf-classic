@@ -14,11 +14,20 @@ pub struct MonsterDifficulty {
     pub(crate) boss_position: Option<[u8; 2]>,
     pub basis: i32,
     pub difficulty: u8,
-    tower: bool,
+    /// 43FBB0 读取死亡之塔类型，切图重置和怪物能力表共用。
+    pub(in crate::dungeon) tower: bool,
     bonus: Option<[f32; 13]>,
 }
 
 impl MonsterDifficulty {
+    /// 两塔均使用所属地下城的登记号和 DGN 表，不能由当前 MAP 反推。
+    pub fn for_tower(script: &DungeonScript, difficulty: u8, id: u16) -> Result<Self> {
+        let mut value = Self::new(script, difficulty)?;
+        ensure!(value.tower, "not a tower");
+        value.dungeon_index = Some(id);
+        Ok(value)
+    }
+
     /// 无地下城和怪物生成表的战斗地图不提供难度加成。
     pub(crate) fn without_dungeon()->Self{
         Self{dungeon_index:None,boss_position:None,basis:0,difficulty:0,tower:false,bonus:None}
@@ -142,13 +151,13 @@ pub(super) fn apply_abilities(
 }
 
 /// 925800、925790 改写基础 HP，4BD2F0 在最终属性层叠加不死族倍率，7A6D60 读取上限。
-pub(super) fn maximum_hp(
+pub(super) fn hp_attribute(
     tables: &MonsterTables,
     values: &BaseParameter,
     categories: &[usize],
     kind: u8,
     difficulty: Option<MonsterDifficulty>,
-) -> Result<i32> {
+) -> Result<crate::character::attributes::AttributeValue> {
     let mut hp = values[5];
     if let Some(difficulty) = difficulty {
         hp = difficulty.multiply(tables, values[0], 4, hp);
@@ -167,7 +176,54 @@ pub(super) fn maximum_hp(
             rate *= 1.2;
         }
     }
-    Ok(truncate_i32(f64::from(hp as f32) * f64::from(rate)))
+    Ok(crate::character::attributes::AttributeValue { base: hp, multiplier: rate })
+}
+
+/// B08F50 在入场时登记等级，怪物升级重建属性仍使用这次登记的行。
+#[derive(Clone, Copy)]
+pub(super) struct TowerHealth {
+    pub level: i32,
+    rate: f32,
+    slave: Option<f32>,
+}
+
+impl TowerHealth {
+    /// B08FEC、B09015 各经一次 4C42F0。必须在两次乘法之间向零截断。
+    pub(super) fn apply(self, base: i32) -> i32 {
+        let hp = truncate_i32(f64::from(base) * f64::from(self.rate));
+        self.slave.map_or(hp, |factor| truncate_i32(f64::from(hp) * f64::from(factor)))
+    }
+}
+
+impl super::Template {
+    /// 4957EC 与 94591A 在队伍和直接主人确定之后才按 0x211 选择生命倍率。
+    pub(super) fn register_tower(
+        &mut self, table: &dnf_pvf::parameter::TowerEqualization, level: i32, team: u16, master: bool,
+    ) {
+        self.tower_hp = Some(TowerHealth {
+            level,
+            rate: table.rate(level, 2, team, 0x211),
+            slave: master.then_some(table.slave_hp_rate),
+        });
+        self.hp = self.summon_hp(self.hp_attribute);
+    }
+}
+
+impl super::Battle {
+    /// 角色的首个召唤可能早于本层首次更新，按身份登记一次，不拿控制方代替召唤者。
+    pub(super) fn register_tower_player(&mut self, player: &crate::jobs::player::PlayerCharacter) {
+        if self.tower.is_some() && let Some(id) = player.runtime.network_identity {
+            self.tower_players.entry(id).or_insert(player.runtime.level.into());
+        }
+    }
+
+    /// 44ADDB → 451A60 只认直接来源登记的等级。未登记时原版传入 -1。
+    pub(in crate::dungeon) fn tower_level(&self, id: [u16; 2]) -> i32 {
+        self.tower_players.get(&id).copied()
+            .or_else(|| self.apcs.iter().find(|a| a.identity() == id).and_then(|a| a.tower_level))
+            .or_else(|| self.monsters.iter().find(|m| m.identity() == id).and_then(|m| m.data.tower_hp.map(|h| h.level)))
+            .unwrap_or(-1)
+    }
 }
 
 #[cfg(test)]
@@ -260,7 +316,7 @@ mod tests {
             );
             assert_eq!(difficulty.multiply(&tables, values[0], 4, values[5]), n("scaled"));
             assert_eq!(
-                maximum_hp(&tables, &values, &doc.categories(), kind, Some(difficulty))?,
+                hp_attribute(&tables, &values, &doc.categories(), kind, Some(difficulty))?.integer(),
                 n("hp")
             );
         }

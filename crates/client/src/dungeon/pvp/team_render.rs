@@ -1084,7 +1084,8 @@ fn equipment_duel_replay() -> Result<()> {
     roster[0] = (21, 2);
     roster[1] = (11, 1);
     roster[2] = (12, 1);
-    for (id, job, event, expected) in [
+    for (id, job, event, mut expected) in [
+        (27098, 0, EquipmentEvent::AttackSuccess, None),
         (29119, 1, EquipmentEvent::AttackSuccess, None),
         (27547, 0, EquipmentEvent::AttackSuccess, None),
         (
@@ -1174,13 +1175,49 @@ fn equipment_duel_replay() -> Result<()> {
             magical: Some(false),
             ..Default::default()
         };
-        if id == 20117 {
+        let mut projectile = None;
+        if id == 27098 {
+            // 地裂·波动剑由目标席发送 13 和 14。控制者仅在收到主伤害后生成一份 48081。
+            use dnf_protocol::peer::{HitPacket, ObjectMessage};
+            let remote = &mut peer.others.iter_mut().find(|m| m.active.actor_id == 11).unwrap().active.player;
+            let attacker = crate::dungeon::dispatch::absolute::wave(
+                &assets.pvf, &mut actor.player, Some(remote), 1,
+            )?;
+            projectile = Some(attacker);
+            let packet = HitPacket {
+                attacker, target: [0x111, 21], contact_x_bits: 300.5f32.to_bits(),
+                contact_remaining: [300, 30, 10, 10, 10], stuck: false, random_seed: 128,
+            };
+            let mut objects = std::mem::take(&mut remote.objects.instances);
+            let object = objects.iter_mut().find(|o| o.local_identity() == attacker).unwrap();
+            let hit = dnf_game::combat::character_hit::receive_attack_hit(
+                &packet, remote, &mut victim.player, &actor.rules, Some(object),
+            )?;
+            remote.objects.instances = objects;
+            let report = hit.report.context("波动剑缺少 14")?;
+            assert!(report.damage > 0);
+            assert!(host.receive(21, ObjectMessage::Hit(packet).message()?, &mut actor, &assets.pvf)?);
+            assert_eq!(host.combat.pending_damage.len(), 1);
+            assert!(host.outgoing.iter().all(|m| m.opcode != CREATE_PASSIVE_OBJECT));
+            actor.player.objects.instances.clear();
+            assert!(host.receive(21, report.message(), &mut actor, &assets.pvf)?);
+            assert!(host.combat.pending_damage.is_empty());
+            expected = Some((StatusAttack::ABSOLUTE, report.damage * 30 / 100));
+        } else if id == 20117 {
             // 对手的 14 抵达后才提交中毒目标的 10% 追加，重复 14 不再派发。
             use dnf_game::character::active_status::ActiveStatus;
             assert!(actor.effects.requires_damage_report);
             host.combat.pending_damage.push(EventContext {
                 target: ctx.target,
                 target_statuses: vec![ActiveStatus::Poison],
+                hit: Some(dnf_protocol::peer::HitPacket {
+                    attacker: [0x111, 11],
+                    target: [0x111, 21],
+                    contact_x_bits: 300f32.to_bits(),
+                    contact_remaining: [300, 30, 1, 1, 1],
+                    stuck: false,
+                    random_seed: 0,
+                }),
                 contact: Some([300, 300, 30, 1, 1, 1]),
                 ..Default::default()
             });
@@ -1217,6 +1254,7 @@ fn equipment_duel_replay() -> Result<()> {
             if m.opcode == CREATE_PASSIVE_OBJECT {
                 let (p, _) = StatusObjectPacket::decode_directed(&m.body)?;
                 assert_eq!(p.target, [0x111, 21]);
+                assert_ne!(Some(p.identity), projectile);
                 created = Some((p.index, p.parameter));
             }
             if m.opcode == HIT {

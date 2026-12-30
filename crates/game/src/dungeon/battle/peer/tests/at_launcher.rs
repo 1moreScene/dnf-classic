@@ -46,10 +46,12 @@ fn at_launcher_controller_and_target() -> Result<()> {
         let (mut local, mut peer) = (make(true)?, make(false)?);
         let mut receiver = PlayerCharacter::load_job(a, 0, point, 0, 0, 60, 0)?;
         receiver.runtime.network_identity = Some([0x111, victim]);
-        let mut delivered = false;
+        let mut delivered = 0;
         for t in (0..=8000).step_by(10) {
-            for p in [&mut local, &mut peer] {
-                p.update(t, &Default::default(), None)?;
+            local.update(t, &Default::default(), None)?;
+            // 第二轮主炮已收到发射状态，观察席的动画尚未来得及推进到发射帧。
+            if seat == 0 || !peer.objects.instances.iter().any(|o| o.received_state == Some(5)) {
+                peer.update(t, &Default::default(), None)?;
             }
             let mut out = vec![];
             local.apply_notifications(Some(&mut out))?;
@@ -89,20 +91,20 @@ fn at_launcher_controller_and_target() -> Result<()> {
                 if packet.attacker != uid {
                     continue;
                 }
-                assert!(!packet.stuck && !delivered);
+                assert!(!packet.stuck);
                 assert!(target.receive_hit(&mut peer, packet.clone())?);
                 assert!(!target.receive_hit(&mut peer, packet)?);
-                delivered = true;
+                delivered += 1;
             }
-            if delivered {
+            if delivered >= 2 {
                 break;
             }
         }
-        assert!(delivered, "seat {seat} monster at {x},{y}");
+        assert_eq!(delivered, 2, "seat {seat} monster at {x},{y}");
         assert_eq!(source.monsters[0].hp, 100000);
         assert!(source.monsters[0].take_damage_reports().is_empty());
         assert!(target.monsters[0].hp < 100000);
-        assert_eq!(target.monsters[0].take_damage_reports().len(), 1);
+        assert_eq!(target.monsters[0].take_damage_reports().len(), delivered);
     }
     Ok(())
 }

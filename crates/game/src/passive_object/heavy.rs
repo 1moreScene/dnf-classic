@@ -120,6 +120,8 @@ impl PassiveObject {
     ) -> Result<()> {
         ensure!(interval > 0 && limit > 0, "invalid flame interval");
         clips.select(self, 0, now)?;
+        // 67AFDE 的首击和后续每个间隔共用一个接收记录，三段换图不重新计次。
+        self.begin_contact_series(1 + (limit / interval) as usize);
         self.sub_weapon = Some(Box::new(Bullet::Flame {
             clips,
             phase: 0,

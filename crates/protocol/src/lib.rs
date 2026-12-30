@@ -675,7 +675,7 @@ impl Client {
             self.masters.confirm(&frame.body);
         } else if frame.kind == 0 {
             match frame.opcode {
-                dungeon::START_MAP | party::HOST_INFO => self.masters = Default::default(),
+                dungeon::START_MAP | dungeon::START_DEATHTOWER_MAP | party::HOST_INFO => self.masters = Default::default(),
                 dungeon::MONSTER_DIED => self.masters.died(Reader::new(&frame.body).u16()?),
                 _ => {}
             }

@@ -640,6 +640,7 @@ impl Monster {
     }
     /// 只向仍被抓住的角色提交约束，附着减速不会夺取角色的移动输入。
     pub(super) fn script_hold(&self, target: [u16; 2]) -> Option<Suspension> {
+        if self.huntress.is_some() {return self.huntress_hold(target); }
         let b = self.hold_warp.as_ref()?.binding.as_ref()?;
         if self.hp <= 0
             || self.acknowledged

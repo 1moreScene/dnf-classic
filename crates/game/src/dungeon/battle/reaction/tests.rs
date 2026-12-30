@@ -83,7 +83,8 @@ fn monster_down_catalog() -> Result<()> {
     let mut seen = BTreeSet::new();
     let mut checked = 0;
     let mut longest = (0, 0);
-    assert_eq!(rooms.len(), 875);
+    // 任务 116、203 的原 875 张图加异界 16100..=16110、16200..=16209。
+    assert_eq!(rooms.len(), 896);
     for (map, (difficulty, monsters)) in rooms {
         let entry = &maps.maps[&map];
         let rows = &entry.map.dungeon;
@@ -171,7 +172,7 @@ fn monster_down_catalog() -> Result<()> {
         longest.0,
         longest.1
     );
-    assert_eq!((seen.len(), checked), (236, 196));
+    assert_eq!((seen.len(), checked), (278, 233));
     Ok(())
 }
 
@@ -185,7 +186,8 @@ fn monster_attack_catalog() -> Result<()> {
     let maps = MapCatalog::load(&pvf)?;
     let paths = Doc::paths(&pvf)?;
     let rooms = rooms(&pvf, &maps)?;
-    assert_eq!(rooms.len(), 875);
+    // 任务 116、203 的原 875 张图加异界 16100..=16110、16200..=16209。
+    assert_eq!(rooms.len(), 896);
     let mut seen = BTreeSet::new();
     let (mut checked, mut enabled, mut dark_slots) = (0, 0, 0);
     let mut dark = BTreeSet::new();
@@ -353,7 +355,7 @@ fn monster_attack_catalog() -> Result<()> {
         }
     }
     assert_eq!(hall_slots, [(1093, 0, true, false)]);
-    assert_eq!((seen.len(), checked, enabled), (236, 800, 732));
+    assert_eq!((seen.len(), checked, enabled), (278, 1034, 966));
     assert_eq!((dark.len(), dark_slots), (9, 28));
     Ok(())
 }

@@ -107,7 +107,7 @@ impl Extra {
                 let mut target = None;
                 for (actor, team) in std::iter::once(&*p)
                     .chain(party.others.iter().copied())
-                    .map(|actor| (actor, actor.runtime.pvp_group.unwrap_or(0)))
+                    .map(|actor| (actor, actor.runtime.combat_team()))
                     .chain(
                         apcs.iter()
                             .filter(|a| !a.acknowledged && !a.unsummoning())
@@ -155,7 +155,7 @@ impl Extra {
         if *casting {
             if !*delivered {
                 *delivered = true;
-                let team = p.runtime.pvp_group.unwrap_or(0);
+                let team = p.runtime.combat_team();
                 let recipient = std::iter::once((&mut *p, team))
                     .chain(
                         apcs.iter_mut()

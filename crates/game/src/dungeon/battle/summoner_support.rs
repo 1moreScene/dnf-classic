@@ -444,12 +444,12 @@ impl Battle {
         });
         // 预警未传受体 ID，允许两席看到略有差异的位置，但次数不能超过房间可选敌方数。
         let targets = (id == 54).then(|| {
-            let team = player.runtime.pvp_group.unwrap_or(0);
+            let team = player.runtime.combat_team();
             self.monsters.iter().filter(|m| m.team() != team).count()
                 + self
                     .apcs
                     .iter()
-                    .filter(|a| a.player.runtime.pvp_group.unwrap_or(0) != team)
+                    .filter(|a| a.player.runtime.combat_team() != team)
                     .count()
                 + self
                     .roster
@@ -514,7 +514,7 @@ fn enemies(
                 .iter()
                 .filter(|p| {
                     !p.runtime.hp.dead
-                        && p.runtime.pvp_group.unwrap_or(0) != team
+                        && p.runtime.combat_team() != team
                         && object_distance(sac.center, p.runtime.position()) <= sac.radius
                 })
                 .filter_map(|p| p.runtime.network_identity),
@@ -539,7 +539,7 @@ pub(super) fn deliver(
         else {
             continue;
         };
-        let team = players[i].runtime.pvp_group.unwrap_or(0);
+        let team = players[i].runtime.combat_team();
         let mut selected = None;
         for slot in 0..monsters.len() {
             let m = &monsters[slot];
@@ -630,7 +630,7 @@ pub(super) fn deliver(
             }
             for p in players
                 .iter_mut()
-                .filter(|p| !p.runtime.hp.dead && p.runtime.pvp_group.unwrap_or(0) != team)
+                .filter(|p| !p.runtime.hp.dead && p.runtime.combat_team() != team)
             {
                 if p.runtime
                     .network_identity

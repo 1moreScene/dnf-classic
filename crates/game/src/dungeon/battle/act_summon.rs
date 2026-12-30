@@ -215,7 +215,7 @@ impl Battle {
         };
         let native_circle = m.circle_child(data.index, self.summon_basis)
             && !m.acknowledged && sender != self.local_actor()
-            && i32::from(data.level)==self.summon_basis && data.options.duration==0 && p.position[2]==0;
+            && i32::from(data.level)==self.summon_basis && data.options.duration==m.piper_child_duration(data.index).unwrap_or_default() && p.position[2]==0;
         let declared = native_circle || m
             .data
             .skills
@@ -395,6 +395,11 @@ impl Battle {
             }
         }
         for p in ready {
+            // 945796 → 7C22C0 对未知编号也会进入通用构造。原归档无 MOB 时本地无法
+            // 创建实体，结束这次 ACT 请求，不能令其余动作和整房更新失败。收包校验不变。
+            if p.monsters.iter().any(|row| !self.monster_resources.paths.contains_key(&u32::from(row.index))) {
+                continue;
+            }
             if self.monsters.iter().any(|m| {
                 m.identity() == p.source
                     && m.active()

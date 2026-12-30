@@ -252,6 +252,10 @@ impl CNSateLaserManager {
         warning.animation.set_speed(speed)?;
         warning.animation.advance(now)?;
         o.scene_effects.push(warning);
+        // 初击一次，追踪从首次检查立刻触发，到寿命结束前按 15h 间隔最多触发的次数。
+        ensure!(p.interval > 0, "invalid satellite interval");
+        let moving = p.life.saturating_sub(res.motion[0].clip.duration_ms()).max(0);
+        o.begin_contact_series(1 + (moving as usize).div_ceil(usize::from(p.interval)));
         o.satellite = Some(Box::new(Self {
             phase: 2,
             params: *p,
@@ -294,6 +298,11 @@ impl CNSateLaserManager {
         result.map(|(_, key)| key)
     }
 
+    /// 接收端与本机计时器共用 680610 冻结的持续伤害。
+    pub(super) fn sustained_damage(&self) -> f32 {
+        self.params.sustained as f32
+    }
+
     /// 6812A9…681375 的目标周期按方向计时器的触发次数计数，命中周期与之无关。
     fn track(&mut self, o: &mut PassiveObject, now: i32, age: i32, reference: Option<i32>) {
         if o.native_controls() && age >= self.res.orbit.changing_term && self.direction.check(now) {
@@ -323,7 +332,7 @@ impl CNSateLaserManager {
             if self.hit.count() == 1
                 && let Some(atk) = o.attack.as_mut()
             {
-                atk.damage = self.params.sustained as f32;
+                atk.damage = self.sustained_damage();
             }
         }
     }

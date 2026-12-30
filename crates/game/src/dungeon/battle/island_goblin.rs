@@ -1,9 +1,9 @@
-//! CNGoblinIslandGab 与 CNGoblinSharedo 的远程 AI，84F890 的命令不走召唤物 ETC_COMMAND。
+//! 四种哥布林的远程 AI，84F890 的命令不走召唤物 ETC_COMMAND。
 use super::*;
 
-/// 84B310 与 84FF90 读取同一组模式。+2620 未设置时和非零列取相同概率。
+/// 四个最终 +60C 读取同一组模式。+2620 未设置时和非零列取相同概率。
 pub(super) fn ranged(id: u16) -> bool {
-    native_rtti::island_gab(id) || native_rtti::sharedo(id)
+    matches!(native_rtti::ai_mode_callback(id), 0x84B310 | 0x84FF90 | 0x84E0B0 | 0x851780)
 }
 
 impl Monster {
@@ -37,7 +37,7 @@ impl Monster {
         }
     }
 
-    /// 两个 +60C 都先执行 50B180。84FFF7 持有目标后先抽命令，再依序抽对齐和近距退避。
+    /// 四个 +60C 都先执行 50B180。84FFF7 持有目标后先抽命令，再依序抽对齐和近距退避。
     pub(super) fn island_mode(
         &mut self,
         target: Option<[i32; 3]>,
@@ -61,7 +61,12 @@ impl Monster {
                 if sharedo && roll() % 100 < 3 {
                     self.native_ai_mode.island_command = Some(tx);
                 } else {
-                    let chance = if sharedo { 5 } else { 3 };
+                    // 8517F4、84E124 各自取对齐和退避门限，退避不乘条件系数。
+                    let (chance, retreat) = match native_rtti::ai_mode_callback(self.info.monster_index) {
+                        0x851780 => (5, 15),
+                        0x84FF90 => (5, 10),
+                        _ => (3, 10),
+                    };
                     let factor = if self.condition.is_some_and(|c| c[1] == 0) {
                         2
                     } else {
@@ -69,7 +74,7 @@ impl Monster {
                     };
                     if roll() % 100 < chance * factor {
                         self.change_native_ai_mode(2, now)?;
-                    } else if roll() % 100 < 10 && x.abs_diff(tx) <= 60 && x > 40 && x < width - 40
+                    } else if roll() % 100 < retreat && x.abs_diff(tx) <= 60 && x > 40 && x < width - 40
                     {
                         self.change_native_ai_mode(3, now)?;
                     }

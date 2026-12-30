@@ -195,7 +195,7 @@ fn party() -> Result<()> {
         reference
             .combat
             .battle
-            .receive_hit(&mut owner.player, hit)?
+            .receive_hit(&mut owner.player, hit.clone())?
     );
     let report = |scene: &mut DungeonScene| {
         let m = &mut scene.combat.battle.monsters[0];
@@ -218,6 +218,7 @@ fn party() -> Result<()> {
     );
     source.combat.pending_damage.push(EventContext {
         target: Some(target),
+        hit: Some(hit),
         ..Default::default()
     });
     for message in transfer(1, vec![remote.message()])? {
@@ -228,7 +229,7 @@ fn party() -> Result<()> {
         peer.combat.battle.monsters[0].hp
     );
     source.refresh_peer_state();
-    source.collect_status(&owner)?;
+    source.collect_status(&mut owner)?;
     assert!(source.outgoing.contains(&packet.message()));
     source.outgoing.clear();
     owner.sync_inventory(&PlayerData::default())?;

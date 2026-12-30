@@ -1539,3 +1539,142 @@ fn fighter_grappler_spike_finish() -> Result<()> {
     }
     Ok(())
 }
+
+/// 6DF389 在 1A 记录之前按身份选 L3，已记录的受体重读 L2，第三次命中不能沿用第二次的攻击。
+#[test]
+fn fighter_grappler_spike_chronicle_contacts() -> Result<()> {
+    use crate::combat::{character_hit::HitCharacter, hit_receive::HitCallback};
+    use dnf_protocol::peer::SkillEffectPacket;
+    let a = archive()?;
+    let rules = crate::character::equipment::EquipmentRules::load(&a)?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
+    let death = [
+        420505, 410505, 400505, 300095, 360095, 180095, 240095, 120095, 570030,
+    ];
+    let field = [
+        420506, 410506, 400506, 300096, 360096, 180096, 240096, 120096, 570031,
+    ];
+    let damage = crate::combat::damage::DamageRules::load(&a)?;
+    let mut losses = vec![];
+    for (items, direct, other) in [
+        (&[][..], 570, 342),
+        (&death[..], 740, 444),
+        (&field[..], 513, 307),
+    ] {
+        let mut p = grappler(&a, 88, true)?;
+        let mut peer = grappler(&a, 88, false)?;
+        let ids = [TARGET, [0x111, 10003]];
+        let gear = rules.test_gear(&a, &catalog, 1, items)?;
+        for actor in [&mut p, &mut peer] {
+            gear.install_modifiers(&mut actor.skill_environment.modifier);
+            targets(actor, &ids);
+            for phase in [0, 1] {
+                actor.receive_state(&request(CharacterState::from_native(58), vec![phase]))?;
+            }
+        }
+        let bounds = CollisionBox::from_bounds([410, 300, 20, 1, 1, 1]);
+        p.grab_resisted(
+            TARGET,
+            [410, 300, 0],
+            MovementDirection::Right,
+            false,
+            bounds,
+        )?;
+        let packet = SkillEffectPacket::<5>::decode_body(&p.objects.contact_messages[0].body)?;
+        assert!(peer.receive_fighter_grab(packet));
+        for actor in [&mut p, &mut peer] {
+            actor.receive_state(&request(CharacterState::from_native(58), vec![2]))?;
+            let s = &actor.runtime.skills.skills[&22];
+            let bonus = s.level_data(1, s.level, Some(&mut actor.skill_environment.modifier));
+            let area = other * (100 + bonus) / 100;
+            for (target, expected) in [(ids[1], area), (TARGET, direct), (ids[1], area)] {
+                actor.body_hit_callback(
+                    HitCallback::AttackerBefore,
+                    target,
+                    [410, 300, 0],
+                    bounds,
+                    false,
+                    None,
+                    false,
+                )?;
+                assert_eq!(
+                    actor.runtime.resources.motions.attack.damage,
+                    expected as f32
+                );
+            }
+        }
+        // 13 的 +268 可改变目标集合，+274 仍要结算登记前选定的攻击。
+        let mut target = grappler(&a, 88, true)?;
+        target.runtime.network_identity = Some(ids[1]);
+        let packet = dnf_protocol::peer::HitPacket {
+            attacker: OWNER,
+            target: ids[1],
+            contact_x_bits: 410f32.to_bits(),
+            contact_remaining: [300, 20, 1, 1, 1],
+            stuck: false,
+            random_seed: 123,
+        };
+        let before = target.runtime.hp.value;
+        let hit = crate::combat::character_hit::receive_initial_character_hit(
+            &packet,
+            &mut p,
+            &mut target,
+            &damage,
+        )?;
+        let loss = before - target.runtime.hp.value;
+        assert!(hit.received && loss > 0);
+        assert_eq!(hit.damage.unwrap().damage, loss);
+        losses.push(loss);
+        // 6E179C 在滑行时写 0，重复命中和爆炸也走周围列。
+        p.grab_resisted(
+            ids[1],
+            [410, 300, 0],
+            MovementDirection::Right,
+            false,
+            bounds,
+        )?;
+        let late =
+            SkillEffectPacket::<5>::decode_body(&p.objects.contact_messages.last().unwrap().body)?;
+        assert_eq!(late.data[4], 0);
+        assert!(peer.receive_fighter_grab(late));
+        for actor in [&mut p, &mut peer] {
+            let s = &actor.runtime.skills.skills[&22];
+            let bonus = s.level_data(1, s.level, Some(&mut actor.skill_environment.modifier));
+            actor.body_hit_callback(
+                HitCallback::AttackerBefore,
+                ids[1],
+                [410, 300, 0],
+                bounds,
+                false,
+                None,
+                false,
+            )?;
+            assert_eq!(
+                actor.runtime.resources.motions.attack.damage,
+                (other * (100 + bonus) / 100) as f32
+            );
+            actor.receive_state(&request(CharacterState::from_native(58), vec![3]))?;
+        }
+        p.update(10, &Default::default(), None)?;
+        let wave = p
+            .objects
+            .instances
+            .iter()
+            .find(|o| o.definition.index == 21038)
+            .unwrap();
+        let first = wave.shock_attack(TARGET).unwrap().damage;
+        let late = wave.shock_attack(ids[1]).unwrap().damage;
+        assert_eq!(late, wave.shock_attack([0x111, 10004]).unwrap().damage);
+        assert_ne!(first, late);
+        p.receive_state(&request(CharacterState::Standing, vec![]))?;
+        let wave = p
+            .objects
+            .instances
+            .iter()
+            .find(|o| o.definition.index == 21038)
+            .unwrap();
+        assert_eq!(wave.shock_attack(TARGET).unwrap().damage, late);
+    }
+    assert!(losses[1] > losses[0] && losses[0] > losses[2], "{losses:?}");
+    Ok(())
+}

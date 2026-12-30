@@ -18,19 +18,16 @@ pub(super) struct Parameters {
 pub(super) struct Instance {
     pub(super) armed:bool,
     pub(super) scene:Arc<[Candidate]>,
-    flower_ready:bool,
     checked:Option<i32>,
     pub(super) thresholds:[bool;4],
-    pub(super) seed_ready:bool,
     pub(super) half:bool,
-    pub(super) sun_ready:bool,
 }
 
 impl Default for Instance {
     /// 86F7C0 保留 MOB 的初始开关，四条种子阈值和一次半生命门各有独立消费位。
     fn default()->Self {
-        Self {armed:false,scene:Arc::from([]),flower_ready:true,checked:None,
-            thresholds:[false;4],seed_ready:false,half:false,sun_ready:false}
+        Self {armed:false,scene:Arc::from([]),checked:None,
+            thresholds:[false;4],half:false}
     }
 }
 
@@ -77,15 +74,14 @@ impl Monster {
         let Some(p)=self.data.overgrowth.clone() else {return Ok(())};
         let checked=*self.overgrowth.checked.get_or_insert(self.created);
         if now.wrapping_sub(checked)>=p.ints[0] {
-            self.overgrowth.flower_ready=self.overgrowth_count()<p.ints[1];
+            self.set_attack_enabled(1, self.overgrowth_count() < p.ints[1]);
             self.overgrowth.checked=Some(now);
         }
         if let State::Attack(i)=previous {
-            match self.data.skills[i].index {
-                1=>self.overgrowth.flower_ready=false,
-                2=>self.overgrowth.seed_ready=false,
-                3=>self.overgrowth.sun_ready=false,
-                _=>{}
+            // 870F5D…870FD3 离开状态 8 时只撤销刚消费的那一行。
+            let slot = self.data.skills[i].index;
+            if (1..=3).contains(&slot) {
+                self.set_attack_enabled(slot, false);
             }
         }
         if let State::Attack(i)=self.state {
@@ -101,22 +97,20 @@ impl Monster {
     /// 870A00 仅在种子槽关闭时消费第一条越过的 HP 阈值；太阳严格低于半生命且只开放一次。
     pub(super) fn advance_overgrowth_gates(&mut self) {
         let Some(p)=&self.data.overgrowth else {return};
-        if !self.overgrowth.seed_ready {
-            if let Some(i)=(0..4).find(|&i|!self.overgrowth.thresholds[i]
-                && self.hp<(f64::from(self.max_hp())*f64::from(p.ints[2+i])*f64::from(0.01_f32)) as i32) {
-                self.overgrowth.thresholds[i]=true;self.overgrowth.seed_ready=true;
-            }
+        if !self.attack_enabled(2)
+            && let Some(i) = (0..4).find(|&i| {
+                !self.overgrowth.thresholds[i] && p.ints[2+i] != -1
+                    && self.hp < (f64::from(self.max_hp()) * f64::from(p.ints[2+i])
+                        * f64::from(0.01_f32)) as i32
+            })
+        {
+            self.overgrowth.thresholds[i] = true;
+            self.set_attack_enabled(2, true);
         }
         if !self.overgrowth.half && f64::from(self.hp)<f64::from((f64::from(self.max_hp())*0.5) as f32) {
-            self.overgrowth.half=true;self.overgrowth.sun_ready=true;
+            self.overgrowth.half = true;
+            self.set_attack_enabled(3, true);
         }
-    }
-
-    /// 三个原开关动态覆盖初始禁用槽，其余攻击仍遵守 MOB 和公共冷却。
-    pub(super) fn overgrowth_attack_enabled(&self,slot:usize)->Option<bool> {
-        self.data.overgrowth.as_ref()?;
-        match slot {1=>Some(self.overgrowth.flower_ready),2=>Some(self.overgrowth.seed_ready),
-            3=>Some(self.overgrowth.sun_ready),_=>None}
     }
 
     /// 8707D0 优先使用已有目标；没有目标时按 0x111 角色域查最近者，不额外增加敌我门。

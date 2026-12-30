@@ -94,7 +94,7 @@ impl Techniques {
             .iter()
             .find(|c| c.network == Some(owner))
             .and_then(|c| c.team)
-            .unwrap_or_else(|| r.pvp_group.unwrap_or(0).into());
+            .unwrap_or_else(|| r.combat_team().into());
         let occupied = w.rasa_occupancy();
         for (field, center, identity) in due {
             if let Some(p) = select(w, &occupied, center, owner, team, confused, v.modifier.mode) {

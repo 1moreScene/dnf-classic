@@ -87,6 +87,9 @@ impl GameUi {
             if let PlayerSkillOutput::Failed(reason) = event {
                 let text = skill_message(assets, *reason)?;
                 self.chatting.system_notice(16, text);
+            } else if let PlayerSkillOutput::SummonNotice(key) = event {
+                self.chatting.system_notice_color(
+                     16, assets.strings.getStr(*key)?.to_owned(), Some(0xff9bc8e6_u32.to_le_bytes()));
             }
         }
         Ok(())

@@ -624,11 +624,14 @@ fn grenade_peer(
                 p.objects.advance(now, [300, 300, 0], true)?;
             }
             if now == 100 && axis == Direction::Stopped {
-                host.objects.instances[0].hit_result(now, true)?;
-                assert_eq!(
-                    host.objects.instances[0].received_state,
-                    Some(if drop { 2 } else { 4 })
-                );
+                for p in [&mut host, &mut peer] {
+                    p.objects.instances[0].hit_result(now, true)?;
+                }
+                // 67514E 提交请求，当前 13h 的飞行 ATK 保持到这一轮结束。
+                assert_eq!(host.objects.instances[0].received_state, Some(2));
+            }
+            if now == 110 && axis == Direction::Stopped {
+                assert_eq!(host.objects.instances[0].received_state, Some(if drop { 2 } else { 4 }));
             }
             out.clear();
             host.objects.publish_removals(&mut out)?;

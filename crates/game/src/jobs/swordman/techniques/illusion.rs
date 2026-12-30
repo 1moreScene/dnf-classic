@@ -254,6 +254,8 @@ impl Illusion {
                 .iter_mut()
                 .find(|o| o.id == id)
                 .context("missing illusion melee")?;
+            // D74FEC +1A4 调用 6462B0，D75384 的远程剑气仅调用 4FD250。
+            r.resources.install_weapon_attack_change(obj.attack.as_mut(), now);
             obj.illusion_melee(speed, now)?;
             if let Some(owner) = r.network_identity {
                 let packet = StationaryObjectPacket {
@@ -370,12 +372,13 @@ impl Illusion {
                 now,
                 (h.identity[0], Some(h.identity[1])),
             )?;
-            world
+            let obj = world
                 .instances
                 .iter_mut()
                 .find(|o| o.id == id)
-                .context("missing illusion replica")?
-                .illusion_melee(speed, now)?;
+                .context("missing illusion replica")?;
+            r.resources.install_weapon_attack_change(obj.attack.as_mut(), now);
+            obj.illusion_melee(speed, now)?;
         }
         self.received = true;
         Ok(true)

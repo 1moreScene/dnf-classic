@@ -14,7 +14,7 @@ struct Repeated {
     remaining: u8,
     last: i32,
     issued: u8,
-    delivered: Vec<(u32, [i16; 5], u16)>,
+    delivered: direct::Receipts,
 }
 pub(super) struct Flight {
     start: i32,
@@ -165,7 +165,7 @@ impl PassiveObject {
                 remaining: f.count - 1,
                 last: now,
                 issued: 0,
-                delivered: Vec::new(),
+                delivered: Default::default(),
             });
         }
         // 685755、685976、685E76 的 Y 取受体 +9C，指定追击登记仍保存三轴接触中心。
@@ -303,15 +303,7 @@ impl PassiveObject {
         } else {
             f.count.saturating_sub(1)
         };
-        let signature = (p.contact_x_bits, p.contact_remaining, p.random_seed);
-        if p.contact_remaining[2..] != [0; 3]
-            || h.delivered.len() >= usize::from(limit)
-            || h.delivered.contains(&signature)
-        {
-            return false;
-        }
-        h.delivered.push(signature);
-        true
+        p.contact_remaining[2..] == [0; 3] && h.delivered.accept(p, usize::from(limit), false)
     }
 }
 

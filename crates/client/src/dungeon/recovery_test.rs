@@ -270,6 +270,8 @@ fn check_factory_recovery(assets: &mut Assets) -> Result<()> {
     for id in [6500, 6501, 6516, 6517, 6520, 6521, 6522, 6523, 6524, 6525] {
         let stk = &a.catalog.1.stackables[&id];
         assert!(!stk.usable_in_dungeon(id, 60, 0));
+        assert!(stk.usable_in_room(id,60,0,Some(true)));
+        assert!(stk.usable_in_room(id,60,0,Some(false)));
         let rule = stk.recovery.as_deref().unwrap();
         let (hp, amount) = rule.amounts().next().unwrap();
         assert_eq!(hp, matches!(id, 6500 | 6516 | 6520..=6522));
@@ -580,6 +582,40 @@ fn consumable_recovery() -> Result<()> {
         time: 120000,
     };
     assert!(room.receive(11, use_item.message(), &mut a, pvf)?);
+    // 5600 的快捷格 3、4 分别登记火、冰药剂。同一远端席位同时持有玩家和 APC 两张许可。
+    let apc_id = [0x111, 30000];
+    let values = dnf_pvf::monster::ai::OperatingValues::load(pvf)?;
+    let scripts = std::sync::Arc::new(dnf_game::ai_character::Scripts::load(
+        pvf, &values, "aicharacter/fighter/eva/eva.aic", 0)?);
+    let mut eva = dnf_game::dungeon::battle::Apc::from_scripts(
+        pvf, &a.catalog, &a.equipment_rules, scripts.clone(), dnf_protocol::dungeon::MapMonster {
+            prefix: 0, list_index: 0, monster_unique_id: apc_id[1], monster_index: 5600,
+            monster_level: scripts.character.profile.identity.level, monster_type: 5,
+            is_box_monster: 0, box_index: 0,
+        }, [450, 200, 0], 100, 0)?;
+    eva.master = Some(11);
+    room.combat.battle.apcs.push(eva);
+    let potion = UseItemPacket { identity: apc_id, item: 1018, time: 100 };
+    assert!(!room.receive(12, potion.message(), &mut a, pvf)?);
+    assert!(room.receive(11, potion.message(), &mut a, pvf)?);
+    assert!(!room.receive(11, potion.message(), &mut a, pvf)?);
+    assert_eq!(room.others[0].circles.len(), 2);
+    let mut apc_cast = packet.clone();
+    apc_cast.owner = Some(apc_id);
+    apc_cast.identity[1] = 78;
+    assert!(room.receive(11, apc_cast.message(), &mut a, pvf)?);
+    let mut apc_hit = HitPacket {
+        attacker: apc_cast.identity, target: local_id, contact_x_bits: 0,
+        contact_remaining: [0; 5], stuck: false, random_seed: 0,
+    };
+    assert!(!room.receive(11, ObjectMessage::Hit(apc_hit.clone()).message()?, &mut a, pvf)?);
+    apc_hit.target = apc_id;
+    assert!(room.receive(11, ObjectMessage::Hit(apc_hit.clone()).message()?, &mut a, pvf)?);
+    assert!(!room.receive(11, ObjectMessage::Hit(apc_hit).message()?, &mut a, pvf)?);
+    assert!(room.receive(11, DestroyObjectPacket(apc_cast.identity).message(), &mut a, pvf)?);
+    assert_eq!(room.others[0].circles.len(), 1);
+    let eva = room.combat.battle.apcs.pop().unwrap();
+    assert_eq!(eva.player.runtime.resources.enchantments.len(), 1);
     let mut forged = packet.clone();
     forged.data[0] ^= 1;
     assert!(!room.receive(11, forged.message(), &mut a, pvf)?);
@@ -607,7 +643,7 @@ fn consumable_recovery() -> Result<()> {
         &mut a,
         pvf
     )?);
-    assert!(room.others[0].circle.is_none());
+    assert!(room.others[0].circles.is_empty());
     let attack = a.player.runtime.attributes.integer("[physical attack]")?;
     let party = UseItemPacket {
         identity,

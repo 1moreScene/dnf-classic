@@ -309,6 +309,10 @@ fn native_behavior_counter_and_jump() -> Result<()> {
     ] {
         let mut m = spawn(id)?;
         if limit > 0 {
+            // 87B083 的首行初值为关闭。先经 87ABD0 打开无色门，再独立检查生命与抽签边界。
+            assert!(!m.thief_counter_open());
+            m.thief_cube();
+            assert!(m.thief_counter_open());
             m.hp = m.max_hp() / (100 / limit);
             m.advance_counter();
             assert!(!m.counter_on_hit(&attack, false, 1, || panic!("counter at threshold"))?);
@@ -1580,6 +1584,63 @@ fn tau_beast_impact_peer() -> Result<()> {
                     .any(|o| o.definition.index == 30022 && !o.dead)
             );
         }
+    }
+    Ok(())
+}
+
+/// 7B0C15 按原 MOB 攻击表挂接抓取，再重挂技巧精通。两次均检查真实动作速度消费者。
+#[test]
+fn technical_hold_order() -> Result<()> {
+    use crate::character::equipment_effects::StatusProjection;
+    use crate::jobs::player::PlayerCharacter;
+    let (pvf, room, battle, _) = fixture()?;
+    let maps = MapCatalog::load(&pvf)?;
+    for id in [1079, 1097, 1101] {
+        let mut p = PlayerCharacter::load_job(&pvf, 4, [300., 180., 0.], 2, 0, 60, 2)?;
+        p.runtime.network_identity = Some([0x111, 11]);
+        p.objects.install_scene([0x111, 11], false, [].into());
+        p.install_skills(&pvf, &[[14, 10]])?;
+        let mut projection = StatusProjection::default();
+        let base = p.runtime.attributes.get("[move speed]")?;
+        let bonus = p.runtime.skills.skills[&14].level_data(0, 10, None) as f32;
+        let mut m = native_monster(&pvf, &maps, &room, &battle.monsters[0].info, id)?;
+        m.switch(State::Attack(m.data.attack_slot(1).unwrap()), 1)?;
+        assert!(m.hold_contact(&p, true, 2)?);
+        m.hold_modifier(&mut p);
+        let slow = p
+            .runtime
+            .appendages
+            .changes()
+            .find(|v| v.kind == 11)
+            .unwrap()
+            .value;
+        for order in [[bonus, slow], [slow, bonus]] {
+            if order[0] == slow {
+                p.install_skills(&pvf, &[[14, 10]])?;
+            }
+            let mut expected = base;
+            for value in order {
+                expected.multiplier += value * 0.001;
+            }
+            projection.sync_actor_sources(&mut p, None)?;
+            p.on_attributes_changed(true, false)?;
+            assert_eq!(
+                p.runtime.resources.attributes.movement_speed,
+                expected.integer(),
+                "{id} {order:?}"
+            );
+            assert!(!projection.sync_actor_sources(&mut p, None)?);
+        }
+        m.hp = 0;
+        m.hold_modifier(&mut p);
+        projection.sync_actor_sources(&mut p, None)?;
+        p.on_attributes_changed(true, false)?;
+        let mut restored = base;
+        restored.multiplier += bonus * 0.001;
+        assert_eq!(
+            p.runtime.resources.attributes.movement_speed,
+            restored.integer()
+        );
     }
     Ok(())
 }

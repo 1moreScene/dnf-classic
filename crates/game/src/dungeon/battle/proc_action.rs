@@ -31,14 +31,14 @@ pub(super) struct Execution {
 
 impl Definition {
     /// 512BF7…512C98 按 MOB 相对目录装载一次。无 MOTION 时保留空主体，不能借用怪物动画。
-    pub(super) fn load(pvf: &Archive, mob: &Doc, owner: &str) -> Result<Option<Arc<Self>>> {
+    pub(super) fn load(pvf: &Archive, mob: &Doc, owner: &str, objects: &BTreeMap<u32, String>) -> Result<Option<Arc<Self>>> {
         let Some(path) = mob.resource(owner, "[proc action]", 0)? else {
             return Ok(None);
         };
         let doc = crate::action::playback_document(&pvf.read(&path)?)?;
         let mut program = Program::compile_for_proc(&doc).with_context(|| path.clone())?;
         let mut creations = Vec::new();
-        act::Creation::bind(pvf, &path, &mut program, &mut creations)?;
+        act::Creation::bind(pvf, &path, &mut program, &mut creations, objects)?;
         let animation = doc
             .base_animation()
             .filter(|s| !s.is_empty())

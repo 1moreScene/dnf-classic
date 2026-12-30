@@ -54,6 +54,12 @@ pub struct CharacterSounds {
     pub cool_time: &'static str,
 }
 
+/// 主体帧到达时播放已确定的声音，或在这一帧读取角色当前的装备资料。
+enum FrameSound {
+    Tag(String),
+    AtPlayback(fn(&CharacterResources) -> Option<&'static str>),
+}
+
 /// u32 仅是当前实例池产生的内部资源句柄，不包含原 EXE 地址或脚本状态编号。
 pub struct CharacterResources {
     /// A5BD20 的本机系统消息，按类别、编号词条和颜色交给聊天窗口。
@@ -68,14 +74,19 @@ pub struct CharacterResources {
     /// 81FDBC 等检查按部位读取原物品编号，不能从有条件效果的装备反推。
     pub(crate) worn_ids: [u32; 23],
     pub equipment_attacks: Vec<super::equipment_attack::EquipmentAttackAbility>,
+    /// 4C5BD0 的攻击行只从有效附加同步，不缓存或强改已安装的动作倍率。
+    pub(crate) attack_changes: Vec<dnf_pvf::equipment::ChangeStatus>,
     pub enchantments: Vec<super::equipment_attack::CNEnchantWeapon>,
     pub(crate) status_enchantment: Option<super::equipment_attack::StatusEnchantment>,
+    pub(crate) weapon_attack_change: Option<Box<super::equipment_attack::CNStriking>>,
     pub weapon_colors:Vec<super::change_weapon_color::CNChangeWeaponColor>,
     pub death_sound: String,
     pub sounds: CharacterSounds,
     // 4E3E70 的初始武器从 CHR [weapon wav] 按顺序取值。
     pub weapon_wav: Vec<String>,
-    frame_sounds: Vec<(i32, String)>,
+    /// 7640C7 按投掷帧查询 +1DD4，包括空槽已装入的职业默认武器，空指针才省略装备字段。
+    pub(crate) worn_weapon:Option<(u32,u8,u8,usize)>,
+    frame_sounds: Vec<(i32, FrameSound)>,
     pub motions: CharacterMotionPlayer,
     body_handles: Vec<BodyMotion>,
     /// 职业 +698、+69C 对应的本次普通攻击或空中攻击替换。只在公共状态入口内有效。
@@ -111,12 +122,16 @@ impl CharacterResources {
         if let Some(info) = self.character_hit_info {
             info.install(&mut self.motions.attack);
         }
-        for ability in &self.equipment_attacks {
-            ability.install(&mut self.motions.attack);
-        }
+        super::equipment_attack::install_equipment_attacks(&mut self.motions.attack, &self.equipment_attacks);
         self.weapon_mastery.install(&mut self.motions.attack);
         for enchantment in &self.enchantments {
             enchantment.install(&mut self.motions.attack, self.now_ms);
+        }
+        if attack.is_some() {
+            super::equipment_attack::install_attack_changes(&mut self.motions.attack, &self.attack_changes);
+        }
+        if attack.is_some() && let Some(v) = &self.weapon_attack_change {
+            v.install(&mut self.motions.attack, self.now_ms);
         }
         if attack.is_some() && let Some(status) = &self.status_enchantment {
             status.install(&mut self.motions.attack, self.now_ms);
@@ -178,13 +193,16 @@ impl CharacterResources {
             weapon_mastery: Default::default(),
             worn_ids: [0; 23],
             equipment_attacks: Vec::new(),
+            attack_changes: Vec::new(),
             equipment_damage: Default::default(),
             enchantments: Vec::new(),
             status_enchantment: None,
+            weapon_attack_change: None,
             weapon_colors:Vec::new(),
             death_sound: String::new(),
             sounds: CharacterSounds::default(),
             weapon_wav: Vec::new(),
+            worn_weapon:None,
             frame_sounds: Vec::new(),
             motions,
             body_handles,
@@ -248,7 +266,11 @@ impl CharacterResources {
     }
     /// 职业更新中的主体帧下限与一次性标志。提前离开时不再交付。
     pub(crate) fn sound_at_frame(&mut self, frame: i32, tag: impl Into<String>) {
-        self.frame_sounds.push((frame, tag.into()));
+        self.frame_sounds.push((frame, FrameSound::Tag(tag.into())));
+    }
+    /// 71BE5A、71CDBC 先检查帧，再向角色查询武器。和固定标签共用一次性帧事件。
+    pub(crate) fn sound_at_frame_with(&mut self, frame: i32, resolve: fn(&Self) -> Option<&'static str>) {
+        self.frame_sounds.push((frame, FrameSound::AtPlayback(resolve)));
     }
     /// 切换或重入动作只清未触发的帧请求，已产生的声音仍要交付。
     pub(crate) fn reset_frame_sounds(&mut self) {
@@ -256,18 +278,28 @@ impl CharacterResources {
     }
     /// 读取真实主体帧，跨帧时也只发一次。暂停和同帧刷新不会重复发声。
     pub(crate) fn advance_frame_sounds(&mut self) {
+        if self.frame_sounds.is_empty() {
+            return;
+        }
         let Some(body) = self.motions.motion_snapshot() else {
             return;
         };
-        self.frame_sounds.retain(|(frame, tag)| {
+        let mut sounds = std::mem::take(&mut self.frame_sounds);
+        sounds.retain(|(frame, sound)| {
             if body.frame < *frame {
                 return true;
             }
-            if !tag.is_empty() {
-                self.outputs.push(ActionOutput::SoundResource(tag.clone()));
+            match sound {
+                FrameSound::Tag(tag) => self.play(tag),
+                FrameSound::AtPlayback(resolve) => {
+                    if let Some(tag) = resolve(self) {
+                        self.play(tag);
+                    }
+                }
             }
             false
         });
+        self.frame_sounds = sounds;
     }
     /// 职业额外攻击同样使用共同 ATK 装载器；安装时始终复制并清除两份命中历史。
     pub fn load_attack(
@@ -317,7 +349,7 @@ impl MovementEnvironment for CharacterResources {
     fn set_animation_speed(&mut self, percent: f32) -> Result<()> {
         self.animation_percent = percent;
         self.motions.change_speed(percent, self.now_ms)?;
-        Ok(())
+        self.statuses.change_hit_speed(percent, self.now_ms)
     }
     /// 输入方向由当前共享检查器采样后提供。
     fn input_direction(&mut self, axis: usize) -> MovementDirection {

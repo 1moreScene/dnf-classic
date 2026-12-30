@@ -489,6 +489,48 @@ fn air_weapons(job: u8, template: u16) -> Result<()> {
                 }
             }
             if shots >= 2 {
+                use dnf_protocol::peer::{HIT, HitPacket, SET_STATE, SetStatePacket};
+                let o = &host.monsters[1].objects.instances[0];
+                let uid = o.network_identity().unwrap();
+                let [x, y, z] = o.position();
+                for b in [&mut host, &mut guest] {
+                    let m = &mut b.monsters[0];
+                    m.set_attack_position([x, y, z - 25]);
+                    m.set_master(Some(22), t);
+                    m.hp = 100000;
+                }
+                host.resolve_projectiles(1, 1, &mut p, t, true)?;
+                let mut wire = vec![];
+                host.collect_peer([0x111, 11], [0, 0], t, &mut wire)?;
+                let relevant = |m: &dnf_protocol::nudp::PeerMessage| match m.opcode {
+                    SET_STATE => SetStatePacket::decode_body(&m.body)
+                        .is_ok_and(|s| [s.network_id, s.object_id] == uid),
+                    HIT => HitPacket::decode_body(&m.body).is_ok_and(|h| h.attacker == uid),
+                    _ => false,
+                };
+                wire.retain(relevant);
+                assert_eq!(wire.iter().map(|m|m.opcode).collect::<Vec<_>>(), [HIT], "{weapon} {x} {y} {z}");
+                let hit = HitPacket::decode_body(&wire[0].body)?;
+                if weapon == 22224 {
+                    guest.monsters[1].objects.advance(t + 1000, pos, true)?;
+                }
+                assert!(guest.receive_hit(&mut q, hit.clone())?);
+                assert!(!guest.receive_hit(&mut q, hit)?);
+                if weapon == 22225 {
+                    host.monsters[1].objects.advance(t + 10, pos, true)?;
+                    host.resolve_projectiles(1, 1, &mut p, t + 10, true)?;
+                    wire.clear();
+                    host.collect_peer([0x111, 11], [0; 2], t + 10, &mut wire)?;
+                    wire.retain(relevant);
+                    assert_eq!(wire.iter().map(|m|m.opcode).collect::<Vec<_>>(), [SET_STATE, HIT]);
+                    let state = SetStatePacket::decode_body(&wire[0].body)?;
+                    assert_eq!(state.state, 3);
+                    guest.monsters[1].last = Some(t + 10);
+                    assert!(guest.receive_object(11, ObjectMessage::State(state), &room.collision)?);
+                    let hit = HitPacket::decode_body(&wire[1].body)?;
+                    assert!(guest.receive_hit(&mut q, hit.clone())?);
+                    assert!(!guest.receive_hit(&mut q, hit)?);
+                }
                 break;
             }
         }

@@ -114,7 +114,19 @@ impl EquipmentRules {
             .map(|item| catalog.get(item.id))
             .transpose()?
             .and_then(|equ| equ.parameters.as_deref());
+        // 4DC3D0 为空槽补上默认装备。7640C7 取 +1DD4 原件，不经过过滤默认装备的 +44C。
+        // 45AFD0 的 +8 是强化等级，+28 是增幅选项。耐久归零只切换能力来源，仍以原件构造离手外观。
+        let (id, upgrade, amplification, kind) = if let Some(item) = worn.iter().find(|item| item.slot == 9) {
+            (item.id, item.attribute & 31, item.enhance_type, weapon.and_then(|p| p.sub_type))
+        } else {
+            let id = default_weapon(player.skill_environment.job.try_into()?)?;
+            (id, 0, 0, catalog.get(id)?.parameters.as_deref().and_then(|p| p.sub_type))
+        };
+        player.runtime.resources.worn_weapon = kind.and_then(|value| {
+            Some((id, upgrade, amplification, usize::try_from(value).ok()?))
+        });
         player.install_weapon_data(weapon.map_or(&[], |p| p.int_data.as_slice()));
+        player.confirm_projectile_equipment()?;
         Ok(weapon)
     }
 
@@ -287,7 +299,8 @@ impl EquipmentRules {
                 let path = dnf_pvf::passive_object::relative(&equ.path, name)?;
                 let info = crate::attack::AttackInfo::from_script(&archive.read(&path)?)
                     .with_context(|| format!("equipment {id}: {path}"))?;
-                attack.weakness = Some(info.weakness);
+                // 夕阳骑士的说明为 2% 削减当前 HP 的 20%。共享 ATK 的旧版 31095 保留原表。
+                attack.weakness = Some(if id == 31115 { [2., 20.] } else { info.weakness });
             }
             result.attacks.push(attack);
             result.common.add_equipment(&ability,slot)?;
@@ -665,4 +678,34 @@ fn noirpera_fighter_equipment_attack_pause_attribute()->Result<()> {
         assert_eq!(attributes.attack_hit_pause_attribute,(row["result"].as_f64().unwrap() as f32),"{row}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+impl EquipmentRules {
+    /// 测试共用实际部位、耐久和套装检查。只提供编号，所有属性从当前 EQU 读取。
+    pub(crate) fn test_gear(
+        &self,
+        a: &Archive,
+        catalog: &Catalog,
+        job: u8,
+        ids: &[u32],
+    ) -> Result<EquipmentBonuses> {
+        let mut items = Vec::new();
+        for &id in ids {
+            let e = catalog.get(id)?;
+            items.push(EquippedItem {
+                id,
+                slot: e.slot,
+                additional: 0,
+                attribute: 0,
+                durability: e.max_durability.unwrap_or(1).try_into()?,
+                look: 0,
+                enchant: 0,
+                enhance_type: 0,
+                enhance_value: 0,
+                avatar_sockets: vec![],
+            });
+        }
+        self.collect(a, catalog, job, &items)
+    }
 }

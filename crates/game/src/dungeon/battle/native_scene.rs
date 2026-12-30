@@ -41,6 +41,9 @@ fn actor_command(
         NativeTargetAction::ElementTolerance{change,sound} if r.controlling => {
             r.change_element_tolerance(change,sound)?;
         }
+        NativeTargetAction::TryActiveStatus{slot,source} => {
+            r.try_active_status(&slot,source)?;
+        }
         NativeTargetAction::ActiveStatus{slot,source,request} => {
             if request {r.request_active_status(&slot,source)?;}
             else {r.set_active_status(ActiveStatus::from_id(slot.status)?,slot.level,slot.duration,&slot.parameters,source)?;}
@@ -276,6 +279,7 @@ impl Battle {
     ) -> Result<()> {
         let requests = self.apcs.iter_mut()
             .map(|a| &mut a.player.objects)
+            .chain(std::iter::once(&mut player.objects))
             .filter(|world| world.needs_native_target_collection())
             .flat_map(|world| world.take_native_target_commands())
             .collect::<Vec<_>>();
@@ -347,7 +351,7 @@ impl Battle {
                         character(
                             player,
                             Kind::Character(0),
-                            player.runtime.pvp_group.unwrap_or(0),
+                            player.runtime.combat_team(),
                         )
                         .map(|t| (t.candidate, player.runtime.controlling))
                     } else if let Some(a) = self
@@ -419,7 +423,6 @@ impl Battle {
                 actor_command(&mut a.player, c.action, map)?;
             }
         }
-        let status_template=&player.runtime.resources.statuses;
         for m in &mut self.monsters {
             if self.summons.native_targets.is_empty() {
                 break;
@@ -434,12 +437,19 @@ impl Battle {
                     NativeTargetAction::ElementTolerance{change,sound} if m.master()==Some(local) => {
                         m.change_element_tolerance(change,sound);
                     }
+                    NativeTargetAction::TryActiveStatus{slot,source} => {
+                        if m.master()==Some(local)&&!m.acknowledged&&m.hp>0
+                            &&let Some(id)=source.identity {
+                            m.install_hit_statuses(&mut player.runtime,&[slot],id,Some(source),
+                                now,None,false,false)?;
+                        }
+                    }
                     NativeTargetAction::ActiveStatus{slot,source,request} => {
                         if m.acknowledged || m.hp<=0 && slot.level>0 {continue;}
                         let controlled=m.master()==Some(local);
                         if request && !controlled {continue;}
                         let id=m.identity();
-                        let states=m.monster_statuses(status_template);
+                        let states=m.monster_statuses(&player.runtime.resources.statuses);
                         let kind=ActiveStatus::from_id(slot.status)?;
                         if request {states.request_monster_status(id,kind,&slot,source,now)?;}
                         else {states.set_monster(kind,&slot,source,now)?;}
@@ -679,7 +689,7 @@ impl Battle {
                 .iter()
                 .position(|a| *a == Some(id))
                 .unwrap_or(0) as u8;
-            if let Some(t) = character(p, Kind::Character(seat), p.runtime.pvp_group.unwrap_or(0)) {
+            if let Some(t) = character(p, Kind::Character(seat), p.runtime.combat_team()) {
                 if p.effects.camouflaged {camouflaged.push(t.candidate.key);}
                 targets.push(t);
             }
@@ -817,6 +827,16 @@ impl Battle {
     pub(super) fn install_native_targets(&mut self,player:&mut PlayerCharacter,others:&[&PlayerCharacter])->Result<()> {
         for a in &mut self.apcs {player.objects.share_shower_shake(&mut a.player.objects);}
         self.build_native_targets(player,others)?.install(player);Ok(())
+    }
+
+    /// 6A89F0 房内每个来源均能发起 +424，只有实际控制该受体的一席抽样和发送 0E。
+    pub fn resolve_player_status_attempts(&mut self,players:&mut [&mut PlayerCharacter],
+        map:&CNRDMap,now:i32)->Result<()> {
+        let requests=players.iter_mut().flat_map(|p|p.objects.take_status_attempts()).collect::<Vec<_>>();
+        if !requests.is_empty() && let Some(local)=players.first_mut() {
+            self.dispatch_native_commands(requests,local,map,now)?;
+        }
+        Ok(())
     }
 
     /// Client输入和远端回放之前一次构建全部成员的库存，沿用世界登记顺序及同一Arc。

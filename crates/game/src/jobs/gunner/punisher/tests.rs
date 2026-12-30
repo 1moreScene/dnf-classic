@@ -36,9 +36,19 @@ fn gunner_punisher_five_weapons() -> Result<()> {
             "{name}"
         );
         let mut shots = 0;
+        let mut grounded = false;
         let flash = format!("/tread{name}.ani");
         for now in (11..4001).step_by(10) {
             step(&mut p, now, false)?;
+            if let Some([_, _, z]) = p.grab_position(TARGET, [0; 3], 0) {
+                let frame = p.grab_frame().unwrap();
+                assert!(!frame.accepts_ground_contact(-2.));
+                if z < 0 {
+                    assert_eq!(z, -1);
+                    assert!(frame.accepts_ground_contact(z as f32));
+                    grounded = true;
+                }
+            }
             for o in &mut p.objects.instances {
                 if o.take_creation(0x111).is_none() {
                     continue;
@@ -53,12 +63,20 @@ fn gunner_punisher_five_weapons() -> Result<()> {
                         .any(|e| e.variation == [0, 4] && e.path.ends_with(&flash)),
                     "{name}"
                 );
+                o.finish_move_collision()?;
+                assert!(!o.dead);
                 assert!(o.take_native_contact_for(Key::Monster(TARGET)).is_some());
                 o.finish_native_contact_attempt()?;
+                assert!(o.dead);
                 shots += 1;
             }
         }
-        assert_eq!(shots, 5, "{name}");
+        assert!(grounded, "{name}");
+        assert_eq!(
+            shots,
+            p.runtime.skills.skills[&ID].static_data(0, None),
+            "{name}"
+        );
         assert!(p.objects.instances.is_empty() && p.effects.following.is_empty());
     }
     Ok(())
@@ -289,6 +307,12 @@ fn gunner_punisher_peer() -> Result<()> {
                 continue;
             };
             peer.receive_state(&shot)?;
+            if count == 1 {
+                // 接收席在 05 与 15 之间先失去受体，不能丢掉这一发或再接一次 05。
+                peer.check_grab_target(&[]);
+                assert_eq!(peer.grab_target(), None);
+                assert!(peer.receive_state(&shot).is_err());
+            }
             let id = packet.identity;
             peer.receive_passive(packet.clone())?;
             assert!(peer.receive_passive(packet).is_err());

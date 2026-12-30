@@ -11,7 +11,10 @@ use super::equipment_sets::SetAbilitySelection;
 use crate::random::room_random;
 use anyhow::{Result, ensure};
 pub use aura::*;
-use dnf_protocol::{peer::EquipmentEffectPacket, player::EquippedItem};
+use dnf_protocol::{
+    peer::{EquipmentEffectPacket, HitPacket, HpDamagePacket},
+    player::EquippedItem,
+};
 use dnf_pvf::equipment::{
     Ability, Catalog, ChangeStatus, EquipmentCondition, EquipmentEffect as Effect,
     EquipmentTest as Test, ItemAura, JOBS,
@@ -180,6 +183,8 @@ pub struct EventContext {
     pub target: Option<[u16; 2]>,
     /// 58ED00 在原判交点创建，队友回传伤害时目标可能已经位移。
     pub contact: Option<[i16; 6]>,
+    /// 13 的实际攻击者与原始交点。物件可在 14 到达前注销，不能退回穿戴者身份匹配。
+    pub hit: Option<HitPacket>,
     pub combo: Option<attack::Combo>,
     pub target_died: bool,
     pub critical: bool,
@@ -205,6 +210,54 @@ pub struct EventContext {
 }
 
 impl EventContext {
+    /// 4BEAC0、4AA888 → 4AA967 由根角色的控制端派发。物件只提供自身攻击资料。
+    pub fn from_attack_hit(
+        player: &crate::jobs::player::PlayerCharacter,
+        object: Option<&crate::passive_object::PassiveObject>,
+        attack: &crate::attack::AttackInfo,
+        packet: &HitPacket,
+    ) -> Option<Self> {
+        let r = &player.runtime;
+        let owner = r.network_identity?;
+        if !r.controlling || packet.stuck {
+            return None;
+        }
+        if let Some(o) = object {
+            if o.equipment_source
+                || !attack.has_damage()
+                || owner[0] != 0x111
+                || o.local_identity() != packet.attacker
+                || o.attack_root() != owner
+            {
+                return None;
+            }
+        } else if packet.attacker != owner {
+            return None;
+        }
+        let mut ctx = Self {
+            target: Some(packet.target),
+            contact: Some(crate::combat::hit_receive::hit_contact(packet).temporary_contact()),
+            hit: Some(packet.clone()),
+            my_statuses: r.resources.statuses.active().map(|(kind, _)| kind).collect(),
+            damage_known: !attack.reports_hit_damage(),
+            ..Self::from_attack(attack)
+        };
+        if object.is_none() {
+            ctx.record_character(player.skill_environment.job, r.action.current_attack_skill);
+        }
+        Some(ctx)
+    }
+
+    /// 14 回写同一次接触的双身份与六个坐标。首坐标仍为浮点位模式，不能用 6BE920 的短整数比较。
+    pub fn matches_report(&self, report: &HpDamagePacket) -> bool {
+        self.hit.as_ref().is_some_and(|p| {
+            p.attacker == report.attacker
+                && p.target == report.target
+                && p.contact_x_bits == report.contact_x_bits
+                && p.contact_remaining == report.contact_remaining
+        })
+    }
+
     /// 461E2B 使用有符号小于。461DCE 独立比较最大 HP 的 30%，不读取死亡结算标志。
     pub fn record_attack(&mut self, hp: i32, maximum: i32, damage: i32, critical: bool) {
         self.damage = damage;
@@ -545,10 +598,21 @@ impl ContinuousHp {
     }
 }
 
+/// 5AEB50 写入 CNChangeHp +90。此处只声明由技能明确传入的两种角色附层。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChangeHpEffect {
+    FastHeal = 2,
+    SlowHeal = 5,
+}
+
 /// 5AEEC6、5AFBE0 按累计插值扣除已交付的整数，帧率不会改变总恢复量。
 #[derive(Debug)]
 pub(crate) struct Restore {
     pub(crate) hp: bool,
+    /// CNChangeHp 与 CNChangeMp 的施法附加过门保留，退出副本时共同移除。
+    pub(crate) attached: bool,
+    /// 5AED06 第一次更新后清除此标记，后续帧只交付差额。
+    pub(crate) pending_hp: Option<i32>,
     start: i32,
     duration: i32,
     total: i32,
@@ -558,12 +622,22 @@ pub(crate) struct Restore {
 impl Restore {
     /// 4C1CB4..4C1D58 以负伤害建立独立的 HP 或 MP 实例；与装备恢复共用累计交付。
     pub(crate) fn from_hit(attack: &crate::attack::AttackInfo, damage: i32, now: i32) -> Option<Self> {
-        let hp = match attack.hit_attack_type {
-            2 => true,
-            4 => false,
-            _ => return None,
-        };
+        let hp = attack.delayed_hit_hp()?;
         Some(Self::new(hp, false, damage.wrapping_neg(), 0, 1000, now))
+    }
+
+    /// 472690、472880 的正恢复行。只有正 HP 使用 5AEC8E 的受体场景修正，MP 保持原值。
+    pub(crate) fn attached_recovery(hp: bool, amount: i32, duration: i32, start: i32) -> Self {
+        let mut row = Self::new(hp, false, amount, 0, duration, start);
+        row.attached = true;
+        row.pending_hp = (hp && amount > 0).then_some(amount);
+        row
+    }
+
+    /// 5AECFC 只回写当前实例，之后换装或控制权切换不再修正原总量。
+    pub(crate) fn set_hp_total(&mut self, value: i32) {
+        self.total = value;
+        self.pending_hp = None;
     }
 
     /// 最后一帧先结算剩余差额，随后才回收。
@@ -589,6 +663,8 @@ impl Restore {
             start,
             duration,
             total,
+            attached: false,
+            pending_hp: None,
             delivered: 0,
         }
     }

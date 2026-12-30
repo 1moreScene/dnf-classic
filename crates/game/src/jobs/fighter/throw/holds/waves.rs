@@ -282,7 +282,7 @@ impl Holds {
             };
             o.install_spike(
                 damage,
-                self.run.victims.keys().copied().map(identity).collect(),
+                Arc::downgrade(self.run.spike_targets.as_ref().context("裂石破天缺少受体表")?),
                 trail,
             );
         }

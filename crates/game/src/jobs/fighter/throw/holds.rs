@@ -58,6 +58,8 @@ struct Run {
     victim: Option<([i32; 3], i32)>,
     direction: i32,
     victims: BTreeMap<u32, ([i32; 3], u8)>,
+    /// 6DC200 查询的 +3830 只属于本次状态 58。离开后仍在场的爆炸不再命中直击列。
+    spike_targets: Option<Arc<crate::passive_object::SpikeTargets>>,
     displacement: BTreeMap<u32, [i32; 2]>,
     contacts: BTreeSet<u32>,
 }
@@ -514,6 +516,7 @@ impl Holds {
             self.run = Run {
                 skill: id,
                 phase,
+                spike_targets: (id == SPIKE).then(Default::default),
                 ..Default::default()
             };
             self.release = None;

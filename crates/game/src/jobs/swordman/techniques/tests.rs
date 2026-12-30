@@ -2382,3 +2382,76 @@ fn mastery_actions_jump_light() -> Result<()> {
     }
     Ok(())
 }
+
+/// 7937B9 仅第二段回站立发送关闭受击框的事件，离开时换上的装备也要读到。
+#[test]
+fn swordman_hop_chronicle_contacts() -> Result<()> {
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    let rules = crate::character::equipment::EquipmentRules::load(&a)?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
+    let hop = Action::for_job(State::HopSmash);
+    for (count, duration) in [(2, 500), (3, 530)] {
+        let gear = rules.test_gear(&a, &catalog, 0, &[420482, 410482, 400482][..count])?;
+        for remote in [false, true] {
+            let mut p = PlayerCharacter::load_job(&a, 0, [0.; 3], 3, 0, 60, 3)?;
+            p.install_skills(&a, &[[65, 1]])?;
+            p.runtime.controlling = !remote;
+            enter(&mut p, hop, &[0])?;
+            enter(&mut p, Action::Standing, &[])?;
+            assert!(p.runtime.damage_box_active());
+            enter(&mut p, hop, &[0])?;
+            enter(&mut p, hop, &[1, 100])?;
+            enter(&mut p, hop, &[0])?;
+            assert!(p.runtime.damage_box_active());
+            enter(&mut p, hop, &[1, 0])?;
+            gear.install_modifiers(&mut p.skill_environment.modifier);
+            enter(&mut p, Action::Standing, &[])?;
+            assert!(!p.runtime.damage_box_active());
+            p.runtime.resources.now_ms += duration - 1;
+            p.runtime.advance_defense_events(false)?;
+            assert!(!p.runtime.damage_box_active());
+            p.runtime.resources.now_ms += 1;
+            p.runtime.advance_defense_events(false)?;
+            assert!(p.runtime.damage_box_active());
+        }
+    }
+    Ok(())
+}
+
+/// 784F9B 魔法攻击走 L3。以两种攻击和少一件、完整六件核对苍鹰之眸。
+#[test]
+fn swordman_guard_chronicle_contacts() -> Result<()> {
+    use crate::combat::character_hit::{DefenseHit, HitCharacter};
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &KeyMaterial::default(),
+    )?;
+    let rules = crate::character::equipment::EquipmentRules::load(&a)?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
+    let ids = [420481, 410481, 400481, 300089, 360089, 180089];
+    for (n, physical, magical) in [(5, 60, 85), (6, 55, 80)] {
+        let gear = rules.test_gear(&a, &catalog, 0, &ids[..n])?;
+        for (attack_type, expected) in [(0, physical), (1, magical)] {
+            let mut p = player(&a, Katana, 7)?;
+            gear.install_modifiers(&mut p.skill_environment.modifier);
+            enter(&mut p, Action::for_job(State::Guard), &[0, 0, 0, 1])?;
+            p.before_defense(DefenseHit {
+                attack: &crate::attack::AttackInfo {
+                    damage: 100.,
+                    attack_type,
+                    ..Default::default()
+                },
+                direction: Direction::Right,
+                contact: crate::collision::CollisionBox::from_bounds([0, 0, 25, 20, 10, 30]),
+                stuck: false,
+                seed: None,
+                attacker_flags: 0x211,
+            })?;
+            assert_eq!(p.defense_response(1)?.damage_percent, expected);
+        }
+    }
+    Ok(())
+}

@@ -4,6 +4,13 @@ use anyhow::Result;
 use dnf_protocol::peer::StationaryObjectPacket;
 
 impl PlayerCharacter {
+    /// 收到并校验施放者的位置后，仅同步仍在地面准备阶段的起点。
+    pub(crate) fn sync_strike_origin(&mut self) {
+        if let Some(fighter) = &mut self.fighter {
+            fighter.strikes.sync_earth_origin(&self.runtime);
+        }
+    }
+
     /// 6E49C6、6E4A7F 的两个物件分配独立身份，同一落地阶段分别只接受一次。
     pub fn receive_earth_break(
         &mut self,

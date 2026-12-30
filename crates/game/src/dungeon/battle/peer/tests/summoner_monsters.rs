@@ -187,62 +187,93 @@ fn summoner_monsters_natural_damage() -> Result<()> {
     let maps = MapCatalog::load(&pvf)?;
     let mut missed = Vec::new();
     for skill in [21u8, 22, 23, 24, 44, 45, 46, 47, 76, 77, 78, 79, 80, 82] {
-        let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
-        b.install_control(11, None, 0);
-        let mut p =
-            super::summoner::actor(&pvf, &[[skill, if skill == 82 { 1 } else { 10 }]], false)?;
-        p.runtime.hit_enabled = false;
-        p.runtime.attack_enabled = false;
-        p.runtime.damage.clock = || 0;
-        p.runtime.damage.random.borrow_mut().seed = 17;
-        let enemy = b.monsters[0].identity();
-        let initial = b.monsters[0].hp;
-        install(&pvf, &room, &mut b, &p, i32::from(skill))?;
-        let mut slots = std::collections::BTreeSet::new();
-        let mut objects = std::collections::BTreeSet::new();
-        let mut selected = false;
-        for now in (0..=15000).step_by(20) {
-            let m = &b.monsters[1];
-            let [x, y, _] = m.position();
-            let step = if now % 6000 < 4000 { 50 } else { 180 };
-            let dx = if m.right { step } else { -step };
-            b.monsters[0].set_attack_position([x + dx, y, 0]);
-            p.runtime.resources.now_ms = now;
-            b.update(&mut p, &room.collision, now, &[])
-                .with_context(|| format!("SKL {skill} at {now}"))?;
-            b.resolve_zealots(&pvf, &room.collision, &mut p, now)?;
-            let m = &mut b.monsters[1];
-            p.particles.advance_monster_particles(
-                &pvf,
-                &mut m.objects,
-                &mut m.object_particles,
-                now,
-            )?;
-            selected |= m.control.target == Some(crate::action::Key::Monster(enemy));
-            if let State::Attack(i) = m.state {
-                slots.insert(m.data.skills[i].index);
+        let mut landed = false;
+        // 56408 初始待机的复活动作没有受击框。保留贴身开场，若被敌方反击打断，再独立测从远处接近。
+        for approach in [0, 500] {
+            let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
+            b.install_control(11, None, 0);
+            let mut p =
+                super::summoner::actor(&pvf, &[[skill, if skill == 82 { 1 } else { 10 }]], false)?;
+            p.runtime.hit_enabled = false;
+            p.runtime.attack_enabled = false;
+            p.runtime.damage.clock = || 0;
+            p.runtime.damage.random.borrow_mut().seed = 17;
+            let enemy = b.monsters[0].identity();
+            let initial = b.monsters[0].hp;
+            install(&pvf, &room, &mut b, &p, i32::from(skill))?;
+            let mut slots = std::collections::BTreeSet::new();
+            let mut objects = std::collections::BTreeSet::new();
+            let mut selected = false;
+            let mut active = false;
+            let mut possible_contact = false;
+            for now in (0..=15000).step_by(20) {
+                let m = &b.monsters[1];
+                let [x, y, _] = m.position();
+                let step = if now >= approach && now % 6000 < 4000 {
+                    50
+                } else {
+                    180
+                };
+                let dx = if m.right { step } else { -step };
+                b.monsters[0].set_attack_position([x + dx, y, 0]);
+                p.runtime.resources.now_ms = now;
+                b.update(&mut p, &room.collision, now, &[])
+                    .with_context(|| format!("SKL {skill} at {now}"))?;
+                b.resolve_zealots(&pvf, &room.collision, &mut p, now)?;
+                let damageable = b.monsters[0]
+                    .animation
+                    .current_frame()
+                    .is_some_and(|f| !f.damage_boxes.is_empty());
+                let m = &mut b.monsters[1];
+                p.particles.advance_monster_particles(
+                    &pvf,
+                    &mut m.objects,
+                    &mut m.object_particles,
+                    now,
+                )?;
+                selected |= m.control.target == Some(crate::action::Key::Monster(enemy));
+                if let State::Attack(i) = m.state {
+                    slots.insert(m.data.skills[i].index);
+                    if m.animation
+                        .current_frame()
+                        .is_some_and(|f| !f.attack_boxes.is_empty())
+                    {
+                        active = true;
+                        possible_contact |= damageable;
+                    }
+                }
+                objects.extend(m.objects.instances.iter().map(|o| o.definition.index));
+                if m.hp == 0
+                    || b.monsters[0].hp <= 0
+                    || selected
+                        && !slots.is_empty()
+                        && b.monsters[0].sync.reports.iter().any(|q| q.applied > 0)
+                {
+                    break;
+                }
             }
-            objects.extend(m.objects.instances.iter().map(|o| o.definition.index));
-            if m.hp == 0
-                || b.monsters[0].hp <= 0
-                || selected
-                    && !slots.is_empty()
-                    && b.monsters[0].sync.reports.iter().any(|q| q.applied > 0)
-            {
+            let damage = b.monsters[0]
+                .take_damage_reports()
+                .into_iter()
+                .filter(|p| p.target == enemy && p.applied > 0)
+                .map(|p| p.applied)
+                .sum::<i32>();
+            eprintln!(
+                "SKL {skill} approach {approach} selected {selected} slots {slots:?} OBJ {objects:?} hp {} / {initial} damage {damage}",
+                b.monsters[0].hp
+            );
+            if selected && !slots.is_empty() && b.monsters[0].hp < initial && damage > 0 {
+                landed = true;
                 break;
             }
+            if approach == 0 {
+                assert!(
+                    selected && !slots.is_empty() && active && !possible_contact && damage == 0,
+                    "SKL {skill} 贴身开场未命中，选敌 {selected} 原槽 {slots:?} 攻击框 {active} 同帧受击框 {possible_contact}"
+                );
+            }
         }
-        let damage = b.monsters[0]
-            .take_damage_reports()
-            .into_iter()
-            .filter(|p| p.target == enemy && p.applied > 0)
-            .map(|p| p.applied)
-            .sum::<i32>();
-        eprintln!(
-            "SKL {skill} selected {selected} slots {slots:?} OBJ {objects:?} hp {} / {initial} damage {damage}",
-            b.monsters[0].hp
-        );
-        if !selected || slots.is_empty() || b.monsters[0].hp >= initial || damage <= 0 {
+        if !landed {
             missed.push(skill);
         }
     }
@@ -721,5 +752,59 @@ fn summoner_monsters_king_absorb_replay() -> Result<()> {
         assert_eq!(host.monsters[0].acknowledged, now == 1502);
         assert_eq!(guest.monsters[0].acknowledged, now == 1502);
     }
+    Ok(())
+}
+
+/// 82A4A0 在普通发现和攻击间隔之前独立发动。实装 16h、两个席位、05h 与受体 HP 时钟。
+#[test]
+fn summoner_naias_recovery() -> Result<()> {
+    let (pvf, room, mut battle, party) = placement_fixture(7106, 0, 60)?;
+    battle.install_control(11, Some(party.clone()), 0);
+    let mut p = super::summoner::actor(&pvf, &[[22, 1]], false)?;
+    install(&pvf, &room, &mut battle, &p, 22)?;
+    battle.monsters.remove(0);
+    let m = &mut battle.monsters[0];
+    assert_eq!(m.info.monster_index, 60006);
+    m.switch(State::Waiting, 0)?;
+    let max = p.runtime.attributes.integer("[hp max]")?;
+    let base = max / 2;
+    p.runtime.assign_hp(base, true);
+    battle.update(&mut p, &room.collision, 0, &[])?;
+    assert!(!matches!(battle.monsters[0].state, State::Attack(_)));
+    battle.update(&mut p, &room.collision, 20, &[])?;
+    let packet = battle.monsters[0].state_packet();
+    assert_eq!((packet.state, &packet.arguments), (8, &vec![3]));
+    assert!(p.runtime.damage.delayed.is_empty());
+    // 05 仅重放治疗动作，不能在另一席重复挂入延时治疗。
+    let mut peer = Battle::load(&pvf, &MapCatalog::load(&pvf)?, &room, false, 0)?;
+    peer.install_control(22, Some(party), 0);
+    install(&pvf, &room, &mut peer, &p, 22)?;
+    peer.monsters.remove(0);
+    assert!(peer.monsters[0].receive(&room.collision, ObjectMessage::State(packet))?);
+    peer.update(&mut p, &room.collision, 40, &[])?;
+    assert!(p.runtime.damage.delayed.is_empty());
+    assert!(p.effects.recovery.is_empty());
+    battle.update(&mut p, &room.collision, 40, &[])?;
+    battle.update(&mut p, &room.collision, 60, &[])?;
+    assert_eq!(p.effects.recovery.len(), 1);
+    assert_eq!(p.runtime.damage.delayed.len(), 1);
+    for now in [40, 540, 1040] {
+        p.runtime.resources.now_ms = now;
+        p.runtime
+            .advance_hit_damage(&mut p.usage.mp, &mut p.skill_environment)?;
+    }
+    assert_eq!(
+        p.runtime.hp.value,
+        base + (max as f64 * f64::from(0.02f32)) as i32
+    );
+    assert!(p.runtime.damage.delayed.is_empty());
+    let m = &mut battle.monsters[0];
+    m.switch(State::Waiting, 1050)?;
+    assert!(!m.request_naias_recovery(60040)?);
+    assert!(m.request_naias_recovery(60041)?);
+    p.runtime.assign_hp(max - 1, true);
+    battle.update(&mut p, &room.collision, 60042, &[])?;
+    assert_eq!(p.runtime.damage.delayed.len(), 1);
+    assert_eq!(p.runtime.damage.delayed[0].hit_change(61042, true), 1);
     Ok(())
 }

@@ -31,15 +31,6 @@ impl Parameters {
     }
 }
 impl Monster {
-    /// 86E970的派生策略不抽随机，公共50B180完成后只在已证模式上追击或回游。
-    pub(super) fn advance_darksteel_ai(&mut self,target:bool,now:i32)->Result<()> {
-        if self.data.darksteel.is_none(){return Ok(())}self.advance_native_ai_mode_base(target,now)?;
-        let mode=self.native_ai_mode.mode;
-        if mode==0 {return self.initialize_native_ai_mode(now)}
-        if matches!(mode,4|5) && !target {self.change_native_ai_mode(13,now)?;}
-        else if matches!(mode,4|13..=15) && target {self.change_native_ai_mode(5,now)?;}
-        Ok(())
-    }
     /// 871C40每次状态八重入只清对应计数；离开空中动作移除两份附层，霸体由独立附加维持。
     pub(super) fn enter_darksteel(&mut self,now:i32)->Result<()> {
         if self.data.darksteel.is_none(){return Ok(())}
@@ -155,7 +146,7 @@ impl Battle {
             }
         }
         let scene=std::iter::once(&*player).chain(others.iter().copied()).filter_map(|p|
-            native_scene::character(p,Kind::Character(0),p.runtime.pvp_group.unwrap_or(0)).map(|p|p.candidate)).collect::<Vec<_>>();
+            native_scene::character(p,Kind::Character(0),p.runtime.combat_team()).map(|p|p.candidate)).collect::<Vec<_>>();
         self.draw_changes.advance(&scene,now)?;
         if let Some(id)=player.runtime.network_identity {
             player.runtime.appendages.set_draw_changes(CLASS,self.draw_changes.projection(CLASS,crate::action::Key::Character(id)));

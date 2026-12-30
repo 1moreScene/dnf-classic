@@ -30,6 +30,7 @@ pub(crate) struct CNChaser {
     pub(crate) owner: [i32; 3],
     pub(crate) right: bool,
     target: Option<Identity>,
+    unpublished: Vec<(u8, Vec<i32>)>,
     origin: [i32; 3],
     start: i32,
     previous: i32,
@@ -250,6 +251,7 @@ impl PassiveObject {
             owner: r.position(),
             right: r.resources.facing == MovementDirection::Right,
             target: None,
+            unpublished: Vec::new(),
             origin: [0; 3],
             start: now,
             previous: now,
@@ -337,8 +339,23 @@ impl PassiveObject {
                 })
                 .message()?,
             );
+        } else if self.stationary_creation.is_some() {
+            // 7364E7 命中生成的炫纹可在同帧发动。控制者尚未分配网络号，保留 05 直至 15 发布。
+            self.mage_chaser.as_mut().unwrap().unpublished.push((state, args.to_vec()));
         }
         self.chaser_state(state, args, now)
+    }
+
+    /// 68BBB0 的锁定目标、飞行时间与爆炸均使用当时的实参，后到的状态不能覆盖首条。
+    pub(crate) fn publish_chaser_states(&mut self, out: &mut Vec<dnf_protocol::nudp::PeerMessage>) -> Result<()> {
+        if let (Some(c), Some([network_id, object_id])) = (&mut self.mage_chaser, self.peer_id) {
+            for (state, arguments) in c.unpublished.drain(..) {
+                out.push(dnf_protocol::peer::ObjectMessage::State(SetStatePacket {
+                    network_id, object_id, state, arguments,
+                }).message()?);
+            }
+        }
+        Ok(())
     }
     /// 68BBB0 重置插值起点；变身第二段保留首段角度，强压保留原组别和倍率。
     pub(in crate::passive_object) fn chaser_state(

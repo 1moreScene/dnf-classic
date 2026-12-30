@@ -55,7 +55,7 @@ impl Battle {
             super::native_scene::character(
                 player,
                 crate::action::Kind::Character(0),
-                player.runtime.pvp_group.unwrap_or(0),
+                player.runtime.combat_team(),
             )
             .map(|t| t.candidate)
         } else if let Some(m) = self
@@ -170,8 +170,11 @@ pub(super) fn low_health(hp: i32, maximum: i32) -> bool {
 }
 
 impl Monster {
-    /// 827940 和 848E21 都用 40008，等级取各自派生构造器，收发两端共用。
+    /// 827940 和 848E21 共用对象创建，8483B0 的 30055 与 848820 覆盖后的 40008 不混用。
     fn explosion_source(&self)->Option<(Arc<crate::passive_object::ObjectDefinition>,i32)>{
+        if self.ordinary_goblin_bomb() {
+            return Some((self.data.attack_motion.stationary[&30055].clone(), 0));
+        }
         if let Some(level)=self.ivan_level(){
             return Some((self.data.attack_motion.stationary[&40008].clone(),level));
         }
@@ -186,6 +189,8 @@ impl Monster {
                     self.resurrection_protected = false;
                 } else if command == 9 {
                     self.change_native_ai_mode(13, now)?;
+                } else if self.ordinary_goblin_bomb() {
+                    self.goblin_notification(command, now)?;
                 } else if self.ivan_level().is_some() {
                     self.ivan_notification(command,now)?;
                 } else {
@@ -268,7 +273,7 @@ impl Monster {
 
     /// 8278A0/827800 和 849620/8496D0 都在进入和退出模式七时交换两槽，保留原冷却。
     pub(super) fn frenzy_mode_changed(&mut self, previous: i32, next: i32) {
-        if self.data.ador.is_none() && !self.ivan() {
+        if self.data.ador.is_none() && !self.ivan() && !self.ordinary_goblin_bomb() {
             return;
         }
         for (mode, enabled) in [(previous, true), (next, false)] {
@@ -307,6 +312,12 @@ impl Monster {
 
     /// 82B270 每次进入攻击读取原声音表，退出攻击不补发未声明的攻击命中声音。
     pub(super) fn enter_ador(&mut self, now: i32) {
+        // 849B90…849BD5 仅在进入状态八的原槽一时排入通知十四。伊凡有即时覆盖。
+        if self.ordinary_goblin_bomb()
+            && matches!(self.state, State::Attack(i) if self.data.skills[i].index == 1)
+        {
+            self.notification_events.schedule(now, 400, 14);
+        }
         if self.data.ador.is_none() {
             return;
         }
@@ -331,7 +342,7 @@ impl Monster {
     pub fn frenzy_color(&self) -> Option<[u8; 4]> {
         if let Some(color)=self.zealot_color() {return Some(color)}
         if self.native_ai_mode.mode != 7
-            || (self.data.ador.is_none() && (!self.ivan() || self.act_destroyed || self.hp <= 0))
+            || (self.data.ador.is_none() && (!(self.ivan() || self.ordinary_goblin_bomb()) || self.act_destroyed || self.hp <= 0))
         {
             return None;
         }
@@ -439,12 +450,10 @@ impl Battle {
             }
             let (definition,level)=m.explosion_source().context("missing explosion parameters")?;
             let mut position = m.position();
-            m.objects.outputs.push((
-                0,
-                position,
-                m.right,
-                crate::action::Command::Shake([8, 500]),
-            ));
+            // 848DEA 没有 827940 的振屏。
+            if !m.ordinary_goblin_bomb() {
+                m.objects.outputs.push((0, position, m.right, crate::action::Command::Shake([8, 500])));
+            }
             if m.master() != Some(local) || m.ador.explosion_created {
                 continue;
             }
@@ -485,7 +494,7 @@ impl Battle {
         p: &dnf_protocol::peer::StationaryObjectPacket<0>,
         now: i32,
     ) -> Result<Option<bool>> {
-        if p.index != 40008 {
+        if !matches!(p.index, 30055 | 40008) {
             return Ok(None);
         }
         let Some(index) = self
@@ -503,6 +512,7 @@ impl Battle {
             || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
             || self.summons.retired.contains(&p.identity)
+            || u32::from(p.index) != self.monsters[index].explosion_source().unwrap().0.index
             || p.parameter != self.monsters[index].explosion_source().unwrap().1
             || !p.direction.horizontal()
         {

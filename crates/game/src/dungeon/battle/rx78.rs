@@ -359,6 +359,15 @@ impl Apc {
 }
 
 impl Robot {
+    /// 7231D4 登记的是主动设置时的召唤编号。709946 受击弹射没有这次登记。
+    pub(super) fn runner_speed(self, owner: &PlayerCharacter) -> Option<dnf_pvf::equipment::ChangeStatus> {
+        if self.model != Model::Runner || self.launch.is_some() {
+            return None;
+        }
+        owner.runtime.resources.equipment_damage.specific
+            .runner_speed(owner.skill_environment.modifier.slots[9].item_index)
+    }
+
     /// 723104…723279 每次都由 +2DC 创建一行 16h。附加爆炸参数留在怪物自身，不放进 16h。
     fn packet(self, source: [u16; 2], team: u16, id: [u16; 2], dy: i32) -> SummonPacket {
         let [x, y] = self.origin;
@@ -447,7 +456,8 @@ fn mechanic_crisis_peer_packet() -> Result<()> {
 
 impl Battle {
     /// 7CC38C 构造完成、第一次推进前安装所有者快照。怪物来源不读角色技能。
-    pub(super) fn set_robot_skill(&mut self,pvf:&Archive, id: [u16; 2], skill: Robot) -> Result<()> {
+    pub(super) fn set_robot_skill(&mut self, pvf: &Archive, id: [u16; 2], skill: Robot,
+        speed: Option<dnf_pvf::equipment::ChangeStatus>) -> Result<()> {
         if let Model::Tempester(s)=skill.model {return self.install_tempester(pvf,id,s);}
         if skill.model!=Model::Runner {
             let m=self.monsters.iter_mut().find(|m|m.identity()==id).context("missing stationary robot")?;
@@ -462,13 +472,12 @@ impl Battle {
             m.rx78=Some(instance);
             return m.enter_stationary_robot(State::Waiting,m.created);
         }
-        let r = self
-            .monsters
-            .iter_mut()
-            .find(|m| m.identity() == id)
-            .and_then(|m| m.rx78.as_mut())
-            .context("missing CNRobotRX78 instance")?;
-        r.skill = Some(skill);
+        let monster = self.monsters.iter_mut().find(|m| m.identity() == id)
+            .context("missing CNRobotRX78")?;
+        let r = monster.rx78.as_mut().context("missing CNRobotRX78 instance")?;
+        if r.skill.replace(skill).is_none() && let Some(speed) = speed {
+            monster.attach_lifetime_stat(speed);
+        }
         Ok(())
     }
 
@@ -500,7 +509,7 @@ impl Battle {
                 }
                 let p = robot.packet(source, team, [u16::MAX; 2], dy);
                 let ids = self.summon(pvf, map, player, p, now)?;
-                self.set_robot_skill(pvf,ids[0], robot)?;
+                self.set_robot_skill(pvf, ids[0], robot, robot.runner_speed(player))?;
             }
         }
         // 703920 的 DD4D28 表与直接来源共同确定三十只的上限。

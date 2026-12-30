@@ -1,6 +1,7 @@
 //! 原始按键、05h、1Ah、运动 15h、定点 15h、指定接触和 17h。
 use super::*;
 mod at_spitfire_photon;
+mod switch;
 use crate::{
     action::{Candidate, Key, Kind},
     character::{
@@ -98,13 +99,60 @@ fn target(id: u16, team: u16, at: [i32; 3]) -> (Candidate, AuraActor) {
     )
 }
 
+/// 地狱烈炎和光子爆弹都由 67D57F 提交接触。比较逐轮收取与前两轮同时收取。
+#[derive(Default)]
+struct AreaHits {
+    ticks: u16,
+    delayed: Option<dnf_protocol::peer::HitPacket>,
+}
+
+impl AreaHits {
+    /// 使用实际成员的脚底坐标。逐轮模式下刻意复用同一种子，同轮重复投递只准通过一次。
+    fn receive(
+        &mut self,
+        peer: &mut PlayerCharacter,
+        source: &crate::passive_object::PassiveObject,
+        target: [u16; 2],
+        bounds: crate::collision::CollisionBox,
+        batch: bool,
+    ) {
+        self.ticks += 1;
+        let other = peer.objects.instances.iter_mut()
+            .find(|o| o.local_identity() == source.local_identity()).unwrap();
+        assert!(other.take_native_contact_for(Key::Character(target)).is_none());
+        let (contact_x_bits, contact_remaining) = crate::combat::hit_dispatch::quantize_hit_contact(bounds);
+        let packet = dnf_protocol::peer::HitPacket {
+            attacker: source.local_identity(),
+            target,
+            contact_x_bits,
+            contact_remaining,
+            stuck: false,
+            random_seed: if batch { self.ticks } else { 0 },
+        };
+        if batch && self.ticks == 1 {
+            self.delayed = Some(packet);
+            return;
+        }
+        for hit in self.delayed.take().into_iter().chain([packet]) {
+            assert!(!other.accept_character_notification(&dnf_protocol::peer::HitPacket {
+                target: [target[0], target[1] + 1],
+                ..hit.clone()
+            }));
+            assert!(other.accept_character_notification(&hit));
+            assert!(!other.accept_character_notification(&hit));
+        }
+    }
+
+    /// 必须实际收到第二轮，防止首轮一直排队也能通过。
+    fn verify(&self) {
+        assert!(self.ticks >= 2 && self.delayed.is_none());
+    }
+}
+
 /// 分别模拟单击、满蓄后松开、整段不松手，观察席不持有按键。跨席重复包和错包不能重建。
 #[test]
 fn spitfire_napalm_charge_peer() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     for (rank, right, seat) in [(1, true, 0), (7, false, 1), (12, true, 2)] {
         let mut host = player(&a, rank, right, false)?;
         let mut peer = player(&a, rank, right, true)?;
@@ -136,6 +184,7 @@ fn spitfire_napalm_charge_peer() -> Result<()> {
         let mut paused = None;
         let mut start = None;
         let mut contacts = 0;
+        let mut hits = AreaHits::default();
         let mut fire = false;
         let mut light = false;
         host.particles.set_effect_rate(2);
@@ -312,19 +361,7 @@ fn spitfire_napalm_charge_peer() -> Result<()> {
                         contacts += 1;
                         assert!(o.take_native_contact_for(c.key).is_none());
                         if let Key::Character(target) = c.key {
-                            let pkt = dnf_protocol::peer::HitPacket {
-                                attacker: o.local_identity(),
-                                target,
-                                contact_x_bits: bounds.origin[0].to_bits(),
-                                contact_remaining: [at[1] as i16, 0, 0, 0, 0],
-                                stuck: false,
-                                random_seed: 0,
-                            };
-                            let other = peer.objects.instances.iter_mut()
-                                .find(|obj| obj.definition.index == 22209).unwrap();
-                            assert!(other.take_native_contact_for(c.key).is_none());
-                            assert!(other.accept_character_contact(&pkt));
-                            assert!(!other.accept_character_contact(&pkt));
+                            hits.receive(&mut peer, o, target, bounds, rank == 7);
                         }
                     }
                 }
@@ -339,6 +376,7 @@ fn spitfire_napalm_charge_peer() -> Result<()> {
         assert_eq!(spent, 2);
         assert_eq!(counts, [1, 1, 1, 2]);
         assert!(contacts > 0 && contacts % 2 == 0);
+        hits.verify();
         assert!(host.objects.instances.is_empty() && peer.objects.instances.is_empty());
         assert!(!host.has_auras() && !peer.has_auras());
         changes.begin(&[]);
@@ -353,10 +391,7 @@ fn spitfire_napalm_charge_peer() -> Result<()> {
 /// 本次长按起效后受击或换房，撤销读条、蓄力层和未发射的对象，松手不再补发。
 #[test]
 fn spitfire_napalm_cancel() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     for room in [false, true] {
         let mut p = player(&a, 1, true, false)?;
         let mut keys = BindingInputContext::default();
@@ -396,10 +431,7 @@ fn spitfire_napalm_cancel() -> Result<()> {
 #[test]
 fn spitfire_napalm_pvp_command() -> Result<()> {
     use crate::character::input::LogicalKey;
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let mut host = player(&a, 5, true, false)?;
     let table = Arc::new(
         dnf_pvf::parameter::EtcParameterDocument::parse(&a.read("etc/etcparameter.etc")?)?

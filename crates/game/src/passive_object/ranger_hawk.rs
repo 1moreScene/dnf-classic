@@ -142,6 +142,8 @@ impl PassiveObject {
         atk.hit_scale = scale as f32 * 0.01;
         self.native_hit_pause = Some(false);
         self.received_state = Some(2);
+        // 6626F0 的返回状态沿用同一计时器，出发、悬停和返回共同决定命中次数上限。
+        self.begin_contact_series(1 + ((out + hover + back) / interval) as usize);
         let acceleration = speed * 1000 / out;
         self.gunhawk = Some(Box::new(Flight {
             number,

@@ -1,5 +1,6 @@
 //! 767B50 → 76E4AB → 7627EB。技能输入、主体动作和 15 的创建资料。
-use super::PriestState;
+use super::{PriestState, monk::basic_attack::BasicAttack};
+use crate::jobs::player::PlayerEffects;
 use crate::{
     character::{
         StateRequestQueue,
@@ -44,6 +45,7 @@ pub(crate) fn availability(
 
 pub(crate) struct WillDriver {
     definition: Arc<ObjectDefinition>,
+    pub(in crate::jobs) attacks: BasicAttack,
     phase: u8,
     emitted: bool,
     bindings: Vec<crate::input::KeyBinding>,
@@ -53,6 +55,44 @@ pub(crate) struct WillDriver {
 }
 
 impl WillDriver {
+    /// 75E2C9…75E3DA 将武器层交给物件，三项个人增益与场地的同队属性分开。
+    pub(in crate::jobs) fn place(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
+        use dnf_pvf::equipment::ChangeStatus;
+        if r.skill_effects.priest_13 {
+            return Ok(());
+        }
+        let skill = r.skills.skills.get(&SKILL).context("missing WillDriver")?;
+        let changes = [(10, false), (11, false), (8, true)].into_iter().enumerate()
+            .map(|(column, (kind, percent))| {
+                let raw = skill.static_data(column as i32, Some(m)) as f32;
+                ChangeStatus {kind, percent, value: if percent {raw * 0.1} else {raw}}
+            }).collect();
+        r.resources.motions.detach_weapon(true);
+        r.skill_effects.priest_13 = true;
+        r.common_skills.linked_changes.insert(SKILL, changes);
+        Ok(())
+    }
+
+    /// 75E202…75E226 恢复当前穿戴层并撤销 +3490，不影响其他角色施加的增益。
+    pub(in crate::jobs) fn restore(r: &mut CharacterRuntime) {
+        r.resources.motions.detach_weapon(false);
+        r.skill_effects.priest_13 = false;
+        r.common_skills.linked_changes.remove(&SKILL);
+    }
+
+    /// 75E770 在公共重置之后恢复武器。未交付的按键判断和上一图的附层不得跨场景重放。
+    pub(in crate::jobs) fn reset(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) {
+        Self::restore(r);
+        self.leave_room(fx);
+    }
+
+    /// 55073D 在普通换房跳过 +35C；舍弃本图输入和附层，保留离手标记及 +3490。
+    fn leave_room(&mut self, fx: &mut PlayerEffects) {
+        self.notification = None;
+        self.bindings.clear();
+        self.attacks.leave(fx);
+    }
+
     /// 767BC0 使用 +333C 的反值。保留 56B360 输出的快捷键或最后一组指令。
     pub(crate) fn process(
         &mut self,
@@ -82,7 +122,7 @@ impl WillDriver {
     }
 
     /// 只给持有技能的角色加载两段主体和共用的物件模板。
-    pub(crate) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<Self> {
+    pub(crate) fn load(a: &Archive, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<Self> {
         for index in [12, 13] {
             r.resources
                 .motions
@@ -90,6 +130,7 @@ impl WillDriver {
         }
         Ok(Self {
             definition: Arc::new(ObjectDefinition::load(a, INDEX.into())?),
+            attacks: BasicAttack::load(a, r, fx)?,
             phase: 0,
             emitted: false,
             bindings: Vec::new(),
@@ -171,6 +212,9 @@ impl WillDriver {
         let Some(motion) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
+        // 767D1B 的短按分支跳过本次 +168 结束检查。重插刚定位第 4 帧，
+        // 不能用定位前的结束位提前提交站立，否则远端会先收到 05 再收到 15。
+        let already_decided = self.decided;
         if r.controlling && self.phase == 1 && !self.decided {
             let remove = env
                 .bindings
@@ -219,7 +263,7 @@ impl WillDriver {
         }
         // 767C49 不等第一段 ANI 的两个 10000 毫秒占位帧结束。
         if r.controlling
-            && ((self.phase == 0 && motion.frame >= 5) || (self.phase == 1 && motion.finished))
+            && ((self.phase == 0 && motion.frame >= 5) || (self.phase == 1 && already_decided && motion.finished))
         {
             r.queue
                 .request(CharacterState::Standing, vec![], 0, r.controlling, false);
@@ -249,7 +293,7 @@ impl WillDriver {
         }
         if remove {
             self.emitted = true;
-            r.skill_effects.priest_13 = false;
+            Self::restore(r);
             // 76140F → 77BF50 使用普通附加 +50，只有武器层的 +98 消费，不登记属性行。
             let fade = CNChangeWeaponColor::fade_in(SKILL, now, 500);
             r.common_skills.append_projection(SKILL, now, fade.duration, Vec::new());
@@ -331,5 +375,36 @@ impl WillDriver {
             o.stationary_creation = Some(Box::new(StationaryCreation::WillDriver(p)));
         }
         Ok(())
+    }
+}
+
+impl crate::jobs::player::PlayerCharacter {
+    /// 普通过门只结束旧图动作。清场和 550778、5507D0 调用 +35C 时才恢复武器。
+    pub(crate) fn leave_driver_scene(&mut self, restore: bool) -> Result<()> {
+        if self.will_driver.is_none() {
+            return Ok(());
+        }
+        let current = self.runtime.action.state;
+        if current == state()
+            || self.runtime.skill_effects.priest_13
+                && matches!(current, CharacterState::NormalAttack | CharacterState::JumpAttack)
+        {
+            self.runtime.queue.clear();
+            self.receive_state(&crate::character::StateRequest {
+                state: CharacterState::Standing,
+                arguments: Vec::new(),
+                priority: 0,
+                sent: true,
+            })?;
+        }
+        if let Some(driver) = &mut self.will_driver {
+            if restore {
+                driver.reset(&mut self.runtime, &mut self.effects);
+            } else {
+                driver.leave_room(&mut self.effects);
+            }
+        }
+        // 当前可能已经是站立，下一房没有额外 05 来刷新 +333C 的职业允许位。
+        self.runtime.refresh_availability(&super::CNPriest)
     }
 }

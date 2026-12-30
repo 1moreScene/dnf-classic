@@ -21,7 +21,7 @@ use crate::{
     passive_object::{EffectClip, ObjectWorld},
     skill::SkillModifierChain,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
@@ -233,14 +233,14 @@ impl Strikes {
         } else if release {
             let elapsed = e.arguments[1];
             self.elapsed = Some(elapsed);
-            ensure!(self.limit > 0, "missing ShoulderTackle charge");
-            let charge = ChargeTime::fixed(self.limit)?;
-            let (bonus, full) = charge.resolve(
+            let (bonus, full) = ChargeTime::resolve_fixed(
+                self.limit,
                 elapsed,
                 s.attack_percent(0, Some(m)) - 100,
                 s.attack_percent(1, Some(m)) - 100,
             )?;
-            let (velocity, _) = charge.resolve(
+            let (velocity, _) = ChargeTime::resolve_fixed(
+                self.limit,
                 elapsed,
                 s.static_data(2, Some(m)),
                 s.static_data(3, Some(m)),
@@ -454,7 +454,8 @@ impl PlayerCharacter {
         }
         let s = &self.runtime.skills.skills[&TACKLE];
         let m = &mut self.skill_environment.modifier;
-        let (damage, _) = ChargeTime::fixed(f.grappler.limit)?.resolve(
+        let (damage, _) = ChargeTime::resolve_fixed(
+            f.grappler.limit,
             t,
             s.fixed_damage(2, Some(m)),
             s.fixed_damage(3, Some(m)),

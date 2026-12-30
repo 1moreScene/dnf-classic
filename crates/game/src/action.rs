@@ -290,6 +290,7 @@ impl Expression {
         }
     }
 }
+#[cfg_attr(test, derive(Debug))]
 struct Comparison(Expression, String, Expression);
 /// 按 58C700 和 58C7A0 统一检查 ACT 的速度与整数关系，包括存档中反写的运算符。
 fn compare<T: PartialOrd>(a: T, op: &str, b: T) -> bool {
@@ -1461,7 +1462,12 @@ impl Program {
         }
     }
     /// 地图怪物按行为表顺序绑定创建指令，计时、条件和跳帧仍由原触发器决定。
-    pub(crate) fn bind_monster_objects(&mut self, owner: &str, mut load: impl FnMut(Create) -> Result<usize>) -> Result<()> {
+    pub(crate) fn bind_monster_objects(&mut self, owner: &str, objects: &BTreeMap<u32, String>, mut load: impl FnMut(Create) -> Result<usize>) -> Result<()> {
+        // 610BCD → 61A02D 的固定缺号不能生成对象。保留原行为组和触发器编号，不改随机候选的权重。
+        for commands in &mut self.behaviors {
+            commands.retain(|cmd| !matches!(cmd, Command::Create(c)
+                if c.choices.is_empty() && !objects.contains_key(&c.index)));
+        }
         for command in self.behaviors.iter_mut().flatten() {
             match command {
                 Command::Particle(path, _) => *path = dnf_pvf::passive_object::relative(owner, path)?,
@@ -1510,6 +1516,34 @@ impl Program {
             }
         }
         Ok(())
+    }
+
+    /// 保留已编译触发器、受体、行为组和换招次序。供逐槽核查使用，区分自身换招和命令其他对象。
+    #[cfg(test)]
+    pub(crate) fn attack_edges(&self) -> Vec<serde_json::Value> {
+        let mut edges = Vec::new();
+        for (t, trigger) in self.triggers.iter().enumerate() {
+            for step in &trigger.steps {
+                let Step::Behavior(selector, choices) = step else {continue};
+                for &b in choices {
+                    let Some(row) = self.behaviors.get(b) else {continue};
+                    for (offset, command) in row.iter().enumerate() {
+                        if !matches!(command, Command::AttackAction(..) | Command::Message(_) | Command::ChangeActionFile(..) | Command::Trigger(..)
+                            | Command::SetAction(ActionTarget::Custom(_))
+                            | Command::AtEnd(ActionTarget::Custom(_))
+                            | Command::SelectCustom(_) | Command::RandomCustom(_)) {continue;}
+                        edges.push(serde_json::json!({
+                            "trigger":t, "behavior":b, "offset":offset,
+                            "event":format!("{:?}",trigger.event), "frames":trigger.frames,
+                            "limit":trigger.limit, "disabled":trigger.disabled,
+                            "tests":format!("{:?}", trigger.tests), "steps":format!("{:?}", trigger.steps),
+                            "selector":format!("{selector:?}"), "command":format!("{command:?}")
+                        }));
+                    }
+                }
+            }
+        }
+        edges
     }
 
     /// AEB490 允许以无 ATK 的动作收招。只保留本体能切到的攻击下标，忽略命令其他对象的切招。
@@ -1937,6 +1971,9 @@ impl State {
             for command in commands {
                 if let Command::Trigger(slot, enabled) = *command {
                     self.apply_trigger(slot, enabled, monster);
+                } else if !targets.is_empty() && matches!(command, Command::AttackAction(_, true)) {
+                    // AED7B0 经 +7C 和 +110 写当前 ACT 所属对象的结束动作，受体列表只决定是否执行。
+                    out.push(command.clone());
                 } else if matches!(command, Command::SetColor(_) | Command::HpAura(_) | Command::PartyTarget(_) | Command::SelectedTarget(_) | Command::Casting(_) | Command::AddLayer(_) | Command::RemoveLayer(_)) {
                     // AEFC81 写当前 ACT 的颜色，选择多个外部目标也只提交一次。
                     out.push(command.clone());
@@ -1949,7 +1986,7 @@ impl State {
                     for command in commands {
                         if matches!(
                             command,
-                            Command::Assign(..) | Command::Trigger(..) | Command::SetColor(_) | Command::HpAura(_) | Command::PartyTarget(_) | Command::SelectedTarget(_) | Command::Casting(_) | Command::AddLayer(_) | Command::RemoveLayer(_)
+                            Command::Assign(..) | Command::Trigger(..) | Command::AttackAction(_, true) | Command::SetColor(_) | Command::HpAura(_) | Command::PartyTarget(_) | Command::SelectedTarget(_) | Command::Casting(_) | Command::AddLayer(_) | Command::RemoveLayer(_)
                         ) {
                             continue;
                         }

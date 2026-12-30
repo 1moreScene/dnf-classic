@@ -9,7 +9,7 @@ impl Battle {
         &mut self,
         previous: &mut Battle,
         room: &Room,
-        gate: &crate::dungeon::PathGate,
+        area: [i32; 4], facing: MovementDirection,
         living: &[Identity],
         apcs: &BTreeMap<u16, u16>,
         now: i32,
@@ -32,7 +32,7 @@ impl Battle {
                 .map(|d| [domain, ((u32::from(old) + d) % u32::from(u16::MAX)) as u16])
                 .find(|id| !self.has_object(*id))
                 .context("summon id space exhausted")?;
-            let [x, y] = room.spawn_at(id[1], m.data.width, gate.area())?;
+            let [x, y] = room.spawn_at(id[1], m.data.width, area)?;
             let position = [x, y, m.data.floating_height];
             moved.insert([domain, old], (id, position));
             m.info.monster_unique_id = id[1];
@@ -40,7 +40,7 @@ impl Battle {
             summon.row.identity = id;
             summon.row.position = position.map(|v| v as i16);
             summon.launch = None;
-            m.right = gate.entry_facing() == MovementDirection::Right;
+            m.right = facing == MovementDirection::Right;
             m.position = position.map(|v| v as f32);
             m.walking_velocity = [0.; 2];
             m.held = None;

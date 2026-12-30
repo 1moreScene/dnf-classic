@@ -63,12 +63,8 @@ impl AncientTrigger {
             && r.action.state == state()
             && r.movement.pause_kind != PauseKind::Full
         {
-            r.set_follow_up_frame(SKILL, Some(0))?;
-            r.checker
-                .commands
-                .get_mut(r.bindings.attack)
-                .context("missing attack binding")?
-                .enabled = true;
+            use crate::character::skill_availability::BasicCommand;
+            r.set_follow_up_commands(SKILL, 0, &[BasicCommand::Attack])?;
         }
         Ok(())
     }

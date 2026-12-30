@@ -59,6 +59,9 @@ pub enum Breakable {
     Bunker,
     DragonHead,
     WindShaker,
+    RuneStick,
+    RatTower,
+    Rats,
 }
 
 /// 仅登记已核对构造器和耐久回调的派生类。ACT 物件继续使用自己的 HP 声明。
@@ -102,6 +105,9 @@ pub fn breakable(index: u32) -> Option<Breakable> {
         1035 => CrystalPillar,
         240 => Fountain,
         269 | 1020 => WindShaker,
+        51324..=51326 => RuneStick,
+        30534 => RatTower,
+        30529 | 30533 => Rats,
         818 => SkeletonPile,
         1024 => StarfishEgg,
         1031 => StarFishEggRequid,
@@ -284,6 +290,8 @@ pub(super) struct Stage {
     pub(super) warning: Option<([i32; 3], AttachedAnimation)>,
     pub(super) expected: Option<crate::action::Create>,
     pub(super) pending: bool,
+    pub(super) tower_hits: i32,
+    pub(super) rat_reset: i32,
     /// 6207B3 的 +945 必须保留到实例回收，不能随本帧待领事件一起清空。
     pub(super) released: bool,
     pub(super) last: Option<AttachedAnimation>,
@@ -522,7 +530,7 @@ impl PassiveObject {
     }
 
     /// 61BF10 与 61EAA0 使用同一预读动画，切换时只重置本实例时钟。
-    fn switch_map_motion(&mut self, slot: Option<usize>, now: i32) -> Result<()> {
+    pub(super) fn switch_map_motion(&mut self, slot: Option<usize>, now: i32) -> Result<()> {
         let d = &self.definition;
         let (path, clip) = if let Some(i) = slot {
             let Some(Some(m)) = d.breakable.as_ref().and_then(|b| b.motions.get(i)) else {
@@ -690,9 +698,11 @@ impl PassiveObject {
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
+        if let Some(hp)=self.priest_hp() {return Some(hp);}
         if self.definition.index==22252{return self.g_max_hp();}
         if let Some(max) = self.factory_hp() { return Some(max); }
         if let Some(max) = self.device_hp() {return Some(max);}
+        if let Some(max) = self.deflect_hp() { return Some(max); }
         if let Some(max) = self.wall_hp() { return Some(max); }
         if let Some(max) = self.nen_guard_durability() { return Some(max); }
         if self.definition.index==267 {return self.cage_max();}
@@ -769,6 +779,7 @@ impl PassiveObject {
 
     /// 6257B0 与 61E920 在创建时安装附加动画，主体和附件分别计时。
     pub(super) fn start_map_attachments(&mut self, now: i32) -> Result<()> {
+        self.start_rune(now)?;
         self.start_native_map(now)?;
         self.start_field(now)?;
         let Some(_) = &self.definition.breakable else {
@@ -857,6 +868,8 @@ impl PassiveObject {
             _ => {}
         }
         let slots: &[(usize, i32)] = match self.definition.index {
+            51324..=51326 => &[(0,-10),(1,-20)],
+            30534 => &[(0,-100),(1,-200)],
             240 => &[(2, 100), (3, 200)],
             258 => &[(3, 100)],
             // 629750 经 +108 移除旧的第零槽，再经 +104 挂到第 100 层。
@@ -867,7 +880,9 @@ impl PassiveObject {
             851 => &[(2, -1), (3, 1)],
             _ => &[],
         };
-        self.attach_slots(now, slots)
+        self.attach_slots(now, slots)?;
+        self.tint_rune();
+        Ok(())
     }
 
     /// 636210、6392B0 的独立附件共用装载表，层次与槽号分别指定。

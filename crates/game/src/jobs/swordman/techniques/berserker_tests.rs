@@ -136,6 +136,7 @@ fn berserker_frenzy() -> Result<()> {
     let hp = p.runtime.hp.value;
     press(&mut p, 76, 10, 1500)?;
     assert!(p.runtime.common_skills.active(76));
+    assert!(p.ai_skill_on(76));
     p.disenchant()?;
     assert!(p.runtime.common_skills.active(76));
     assert!(!p.runtime.common_skills.status_changes(1500).any(|(_, _, skill)| skill == Some(76)));
@@ -189,6 +190,7 @@ fn berserker_frenzy() -> Result<()> {
     assert!(p.runtime.common_skills.active(76));
     press(&mut p, 76, 11100, 11200)?;
     assert!(!p.runtime.common_skills.active(76));
+    assert!(!p.ai_skill_on(76));
     assert!(p.runtime.skills.skills[&76].is_in_cool_time(11200));
     assert!(p.effects.body_overlay.is_none());
     Ok(())

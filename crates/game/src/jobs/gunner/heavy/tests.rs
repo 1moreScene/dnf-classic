@@ -220,6 +220,56 @@ fn gunner_heavy_first_firing_command() -> Result<()> {
     Ok(())
 }
 
+/// 702A7B 同时开启攻击、跳跃与 12。只按一次 X 也应越过原来一秒的自动收招点。
+#[test]
+fn gunner_heavy_gatling_first_attack() -> Result<()> {
+    use crate::character::input::LogicalKey;
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    for job in [2, 5] {
+        let mut p = player_for(&a, job)?;
+        let slots = &mut p.runtime.skill_input.entries;
+        let pos = slots.iter().position(|s| *s == Some(GATLING)).unwrap();
+        slots.swap(0, pos);
+        frame(&mut p, 1, true)?;
+        let mut device = BindingInputContext::default();
+        let [attack, jump] = [LogicalKey::Attack, LogicalKey::Jump]
+            .map(|k| p.skill_environment.bindings.keys[&(k as i32)].key);
+        let mut start = None;
+        let mut stopped = false;
+        for now in (11..2000).step_by(10) {
+            let age = start.map(|t| now - t);
+            device.primary.set_key(attack, age == Some(10));
+            device.primary.set_key(jump, age == Some(1010));
+            let held = p.skill_environment.bindings.sample(&mut device, &mut p.runtime, true);
+            p.update(now, &held, None)?;
+            if let Some(age) = age {
+                let r = &p.runtime;
+                assert_eq!(r.action.first_state_argument, Some(GATLING));
+                assert_eq!(r.checker.commands[r.bindings.attack].matched(), age == 10);
+                assert_eq!(r.checker.commands[r.bindings.jump].matched(), age == 1010);
+                assert_eq!(r.pending_request().is_some(), age == 1010, "job={job} age={age}");
+                if age == 1010 {
+                    stopped = true;
+                    p.apply_local_notifications()?;
+                    assert!(!p.runtime.checker.commands[p.runtime.bindings.attack].enabled);
+                    break;
+                }
+            } else if p.runtime.pending_request().is_some_and(|q| q.arguments == [GATLING, 1]) {
+                start = Some(now);
+            } else {
+                assert!(!p.runtime.skills.skills[&GATLING].enabled_for_state);
+            }
+            p.apply_local_notifications()?;
+        }
+        assert!(stopped);
+        assert_eq!(p.usage.counted_skill_uses, 1);
+    }
+    Ok(())
+}
+
 /// 普通与方向分支共用经 PTL 取样的 15，不因换向或重新进入站立而立刻删除子弹。
 #[test]
 fn gunner_heavy_gatling() -> Result<()> {

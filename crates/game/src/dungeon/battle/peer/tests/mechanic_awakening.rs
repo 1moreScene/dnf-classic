@@ -565,3 +565,76 @@ fn mechanic_awakening_command_and_room() -> Result<()> {
     );
     Ok(())
 }
+
+/// 控制席已伸拳时，接收席仍在门内。首个真实 13h 固定机械改良，后续本机出拳不重复叠加。
+#[test]
+fn mechanic_awakening_delayed_punch() -> Result<()> {
+    use dnf_protocol::peer::{HIT, HitPacket};
+    let (pvf, maps) = antberr_archive();
+    let (room, mut host, party) = placement_with_maps(pvf, maps, 3, 0, 1)?;
+    let mut guest = Battle::load(pvf, maps, &room, false, 0)?;
+    host.install_control(11, Some(party), 0);
+    guest.install_control(22, Some(party), 0);
+    let [x, y, _] = host.monsters[0].position();
+    let position = [x - 65, y, 0];
+    let mut caster = mechanic(pvf, 11, position, 1, true, false)?;
+    let mut mirror = mechanic(pvf, 11, position, 1, true, true)?;
+    for player in [&mut caster, &mut mirror] {
+        player.refresh_object_source()?;
+        player.receive_state(&StateRequest {
+            state: CharacterState::from_native(34),
+            arguments: vec![],
+            priority: 1,
+            sent: true,
+        })?;
+        player.runtime.attributes.stuck_on_attack = -1000.;
+    }
+    for b in [&mut host, &mut guest] {
+        b.monsters[0].next_think = 10000;
+        b.monsters[0].set_master(Some(22), 0);
+        b.monsters[0].hp = 1000000;
+    }
+    let mut observer = PlayerCharacter::load_job(pvf, 2, [(x - 200) as f32, y as f32, 0.], 0, 0, 60, 0)?;
+    observer.runtime.network_identity = Some([0x111, 22]);
+    let victim = host.monsters[0].identity();
+    let owner = [0x111, 11];
+    let base = mirror.objects.owner_attack.unwrap();
+    let mut wire = vec![];
+    for now in (10..6500).step_by(10) {
+        frame(&mut caster, now, false)?;
+        caster.objects.publish_creations(0, &mut wire)?;
+        host.update(&mut caster, &room.collision, now, &[&observer])?;
+        host.collect_peer(owner, [0; 2], now, &mut wire)?;
+        for msg in wire.drain(..) {
+            if msg.opcode == CREATE_PASSIVE_OBJECT {
+                let packet = StationaryObjectPacket::<5>::decode_body(&msg.body)?;
+                assert!(mirror.receive_skill_object(packet, 0, now)?);
+                mirror.objects.instances[0].gaebolg_robotics(Some([71, 67]), Some(base));
+            } else if msg.opcode == HIT {
+                let hit = HitPacket::decode_body(&msg.body)?;
+                if hit.target != victim || hit.attacker != mirror.objects.instances[0].local_identity() {
+                    continue;
+                }
+                assert!(!mirror.objects.instances[0].attack_enabled);
+                let hp = guest.monsters[0].hp;
+                assert!(guest.receive_hit(&mut mirror, hit.clone())?, "出拳时刻 {now}");
+                assert!(!guest.receive_hit(&mut mirror, hit.clone())?);
+                assert!(guest.monsters[0].hp < hp);
+                assert_eq!(guest.monsters[0].take_damage_reports().iter()
+                    .filter(|r| r.attacker == hit.attacker && r.applied > 0).count(), 1);
+                let expected = base.status_source(owner).intelligence + 67;
+                let o = &mut mirror.objects.instances[0];
+                assert_eq!(o.inherited_attack.unwrap().status_source(owner).intelligence, expected);
+                assert!(!o.attack_enabled);
+                o.gaebolg_robotics(Some([99, 99]), Some(base));
+                mirror.update(now, &Default::default(), None)?;
+                let o = &mirror.objects.instances[0];
+                assert!(o.attack_enabled);
+                assert_eq!(o.inherited_attack.unwrap().status_source(owner).intelligence, expected);
+                assert!(!guest.receive_hit(&mut mirror, hit)?);
+                return Ok(());
+            }
+        }
+    }
+    anyhow::bail!("盖波加未命中目标，镜像数 {}，HP {}", mirror.objects.instances.len(), host.monsters[0].hp)
+}

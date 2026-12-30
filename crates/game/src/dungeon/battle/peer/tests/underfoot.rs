@@ -1403,7 +1403,7 @@ fn underfoot_souleater_ghost() -> Result<()> {
 }
 
 /// 按 MAP 原行号装配 7007 的全部暗花，保留在场顺序和网络身份。
-fn marve_flowers(pvf: &Archive) -> Result<crate::passive_object::ObjectWorld> {
+pub(super) fn marve_flowers(pvf: &Archive) -> Result<crate::passive_object::ObjectWorld> {
     let maps = MapCatalog::load(pvf)?;
     let mut world = crate::passive_object::ObjectWorld::default();
     for (n, &[id, x, y, z]) in maps.maps[&7007].map.passive_objects.iter().enumerate() {
@@ -1443,10 +1443,15 @@ fn underfoot_marve_goal() -> Result<()> {
     assert!(!m.attack_kind(skill, kind, battle.map_targets.iter(), || 100));
     assert!(!m.attack_kind(skill, kind, std::iter::empty(), || 0));
     m.position[0] = (first[0] + 50) as f32;
+    m.tick_native_ai_mode(340);
     m.advance_underfoot_ai(Some(first), 340)?;
+    assert!(m.destination_request(340)?.is_none());
     assert_eq!(m.native_ai_mode.pending_goal, None);
     m.hp = m.max_hp() / 2 - 1;
+    m.tick_native_ai_mode(680);
     m.advance_underfoot_ai(Some(first), 680)?;
+    let request = m.destination_request(680)?.context("缺少暗花坐标")?;
+    m.commit_destination(request, 680)?;
     let goal = [first[0], first[1]];
     assert_eq!(m.native_ai_mode.pending_goal.take(), Some(goal));
     assert_eq!(m.native_ai_mode.mode, 25);
@@ -1720,7 +1725,7 @@ fn underfoot_boss_conditional_ai() -> Result<()> {
     Ok(())
 }
 
-/// 7007 的暗花按真实地图行装配，仅改变初始位置和血量，等待第三列抽样自然选中 Eat。
+/// 7007 的暗花按真实地图行装配，保持满血排除模式 25，等待第三列抽样自然选中 Eat。
 #[test]
 fn underfoot_marve_natural() -> Result<()> {
     let (pvf, room, mut battle, _) = placement_fixture(7007, 5, 47)?;
@@ -1739,7 +1744,7 @@ fn underfoot_marve_natural() -> Result<()> {
     for seed in 1..=128 {
         let now0 = (seed - 1) * 10020;
         let mut m = Monster::spawn(data.clone(), info.clone(), [x + 10, y, 0], hostile, now0)?;
-        m.hp = m.max_hp() / 4;
+        m.hp = m.max_hp();
         m.right = false;
         battle.monsters = vec![m];
         battle.install_control(11, None, now0);
@@ -1750,6 +1755,7 @@ fn underfoot_marve_natural() -> Result<()> {
             battle.update(&mut p, &room.collision, now, &[])?;
             let m = &battle.monsters[0];
             if let State::Attack(i) = m.state {
+                assert_eq!(m.hp, m.max_hp());
                 seen.insert(m.data.skills[i].index);
                 if m.data.skills[i].index == 3 {
                     assert!(m.attack_kind(
@@ -1972,6 +1978,104 @@ fn underfoot_charge_collision() -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// 50195D 先于 501967。在三秒普通攻击门之前，用原房间及 799 检查坐标边界、状态顺序和接收端。
+#[test]
+fn underfoot_marve_destination_attack() -> Result<()> {
+    for (dx, dy) in [(10, 10), (-10, -10), (11, 0), (0, -11)] {
+        let (pvf, room, mut host, group) = placement_fixture(7007, 5, 47)?;
+        let (_, _, mut guest, _) = placement_fixture(7007, 5, 47)?;
+        let world = marve_flowers(&pvf)?;
+        let [x, y, _] = world.instances[0].position();
+        for (battle, local) in [(&mut host, 11), (&mut guest, 22)] {
+            battle.install_control(local, Some(group), 0);
+            battle.install_attack_targets(Some(&world));
+            let m = &mut battle.monsters[0];
+            m.set_master(Some(11), 0);
+            m.position = [(x + dx) as f32, (y + dy) as f32, 0.];
+            m.hp = m.max_hp() / 2 - 1;
+            m.right = dx <= 0;
+        }
+        let mut p = actor(&pvf, 11, [x - 120, y, 0])?;
+        p.runtime.hit_enabled = false;
+        let stopped = dx.abs() <= 10 && dy.abs() <= 10;
+        let mut states = vec![];
+        for now in [340, 360] {
+            p.runtime.resources.now_ms = now;
+            host.update(&mut p, &room.collision, now, &[])?;
+            let m = &mut host.monsters[0];
+            let mut out = vec![];
+            m.collect([0x111, 11], [0; 2], now, &mut out)?;
+            for msg in out.iter().filter(|v| v.opcode == 5) {
+                let obj = ObjectMessage::decode(msg, [0; 2], [0x111, 11], |_| None)?.unwrap();
+                if let ObjectMessage::State(ref packet) = obj {
+                    states.push((packet.state, packet.arguments.clone()));
+                }
+                assert!(guest.monsters[0].receive(&room.collision, obj)?);
+            }
+            if now == 340 {
+                assert!(states.iter().any(|e| e.0 == 17));
+                assert!(!states.iter().any(|e| e.0 == 8));
+                assert_eq!(m.native_ai_mode.mode, 25);
+            }
+        }
+        let m = &host.monsters[0];
+        let requested: Vec<_> = states
+            .into_iter()
+            .filter(|r| matches!(r.0, 8 | 17))
+            .collect();
+        let mut expected = vec![(17, vec![x, y])];
+        if stopped {
+            expected.push((8, vec![3]));
+        }
+        assert_eq!(requested, expected, "偏移 {dx},{dy}");
+        for monster in [&*m, &guest.monsters[0]] {
+            assert_eq!(monster.native_ai_mode.mode, if stopped { 13 } else { 25 });
+            assert_eq!(
+                monster.state == State::Attack(monster.data.attack_slot(3).unwrap()),
+                stopped
+            );
+        }
+    }
+    Ok(())
+}
+
+/// 50B83F 在选取方向之后写相同优先级。分开验证 17 和 8(3) 都可被稍后的普通攻击覆盖。
+#[test]
+fn underfoot_marve_order() -> Result<()> {
+    let (pvf, room, mut battle, _) = placement_fixture(7007, 5, 47)?;
+    let world = marve_flowers(&pvf)?;
+    let [x, y, _] = world.instances[0].position();
+    let first = &battle.monsters[0];
+    let (data, info, hostile) = (first.data.clone(), first.info.clone(), first.hostile);
+    let mut p = actor(&pvf, 11, [x - 150, y + 40, 0])?;
+    p.runtime.hit_enabled = false;
+    p.runtime.damage.clock = || 0;
+    for (step, received) in [false, true].into_iter().enumerate() {
+        let start = step as i32 * 5000;
+        let mut m = Monster::spawn(data.clone(), info.clone(), [x + 10, y, 0], hostile, start)?;
+        m.hp = m.max_hp() / 4;
+        m.right = false;
+        battle.monsters = vec![m];
+        battle.install_control(11, None, start);
+        battle.install_attack_targets(Some(&world));
+        let m = &mut battle.monsters[0];
+        m.control.target = Some(crate::action::Key::Character([0x111, 11]));
+        if received {
+            assert!(m.accept_object_goal([x, y], start + 340)?);
+            assert!(m.destination_callback_due(start + 3001));
+        }
+        let now = start + 3001;
+        p.runtime.damage.random.borrow_mut().seed = 1;
+        p.runtime.resources.now_ms = now;
+        battle.update(&mut p, &room.collision, now, &[])?;
+        let m = &battle.monsters[0];
+        assert_eq!(m.state, State::Attack(m.data.attack_slot(1).unwrap()));
+        assert!(m.native_ai_mode.pending_goal.is_none());
+        assert_ne!(m.native_ai_mode.mode, 25);
     }
     Ok(())
 }

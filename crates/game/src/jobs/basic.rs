@@ -99,12 +99,19 @@ pub(super) fn set_skill_damage(
     percent: i32,
     fixed: i32,
 ) -> Result<()> {
-    info.damage_bonus = percent.wrapping_sub(100);
-    info.damage = fixed
+    let (bonus, damage) = skill_damage_parts(percent, fixed)?;
+    info.damage_bonus = bonus;
+    info.damage = damage as f32;
+    Ok(())
+}
+
+/// 77864D…778673 主动攻击与 15h 的定点对象共用整数换算，写入攻击实例时才转单精度。
+pub(super) fn skill_damage_parts(percent: i32, fixed: i32) -> Result<(i32, i32)> {
+    let damage = fixed
         .wrapping_mul(100)
         .checked_div(percent)
-        .context("invalid skill damage percentage")? as f32;
-    Ok(())
+        .context("invalid skill damage percentage")?;
+    Ok((percent.wrapping_sub(100), damage))
 }
 
 /// 职业入口统一在公共入口之间安装 CHR 的额外动作及攻击副本。
@@ -241,8 +248,10 @@ impl BasicJob {
         }
     }
     /// 普攻状态通知和连段允许帧共用同一职业资料，静态职业直接使用构造表。
-    pub fn normal_attack(self, r: &CharacterRuntime, index: i32) -> ActionTable {
+    pub fn normal_attack(self, r: &CharacterRuntime, index: i32, modifier: &crate::skill::SkillModifierChain) -> ActionTable {
         match self {
+            Self::Priest if r.skill_effects.priest_13 => priest::monk::basic_attack::table(r, modifier, index),
+            Self::Priest if priest::exorcist_mastery::force_active(r) => priest::exorcist_mastery::force_table(),
             Self::Mage => mage::normal_attack(r, index),
             Self::Fighter => fighter::nen_aura::normal_attack(r),
             _ => self.table(),

@@ -109,13 +109,13 @@ impl Battle {
         p: &mut PlayerCharacter,
         others: &[&PlayerCharacter],
     ) -> Result<()> {
-        let team = p.runtime.pvp_group.unwrap_or(0);
+        let team = p.runtime.combat_team();
         let mut areas = Vec::new();
         for (source, team) in std::iter::once((&*p, team))
             .chain(
                 others
                     .iter()
-                    .map(|other| (*other, other.runtime.pvp_group.unwrap_or(0))),
+                    .map(|other| (*other, other.runtime.combat_team())),
             )
             .chain(
                 self.apcs
@@ -182,7 +182,7 @@ impl Battle {
         now: i32,
     ) -> Result<()> {
         let start = self.hits.len();
-        let team = p.runtime.pvp_group.unwrap_or(0);
+        let team = p.runtime.combat_team();
         for (owner, team) in std::iter::once((p, team)).chain(
             self.apcs
                 .iter_mut()
@@ -285,7 +285,7 @@ impl Battle {
         {
             return Ok(None);
         }
-        let team = p.runtime.pvp_group.unwrap_or(0);
+        let team = p.runtime.combat_team();
         for (owner, team) in std::iter::once((p, team)).chain(
             self.apcs
                 .iter_mut()

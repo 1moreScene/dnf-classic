@@ -415,6 +415,7 @@ impl Monster {
                                 | Command::Destroy
                                 | Command::SetHp(_)
                                 | Command::SetAction(ActionTarget::Stand)
+                                | Command::AttackAction(_, false)
                         ) && target.network.is_some()
                             && !(matches!(*command, Command::Destroy | Command::SetHp(_))
                                 && matches!(target.kind, crate::action::Kind::Passive(_))) =>
@@ -783,10 +784,11 @@ impl Creation {
         owner: &str,
         program: &mut Program,
         out: &mut Vec<Self>,
+        objects: &BTreeMap<u32, String>,
     ) -> Result<()> {
-        program.bind_monster_objects(owner, |data| {
+        program.bind_monster_objects(owner, objects, |data| {
             let index = out.len();
-            out.push(Self::load(pvf, owner, data, out)?);
+            out.push(Self::load(pvf, owner, data, out, objects)?);
             Ok(index)
         })
     }
@@ -797,7 +799,12 @@ impl Creation {
         owner: &str,
         mut data: Create,
         previous: &[Self],
+        objects: &BTreeMap<u32, String>,
     ) -> Result<Self> {
+        let load = |id| -> Result<_> {
+            let (path, doc) = dnf_pvf::passive_object::PassiveObjectDocument::load_indexed(pvf, id, objects)?;
+            Ok(Arc::new(ObjectDefinition::from_document(pvf, id, path, doc)?))
+        };
         if let Err(error) = data.check_particle(pvf, owner) {
             eprintln!("{owner}: {error:#}");
         }
@@ -808,14 +815,14 @@ impl Creation {
         let definition = if let Some(other) = previous.iter().find(|c| c.data.index == data.index) {
             other.definition.clone()
         } else {
-            Arc::new(ObjectDefinition::load(pvf, data.index)?)
+            load(data.index)?
         };
         let mut alternatives = Vec::new();
         for &id in &data.choices {
             let value = if id == data.index {
                 definition.clone()
             } else {
-                Arc::new(ObjectDefinition::load(pvf, id)?)
+                load(id)?
             };
             alternatives.push(value);
         }
@@ -1333,7 +1340,7 @@ impl Monster {
         if due {
             aura.last = now;
         }
-        let team = player.runtime.pvp_group.unwrap_or(0);
+        let team = player.runtime.combat_team();
         for (target, team) in std::iter::once((player, team)).chain(
             apcs.iter_mut()
                 .filter(|a| !a.acknowledged && !a.unsummoning())
@@ -1428,6 +1435,7 @@ impl Battle {
                         | Command::Destroy
                         | Command::SetHp(_)
                         | Command::SetAction(ActionTarget::Stand)
+                        | Command::AttackAction(_, false)
                 )
             }));
         }
@@ -1576,6 +1584,9 @@ impl Battle {
                     }
                 }
                 Command::SetAction(ActionTarget::Stand) => m.switch(State::Waiting, now)?,
+                Command::AttackAction(crate::action::Number::Fixed(index), false) => {
+                    m.directed_attack(index, now)?;
+                }
                 Command::Destroy => m.request_act_destroy(now)?,
                 Command::SetHp(crate::action::Number::Fixed(value)) => {
                     m.assign_act_hp(value, now)?

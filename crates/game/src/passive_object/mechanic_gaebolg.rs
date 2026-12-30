@@ -78,7 +78,7 @@ impl Resources {
 pub(super) struct Instance {
     lift: i32,
     push: i32,
-    count: i32,
+    pub(super) count: i32,
     resets: i32,
     length: i32,
     pub(super) boxes: Vec<[i32; 6]>,
@@ -87,6 +87,7 @@ pub(super) struct Instance {
     zoomed: bool,
     next_sound: usize,
     bonus: Option<[i32; 2]>,
+    attack_locked: bool,
     source: Option<crate::combat::character_damage::InheritedAttack>,
     pause: Option<crate::character::damage::HitPause>,
     paused_ms: i32,
@@ -106,6 +107,7 @@ impl Instance {
             zoomed: false,
             next_sound: 0,
             bonus: None,
+            attack_locked: false,
             source: None,
             pause: None,
             paused_ms: 0,
@@ -231,9 +233,20 @@ impl PassiveObject {
     ) {
         if self.received_state == Some(2)
             && let Some(p) = &mut self.additional.gaebolg
+            && !p.attack_locked
         {
             p.bonus = bonus;
             p.source = source;
+        }
+    }
+    /// 6736E0…673ABC 每次出拳只投影一次机械改良。若有效的 13h 先到，只确定攻击资料，
+    /// 不抢先播放冲拳、重置碰撞历史或移动拳的位置。
+    pub(super) fn lock_gaebolg_attack(&mut self) {
+        let Some(p) = &mut self.additional.gaebolg else { return };
+        if !std::mem::replace(&mut p.attack_locked, true)
+            && let (Some(a), Some(bonus)) = (&mut self.inherited_attack, p.bonus)
+        {
+            a.add_primary_stats(p.source, bonus);
         }
     }
     /// 673180 即使在裂口关闭前被注销，也必须取消此前发出的持续震动。
@@ -267,6 +280,9 @@ impl PassiveObject {
         let position = self.position();
         let right = self.motion.right;
         let age = now.wrapping_sub(self.motion.spawn.at);
+        if self.received_state == Some(2) && age >= res.punch {
+            self.lock_gaebolg_attack();
+        }
         let Some(p) = self.additional.gaebolg.as_mut() else {
             return Ok(());
         };
@@ -293,9 +309,6 @@ impl PassiveObject {
                 clock.advance(now)?;
                 self.animation = Some(clock);
                 self.history.reset_for_attack();
-                if let (Some(a), Some(bonus)) = (&mut self.inherited_attack, p.bonus) {
-                    a.add_primary_stats(p.source, bonus);
-                }
                 for i in [2, 4] {
                     self.attached[i].clock.restart(now)?;
                     self.attached[i].clock.advance(now)?;

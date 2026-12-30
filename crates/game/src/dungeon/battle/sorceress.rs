@@ -228,12 +228,12 @@ impl Battle {
             }
             Some(Spell::Enchant) => self.enchant_allies(i, player, now),
             Some(Spell::Spike) => {
-                let actors = T::actor(player, player.runtime.pvp_group.unwrap_or(0))
+                let actors = T::actor(player, player.runtime.combat_team())
                     .into_iter()
                     .chain(
                         others
                             .iter()
-                            .filter_map(|p| T::actor(p, p.runtime.pvp_group.unwrap_or(0))),
+                            .filter_map(|p| T::actor(p, p.runtime.combat_team())),
                     )
                     .chain(self.monsters.iter().filter_map(T::monster))
                     .chain(
@@ -261,6 +261,7 @@ impl Battle {
         let element = i32::from(native_rtti::keraha(source.info.monster_index));
         let max = player.runtime.resources.statuses.table.max_level;
         let position = player.runtime.position();
+        let player_team = player.runtime.combat_team();
         let mut effect = || {
             CNEnchantWeapon::spell(
                 element,
@@ -291,7 +292,7 @@ impl Battle {
                 a.player.runtime.resources.enchantments.push(effect());
             }
         }
-        if player.runtime.pvp_group.unwrap_or(0) == team
+        if player_team == team
             && !player.runtime.hp.dead
             && object_distance(origin, position) <= 300
         {

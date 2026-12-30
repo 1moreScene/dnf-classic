@@ -7,7 +7,7 @@ use crate::{
 use dnf_protocol::peer::HitPacket;
 
 /// 53 的眩晕列和 99 的感电列设置成不同的值，两端各自安装。
-fn goddess(a: &Archive, remote: bool, rank: u8) -> Result<PlayerCharacter> {
+pub(super) fn goddess(a: &Archive, remote: bool, rank: u8) -> Result<PlayerCharacter> {
     let mut p = PlayerCharacter::load_job(a, 5, [700., 300., 0.], 0, 0, 60, 4)?;
     let owner = [0x111, 11];
     p.runtime.network_identity = Some(owner);
@@ -72,10 +72,7 @@ fn contact(a: &Archive, p: &mut PlayerCharacter, rules: &DamageRules) -> Result<
 /// 两种施放速度下实测双端、击中停顿、满蓄、未蓄和落地后 99 的新值。99 的 15h 来源必须是 22259。
 #[test]
 fn at_spitfire_photon_charge_and_hit() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let rules = DamageRules::load(&a)?;
     for rank in [1, 7] {
         let mut host = goddess(&a, false, rank)?;
@@ -106,6 +103,8 @@ fn at_spitfire_photon_charge_and_hit() -> Result<()> {
         let mut paused = None;
         let mut counts = [0; 4];
         let mut extra = None;
+        let mut hits = AreaHits::default();
+        let mut changes = [AuraChanges::default(), AuraChanges::default()];
         for now in (10..duration + 5000).step_by(10) {
             sample(&mut host, &mut keys, now, now == 10 || rank == 7 && !full)?;
             peer.update(now, &Default::default(), None)?;
@@ -272,6 +271,27 @@ fn at_spitfire_photon_charge_and_hit() -> Result<()> {
                         .iter()
                         .all(|layer| layer.clock.alpha_override.is_none())
                 );
+
+                // 22259 只验证初爆和感电。持续电场由 22258 自己选择光环成员并交付 13h。
+                let (mut candidate, member) = target(2, 1, o.position());
+                candidate.key = Key::Character(member.identity);
+                candidate.kind = Kind::Apc;
+                for (who, updates) in [&mut host, &mut peer].into_iter().zip(&mut changes) {
+                    updates.begin(&[member]);
+                    updates.source(&who.runtime, who.skill_environment.modifier.mode);
+                    who.objects.install_scene(
+                        who.runtime.network_identity.unwrap(),
+                        !who.runtime.controlling,
+                        vec![candidate].into(),
+                    );
+                    who.objects.scan_object_auras(now, 0, &[member], updates);
+                }
+                let area = host.objects.instances.iter_mut()
+                    .find(|obj| obj.definition.index == 22258).unwrap();
+                if let Some((bounds, flags)) = area.take_native_contact_for(candidate.key) {
+                    assert_eq!(flags, [1, 1]);
+                    hits.receive(&mut peer, area, member.identity, bounds, rank == 7);
+                }
             }
             if counts[3] >= 2 {
                 break;
@@ -279,6 +299,7 @@ fn at_spitfire_photon_charge_and_hit() -> Result<()> {
         }
         assert_eq!(full, rank == 7);
         assert_eq!(frames, [true; 3]);
+        hits.verify();
         assert_eq!(spark, [true; 2]);
         assert_eq!(counts, [1, 1, 1, 2]);
         assert!(peer.objects.take_messages().is_empty());
@@ -289,10 +310,7 @@ fn at_spitfire_photon_charge_and_hit() -> Result<()> {
 /// 指令序列启动后保持 SKILL，换房应撤销射击、附层和待发送许可。
 #[test]
 fn at_spitfire_photon_command_leave() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let mut p = goddess(&a, false, 1)?;
     let mut keys = BindingInputContext::default();
     let b = &p.skill_environment.bindings;

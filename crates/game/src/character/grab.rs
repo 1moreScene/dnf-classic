@@ -21,7 +21,7 @@ pub struct Suspension {
     pub(crate) shakeable: bool,
     /// 838247 同时关闭抓取、普通受击框并声明霸体。指定受体的 4FAF50 仍能命中。
     pub(crate) protect_target: bool,
-    /// 7F12C0 优先恢复原点，堵塞时从附着者的当前位置搜索。
+    /// 附着者的本帧坐标。7F12C0 抛投时从附着者附近搜索，5E24D0 无抛投时原地解除。
     pub(crate) attached_at: Option<[i32; 3]>,
 }
 
@@ -34,6 +34,10 @@ impl Suspension {
         floating_height: i32,
     ) -> ([i32; 3], Option<[i32; 5]>) {
         let Some([push, lift]) = self.impulse else {
+            // 5E24D0…5E2525 仍在状态九才请求待机，附着者松开后保持受体当前坐标。
+            if self.attached_at.is_some() {
+                return (self.position, None);
+            }
             // 8222DA 只试当前位置向上一格，失败时恢复抓取前原点。
             let [x,y,z] = self.position;
             let point = [x,y-1,z];
@@ -98,6 +102,14 @@ pub(crate) enum GrabFrame {
 }
 
 impl GrabFrame {
+    /// 5D4D20 的着地位置低于地面一个单位，施放者和 04 运动接收端共用这一坐标。
+    pub(crate) const GROUND_CONTACT_Z: i32 = -1;
+
+    /// 只有已绑定的倒地姿势允许这一帧的负高度。两席不一定在同一帧切换姿势。
+    pub(crate) fn accepts_ground_contact(self, z: f32) -> bool {
+        self.down() && z == Self::GROUND_CONTACT_Z as f32
+    }
+
     /// 5D4C1E 只有后两种姿势查询倒地动作。
     pub(crate) fn down(self) -> bool {
         matches!(self, Self::DownLast | Self::LandingStart)

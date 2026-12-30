@@ -2,7 +2,7 @@
 use super::*;
 
 impl Monster {
-    /// 7B17D1 传入非空七字节块，三个标志和持续时间均为零，沿用完整法阵和 16h。
+    /// 7B17D1 传入非空七字节块，三个标志为零，鼠群持续时间取来源 D5，沿用完整法阵和 16h。
     fn circle_summon(
         &self,
         basis: i32,
@@ -15,7 +15,7 @@ impl Monster {
             level: basis,
             kind: dnf_pvf::summon::Kind::Monster,
             team: self.team().into(),
-            duration: 0,
+            duration: self.piper_child_duration(index).unwrap_or_default(),
             circle: true,
             jump: None,
             position,
@@ -77,7 +77,7 @@ impl Monster {
 
     /// 7B1808…7B1816 沿用队伍、地下城基准等级和方式二。15h 可对应任一组，不能只承认首组。
     pub(super) fn circle_child(&self, id: u16, basis: i32) -> bool {
-        self.data
+        self.piper_child_duration(id).is_some() || self.data
             .hakudo
             .as_ref()
             .is_some_and(|p| p.basis == basis && p.child.0 == id && p.child.1 > 0)

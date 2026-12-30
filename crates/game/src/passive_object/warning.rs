@@ -128,7 +128,7 @@ impl ObjectWorld {
     ) -> Result<u32> {
         let h = w.header;
         let position = h.position.map(i32::from);
-        self.install_warning(
+        self.with_equipment_source(|world| world.install_warning(
             pvf,
             Warning { additional:Vec::new(), rasa: None,
                 tracking: w.tracking,
@@ -147,7 +147,7 @@ impl ObjectWorld {
                 speed: Some(h.speed),
             },
             now,
-        )
+        ))
     }
     /// 离线与组队共用同一个预警实例，只有登记席位时发包。
     pub fn attack_warning(
@@ -584,7 +584,7 @@ impl ObjectWorld {
             _ => anyhow::bail!("unexpected equipment warning mode"),
         };
         let def = Arc::new(ObjectDefinition::load(pvf, effect.index)?);
-        let id = self.install_warning(
+        let id = self.with_equipment_source(|world| world.install_warning(
             pvf,
             Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
@@ -593,7 +593,7 @@ impl ObjectWorld {
                 position: data.position.map(i32::from),
                 right: facing,
                 level: data.level,
-                master: self.owner.map(Key::Character),
+                master: world.owner.map(Key::Character),
                 network: None,
             },
             WarningMarker {
@@ -603,7 +603,7 @@ impl ObjectWorld {
                 speed: Some(data.speed),
             },
             now,
-        )?;
+        ))?;
         self.bind_received_warning(id, p.identity, p.owner.context("missing warning owner")?)
     }
     /// 将预警与实际创建者和发送席位一起保存，接收端不按本地动画时钟创建子对象。
@@ -775,8 +775,10 @@ impl ObjectWorld {
             }
             // 预警和子物件由同一席位控制。所属怪物可能已经换主，不能继承 World 本帧的本地标志。
             let separate = self.instances[i].separate_control;
+            let equipment_source = self.instances[i].equipment_source;
             let child = self.instances.iter_mut().find(|child|child.peer_id==Some(identity))
                 .context("missing warning child identity")?;
+            child.equipment_source = equipment_source;
             child.receive_projectile(identity);
             if separate.is_some() { child.bind_separate_controller(false); }
             self.instances[i].warning = None;

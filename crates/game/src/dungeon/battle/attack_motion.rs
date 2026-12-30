@@ -187,6 +187,7 @@ pub(super) struct Parameters {
     pub(super) eye_level: Option<i32>,
     pub(super) icicle_level: Option<i32>,
     pub(super) skeleton: Option<[i32; 2]>,
+    pub(super) kane: Option<[i32; 3]>,
     glaia: Option<[i32; 4]>,
     pub(super) effects: Vec<(String, Arc<AnimationClip>)>,
     pub(super) lotus: Option<[i32; 4]>,
@@ -241,6 +242,7 @@ impl Parameters {
             _ if knights::expeller_start(id).is_some() => &[0, 4],
             80..=84 | 60002 | 60019 => &[0],
             // 7CB1B7、7CBAF8 和 7CA3C0 通过 +3B0 读取各自的 ETC 槽位。
+            _ if thief::family(id) => &[1], // 87BD29 追击使用 [etc motion] 1
             60003 => &[0,1],
             60004 => &[0,1,2,3,4,5,6,7,8,9],
             711 => &[0, 1],
@@ -412,7 +414,11 @@ impl Parameters {
         let jump = if get_up::has_jump_motion(id) {
             Some((
                 mob.scaled("[jump power]", level)?,
-                mob.scaled("[jump speed]", level)?,
+                // 904618、904633 的两端点缺省值均为 100，909F35…909F55 同时检查两项。
+                match mob.last("[jump speed]") {
+                    Some(_) => mob.scaled("[jump speed]", level)?,
+                    None => 100,
+                },
             ))
         } else {
             None
@@ -471,6 +477,13 @@ impl Parameters {
             skeleton: if native_rtti::skeleton_jump(id) {
                 let row = mob.field("[int data]")?;
                 Some([row.integer(0)?, row.integer(1)?])
+            } else {
+                None
+            },
+            // 7D98A9、7D98B7、7D98CA 依次读取光环半径、期限和移动速度百分比。
+            kane: if id == 1090 {
+                let row = mob.field("[int data]")?;
+                Some([row.integer(3)?, row.integer(4)?, row.integer(5)?])
             } else {
                 None
             },
@@ -722,6 +735,10 @@ impl Monster {
             self.attack_motion.extra = Some(2);
             return &self.data.attack_motion.extra[&2];
         }
+        if self.thief_chasing() && matches!(state,State::Waiting|State::Moving) {
+            self.attack_motion.extra=Some(1);
+            return &self.data.attack_motion.extra[&1];
+        }
         if let Some(slot)=self.tree_body(state) {
             self.attack_motion.extra=Some(slot);
             return &self.data.attack_motion.extra[&slot];
@@ -925,7 +942,7 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(false);
         };
-        Ok(self.rx78.is_some() || self.lantern_runner.is_some() || self.land_rolling() || self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)
+        Ok(self.thief.is_some() && self.data.skills[i].index == 4 || self.rx78.is_some() || self.lantern_runner.is_some() || self.land_rolling() || self.data.darksteel.is_some() && self.data.skills[i].index==2 || self.act_movement.as_ref().is_some_and(|act| act.can_change_height)
             || self.bite_packet().is_some()
             || self
                 .leap(self.data.skills[i].index, self.position())?
@@ -953,6 +970,7 @@ impl Monster {
             || self.knight.is_some() && self.data.skills[i].index <= 1
             && (p.velocity[0] != 0. || self.attack_motion.axes.is_some())
             || self.data.darksteel.is_some() && self.data.skills[i].index==2
+            || self.thief.is_some() && self.data.skills[i].index == 4
             || self.info.monster_index==50071 && self.data.skills[i].index==1 && p.velocity[0]!=0. {
             self.attack_motion.axes=Some(std::array::from_fn(|i|MotionAxis{position:p.position[i],velocity:p.velocity[i],acceleration:p.acceleration[i],acceleration_remaining_ms:p.remaining[i]}));
             return Ok(());
@@ -1019,6 +1037,12 @@ impl Monster {
         let index = self.data.skills[i].index;
         let id = self.info.monster_index;
         let elapsed = now.wrapping_sub(self.attack_motion.started);
+        if self.thief.is_some() && index == 4 {
+            if self.attack_motion.axes.is_some() {
+                self.fly(map, dt.min(elapsed))?;
+            }
+            return Ok(false);
+        }
         // 867920、86798A 两种抓取各有挥空截止帧；先前已经逐帧结算过接触。
         if controller && self.bantu_grab_slot().is_some()
             && self.animation.frame.is_some_and(|f|f>usize::from(index==1)) {

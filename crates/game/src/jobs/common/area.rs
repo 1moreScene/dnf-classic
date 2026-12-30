@@ -17,7 +17,7 @@ pub(crate) struct AreaChange {
 impl CommonSkills {
     /// 场景只在已经收到范围效果时收集可投递的玩家和 APC。
     pub fn has_area_changes(&self) -> bool {
-        self.detonation.is_some() || !self.camouflage_targets.is_empty() || self.dispel.is_some() || self.taunt.is_some() || self.sacrifice.is_some() || !self.area_changes.is_empty()
+        !self.priest_gifts.is_empty() || !self.party_deliveries.is_empty() || self.detonation.is_some() || !self.camouflage_targets.is_empty() || self.dispel.is_some() || self.taunt.is_some() || self.sacrifice.is_some() || !self.area_changes.is_empty()
     }
 }
 
@@ -67,6 +67,7 @@ pub(super) fn icon_layers(
     for layer in range {
         let clip = clips.get(layer).context("missing buff icon clip")?;
         visuals.push(Visual {
+            projected_height: 0.,
             alpha:None,
             path: clip.path,
             animation: clip.start(now)?,

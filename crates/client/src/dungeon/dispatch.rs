@@ -67,6 +67,10 @@ impl DungeonScene {
         local: &mut ActiveCharacter,
         packets: &mut Vec<PeerMessage>,
     ) -> Result<()> {
+        // 本人出手产生的上限附加在本帧生效。05、1A 必须先于新上限下的 0C、0D 到达队友。
+        if local.projection.sync_maximum_bonus(&mut local.player)? {
+            packets.extend(local.drain_notifications());
+        }
         if !self.combat.application.active {
             return Ok(());
         }
@@ -117,9 +121,12 @@ impl DungeonScene {
     ) -> Result<()> {
         self.begin_application_dispatch();
         let mut q = std::mem::take(&mut self.combat.application.local);
+        let start = self.outgoing.len();
         let result = q.dispatch(|value, q| self.deliver_local(local, pvf, value, q));
         self.combat.application.local = q;
-        result
+        result?;
+        // 回送发生在下一次战斗更新前，不能留到 update_with_objects 清空本帧事件以后。
+        self.dispatch_equipment_hits(local, pvf, start)
     }
 
     /// 接收端只对本次已验明的 13h 派发回调。网络阶段不能再次消耗本机余量。
@@ -387,12 +394,16 @@ impl DungeonScene {
 }
 
 #[cfg(test)]
+pub(super) mod absolute;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use dnf_game::character::{StateRequest, casting::Casting, state::CharacterState};
     use dnf_protocol::peer::{
         CREATE_PASSIVE_OBJECT, DESTROY_OBJECT, HP_DAMAGE, SET_STATE, USE_SKILL,
     };
+
     /// 在原技能建立的母弹和子物件上派发本机包，混入创建、动作、销毁和用技回送。
     fn mixed(stop: bool, silver: bool, two_targets: bool) -> Result<()> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");

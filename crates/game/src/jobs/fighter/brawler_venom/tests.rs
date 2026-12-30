@@ -768,3 +768,33 @@ fn fighter_brawler_venom_pvp_and_mist_expiry() -> Result<()> {
     }
     Ok(())
 }
+
+/// 64F425 首次命中记录编号 0、1，收招 6ECE72 取 L8。对照狂犬洛克八件和九件。
+#[test]
+fn fighter_spin_chronicle_contacts() -> Result<()> {
+    let a = archive()?;
+    let rules = EquipmentRules::load(&a)?;
+    let catalog = Catalog::load_runtime(&a)?;
+    let ids = [
+        420503, 410503, 400503, 310098, 370098, 190098, 250098, 130098, 580024,
+    ];
+    for (count, level, power) in [(8, 48, 1791), (9, 54, 3402)] {
+        let mut p = actor(&a, false)?;
+        let gear = rules.test_gear(&a, &catalog, 1, &ids[..count])?;
+        gear.install_modifiers(&mut p.skill_environment.modifier);
+        enter(&mut p, CharacterState::for_job(State::JunkSpin), &[25])?;
+        p.update(350, &Default::default(), None)?;
+        let mut o = p.objects.instances.pop().context("没有投掷物")?;
+        // 收招按第一次记入的编号而非最后一次命中的编号选择等级列。
+        o.level = 1;
+        assert!(o.record_group_hit(TARGET, false).is_some());
+        o.level = 2;
+        assert!(o.record_group_hit(TARGET, false).is_some());
+        enter(&mut p, CharacterState::Standing, &[])?;
+        let slots = p.take_spin_targets();
+        assert_eq!(slots.len(), 1);
+        let poison = &slots[0].1[1];
+        assert_eq!((poison.level, poison.parameters[0]), (level, power));
+    }
+    Ok(())
+}

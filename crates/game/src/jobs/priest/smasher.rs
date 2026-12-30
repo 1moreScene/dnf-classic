@@ -1,4 +1,5 @@
 //! 768020、76D9DB、75DB50。动作推进、抓取关系和投掷产生的碰撞对象分开维护。
+mod body;
 use super::{PriestState, SMASHER};
 use crate::{
     character::{
@@ -10,7 +11,7 @@ use crate::{
         motion_player::AttackSelection,
         movement::{MovementAxisParameters, MovementDirection},
         movement_control::MovementAxisControl,
-        runtime::CharacterRuntime,
+        runtime::{CharacterRuntime, DefenseEvent},
         state::{CharacterState, PauseKind},
     },
     jobs::{basic, player::PlayerEffects},
@@ -18,6 +19,7 @@ use crate::{
     skill::SkillModifierChain,
 };
 use anyhow::{Context, Result};
+pub(crate) use body::Body;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 pub(crate) const EFFECTS: &[&str] = &[
@@ -45,7 +47,7 @@ pub(crate) struct Smasher {
     target: Option<u32>,
     held: Option<Grab>,
     data: [i32; 9],
-    body_damage: [i32; 2],
+    thrown: Option<body::Throw>,
     next_hit: i32,
     release: Option<bool>,
 }
@@ -74,42 +76,112 @@ impl Smasher {
             target: None,
             held: None,
             data: [0; 9],
-            body_damage: [0; 2],
+            thrown: None,
             next_hit: 0,
             release: None,
         })
     }
-    /// 75E7C0 试探阶段首次成功命中可抓取的角色时，以优先级四申请确认。
-    pub fn contact(
-        &mut self,
-        r: &mut CharacterRuntime,
-        target: &mut dyn crate::combat::character_hit::HitCharacter,
-        id: u32,
-    ) -> Result<()> {
-        if r.action.state == state()
-            && self.phase == Phase::Try
-            && self.target.is_none()
-            && Grab::can_confirm(r, target, 1)?
-            && r.queue.request(state(), vec![1, id as i32], 4, true, false)
+    /// 75E7C0 试探需先通过受体的 +30C 和 +32C，不能在非控制端自行确认。
+    pub(crate) fn trying(&self, r: &CharacterRuntime) -> bool {
+        r.action.state == state() && self.phase == Phase::Try && self.target.is_none()
+    }
+
+    /// 75E805 首次有效命中优先级四，角色与怪物沿用同一组合身份。
+    pub(crate) fn contact(&mut self, r: &mut CharacterRuntime, id: u32) {
+        if self.trying(r)
+            && r.queue.pending.is_none()
+            && r.queue
+                .request(state(), vec![1, id as i32], 4, r.controlling, false)
         {
             self.target = Some(id);
         }
-        Ok(())
     }
+
+    /// 仅确认与冲刺阶段保持抓取。75DB50 释放后才排直击。
+    pub(crate) fn target(&self, r: &CharacterRuntime) -> Option<u32> {
+        self.target.filter(|_| {
+            r.action.state == state()
+                && matches!(self.phase, Phase::Catch | Phase::Dash)
+                && !r.hp.dead
+        })
+    }
+
+    /// 5E1C90 的偏移随施放朝向翻转，纵深和身高来自受体本帧。
+    pub(crate) fn follow(&self, r: &CharacterRuntime, key: u32, height: i32) -> Option<[i32; 3]> {
+        if self.target(r) != Some(key) {
+            return None;
+        }
+        let [x, y, z] = r.position();
+        let [dx, dy, dz] = self.offset(r, height);
+        Some([
+            x + if r.resources.facing == MovementDirection::Right {
+                dx
+            } else {
+                -dx
+            },
+            y + dy,
+            z + dz,
+        ])
+    }
+
+    /// 75DC57、75DC70 的释放参数和抓取中断共享。
+    pub(crate) fn release_speed(&self) -> [i32; 3] {
+        [0, self.data[5], self.data[6]]
+    }
+
     /// 76B754 在离开整个动作时解除关联，即使没有正常抛出也要释放目标。
     pub fn exit(
         &mut self,
-        r: &CharacterRuntime,
+        r: &mut CharacterRuntime,
         next: CharacterState,
         effects: &mut PlayerEffects,
-    ) {
+        modifier: &mut SkillModifierChain,
+    ) -> Result<()> {
         if r.action.state == state() && next != state() {
+            // 76B758 只在已进入抛出段后发 0 号保护消息，期限在退出时读取。
+            if self.phase == Phase::Throw {
+                let duration = r
+                    .skills
+                    .skills
+                    .get(&SMASHER)
+                    .context("missing smasher")?
+                    .static_data(4, Some(modifier));
+                r.start_defense_event(DefenseEvent::DisableDamageBox, duration)?;
+            }
             effects.clear_phase();
             if self.held.is_some() {
                 self.release = Some(false);
             }
             self.target = None;
         }
+        Ok(())
+    }
+
+    /// 77A190、77A1AC 在活动对象注销时清 +347C，不抢占当前动作。离线对打传入自己的临时编号。
+    pub(crate) fn retain_target(&mut self, scene: &[crate::action::Candidate]) {
+        let Some(key) = self
+            .target
+            .or_else(|| self.held.map(|g| g.target))
+            .or_else(|| self.thrown.as_ref().filter(|t| !t.created).map(|t| t.key))
+        else {
+            return;
+        };
+        let id = [(key >> 16) as u16, key as u16];
+        if id[0] != 0 && !scene.iter().any(|c| c.network == Some(id)) {
+            self.target = None;
+            self.held = None;
+            self.release = None;
+            self.thrown = None;
+        }
+    }
+
+    /// 已注销的受体不能在下一房间按复用的编号被再度绑定。
+    pub(crate) fn leave_room(&mut self) {
+        self.target = None;
+        self.held = None;
+        self.release = None;
+        self.phase = Phase::Try;
+        self.thrown = None;
     }
     /// 受击者在冲刺的每轮命中历史中都要排除。
     fn reset_hits(&self, r: &mut CharacterRuntime) {
@@ -117,14 +189,36 @@ impl Smasher {
         history.reset_for_attack();
         if let Some(id) = self.target {
             // +48 的组合身份用作状态参数。命中历史必须和角色碰撞入口使用同一归属键。
-            let key = if r.regeneration_scene.pvp_elapsed_ms.is_some() {
-                crate::combat::hit_history::HitHistory::party_target([(id >> 16) as u16, id as u16])
-            } else {
-                id
+            let key = match (id >> 16) as u16 {
+                0x111 => crate::combat::hit_history::HitHistory::party_target([
+                    (id >> 16) as u16,
+                    id as u16,
+                ]),
+                0x211 => u32::from(id as u16),
+                _ => id,
             };
             history.objects.insert(key);
         }
     }
+    /// 768020、7680BE、76D9DB 在撤下旧动作前拒绝乱序或重复阶段。
+    pub(crate) fn accepts(&self, r: &CharacterRuntime, args: &[i32]) -> bool {
+        if !r.skills.skills.get(&SMASHER).is_some_and(|s| s.level > 0) {
+            return false;
+        }
+        let active = r.action.state == state();
+        match args {
+            [0] => !active,
+            [1, id] => {
+                active
+                    && self.phase == Phase::Try
+                    && self.target.is_none_or(|key| key == *id as u32)
+            }
+            [2] => active && self.phase == Phase::Catch,
+            [3, 0 | 1] => active && self.phase == Phase::Dash,
+            _ => false,
+        }
+    }
+
     /// 76D9DB 按收到的参数选择阶段和攻击，不在切换阶段时重新扣蓝。
     pub fn enter(
         &mut self,
@@ -148,10 +242,12 @@ impl Smasher {
         let bonus = entry.arguments.get(1) == Some(&1);
         let skill = r.skills.skills.get(&SMASHER).context("missing smasher")?;
         self.data = std::array::from_fn(|i| skill.static_data(i as i32, Some(modifier)));
-        let level: [i32; 6] = std::array::from_fn(|i| if i % 2 == 0 {
-            skill.fixed_damage(i as i32, Some(modifier))
-        } else {
-            skill.attack_percent(i as i32, Some(modifier))
+        let level: [i32; 6] = std::array::from_fn(|i| {
+            if i % 2 == 0 {
+                skill.fixed_damage(i as i32, Some(modifier))
+            } else {
+                skill.attack_percent(i as i32, Some(modifier))
+            }
         });
         self.phase = phase;
         let now = r.resources.now_ms;
@@ -160,6 +256,8 @@ impl Smasher {
         match phase {
             Phase::Try => {
                 self.target = None;
+                self.thrown = None;
+                self.release = None;
                 basic::begin_motion(r, 7, self.attacks[0])?;
                 r.resources.play("PR_SCATCH");
             }
@@ -189,22 +287,32 @@ impl Smasher {
                 let attack = &mut r.resources.motions.attack;
                 basic::set_skill_damage(attack, level[1], level[0])?;
                 if bonus {
-                    attack.damage_bonus = level[1] * (100 + self.data[8]) / 100 - 100;
+                    basic::multiply_skill_damage(attack, self.data[8]);
                 }
                 self.reset_hits(r);
-                self.body_damage = [level[5], level[4]];
+                self.thrown = self
+                    .target
+                    .map(|id| body::Throw::new(id, level[5], level[4]))
+                    .transpose()?;
                 self.release = Some(true);
                 let right = facing == MovementDirection::Right;
-                world.effects.push(self.effects[usize::from(bonus)].place(
-                    now,
-                    r.position(),
-                    right,
-                )?);
+                // 76DFF3…76E0BF 强化抛出仅将主体垂直展开，负层跟随同一图形的锚点与寿命。
+                let mut effect =
+                    self.effects[usize::from(bonus)].independent(now, r.position(), right)?;
                 if bonus {
-                    world
-                        .effects
-                        .push(self.effects[2].place(now, r.position(), right)?);
+                    effect.animation.set_flip_type(2);
+                    effect
+                        .attached
+                        .push(crate::passive_object::AttachedAnimation {
+                            offset: [0; 2],
+                            scale: 1.,
+                            ground: false,
+                            path: self.effects[2].path.into(),
+                            clock: self.effects[2].start(now)?,
+                            layer: -1,
+                        });
                 }
+                world.effects.push(effect);
                 r.resources.play("PR_STHROW");
             }
         }
@@ -241,6 +349,7 @@ impl Smasher {
                 stopped,
             ],
         )?;
+        r.action.current_attack_skill = SMASHER;
         basic::finish_motion(r, entry)?;
         if phase == Phase::Throw {
             effects.clear_phase();
@@ -350,10 +459,7 @@ impl Smasher {
             }
             self.target = None;
             self.release = None;
-            if r.action.state == state() {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, r.controlling, false);
-            }
+            self.thrown = None;
             return Ok(None);
         }
         if self.release != Some(false) && t.action.state == CharacterState::Down {
@@ -364,35 +470,22 @@ impl Smasher {
             self.target = None;
             grab.release(map, r, t, self.data[5], self.data[6])?;
             if t.controlling {
-                target.apply_state_notification(out)?;
+                target.apply_state_notification(out.as_deref_mut())?;
             }
             // 75DB6E 对 +347C 的被抛者检查控制权，状态四在 75DD1C 的直击前发送。
             if thrown && target.runtime.controlling {
-                let t = &target.runtime;
-                let right = r.resources.facing == MovementDirection::Right;
-                world.create(
-                    self.body.clone(),
-                    t.position().map(|v| v as f32),
-                    !right,
-                    r.resources.now_ms,
-                )?;
-                let body = world.instances.last_mut().context("missing body object")?;
-                body.body_target = Some(id);
-                body.history.objects.insert(id);
-                basic::set_skill_damage(
-                    body.attack.as_mut().context("missing body attack")?,
-                    self.body_damage[0],
-                    self.body_damage[1],
-                )?;
-                let [x, y, z] = r.position();
-                return Ok(Some(crate::collision::CollisionBox::from_bounds([
-                    if right { x + 80 } else { x - 80 },
-                    y,
-                    z + 64,
-                    0,
-                    0,
-                    0,
-                ])));
+                let contact = self.thrown.as_mut().and_then(|t| t.contact(r));
+                if out.is_none() {
+                    self.install(
+                        world,
+                        r.network_identity,
+                        Body::character(&target.runtime, id),
+                        None,
+                        true,
+                        r.resources.now_ms,
+                    )?;
+                }
+                return Ok(contact);
             }
         }
         Ok(None)

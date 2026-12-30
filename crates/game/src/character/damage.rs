@@ -49,16 +49,21 @@ impl DamageRuntime {
     /// 4C1C82 → 4C5DB0 → 5E5F30。每次以当时的整数伤害分担，+40C 的请求不再触发受击。
     pub(crate) fn adjust_damage(&self, damage:i32, reductions:impl Iterator<Item=(u64,i32)>)->i32 {
         if self.deals.is_empty() {return self.brawler.adjust_damage(damage,reductions);}
+        self.adjust_damage_with(damage, reductions, |_, value| value)
+    }
+    /// 4C5DB0 依次合并慢速光环、守护徽章与已有的减伤及网，保持各自的整数截断点。
+    pub(crate) fn adjust_damage_with(&self, damage: i32, reductions: impl Iterator<Item=(u64,i32)>, mut before: impl FnMut(u64, i32) -> i32) -> i32 {
         let mut shares=self.deals.iter().peekable();
         self.brawler.adjust_damage_with(damage,reductions,|order,mut value|{
             while let Some(a)=shares.next_if(|a|a.order<order) {
+                value = before(a.order, value);
                 if let Some(source)=a.source.upgrade() {
                     let amount=value.wrapping_mul(a.percent)/100;
                     value=value.wrapping_sub(amount);
                     source.fetch_add(amount,std::sync::atomic::Ordering::Relaxed);
                 }
             }
-            value
+            before(order, value)
         })
     }
     /// 没有次序相关的受击附加时仍走原来的快速路径。
@@ -67,6 +72,8 @@ impl DamageRuntime {
 
 pub struct DamageRuntime {
     deals:Vec<CNDamageDealFromSlowAura>,
+    /// 77B540 由每个实际命中的来源持有，收到 1A 后开始修改关系。
+    pub(crate) contrition: Vec<std::sync::Weak<std::sync::OnceLock<()>>>,
     /// 6E2886 的临时物理暴击修正，由附加效果持有，过期、换房或注销立即失效。
     pub(crate) critical_vulnerability:std::sync::Weak<std::sync::OnceLock<f32>>,
     pub(crate) brawler: crate::jobs::fighter::brawler_strikes::Target,
@@ -145,6 +152,7 @@ impl DamageRuntime {
         Self {
             deals:Vec::new(),
             gravity_was_active: false,
+            contrition: Vec::new(),
             critical_vulnerability:Default::default(),
             brawler: Default::default(),
             frames,
@@ -241,6 +249,15 @@ impl HitPause {
 }
 
 impl CharacterRuntime {
+    /// 4C9960 在受击和预读硬直时间时均叠加受体当前的恢复倍率。
+    pub(crate) fn knockback_recovery(&self) -> Result<i32> {
+        let bonus = self.damage.brawler.recovery_bonus();
+        if bonus == 0. { return Ok(self.damage.recovery); }
+        let mut value = self.attributes.get("[hit recovery]")?;
+        value.multiplier += bonus;
+        Ok(value.integer())
+    }
+
     /// 原 942D75..942DBE 在调用职业状态入口之前暂时解除对象暂停，方向参数才能安装。
     pub fn suspend_hit_pause_for_state(&mut self) -> Result<Option<HitPause>> {
         let pause = self.hit_pause.take();
@@ -432,12 +449,7 @@ impl CharacterRuntime {
         };
         let mut seek = None;
         if request.state == CharacterState::Knockback {
-            let bonus = self.damage.brawler.recovery_bonus();
-            let recovery = if bonus != 0. {
-                let mut value = self.attributes.get("[hit recovery]")?;
-                value.multiplier += bonus;
-                value.integer()
-            } else { self.damage.recovery };
+            let recovery = self.knockback_recovery()?;
             let motion = self.damage.knockback(args, recovery)?;
             self.resources.facing = direction;
             self.set_damage_movement(motion.speed, motion.acceleration, true, direction)?;
@@ -576,13 +588,16 @@ impl CharacterRuntime {
             if !paused && self.request_dead_after_landing() {
                 return Ok(());
             }
-            let protected = !self.hp.dead && self.down_recovery_due();
+            // 4CC0D4 先推进附加，4CCC34 才请求起身。当前帧的角色附加在命令阶段更新，
+            // 已经截获致死请求时，先让落地回调读完 +530，避免起身动作提前取走恢复阶段。
+            let waiting = !self.hp.dead && self.common_skills.awaiting_damage_landing();
+            let protected = !waiting && !self.hp.dead && self.down_recovery_due();
             let landed = !paused
                 && self.physics.axes[2].velocity <= 0.
                 && self.vertical_motion == AxisMotionState::Blocked;
             if phase == DamagePhase::Recovery {
                 // 4CCC0E 的保护分支与动画结束位无关，不受前两段的落地暂停门限制。
-                if !protected && (paused || !frame.is_some_and(|motion| motion.finished)) {
+                if waiting || !protected && (paused || !frame.is_some_and(|motion| motion.finished)) {
                     return Ok(());
                 }
             } else if !landed {
@@ -683,21 +698,33 @@ impl DamageRuntime {
     ) -> Result<crate::combat::hit_reaction::KnockbackMotion> {
         ensure!(args.len() >= 3, "missing knockback arguments");
         self.knockback_motion = args[2];
-        let motion = KnockbackContext {
-            kind: args.get(5).copied().unwrap_or(0),
-            no_push: args.get(3) == Some(&2),
-            hit_scale: (f64::from(args[1]) * f64::from(0.01_f32)) as f32,
+        let motion = self.knockback_motion_for(
+            args.get(5).copied().unwrap_or(0), args.get(3) == Some(&2),
+            (f64::from(args[1]) * f64::from(0.01_f32)) as f32,
+            recovery, args.get(4).copied().unwrap_or(0),
+        )?;
+        self.knockback_duration_ms = motion.duration_ms;
+        Ok(motion)
+    }
+
+    /// 4C9960 和 75F894 的 +540 共用只读计算。预读不会写入受击序号或计时。
+    pub(crate) fn knockback_motion_for(
+        &self, kind: i32, no_push: bool, hit_scale: f32, recovery: i32,
+        attacker_recovery_reduction: i32,
+    ) -> Result<crate::combat::hit_reaction::KnockbackMotion> {
+        KnockbackContext {
+            kind,
+            no_push,
+            hit_scale,
             recovery,
             recovery_multiplier: 1.,
             damage_motion_bonus: self.protection.as_ref().map_or(0, |(rules, state)| {
                 state.hit_recovery_bonus(DamageMotionContext::PVP, &rules.hit_recovery)
             }),
-            attacker_recovery_reduction: args.get(4).copied().unwrap_or(0),
+            attacker_recovery_reduction,
             push_enabled: true,
         }
-        .motion(self.rule)?;
-        self.knockback_duration_ms = motion.duration_ms;
-        Ok(motion)
+        .motion(self.rule)
     }
 
     /// 4CA65E…4CADCD 输入和输出沿用原状态 4 的方向、阶段、击飞速度和高度差。

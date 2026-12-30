@@ -96,6 +96,8 @@ fn apply(
                 match message {
                     Notification::StartMap(v) => json!(v),
                     Notification::DungeonInfo(v) => json!(v),
+                    Notification::DeathTowerInfo { dungeon_index, floors } => json!({ "dungeon_index": dungeon_index, "floors": floors }),
+                    Notification::StartDeathTowerMap { floor, map_random_seed, map } => json!({ "floor": floor, "map_random_seed": map_random_seed, "map": map }),
                     Notification::FinishLoading => Value::Null,
                 }
             }

@@ -550,3 +550,79 @@ fn gunner_mechanic_air_hover() -> Result<()> {
     }
     Ok(())
 }
+
+/// 7CCBCE 的治疗机器人只查己方有缺口的角色。经真实 16h 和空投落地，不直接切换攻击状态。
+#[test]
+fn monster_slot_air_healers() -> Result<()> {
+    use crate::passive_object::mechanic_air::Flight;
+    let (pvf, maps) = antberr_archive();
+    for index in [60016, 60017] {
+        let (room, mut b, _) = placement_with_maps(pvf, maps, 10002, 4, 62)?;
+        let [x, y, _] = b.monsters[0].position();
+        b.monsters.clear();
+        b.install_control(11, None, 0);
+        let actor = [0x111, 11];
+        let mut p = PlayerCharacter::load_job(pvf, 2, [x as f32, y as f32, 0.], 0, 0, 60, 3)?;
+        p.runtime.network_identity = Some(actor);
+        p.runtime.controlling = true;
+        p.objects.install_scene(actor, false, [].into());
+        p.install_skills(pvf, &[[59, 3]])?;
+        p.update(0, &Default::default(), None)?;
+        let f = Flight {
+            index,
+            position: [x, y, 400],
+            level: 51,
+            parent: 123,
+            right: true,
+            range: [0; 2],
+        };
+        let id = b.summon(
+            pvf,
+            &room.collision,
+            &mut p,
+            f.packet(actor, 0, [u16::MAX; 2]),
+            1,
+        )?[0];
+        b.install_air_unit(pvf, &p, id, &f, 1)?;
+        let m = &mut b.monsters[0];
+        m.set_master(Some(11), 1);
+        m.audit_attack_entries = Some(Default::default());
+        let mut recovered = false;
+        for now in (1..=12001).step_by(20) {
+            let [x, y, _] = b.monsters[0].position();
+            p.runtime.physics.axes[0].position = (x + 40) as f32;
+            p.runtime.physics.axes[1].position = y as f32;
+            p.runtime.resources.now_ms = now;
+            p.runtime.hp.value = p.runtime.attributes.integer("[hp max]")?;
+            p.usage.mp.value = p.skill_environment.maximum_mp;
+            if now > 2001 {
+                if index == 60016 {
+                    p.runtime.hp.value /= 2;
+                } else {
+                    p.usage.mp.value /= 2;
+                }
+            }
+            b.update(&mut p, &room.collision, now, &[])?;
+            let m = &b.monsters[0];
+            if now <= 2001 {
+                assert!(m.audit_attack_entries.as_ref().unwrap().is_empty());
+            }
+            if !p.runtime.damage.delayed.is_empty() {
+                assert_eq!(m.control.target, Some(crate::action::Key::Character(actor)));
+                assert_eq!(p.runtime.damage.delayed.len(), 1);
+                recovered = true;
+                break;
+            }
+        }
+        let m = &b.monsters[0];
+        assert!(
+            m.audit_attack_entries.as_ref().unwrap().contains_key(&0),
+            "{index} {:?} {:?} {:?}",
+            m.state,
+            m.position(),
+            m.control.target
+        );
+        assert!(recovered, "{index} 未交付恢复");
+    }
+    Ok(())
+}

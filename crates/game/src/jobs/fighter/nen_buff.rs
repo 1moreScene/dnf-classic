@@ -116,6 +116,7 @@ pub(in crate::jobs) fn enter(
         };
         if let Some(target) = target.filter(|k| Some(*k) != r.network_identity) {
             r.common_skills.party_effect = Some(PartyEffect {
+                priest: None,
                 target,
                 skill: id,
                 nen: Some(buff),

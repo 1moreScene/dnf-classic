@@ -43,6 +43,18 @@ fn alpha(ms: i32, duration: i32) -> u8 {
     (ms.clamp(0, duration) * 255 / duration) as u8
 }
 
+mod tower;
+pub(super) use tower::TowerWindow;
+
+/// 75 的授权和悬停状态由普通通关和塔共用，授权时间分别由 73、158 确定。
+#[derive(Default)]
+struct Actions {
+    rights: Option<bool>,
+    hovered: Option<u8>,
+    hover_ms: i32,
+    submitted: Option<u8>,
+}
+
 pub(super) struct ResultWindow {
     pub(super) reward: ClearReward,
     layout: dnf_pvf::sd::Document,
@@ -58,10 +70,7 @@ pub(super) struct ResultWindow {
     paid_items: [Vec<(u32, u32)>; 4],
     paid_pending: Option<u8>,
     paid_at: [Option<i32>; 4],
-    rights: Option<bool>,
-    hovered: Option<u8>,
-    hover_ms: i32,
-    submitted: Option<u8>,
+    actions: Actions,
     closed: Option<i32>,
     cards_at: i32,
 }
@@ -86,10 +95,7 @@ impl ResultWindow {
             paid_items: Default::default(),
             paid_pending: None,
             paid_at: [None; 4],
-            rights: None,
-            hovered: None,
-            hover_ms: 0,
-            submitted: None,
+            actions: Default::default(),
             closed: None,
             cards_at: 0,
         };
@@ -176,7 +182,7 @@ impl ResultWindow {
 
     /// AA3730 使用类型 1，免费牌和黄金牌独立选择，超时仅自动选免费牌。
     fn choose_paid(&mut self, card: u8) -> Option<(u16, Vec<u8>)> {
-        if self.rights.is_none()
+        if self.actions.rights.is_none()
             || !(self.cards_at..self.cards_at + CARD_WAIT).contains(&self.elapsed)
             || self.reward.cost == 0
             || self.paid_pending.is_some()
@@ -208,8 +214,8 @@ impl ResultWindow {
 
     /// 419FB4 → AA7A20 收到 73 才进入阶段六。疲劳出现零则禁用前两项，空席为 FFFF。
     pub(super) fn rights(&mut self, values: [u16; 4]) {
-        if self.dealing && self.elapsed == self.cards_at && self.rights.is_none() {
-            self.rights = Some(!values.contains(&0));
+        if self.dealing && self.elapsed == self.cards_at && self.actions.rights.is_none() {
+            self.actions.rights = Some(!values.contains(&0));
             self.last_wall = None;
         }
     }
@@ -229,7 +235,7 @@ impl ResultWindow {
 
     /// AA5F71 已有免费牌、等待自己应答或该牌已被占用时不再提交。
     fn choose(&mut self, card: u8) -> Option<(u16, Vec<u8>)> {
-        if self.rights.is_none()
+        if self.actions.rights.is_none()
             || self.pending.is_some()
             || self.owners.contains(&self.seat)
             || self.owners.get(usize::from(card)) != Some(&u8::MAX)
@@ -244,7 +250,7 @@ impl ResultWindow {
     pub(super) fn update(&mut self, wall: i32) -> Option<(u16, Vec<u8>)> {
         let delta = wall.wrapping_sub(self.last_wall.replace(wall).unwrap_or(wall)).max(0);
         self.elapsed = self.elapsed.saturating_add(delta);
-        if self.rights.is_none() {
+        if self.actions.rights.is_none() {
             let limit = if self.dealing { self.cards_at } else { self.cards_at - DEAL };
             self.elapsed = self.elapsed.min(limit);
             return None;
@@ -295,7 +301,7 @@ impl ResultWindow {
             t if t < RANK => "score",
             t if t < EXPERIENCE => "rank",
             _ if !self.dealing => "experience",
-            _ if self.rights.is_none() => "deal",
+            _ if self.actions.rights.is_none() => "deal",
             t if t >= self.fade_at() + EPLP_DELAY => "finished",
             _ if self.owners.contains(&self.seat) => "revealed",
             _ => "cards",
@@ -306,14 +312,14 @@ impl ResultWindow {
 impl DungeonScene {
     /// AA2A99、AA7B9E 的评分和翻牌占满画面。AA79B1 的第九阶段只占右上角。
     pub(crate) fn fullscreen_result(&self) -> bool {
-        self.combat.window.as_ref().is_some_and(|w| {
+        self.combat.tower_window.as_ref().is_some_and(|w|w.actions.rights.is_none()) || self.combat.window.as_ref().is_some_and(|w| {
             (OPEN..w.fade_at() + CARD_FADE).contains(&w.elapsed)
         })
     }
 
     /// 组队成员只消费频道同步的动作，避免向频道回发同一命令。
     pub(crate) fn eplp_received(&mut self, action: u8) {
-        if let Some(w) = &mut self.combat.window {
+        if let Some((w,_)) = self.result_actions() {
             w.hovered = Some(action);
         }
     }
@@ -328,12 +334,23 @@ impl DungeonScene {
         self.eplp(action.map(|i| i as u8), false);
     }
 
+    /// 普通翻牌淡出或塔收到 158 后，才允许本机提交选择。
+    fn result_actions(&mut self)->Option<(&mut Actions,i32)> {
+        if let Some(w)=&mut self.combat.tower_window {
+            w.actions.rights?;
+            return Some((&mut w.actions,w.elapsed));
+        }
+        let w=self.combat.window.as_mut()?;
+        if w.stage()!="finished" {return None;}
+        Some((&mut w.actions,w.elapsed))
+    }
+
     /// AA4560 的悬停和点击共用 75，悬停消息间隔至少 500 毫秒。
     pub(crate) fn eplp(&mut self, action: Option<u8>, click: bool) {
-        let Some(w) = self.combat.window.as_mut() else {
+        let Some((w,elapsed)) = self.result_actions() else {
             return;
         };
-        if w.stage() != "finished" || w.submitted.is_some() {
+        if w.submitted.is_some() {
             return;
         }
         let Some(i) = action.filter(|&i| i == 2 || (i < 2 && w.rights == Some(true))) else {
@@ -341,11 +358,11 @@ impl DungeonScene {
         };
         if click {
             w.submitted = Some(i);
-        } else if w.hovered == Some(i) || w.elapsed - w.hover_ms < 500 {
+        } else if w.hovered == Some(i) || elapsed - w.hover_ms < 500 {
             return;
         }
         w.hovered = Some(i);
-        w.hover_ms = w.elapsed;
+        w.hover_ms = elapsed;
         self.commands.push((
             dnf_protocol::dungeon::EPLP_COMMAND,
             vec![if click { 1 } else { 2 }, i],
@@ -355,7 +372,7 @@ impl DungeonScene {
     /// 保存普通重试的地下城和难度，回城重开选图后再次通过入场检查。
     pub(crate) fn retry_request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         Some(dnf_protocol::dungeon::SelectDungeon {
-            dungeon_index: self.entry.layout()?.info.dungeon_index,
+            dungeon_index: self.entry.dungeon_index()?,
             dungeon_difficulty: self.entry.difficulty(),
             mode: 0,
         })
@@ -393,6 +410,17 @@ impl DungeonScene {
         gold: u32,
         leader: bool,
     ) -> Result<()> {
+        if let Some(w)=&self.combat.tower_window {
+            if self.fullscreen_result() {scene.begin_modal();}
+            let mut panel=Panel {scene, assets, opacity:255};
+            if w.actions.rights.is_some() {return panel.eplp(&w.actions,leader);}
+            let mut players=[None;4];
+            players[usize::from(self.local_seat.unwrap_or(0))]=Some(character);
+            for member in &self.others {
+                players[usize::from(member.seat)]=members.get(&member.active.actor_id);
+            }
+            return panel.tower(w,font,players,self.local_seat.unwrap_or(0));
+        }
         let Some(w) = &self.combat.window else {
             return Ok(());
         };
@@ -409,7 +437,7 @@ impl DungeonScene {
         };
         if !w.dealing {
             panel.score(w, &self.report, self.combat.battle.score.hit_count())?;
-        } else if w.rights.is_none() {
+        } else if w.actions.rights.is_none() {
             panel.deal(w.elapsed - w.cards_at + DEAL)?;
         } else if w.elapsed < w.fade_at() + CARD_FADE {
             let mut players = [None; 4];
@@ -419,7 +447,7 @@ impl DungeonScene {
             }
             panel.cards(w, font, players, gold)?;
         } else if w.stage() == "finished" {
-            panel.eplp(w, leader)?;
+            panel.eplp(&w.actions, leader)?;
         }
         Ok(())
     }
@@ -650,7 +678,7 @@ impl Panel<'_> {
         Ok(())
     }
     /// AA4560、EC0708 和 EC0720。面板、发光叠层和按钮分别按各自的原点定位。
-    fn eplp(&mut self, w: &ResultWindow, leader: bool) -> Result<()> {
+    fn eplp(&mut self, w: &Actions, leader: bool) -> Result<()> {
         self.sprite(EPLP, 0, [352, 22])?;
         for (i, y) in EPLP_Y.into_iter().enumerate() {
             if w.hovered == Some(i as u8) {

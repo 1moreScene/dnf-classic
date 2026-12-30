@@ -24,6 +24,7 @@ fn swordman_dispel_keiga() -> Result<()> {
     }
     let c = &p.runtime.common_skills;
     assert!(c.active(84) && c.active(18) && c.has_dispellable());
+    assert!(p.ai_skill_on(18) && p.ai_skill_on(84));
     assert!(c.barrier.is_some());
     assert_eq!(c.status_changes(4100).count(), 0);
     p.runtime.hp.dead = true;
@@ -37,6 +38,7 @@ fn swordman_dispel_keiga() -> Result<()> {
     p.disenchant()?;
     let c = &p.runtime.common_skills;
     assert!(c.active(18) && !c.active(84) && !c.has_dispellable());
+    assert!(p.ai_skill_on(18) && !p.ai_skill_on(84));
     assert!(c.barrier.is_none());
     assert!(!c.changes().any(|v| v.kind == 27));
     assert!(c.changes().any(|v| v.kind == 11));

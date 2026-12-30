@@ -72,10 +72,11 @@ impl DungeonScene {
         let repeat = stk.projectile.as_deref().is_some_and(|item| source.active.player.double_throw_active(item));
         if r.network_identity != Some(packet.identity)
             || r.hp.dead
-            || !stk.usable_in_dungeon(
+            || !stk.usable_in_room(
                 packet.item,
                 r.level.into(),
                 dnf_game::inventory::unix_seconds(),
+                self.entry.tower_floor().and_then(|_|self.entry.script().tower_consumables_only()),
             )
             || source
                 .last_item
@@ -204,10 +205,10 @@ impl DungeonScene {
         if let Some(WeaponPotion::Circle { index, data }) = enchant {
             let (_, doc) = PassiveObjectDocument::load(pvf, index.into())?;
             ensure!(doc.basic_motion.is_none(), "unexpected circle animation");
-            let mut circle = Circle::new(packet, seat, group, index, data);
             if let Some(i) = remote {
-                self.others[i].circle = Some(circle);
+                self.others[i].permit_circle(packet, group, index, data);
             } else {
+                let mut circle = Circle::new(packet, seat, group, index, data);
                 let r = &mut local.player.runtime;
                 let id = [passive_network(seat), local.player.objects.allocate_id()?];
                 circle.packet.identity = id;
@@ -280,7 +281,20 @@ pub(super) struct Circle {
     hit: Vec<[u16; 2]>,
 }
 
+impl super::party::Member {
+    /// 同一发送席可以同时控制玩家和多名 APC。每个实际使用者只保留本次 18h 的许可。
+    pub(super) fn permit_circle(&mut self, user: UseItemPacket, team: u16, index: u16, data: [i32; 3]) {
+        self.circles.retain(|c| c.owner() != Some(user.identity));
+        self.circles.push(Circle::new(user, self.seat, team, index, data));
+    }
+}
+
 impl Circle {
+    /// 15h 的所有者是使用者双标识，不能只按控制席位和物件号选择。
+    pub(super) fn owner(&self) -> Option<[u16; 2]> {
+        self.packet.owner
+    }
+
     /// 595050 从物品记录取编号，追加区按 595904 和 595978 的三项整数传输。
     fn new(user: UseItemPacket, seat: u8, group: u16, index: u16, data: [i32; 3]) -> Self {
         Self {
@@ -355,6 +369,25 @@ impl Circle {
 }
 
 impl DungeonScene {
+    /// 595066 由控制席创建，18h 已在本帧收集。与玩家共用实例号、半径、队伍和三种后续消息。
+    pub(super) fn cast_apc_circles(&mut self, local: &mut ActiveCharacter, now: i32) -> Result<()> {
+        let seat = self.local_seat.unwrap_or_default();
+        for i in 0..self.combat.battle.apcs.len() {
+            let a = &mut self.combat.battle.apcs[i];
+            let Some((user, index, data)) = a.take_item_circle() else { continue };
+            let r = &a.player.runtime;
+            if !r.controlling || a.acknowledged || a.unsummoning() || r.hp.dead {
+                continue;
+            }
+            let mut circle = Circle::new(user, seat, a.team, index, data);
+            circle.packet.identity = [passive_network(seat), local.player.objects.allocate_id()?];
+            circle.packet.position = r.position().map(|n| n as i16);
+            circle.packet.direction = (r.resources.facing == MovementDirection::Right).into();
+            self.cast_circle(local, circle, now)?;
+        }
+        Ok(())
+    }
+
     /// 6B6F60 创建后只扫描一次。按创建、各目标命中、销毁的顺序提交给同房间成员。
     fn cast_circle(
         &mut self,
@@ -409,10 +442,10 @@ impl DungeonScene {
         if hit.stuck || hit.contact_x_bits != 0 || hit.contact_remaining != [0; 5] {
             return Ok(false);
         }
-        let mut circle = self.others[sender]
-            .circle
-            .take()
+        let circles = &mut self.others[sender].circles;
+        let i = circles.iter().position(|c| c.identity() == Some(hit.attacker))
             .context("missing circle")?;
+        let mut circle = circles.swap_remove(i);
         let applied = if let Some(m) = std::iter::once(local)
             .chain(self.others.iter_mut().map(|m| &mut m.active))
             .find(|m| m.player.runtime.network_identity == Some(hit.target))
@@ -435,7 +468,7 @@ impl DungeonScene {
         } else {
             false
         };
-        self.others[sender].circle = Some(circle);
+        self.others[sender].circles.push(circle);
         Ok(applied)
     }
 }

@@ -485,12 +485,15 @@ impl PassiveObject {
                         },
                         &mut m.visual,
                     )?;
+                    // 66C8CB 的最后一次检查关闭攻击，只有创建参数中的 rounds 轮可结算。
+                    self.begin_contact_series(usize::from(m.payload.rounds));
                     m.gatling.start(500);
                     m.shake.start(500);
                     m.missile.start(1000);
                     m.laser.start(5000);
                 }
                 (Instance::Body(m), Some(3), 4, []) => {
+                    self.notified_contacts = None;
                     self.attack_enabled = false;
                     res.body.as_ref().unwrap().update(
                         self,

@@ -68,6 +68,68 @@ fn at_ranger_ice_room_contact() -> Result<()> {
     room_contact(2, 42003, 5, 1)
 }
 
+/// 一帧跨过拔枪和收招时，先交付发射动作创建的子弹，再让对侧退出动作。
+#[test]
+fn gunner_ammo_shot_before_exit() -> Result<()> {
+    use dnf_protocol::peer::{ObjectMessage, SET_STATE};
+    let (pvf, maps) = antberr_archive();
+    let (room, _, _) = placement_with_maps(pvf, maps, 3, 0, 1)?;
+    for job in [2, 5] {
+        let point = [300, 300, 0];
+        let mut p = elemental_shooter(pvf, point, true, 2, job, 4)?;
+        let mut mirror = elemental_shooter(pvf, point, false, 2, job, 4)?;
+        p.update(1000, &Default::default(), Some(&room.collision))?;
+        let mut wire = vec![];
+        p.apply_before_collisions(Some(&mut wire))?;
+        p.objects.publish_creations(0, &mut wire)?;
+        wire.retain(|m| matches!(m.opcode, CREATE_PASSIVE_OBJECT | SET_STATE));
+        assert_eq!(wire.iter().map(|m| m.opcode).collect::<Vec<_>>(),
+            [CREATE_PASSIVE_OBJECT, SET_STATE], "job={job}");
+        for msg in wire {
+            let packet = ObjectMessage::decode(&msg, [0; 2], [0x111, 11], |_| None)?.unwrap();
+            assert!(mirror.receive_object(packet, 0, &room.collision, &mut None)?);
+        }
+        assert_eq!(mirror.runtime.action.state, CharacterState::Standing);
+        assert_eq!(mirror.objects.instances.len(), 1);
+        assert!(mirror.objects.instances[0].elemental_bullet());
+    }
+    Ok(())
+}
+
+/// 枪口已在边界外时，一帧完成普通弹的创建、地形爆炸和父弹注销。
+#[test]
+fn gunner_ammo_wall_at_muzzle() -> Result<()> {
+    use crate::character::movement::MovementDirection;
+    let (pvf, maps) = antberr_archive();
+    let (room, _, _) = placement_with_maps(pvf, maps, 3, 0, 1)?;
+    for job in [2, 5] {
+        let mut p = elemental_shooter(pvf, [32, 300, 0], true, 1, job, 4)?;
+        let mut mirror = elemental_shooter(pvf, [32, 300, 0], false, 1, job, 4)?;
+        for actor in [&mut p, &mut mirror] {
+            actor.runtime.resources.facing = MovementDirection::Left;
+        }
+        p.update(180, &Default::default(), Some(&room.collision))?;
+        let mut wire = vec![];
+        p.apply_before_collisions(Some(&mut wire))?;
+        p.objects.publish_creations(0, &mut wire)?;
+        wire.extend(p.objects.take_messages());
+        p.objects.publish_removals(&mut wire)?;
+        wire.retain(|m| matches!(m.opcode, CREATE_PASSIVE_OBJECT | DESTROY_OBJECT));
+        assert_eq!(wire.iter().map(|m| m.opcode).collect::<Vec<_>>(),
+            [CREATE_PASSIVE_OBJECT, CREATE_PASSIVE_OBJECT, DESTROY_OBJECT], "job={job}");
+        let shot = PassiveObjectPacket::decode_body(&wire[0].body)?;
+        assert_eq!(shot.identity, DestroyObjectPacket::decode_body(&wire[2].body)?.0);
+        let id = shot.identity;
+        mirror.receive_passive(shot)?;
+        let child = StationaryObjectPacket::<2>::decode_body(&wire[1].body)?;
+        assert_eq!(child.index, 22213);
+        assert_eq!(mirror.objects.receive_flame(&child, passive_network(0), 180)?, Some(true));
+        assert_ne!(mirror.objects.receive_flame(&child, passive_network(0), 180)?, Some(true));
+        mirror.objects.receive_destroy(id)?;
+    }
+    Ok(())
+}
+
 /// 以有位移差的两个真实战斗表验证 15、13、15、13、17 的控制权和顺序。
 fn room_contact(loaded: u8, expected: u16, job: u8, growth: u8) -> Result<()> {
     let (pvf, maps) = antberr_archive();
@@ -111,13 +173,20 @@ fn room_contact(loaded: u8, expected: u16, job: u8, growth: u8) -> Result<()> {
             match msg.opcode {
                 HIT => {
                     let hit = HitPacket::decode_body(&msg.body)?;
+                    if child.is_none() && loaded == 2 {
+                        // 在观察席先推进到 PTL 寿命终点。父弹 13 之后仍要校验冰冻弹 15 和追加 13。
+                        let o = &mirror.objects.instances[0];
+                        let end = o.motion.spawn.at + o.particle.as_ref().unwrap().life.unwrap();
+                        mirror.objects.advance(end, mirror.runtime.position(), true)?;
+                    }
                     sequence.push(if Some(hit.attacker) == child { 4 } else { 2 });
                     if Some(hit.attacker) == child {
                         let mut wrong = hit.clone();
                         wrong.contact_remaining[0] += 7;
                         assert!(!guest.receive_hit(&mut mirror, wrong)?);
                     }
-                    assert!(guest.receive_hit(&mut mirror, hit)?);
+                    assert!(guest.receive_hit(&mut mirror, hit.clone())?);
+                    assert!(!guest.receive_hit(&mut mirror, hit)?);
                 }
                 CREATE_PASSIVE_OBJECT => {
                     let packet = StationaryObjectPacket::<21>::decode_body(&msg.body)?;
@@ -364,5 +433,63 @@ fn gunner_ammo_duel_guard() -> Result<()> {
     );
     assert!(owner.objects.instances[0].hp.unwrap() < hp);
     assert_eq!(observer.objects.instances[0].hp, Some(700));
+    Ok(())
+}
+
+/// 同一发银弹的两席副本依次接触不死族、恶魔和精灵，换枪后按接触时实际槽位重新查询。
+#[test]
+fn equipment_completion_undead_bullet() -> Result<()> {
+    let (a, _) = antberr_archive();
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(a)?;
+    let rules = crate::character::equipment::EquipmentRules::load(a)?;
+    for job in [2, 5] {
+        let mut p = elemental_shooter(a, [300, 230, 0], true, 30, job, 0)?;
+        let mut peer = elemental_shooter(a, [300, 230, 0], false, 30, job, 0)?;
+        let id = published_shot(&mut p, &mut peer)?;
+        for weapon in [31967, 31978, 31967] {
+            let gear = rules.test_gear(a, &catalog, job, &[weapon])?;
+            for shooter in [&mut p, &mut peer] {
+                gear.install_modifiers(&mut shooter.skill_environment.modifier);
+                let gun = shooter.skill_environment.modifier.slots[9].item_index;
+                let bullet = shooter.objects.instances.iter().find(|o| o.network_identity() == Some(id))
+                    .context("丢失贯穿弹")?;
+                let initial = bullet.attack.as_ref().unwrap().damage_bonus;
+                for category in [7, 8, 9, 7] {
+                    let attack = bullet.contact_attack([0x112, category as u16], &[category], gun)?;
+                    let bonus = if category == 7 && weapon == 31967 { 20 } else { 0 };
+                    assert_eq!(attack.damage_bonus, initial + bonus, "{job} {weapon} {category}");
+                    assert_eq!(bullet.attack.as_ref().unwrap().damage_bonus, initial);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 677AD0 在创建枪弹时取一次第九槽。两席均从 EQU 装入对应概率，飞行中换装不改写旧弹。
+#[test]
+fn equipment_completion_sunset_bullet() -> Result<()> {
+    let (a, _) = antberr_archive();
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(a)?;
+    let rules = crate::character::equipment::EquipmentRules::load(a)?;
+    for job in [2, 5] {
+        for (weapon, weak) in [(31115, [2., 20.]), (31095, [1., 30.])] {
+            let gear = rules.test_gear(a, &catalog, job, &[weapon])?;
+            let mut p = elemental_shooter(a, [300, 230, 0], true, 30, job, 0)?;
+            let mut peer = elemental_shooter(a, [300, 230, 0], false, 30, job, 0)?;
+            for actor in [&mut p, &mut peer] {
+                gear.install_modifiers(&mut actor.skill_environment.modifier);
+                gear.install_attacks(&mut actor.runtime.resources);
+            }
+            let id = published_shot(&mut p, &mut peer)?;
+            for actor in [&mut p, &mut peer] {
+                actor.runtime.resources.equipment_attacks.clear();
+                let bullet = actor.objects.instances.iter().find(|o| o.network_identity() == Some(id))
+                    .context("丢失夕阳骑士子弹")?;
+                let atk = bullet.attack.as_ref().unwrap();
+                assert_eq!(atk.weakness, weak, "{job} {weapon} {}", atk.weapon_damage_apply);
+            }
+        }
+    }
     Ok(())
 }

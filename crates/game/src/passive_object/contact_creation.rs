@@ -348,6 +348,16 @@ impl ObjectWorld {
         Ok(())
     }
 
+    /// 6E0675、69B030 的受击席只负责 15h 编号。17h 由原攻击者控制席发出，不能由编号所属席代发。
+    pub(crate) fn receive_contact_end(&mut self, source: Identity, id: Identity) -> Result<bool> {
+        if !self.remote {
+            return Ok(false);
+        }
+        self.receive_forced_removal(id, |o| {
+            o.remote && o.separate_control.is_none() && o.created_on_target_of(source)
+        })
+    }
+
     /// 接收方必须先见到 13 的有效命中。校验命中当时的控制端、归属、坐标、朝向和全部附加数据。
     pub fn receive_contact_child(
         &mut self,

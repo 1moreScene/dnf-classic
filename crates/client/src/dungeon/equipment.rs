@@ -319,6 +319,13 @@ impl DungeonScene {
             // 0x2E 在角色域分配编号，避开房间内现有的 APC。
             identities.extend(self.combat.battle.apcs.iter().map(|a| a.identity()));
             members[0].player.refresh_skill_delivery(&mut self.summons)?;
+            if !self.summons.0.is_empty() {
+                for a in &self.combat.battle.apcs {
+                    if a.player.runtime.controlling && !a.acknowledged && !a.unsummoning() {
+                        a.player.refresh_skill_delivery(&mut self.summons)?;
+                    }
+                }
+            }
             let messages = self.summons.publish(
                 &mut members[0].player.objects,
                 &identities,
@@ -350,8 +357,8 @@ impl DungeonScene {
         }
         // 5AC180 的牵引先落到角色和怪物，再为同帧判交、场地与 ACT 建立坐标快照。
         let collision = super::objects::blockers(members.iter().map(|m| &**m));
-        if members.iter().any(|m| m.player.charging_stand_alone() || m.player.objects.has_black_hole_pull() || m.player.charging_strongest() || m.player.has_device_pull())
-            || self.combat.battle.apcs.iter().any(|a| a.player.charging_stand_alone() || a.player.objects.has_black_hole_pull() || a.player.charging_strongest() || a.player.has_device_pull())
+        if members.iter().any(|m| m.player.charging_stand_alone() || m.player.objects.has_deflect_pull() || m.player.objects.has_black_hole_pull() || m.player.charging_strongest() || m.player.has_device_pull())
+            || self.combat.battle.apcs.iter().any(|a| a.player.charging_stand_alone() || a.player.objects.has_deflect_pull() || a.player.objects.has_black_hole_pull() || a.player.charging_strongest() || a.player.has_device_pull())
         {
             self.combat.battle.append_aura_actors(&mut actors);
             self.combat.battle.advance_pull_fields(now, &actors,
@@ -608,8 +615,9 @@ impl DungeonScene {
         use dnf_game::passive_object::HoldTarget;
         let characters=members.iter().map(|a|&a.player).chain(self.combat.battle.apcs.iter().map(|a|&a.player));
         let hold_targets: std::sync::Arc<[_]> = if characters.clone().any(|p|
+            p.objects.instances.iter().any(|o|o.definition.index==24019) ||
             p.runtime.has_delayed_hits() ||
-            [57,74,88,105].iter().any(|k|p.runtime.skills.skills.get(k).is_some_and(|s|s.level>0))) {
+            [57,73,74,88,105].iter().any(|k|p.runtime.skills.skills.get(k).is_some_and(|s|s.level>0))) {
             characters.filter_map(|a|HoldTarget::character(&a.runtime))
                 .chain(self.combat.battle.monsters.iter().filter_map(|m|m.hold_target())).collect()
         }else{std::sync::Arc::default()};
@@ -642,8 +650,18 @@ impl DungeonScene {
         // 原+308、原生状态目标与AI技能使用同一份活动表，不以技能57/74/88学习门限制原生物件。
         {
             let mut players=members.iter_mut().map(|m|&mut m.player).collect::<Vec<_>>();
+            self.combat.battle.resolve_player_status_attempts(&mut players,self.world.collision_map(),now)?;
             self.combat.battle.install_player_native_targets(&mut players)?;
             self.combat.battle.install_player_plant_targets(&mut players);
+            self.combat.battle.install_hyunmoo_targets(&mut players,self.world.collision_map());
+            // 5DD8D0、5DD490 查询实际施法者，同一控制席下的 APC 也需结算分摊。
+            let battle = &mut self.combat.battle;
+            if players.iter().any(|p| p.runtime.needs_protection_source())
+                || battle.apcs.iter().any(|a| a.player.runtime.needs_protection_source()) {
+                players.extend(battle.apcs.iter_mut().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &mut a.player));
+                dnf_game::jobs::player::PlayerCharacter::sync_priest_protection(&mut players,
+                    |id| battle.monsters.iter().find(|m| m.identity() == id).map(|m| m.position()))?;
+            }
         }
         let triggers = dnf_game::passive_object::ObjectWorld::room_triggers(
             members
@@ -694,10 +712,12 @@ impl DungeonScene {
             // 4E7D64 → 6FDFE0 在方向分配前检查目标职业。
             members[i].player.set_party_members(party.iter()
                 .filter(|row|row.3==actors[i].team).map(|row|(row.1,row.2,row.5)));
-            let r=&mut members[i].player.runtime;
-            if let Some(effect)=r.take_party_effect()
-                && let Some(target)=members.iter_mut().find(|m|m.player.runtime.network_identity==Some(effect.target)) {
-                target.player.runtime.apply_party_effect(effect,now);
+            while let Some(effect) = members[i].player.runtime.take_party_effect() {
+                if let Some((target, _)) = members.iter_mut().zip(&actors).find(|(m, actor)|
+                    !actor.excluded && actor.team == actors[i].team
+                    && m.player.runtime.network_identity == Some(effect.target)) {
+                    target.player.runtime.apply_party_effect(effect, now);
+                }
             }
         }
         // 787800 在职业状态分派前扫描。多个角色在同一帧查询同类异常只遍历一次房间。
@@ -719,8 +739,7 @@ impl DungeonScene {
         }
         let mut changes = vec![vec![]; members.len()];
         for (i, m) in members.iter().enumerate() {
-            changes[i].extend(m.player.runtime.appendages.changes().cloned());
-            changes[i].extend(m.player.runtime.common_skills.changes().cloned());
+            // 角色附加由 sync_actor_sources 统一采集，此处只提交本次场景扫描的来源。
             changes[i].extend(m.effects.changes.iter().chain(&m.effects.fairy_changes).map(|(c, _)| c.clone()));
             changes[i].extend(field_changes.iter().filter(|(id,_)| *id==actors[i].identity).map(|(_,v)|v.clone()));
             let party_size=if self.pvp.is_none() {members.len()}else{
@@ -780,7 +799,7 @@ impl DungeonScene {
             m.effects.buffs.sync(&mut m.player, pvf, now)?;
             let expired = m.projection.expire_stats(&mut m.player.runtime.attributes, now)?;
             if m.projection
-                .sync(&mut m.player.runtime.attributes, changes)? || expired
+                .sync_actor_sources(&mut m.player, Some(changes))? || expired
             {
                 m.player.on_attributes_changed(true, false)?;
             }
@@ -886,6 +905,66 @@ impl DungeonScene {
         Ok(())
     }
 
+    /// 本帧碰撞、应用层回送和受体控制席提交的场地攻击共用一个出口。先取走主击报告再执行追加段。
+    pub(super) fn dispatch_equipment_hits(
+        &mut self,
+        active: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+        start: usize,
+    ) -> Result<()> {
+        let now = active.player.runtime.resources.now_ms;
+        // 4FB1F3 发生在发送 13 之前。保留每次碰撞前后的消息，不把所有事件 4 提到第一击之前。
+        let mut cursor = start;
+        for (event, ctx) in std::mem::take(&mut self.combat.battle.equipment_hits) {
+            use dnf_protocol::peer::{HIT, HitPacket};
+            // 远程怪物的 14 尚未到达，保留此次攻击参数，不能用 0 代替结算值。
+            if matches!(event, EquipmentEvent::AttackSuccess)
+                && active.effects.requires_damage_report
+                && !ctx.damage_known
+                && self.combat.battle.monsters.iter().any(|m| {
+                    Some(m.identity()) == ctx.target && m.master() != Some(active.actor_id)
+                })
+            {
+                self.combat.pending_damage.push(ctx);
+                continue;
+            }
+            let before = self.outgoing.len();
+            let target = ctx.target;
+            self.event(active, pvf, event, ctx, now)?;
+            if matches!(event, EquipmentEvent::EventAttackSuccess) && !self.others.is_empty() {
+                let owner = active.player.runtime.network_identity;
+                if let Some(offset) = self.outgoing[cursor..before].iter().position(|message| {
+                    message.opcode == HIT
+                        && HitPacket::decode_body(&message.body)
+                            .is_ok_and(|p| Some(p.attacker) == owner && Some(p.target) == target)
+                }) {
+                    let index = cursor + offset;
+                    let count = self.outgoing.len() - before;
+                    self.outgoing[index..].rotate_right(count);
+                    cursor = index + count + 1;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 只有已通过受体控制权校验的 14 能核销一次命中。百分比按计算伤害取值，不按剩余 HP 截断。
+    pub(super) fn complete_equipment_hit(
+        &mut self,
+        local: &mut ActiveCharacter,
+        pvf: &dnf_pvf::Archive,
+        report: &dnf_protocol::peer::HpDamagePacket,
+        before: i32,
+        maximum: i32,
+    ) -> Result<()> {
+        let Some(i) = self.combat.pending_damage.iter().position(|ctx| ctx.matches_report(report)) else {
+            return Ok(());
+        };
+        let mut ctx = self.combat.pending_damage.remove(i);
+        ctx.record_attack(before, maximum, report.damage, report.critical);
+        self.event(local, pvf, EquipmentEvent::AttackSuccess, ctx, local.player.runtime.resources.now_ms)
+    }
+
     /// 本机事件在选择来源、概率抽取和扣料前检查角色控制权。
     pub(super) fn event(
         &mut self,
@@ -963,7 +1042,10 @@ impl DungeonScene {
         }
         let r = &local.player.runtime;
         ctx.mode = local.player.skill_environment.modifier.mode;
-        ctx.my_statuses = statuses(local);
+        // 13 与 14 之间可能解除或获得失明。命中时的空列表也必须保留。
+        if ctx.hit.is_none() {
+            ctx.my_statuses = statuses(local);
+        }
         ctx.status_probability = r.attributes.status_control.probability;
         if ctx.distance.is_none()
             && let Some(target) = ctx.target
@@ -1435,13 +1517,13 @@ impl DungeonScene {
                             } else if let Some(seat) = network {
                                 dnf_game::passive_object::ObjectDefinition::load(pvf, obj.index)
                                     .and_then(|d| {
-                                        world.create_stationary(
+                                        world.create_equipment_stationary(
                                             d.into(),
                                             *position,
                                             right,
                                             obj.level,
                                             now,
-                                            (dnf_protocol::peer::passive_network(seat), None),
+                                            Some((dnf_protocol::peer::passive_network(seat), None)),
                                         )
                                     })
                             } else {

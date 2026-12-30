@@ -77,11 +77,11 @@ fn noirpera_overgrowth_hp_gates()->Result<()> {
             .iter().filter(|r|r["maximum"].as_i64()==Some(maximum.into())) {
             let mut m=Monster::spawn(data.clone(),info.clone(),[321,230,0],true,0)?;
             assert_eq!(m.max_hp(),maximum);m.hp=row["hp"].as_i64().unwrap() as i32;
-            m.overgrowth.seed_ready=row["seed"].as_bool().unwrap();m.overgrowth.half=row["half"].as_bool().unwrap();
-            m.overgrowth.sun_ready=m.overgrowth.half;
+            m.set_attack_enabled(2, row["seed"].as_bool().unwrap());m.overgrowth.half=row["half"].as_bool().unwrap();
+            m.set_attack_enabled(3, m.overgrowth.half);
             m.overgrowth.thresholds=std::array::from_fn(|i|row["thresholds"][i].as_i64().unwrap()<0);
             m.advance_overgrowth_gates();
-            assert_eq!([m.overgrowth.seed_ready,m.overgrowth.sun_ready],
+            assert_eq!([m.attack_enabled(2),m.attack_enabled(3)],
                 [row["ready"][0].as_bool().unwrap(),row["ready"][1].as_bool().unwrap()],"{row}");
             assert_eq!(m.overgrowth.thresholds,std::array::from_fn(|i|row["remaining"][i].as_i64().unwrap()<0),"{row}");
             assert_eq!(m.overgrowth.half,row["half_consumed"].as_bool().unwrap(),"{row}");
@@ -175,7 +175,7 @@ fn noirpera_succubus_original_ai_modes()->Result<()> {
         assert!(m.native.sounds.contains(&"SUCCUBUS_01"));
         m.native_ai_mode.mode=row["mode"].as_i64().unwrap() as i32;
         m.native_ai_mode.pattern=row["pattern"].as_i64().unwrap() as i32;
-        m.advance_succubus_ai_mode(row["target"].as_bool().unwrap(),0)?;
+        m.advance_factory_pursuit(row["target"].as_bool().unwrap(),0,||panic!())?;
         assert_eq!(m.native_ai_mode.mode,row["result"].as_i64().unwrap() as i32,"{row}");
     }
     Ok(())

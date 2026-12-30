@@ -585,8 +585,9 @@ impl AppearanceMotion {
                 let avatar = dnf_pvf::equipment::Equipment::unregistered_avatar(
                     path.into(), &assets.pvf.read(path)?,
                 )?.and_then(|item| item.avatar).context("missing growtype avatar")?;
-                // 4B6A63..4B6A84 仅剑魂调用转职层残影，蓝拳 EQU 也有 spectrum，不能仅按字段存在启用。
-                if (job, grow) == (0, 1)
+                // 4B6A63 城镇的剑魂与 75A950 地下城的离手蓝拳都从转职 EQU 取颜色和寿命。
+                // 动画装配时保存原值，是否采样由当前场景和角色的持械状态决定。
+                if matches!((job, grow), (0, 1) | (4, 2))
                     && let Some([r, g, b, a, life]) = avatar.spectrum
                 {
                     career_spectrum = Some(([r as u8, g as u8, b as u8, a as u8], life));

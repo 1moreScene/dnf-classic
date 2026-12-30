@@ -222,7 +222,7 @@ impl PassiveObject {
     /// 6522DA 与 69F750 的角色防护物件共用耐久入口，保护效果另按各自范围判定。
     pub(crate) fn player_guard(&self) -> bool {
         // 69DB30、690F00、695750 写入实际装置耐久，按所属角色的受体席判交。
-        self.device_hp().is_some_and(|hp|hp>0) || self.wall_hp().is_some() || matches!(self.definition.class, factory::Class::CNNenGuard(_))
+        self.deflect_hp().is_some() || self.device_hp().is_some_and(|hp|hp>0) || self.wall_hp().is_some() || matches!(self.definition.class, factory::Class::CNNenGuard(_))
     }
 
     /// 6D1BF1、6D1C04 写的是物件本身的最大与当前生命。

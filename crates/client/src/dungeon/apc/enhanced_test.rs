@@ -6,7 +6,7 @@ use dnf_protocol::{party::Party,peer::{CREATE_PASSIVE_OBJECT,HIT,HP_DAMAGE,SET_S
 use std::sync::Arc;
 
 /// 原AIC完整构造技能、装备与禁止表；思考时钟后移只隔离本次快捷键100，不改脚本。
-fn mami(assets:&Assets,position:[i32;3],right:bool)->Result<Apc> {
+pub(super) fn mami(assets:&Assets,position:[i32;3],right:bool)->Result<Apc> {
     let pvf=&assets.pvf;let values=dnf_pvf::monster::ai::OperatingValues::load(pvf)?;
     let scripts=Arc::new(Scripts::load(pvf,&values,"aicharacter/_weresist/magician/mami/body.aic",0)?);
     let info=dnf_protocol::dungeon::MapMonster{prefix:0,list_index:0,monster_unique_id:30000,monster_index:15605,

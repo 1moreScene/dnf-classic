@@ -348,6 +348,7 @@ const MAP_RESOURCES: &[&str] = &[
 
 const BATTLE_RESOURCES: &[&str] = &[
     "active-status-resources.json",
+    "weakness-resources.json",
     "appendage-resources.json",
     "active-status-hud-resources.json",
     "equipment-effect-resources.json",
@@ -593,6 +594,11 @@ impl DungeonScene {
         if let Some(p) = &pvp {
             combat.battle.install_pvp_control(&p.info)?;
         }
+        if entry.tower_floor().is_some() {
+            active.player.install_tower_skills(&assets.pvf,
+                &dnf_pvf::parameter::TowerEqualization::load(&assets.pvf, entry.script())?,
+                &active.bonuses.common.skills)?;
+        }
         let map_start = party::spawn(room, active, now)?;
         active.projection.enter_dungeon(&mut active.player, &entry)?;
         world.follow_world(map_start);
@@ -756,7 +762,7 @@ impl DungeonScene {
         let objects = &mut self.world.traps.as_mut()?.world.destroyed_map_objects;
         if objects.is_empty() { return None }
         let objects = std::mem::take(objects);
-        let dungeon = self.entry.layout()?.info.dungeon_index;
+        let dungeon = self.entry.dungeon_index()?;
         if self.entry.destruction_clear() == Some(false) {
             // 同帧碰到房门时必须先交付本房的销毁，避免频道用下一房的 MAP 核验。
             let mut at = self.commands.iter().position(|(op, _)| *op == MOVE_MAP)
@@ -963,7 +969,10 @@ impl DungeonScene {
             // 比赛结束仅锁定命中和比分。角色继续播放动作、落地、移动及同步。
             input && !active.player.runtime.hp.dead && p.can_control(active.actor_id)
         }else{input};
+        let opening = self.tower_dialogue(ui, assets, elapsed)?;
+        let input = input && !opening;
         let mut result_npcs = None;
+        if let Some(w)=&mut self.combat.tower_window { w.update(wall); }
         if let Some(w) = &mut self.combat.window {
             let previous = w.elapsed;
             let automatic=w.update(wall);
@@ -1049,6 +1058,10 @@ impl DungeonScene {
         self.combat.battle.refresh_summon_counts(actor, &self.summons);
         actor.skill_camera_origin(self.world.camera);
         actor.update(now, &held, Some(self.world.collision_map()))?;
+        let presses = actor.runtime.checker.take_attack_presses();
+        if self.entry.tower_floor().is_some() {
+            self.combat.battle.score.record_room_attacks(active.actor_id, presses);
+        }
         actor.runtime.pickup_target = None;
         self.materials.reserve_skill(&mut actor.skill_environment.inventory)?;
         ui.skill_notices(assets, actor)?;
@@ -1056,8 +1069,6 @@ impl DungeonScene {
             use dnf_game::character::player_skill_environment::PlayerSkillOutput;
             if let PlayerSkillOutput::Channel(report) = *output {
                 self.commands.push((dnf_protocol::skill::USE_SKILL, report.body()));
-            } else if let PlayerSkillOutput::SummonNotice(key) = *output {
-                ui.chatting.system_notice_color(16, assets.strings.getStr(key)?.to_owned(), Some(0xff9bc8e6_u32.to_le_bytes()));
             } else if let PlayerSkillOutput::OutOfRange(id) = *output
                 && let Some(member) = self.others.iter()
                     .find(|m| m.active.player.runtime.network_identity == Some(id))
@@ -1075,9 +1086,11 @@ impl DungeonScene {
         {
             self.skill_mp = Some(value);
         }
-        if remote && active.player.casting_bullets() {
+        // 7776F9 在本机 05 出手回放时才再次核对 HP。前一批输出已经由 apply_action_notifications 排空。
+        ui.skill_notices(assets, &active.player)?;
+        if active.player.runtime.has_party_effect() {
             let sender = active.actor_id;
-            self.deliver_bullets(active, sender);
+            self.deliver_party_effects(active, sender)?;
         }
         // 05 的本地回放在技能通知之后进入动作，当前帧判交前提交该次装备事件。
         self.equipment_state_changed(active, &assets.pvf, now)?;
@@ -1148,7 +1161,7 @@ impl DungeonScene {
                 self.advance_battle(active, now, assets)?;
             }
             self.pvp_reports(active, wall)?;
-        }else if !(self.tutorial() && ui.npc_dialog.is_some()) {
+        }else if !opening && !(self.tutorial() && ui.npc_dialog.is_some()) {
             self.advance_battle(active, now, assets)?;
         }
         self.native_contacts(active, &assets.pvf)?;
@@ -1161,38 +1174,7 @@ impl DungeonScene {
             .numbers
             .actor(r, local_id, net, &self.world, now);
 
-        // 4FB1F3 发生在发送 13 之前。保留每次碰撞前后的消息，不把所有事件 4 提到第一击之前。
-        let mut cursor = start;
-        for (event, ctx) in std::mem::take(&mut self.combat.battle.equipment_hits) {
-            use dnf_game::character::equipment_effects::EquipmentEvent;
-            use dnf_protocol::peer::{HIT, HitPacket};
-            // 远程怪物的 14 尚未到达，保留此次攻击参数，不能用 0 代替结算值。
-            if matches!(event, EquipmentEvent::AttackSuccess)
-                && !ctx.damage_known
-                && self.combat.battle.monsters.iter().any(|m| {
-                    Some(m.identity()) == ctx.target && m.master() != Some(active.actor_id)
-                })
-            {
-                self.combat.pending_damage.push(ctx);
-                continue;
-            }
-            let before = self.outgoing.len();
-            let target = ctx.target;
-            self.event(active, &assets.pvf, event, ctx, now)?;
-            if matches!(event, EquipmentEvent::EventAttackSuccess) && !self.others.is_empty() {
-                let owner = active.player.runtime.network_identity;
-                if let Some(offset) = self.outgoing[cursor..before].iter().position(|message| {
-                    message.opcode == HIT
-                        && HitPacket::decode_body(&message.body)
-                            .is_ok_and(|p| Some(p.attacker) == owner && Some(p.target) == target)
-                }) {
-                    let index = cursor + offset;
-                    let count = self.outgoing.len() - before;
-                    self.outgoing[index..].rotate_right(count);
-                    cursor = index + count + 1;
-                }
-            }
-        }
+        self.dispatch_equipment_hits(active, &assets.pvf, start)?;
         self.monster_status_hits(active, &assets.pvf)?;
         self.materials.notify_missing(ui, assets)?;
         if self.pvp.is_some() {

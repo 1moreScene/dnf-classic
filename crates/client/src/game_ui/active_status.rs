@@ -26,6 +26,14 @@ pub(crate) struct TouchStatus {
     message: String,
 }
 
+#[cfg(test)]
+impl TouchStatus {
+    /// 离屏测试读取实际交给触屏状态栏的原图集帧号，与桌面的前景层对照。
+    pub(crate) fn icon_frame(&self) -> i32 {
+        self.frame
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct ActiveStatusHud {
     /// 47E530 与 480005 共用一枚经验图标，提示值由尚未到期的效果表计算。

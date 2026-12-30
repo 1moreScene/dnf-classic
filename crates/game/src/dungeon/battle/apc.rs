@@ -7,6 +7,7 @@ mod reaction;
 mod room;
 mod speech;
 mod targeting;
+mod skills;
 mod objects;
 #[cfg(test)]
 mod noirpera;
@@ -519,7 +520,7 @@ mod tests {
                 is_box_monster: 0,
                 box_index: 0,
             };
-            let mut a = Apc::load(&pvf, &catalog, &rules, scripts.clone(), info, &row, 0)?;
+            let mut a = Apc::load(&pvf, &catalog, &rules, scripts.clone(), info, &row, 0, 3)?;
             for (n, &[id, _]) in profile.quick_items.iter().enumerate() {
                 let id = id as u32;
                 let Some(equ) = catalog.0.get(&id) else {
@@ -592,6 +593,15 @@ mod tests {
         apc.control(22, 22);
         assert_eq!(apc.player.weapon_sub_type(), 4);
         assert_eq!(apc.player.gun_parameters().unwrap()[8], 65);
+        // 488CB8 在按下沿拒绝，不能消耗部位冷却，也不能等回到站立后补发。
+        apc.player.runtime.action.state = crate::character::state::CharacterState::NormalAttack;
+        apc.party.items.input(1, &mut apc.player, 0)?;
+        assert!(!apc.apply_pending_equipment(&pvf, &catalog, &rules, 0)?);
+        assert!(!apc.party.items.cooling(1, 0));
+        apc.player.runtime.action.state = crate::character::state::CharacterState::Standing;
+        apc.party.items.input(1, &mut apc.player, 0)?;
+        assert!(!apc.apply_pending_equipment(&pvf, &catalog, &rules, 0)?);
+        apc.party.items.input(0, &mut apc.player, 0)?;
         for (now, key, kind, expected) in [(0, 1, 4, [8, 9, 15]), (10000, 2, 1, [8, 6, 25])] {
             apc.party.items.input(key, &mut apc.player, now)?;
             assert!(apc.apply_pending_equipment(&pvf, &catalog, &rules, now)?);
@@ -636,7 +646,7 @@ mod tests {
                     box_index: 0,
                 };
                 let result = (|| -> Result<()> {
-                    let mut a = Apc::load(&pvf, &catalog, &rules, scripts, info, row, 0)?;
+                    let mut a = Apc::load(&pvf, &catalog, &rules, scripts, info, row, 0, 3)?;
                     a.control(11, 11);
                     // 沙影的第二快捷格为上衣，原装备换回同一格，冷却按部位共用。
                     if row.index == 1301 {
@@ -798,7 +808,7 @@ impl MemberHp {
             hp: p.runtime.hp.value,
             max: p.runtime.attributes.integer("[hp max]")?,
             alive: !p.runtime.hp.dead,
-            buffs: p.runtime.skill_effects.party_buffs(),
+            buffs: crate::character::runtime::skill_on::PartyBuffs::from_target(&p.runtime),
         })
     }
 }
@@ -845,6 +855,8 @@ pub struct Apc {
     exit: Option<(i32, CNRDAnimation)>,
     death_delay: Option<i32>,
     worn: Vec<EquippedItem>,
+    tower_hp: Option<f32>,
+    pub(super) tower_level: Option<i32>,
     learned: Vec<[u8; 2]>,
     party: PartyView,
     speech: speech::SpeechState,
@@ -865,12 +877,31 @@ pub struct Apc {
     pub(super) outgoing: Vec<PeerMessage>,
     pub(super) sent: Option<(MotionPacket, i32)>,
     pub(super) received: Option<MotionPacket>,
+    /// 同一控制席收到的非 STUCK 本体抓取试探，供紧随其后的确认状态使用一次。
+    pub(super) grab_contact: Option<[u16;2]>,
     pub last_hit: Option<i32>,
     pub last_stuck: i32,
     base_cooltimes: BTreeMap<i32, Vec<i32>>,
 }
 
 impl Apc {
+    /// 4952D7、B09150 在地图对象创建后登记实际等级。角色 HP 与伤害参数分别取带对象和无对象的列。
+    pub fn register_tower(
+        &mut self, table: &dnf_pvf::parameter::TowerEqualization,
+    ) -> Result<()> {
+        self.register_tower_level(table, self.player.runtime.level.into())
+    }
+
+    /// 9453EA 召唤 APC 使用来源登记行。地图 APC 由 B09150 传入自身等级。
+    pub(super) fn register_tower_level(
+        &mut self, table: &dnf_pvf::parameter::TowerEqualization, level: i32,
+    ) -> Result<()> {
+        self.player.register_tower_level(table, self.team, level)?;
+        self.tower_level = Some(level);
+        self.tower_hp = Some(table.rate(level, 2, self.team, 0x111));
+        Ok(())
+    }
+
     /// AIC 装备按 EQU 实际部位建立穿戴表。角色的技能和装备修正使用同一份所有者。
     pub(super) fn load(
         pvf: &Archive,
@@ -880,6 +911,7 @@ impl Apc {
         info: MapMonster,
         row: &AiCharacter,
         now: i32,
+        mode: i32,
     ) -> Result<Self> {
         let team = match row.team.as_str() {
             "[monster]" => 100,
@@ -887,13 +919,21 @@ impl Apc {
             "[neutral]" => 200,
             _ => anyhow::bail!("invalid APC team"),
         };
-        Self::from_scripts(pvf, catalog, rules, scripts, info, row.position, team, now)
+        Self::from_scripts_in_mode(pvf, catalog, rules, scripts, info, row.position, team, now, mode)
     }
 
     /// 494FAF、94524C 共用 7A2940，坐标和队伍分别来自地图行或 2E。
     pub fn from_scripts(
         pvf: &Archive, catalog: &Catalog, rules: &EquipmentRules, scripts: Arc<Scripts>,
         info: MapMonster, position: [i32; 3], team: u16, now: i32,
+    ) -> Result<Self> {
+        Self::from_scripts_in_mode(pvf, catalog, rules, scripts, info, position, team, now, 3)
+    }
+
+    /// 7A2940 创建角色时先选场景再处理 4D5045 的技能表，零等级换算也读选中段。
+    pub fn from_scripts_in_mode(
+        pvf: &Archive, catalog: &Catalog, rules: &EquipmentRules, scripts: Arc<Scripts>,
+        info: MapMonster, position: [i32; 3], team: u16, now: i32, mode: i32,
     ) -> Result<Self> {
         let profile = &scripts.character.profile;
         let id = &profile.identity;
@@ -905,7 +945,7 @@ impl Apc {
         }
         let worn: Vec<_> = worn.into_values().collect();
         let mut equipment = rules.collect(pvf, catalog, id.job, &worn)?;
-        let mut player = PlayerCharacter::load_job(
+        let mut player = PlayerCharacter::load_job_in_mode(
             pvf,
             id.job,
             position.map(|v| v as f32),
@@ -913,6 +953,7 @@ impl Apc {
             now,
             info.monster_level.try_into()?,
             id.growth,
+            mode,
         )?;
         player.runtime.attributes = crate::character::attributes::CharacterAttributes::from_apc(
             pvf,
@@ -925,21 +966,7 @@ impl Apc {
             let sd = dnf_pvf::sd::Document::parse(&pvf.read("data/skill/priest.sd")?)?;
             player.runtime.skill_effects.baek_ho_x = sd.integers.get("bh x offset").copied();
         }
-        let mut levels = BTreeMap::new();
-        for &[index, level] in profile.skills.iter().chain(&profile.quick_skills) {
-            levels.insert(index, level);
-        }
-        for &[index, level, low, high] in &profile.custom_levels {
-            if (low..=high).contains(&i32::from(info.monster_level)) {
-                levels.insert(index, level);
-            }
-        }
-        let levels = levels
-            .into_iter()
-            .map(|(i, n)| Ok([i.try_into()?, n.try_into()?]))
-            .collect::<Result<Vec<_>>>()?;
-        player.runtime.skill_input.entries =
-            profile.quick_skills.iter().map(|[i, _]| Some(*i)).collect();
+        let levels = skills::prepare(pvf, &mut player, profile)?;
         player.install_skills_with_equipment(pvf, &levels, &equipment.common.skills)?;
         EquipmentRules::install_worn_weapon_data(catalog, &worn, &mut player)?;
         equipment.install_motion_layers(pvf,catalog,&mut player.runtime.resources)?;
@@ -973,6 +1000,8 @@ impl Apc {
             exit: None,
             death_delay: None,
             worn,
+            tower_hp: None,
+            tower_level: None,
             learned: levels,
             info,
             player,
@@ -996,6 +1025,7 @@ impl Apc {
             outgoing: vec![],
             sent: None,
             received: None,
+            grab_contact: None,
             last_hit: None,
             last_stuck: -1,
         };
@@ -1006,9 +1036,18 @@ impl Apc {
     }
 
     /// 94524C..945324 以网络号建立实际角色，沿用地图 APC 的 AI、职业动作、装备和血蓝。
+    #[cfg(test)]
     pub(super) fn from_summon(
         pvf: &Archive, catalog: &Catalog, rules: &EquipmentRules, room: &Room,
         path: &str, packet: dnf_protocol::peer::SummonActorPacket, now: i32,
+    ) -> Result<Self> {
+        Self::from_summon_in_mode(pvf, catalog, rules, room, path, packet, now, room.skill_mode())
+    }
+
+    /// 2E 两端都从当前场景选择技能段，不能在装配完成后只改状态模式。
+    pub(super) fn from_summon_in_mode(
+        pvf: &Archive, catalog: &Catalog, rules: &EquipmentRules, room: &Room,
+        path: &str, packet: dnf_protocol::peer::SummonActorPacket, now: i32, mode: i32,
     ) -> Result<Self> {
         let values = dnf_pvf::monster::ai::OperatingValues::load(pvf)?;
         let scripts = Arc::new(Scripts::load(pvf, &values, path, room.monster_difficulty.difficulty)?);
@@ -1016,8 +1055,8 @@ impl Apc {
             monster_index: packet.index, monster_level: packet.level, monster_unique_id: packet.identity[1],
             prefix: 0, list_index: 0, monster_type: 5, is_box_monster: 0, box_index: 0,
         };
-        let mut actor = Self::from_scripts(pvf, catalog, rules, scripts, info,
-            packet.position.map(i32::from), packet.team, now)?;
+        let mut actor = Self::from_scripts_in_mode(pvf, catalog, rules, scripts, info,
+            packet.position.map(i32::from), packet.team, now, mode)?;
         actor.player.runtime.resources.surface = room.movement_surface();
         actor.player.runtime.resources.statuses.room_seed = room.start.map_random_seed;
         actor.player.runtime.resources.facing = if packet.right {
@@ -1140,6 +1179,13 @@ impl Apc {
         source.sync_apc_grab(&mut self.player, map, network.then_some(&mut self.outgoing))
     }
 
+    /// 13h 的对象命中、闪避以及已通过确认的后续攻击不登记为试探。
+    pub fn remember_grab(&mut self, p:&dnf_protocol::peer::HitPacket) {
+        if !self.player.runtime.controlling && p.attacker==self.identity() && !p.stuck && self.player.probing_grab(){
+            self.grab_contact=Some(p.target);
+        }
+    }
+
     /// 参考服仅把队伍 100 计入存活表。
     pub fn hostile(&self) -> bool {
         self.team == 100
@@ -1150,6 +1196,7 @@ impl Apc {
             self.master = Some(master);
             self.sent = None;
             self.received = None;
+            self.grab_contact = None;
             self.devices = Default::default();
             if master != local {
                 self.ai.release_input();
@@ -1266,8 +1313,11 @@ impl Apc {
     ) -> Result<Option<Target<'a>>> {
         let mut best = None;
         let mut score = -1;
-        let candidates = std::iter::once(player)
-            .chain(others.iter().copied())
+        // 同分只保留第一个候选。观察端按控制席的本机角色在前，避免两端的追踪物件分别锁住自己的玩家。
+        let actors = std::iter::once(player).chain(others.iter().copied());
+        let master = self.master.map(|actor| [0x111, actor]);
+        let candidates = actors.clone().filter(|p| p.runtime.network_identity == master)
+            .chain(actors.filter(|p| p.runtime.network_identity != master))
             .filter(|p| !p.runtime.hp.dead && if p.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
                 p.runtime.pvp_group.is_some_and(|id| id != self.team)
             } else { self.hostile() })
@@ -1514,9 +1564,9 @@ impl Environment for Scene<'_> {
             self.actor.skill_environment.maximum_mp,
         ]
     }
-    /// 只在事件内提供变更前快照。
+    /// 545770 → 539FA0 将未写入的事件变量置为 −1。未发生 HP 跨界时仍须执行假分支。
     fn previous_hp(&self) -> Option<i32> {
-        self.event.map(|v| v.0)
+        Some(self.event.map_or(-1, |v| v.0))
     }
     /// 共用角色随机源。
     fn random(&mut self) -> u32 {
@@ -1595,22 +1645,29 @@ impl Environment for Scene<'_> {
                 return Some((f64::from(m.hp) * 100. / f64::from(m.max)) as f32);
             }
             Operation::Value(Field::Combo) => return Some(self.party.combo.count(self.now) as f32),
-            Operation::Value(Field::CubeItemNumber) => return Some(self.party.cube.unwrap_or_default().0 as f32),
-            Operation::Value(Field::SecondType) => self.party.cube.unwrap_or_default().1,
-            Operation::Value(Field::Hit) => self.event.is_some_and(|v| v.1),
-            Operation::Value(Field::UseSkill) => return Some(self.skill? as f32),
+            Operation::Value(Field::CubeItemNumber) => return Some(self.party.cube.map_or(-1, |v| v.0) as f32),
+            Operation::Value(Field::SecondType) => {
+                return Some(self.party.cube.map_or(-1., |v| i32::from(v.1) as f32));
+            }
+            Operation::Value(Field::Hit) => {
+                return Some(if self.event.is_some_and(|v| v.1) { 1. } else { -1. });
+            }
+            // 54626B、546277 只在用技事件同时写 26、39，546364 在攻击事件单独写 39。
+            Operation::Value(Field::UseSkill) => return Some(self.skill.unwrap_or(-1) as f32),
             Operation::MyAttack(id) => {
                 self.skill.or_else(|| {
                     self.event
                         .filter(|v| v.2)
                         .map(|_| r.action.current_attack_skill)
-                })? == id
+                }).unwrap_or(-1) == id
             }
             Operation::SkillCooltimeCorrection(id, rate) => {
                 correct_skill(self.actor, self.base, id, rate);
                 true
             }
-            Operation::Value(Field::AttackSuccess) => self.event.is_some_and(|v| v.2),
+            Operation::Value(Field::AttackSuccess) => {
+                return Some(if self.event.is_some_and(|v| v.2) { 1. } else { -1. });
+            }
             Operation::Value(Field::Distance) => {
                 object_distance(r.position(), self.target.position()) >= 150
             }

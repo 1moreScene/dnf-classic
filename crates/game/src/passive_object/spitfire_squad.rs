@@ -36,6 +36,7 @@ impl CrossShoot {
             .context("missing CNCrossShoot motion")?;
         self.next = clock.frame_time_ms(1);
         self.interval = (clock.frame_time_ms(5) - self.next) / i32::from(self.count);
+        object.begin_contact_series(usize::from(self.count));
         self.count -= 1;
         let attack = object
             .attack

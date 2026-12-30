@@ -425,9 +425,8 @@ impl AttackInstances {
             if let (Class::CoreOfMadness, [operation, base, step, ..]) =
                 (instance.class, instance.data.as_slice())
             {
-                let value = (f64::from(*base as f32 * 0.1)
-                    + f64::from(*step) * f64::from(0.1f32) * count.max(1) as f64)
-                    as f32;
+                // 狂乱之核按说明单人取基础值，每多一人再加一份。原整数已是速度的千分值。
+                let value = (*base + *step * count.saturating_sub(1) as i32) as f32;
                 for kind in [12, 10] {
                     changes.push(ChangeStatus {
                         kind,

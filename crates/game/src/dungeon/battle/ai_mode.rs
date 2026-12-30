@@ -1,11 +1,15 @@
 //! 50B180、5009D0 和 5086C0 的公共 AI 模式；动作状态与移动模式分别保存。
 use super::*;
+mod goblin;
+mod pursuit;
 
 #[derive(Default)]
 pub(super) struct Instance {
     pub(super) mode:i32,
     /// CNSpeedControl 的 +70 经 5BB320 换算后的移动倍率增量。
     pub(super) movement_bonus: f32,
+    /// 7EFE8A、7EFE96 在基础状态清除速度前保存两轴方向。
+    pub(super) jump_direction: [i32; 2],
     pub(super) entered:i32,
     pub(super) pattern:i32,
     /// 495824、495834 写入的 MAP 固定坐标。与 501050 的临时移动起点独立。
@@ -145,6 +149,13 @@ impl Monster {
         Ok(step)
     }
 
+    /// 50194F、509062…5090B4 仅在重新选方向且接令时两个轴都被裁掉时调用 +5FC。
+    pub(super) fn destination_callback_due(&self, now: i32) -> bool {
+        self.native_ai_mode.mode == 25
+            && self.pending_walk(now).is_none()
+            && self.native_ai_mode.destination_stopped()
+    }
+
     /// 501050 (+648) 同时保存目标与当前起点，再通过公共模式切换进入25。
     pub(super) fn set_native_ai_destination(&mut self,goal:[i32;2],now:i32)->Result<()> {
         self.native_ai_mode.destination=goal;
@@ -218,25 +229,6 @@ impl Monster {
         Ok(())
     }
 
-    /// 8311B0、832CD0 共用的模式分派。先执行 50B180，只有模式 4、5 持有目标时才抽签。
-    pub(super) fn advance_pursuit_mode(
-        &mut self,
-        target: bool,
-        now: i32,
-        return_chance: u32,
-        mut roll: impl FnMut() -> u32,
-    ) -> Result<()> {
-        self.advance_native_ai_mode_base(target, now)?;
-        match self.native_ai_mode.mode {
-            0 => self.initialize_native_ai_mode(now),
-            4 | 5 if !target => self.change_native_ai_mode(13, now),
-            4 if roll() % 100 < 10 => self.change_native_ai_mode(5, now),
-            5 if roll() % 100 < return_chance => self.change_native_ai_mode(4, now),
-            13..=15 if target => self.change_native_ai_mode(4, now),
-            _ => Ok(()),
-        }
-    }
-
     /// 500D20 按普通/领主标志初始化；其显式局部随机返回被丢弃，不改共享全局序列。
     pub(super) fn initialize_native_ai_mode(&mut self,now:i32)->Result<()> {
         self.change_native_ai_mode(if crate::combat::is_boss(self.info.monster_type){15}else{13},now)
@@ -266,7 +258,7 @@ impl Monster {
             self.change_native_ai_mode(24,now)?;
         }
         // 825060 的火精灵已经有独立狂暴、诱饵分派，不能再跑一次公共基础转移。
-        if !self.native_ai_mode_due(now) || self.data.ador.is_some() || id==903 {return Ok(())}
+        if !self.native_ai_mode_due(now) || self.data.ador.is_some() || id==903 || native_rtti::ai_mode_callback(id)==0x849A20 {return Ok(())}
         let target=self.control.target.is_some();
         self.advance_native_ai_mode_base(target,now)?;
         let pursue=matches!(id,901|902|904);
@@ -324,8 +316,13 @@ impl Monster {
         if let Some(walk)=self.pending_walk(now) {return Ok(walk)}
         let mode=self.native_ai_mode.mode;
         let eye=native_rtti::evil_eye(self.info.monster_index);
+        let spider=native_rtti::spider_jump(self.info.monster_index);
         let mut approached = false;
         let step=match mode {
+            // 7F154A 只有 4、5、9、13、24 五个入口。9 与 5 共用 505E20。
+            9 if spider => target.map_or([0;2],|p| {approached=true; self.approach_direction(map,p)}),
+            13 if spider => axes(13,0,self.native_boundary_direction(map),||[0;2],&mut roll),
+            _ if spider && !matches!(mode,4|5|24) => [0;2],
             1=> match self.native_boundary_direction(map) {
                 Some(x)=>[x,0],
                 None if roll()%100<30=>target.map_or([0;2],|p| {approached = true; self.approach_direction(map,p)}),
@@ -383,7 +380,7 @@ impl Monster {
 
     /// 原策略切换使公共 tracking_walk 选择实际 AI 模式，未使用该模式链的怪物沿原路径运行。
     pub(super) fn has_native_ai_mode(&self)->bool {
-        self.native_ai_mode.active || native_rtti::evil_eye(self.info.monster_index) || matches!(self.native_ai_mode.mode,9..=11) || self.underfoot_mode() || self.data.succubus.is_some() || self.data.darksteel.is_some()
+        self.native_ai_mode.active || self.uses_pursuit() || self.info.monster_index==1086 || self.piper.is_some() || island_goblin::ranged(self.info.monster_index) || native_rtti::evil_eye(self.info.monster_index) || matches!(self.native_ai_mode.mode,9..=11) || self.underfoot_mode()
             || self.data.ador.is_some()
             || ghoul_goliath::Class::load(self.info.monster_index).is_some()
     }

@@ -5,6 +5,7 @@ use dnf_game::dungeon::Direction;
 #[cfg(test)]
 use dnf_game::character::input::LogicalKey;
 mod gate;
+mod tower;
 use dnf_game::dungeon::battle::Battle;
 use dnf_protocol::{Reader, dungeon::*};
 use dnf_pvf::ui::{Control, Parameters};
@@ -103,8 +104,10 @@ pub(super) struct RoomCombat {
     ground: BTreeMap<u16, Drop>,
     ground_time: i32,
     passage: gate::Passage,
+    tower: tower::Tower,
     moving: bool,
     pub(super) loot: loot::Loot,
+    pub(super) tower_window: Option<result::TowerWindow>,
     pub(super) window: Option<result::ResultWindow>,
     pub(super) cleared: bool,
     /// 本房世界 +12C 的逐帧判断，首帧尚未更新动作时由小地图按需读取。
@@ -199,16 +202,30 @@ pub(super) const COMBAT_RESOURCES: &[&str] = &[
     "at_mechanic-resources.json",
     "gunner-ranger-hawk-resources.json",
     "at_ranger_sonic-resources.json",
+    "throw-resources.json",
+    "priest_common-resources.json",
+    "priest_awakening-resources.json",
+    // 独立房间和组队回放同样需要落雷、粒子和附层的共享图包。
+    "passive-special-resources.json",
+    "bloodcolumn-resources.json",
+    "elementalist-resources.json",
+    "dungeon-noirpera-apc-resources.json",
+    "priest-protection-resources.json",
+    "priest_monk-resources.json",
+    "priest_area-resources.json",
     "at_ranger-resources.json",
     "at_ranger_dance-resources.json",
     "gunner-launcher-resources.json",
     "at_launcher-resources.json",
     // 男女枪的激光炮满蓄层使用鬼斩的 HardAttackFullCharge 图集。
     "ghost-resources.json",
+    "crusader-attacks-resources.json",
+    "crusader-blessings-resources.json",
     "fighter-skill-resources.json",
     "nen-skill-resources.json",
     "striker-skill-resources.json",
     "brawler-skill-resources.json",
+    "exorcist-resources.json",
     "grappler-resources.json",
     "grappler-storm-resources.json",
     // 怪物 ACT 的附层引用武器精通、幻影剑舞和暴风式的图集，其他职业进图也需要挂载。
@@ -306,8 +323,10 @@ impl RoomCombat {
             ground: BTreeMap::new(),
             ground_time: now,
             passage: Default::default(),
+            tower: Default::default(),
             moving: false,
             loot: loot::Loot::load(assets)?,
+            tower_window: None,
             window: None,
             cleared: false,
             room_clear: None,
@@ -789,10 +808,14 @@ impl DungeonScene {
         for m in &self.others {
             seats[usize::from(m.seat)] = Some(m.active.actor_id);
         }
-        let layout = self.entry.layout().context("missing maze")?;
-        traps.dungeon_index = Some(layout.info.dungeon_index);
-        let cell = self.entry.script().mazes[usize::from(layout.info.maze_index)]
-            .cell(start.position.map(i32::from))?;
+        traps.dungeon_index = self.entry.dungeon_index();
+        let cell = if let Some(layout) = self.entry.layout() {
+            self.entry.script().mazes[usize::from(layout.info.maze_index)].cell(start.position.map(i32::from))?
+        } else {
+            ensure!(self.entry.tower_floor().is_some() && self.world.map.dungeon.special_passive_objects.is_empty(),
+                "missing maze for special objects");
+            0
+        };
         let seed = start
             .map_random_seed
             .wrapping_add(u32::from(room.map_index))
@@ -894,7 +917,8 @@ impl DungeonScene {
         now: i32,
     ) -> Result<()> {
         let old = self.combat.position;
-        let reuse = matches!(StartMap::parse(&frame.body)?.info, MapInfo::Reuse);
+        let tower = self.entry.tower_floor().is_some();
+        let reuse = !tower && matches!(StartMap::parse(&frame.body)?.info, MapInfo::Reuse);
         self.entry.notify(&assets.pvf, maps, frame)?;
         let room = self.entry.loading_room()?;
         let mut world = MapScene::load_dungeon(assets, maps, room)?;
@@ -909,11 +933,13 @@ impl DungeonScene {
             world.refresh_map_collision();
             room.collision.passive_objects.clone_from(&world.collision_map().passive_objects);
         }
-        let gate = room
-            .gates
-            .iter()
-            .find(|g| g.destination == Some(old.map(i32::from)))
-            .context("missing return gate")?;
+        let (area, facing) = if tower {
+            (room.start_area.context("missing tower spawn")?, dnf_game::character::movement::MovementDirection::Right)
+        } else {
+            let gate = room.gates.iter().find(|g| g.destination == Some(old.map(i32::from)))
+                .context("missing return gate")?;
+            (gate.area(), gate.entry_facing())
+        };
         let mut members = [None; 4];
         members[usize::from(self.local_seat.unwrap_or_default())] = Some(active.actor_id);
         for m in &self.others {
@@ -927,8 +953,8 @@ impl DungeonScene {
         let old_ids = self.combat.battle.apcs.iter().map(|a| a.identity()[1]).collect::<Vec<_>>();
         self.combat.battle.release_fire_resistance_auras(std::iter::once(&mut active.player)
             .chain(self.others.iter_mut().map(|m|&mut m.active.player)))?;
-        let apcs = combat.battle.transfer_apcs(
-            &mut self.combat.battle, &mut self.summons, room, gate, &living, now,
+        let apcs = combat.battle.transfer_apcs_at(
+            &mut self.combat.battle, &mut self.summons, room, area, facing, &living, now,
         )?;
         // 继续使用已装载的职业、装扮和装备层。上一帧刚创建且还未绘制的对象在末尾补齐。
         combat.apc_views.extend(old_ids.into_iter().zip(self.combat.apc_views.drain(..))
@@ -938,14 +964,14 @@ impl DungeonScene {
             combat.battle.drain_solo_removals(&mut self.outgoing);
         }
         let place = |a: &mut ActiveCharacter| -> Result<[i32; 2]> {
-            let point = room.spawn_at(a.actor_id, a.player.runtime.footprint, gate.area())?;
+            let point = room.spawn_at(a.actor_id, a.player.runtime.footprint, area)?;
             a.player.runtime.resources.statuses.transfer_sources(&members, &apcs);
             a.player.leave_room_objects(now)?;
             a.effects.change_room(room.start.map_random_seed, now);
             for axis in &mut a.player.runtime.physics.axes {
                 axis.velocity = 0.;
             }
-            a.player.runtime.resources.facing = gate.entry_facing();
+            a.player.runtime.resources.facing = facing;
             party::place(room, a, now, point)?;
             Ok(point)
         };
@@ -965,15 +991,17 @@ impl DungeonScene {
         self.last_object_hit = None;
         self.last_object_stuck = -1;
         self.materials.change_room(active)?;
-        self.ground
-            .insert(old, std::mem::take(&mut self.combat.ground));
-        combat.ground = self.ground.remove(&combat.position).unwrap_or_default();
+        if !tower {
+            self.ground.insert(old, std::mem::take(&mut self.combat.ground));
+            combat.ground = self.ground.remove(&combat.position).unwrap_or_default();
+        }
         for drop in combat.ground.values_mut() {
             drop.check_at = Some(now);
         }
         combat.battle.score = std::mem::take(&mut self.combat.battle.score);
+        combat.battle.score.reset_room_attacks();
         combat.battle.score.spawn(combat.battle.monsters.iter().filter(|m|m.is_map_monster()).count()+combat.battle.apcs.iter().filter(|a|a.hostile()).count());
-        if let Some(mut previous)=self.world.traps.take(){
+        if !tower && let Some(mut previous)=self.world.traps.take(){
             // 550C45 → 51DB91 撤下离场受体。631820 清池子的受体计时，4FEAF0 删除普通命中历史。
             // 回访保留机关实例、动作和掉落绑定，离场的玩家、APC 与怪物均不留在场地接触表中。
             previous.egg_fields.clear();
@@ -1034,7 +1062,7 @@ impl DungeonScene {
         now: i32,
         assets: &mut Assets,
     ) -> Result<()> {
-        self.attack_apcs(active,now)?;
+        self.collect_apc_contacts(active,now)?;
         let training=self.training();
         let c = &mut self.combat;
         let id = active.actor_id;
@@ -1064,15 +1092,20 @@ impl DungeonScene {
         }
         c.battle.include_static_objects(self.world.objects.iter()
             .filter(|o|o.map_row.is_some() && !o.dynamic()).map(|o|(o.id,o.position,o.team)));
+        c.battle.refresh_apc_summons(&self.summons);
         let deaths = c.battle.update_with_objects(
             player, &self.world.collision_map, now, &targets,
             self.world.traps.as_mut().map(|t| &mut t.world),
         )?;
+        c.battle.deliver_apc_skill_circles(&assets.pvf, &mut self.summons, now,
+            std::iter::once(&player.objects).chain(targets.iter().map(|p| &p.objects))
+                .chain(self.world.traps.iter().map(|t| &t.world)))?;
         drop(targets);
         c.battle.apply_status_mirrors(self.others.iter_mut().map(|m|&mut m.active.player))?;
         c.battle.apply_consumed_objects(self.others.iter_mut().map(|m|&mut m.active.player))?;
         for member in &mut self.others {
             c.battle.apply_native_actor_commands(&mut member.active.player,self.world.collision_map())?;
+            c.battle.resolve_smasher(&mut member.active.player,Some(&mut player.objects),true,now)?;
             c.battle.sync_body_hits(&mut member.active.player,true,now)?;
             if let Some(seat)=self.local_seat{
                 member.active.player.publish_gravity_landings(&mut player.objects,seat,&mut self.outgoing)?;
@@ -1278,7 +1311,7 @@ impl DungeonScene {
         if self.entry.is_arena() {
             c.battle.score.pending.clear();
             c.impacts.advance(c.battle.effects.drain(..), assets, now)?;
-            return Ok(());
+            return self.cast_apc_circles(active, now);
         }
         for delta in c.battle.score.pending.drain(..) {
             if !targets.is_empty() {
@@ -1295,8 +1328,10 @@ impl DungeonScene {
         }
         c.impacts.advance(c.battle.effects.drain(..), assets, now)?;
         // 本帧的新增敌人和死亡都已结算。席位召唤没有频道 38，不能只在收包时更新门。
+        self.cast_apc_circles(active, now)?;
         self.sync_gates(assets)?;
         let c = &mut self.combat;
+        let player = &mut active.player;
         let [x, y, _] = player.runtime.position();
         if player.runtime.hp.dead && !self.death_sent && !c.cleared {
             let mut body = (x as u16).to_le_bytes().to_vec();
@@ -1319,7 +1354,23 @@ impl DungeonScene {
                 positions[usize::from(member.seat)] = Some([px, py]);
             }
         }
-        if let Some(cmd) = c.gate_request(&room.gates, positions, [x, y], now) {
+        if let Some(floor) = self.entry.tower_floor() {
+            if let Some(elapsed)=c.tower.recovery(c.battle.open(),now) {
+                let rate=self.entry.tower_recovery_rate(elapsed);
+                for member in std::iter::once(player).chain(self.others.iter_mut().map(|m|&mut m.active.player)) {
+                    member.tower_recovery(rate,now)?;
+                }
+            }
+            if c.battle.is_host() && positions.iter().any(Option::is_some) && !c.moving {
+                c.tower.attacks = c.battle.room_attack_counts();
+                if let Some(body) = c.tower.stage(c.battle.open()) {
+                    self.commands.push((DEATHTOWER_STAGE_COMMAND, body));
+                } else if let Some(cmd) = c.tower.movement(floor, room.start.position, [x, y], now) {
+                    c.moving = true;
+                    self.commands.push((MOVE_MAP, cmd.body()));
+                }
+            }
+        } else if let Some(cmd) = c.gate_request(&room.gates, positions, [x, y], now) {
             self.commands.push((MOVE_MAP, cmd.body()));
         }
         for r in c.battle.apcs.iter_mut().map(|a|&mut a.player.runtime) {
@@ -1402,7 +1453,7 @@ impl DungeonScene {
                     if a.acknowledged{return Ok(None)}
                     if !self.death_sent {
                         quest=Some(QuestEvent::Killed{
-                            dungeon:self.entry.layout().context("missing dungeon layout")?.info.dungeon_index,
+                            dungeon:self.entry.dungeon_index().context("missing dungeon index")?,
                             difficulty:self.entry.difficulty(),enemy:u32::from(a.info.monster_index),enemy_type:2,
                         });
                     }
@@ -1415,7 +1466,7 @@ impl DungeonScene {
                     if m.acknowledged{return Ok(None)}
                     if m.hostile && !self.death_sent {
                         quest=Some(QuestEvent::Killed{
-                            dungeon:self.entry.layout().context("missing dungeon layout")?.info.dungeon_index,
+                            dungeon:self.entry.dungeon_index().context("missing dungeon index")?,
                             difficulty:self.entry.difficulty(),enemy:u32::from(m.info.monster_index),enemy_type:1,
                         });
                     }
@@ -1456,6 +1507,20 @@ impl DungeonScene {
                     self.world.refresh_map_collision();
                 }
                 c.boss_checks.insert(uid);
+            }
+            DEATHTOWER_RANKING if self.entry.tower_floor().is_some() && !c.cleared => {
+                let ranking=TowerRanking::parse(&frame.body)?;
+                assets.mount("dungeon-tower.json")?;
+                c.tower_window=Some(result::TowerWindow::new(ranking));
+                c.cleared=true;
+            }
+            DEATHTOWER_REWARD if c.tower_window.is_some() => {
+                c.tower_window.as_mut().unwrap().reward(TowerRewards::parse(&frame.body)?);
+            }
+            DEATHTOWER_EPLP if c.tower_window.is_some() => {
+                let remain=r.u8()?;
+                r.finish()?;
+                c.tower_window.as_mut().unwrap().rights(remain);
             }
             DUNGEON_CLEAR if !c.cleared => {
                 r.finish()?;
@@ -1533,6 +1598,9 @@ impl DungeonScene {
                         w.confirm_paid(paid,items);
                     }
                 }
+            }
+            DEATHTOWER_STAGE_COMMAND if frame.kind == 1 => {
+                c.tower.reply(r.u8()? == 1, local.player.runtime.resources.now_ms);
             }
             MOVE_MAP if frame.kind == 1 => {
                 c.moving = false;
@@ -1765,10 +1833,11 @@ fn city_hall_pixels() -> Result<()> {
     dungeon.combat.battle = Battle::load(&assets.pvf, &maps, room, false, 0)?;
     dungeon.combat.battle.install_control(active.actor_id, None, 0);
     dungeon.world.follow_world([875, 151]);
-    for now in [0, 2001, 2301, 2701] {
+    // 8742C0 在首次普通 AI 时刻启动 +3060，保持攻击后 300ms、700ms 两次采样。
+    for now in [0, 334, 2335, 2635, 3035] {
         active.player.runtime.resources.now_ms = now;
         let battle = &mut dungeon.combat.battle;
-        if now == 2701 {
+        if now == 3035 {
             battle.monsters[0].confirm_death()?;
         }
         let map = dungeon.world.collision_map();
@@ -1777,8 +1846,8 @@ fn city_hall_pixels() -> Result<()> {
             &assets.pvf, map, &mut active.player, &mut dungeon.combat.deaths.scene, now,
         )?;
         dungeon.combat.deaths.advance(now, active.player.particles.quality)?;
-        if now < 2301 { continue; }
-        if now == 2701 {
+        if now < 2635 { continue; }
+        if now == 3035 {
             assert_eq!(battle.monsters.len(), 16);
             assert!(!dungeon.room_clear(&active));
         }
@@ -1787,23 +1856,23 @@ fn city_hall_pixels() -> Result<()> {
             for m in &mut dungeon.combat.battle.monsters {
                 m.right = right;
                 let [owner, uid] = m.identity();
-                if now == 2301 {
+                if now == 2635 {
                     names.push(format!("mob-sub-{owner}-{uid}-0"));
                 } else if !m.is_map_monster() {
                     names.extend((0..m.layers().len()).map(|i| format!("mob-{owner}-{uid}-{i}")));
                 }
             }
             let mut scene = dungeon.scene(&mut assets, &mut font, &mut active)?;
-            let mut with = Canvas::mobile()?;
+            let mut with = Canvas::desktop()?;
             scene.render(&mut assets, &mut font, &mut with)?;
             for name in names {
                 let id = scene.find(&name)?;
                 scene.set_alpha(id, 0)?;
             }
-            let mut without = Canvas::mobile()?;
+            let mut without = Canvas::desktop()?;
             scene.render(&mut assets, &mut font, &mut without)?;
             assert!(with.pixels != without.pixels, "now={now} right={right}");
-            if now == 2701 {
+            if now == 3035 {
                 use dnf_game::particle_scene::Visual;
                 let parts = &dungeon.combat.deaths.scene.particles;
                 let index = parts.iter().position(|p| {
@@ -1811,7 +1880,7 @@ fn city_hall_pixels() -> Result<()> {
                 }).context("missing city hall remains")?;
                 let id = scene.find(&format!("monster-death-{index}"))?;
                 scene.set_alpha(id, 0)?;
-                let mut bare = Canvas::mobile()?;
+                let mut bare = Canvas::desktop()?;
                 scene.render(&mut assets, &mut font, &mut bare)?;
                 assert!(without.pixels != bare.pixels, "remains right={right}");
             }

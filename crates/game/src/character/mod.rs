@@ -8,6 +8,19 @@ pub(crate) fn appendage_order() -> u64 {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     NEXT.fetch_add(1, Ordering::Relaxed)
 }
+/// 4C5C50 只关心同一受体的登记顺序。合并有序挂接表，保持每份附加的多行相邻，不在帧循环分配。
+pub(crate) fn merge_status_changes<'a>(
+    left: impl Iterator<Item = (u64, &'a [dnf_pvf::equipment::ChangeStatus])>,
+    right: impl Iterator<Item = (u64, &'a [dnf_pvf::equipment::ChangeStatus])>,
+) -> impl Iterator<Item = (u64, &'a [dnf_pvf::equipment::ChangeStatus])> {
+    let mut left = left.peekable();
+    let mut right = right.peekable();
+    std::iter::from_fn(move || match (left.peek(), right.peek()) {
+        (Some(a), Some(b)) if a.0 < b.0 => left.next(),
+        (_, Some(_)) => right.next(),
+        _ => left.next(),
+    })
+}
 pub mod action_entry;
 pub mod actions;
 pub mod active_status;
@@ -47,6 +60,7 @@ pub mod movement;
 pub mod movement_control;
 pub mod player_skill_environment;
 pub(crate) mod pull;
+pub(crate) mod landing;
 pub mod regeneration;
 pub mod runtime;
 pub mod runtime_regeneration;

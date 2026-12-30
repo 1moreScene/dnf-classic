@@ -147,6 +147,8 @@ impl Battle {
             origin,
             abilities,
         )?;
+        data.tower_hp = m.data.tower_hp;
+        data.set_apc_summon_hp(m.data.apc_hp_rate);
         data.attacker.final_damage_multiplier = m.data.attacker.final_damage_multiplier;
         data.display.element = m.data.display.element;
         data.display

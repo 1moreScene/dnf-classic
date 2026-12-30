@@ -334,18 +334,12 @@ impl Monster {
     }
 
     /// 849B3E 的模式二十停止移动。延时消息十五在下一次公共通知调度时进入模式七。
-    fn arm_ivan(&mut self, delay: i32, now: i32) -> Result<()> {
+    pub(super) fn arm_ivan(&mut self, delay: i32, now: i32) -> Result<()> {
         if self.vilmark.as_ref().unwrap().armed {
             return Ok(());
         }
         self.vilmark.as_mut().unwrap().armed = true;
-        self.change_native_ai_mode(20, now)?;
-        self.walking_velocity = [0.; 2];
-        if self.state == State::Moving {
-            self.switch(State::Waiting, now)?;
-        }
-        self.notification_events.schedule(now, delay, 15);
-        Ok(())
+        self.arm_goblin(delay, now)
     }
 
     /// 849060 经父类 848CF0 派发。十四在攻击槽一进入时立即通知，重复的延时消息不能再创建。
@@ -454,6 +448,7 @@ impl Monster {
     pub(super) fn vilmark_busy(&self) -> bool {
         self.info.monster_index == 60011 && self.vilmark.as_ref().unwrap().alarm.is_some()
             || self.ivan() && (self.native_ai_mode.mode == 20 || self.ador.explode)
+            || self.ordinary_goblin_bomb() && self.ador.explode
             || self.info.monster_index == 50071 && self.vilmark_slot() == Some(1)
     }
 
@@ -660,24 +655,6 @@ impl Monster {
                     )?;
                 }
                 Motion::advance_layers(&mut v.layers, now)?;
-            }
-            _ if self.ivan()
-                && party.controller
-                && self.native_ai_mode_due(now)
-                && !self.vilmark.as_ref().unwrap().armed =>
-            {
-                if self.control.target.is_some() {
-                    if matches!(self.native_ai_mode.mode, 13..=15) {
-                        self.change_native_ai_mode(4, now)?;
-                    }
-                    // 849B00 的状态零含地面移动。+261C、+2620 是 500DD0 写回的完整两列，
-                    // 只有已经采样到半血以下（含）且视野内同伴少于队员时才排入通知。
-                    if self.state_packet().state == 0 && self.ai_condition() == Some([0, 0]) {
-                        self.arm_ivan(500, now)?;
-                    }
-                } else if self.native_ai_mode.mode == 4 {
-                    self.change_native_ai_mode(13, now)?;
-                }
             }
             17 => self.advance_cow(player, party, apcs, map, now)?,
             60011 => self.advance_robot(player, party, map, now)?,

@@ -322,6 +322,8 @@ impl PassiveObject {
             state == 2 && self.received_state != Some(2),
             "duplicate BlackRose explosion"
         );
+        self.pending_impact = false;
+        self.awaiting_removal = false;
         let scale = f32::from(
             self.additional
                 .rose_diameter
@@ -723,6 +725,14 @@ impl ObjectWorld {
 
 impl PassiveObject {
     /// 6607AA、660880、660A89 带参数的状态在四项创建通知之后排队，不能在 15 前引用尚未分配的编号。
+    pub(crate) fn rose_state_pending(&self) -> bool {
+        self.additional.rose.as_ref().is_some_and(|t| !t.pending.is_empty())
+    }
+    /// 660D70 的阶段二依赖四名队员的 15。已登记队伍的开火阶段先于首发子弹。
+    pub(crate) fn rose_firing(&self) -> bool {
+        self.additional.rose.as_ref().is_some_and(|t| t.pending.first().is_some_and(|p| p.0 == 3))
+    }
+    /// 按队伍变换顺序逐条交付 05。
     pub(crate) fn publish_rose(&mut self, out: &mut Vec<PeerMessage>) -> Result<()> {
         if let (Some(t), Some([network_id, object_id])) = (&mut self.additional.rose, self.peer_id)
         {

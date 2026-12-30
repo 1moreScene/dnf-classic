@@ -3,9 +3,91 @@ use super::{Identity, Key, PassiveObject};
 use crate::collision::CollisionBox;
 use anyhow::Result;
 
+/// 同一攻击物件、同一受体的多段 13h。复用双枪极舞刃的接触框和随机种子校验。
+#[derive(Default)]
+pub(super) struct Receipts(Vec<(u32, [i16; 5], u16)>);
+
+impl Receipts {
+    /// 原协议没有另附命中轮次。保留这一段已经处理过的接触，避免重复包占用下一次。
+    pub(super) fn accept(&mut self, p: &dnf_protocol::peer::HitPacket, limit: usize, new_period: bool) -> bool {
+        let signature = (p.contact_x_bits, p.contact_remaining, p.random_seed);
+        if self.len() >= limit || (!new_period && self.0.contains(&signature)) {
+            return false;
+        }
+        self.0.push(signature);
+        true
+    }
+
+    /// 每个受体已经确认的次数，不包括其他受体。
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+pub(super) struct ContactSeries {
+    limit: usize,
+    targets: std::collections::BTreeMap<Identity, Receipts>,
+}
+
+impl PassiveObject {
+    /// 只在 15h 或 05h 已给出本段次数时登记。控制席继续由 B2FAA0 和命中历史决定发包。
+    pub(super) fn begin_contact_series(&mut self, limit: usize) {
+        if self.remote && limit > 0 {
+            self.notified_contacts = Some(Box::new(ContactSeries {limit, targets: Default::default()}));
+        }
+    }
+
+    /// 9446C3…944736 接收端按已安装的攻击资料处理。显示进度不能提前用掉或回退一轮判交。
+    pub(crate) fn receive_series_contact(&mut self, key: u32, p: &dnf_protocol::peer::HitPacket) -> Option<bool> {
+        if self.native_controls() || self.notified_contacts.is_none() {
+            return None;
+        }
+        // 672BE1、67D4E0 每个到期周期都重开直接命中的历史。固定目标可能在下一轮
+        // 产生内容相同的 13h。可靠包重传由 NUDPCore 按序号剔除，同轮仍按接触去重。
+        let new_period = self.native_contact_only() && !self.history.objects.contains(&key);
+        let series = self.notified_contacts.as_mut()?;
+        let receipts = series.targets.entry(p.target).or_default();
+        if !receipts.accept(p, series.limit, new_period) {
+            return Some(false);
+        }
+        let count = receipts.len();
+        if count > 1 && let Some(satellite) = &self.satellite
+            && let Some(attack) = &mut self.attack {
+            // 6812A9 的首次追踪已切到持续伤害，收件席可能还在播放初击动画。
+            attack.damage = satellite.sustained_damage();
+        }
+        self.lock_gaebolg_attack();
+        self.received_drone_reaction(count);
+        self.with_collision_history_mut(|h| h.objects.insert(key));
+        Some(true)
+    }
+
+    /// 9446C3 按已匹配的来源与受体回放角色或 APC 的 13h。发起判交仍须检查本地攻击框。
+    pub fn accept_character_notification(&mut self, p: &dnf_protocol::peer::HitPacket) -> bool {
+        if self.dead || self.local_identity() != p.attacker || !self.accepts_notified_attack()
+            || self.excludes_target(p.target) || !f32::from_bits(p.contact_x_bits).is_finite()
+            || p.contact_remaining[2..].iter().any(|&size| size < 0)
+        {
+            return false;
+        }
+        if self.native_contact_only() {
+            return self.accept_character_contact(p);
+        }
+        let key = crate::combat::hit_history::HitHistory::party_target(p.target);
+        self.receive_series_contact(key, p).unwrap_or(true)
+    }
+}
+
+/// 6AE0B0 保存创建时的方向和接触点，命中历史仍只记录当前受体。
+pub(super) struct AnimatedContact {
+    pub(super) direction: crate::character::movement::MovementDirection,
+    point: (u32, [i16; 5]),
+}
+
 pub(super) struct Contact {
     pub(super) target: Identity,
     pub(super) initial: bool,
+    pub(super) animated: Option<AnimatedContact>,
     call: Option<(CollisionBox, [i32; 2])>,
     updated: bool,
     received: bool,
@@ -38,8 +120,31 @@ impl PassiveObject {
             call: (!self.remote).then_some((point, flags)),
             updated: false,
             received: false,
+            animated: None,
         }));
         self.pending_contact = !self.remote;
+    }
+
+    /// 6AE0B0 的直接接触只允许指定目标，方向取创建时缓存的 +338。动画仍按 OBJ 时钟播放到结束。
+    pub(super) fn bind_animated_contact(
+        &mut self, target: Identity, point: CollisionBox, flags: [i32; 2], controlling: bool,
+        direction: crate::character::movement::MovementDirection,
+    ) {
+        self.bind_single_contact(target, point, flags);
+        let contact = self.single_contact.as_mut().expect("已登记直接接触");
+        contact.animated = Some(AnimatedContact {
+            direction,
+            point: crate::combat::hit_dispatch::quantize_hit_contact(point),
+        });
+        if !controlling { contact.call = None; }
+        self.pending_contact = false;
+    }
+
+    /// 6AE145 的定点接触框由 15h 已确定，不接受 13h 替换受体、坐标或尺寸。
+    fn matches_animated_contact(&self, packet: &dnf_protocol::peer::HitPacket) -> bool {
+        self.single_contact.as_ref().is_none_or(|entry| entry.animated.as_ref().is_none_or(|a| {
+            entry.target == packet.target && a.point == (packet.contact_x_bits, packet.contact_remaining)
+        }))
     }
 
     /// 05 先锁定接收端唯一可用的 13，仍按物件自身时钟飞行，观察席不提交接触。
@@ -51,6 +156,7 @@ impl PassiveObject {
                 call: None,
                 updated: false,
                 received: false,
+                animated: None,
             }));
         }
     }
@@ -78,11 +184,12 @@ impl PassiveObject {
             call: (controlling && !self.remote).then_some((data.contact, flags)),
             updated: false,
             received: false,
+            animated: None,
         }));
         self.pending_contact = false;
     }
 
-    /// 只有替代动画判交的接触才需要屏蔽碰撞框、其他目标与通常的动画更新。
+    /// 只有替代动画判交的接触才需要屏蔽碰撞框和其他目标。对象生命周期另查是否继续播放。
     pub(super) fn exclusive_contact(&self) -> bool {
         self.multiple_contacts.is_some() || self.single_contact.as_ref().is_some_and(|s| !s.initial)
     }
@@ -125,7 +232,7 @@ impl PassiveObject {
             && self.accepts_native_contact(key)
     }
 
-    /// 944433 只回放物件控制席发出的 13。同一轮多次直击按受体去重，周期攻击重装攻击时清空历史。
+    /// 944433 只回放物件控制席发出的 13。先核对指定目标或光环成员，再按受体消费对应次数。
     pub fn accept_character_contact(&mut self, p: &dnf_protocol::peer::HitPacket) -> bool {
         if self.is_single_contact() {
             return self.accept_single_contact(p);
@@ -135,9 +242,11 @@ impl PassiveObject {
         {
             return false;
         }
+        if self.shadow.is_some() { return self.shadow_contact(p); }
         if self.multiple_contacts.is_some() || self.definition.index == 22252 || self.additional.napalm.is_some() {
             let key = crate::combat::hit_history::HitHistory::party_target(p.target);
-            return self.attack_enabled && self.history.objects.insert(key);
+            return self.attack_enabled && self.receive_series_contact(key, p)
+                .unwrap_or_else(|| self.history.objects.insert(key));
         }
         true
     }
@@ -162,7 +271,7 @@ impl PassiveObject {
         if self.temporary.is_some() {
             return self.accept_temporary_contact(p);
         }
-        if !self.remote || self.dead || self.peer_id != Some(p.attacker) {
+        if !self.remote || self.dead || self.peer_id != Some(p.attacker) || !self.matches_animated_contact(p) {
             return false;
         }
         self.single_contact
@@ -172,14 +281,20 @@ impl PassiveObject {
 
     /// 4FEC00 的普通命中历史不能被追击清空。4FAF50 有独立限次时仍归同一来源和受体。
     pub(crate) fn register_monster_contact(&mut self, key:u32, p:&dnf_protocol::peer::HitPacket)->bool {
+        if self.shadow.is_some() { return self.shadow_contact(p); }
+        if !self.matches_animated_contact(p) { return false; }
         if self.triggered_contact(){return true}
         if !self.accepts_blade_phase(){return false}
+        if let Some(accepted) = self.receive_series_contact(key, p) {
+            return accepted;
+        }
         if self.with_collision_history_mut(|h| h.objects.insert(key)){return true}
         self.consume_direct_repeat(p)
     }
 
     /// 直接调用和普通 ANI 判交只允许一种来源。
     pub fn native_contact_only(&self) -> bool {
+        self.shadow.is_some() ||
         self.additional.napalm.is_some() || self.definition.index == 22252 || self.mage_enhanced.is_some()
             || self
                 .mage_chaser
@@ -247,6 +362,7 @@ impl PassiveObject {
         self.single_contact
             .as_ref()
             .is_none_or(|s| s.initial || identity(target) == Some(s.target))
+            && self.shadow_target(target)
             && self.napalm_accepts(target)
             && self.g_accepts(target)
             && self.enhanced_accepts_contact(target)

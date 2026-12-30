@@ -26,6 +26,7 @@ impl Combo {
 
 #[derive(Default)]
 pub(super) struct Events {
+    pub(super) intelligence: ai::Intelligence,
     pub scene: Arc<[(Option<[u16; 2]>, Actor)]>,
     pub members: usize,
     pub attack_skill: i32,
@@ -159,18 +160,25 @@ impl Battle {
         };
         for m in monsters {
             // 4EA05B、4EA071 在所有席位调用 +678。862AA0 在 509FB0 后独立处理首次使用。
+            if m.thief.is_some() && !m.acknowledged {
+                m.thief_cube();
+            }
             if m.info.monster_index == 50089 && !m.acknowledged {
                 m.emre_cube();
             }
             if m.master() != Some(local)
                 || !enemy(m.team(), MONSTER)
                 || m.acknowledged
-                || (m.data.action.is_none() && m.hold_warp.is_none())
+                || (m.data.action.is_none() && m.hold_warp.is_none() && m.info.monster_index!=1077)
             {
                 continue;
             }
             for &cube in &events {
                 m.warp_cube(source.runtime.network_identity, now)?;
+                m.piper_cube(cube.1, now, || {
+                    let mut clock = source.runtime.damage.clock;
+                    crate::random::next_time_random(None, &mut source.runtime.damage.random.borrow_mut(), &mut clock)
+                })?;
                 m.actor_event(source, ai::Event::Cube(cube.0, cube.1), now)?;
             }
         }
@@ -313,13 +321,7 @@ impl Monster {
             (n as f32) < rate * 100.
         };
         for t in targets {
-            let enemy = crate::combat::relation::EnemyRelationContext::dungeon(
-                self.team().into(),
-                t.team.into(),
-                self.confused(),
-                false,
-                t.flags,
-            );
+            let enemy = self.attacks_team(t.team,t.flags);
             let trap = t.flags == 0x221;
             if trap && !enemy
                 || !trap

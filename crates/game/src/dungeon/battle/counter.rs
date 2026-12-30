@@ -80,6 +80,7 @@ impl Monster {
         mut random: impl FnMut() -> u32,
     ) -> Result<bool> {
         if self.data.counters.is_empty()
+            || !self.thief_counter_open()
             || self.hp <= 0
             || self.position()[2] != 0
             // 50A2D1、50A2E5 排除 4 和 9，硬直动作 3 仍然可以反击。

@@ -108,6 +108,20 @@ impl HpState {
         immediate: bool,
         environment: &mut impl HpRequestEnvironment,
     ) -> bool {
+        if !self.submit_request(requested, immediate, environment) {
+            return false;
+        }
+        self.assign(requested, false, environment);
+        true
+    }
+
+    /// 4BE060…4BE21D 的控制权、过量伤害与同步。0Ch 写原请求，+410 的受体附加尚未改写数值。
+    pub(super) fn submit_request(
+        &mut self,
+        requested: i32,
+        immediate: bool,
+        environment: &mut impl HpRequestEnvironment,
+    ) -> bool {
         if !environment.controlling() || self.dead {
             return false;
         }
@@ -131,7 +145,6 @@ impl HpState {
             });
             self.synchronization_started_ms = -1;
         }
-        self.assign(requested, false, environment);
         true
     }
     /// 原 4CBD70：超过一千毫秒才刷新；等于边界时保持等待，已死亡请求仍受原控制门限制。

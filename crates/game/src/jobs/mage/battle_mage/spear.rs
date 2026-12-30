@@ -32,12 +32,27 @@ pub(in crate::jobs) struct Spear {
     exploded: usize,
     last: i32,
 }
+impl Resources {
+    /// 74544F…745538 按当次 S0 准备两列动画。保留已卸下的槽供下次复用，不能移动其他技能的索引。
+    fn prepare_chasers(&mut self, fx: &mut PlayerEffects, count: usize) {
+        while self.pairs.len() < count {
+            let pair = self.pairs[0].map(|template| {
+                let mut copy = fx.animations[template].clone();
+                copy.attached = false;
+                let index = fx.animations.len();
+                fx.animations.push(copy);
+                index
+            });
+            self.pairs.push(pair);
+        }
+    }
+}
 impl Spear {
     /// 枪击阶段只在第一段登记新的附着目标。
     pub(super) fn trying(&self) -> bool {
         self.stage == Some(0)
     }
-    /// 7450DC 的三组附层与 7453BA 的两组炫纹模板，按当前静态列装载。
+    /// 7450DC 的三组附层与 7453BA 的两份炫纹模板。切到命中阶段时再按实际数量扩充。
     pub(super) fn load(
         &mut self,
         a: &Archive,
@@ -72,13 +87,10 @@ impl Spear {
             *p = ani.frames.iter().map(|f| f.image_position).collect();
             ensure!(p.len() >= 8, "DragonSpear chaser sequence too short");
         }
-        let mut pairs = vec![];
-        for _ in 0..r.skills.skills[&69].static_data(0, None) {
-            pairs.push([
-                layer(a, fx, now, "dragonspear/chaser1", 2, false)?,
-                layer(a, fx, now, "dragonspear/chaser2", 2, false)?,
-            ]);
-        }
+        let pairs = vec![[
+            layer(a, fx, now, "dragonspear/chaser1", 2, false)?,
+            layer(a, fx, now, "dragonspear/chaser2", 2, false)?,
+        ]];
         let sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/mage.sd")?)?;
         self.data = Some(Resources {
             attack: load_attack(a, r, 15)?,
@@ -184,12 +196,8 @@ impl Spear {
         basic::begin_extra(r, 17, (stage == 0).then_some(data.attack))?;
         super::super::melee::Melee::stop(r, 2, speed(r, 69, m))?;
         let s = &r.skills.skills[&69];
-        let n = usize::try_from(s.static_data(0, Some(m)))?;
         if stage == 0 {
             r.resources.motions.attack.damage_bonus = s.attack_percent(0, Some(m)) - 100;
-        }
-        if stage == 1 {
-            ensure!(n > 0 && n <= data.pairs.len(), "invalid DragonSpear count");
         }
         if stage != 0 {
             e.reset_body_motion = false;
@@ -222,6 +230,10 @@ impl Spear {
             }
             1 => {
                 let x = self.farthest(r, scene);
+                let n = usize::try_from(r.skills.skills[&69].static_data(0, Some(m)))?;
+                ensure!(n > 0, "invalid DragonSpear count");
+                let data = self.data.as_mut().context("missing DragonSpear")?;
+                data.prepare_chasers(fx, n);
                 self.distance = Some(x);
                 self.launched = 0;
                 self.exploded = 0;

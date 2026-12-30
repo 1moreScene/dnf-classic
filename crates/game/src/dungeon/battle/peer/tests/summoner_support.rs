@@ -324,6 +324,18 @@ fn summoner_support_duel_mark() -> Result<()> {
 /// 22 控制 11 的四只下级精灵。状态 21 先于 15，预警结束后仍沿 22 的编号池发落雷再发 17。
 #[test]
 fn summoner_support_cross_sacrifice() -> Result<()> {
+    cross_sacrifice(0)
+}
+
+/// 禁止的牺牲 8 件与 9 件只差魔杖。精灵控制者没有穿套装，必须读施法者的修正。
+#[test]
+fn summoner_support_wisp_equipment() -> Result<()> {
+    cross_sacrifice(8)?;
+    cross_sacrifice(9)
+}
+
+/// 从精灵状态、预警附加区一直检查到两端的落雷攻击槽。
+fn cross_sacrifice(pieces: usize) -> Result<()> {
     use dnf_protocol::peer::{
         CREATE_PASSIVE_OBJECT, DESTROY_OBJECT, DestroyObjectPacket, PassiveObjectHeader, SET_STATE,
         SetStatePacket, WarningChild, passive_network,
@@ -335,6 +347,22 @@ fn summoner_support_cross_sacrifice() -> Result<()> {
     let skills = [49, 51, 52, 53, 54].map(|id| [id, 1]);
     let mut owner = actor(&pvf, &skills, false)?;
     let mut mirror = actor(&pvf, &skills, true)?;
+    if pieces != 0 {
+        let members = [
+            420527, 410527, 400527, 280168, 340168, 160168, 220168, 100168, 690059,
+        ];
+        let catalog = dnf_pvf::equipment::Catalog::load_runtime(&pvf)?;
+        let gear = crate::character::equipment::EquipmentRules::load(&pvf)?.test_gear(
+            &pvf,
+            &catalog,
+            3,
+            &members[..pieces],
+        )?;
+        for caster in [&mut owner, &mut mirror] {
+            gear.install_modifiers(&mut caster.skill_environment.modifier);
+        }
+    }
+    let expected_level = if pieces == 9 { 42 } else { 40 };
     let mut control = actor(&pvf, &[], false)?;
     control.runtime.network_identity = Some([0x111, 22]);
     control.objects.install_scene([0x111, 22], false, [].into());
@@ -369,6 +397,11 @@ fn summoner_support_cross_sacrifice() -> Result<()> {
         }
         assert_eq!(message.opcode, CREATE_PASSIVE_OBJECT);
         let header = PassiveObjectHeader::decode(&message.body)?;
+        if header.index == 48012 {
+            let warning = StationaryObjectPacket::<41>::decode_body(&message.body)?;
+            // 24 字节预警头、零标记、感电概率后是原 829FB8 读取的等级。
+            assert_eq!(warning.data[29..33], (expected_level as f32).to_le_bytes());
+        }
         assert_eq!(header.identity[0], passive_network(1));
         assert_eq!(header.owner, owner.runtime.network_identity);
         assert!(!host.receive_sacrifice_creation(11, &mut owner, &message.body)?);
@@ -436,6 +469,17 @@ fn summoner_support_cross_sacrifice() -> Result<()> {
             } else {
                 let p = WarningChild::decode(&message.body)?;
                 assert!(owner.receive_source_warning_child(&p, now)?);
+                for caster in [&mirror, &owner] {
+                    let bolt = caster
+                        .objects
+                        .instances
+                        .iter()
+                        .rev()
+                        .find(|o| o.definition.index == 23019)
+                        .context("missing Wisp thunder")?;
+                    let atk = bolt.attack.as_ref().context("missing Wisp attack")?;
+                    assert_eq!(atk.active_status[0].level, expected_level);
+                }
                 assert!(!owner.receive_source_warning_child(&p, now)?);
                 children += 1;
             }

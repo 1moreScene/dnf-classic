@@ -10,10 +10,16 @@ pub(super) struct ImpactSource {
     master: Key,
     owner: Identity,
     network: Option<u16>,
+    unpublished: bool,
     right: bool,
 }
 
 impl PassiveObject {
+    /// 676400、676480 在一次接触内增减 +244。只改本次受击的攻击副本，贯穿、重放和提前返回都不污染弹体。
+    pub(crate) fn gunner_bullet_bonus(&self, weapon: Option<u32>, undead: bool) -> i32 {
+        if self.gunner_bullet && weapon == Some(31967) && undead { 20 } else { 0 }
+    }
+
     /// 43EE00 经 +198 回溯。没有上级时返回物件自身，不把本机控制者当成创建者。
     fn impact_source(&self) -> ImpactSource {
         let owner = self.attack_root();
@@ -23,7 +29,8 @@ impl PassiveObject {
             _ => self.scene.iter().find(|c| c.network == Some(owner))
                 .map_or(Key::Character(owner), |c| c.key),
         };
-        ImpactSource {master, owner, network: self.peer_id.map(|id| id[0]), right:self.motion.right}
+        ImpactSource {master, owner, network: self.peer_id.map(|id| id[0]),
+            unpublished: self.creation.is_some(), right:self.motion.right}
     }
 }
 
@@ -533,23 +540,25 @@ impl ObjectWorld {
             .rfind(|o| o.id == id)
             .context("missing flame explosion")?;
         child.apply_creation_data(&data)?;
+        let packet = StationaryObjectPacket {
+            owner: Some(source.owner),
+            identity: child.peer_id.unwrap_or_default(),
+            index,
+            parameter: 0,
+            position,
+            direction: source.right.into(),
+            data: [],
+        };
         let Some(identity) = child.peer_id else {
+            // 枪口已经越界时父弹尚未分配网络域。子弹随同一批 15h 取号，再由父弹提交 17h。
+            if source.unpublished {
+                child.stationary_creation = Some(Box::new(StationaryCreation::Additional(packet, data)));
+            }
             return Ok(None);
         };
         self.published.insert(identity);
         child.action_requests = Some(Vec::new());
-        Ok(Some(
-            StationaryObjectPacket {
-                owner: Some(source.owner),
-                identity,
-                index,
-                parameter: 0,
-                position,
-                direction: source.right.into(),
-                data: [],
-            }
-            .message_with_additional_data(&data),
-        ))
+        Ok(Some(packet.message_with_additional_data(&data)))
     }
 
     /// 944F66…94500B 接收父弹接触或首次地形，验证次数、创建域、朝向及附加区。

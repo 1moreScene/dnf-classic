@@ -22,6 +22,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, equipment::ChangeStatus};
 use std::collections::BTreeSet;
 mod area;
+mod linked;
 mod status;
 pub(crate) use area::{AreaChange, TimedIcon, reduce_damage};
 
@@ -51,16 +52,27 @@ pub struct CountedGauge {
 impl PlayerCharacter {
     /// 各职业按 +6AC 的调用顺序提交零至多个槽。角色持有装填和次数，界面只在本帧读取。
     pub fn counted_gauges(&self) -> impl Iterator<Item = CountedGauge> + '_ {
-        self.muscle_shift_gauge().into_iter().chain(self.candy_gauge()).chain(self.grenade_gauge()).chain(self.c4_gauge()).chain(self.gseries_gauge())
+        self.muscle_shift_gauge().into_iter().chain(self.candy_gauge()).chain(self.grenade_gauge()).chain(self.c4_gauge()).chain(self.gseries_gauge()).chain(self.dryout_gauge()).chain(self.fighting_aura_gauge())
     }
 }
 
 pub struct Visual {
+    /// 5AE985 保留浮点高度至屏幕投影之后，普通附加的整数偏移仍在 offset 内。
+    pub projected_height: f64,
     pub alpha: Option<u8>,
     pub path: &'static str,
     pub animation: CNRDAnimation,
     pub icon: Option<i32>,
     pub offset: [i32; 3],
+}
+
+impl Visual {
+    /// 5AE9A4 先用屏幕纵坐标减高度，再统一经 C5C294 向零截断，屏幕上边缘允许为负。
+    pub fn projected_y(&self, y: i32) -> i32 {
+        if self.projected_height == 0. { y } else {
+            crate::numeric::truncate_i32(f64::from(y as f32) - self.projected_height)
+        }
+    }
 }
 
 /// 5B1FC2 持有起始和循环两份独立时钟，恢复结束时一同释放。
@@ -115,6 +127,7 @@ pub(super) struct TimedEffect {
     pub(super) stock: Option<i32>,
     /// 施放时由技能列算出的实参，读取消费者不再受换装或重新学技能影响。
     pub(super) parameters: [i32; 2],
+    pub(super) reference_hp: bool,
 }
 
 /// 原 5C39D0 以每秒消耗和上次结算时间累计不足一整点的余数。
@@ -167,6 +180,20 @@ pub(crate) struct DelayedHits {
 
 #[derive(Default)]
 pub struct CommonSkills {
+    /// 75D24E 在净化落到受体时只移除已经存在的符文。
+    pub(crate) purify_runes_at: Option<i32>,
+    pub(in crate::jobs) priest_protection: super::priest::crusader::protection::ProtectionState,
+    /// 4EA520 还原身份后才将本次施放的效果交给场景中的队员或 APC。
+    pub(crate) priest_gifts: std::collections::VecDeque<crate::jobs::priest::crusader::Gift>,
+    /// 受体图层可以落到任意职业，只有圣职者持有本职业的原始模板。
+    pub(in crate::jobs) blessing_templates: Option<std::sync::Arc<super::priest::blessing::Templates>>,
+    pub(in crate::jobs) blessing_layers: Vec<super::priest::blessing::Layers>,
+    /// 5ACBB0 的异常抗性表与 5DF790 的上限附加独立于 CNChangeStatus。
+    pub(crate) skill_resistances: Vec<(usize, i32)>,
+    pub(crate) fountain: Option<(u64, crate::character::equipment_effects::CNRDAuraModule)>,
+    pub(in crate::jobs) fighting_aura: super::priest::exorcist_mastery::FightingAura,
+    /// 76C708 的 +335C，状态 8 由技能发动时保留第二参数，与当前伤害统计的技能号无关。
+    pub(in crate::jobs) priest_attack_skill: Option<i32>,
     /// 719E38 的冰冻等级、概率与时长，仅在冰冻弹仍有余量时使用。
     pub(in crate::jobs) bullet_data: [i32; 3],
     /// 4F8E50 的次数同步，正文是本次消耗后的绝对余量。
@@ -176,7 +203,7 @@ pub struct CommonSkills {
     /// 5D7EA0 在受体控制端保留解附时要重新提交的致死请求。
     pub(crate) deferred_death: Option<crate::character::hp::DeferredDeath>,
     /// 父附加状态或网络分段变化直接控制的属性，不用虚构持续时间。
-    pub(crate) linked_changes: std::collections::BTreeMap<i32, Vec<ChangeStatus>>,
+    pub(crate) linked_changes: linked::LinkedChanges,
     pub(crate) super_armor: crate::character::super_armor::SuperArmorAppendages,
     pub(crate) delayed_hits:DelayedHits,
     pub(crate) barrier:Option<DamageBarrier>,
@@ -216,6 +243,8 @@ pub struct CommonSkills {
     pub(super) party_jobs: [Option<i32>; 4],
     pub(crate) cast_targets: [Option<[u16;2]>;4],
     pub(crate) party_effect:Option<PartyEffect>,
+    /// 同一出手会命中多名同队受体，按原席位顺序逐个交付。
+    pub(crate) party_deliveries: std::collections::VecDeque<PartyEffect>,
     pub(crate) recovery_visual: Option<Box<RecoveryVisual>>,
     /// 4BF220 给普通附加对象挂图标，不经 CNChangeStatus，不生成能力行。
     mp_protection_icon: Option<Box<(i32, TimedIcon)>>,
@@ -227,6 +256,8 @@ pub struct CommonSkills {
     attached: Option<Visual>,
     preparing: Option<i32>,
     pub(crate) gauge_ms: Option<i32>,
+    /// 4BACF0 的第二参数为零时使用传入的毫秒值，不按当前动作速率再次换算。
+    pub(crate) fixed_gauge: bool,
     pub(crate) cancel_requested: bool,
     pub(crate) preparing_item: Option<dnf_protocol::avatar::Cell>,
     /// 首次投掷出手后才能再次交给投掷入口。第二次准备不再登记下一次。
@@ -634,6 +665,9 @@ impl CommonSkills {
     /// 4D3CE0 对仍在状态十四的准备技能调用 +7B8 并清 +2DB8，换房站立不补发成功回调。
     pub(crate) fn leave_room(&mut self) {
         self.deferred_death=None;
+        self.fountain = None;
+        self.priest_protection.leave_room();
+        self.priest_gifts.clear();
         self.object_defense = None;
         self.nen_guard = false;
         self.ice_wall = false;
@@ -654,9 +688,13 @@ impl CommonSkills {
         self.mastery_target=None;
         self.taunt=None;
         self.party_effect = None;
+        self.party_deliveries.clear();
+        self.party_targets.clear();
+        self.cast_targets = [None; 4];
         self.preparing = None;
         self.attached = None;
         self.gauge_ms = None;
+        self.fixed_gauge = false;
     }
     /// 派生职业读取状态十四正在准备的技能，不以图标或动画路径推断施放身份。
     pub(crate) fn preparing_skill(&self)->Option<i32> {self.preparing}
@@ -666,7 +704,7 @@ impl CommonSkills {
     }
     /// 5C4A08 → B48BA0 的保护消息和装备共用 4BE277，不修改角色装备的持续时间。
     pub fn protection_alpha(&self) -> Option<u8> {
-        self.phased.then_some(crate::character::equipment_effects::buff::PROTECTION_ALPHA)
+        (self.phased || self.recovering_fountain()).then_some(crate::character::equipment_effects::buff::PROTECTION_ALPHA)
     }
 
     /// 78AF1A、4770B0 直接附加一个限时能力变化，不经过施法准备和头顶图标。
@@ -697,7 +735,7 @@ impl CommonSkills {
             order: crate::character::appendage_order(),
             status: None,
             category:0,bound:true,particle:None,reduction:None,
-            stock: None, parameters: [0; 2],
+            stock: None, parameters: [0; 2], reference_hp: false,
             clear_on_death: false,
             dispellable: false,
             skill, start: now, duration, changes,
@@ -871,7 +909,9 @@ impl CommonSkills {
         self.active.iter().filter(|e| e.dispellable).count()
             + self.super_armor.dispellable_count()
             + usize::from(self.waves.dispellable_order().is_some())
-            + enchantments.iter().filter(|e| e.dispel_order.is_some()).count()
+            // 75D097 的元素附加和主附加共用一个驱散次序。只单计没有父附加的武器附魔。
+            + enchantments.iter().filter(|e| e.dispel_order.is_some_and(|order|
+                !self.active.iter().any(|a|a.order==order && a.dispellable))).count()
     }
 
     /// 827DB0 按正在生效的附加判断，不把已学技能当作已施放。
@@ -978,20 +1018,78 @@ impl CommonSkills {
     pub(crate) fn clear(&mut self) {
         let mut super_armor = std::mem::take(&mut self.super_armor);
         super_armor.clear();
+        self.priest_protection.reset();
         *self = Self {
             clips: std::mem::take(&mut self.clips),
+            blessing_templates: self.blessing_templates.take(),
+            priest_protection: std::mem::take(&mut self.priest_protection),
             super_armor,
             ..Default::default()
         };
     }
 
+    /// 附加被同类覆盖或驱散后，原顺序号不再参与命中回调。
+    pub(in crate::jobs) fn attached_order(&self, order: u64) -> bool {
+        self.active.iter().any(|e| e.order == order)
+    }
+    /// 5DE7B0 进入复活阶段只撤销恢复速度，保留同一实例的范围和倒地计时。
+    pub(in crate::jobs) fn clear_order_changes(&mut self, order: u64) {
+        if let Some(e) = self.active.iter_mut().find(|e| e.order == order) {
+            e.changes.clear();
+        }
+    }
+    /// 附加耗尽时按实例解绑，避免移除其他职业同号技能。
+    pub(in crate::jobs) fn detach_order(&mut self, order: u64) {
+        self.active.retain(|e| e.order != order);
+    }
+
+    /// D34AFC 的两项基数随 25h 同类替换或驱散一起撤销。同值重施也有独立的挂接序号。
+    pub(crate) fn maximum_bonus(&self) -> Option<(u64, [i32; 2], bool)> {
+        self.active.iter().find(|e| e.category == 0x25)
+            .map(|e| (e.order, e.parameters, e.reference_hp))
+    }
+
+    /// 75BE4B 按 +4 父对象和 +68 有效位查询受体已挂接的实例，不读 +38 来源、+5C 类别或能力行。
+    pub(crate) fn has_live_appendage(&self) -> bool {
+        !self.active.is_empty() || self.sustain.is_some() || self.super_armor.has_live_appendage()
+    }
+
+    /// 579AD0 只计仍挂接的类别，供同队 APC 的技能条件读取。
+    pub(crate) fn has_buff_category(&self, category: u8) -> bool {
+        self.active.iter().any(|e| e.category == i32::from(category))
+    }
+
     /// 5B0470 与 5B6005 共用同一份能力变化，普通附加对象没有属性行。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
-        self.active.iter().flat_map(|v| &v.changes).chain(&self.passive).chain(&self.movement_bonus).chain(self.meter.iter().flat_map(|m|&m.changes))
+        self.linked_changes
+            .ordered(&self.active)
+            .flat_map(|(_, rows)| rows)
+            .chain(self.other_changes())
+    }
+
+    /// 578F40、4C5C50。技能与动作来自同一受体时，合并实际挂接次序后再逐行计算浮点倍率。
+    pub(crate) fn actor_changes<'a>(
+        &'a self,
+        actions: &'a crate::action::appendage::Appendages,
+    ) -> impl Iterator<Item = &'a ChangeStatus> {
+        crate::character::merge_status_changes(
+            self.linked_changes.ordered(&self.active),
+            actions.ordered_changes(),
+        )
+        .flat_map(|(_, rows)| rows)
+        .chain(actions.visible_changes())
+        .chain(self.other_changes())
+    }
+
+    /// 其它由角色维持的连续能力不因每次查询重新挂接。
+    fn other_changes(&self) -> impl Iterator<Item = &ChangeStatus> {
+        self.passive
+            .iter()
+            .chain(&self.movement_bonus)
+            .chain(self.meter.iter().flat_map(|m| &m.changes))
             .chain(self.sustain.iter().flat_map(|s| &s.changes))
             .chain(self.waves.changes())
             .chain(&self.object_defense)
-            .chain(self.linked_changes.values().flatten())
             .chain(self.super_armor.changes())
     }
 
@@ -1038,6 +1136,7 @@ impl CommonSkills {
     fn visual(&self, index: usize, now: i32, z: i32, icon: Option<i32>) -> Result<Visual> {
         let clip = &self.clips[index];
         Ok(Visual {
+            projected_height: 0.,
             alpha:None,
             path: clip.path,
             animation: clip.start(now)?,
@@ -1123,9 +1222,14 @@ impl CommonSkills {
 
 impl CharacterRuntime {
     /// 5B65F0 的着色、涂毒与光之兵刃随各自的技能附加解除，保留装备和道具附魔。
-    fn sync_weapon_effects(&mut self) {
+    pub(in crate::jobs) fn sync_weapon_effects(&mut self) {
         let skills = &self.common_skills;
+        // D20144+8 与 +C 分别消费 ATK 和面板。35 在 5B1668 的普通状态表跳过，单独交给 5B1740。
+        let changes = &mut self.resources.attack_changes;
+        changes.clear();
+        changes.extend(skills.active.iter().flat_map(|s| &s.changes).filter(|c| c.kind == 35).cloned());
         let attached = |order| skills.active.iter().any(|effect| effect.order == order);
+        self.resources.weapon_attack_change.take_if(|v| !attached(v.order));
         self.resources.status_enchantment.take_if(|e| {
             !skills.active.iter().any(|effect| effect.order == e.order && effect.skill == e.skill)
         });
@@ -1248,7 +1352,7 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
     };
     ensure!(
         if buff {
-            BUFFS.contains(&id) || player.skill_environment.job==3 && matches!(id,2|29|30|37|40|89|90)
+            BUFFS.contains(&id) || player.skill_environment.job==4 && matches!(id,47|48) || player.skill_environment.job==3 && matches!(id,2|29|30|37|40|89|90)
                 || matches!(player.skill_environment.job, 2 | 5) && super::gunner::ammo::accepts(id)
                 || player.skill_environment.job==1 && super::fighter::buff::accepts(id) || (player.skill_environment.job == 0
                 && super::swordman::buff::accepts(id))
@@ -1315,6 +1419,10 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         if env.job==1 {super::fighter::buff::start(id,res);}
         if env.job == 2 && id == 62 {super::gunner::launcher::buff_layers(&mut player.effects,now,Some(res.animation_percent))?;}
         if matches!(env.job, 2 | 5) {super::gunner::ammo::start(id, res, env.job == 5);}
+        if env.job==4 && matches!(id,47|48) {
+            let own=player.exorcist.as_ref().context("missing Chakra layers")?;
+            own.magic.start_chakra(r,&mut player.effects,id)?;
+        }
     } else {
         c.hold = [
             s.static_data(0, Some(env)),
@@ -1382,6 +1490,9 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
         return Ok(());
     };
+    if env.job==4 && matches!(id,47|48) {
+        return super::priest::exorcist_magic::finish_chakra(r,env,id);
+    }
     if env.job == 0 && id == super::swordman::buff::DOT_AREA {
         return super::swordman::techniques::asura::start_dot_area(r, env);
     }
@@ -1410,7 +1521,7 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         order: crate::character::appendage_order(),
         status: None,
         category:0,bound:true,particle:None,reduction:None,
-        stock:None, parameters:[0;2],
+        stock:None, parameters:[0;2], reference_hp:false,
         // 4E7290 的 175/176 为 D20144，180 为 D1FDAC；两张表的 +40 均为 9A00B0。
         clear_on_death: !matches!(id,175|176|180),
         dispellable: true,
@@ -1551,10 +1662,14 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
     }
     let now = r.resources.now_ms;
     r.common_skills.tick(now, r.height, r.hp.dead)?;
+    r.advance_protection(&mut player.objects, &mut player.particles)?;
     if matches!(player.skill_environment.job, 2 | 5) {
         super::gunner::launcher::advance_buff(r, &mut player.effects)?;
     }
     r.sync_weapon_effects();
+    if !r.common_skills.blessing_layers.is_empty() {
+        r.advance_blessings(now)?;
+    }
     let c = &mut r.common_skills;
     // 5B84F0 仅跨越启动延迟时创建一次跟随光效，5B7D80 另在每次安装 ATK 时加属性。
     for v in &mut r.resources.enchantments {
@@ -1699,6 +1814,7 @@ fn common_skill_passives_and_throw() -> Result<()> {
 
 /// 4E7CC0 的候选表由所在房间提供，角色间只传目标身份及本次施放的效果。
 pub struct PartyEffect {
+    pub(super) priest: Option<super::priest::blessing::Blessing>,
     pub(super) nen:Option<super::fighter::nen_buff::Personal>,
     pub(crate) recovery_visual: Option<Box<RecoveryVisual>>,
     pub target:[u16;2],
@@ -1719,9 +1835,15 @@ impl CharacterRuntime {
         list.extend(targets.into_iter().take(4));
     }
 
+    /// 技能真正产生待交付受体时才收集角色，空读条无需逐帧遍历房间。
+    pub fn has_party_effect(&self) -> bool {
+        self.common_skills.party_effect.is_some() || !self.common_skills.party_deliveries.is_empty()
+            || !self.common_skills.priest_gifts.is_empty()
+    }
+
     /// 目标释放阶段提交一次，场景负责分派到本地控制者或其队伍副本。
     pub fn take_party_effect(&mut self)->Option<PartyEffect>{
-        self.common_skills.party_effect.take()
+        self.common_skills.party_effect.take().or_else(||self.common_skills.party_deliveries.pop_front())
     }
 
     /// 由目标自身的能力链和回血队列结算，死亡及已离场角色不承接效果。
@@ -1732,6 +1854,7 @@ impl CharacterRuntime {
     /// 目标等于施放者时才能将本次属性归入自身技能，不能以技能编号相同推断。
     pub(super) fn apply_personal_effect(&mut self,mut effect:PartyEffect,now:i32,own:bool)->bool{
         if self.hp.dead || self.network_identity!=Some(effect.target){return false;}
+        if let Some(buff)=effect.priest {return buff.apply(self,now).is_ok();}
         if let Some(buff)=effect.nen {return buff.apply(self,now,own).is_ok();}
         if let Some(buff)=effect.bullets {return buff.apply(self,now).is_ok();}
         let c=&mut self.common_skills;

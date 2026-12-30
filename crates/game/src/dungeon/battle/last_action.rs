@@ -106,6 +106,11 @@ impl Source {
         Ok(())
     }
 
+    /// AEBD44…AEC1B1 的 ACT 使用带符号坐标。仅对来源声明可在本机重算的点允许越界。
+    pub(super) fn declared_position(&self, position:[i16;3])->bool {
+        !self.native_position && self.packet.monsters.first().is_some_and(|m|m.position==position)
+    }
+
     /// 网络实例号由控制者分配，其余字段必须与源物件及原 ACT 一致。
     pub(super) fn accepts(&self, sender: u16, p: &SummonPacket) -> bool {
         if self.waiting_for_behavior || self.controller != sender || p.monsters.len() != 1 {
@@ -206,12 +211,12 @@ impl Monster {
 
 impl Battle {
     /// 按原生物件的原类声明保留直接来源，控制者由该物件原 15 的席位域确定。
-    pub(super) fn register_native_summoner(&mut self, sender: u16, source: Identity) -> Result<()> {
+    pub(super) fn register_native_summoner(&mut self, sender: u16, source: Identity, index: u16) -> Result<()> {
         if self.summons.last_sources.contains_key(&source) { return Ok(()); }
         let Some(seat)=self.roster.members.iter().position(|id| *id==Some(sender)) else { return Ok(()); };
         if source[0]!=passive_network(seat as u8) { return Ok(()); }
         for m in &self.monsters {
-            if let Some(packet)=m.objects.native_summoner(source)? {
+            if let Some(packet)=m.objects.native_summoner(source, index)? {
                 let mut declaration=Source::native(sender,packet);
                 // 6C2370 取静止生成器的实际位置。移动中的原生召唤物仍按收到的坐标创建。
                 if m.objects.stationary_summoner(source) {declaration.fixed_position_axes=[true;3];}
@@ -228,7 +233,8 @@ impl Battle {
         let local=self.local_actor();
         let requests=self.monsters.iter_mut().flat_map(|m|m.objects.take_native_summons()).collect::<Vec<_>>();
         for packet in requests {
-            self.register_native_summoner(local,packet.source)?;
+            let Some(first) = packet.monsters.first() else { continue };
+            self.register_native_summoner(local, packet.source, first.index)?;
             if self.summons.last_sources.contains_key(&packet.source) {
                 self.summon(pvf,map,player,packet,now)?;
             }

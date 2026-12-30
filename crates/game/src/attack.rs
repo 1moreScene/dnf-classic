@@ -126,6 +126,20 @@ impl AttackInfo {
         self.weapon_damage_apply || self.damage > 0. || self.absolute_damage > 0
     }
 
+    /// 4C1CB4、4C1D05 查询 +178。返回延时附加的资源种类，真为 HP、假为 MP，空为直接命中。
+    pub(crate) fn delayed_hit_hp(&self) -> Option<bool> {
+        match self.hit_attack_type {
+            2 => Some(true),
+            4 => Some(false),
+            _ => None,
+        }
+    }
+
+    /// 4C1D5B 从两种延时挂接直接跳至 +404，绕过 4C1E0E 的即时 14h。命中回调和反应仍执行。
+    pub(crate) fn reports_hit_damage(&self) -> bool {
+        self.has_damage() && self.delayed_hit_hp().is_none()
+    }
+
     /// 4F941E 与伤害入口共用三项条件，完全无伤害的辅助碰撞不延长连击。
     pub fn can_combo(&self) -> bool {
         self.has_damage()

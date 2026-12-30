@@ -4,6 +4,7 @@ pub(crate) use source::{SourceAuraGroup,SourceAuraGroups};
 use super::*;
 use crate::character::runtime::CharacterRuntime;
 use crate::combat::relation::EnemyRelationContext;
+use crate::jobs::player::PlayerCharacter;
 use crate::{
     character::attributes::{AttributeValue, CharacterAttributes},
     numeric::truncate_i32,
@@ -23,7 +24,7 @@ pub(crate) struct AuraSource {
 struct InstalledGroup {
     source: AuraSource,
     first: ChangeStatus,
-    rest: [Option<ChangeStatus>; 3],
+    rest: [Option<ChangeStatus>; 5],
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -49,6 +50,8 @@ pub(crate) struct AuraChanges {
     /// 同一帧所有场地共用目标的怪物类别和 12h 标签，普通角色无需重复登记。
     pub(crate) targets:
         std::collections::BTreeMap<[u16; 2], (crate::combat::target_kind::TargetKind, bool)>,
+    /// 6A2800 和 6AA850 对 +2268 的取值范围不同，只有 211h 的目标拥有模板号。
+    pub(crate) monster_types: std::collections::BTreeMap<Id, (Option<u32>,u8)>,
     /// 只投影已通过同类比较的角色附加，范围和计时仍由来源维护。
     registered: Vec<(Id, ChangeStatus, Option<i32>)>,
     singles: std::collections::BTreeMap<([u16; 2], i32), ChangeStatus>,
@@ -65,10 +68,21 @@ pub(crate) struct AuraChanges {
 }
 
 impl AuraChanges {
+    /// 578195 与 5DCA11 复用本帧已生效来源，受体无需再猜测自己的状态来自哪个队友。
+    pub(crate) fn installed_source(&self, target: Id, kind: i32) -> Option<AuraSource> {
+        self.installed.get(&(target, kind)).map(|entry| entry.source)
+    }
+
+    /// 已按父物件与强度筛选过的类别才创建其随附效果。
+    pub(crate) fn has_installed(&self,target:Id,kind:i32)->bool{
+        self.installed.contains_key(&(target,kind))
+    }
+
     /// 每个房间保留上轮仍有效的附加。身份集合在同一帧的全部范围对象之间复用。
     pub(crate) fn begin(&mut self, actors: &[AuraActor]) {
         self.registered.clear();
         self.targets.clear();
+        self.monster_types.clear();
         self.characters.clear();
         let active = self.active.get_or_insert_with(Default::default);
         active.clear();
@@ -151,7 +165,7 @@ impl AuraChanges {
         if scanned {
             for &target in members {
                 self.maintain(source, target, kind, &keep, |_| InstalledGroup {
-                    source, first: change.clone(), rest: [None, None, None],
+                    source, first: change.clone(), rest: [None, None, None, None, None],
                 });
             }
         }
@@ -164,8 +178,30 @@ impl AuraChanges {
     ) {
         self.maintain(source, target, kind, keep, |scene| {
             let ([first, second], third, fourth) = make(scene);
-            InstalledGroup { source, first, rest: [Some(second), third, fourth] }
+            InstalledGroup { source, first, rest: [Some(second), third, fourth, None, None] }
         });
+    }
+
+    /// 6A13C0…6A15EB 的六项能力共用一次来源判定，防止两处范围各取一部分。
+    pub(crate) fn maintain_six(
+        &mut self, source: AuraSource, target: Id, kind: i32, keep: impl Fn(f32) -> bool,
+        make: impl FnOnce(&Self) -> [ChangeStatus; 6],
+    ) {
+        self.maintain(source, target, kind, keep, |scene| {
+            let [first, b, c, d, e, f] = make(scene);
+            InstalledGroup { source, first, rest: [b, c, d, e, f].map(Some) }
+        });
+    }
+
+    /// 5DC7AD…5DC81A 仅原施法者能更新已安装的四行，不改变竞争结果和成员扫描时钟。
+    pub(crate) fn refresh_four(
+        &mut self, source: AuraSource, target: Id, kind: i32, rows: [ChangeStatus; 4],
+    ) {
+        if let Some(group) = self.installed.get_mut(&(target, kind)).filter(|g| g.source == source) {
+            let [first, b, c, d] = rows;
+            group.first = first;
+            group.rest = [Some(b), Some(c), Some(d), None, None];
+        }
     }
 
     /// 578195…5781E7 先查所有者，+18 比较第一项决定整组保留或替换。
@@ -201,8 +237,13 @@ impl AuraChanges {
             .get(&(target, kind))
             .is_some_and(|s| s.source == source)
         {
-            self.installed.remove(&(target, kind));
-            self.alternatives.remove(&(target, kind));
+            // 别的持有者可能在本帧先扫描过。原来源撤下时恢复这份整组候选，避免依赖席位顺序。
+            let key = (target, kind);
+            if let Some(next) = self.alternatives.remove(&key) {
+                self.installed.insert(key, next);
+            } else {
+                self.installed.remove(&key);
+            }
         }
     }
 
@@ -306,6 +347,20 @@ impl AuraChanges {
 }
 
 impl CNRDAuraModule {
+    /// 5E4340、578200 每次挂接父附加时都创建独立扫描时钟。旧实例按 5782C0 逐成员退出，
+    /// 578195 此后仍按实际持有者比较来源。重装不能误删已经由其他持有者接管的同类附加。
+    pub(crate) fn for_appendage<'a>(
+        slot: &'a mut Option<(u64, Self)>, order: u64, source: AuraSource, kind: i32,
+        changes: &mut AuraChanges, make: impl FnOnce() -> ItemAura,
+    ) -> &'a mut Self {
+        if let Some((_, old)) = slot.take_if(|(previous, _)| *previous != order) {
+            for target in old.members {
+                changes.leave(source, target, kind);
+            }
+        }
+        &mut slot.get_or_insert_with(|| (order, Self::new(make(), None, None))).1
+    }
+
     /// 旧房间的对象编号可以复用，新房首帧必须重新计算范围。
     pub(crate) fn reset_members(&mut self) {
         self.members.clear();
@@ -383,7 +438,15 @@ impl CNRDAuraModule {
         &mut self, now:i32, interval:i32, point:AuraActor, actors:impl Iterator<Item=AuraActor>, enemy:bool,
         kind:i32, source:AuraSource, changes:&mut AuraChanges,
     )->bool {
-        changes.live.push((source, kind));
+        self.scan_field_members(now,interval,point,actors,enemy,Some((source,kind)),changes)
+    }
+
+    /// 6A36BE 跳过能力附加。仅需范围成员时仍执行同一套队伍、排除、距离和混乱判定。
+    pub(crate) fn scan_field_members(
+        &mut self, now:i32, interval:i32, point:AuraActor, actors:impl Iterator<Item=AuraActor>, enemy:bool,
+        group:Option<(AuraSource,i32)>, changes:&mut AuraChanges,
+    )->bool {
+        if let Some(key)=group {changes.live.push(key);}
         if !scan_due(&mut self.last_scan, now, interval) {
             return false;
         }
@@ -402,8 +465,10 @@ impl CNRDAuraModule {
             self.members.insert(target.identity);
             remaining.remove(&target.identity);
         }
-        for id in remaining {
-            changes.leave(source, id, kind);
+        if let Some((source,kind))=group {
+            for id in remaining {
+                changes.leave(source, id, kind);
+            }
         }
         true
     }
@@ -538,11 +603,16 @@ impl EquipmentEffects {
 /// 记录穿戴和等级结算后的原值，避免浮点乘数反复撤销留下误差。
 #[derive(Default)]
 pub struct StatusProjection {
+    /// 5ACBB0 和 5DF790 分别写入异常抗性数组和角色上限，不通过能力编号换算。
+    skill_resistances: Vec<(usize, i32)>,
+    skill_maxima: Option<(u64, [i32; 2], bool)>,
     /// 场景持有当前难度。攻击与状态栏按现有穿戴取值，HP/MP 上限只在 4E8010 更新。
     dungeon: Option<(dnf_pvf::town::dungeon::Exorcism, u8, f32)>,
     training: [i32; 3],
     baseline: Option<CharacterAttributes>,
     installed: Vec<ChangeStatus>,
+    /// 队伍、装备场地等由场景扫描的外部来源。角色重装技能时保留上次生效的外部能力。
+    field: Vec<ChangeStatus>,
     timed: Vec<ChangeStatus>,
     items: Vec<(u32, ItemStats, i32)>,
 }
@@ -612,7 +682,7 @@ impl StatusProjection {
 
     /// 无变化来源时无需保留换装前的属性副本。
     fn empty(&self) -> bool {
-        self.dungeon.is_none() && self.training == [0; 3] && self.installed.is_empty() && self.timed.is_empty() && self.items.is_empty()
+        self.skill_resistances.is_empty() && self.skill_maxima.is_none() && self.dungeon.is_none() && self.training == [0; 3] && self.installed.is_empty() && self.field.is_empty() && self.timed.is_empty() && self.items.is_empty()
     }
 
     /// 47E6A0 同一物品重新计时。始终从原值叠加，换装不会永久写入临时能力。
@@ -696,7 +766,18 @@ impl StatusProjection {
             a.set_multiplier("[mp max]", maxima)?;
             a.exorcism_multiplier = Some(rule.multiplier(difficulty, a.exorcism));
         }
-        for change in self.installed.iter().chain(self.timed.iter().filter(|c|c.kind!=15)) {
+        for &(index, value) in &self.skill_resistances {
+            a.add_resistance_row(index, value)?;
+        }
+        if let Some((_, [hp, mp], reference)) = self.skill_maxima {
+            if reference {
+                a.add_flat_maximum("[hp max]", f64::from(hp))?;
+            } else {
+                a.add_base("[hp max]", truncate_i32(f64::from(hp as f32) * a.scaling(2)))?;
+            }
+            a.add_base("[mp max]", mp)?;
+        }
+        for change in self.installed.iter().chain(&self.field).chain(self.timed.iter().filter(|c|c.kind!=15)) {
             apply_status(a, change)?;
         }
         for (_, stats, _) in &self.items {
@@ -734,6 +815,63 @@ impl StatusProjection {
         self.apply(&mut next)?;
         self.baseline = Some(std::mem::replace(attributes, next));
         Ok(())
+    }
+
+    /// 579DF9 先解除旧附加，5790BE 再启动新附加。每步都用当时的最终上限，保留其他来源。
+    pub fn sync_maximum_bonus(&mut self, player: &mut PlayerCharacter) -> Result<bool> {
+        let next = player.runtime.common_skills.maximum_bonus();
+        if self.skill_maxima == next {
+            return Ok(false);
+        }
+        if self.skill_maxima.take().is_some() {
+            player.change_maximum_bonus(|a| self.rebuild(a).map(|_| ()))?;
+        }
+        if next.is_some() {
+            self.skill_maxima = next;
+            player.change_maximum_bonus(|a| self.rebuild(a).map(|_| ()))?;
+        }
+        Ok(true)
+    }
+
+    /// 先完成上限附加自己的重算和通知。返回值只表示其余能力是否还要刷新。
+    pub fn sync_character(&mut self, player: &mut PlayerCharacter, changes: Vec<ChangeStatus>) -> Result<bool> {
+        self.sync_maximum_bonus(player)?;
+        let changed = self.installed != changes;
+        if changed {
+            self.installed = changes;
+        }
+        self.refresh_character(&mut player.runtime, changed)
+    }
+
+    /// 4BFE68 → 4C5C50 把当前角色的附加作用于组 3。穿脱和学习不等待下次场地扫描。
+    /// 传入空表表示退出上一场景，未提供新场地时保留现存队友及物件来源。
+    pub fn sync_actor_sources(
+        &mut self,
+        player: &mut PlayerCharacter,
+        field: Option<Vec<ChangeStatus>>,
+    ) -> Result<bool> {
+        self.sync_maximum_bonus(player)?;
+        let r = &mut player.runtime;
+        let rows = || r.common_skills.actor_changes(&r.appendages);
+        let mut changed = !self.installed.iter().eq(rows());
+        if changed {
+            self.installed.clear();
+            self.installed.extend(rows().cloned());
+        }
+        if let Some(current) = field && self.field != current {
+            self.field = current;
+            changed = true;
+        }
+        self.refresh_character(r, changed)
+    }
+
+    /// 各类附加都归入同一次投影，避免逐行重算引起中间上限变化。
+    fn refresh_character(&mut self, r: &mut CharacterRuntime, changed: bool) -> Result<bool> {
+        if !changed && self.skill_resistances == r.common_skills.skill_resistances {
+            return Ok(false);
+        }
+        self.skill_resistances.clone_from(&r.common_skills.skill_resistances);
+        self.rebuild(&mut r.attributes)
     }
 
     /// 仅在实际来源变化时重算，异常状态由角色公共更新独立维护。
@@ -793,10 +931,12 @@ fn apply_status(a: &mut CharacterAttributes, c: &ChangeStatus) -> Result<()> {
         }
     };
     let tag = |a: &mut CharacterAttributes, name: &str| -> Result<()> {
-        if c.percent {
+        if matches!(c.kind, 10..=12) {
+            // 5B0D33、5B0D9B、5B0DF4 先把速度增量写回单精度，46F2F0 再加到现有倍率。
+            let increment = c.value * if c.percent { 0.01 } else { 0.001 };
+            a.add_multiplier(name, increment, 1.)
+        } else if c.percent {
             a.add_multiplier(name, c.value, 0.01)
-        } else if matches!(c.kind, 10..=12) {
-            a.add_multiplier(name, c.value, 0.001)
         } else if matches!(c.kind, 13 | 48) {
             a.add_flat_maximum(name, f64::from(c.value))
         } else {

@@ -254,6 +254,12 @@ pub(crate) struct TriggerOverrides {
     frame_check: FrameCheck,
 }
 impl TriggerOverrides {
+    /// 仅供分支回放提供进入动作前的开关，越界的动作和触发器仍由 enabled 拒绝。
+    #[cfg(test)]
+    pub(crate) fn probe_attack(&mut self, slot: usize, trigger: usize, on: bool) {
+        self.switches.insert((TriggerAction::Attack(slot), trigger), on);
+    }
+
     /// AE6C70 退出时保留 +2E4 表，原槽下次安装仍能读取之前的 DIM。
     pub(crate) fn leave(&mut self, slot: TriggerAction, vars: &mut BTreeMap<String, i32>) {
         if !vars.is_empty() {

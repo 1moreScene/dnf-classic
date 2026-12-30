@@ -74,7 +74,8 @@ fn underfoot_young_spider_contact() -> Result<()> {
             player.runtime.hp.value,
             player.runtime.action.state
         );
-        assert!(player.runtime.hp.value < 1000000 && battle.monsters[0].hp == 0);
+        assert!(player.runtime.hp.value < 1000000, "幼蜘蛛附着未造成伤害，挣脱 {shake}，结束 {ends:?}");
+        assert_eq!(battle.monsters[0].hp, 0, "幼蜘蛛松开后未死亡，挣脱 {shake}，结束 {ends:?}，状态 {:?}", battle.monsters[0].state);
     }
     assert!(ends[0] > ends[1], "{ends:?}");
     Ok(())

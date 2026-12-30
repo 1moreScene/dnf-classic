@@ -31,7 +31,7 @@ impl CharacterRuntime {
     }
     /// 4BE267 → 4C4A50 的保护与 ANI 受击类别分别读取，撤销一个来源不覆盖另一来源。
     pub fn protected(&self) -> bool {
-        self.defense.protected || self.common_skills.phased
+        self.defense.protected || self.common_skills.phased || self.fountain_protected()
     }
     /// 4F91C0..4F9255 检查受击开关、主体原始框和生效类别，不包含攻击来源的防御响应。
     pub(super) fn has_damage_box(&self) -> bool {
@@ -58,9 +58,7 @@ impl CharacterRuntime {
     }
     /// 4C1C82、4C1E02 使用同一份经过附加对象调整的数值执行 HP 请求和 14 通知。
     pub(crate) fn apply_hit_damage_value(&mut self,attack:&AttackInfo,damage:i32)->Result<i32>{
-        let damage=if self.damage.has_ordered_damage(){
-            self.damage.adjust_damage(damage,self.common_skills.damage_reductions())
-        }else{self.common_skills.adjust_damage(damage)};
+        let damage = self.distributed_damage(attack, damage)?;
         if let Some(row) =
             super::equipment_effects::Restore::from_hit(attack, damage, self.resources.now_ms)
         {
@@ -86,6 +84,10 @@ impl CharacterRuntime {
         for i in 0..self.damage.delayed.len() {
             if self.hp.dead {
                 break;
+            }
+            if let Some(base) = self.damage.delayed[i].pending_hp {
+                let scaled = self.positive_hp_change(base);
+                self.damage.delayed[i].set_hp_total(scaled);
             }
             let row = &mut self.damage.delayed[i];
             let delta = row.hit_change(now, self.controlling);

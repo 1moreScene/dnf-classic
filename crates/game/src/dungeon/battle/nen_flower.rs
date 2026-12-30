@@ -319,9 +319,10 @@ impl Monster {
             return false;
         }
         allied_flower
-            || o.can_attack_relation(
-                r.pvp_group.unwrap_or(0).into(),
-                self.team().into(),
+            || o.can_attack_with_source(
+                r.combat_team(),
+                self.team(),
+                &r.damage,
                 r.has_active_status(crate::character::active_status::ActiveStatus::Confuse),
             )
     }

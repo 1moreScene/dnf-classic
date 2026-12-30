@@ -2230,7 +2230,7 @@ impl CharacterFlow {
         self.game_ui.close_npc()?;
         let (notifications, other): (Vec<_>, Vec<_>) = frames
             .into_iter()
-            .partition(|f| matches!(f.opcode, dungeon::DUNGEON_INFO | dungeon::START_MAP));
+            .partition(|f| matches!(f.opcode, dungeon::DUNGEON_INFO | dungeon::START_MAP | dungeon::DEATHTOWER_INFO | dungeon::START_DEATHTOWER_MAP));
         self.channel_frames(assets, scene, other)?;
         // 队友断线可能先送达取消选图通知，随后才读到本次命令的拒绝应答。
         if self.worldmap.is_none()
@@ -3530,7 +3530,7 @@ impl CharacterFlow {
                 for details in dnf_protocol::player::CharacterDetails::parse(&frame.body)? {
                     self.dirty |= self.game_ui.refresh_inspected_equipment(assets, &details)?;
                     if let Some(room) = &mut self.dungeon {
-                        self.dirty |= room.member_equipment(assets, details)?;
+                        self.dirty |= room.member_equipment_in_scene(assets, details, self.active.as_ref())?;
                     }
                 }
             }
@@ -4990,7 +4990,7 @@ impl CharacterFlow {
                         .filter(|f| {
                             !matches!(
                                 f.opcode,
-                                dungeon::START_MAP | dungeon::FINISH_LOADING_NOTIFICATION
+                                dungeon::START_MAP | dungeon::START_DEATHTOWER_MAP | dungeon::FINISH_LOADING_NOTIFICATION
                             )
                         })
                         .collect();

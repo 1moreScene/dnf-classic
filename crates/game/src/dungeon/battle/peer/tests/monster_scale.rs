@@ -310,9 +310,13 @@ fn monster_scale_nugol_peer() -> Result<()> {
     guest.install_control(22, Some(group), 0);
     let mut player = actor(&pvf, 11, [600, 230, 0])?;
     let other = actor(&pvf, 22, [600, 250, 0])?;
-    host.monsters[0].switch(State::Attack(1), 0)?;
+    // 7EAD05→5009D0→507B40 的首次模式 15 会请求待机，先完成这轮，再独立验证旋转发针。
+    player.runtime.resources.now_ms=334;
+    host.update(&mut player,&room.collision,334,&[&other])?;
+    assert_eq!(host.monsters[0].native_ai_mode.mode,15);
+    host.monsters[0].switch(State::Attack(1), 334)?;
     let mut seen = 0;
-    for now in (0..=4500).step_by(20) {
+    for now in (334..=4834).step_by(20) {
         player.runtime.resources.now_ms = now;
         host.update(&mut player, &room.collision, now, &[&other])?;
         let mut messages = vec![];
@@ -360,11 +364,15 @@ fn monster_scale_nugol_eat() -> Result<()> {
     b.install_control(11, None, 0);
     let mut p = actor(&pvf, 11, [600, 230, 0])?;
     p.runtime.hit_enabled = false;
+    // 让生命跨过阈值发生在 7EAD11 首次切入模式 15 之后，避免入场待机中断吞食。
+    p.runtime.resources.now_ms=334;
+    b.update(&mut p,&room.collision,334,&[])?;
+    assert_eq!(b.monsters[0].native_ai_mode.mode,15);
     let hp = b.monsters[0].max_hp() * 79 / 100;
     b.monsters[0].hp = hp;
     let mut count = 0;
     let mut ate = false;
-    for now in (0..=9000).step_by(20) {
+    for now in (354..=9354).step_by(20) {
         p.runtime.resources.now_ms = now;
         b.update(&mut p, &room.collision, now, &[])?;
         b.resolve_act_summons(&pvf, &room.collision, &mut p, now)?;

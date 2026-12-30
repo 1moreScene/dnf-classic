@@ -4,6 +4,8 @@ use anyhow::{Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
 mod combat;
+mod tower;
+pub use tower::*;
 pub use combat::*;
 pub const GIVEUP_GAME: u16 = 45;
 /// Citris 选图从普通级到王者级使用零起算的难度。
@@ -11,6 +13,9 @@ pub const MAX_DIFFICULTY: u8 = 3;
 pub const SELECT_DUNGEON: u16 = 16;
 pub const DUNGEON_INFO: u16 = 28;
 pub const START_MAP: u16 = 29;
+pub const DEATHTOWER_INFO: u16 = 154;
+pub const START_DEATHTOWER_MAP: u16 = 155;
+pub const DEATHTOWER_STAGE_COMMAND: u16 = 169;
 pub const HELL_PARTY_VALUE: u16 = 221;
 /// 6C5427 的无正文命令，CitrisCompat 将原编号 245 映射到 HELLPARTY_START。
 pub const HELLPARTY_START: u16 = 245;
@@ -66,22 +71,22 @@ impl crate::Client {
     pub fn select_dungeon(&mut self, request: &SelectDungeon) -> Result<Option<Frame>> {
         self.send(SELECT_DUNGEON, &request.body())?;
         let mut reply = None;
-        let mut received_info = false;
+        let mut expected_map = None;
         self.wait_until(|frame| {
             match (frame.kind, frame.opcode) {
                 (1, SELECT_DUNGEON) => {
-                    ensure!(reply.is_none() && !received_info, "repeated SELECT_DUNGEON");
+                    ensure!(reply.is_none() && expected_map.is_none(), "repeated SELECT_DUNGEON");
                     reply = Some(frame.clone());
                     if SelectDungeonReply::parse(&frame.body)?.is_rejected() {
                         return Ok(true);
                     }
                 }
-                (0, DUNGEON_INFO) => {
-                    ensure!(!received_info, "repeated DUNGEON_INFO");
-                    received_info = true;
+                (0, DUNGEON_INFO | DEATHTOWER_INFO) => {
+                    ensure!(expected_map.is_none(), "repeated dungeon info");
+                    expected_map = Some(if frame.opcode == DUNGEON_INFO { START_MAP } else { START_DEATHTOWER_MAP });
                 }
-                (0, START_MAP) => {
-                    ensure!(received_info, "missing DUNGEON_INFO");
+                (0, START_MAP | START_DEATHTOWER_MAP) => {
+                    ensure!(expected_map == Some(frame.opcode), "missing or mismatched dungeon info");
                     return Ok(true);
                 }
                 (0, FINISH_LOADING_NOTIFICATION) => bail!("premature FINISH_LOADING"),
@@ -333,12 +338,12 @@ impl MapItem {
 
 impl MapCreateInfo {
     /// 普通 START_MAP 的记录宽度与死亡之塔通知 155 不同。
-    fn read(r: &mut Reader<'_>) -> Result<Self> {
+    fn read(r: &mut Reader<'_>, tower: bool) -> Result<Self> {
         let map_index = r.u16()?;
         let mut monsters = Vec::new();
         for _ in 0..r.u8()? {
             monsters.push(MapMonster {
-                prefix: r.u16()?,
+                prefix: if tower { 0 } else { r.u16()? },
                 list_index: r.u8()?,
                 monster_unique_id: r.u16()?,
                 monster_index: r.u16()?,
@@ -364,15 +369,19 @@ impl MapCreateInfo {
             map_index,
             monsters,
             items,
-            hell_enabled: r.u8()?,
+            hell_enabled: if tower { 0 } else { r.u8()? },
         })
     }
     /// 列表长度由正文实际行数确定，超出单字节上限时拒绝编码。
-    fn write(&self, data: &mut Vec<u8>) -> Result<()> {
+    fn write(&self, data: &mut Vec<u8>, tower: bool) -> Result<()> {
         data.extend(self.map_index.to_le_bytes());
         data.push(self.monsters.len().try_into()?);
         for m in &self.monsters {
-            data.extend(m.prefix.to_le_bytes());
+            if tower {
+                ensure!(m.prefix == 0, "hell prefix in death tower");
+            } else {
+                data.extend(m.prefix.to_le_bytes());
+            }
             data.push(m.list_index);
             data.extend(m.monster_unique_id.to_le_bytes());
             data.extend(m.monster_index.to_le_bytes());
@@ -393,7 +402,11 @@ impl MapCreateInfo {
             data.push(item.amplify_type);
             data.extend(item.amplify_value.to_le_bytes());
         }
-        data.push(self.hell_enabled);
+        if tower {
+            ensure!(self.hell_enabled == 0, "hell flag in death tower");
+        } else {
+            data.push(self.hell_enabled);
+        }
         Ok(())
     }
 }
@@ -424,8 +437,8 @@ impl StartMap {
         let dungeon_flags = r.u8()?;
         let info = match r.u8()? {
             0 => MapInfo::Reuse,
-            1 => MapInfo::Create(MapCreateInfo::read(&mut r)?),
-            2 => MapInfo::Recreate(MapCreateInfo::read(&mut r)?),
+            1 => MapInfo::Create(MapCreateInfo::read(&mut r, false)?),
+            2 => MapInfo::Recreate(MapCreateInfo::read(&mut r, false)?),
             v => bail!("unsupported IsSendMapInfo {v}"),
         };
         r.finish()?;
@@ -449,7 +462,7 @@ impl StartMap {
                 } else {
                     2
                 });
-                info.write(&mut data)?;
+                info.write(&mut data, false)?;
             }
         }
         Ok(data)
@@ -477,6 +490,8 @@ impl FinishLoading {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notification {
+    DeathTowerInfo { dungeon_index: u32, floors: u16 },
+    StartDeathTowerMap { floor: u16, map_random_seed: u32, map: MapCreateInfo },
     DungeonInfo(DungeonInfo),
     StartMap(StartMap),
     FinishLoading,
@@ -487,6 +502,18 @@ impl Notification {
     pub fn parse(frame: &Frame) -> Result<Self> {
         ensure!(frame.kind == 0, "expected dungeon notification");
         Ok(match frame.opcode {
+            DEATHTOWER_INFO | START_DEATHTOWER_MAP => {
+                let mut r = Reader::new(&frame.body);
+                let notice = if frame.opcode == DEATHTOWER_INFO {
+                    Self::DeathTowerInfo { dungeon_index: r.u32()?, floors: r.u16()? }
+                } else {
+                    Self::StartDeathTowerMap {
+                        floor: r.u16()?, map_random_seed: r.u32()?, map: MapCreateInfo::read(&mut r, true)?,
+                    }
+                };
+                r.finish()?;
+                notice
+            }
             DUNGEON_INFO => Self::DungeonInfo(DungeonInfo::parse(&frame.body)?),
             START_MAP => Self::StartMap(StartMap::parse(&frame.body)?),
             FINISH_LOADING_NOTIFICATION => {
@@ -502,6 +529,17 @@ impl Notification {
     /// 共用通知封装，原有发送器负责变换与四字节尾部。
     pub fn frame(&self) -> Result<Frame> {
         let (opcode, body) = match self {
+            Self::DeathTowerInfo { dungeon_index, floors } => {
+                let mut body = dungeon_index.to_le_bytes().to_vec();
+                body.extend(floors.to_le_bytes());
+                (DEATHTOWER_INFO, body)
+            }
+            Self::StartDeathTowerMap { floor, map_random_seed, map } => {
+                let mut body = floor.to_le_bytes().to_vec();
+                body.extend(map_random_seed.to_le_bytes());
+                map.write(&mut body, true)?;
+                (START_DEATHTOWER_MAP, body)
+            }
             Self::DungeonInfo(v) => (DUNGEON_INFO, v.body()),
             Self::StartMap(v) => (START_MAP, v.body()?),
             Self::FinishLoading => (FINISH_LOADING_NOTIFICATION, Vec::new()),
@@ -512,4 +550,44 @@ impl Notification {
             body,
         })
     }
+}
+
+/// A0EF46 写阶段一，A17AAE 的阶段二按 52C320 追加四席 +54，和 MOVE_MAP 共用宽度。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeathTowerStage {
+    Start,
+    Clear([u16; 4]),
+}
+
+impl DeathTowerStage {
+    /// 169 无地图号，服务器按当前挑战与层号核对。
+    pub fn body(&self) -> Vec<u8> {
+        match self {
+            Self::Start => vec![1],
+            Self::Clear(values) => std::iter::once(2).chain(values.iter().flat_map(|v|v.to_le_bytes())).collect(),
+        }
+    }
+
+    /// 保留四席原值。塔清场资格只取频道的存活表。
+    pub fn parse(data: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(data);
+        let stage = match r.u8()? {
+            1 => Self::Start,
+            2 => Self::Clear([r.u16()?,r.u16()?,r.u16()?,r.u16()?]),
+            _ => bail!("invalid death tower stage"),
+        };
+        r.padding()?;
+        Ok(stage)
+    }
+}
+
+/// 与普通移图同列宽，但第一次请求只发一字节。
+#[test]
+fn tower_stage_fields() -> Result<()> {
+    for msg in [DeathTowerStage::Start, DeathTowerStage::Clear([10,20,30,40])] {
+        let body=msg.body();
+        assert_eq!(DeathTowerStage::parse(&body)?,msg);
+        assert!(DeathTowerStage::parse(&body[..body.len()-1]).is_err());
+    }
+    Ok(())
 }

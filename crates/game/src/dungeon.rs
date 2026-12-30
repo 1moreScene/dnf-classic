@@ -4,6 +4,7 @@ pub mod countdown;
 pub mod buildings;
 pub mod event_monsters;
 pub mod warroom;
+mod tower;
 mod entry;
 mod layout;
 pub mod score;
@@ -47,6 +48,7 @@ pub struct MapCatalog {
     /// 按地下城登记 QST 的任务号、指定地图和出现概率。队友任务也可能改变通知 29。
     quest_maps: BTreeMap<u16, Vec<(u16, u16, u8)>>,
     pub(crate) apc_paths:BTreeMap<u32,String>,
+    apc_points: BTreeMap<i32,Vec<u16>>,
     apc_levels:BTreeMap<i32,u8>,
     monster_tables: std::sync::Arc<dnf_pvf::monster::MonsterTables>,
     monster_resources: std::sync::Arc<battle::MonsterResources>,
@@ -65,18 +67,23 @@ impl MapCatalog {
             let map = Map::parse(&pvf.read(&path)?).with_context(|| path.clone())?;
             maps.insert(index.try_into()?, RegisteredMap { path, map });
         }
-        // DungeonLoader.ReadApcLevel 只读地图实际引用的模板，不加载角色实例和技能树。
-        let list="aicharacter/aicharacter.lst";
-        let apc_paths=numbered_paths(&pvf.read(list)?)?;
-        let mut apc_levels=BTreeMap::new();
-        for row in maps.values().flat_map(|v|&v.map.dungeon.ai_characters){
-            if let std::collections::btree_map::Entry::Vacant(slot)=apc_levels.entry(row.index)
-                && let Some(name)=apc_paths.get(&(row.index as u32)){
-                let path=resolve(list,name)?;
-                let doc=dnf_pvf::monster::MonsterDocument::parse(&pvf.read(&path)?)?;
-                let level=u8::try_from(doc.field("[minimum info]")?.integer(5)?)?;
-                ensure!(level!=0,"invalid APC level {path}");
-                slot.insert(level);
+        // DungeonLoader.AppendRandomApcs 的候选还包括从未在固定行中出现的登记角色。
+        let list = "aicharacter/aicharacter.lst";
+        let apc_paths = numbered_paths(&pvf.read(list)?)?;
+        let mut apc_levels = BTreeMap::new();
+        let mut apc_points = BTreeMap::<i32,Vec<u16>>::new();
+        for (&index, name) in &apc_paths {
+            let path = resolve(list, name)?;
+            let doc = dnf_pvf::monster::MonsterDocument::parse(&pvf.read(&path)?)?;
+            let level = u8::try_from(doc.field("[minimum info]")?.integer(5)?)?;
+            ensure!(level!=0, "invalid APC level {path}");
+            apc_levels.insert(index.try_into()?, level);
+            if let Some(field) = doc.get("[appearance point]") {
+                let points = field.integer(0)?;
+                ensure!(points >= 0, "invalid appearance point {path}");
+                if points > 0 {
+                    apc_points.entry(points).or_default().push(index.try_into()?);
+                }
             }
         }
         let mut quest_maps = BTreeMap::<_, Vec<_>>::new();
@@ -93,7 +100,7 @@ impl MapCatalog {
                 .push((quest, map, chance as u8));
         }
         Ok(Self {
-            maps,quest_maps,apc_paths,apc_levels,
+            maps,quest_maps,apc_paths,apc_levels,apc_points,
             monster_tables: std::sync::Arc::new(dnf_pvf::monster::MonsterTables::load(pvf)?),
             monster_resources: std::sync::Arc::new(battle::MonsterResources::load(pvf)?),
         })
@@ -245,6 +252,13 @@ pub struct Room {
     pub start_area: Option<[i32; 4]>,
 }
 
+impl Room {
+    /// 441A70 的场景号用于角色出生前选择技能段，地狱派对仍属于普通地下城。
+    pub fn skill_mode(&self) -> i32 {
+        if self.monster_difficulty.tower { 10 } else { 3 }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum EntryPhase {
     Selecting,
@@ -258,6 +272,7 @@ pub enum EntryPhase {
 
 /// 普通单人和组队共用的选图、首次进图和相邻房间加载。
 pub struct DungeonEntry {
+    tower: Option<tower::DeathTower>,
     dungeon: Option<(SelectDungeon,DungeonScript)>,
     /// 4ABB28 的剩余量属于所选迷宫，离开房间时不重置。
     destroy_remaining: Vec<(u16, u32)>,
@@ -298,7 +313,7 @@ impl DungeonEntry {
             start:StartMap{position:room_id.to_le_bytes(),map_random_seed:u32::from(map_index),
                 dungeon_flags:0,info:MapInfo::Reuse},
         };
-        Self{dungeon:None,destroy_remaining:Vec::new(),phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
+        Self{tower:None,dungeon:None,destroy_remaining:Vec::new(),phase:EntryPhase::Ready,layout:None,room:Some(room),visited:BTreeMap::new()}
     }
     /// 无 DGN 的房间不进入通关、疲劳和迷宫分支。
     pub fn is_arena(&self)->bool{self.dungeon.is_none()}
@@ -391,12 +406,15 @@ impl DungeonEntry {
         );
         let script = DungeonScript::load(pvf, selection.dungeon_index.into())?;
         ensure!(script.meets_level(level), "level too low");
-        ensure!(script.normal_entry(), "unsupported entry requirements");
+        let tower = tower::DeathTower::load(&script)?;
+        ensure!(script.normal_entry() || (tower.is_some() && selection.mode == 0),
+            "unsupported entry requirements");
         ensure!(
             selection.mode == 0 || script.has_seal(),
             "missing hell room"
         );
         Ok(Self {
+            tower,
             dungeon: Some((selection,script)),
             destroy_remaining: Vec::new(),
             phase: EntryPhase::Selecting,
@@ -463,10 +481,18 @@ impl DungeonEntry {
     ) -> Result<()> {
         let (selection,script)=self.dungeon.as_ref().context("dungeon notification outside dungeon")?;
         match (self.phase, Notification::parse(frame)?) {
+            (EntryPhase::Selecting | EntryPhase::AwaitingInfo, info @ Notification::DeathTowerInfo { .. }) => {
+                ensure!(self.tower_info().as_ref() == Some(&info), "invalid tower info");
+                self.phase = EntryPhase::AwaitingMap;
+            }
+            (EntryPhase::AwaitingMap | EntryPhase::Ready, Notification::StartDeathTowerMap { floor, map_random_seed, map }) => {
+                self.start_floor(pvf, catalog, floor, map_random_seed, map, commit)?;
+                self.phase = EntryPhase::Loading;
+            }
             // 参考端以通知 28 确认选图，允许不单独发成功应答。收到一次应答后不能再次应答。
             (EntryPhase::Selecting | EntryPhase::AwaitingInfo, Notification::DungeonInfo(info)) => {
                 ensure!(
-                    info.dungeon_index == selection.dungeon_index
+                    self.tower.is_none() && info.dungeon_index == selection.dungeon_index
                         && info.dungeon_difficulty == selection.dungeon_difficulty,
                     "selection mismatch"
                 );

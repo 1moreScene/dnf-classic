@@ -23,6 +23,11 @@ pub(crate) enum NativeTargetAction {
     FireballCounter { started: i32 },
     /// 元素抗性附加使用自己的原类别，清理不能误删普通 CNChangeStatus。
     ElementTolerance { change:Option<dnf_pvf::equipment::ChangeStatus>,sound:Option<&'static str> },
+    /// +424 在受体控制席上独立计算等级差、抗性与概率，成功后才通过 +428 下发。
+    TryActiveStatus {
+        slot: crate::attack::AttackActiveStatus,
+        source: crate::character::active_status::ActiveStatusSource,
+    },
     /// +42C 直接安装与 +428 控制端请求必须分开，光环的完整持续时间不能先经 0E 截短。
     ActiveStatus {
         slot: crate::attack::AttackActiveStatus,
@@ -212,6 +217,7 @@ impl PassiveObject {
     pub(crate) fn native_damageable(&self) -> bool {
         if self.definition.index==22252{return self.g_max_hp().is_some_and(|hp|hp>0)&&self.damage_box_enabled;}
         if self.disarms_on_hit() { return true; }
+        if self.deflect_hp().is_some() {return self.damage_box_enabled;}
         if self.device_hp().is_some_and(|hp|hp>0){return true;}
         if self.plant_device() {return true;}
         if self.player_guard() && self.max_durability().is_some() { return true; }
@@ -235,7 +241,7 @@ impl PassiveObject {
 
     /// 原生 +268 回调和手动接触共用能力门；不依赖副本号或某次是否恰好有动画攻击框。
     pub(crate) fn has_native_contact(&self) -> bool {
-        self.jol.is_some() || self.monster_field_attack()
+        self.definition.index == 51325 || self.jol.is_some() || self.monster_field_attack()
             || (matches!(self.master, Some(Key::Monster(_))) && self.peer_id.is_some()
                 && matches!(self.definition.class, factory::Class::IceWaveUp))
             || matches!(self.definition.class,factory::Class::CNCosmoFiendFireBall(_)) || self.bubble.is_some()
@@ -911,6 +917,11 @@ impl ObjectWorld {
     #[inline]
     pub(crate) fn needs_native_target_collection(&self) -> bool {
         !self.instances.is_empty() || !self.native_target_commands.is_empty()
+    }
+
+    /// 6A8A4C 检查受体控制权。转交上帧收集的请求，包括本帧已退场物件的最后一次异常。
+    pub(crate) fn take_status_attempts(&mut self) -> impl Iterator<Item=(Candidate,NativeTargetCommand)> + '_ {
+        self.native_target_commands.extract_if(.., |(_,c)|matches!(c.action,NativeTargetAction::TryActiveStatus{..}))
     }
 
     /// 回收前保留原生受体请求，后续回调新加入的请求也从同一个出口取出。

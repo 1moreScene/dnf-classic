@@ -62,6 +62,7 @@ fn mage_buff_audit_shield_and_chaser() -> Result<()> {
         p.runtime.resources.now_ms = now;
         crate::jobs::common::advance(&mut p, &Default::default())?;
         assert!(p.runtime.common_skills.active(37));
+        assert!(p.ai_skill_on(37));
         assert_eq!(p.runtime.common_skills.active(40), now < 30000);
         assert_eq!(p.runtime.status_changes(now).count(), 0);
     }
@@ -70,6 +71,7 @@ fn mage_buff_audit_shield_and_chaser() -> Result<()> {
     assert!(p.runtime.common_skills.active(40));
     p.disenchant()?;
     assert!(!p.runtime.common_skills.active(37));
+    assert!(!p.ai_skill_on(37));
     assert!(!p.runtime.common_skills.active(40));
     Ok(())
 }

@@ -566,10 +566,13 @@ impl PassiveObject {
     }
 }
 
+/// 6DC200 的受体集合由施放者持有，21034 和 21038 只在实际命中时读取。
+pub(crate) type SpikeTargets = std::sync::Mutex<std::collections::BTreeSet<Identity>>;
+
 /// 65A330 的四个浮点伤害依次对应首击、周围、末击和末击周围。
 pub(super) struct Blast {
     damage: [f32; 4],
-    targets: Vec<Identity>,
+    targets: std::sync::Weak<SpikeTargets>,
     final_hit: bool,
     particle: bool,
     trail: SpikeTrail,
@@ -601,7 +604,7 @@ impl PassiveObject {
     pub(crate) fn install_spike(
         &mut self,
         damage: [f32; 4],
-        targets: Vec<Identity>,
+        targets: std::sync::Weak<SpikeTargets>,
         trail: SpikeTrail,
     ) {
         self.additional.spike = Some(Box::new(Blast {
@@ -624,7 +627,8 @@ impl PassiveObject {
     pub(super) fn spike_attack(&self, id: Identity) -> Option<AttackInfo> {
         let b = self.additional.spike.as_ref()?;
         let mut atk = self.attack.clone()?;
-        atk.damage = b.damage[usize::from(b.final_hit) * 2 + usize::from(!b.targets.contains(&id))];
+        let direct = b.targets.upgrade().is_some_and(|t| t.lock().unwrap().contains(&id));
+        atk.damage = b.damage[usize::from(b.final_hit) * 2 + usize::from(!direct)];
         Some(atk)
     }
 

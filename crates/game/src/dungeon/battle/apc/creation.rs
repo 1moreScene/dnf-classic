@@ -285,7 +285,7 @@ impl Battle {
                         || profile.permits_object(o.definition.index)
                 });
             }
-            let skill = a.player.objects.instances.iter().any(|o|o.stationary_creation.is_some() || o.creation.is_some() || o.particle_creation.is_some());
+            let skill = a.player.objects.pending_creations();
             if !pending.is_empty() || projectile.is_some() || skill {
                 a.player
                     .objects
@@ -454,6 +454,29 @@ impl Battle {
         receive(&mut a.player, body, seat as u8)
     }
 
+    /// 6AEB00、6A91F0 的定点攻击遵循共同控制席及 AIC 许可，附加区交给同一职业入口。
+    pub fn receive_apc_monk_object(&mut self,sender:u16,body:&[u8],now:i32)->Result<bool>{
+        let h=dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
+        if h.moving || !matches!(h.index,24007|24008|24025) {return Ok(false);}
+        self.receive_apc_skill_body(sender,body,h,|p,body,seat|p.receive_monk_object(body,seat,now))
+    }
+
+    /// 94500B 符咒和式神的父级使用实际施放的 APC，派生件从该 APC 已登记的对象取得。
+    pub fn receive_apc_priest_field(&mut self,sender:u16,body:&[u8],now:i32)->Result<bool>{
+        let h=dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
+        if !h.moving && matches!(h.index,24010|24011|24019|24020) {
+            return self.receive_apc_skill_body(sender,body,h,|p,body,seat|p.receive_priest_field(body,seat,now));
+        }
+        let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return Ok(false)};
+        let Some(id)=self.apcs.iter().find(|a|a.player.objects.instances.iter()
+            .any(|o|o.peer_id.is_some()&&o.peer_id==h.owner)
+            || h.owner.is_some_and(|id|h.index==24013&&a.player.objects.has_warning_owner(id)))
+            .and_then(|a|a.player.runtime.network_identity) else{return Ok(false)};
+        let Some(apc)=self.remote_apc(sender,id) else{return Ok(false)};
+        if h.moving{apc.player.receive_baekho(body,seat as u8,now)}
+        else{apc.player.receive_priest_field(body,seat as u8,now)}
+    }
+
     /// 94500B 先验证实际控制席和 AIC 限制，再交由空投或工厂解析完整附加区。
     pub fn receive_apc_air(&mut self,sender:u16,body:&[u8],now:i32)->Result<bool>{
         let h=dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
@@ -485,6 +508,18 @@ impl Battle {
         self.receive_apc_skill_body(sender, body, h, PlayerCharacter::receive_launcher_bomb)
     }
 
+    /// 6B2520 的通知以胜利之矛身份为来源。只查询消息所属席位尚存的 APC，接收端不再次公布。
+    pub fn receive_apc_spear(&mut self, sender: u16,
+        packet: dnf_protocol::peer::SkillEffectPacket<8>) -> bool {
+        if sender == self.roster.local || !self.roster.members.iter().position(|s| *s == Some(sender))
+            .is_some_and(|seat| packet.identity[0] == passive_network(seat as u8)) { return false; }
+        self.apcs.iter_mut()
+            .filter(|a| a.master == Some(sender) && !a.acknowledged && !a.unsummoning() && !a.player.runtime.controlling)
+            .flat_map(|a| a.player.objects.instances.iter_mut())
+            .find(|o| !o.dead && o.definition.index == 24022 && o.peer_id == Some(packet.identity))
+            .is_some_and(|o| o.receive_spear_target(packet))
+    }
+
     /// 667C20 的通知以球体身份为来源。只查询消息所属席位尚存的 APC，接收端不再次公布。
     pub fn receive_apc_extruder(&mut self, sender: u16,
         packet: dnf_protocol::peer::SkillEffectPacket<4>) -> bool {
@@ -508,6 +543,16 @@ impl Battle {
         a.player.receive_ancient_effect(packet)
     }
 
+    /// 6B0B95、6B0C12 按创建物件的网络域校验控制者，再按 APC 实例查找式神。
+    pub fn receive_apc_shikigami(&mut self, sender:u16, p:dnf_protocol::peer::SkillEffectPacket<1>, now:i32)->Result<bool>{
+        if sender==self.roster.local || !self.roster.members.iter().position(|id|*id==Some(sender))
+            .is_some_and(|seat| p.identity[0]==dnf_protocol::peer::passive_network(seat as u8)) {return Ok(false);}
+        for a in self.apcs.iter_mut().filter(|a|a.master==Some(sender)&&!a.acknowledged&&!a.unsummoning()) {
+            if a.player.objects.receive_shikigami(p,now)? {return Ok(true);}
+        }
+        Ok(false)
+    }
+
     /// 73EA0A、73EA26 可分别绑定 APC 和它的炉体，控制者必须与该 APC 的当前席位一致。
     pub fn receive_apc_device_effect(&mut self,sender:u16,id:[u16;2],body:&[u8])->Result<bool>{
         if sender==self.roster.local||!self.roster.members.contains(&Some(sender)){return Ok(false)}
@@ -520,7 +565,7 @@ impl Battle {
     pub fn receive_apc_mage_stationary(&mut self,sender:u16,body:&[u8],now:i32)->Result<bool> {
         let header=dnf_protocol::peer::PassiveObjectHeader::decode(body)?;
         let Some(owner)=header.owner else{return Ok(false)};
-        if !header.moving && matches!(header.index,23042|23044|23045|23057..=23061) {
+        if !header.moving && matches!(header.index,23022|23042|23044|23045|23057..=23061) {
             let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender)) else{return Ok(false)};
             let Some(a)=self.apcs.iter_mut().find(|a|a.master==Some(sender) && !a.acknowledged &&
                 a.player.objects.instances.iter().any(|o|o.peer_id==Some(owner) && !o.dead)) else{return Ok(false)};
@@ -539,6 +584,14 @@ impl Battle {
         let Some(a)=self.remote_apc(sender,owner) else{return Ok(false)};
         a.player.receive_mage_warning(p,seat as u8,now)
     }
+    /// 5E06C6 的 48012 归实际持有者，先查 APC 的场景归属和 AIC 限制，再匹配 23 附加。
+    pub fn receive_apc_revenge_warning(&mut self, sender: u16, p: StationaryObjectPacket<41>) -> Result<bool> {
+        let Some(owner) = p.owner else { return Ok(false) };
+        if !self.permits_apc_creation(sender, owner, p.identity, p.index) { return Ok(false); }
+        let Some(seat) = self.roster.members.iter().position(|s| *s == Some(sender)) else { return Ok(false) };
+        let Some(a) = self.remote_apc(sender, owner) else { return Ok(false) };
+        a.player.receive_revenge_warning(p, seat as u8)
+    }
     /// 6CBE6D 的子包必须先命中该 APC 已登记的预警，随后才向派生对象安装真实来源。
     pub fn receive_apc_source_warning_child(&mut self,sender:u16,p:&dnf_protocol::peer::WarningChild,now:i32)->Result<bool> {
         let (owner,id,index)=match p {
@@ -548,10 +601,15 @@ impl Battle {
                 let Some(owner) = p.owner else { return Ok(false) };
                 (owner,p.identity,p.index)
             }
-            _=>return Ok(false),
+            dnf_protocol::peer::WarningChild::Stationary(p)=>(p.owner.unwrap_or([0;2]),p.identity,p.index),
+            dnf_protocol::peer::WarningChild::Rasa(p)=>(p.owner.unwrap_or([0;2]),p.identity,p.index),
+            dnf_protocol::peer::WarningChild::Tracking(p)=>(p.owner.unwrap_or([0;2]),p.identity,p.index),
         };
-        if !self.permits_apc_creation(sender,owner,id,index) {return Ok(false);}
-        let Some(a)=self.remote_apc(sender,owner) else{return Ok(false)};
+        // 6CBE6D 的创建者可能是阵或管理对象，子包仍要通过其原始预警、参数和控制者校验。
+        let Some(a)=self.apcs.iter().find(|a|a.identity()==owner||a.player.objects.has_warning_owner(owner)) else{return Ok(false)};
+        let caster=a.identity();
+        if !self.permits_apc_creation(sender,caster,id,index) {return Ok(false);}
+        let Some(a)=self.remote_apc(sender,caster) else{return Ok(false)};
         a.player.receive_source_warning_child(p,now)
     }
 
@@ -596,6 +654,7 @@ impl Battle {
             if crate::jobs::player::PlayerCharacter::fighter_moving(p.index) {
                 return a.player.receive_fighter_moving(p.clone(),seat as u8);
             }
+            if p.index == 24022 { return a.player.receive_spear_of_victory(p.clone(), seat as u8); }
             if crate::jobs::mage::moving_spell_object(p.index) {
                 return a.player.receive_mage_moving(p.clone(),seat as u8,now);
             }
@@ -626,13 +685,17 @@ impl Battle {
                     return Ok(false);
                 }
             } else if let Some(p) = stationary {
-                world.create_stationary(
-                    ObjectDefinition::load(pvf, index.into())?.into(),
+                // 6B59A9 的喊话冲击波在构造时检查创建者。18 和 15 可能早于第一次场景快照。
+                world.stationary_with_binding(
+                    ObjectSpawn {
+                        definition: ObjectDefinition::load(pvf, index.into())?.into(),
+                        level,
+                        master: Some(Key::Character(owner)),
+                    },
                     p.position.map(i32::from),
                     p.direction.initial_right(),
-                    level,
                     now,
-                    (id[0], Some(id[1])),
+                    Some((id[0], Some(id[1]))),
                 )?;
             }
             a.party.items.mastery_target=(throw.style!=0).then_some(id);

@@ -4,7 +4,41 @@ use crate::character::grab::Suspension;
 use crate::passive_object::{GraphicObject, GraphicReference};
 use dnf_protocol::peer::SkillEffectPacket;
 
+impl Run {
+    /// 6E1E90 将全部目标写入 +3494，仅 1A 末字节非零的目标进入 6DC200 查询的 +3830。
+    fn add_victim(&mut self, id: [u16; 2], pos: [i32; 3], kind: u8) {
+        self.victims.insert(key(id), (pos, kind));
+        if kind != 0
+            && let Some(targets) = &self.spike_targets
+        {
+            targets.lock().unwrap().insert(id);
+        }
+    }
+}
+
 impl Holds {
+    /// 6DF342…6DF438 在 +264 为本次接触选列。滑行中途加入的目标始终按周围伤害结算。
+    pub(in crate::jobs) fn spike_contact_damage(
+        &self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        id: [u16; 2],
+    ) {
+        if self.run.skill != SPIKE
+            || !matches!(self.run.phase, 2 | 3)
+            || r.action.state.job::<FighterState>() != Some(WildCannonSpike)
+        {
+            return;
+        }
+        let area = !self
+            .run
+            .spike_targets
+            .as_ref()
+            .is_some_and(|targets| targets.lock().unwrap().contains(&id));
+        let base = r.skills.skills[&SPIKE].fixed_damage(if area { 3 } else { 2 }, Some(m));
+        r.resources.motions.attack.damage = grappler::power(r, m, base, area, true, false) as f32;
+    }
+
     /// 6EEBC0 排除不能抓住的受体，6EED10…6EED89 只在进入状态 24 时按最高受体计算两层的绝对倍率。
     pub(super) fn spire_scale(&self, w: &ObjectWorld) -> f32 {
         let height = w
@@ -65,7 +99,7 @@ impl Holds {
         if t.skill == SPIKE {
             t.displacement.insert(key(id), Self::spike_offset(r));
         }
-        t.victims.insert(key(id), (pos, kind));
+        t.add_victim(id, pos, kind);
         if let Some(identity) = r.network_identity {
             let [a, b] = id[0].to_le_bytes();
             let [c, d] = id[1].to_le_bytes();
@@ -170,11 +204,20 @@ impl Holds {
 
     /// 场景移除后丢弃被抓取者，避免引用下一个房间的同号实例。
     pub(in crate::jobs) fn prune(&mut self, scene: &[crate::action::Candidate]) {
+        let count = self.run.victims.len();
         self.run.victims.retain(|&k, _| {
             scene
                 .iter()
                 .any(|c| c.network == Some(identity(k)) && c.alive && c.hp != Some(0))
         });
+        if count != self.run.victims.len()
+            && let Some(targets) = &self.run.spike_targets
+        {
+            targets
+                .lock()
+                .unwrap()
+                .retain(|&id| self.run.victims.contains_key(&key(id)));
+        }
         self.run
             .displacement
             .retain(|k, _| self.run.victims.contains_key(k));
@@ -294,7 +337,7 @@ impl PlayerCharacter {
             t.displacement
                 .insert(key(id), Holds::spike_offset(&mut self.runtime));
         }
-        t.victims.insert(key(id), (v.position, kind));
+        t.add_victim(id, v.position, kind);
         true
     }
 }

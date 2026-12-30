@@ -577,12 +577,13 @@ impl PassiveObject {
 impl ObjectWorld {
     /// 只为已抓到人的运动物件登记脚点，避免空场景每帧复制占地。
     pub(crate) fn needs_hold_feet(&self)->bool{
-        self.instances.iter().any(|o|!o.dead&&o.received_state==Some(3)&&o.additional.extruder.as_ref().is_some_and(|s|!s.targets.is_empty()))
+        self.instances.iter().any(|o|o.needs_spear_feet()||!o.dead&&o.received_state==Some(3)&&o.additional.extruder.as_ref().is_some_and(|s|!s.targets.is_empty()))
     }
     /// 每帧读取一次角色、怪物和 APC 共同的场景库存。
     pub(crate) fn bind_hold_feet(&mut self,feet:&[HoldFoot]){
         if feet.is_empty(){return;}
         for o in &mut self.instances {
+            o.bind_spear_feet(feet);
             if let Some(s)=o.additional.extruder.as_mut(){
                 for (id,hold) in &mut s.targets {
                     if let Some((_,foot,height))=feet.iter().find(|f|f.0==*id){hold.bind(*foot,*height);}

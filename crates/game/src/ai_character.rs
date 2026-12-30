@@ -59,6 +59,11 @@ impl Scripts {
 }
 
 impl Scripts {
+    /// 直接创建的编号供 15h 选择解码器，等级、朝向及运动仍由实际接收函数核对。
+    pub fn creates_object(&self,index:u16)->bool {
+        self.creations().any(|s|s.index==u32::from(index) && matches!(s.kind,dnf_pvf::monster::ai::key::Creation::PassiveObject(_)))
+    }
+
     /// 收包只允许模板已登记的创建指令，资源路径从本地 KEY 解析。
     pub(crate) fn creations(&self) -> impl Iterator<Item = &Spawn> {
         self.programs
@@ -170,7 +175,7 @@ impl Controller {
     }
 
     /// 4D0E6D…4D0EDF 对负数、越界和冷却中的按键不启动新动作。
-    pub(crate) fn select(&mut self, index: i32, now: i32) -> Option<usize> {
+    pub fn select(&mut self, index: i32, now: i32) -> Option<usize> {
         let key = usize::try_from(index).ok()?;
         if self.cooling(key, now) || self.scripts.programs.get(key)?.is_none() {
             return None;
@@ -481,8 +486,8 @@ impl Controller {
         if self.current.is_some() {
             return None;
         }
-        let result = self.evaluate(2, now, env)?;
-        if let Some(key) = self.select(result, now) {
+        // 4D116B 只在 4D0E50 真正启动 KEY 时跳过移动，空槽也要继续走 3、1。
+        if let Some(key) = self.evaluate(2, now, env).and_then(|n| self.select(n, now)) {
             return Some(key);
         }
         if let Some(method @ 0..=1) = self.evaluate(3, now, env) {

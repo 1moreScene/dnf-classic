@@ -58,6 +58,7 @@ impl From<&crate::attack::AttackInfo> for DamageSource {
         }
     }
 }
+#[cfg_attr(test, derive(Debug))]
 pub(super) enum DamageCheck {
     Type(i32),
     Element(usize),
@@ -313,6 +314,7 @@ impl Selector {
             .collect()
     }
 }
+#[cfg_attr(test, derive(Debug))]
 pub(super) enum Step {
     Behavior(Selector, Vec<usize>),
     Which(Selector),
@@ -527,6 +529,7 @@ impl<'a> Selection<'a> {
         true
     }
 }
+#[cfg_attr(test, derive(Debug))]
 pub(super) enum Check {
     Grabbable(bool),
     Distance(String, i32),

@@ -14,6 +14,47 @@ pub(super) struct Held {
     pub(super) deferred_death: Option<crate::character::hp::DeferredDeath>,
 }
 
+impl Battle {
+    /// 6AAE4A、6AB96F 先应用 +308、+310 和固定物类别，另按实际受体分派 21h 的挣脱输入。
+    pub fn install_hyunmoo_targets(&mut self,players:&mut [&mut PlayerCharacter],map:&CNRDMap) {
+        if !players.iter().any(|p|p.objects.instances.iter().any(|o|o.definition.index==24019))
+            && !self.apcs.iter().any(|a|a.player.objects.instances.iter().any(|o|o.definition.index==24019)){return;}
+        let mut party=players.iter_mut().map(|p|&mut **p).chain(self.apcs.iter_mut()
+            .filter(|a|!a.acknowledged && !a.unsummoning()).map(|a|&mut a.player)).collect::<Vec<_>>();
+        let mut targets=crate::passive_object::exorcist_field::HyunMooTargets::default();
+        for p in &party {
+            if let Some(id)=p.runtime.network_identity && p.runtime.can_receive_checked_hit()
+                && matches!(p.runtime.hit_damage_type(),0|1){targets.allowed.insert(id);}
+            for o in &p.objects.instances {
+                if let Some(id)=o.hyunmoo_target(){targets.held.entry(id).or_default().push(o.local_identity());}
+            }
+        }
+        for m in self.monsters.iter().filter(|m|m.active()&&!m.acknowledged) {
+            let fixed=m.display().categories.contains(&24);
+            let damage=m.animation.current_frame().and_then(|f|f.damage_type).unwrap_or(0);
+            // 仅实际受体需要投影碰撞足迹。未抓住目标时不为整张地图分配坐标表。
+            if targets.held.contains_key(&m.identity()) && m.data.down.is_some() && m.data.damage[0].is_some() {
+                targets.monsters.insert(m.identity(),m.footprint());
+            }
+            if fixed {targets.fixed.insert(m.identity());}
+            if !fixed && matches!(damage,0|1) && m.eligible_for_grab_with(GrabCheck::Hittable){
+                targets.allowed.insert(m.identity());
+            }
+        }
+        let snapshot=std::sync::Arc::new(targets);
+        for i in 0..party.len(){
+            let (first,rest)=party.split_at_mut(i);
+            let (p,last)=rest.split_first_mut().unwrap();
+            for o in &mut p.objects.instances {
+                if o.definition.index!=24019 {continue;}
+                let receiver=o.hyunmoo_target().and_then(|id|first.iter().chain(last.iter())
+                    .map(|v|&v.runtime).find(|r|r.network_identity==Some(id)));
+                o.update_hyunmoo_targets(&snapshot,receiver,map);
+            }
+        }
+    }
+}
+
 impl Held {
     /// 在附着时记录原点和归属。枪击可能在受体提交首个状态九前扣除 HP。
     fn bind(monster: &Monster, player: &PlayerCharacter, owner: [u16; 2]) -> Self {
@@ -116,7 +157,9 @@ impl Monster {
         if controller && self.hp > 0 && !self.acknowledged && self.state != State::Down {
             // 在受击轴积分前处理状态九。冰冻和石化要立刻中止原有击退，眩晕等受击结束。
             let reacting = matches!(self.state, State::Knockback(_) | State::Damage);
-            let fixed = self.statuses.as_ref().is_some_and(|s| s.requires_fixed_pose(reacting));
+            // 7F0441 的脱离结算仍需消费状态 18，不能让新登记的眩晕提前换成状态九。
+            let fixed = !self.releasing_attachment()
+                && self.statuses.as_ref().is_some_and(|s| s.requires_fixed_pose(reacting));
             if (hold || fixed) && self.state != State::Held {
                 self.switch(State::Held, now)?;
             } else if !fixed && (!hold || release) && self.state == State::Held {
@@ -310,6 +353,9 @@ impl Monster {
                     g.mode=p.grab_release_mode();
                     self.held=Some(g);
                 }
+            }
+            if held.is_some() && let Some(end)=p.grab_landing(target) {
+                self.position=end.map(|v|v as f32);
             }
             if let Some(pos) = p.grab_position(self.identity(), g.origin, g.height) {
                 g.pose = p.grab_pose(pos[1], g.height);

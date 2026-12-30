@@ -63,7 +63,7 @@ impl Sniping {
         })
     }
 
-    /// 7186D0、71F9CF 用原 ANI 总长按状态时间换速，坐标相对身体上方 83。
+    /// 7186EF、71F9E6 经 +104 写入横偏移 83、纵偏移 0，4A7010 按朝向决定横偏移的符号。
     fn radio(
         &self,
         fx: &mut PlayerEffects,
@@ -81,6 +81,8 @@ impl Sniping {
         {
             let mut animation = clip.start(now)?;
             animation.change_speed(speed, now)?;
+            // 7186DE…7186E6 的第七参数仅让出现光播完卸下，无线电主体留到收招换层。
+            animation.detach_on_finish = first != 0 || index == 1;
             fx.animations.push(EffectAnimation {
                 variation: None,
                 ground: false,
@@ -89,7 +91,7 @@ impl Sniping {
                 path: clip.path.into(),
                 animation,
                 attached: true,
-                offset: [0, -83],
+                offset: [83, 0],
                 scale: 1.,
             });
         }

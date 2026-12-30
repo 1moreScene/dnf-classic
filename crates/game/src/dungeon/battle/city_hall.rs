@@ -79,6 +79,11 @@ pub(super) struct Instance {
 }
 
 impl Instance {
+    /// 地图登记 4954EE 之后的首次 8742C8 只重启召唤计时，不回拨本体寿命。
+    pub(super) fn begin_summoning(&mut self, now: i32) {
+        self.last = now;
+    }
+
     /// 8745F0 清两份计数，8742C8 在初始阶段启动第一次召唤计时。
     pub(super) fn new(now: i32) -> Self {
         Self {
@@ -267,6 +272,7 @@ impl Monster {
 
     /// 87449D 的两份累计次数跟随来源实例，移交控制权时以成功接收的 16 为准。
     pub(super) fn register_monster_summon(&mut self) {
+        if let Some(h)=&mut self.huntress {h.creation=None;}
         if let Some(g)=&mut self.golem {g.replaced=true;}
         if let Some(d)=&mut self.doll_master {d.registered=true;d.used=true;}
         if let Some(s) = &mut self.native.hall {

@@ -148,6 +148,7 @@ struct HellOfHeal {
     previous: i32,
 }
 struct Modifier {
+    order: u64,
     source: Option<Key>,
     change: ChangeStatus,
     start: i32,
@@ -155,6 +156,7 @@ struct Modifier {
 }
 /// 477160、4770B0 创建的常驻对象由来源负责撤销，+5C 分类决定是否向本机界面登记。
 struct NativeModifier {
+    order: u64,
     source: Key,
     category: i32,
     changes: Vec<ChangeStatus>,
@@ -217,6 +219,14 @@ pub struct Update {
     pub spread: Vec<Spread>,
 }
 impl Appendages {
+    /// 75BE4B、75BE6A 查询受体仍在 +3E8 内的动作附加，已撤销的绘制实例不能单独计数。
+    pub(crate) fn has_live_appendage(&self) -> bool {
+        self.revenge.attached() || !self.mind.is_empty() || !self.modifiers.is_empty()
+            || !self.native_changes.is_empty() || !self.element_tolerances.is_empty()
+            || !self.elemental_weak.is_empty() || !self.pulls.is_empty() || !self.diseases.is_empty()
+            || !self.heal_checks.is_empty() || self.draw_changes.iter().any(|(_, _, gate, _)| gate.active())
+    }
+
     /// 4776F0→5AD820 的 CNChangeElementTolerance 独立于 CNChangeStatus，按实际附加顺序保留实例。
     pub(crate) fn append_element_tolerance(&mut self,change:ChangeStatus) {
         self.element_tolerances.push(change);
@@ -245,7 +255,12 @@ impl Appendages {
         } else if let Some(entry) = self.native_changes.iter_mut().find(|entry| matches(entry)) {
             entry.changes = changes;
         } else {
-            self.native_changes.push(NativeModifier { source, category, changes });
+            self.native_changes.push(NativeModifier {
+                order: crate::character::appendage_order(),
+                source,
+                category,
+                changes,
+            });
         }
     }
 
@@ -275,6 +290,7 @@ impl Appendages {
                 for change in changes {
                     self.modifiers.retain(|m| m.change != change);
                     self.modifiers.push(Modifier {
+                        order: crate::character::appendage_order(),
                         source: Some(source.key),
                         change,
                         start: now,
@@ -392,11 +408,31 @@ impl Appendages {
                 .push(Disease::new(s.source, now, s.duration, s.damage, None));
         }
     }
+    /// 477160 的常驻附加与 ACT 变化共用角色挂接序号，已挂接来源原地更新时保持原位置。
+    pub(crate) fn ordered_changes(&self) -> impl Iterator<Item = (u64, &[ChangeStatus])> {
+        crate::character::merge_status_changes(
+            self.modifiers
+                .iter()
+                .map(|m| (m.order, std::slice::from_ref(&m.change))),
+            self.native_changes
+                .iter()
+                .map(|m| (m.order, m.changes.as_slice())),
+        )
+    }
+
+    /// 6C1DE0 的绘制投影由绘制门决定是否生效，每帧刷新不构成一次新挂接。
+    pub(crate) fn visible_changes(&self) -> impl Iterator<Item = &ChangeStatus> {
+        self.draw_changes
+            .iter()
+            .filter(|entry| entry.2.active())
+            .flat_map(|entry| &entry.3)
+    }
+
     /// 与装备光环一起投影，每次都从稳定的基础属性重算。
     pub fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
-        self.modifiers.iter().map(|m| &m.change)
-            .chain(self.native_changes.iter().flat_map(|entry| &entry.changes))
-            .chain(self.draw_changes.iter().filter(|entry|entry.2.active()).flat_map(|entry|&entry.3))
+        self.ordered_changes()
+            .flat_map(|(_, rows)| rows)
+            .chain(self.visible_changes())
     }
     /// 5B6054 检查期限。普通 ACT 附加属性没有额外的 +5C 分类。
     pub fn timed_changes(&self) -> impl Iterator<Item = &ChangeStatus> {

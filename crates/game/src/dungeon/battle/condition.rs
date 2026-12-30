@@ -75,6 +75,20 @@ impl Monster {
         [hp, allies]
     }
 
+    /// 50B7C3 和派生类共用 +2610。按原槽定位，不能以压缩后的动作下标查表。
+    pub(super) fn set_attack_enabled(&mut self, slot: usize, enabled: bool) {
+        if let Some(i) = self.data.attack_slot(slot) {
+            self.attack_timers[i].set_enabled(enabled);
+        }
+    }
+
+    /// 870A13 查的是当前启用位。只观察该位，不在读取时推进或重置冷却。
+    pub(super) fn attack_enabled(&self, slot: usize) -> bool {
+        self.data.attack_slot(slot).is_some_and(|i| {
+            matches!(self.attack_timers[i], AttackTimer::Ready | AttackTimer::Running(_))
+        })
+    }
+
     /// 505800 和普通怪物共用首列。空目标和陷阱的另两列不受 +8 的乘除影响。
     pub(super) fn condition_chance(&self, slot: usize, initial: f32) -> f32 {
         self.condition_rates.get(slot).copied().unwrap_or(initial)*self.behavior_bonus().2
@@ -118,11 +132,7 @@ impl Monster {
                 Primary(i, v) => self.targeting.primary[i] = v,
                 Status(i, v) => self.targeting.statuses[i] = v,
                 Element(i, v) => self.targeting.elements[i] = v,
-                Enable(slot, value) => {
-                    if let Some(i) = self.data.attack_slot(slot) {
-                        self.attack_timers[i].set_enabled(value);
-                    }
-                }
+                Enable(slot, value) => self.set_attack_enabled(slot, value),
                 Multiply(slot, factor) | Divide(slot, factor) | Add(slot,factor) => {
                     if self.condition_rates.is_empty() {
                         self.condition_rates = self.data.attack_kinds.iter()

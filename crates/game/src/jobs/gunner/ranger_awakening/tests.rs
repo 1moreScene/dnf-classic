@@ -71,6 +71,13 @@ fn gunner_ranger_awakening_peer() -> Result<()> {
                 match msg.opcode {
                     CHANGE_SKILL_EFFECT if msg.body.get(4) == Some(&64) => {
                         let rate = SkillEffectPacket::<4>::decode_body(&msg.body)?;
+                        // 第一组四发即带上本段按键，不允许延迟到第二组才累计。
+                        if rates == 0 {
+                            let frequency = f32::from_le_bytes(rate.data);
+                            assert_eq!(frequency > 0., repeat);
+                            assert_eq!(p.desperado.as_ref().unwrap().timer.count(), 4);
+                            eprintln!("first Desperado rate at {now}ms: {frequency}");
+                        }
                         assert!(q.receive_desperado_speed(rate)?);
                         rates += 1;
                     }

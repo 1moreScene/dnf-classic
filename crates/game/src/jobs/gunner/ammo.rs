@@ -488,6 +488,7 @@ pub(in crate::jobs) fn cast(
             let ammo = BulletBuff::from_skill(r, env, id);
             if let Some(target) = target.filter(|k| Some(*k) != r.network_identity) {
                 r.common_skills.party_effect = Some(PartyEffect {
+                    priest: None,
                     nen: None,
                     recovery_visual: None,
                     target,

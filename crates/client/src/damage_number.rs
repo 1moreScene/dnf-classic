@@ -28,6 +28,12 @@ struct Bonus {
     scale: f32,
 }
 impl Numbers {
+    /// 回放读取真正送到 Combo.img 的字形和伤害，不能用 HP 差反推白字是否显示。
+    #[cfg(test)]
+    pub(crate) fn displayed_hits(&self) -> Vec<(i32, i32)> {
+        self.active.iter().map(|(n, _, _)| (n.base(), n.value)).collect()
+    }
+
     /// 6BE880 在目标结算前请求注销临时攻击。装备追加量沿用 944B49 未找到本机来源的字形，
     /// 不改写控制端用于伤害计算、击杀归属及组队核验的拥有者。
     pub(crate) fn immediate_source(p: &dnf_protocol::peer::StatusObjectPacket) -> Option<[u16; 2]> {

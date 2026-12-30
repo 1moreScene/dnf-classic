@@ -129,6 +129,11 @@ impl SuperArmorAppendages {
         self.active.iter().any(|a| a.cached == Some(cached))
     }
 
+    /// 75BE6A 检查容器内有效的霸体实例，包含没有技能缓存或能力行的装备来源。
+    pub(crate) fn has_live_appendage(&self) -> bool {
+        !self.active.is_empty()
+    }
+
     /// 5BBA10 的属性仍进入已有 StatusProjection，与装备和其它附加状态共同恢复基线。
     pub(crate) fn changes(&self) -> impl Iterator<Item = &ChangeStatus> {
         self.active.iter().flat_map(|a| &a.changes)

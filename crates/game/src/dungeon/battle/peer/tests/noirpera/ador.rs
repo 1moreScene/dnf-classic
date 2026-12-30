@@ -330,9 +330,12 @@ fn noirpera_ador_counter_peer_and_timer() -> Result<()> {
     );
     assert_eq!(m.ador.goal, [600, 400]);
     m.advance_native_notifications(1499)?;
+    assert!(!m.attack_enabled(2));
     assert_eq!(m.ador.fury, 0);
     player.runtime.physics.axes[0].position = 900.;
     m.advance_native_notifications(1500)?;
+    // 501050 转入模式 25 先离开 7，8278A0 重新开启首槽，第三槽保持开启。
+    assert!(m.attack_enabled(0) && !m.attack_enabled(1) && m.attack_enabled(2));
     assert_eq!(m.ador.fury, 1);
     assert_eq!(m.native_ai_mode.mode, 25);
     assert_eq!(m.ador.goal, [600, 400]);

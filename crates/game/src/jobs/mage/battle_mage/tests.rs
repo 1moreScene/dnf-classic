@@ -367,16 +367,29 @@ fn battle_mage_strength() -> Result<()> {
 #[test]
 fn battle_mage_peer() -> Result<()> {
     let a = archive()?;
-    for (id, hit) in [
-        (13, false),
-        (65, false),
-        (65, true),
-        (66, true),
-        (69, false),
-        (69, true),
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
+    let rules = crate::character::equipment::EquipmentRules::load(&a)?;
+    let mixed = [110055, 170055, 230055, 290055, 350055, 400282, 410282, 420282, 700015];
+    for (id, hit, ids, expected) in [
+        (13, false, &[][..], 0),
+        (65, false, &[], 0),
+        (65, true, &[], 0),
+        (66, true, &[], 0),
+        (69, false, &[], 0),
+        (69, true, &[], 7),
+        (69, true, &[110023], 8),
+        (69, true, &[680007], 9),
+        (69, true, &mixed, 17),
+        (69, false, &mixed, 0),
     ] {
-        let mut p = actor(&a, 1, &[[id, 1]], false)?;
-        let mut peer = actor(&a, 1, &[[id, 1]], true)?;
+        let gear = rules.test_gear(&a, &catalog, 3, ids)?;
+        let weapon = if ids.is_empty() { 1 } else { gear.weapon_kind };
+        let mut p = actor(&a, weapon, &[[id, 1]], false)?;
+        let mut peer = actor(&a, weapon, &[[id, 1]], true)?;
+        for caster in [&mut p, &mut peer] {
+            gear.install_modifiers(&mut caster.skill_environment.modifier);
+            gear.install_attacks(&mut caster.runtime.resources);
+        }
         let k = key(&mut p, id.into())?;
         let mut dev = BindingInputContext::default();
         let mut phases = vec![];
@@ -488,7 +501,7 @@ fn battle_mage_peer() -> Result<()> {
                 assert!(repeated > 0);
             }
             69 if hit => {
-                let n = p.runtime.skills.skills[&69].static_data(0, None) as usize;
+                let n = expected;
                 assert_eq!(phases, [vec![0], vec![1], vec![2]]);
                 assert_eq!(objects.len(), n + 1);
                 assert!(objects[..n].iter().all(|v| *v == 23031));
@@ -676,6 +689,46 @@ fn battle_mage_armor_and_pvp() -> Result<()> {
             );
             enter(&mut p, CharacterState::Standing, &[])?;
         }
+    }
+    Ok(())
+}
+
+/// 复用同一角色的动画槽反复穿脱，逐件核验 20 件散件、8/9 件档位和两种武器。
+#[test]
+fn equipment_completion_spear_swap() -> Result<()> {
+    let a = archive()?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
+    let rules = crate::character::equipment::EquipmentRules::load(&a)?;
+    let mut p = actor(&a, 1, &[[69, 1]], true)?;
+    let mixed = [110055, 170055, 230055, 290055, 350055, 400282, 410282, 420282, 700015];
+    let mut set = vec![110115, 170115, 230115, 290115, 350115, 400532, 410532, 420532];
+    let mut cases = vec![(mixed.to_vec(), 17), (vec![], 7), (set.clone(), 7)];
+    for weapon in [680029, 700029] {
+        set.push(weapon);
+        cases.push((set.clone(), 9));
+        set.pop();
+    }
+    for id in [110023, 110055, 170023, 170055, 230023, 230055, 290023, 290055, 350023, 350055,
+               400122, 400282, 410122, 410282, 420122, 420282, 680007, 680015, 700007, 700015] {
+        cases.push((vec![id], if id >= 680007 { 9 } else { 8 }));
+    }
+    cases.push((mixed.to_vec(), 17));
+    let state = CharacterState::for_job(MageState::DragonSpear);
+    let mut capacity = None;
+    for (ids, n) in cases {
+        let gear = rules.test_gear(&a, &catalog, 3, &ids)?;
+        gear.install_modifiers(&mut p.skill_environment.modifier);
+        assert_eq!(p.runtime.skills.skills[&69].static_data(0, Some(&mut p.skill_environment.modifier)), n, "{ids:?}");
+        enter(&mut p, state, &[0])?;
+        enter(&mut p, state, &[1])?;
+        let attached = |p: &PlayerCharacter| p.effects.animations.iter()
+            .filter(|layer| layer.attached && layer.path.contains("/dragonspear/chaser")).count();
+        assert_eq!(attached(&p), 2 * n as usize, "{ids:?}");
+        let slots = p.effects.animations.len();
+        assert_eq!(*capacity.get_or_insert(slots), slots);
+        enter(&mut p, state, &[2])?;
+        assert_eq!(attached(&p), 0);
+        enter(&mut p, CharacterState::Standing, &[])?;
     }
     Ok(())
 }

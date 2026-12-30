@@ -11,6 +11,35 @@ pub(super) enum Mode {
     Destination { origin: [i32; 2], goal: [i32; 2] },
 }
 
+impl Mode {
+    /// D2A768 每行依次为移动基数、跨度、停止基数、跨度，D2A948 是两轴舍弃概率。
+    /// 7ABF12…7ABF29 在基类 513204 初始化后将 CNAIMonster 的三十项 Y 概率改为 50。
+    pub(super) fn parameters(self, scripted: bool) -> ([i32; 4], [i32; 2]) {
+        let mode = match self {
+            Self::Approach => 4,
+            Self::Pursue => 5,
+            Self::Destination { .. } => 26,
+            Self::Native(n) => n,
+        };
+        let times = match mode {
+            0 | 2 | 3 => [1000; 4],
+            1 => [300, 3000, 300, 3000],
+            4 => [1000, 1000, 300, 3000],
+            5..=7 | 29 => [400, 200, 1000, 1000],
+            8 | 17 | 25 | 26 => [300; 4],
+            9..=12 => [1000, 300, 800, 200],
+            _ => [500, 1000, 300, 3000],
+        };
+        let y = match mode {
+            _ if scripted => 50,
+            1 | 4 => 30,
+            13 => 50,
+            _ => 0,
+        };
+        (times, [0, y])
+    }
+}
+
 /// 5010A0 记录接令位置，508FBA 用它裁掉近轴，续走时不重新计算起点。
 #[derive(Clone, Copy)]
 pub(super) struct Heading {
@@ -57,39 +86,33 @@ impl Monster {
         now: i32,
         mut roll: impl FnMut() -> u32,
     ) -> Walk {
-        let (base, span, thresholds) = match (mode, step == [0; 2]) {
-            (Mode::Approach, false) => (1000, 1000, [0, 30]),
-            (Mode::Approach, true) => (300, 3000, [0, 30]),
-            (Mode::Pursue, false) => (400, 200, [0, 0]),
-            (Mode::Pursue, true) => (1000, 1000, [0, 0]),
-            (Mode::Destination { .. } | Mode::Native(25), _) => (300, 300, [0, 0]),
-            (Mode::Native(1), _) => (300,3000,[0,30]),
-            (Mode::Native(0|2), _) => (1000, 1000, [0, 0]),
-            (Mode::Native(9..=11), false) => (1000, 300, [0, 0]),
-            (Mode::Native(9..=11), true) => (800, 200, [0, 0]),
-            (Mode::Native(13), false) => (500, 1000, [0, 50]),
-            (Mode::Native(13), true) => (300, 3000, [0, 50]),
-            (Mode::Native(_), false) => (500, 1000, [0, 0]),
-            (Mode::Native(_), true) => (300, 3000, [0, 0]),
-        };
+        let (times, thresholds) = mode.parameters(native_rtti::ai_monster(self.info.monster_index.into()));
+        let offset = if step == [0; 2] { 2 } else { 0 };
+        let [base, span] = [times[offset], times[offset + 1]];
         if native_rtti::evil_eye(self.info.monster_index) {
             // 7FF1D5、7FF24B 在裁轴前决定时间。7FF267 把横轴设为 4，7FF284
             // 的 setg 结果恒为 0 或 1，不能通过 7FF28E 的 30 比较。只抽取纵轴概率。
             let until = now.wrapping_add(if step == [0; 2] { 300 } else { 1000 });
             step[0] = 0;
-            if roll() % 100 < thresholds[1] {
+            if roll() as i32 % 100 < thresholds[1] {
                 step[1] = 0;
             }
             self.control.heading = Some(Heading { mode, until, step });
             return Walk::Direction(step);
         }
-        let until = now.wrapping_add(base + (roll() % span) as i32);
+        // 7F166A 先判未裁轴的两轴，时长固定，不额外抽取时长或混乱方向。
+        let spider = native_rtti::spider_jump(self.info.monster_index);
+        let until = now.wrapping_add(if spider {
+            if step == [0; 2] {300} else {1000}
+        } else {
+            base + roll() as i32 % span
+        });
         for (axis, threshold) in step.iter_mut().zip(thresholds) {
-            if roll() % 100 < threshold {
+            if roll() as i32 % 100 < threshold {
                 *axis = 0;
             }
         }
-        if self.confused() && roll() % 100 < 60 {
+        if !spider && self.confused() && roll() as i32 % 100 < 60 {
             step = step.map(|v| -v);
         }
         self.control.heading = Some(Heading { mode, until, step });

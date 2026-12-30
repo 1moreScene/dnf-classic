@@ -99,8 +99,13 @@ pub(super) struct Instance {
 impl Battle {
     /// 62F219 只向 CNKingNugol 分派。7EB2F0 在控制权和地下标志检查后立即请求消失。
     pub fn siroco_scream(&mut self, now: i32) -> Result<()> {
+        self.scream_runes();
         let local = self.local_actor();
         for m in &mut self.monsters {
+            // 62F24F→62F25D 按 CNSkillHuntress 分派 7F5770。目标控制权在选招时另查。
+            if m.info.monster_index == 1091 && !m.acknowledged && m.active() {
+                m.huntress_scream = true;
+            }
             if m.nugol.as_ref().is_some_and(|s| !s.underground)
                 && m.master() == Some(local)
                 && m.hp > 0

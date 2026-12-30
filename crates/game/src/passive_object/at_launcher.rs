@@ -453,17 +453,21 @@ impl PassiveObject {
         match next {
             3 => self.ancient_body(d, now)?,
             4 => {
+                // 65CB30 的副炮分别在第 11、13 帧重开判交。
+                self.begin_contact_series(2);
                 self.ancient_attack(d, p, 0);
                 self.history.reset_for_attack();
             }
             5 => {
                 s.hit.reset();
+                self.begin_contact_series(usize::from(p.count));
                 self.ancient_attack(d, p, 1);
                 self.history.reset_for_attack();
                 self.ancient_prepare_main(d, now)?;
             }
             6 => {
                 s.pulls.clear();
+                self.notified_contacts = None;
                 s.burst.reset();
                 let full = s.gauge == 3;
                 self.stop_motion_sound();

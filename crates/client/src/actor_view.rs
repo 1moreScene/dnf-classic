@@ -39,16 +39,31 @@ impl Scene {
         base: [i32; 3],
         visual: &dnf_game::jobs::common::Visual,
     ) -> Result<()> {
+        self.add_oriented_common_visual(assets, world, name, base, visual, false)
+    }
+
+    /// 5DCCFF 按受击方向翻转的层与角色自身朝向独立，继续复用图标和一般附层的绘制器。
+    fn add_oriented_common_visual(
+        &mut self,
+        assets: &mut Assets,
+        world: &MapScene,
+        name: String,
+        base: [i32; 3],
+        visual: &dnf_game::jobs::common::Visual,
+        mirrored: bool,
+    ) -> Result<()> {
         let pos = std::array::from_fn(|i| base[i] + visual.offset[i]);
+        let mut screen = world.screen_position(pos, Layer::Normal);
+        screen[1] = visual.projected_y(screen[1]);
         let id = self.add_control(
             Control::new(
                 name,
-                world.screen_position(pos, Layer::Normal),
+                screen,
                 Parameters::Animation { path: visual.path.into() },
             )?,
             assets,
         )?;
-        self.sync_game_animation(id, &visual.animation, false, 1.)?;
+        self.sync_game_animation(id, &visual.animation, mirrored, 1.)?;
         if let Some(alpha)=visual.alpha {self.set_alpha(id,alpha)?;}
         if let Some(frame) = visual.icon {
             self.players[id.index()].as_mut().context("missing buff animation")?
@@ -477,6 +492,13 @@ impl ActorView {
                 .resources
                 .motions
                 .install_additional_bodies(motion, clips)?;
+            // 4C82A0 对第九槽独立撤销。附层表跳过主体，层号须随之减一。
+            if character.job == 4 {
+                actor.runtime.resources.motions.set_weapon_layers(
+                    motion,
+                    appearance.weapon_layers.iter().map(|&i| i - usize::from(i > appearance.body_layer)),
+                );
+            }
         }
         // 6EFAC8 仅取 +39C 主体倒地末帧。换装重新绑定时一并刷新原宽和左边距。
         actor.runtime.resources.motions.down_width_left = None;
@@ -627,15 +649,29 @@ impl ActorView {
             .attached
             .iter()
             .filter(|s| s.ground == ground)
-            .map(|s| (s.layer, s.path.as_str(), &s.clock, false, s.offset, s.scale))
+            .map(|s| (s.layer, s.path.as_str(), &s.clock, false, s.offset, s.scale, None))
             .collect::<Vec<_>>();
+        let thrown;
         if !ground && let Some(clock) = &object.animation {
-            layers.push((0, object.animation_path(), clock, true, [0; 2], 1.));
+            // 6B2E8B、6B2EB9 按投掷帧属性赋强化光效，单独排序每个装备层，消失阶段不再挂接。
+            if let Some((item, upgrade, enhancement, kind)) = object.thrown_weapon() {
+                thrown = assets.priest_weapon_layers(item, kind, object.animation_path())?;
+                let level = upgrade & 31;
+                let aura = (level != 0).then_some((level << 1) | u8::from(enhancement != 0));
+                layers.extend(thrown.iter().map(|(order, path)|
+                    (*order, path.as_str(), clock, false, [0; 2], 1., aura)));
+            }
+            layers.push((0, object.animation_path(), clock, true, [0; 2], 1., None));
         }
         layers.sort_by_key(|(order, ..)| *order);
         let start = scene.document().controls.len();
         let mut primary = None;
-        let [x, y] = world.screen_position(object.position(), layer);
+        // 4A74AC…4A74D2 的地面遍给 51BE50 传零高度倍率。主体跃起时阵图仍贴地。
+        let mut anchor = object.position();
+        if ground {
+            anchor[2] = 0;
+        }
+        let [x, y] = world.screen_position(anchor, layer);
         let [ox,oy]=object.object_draw_offset();
         let (x,y)=(x+ox,y+oy);
         // 5F92B0 的两遍虚影各以地面原点投影，使用普通 IMG 的锚点、加色与水平朝向。
@@ -662,11 +698,29 @@ impl ActorView {
             }
             Ok(())
         };
-        if !ground {trails(scene,assets,false)?;}
-        for (n, (order, path, clock, main, [dx, dy], scale)) in layers.into_iter().enumerate() {
+        // 6A0680、6A03C0 按光线落点分前后两遍。549050 的横边使用当前宽屏视口。
+        let beams = |scene: &mut Scene, assets: &mut Assets, front: bool| {
+            object.draw_apocalypse_beams(ground, front, |n, path, clock, [dx, dy], bottom| {
+                let point = [x + dx, y + dy];
+                let id = scene.add_control(Control::new(
+                    format!("priest-apocalypse-{}-{}-{n}", character.slot, object.id), point,
+                    Parameters::Animation {path: path.to_owned()})?, assets)?;
+                if let Some(edge) = bottom {
+                    let view = world.screen_view();
+                    scene.set_clip(id, Some([view.left-point[0], -point[1], view.width,
+                        (y+edge).clamp(0, crate::town::mobile::HEIGHT)]))?;
+                }
+                scene.sync_game_animation(id, clock, false, 1.)?;
+                Ok(())
+            })
+        };
+        if !ground {trails(scene,assets,false)?; beams(scene, assets, false)?;}
+        for (n, (order, path, clock, main, [dx, dy], scale, aura)) in layers.into_iter().enumerate() {
             // 6715DC、671620 在屏幕空间裁到目标半身高度，AD9230 的镜像参数为零。
             let g3=object.g3_layer(clock);
             if matches!(g3,Some((_,_,false))){continue;}
+            let driver = object.driver_visual(path, actor.runtime.resources.now_ms);
+            let dy = dy + driver.map_or(0, |(_, _, _, y)| y);
             let point=match g3 {
                 Some((aim,false,_))=>world.screen_position(aim,layer),
                 _=>[x+if object.motion.right{dx}else{-dx},y+dy],
@@ -685,6 +739,7 @@ impl ActorView {
                 )?,
                 assets,
             )?;
+            scene.states[id.index()].weapon_attribute = aura;
             // 674024…67408B 拳伸过裂口才能显示。保留原裁剪起点，视口边缘取当前宽屏画布。
             if let Some(edge) = object.gaebolg_clip(order) {
                 let view = world.screen_view();
@@ -704,7 +759,6 @@ impl ActorView {
                 beam=rotated;
                 &beam
             }else{clock};
-            let driver = object.driver_visual(path, actor.runtime.resources.now_ms);
             // 67E49D、667E91 对 AD79D0 只给出 alpha 掩码，动画原色由公共绘制器保留。
             if let Some(alpha) = object.layer_alpha(main, path) {
                 scene.states[id.index()].animation_alpha = Some(alpha);
@@ -718,15 +772,15 @@ impl ActorView {
             if let Some(alpha)=object.spin_alpha(order,actor.runtime.resources.now_ms) {
                 scene.states[id.index()].animation_alpha=Some(alpha);
             }
-            if let Some((_, rgb, alpha)) = driver {
+            if let Some((_, rgb, alpha, _)) = driver {
                 scene.states[id.index()].animation_rgb = rgb.map(|value| value.map(Some));
                 scene.states[id.index()].animation_alpha = alpha;
             }
             scene.sync_game_animation(
                 id,
                 clock,
-                g3.is_none() && !object.motion.right,
-                if let Some((scale, _, _)) = driver {
+                g3.is_none() && !clock.ignore_parent_direction && !object.motion.right,
+                if let Some((scale, _, _, _)) = driver {
                     scale
                 } else if main {
                     object.body_scale()
@@ -752,6 +806,7 @@ impl ActorView {
                 scene.states[id.index()].animation_overlay=Some(overlay);
             }
         }
+        beams(scene, assets, true)?;
         if !ground {trails(scene,assets,true)?;}
         // 6BE4F0 的前景纯色重绘仍使用同一 ANI、朝向、锚点和比例，不创建第二份命中对象。
         if !ground && let Some(color) = object.native_overlay() && let Some(clock) = &object.animation {
@@ -763,7 +818,7 @@ impl ActorView {
             scene.states[id.index()].animation_color = Some(color);
             if object.particle.is_some() { scene.set_alpha(id,object.motion.opacity())?; }
         }
-        if !ground {
+        {
             let mut draw_tail=|n:usize,frame:&dnf_game::passive_object::WorldAnimation| {
                 let id=scene.add_control(Control::new(
                     format!("native-tail-{}-{}-{n}",character.slot,object.id),world.screen_position(frame.position,layer),
@@ -773,12 +828,17 @@ impl ActorView {
                 if let Some(alpha)=frame.alpha {scene.set_alpha(id,alpha)?;}
                 Ok(())
             };
-            object.draw_native_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-            object.draw_g0_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-            object.draw_piercing_trail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-            object.draw_twin_footprint(actor.runtime.resources.now_ms,&mut draw_tail)?;
-            object.draw_stinger_footprint(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-            object.draw_spiral_tail(actor.runtime.position(),actor.particles.quality,actor.runtime.resources.now_ms,draw_tail)?;
+            // 4A771B → 6A0B99、6A0BB9。落点与对应的 CNDrawTail 都属于地面回调。
+            if ground {
+                object.draw_apocalypse_tails(actor.runtime.resources.now_ms, &mut draw_tail)?;
+            } else {
+                object.draw_native_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+                object.draw_g0_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+                object.draw_piercing_trail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+                object.draw_twin_footprint(actor.runtime.resources.now_ms,&mut draw_tail)?;
+                object.draw_stinger_footprint(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
+                object.draw_spiral_tail(actor.runtime.position(),actor.particles.quality,actor.runtime.resources.now_ms,draw_tail)?;
+            }
         }
         // 67E940 先绘制物件，再仅为当前控制席显示准星外盖与弹药条。
         if !ground && actor.runtime.controlling && let Some(hud) = object.sniping_hud() {
@@ -895,7 +955,9 @@ impl ActorView {
                 scene.mono_layers.push((layer.layer.draw_order(), layer.frame, alpha));
             }
         }
-        for flash in actor.effects.visible_flashes(|origin| world.in_view(origin)) {
+        for flash in actor.effects.visible_flashes(|origin| world.in_view(origin))
+            .chain(actor.objects.instances.iter().flat_map(|o|o.judgement_flashes()))
+            .chain(actor.objects.instances.iter().flat_map(|o|o.apocalypse_flashes())) {
             if let Some(rgba) = flash.sample(actor.runtime.resources.now_ms)
                 && rgba[3] != 0
             {
@@ -924,10 +986,15 @@ impl ActorView {
             (layer.layer, layer.path.clone(), false)
         }).collect()));
         let appearance = composed.as_ref().map_or(appearance, |(a,_)|a);
-        // 880430、5BA150 定帧残影使用角色自身的装备动作和独立旋转，不占本体的控件索引。
-        if actor.particles.quality >= 1 {
-            for (n, trail) in actor.effects.afterimages.iter()
-                .chain(actor.effects.frame_afterimages.iter().flat_map(|f|f.visible(&actor.runtime))).enumerate() {
+        // 880430、5BA150、5E09B0 共用 AD8BD0 的装备与主体层，幻影另按延迟帧的 Y 排在本体前后。
+        let draw_trails = |scene:&mut Scene, assets:&mut Assets, back:bool| -> Result<()> {
+            let boxers = actor.effects.shadow_boxers.iter().filter(|(frame,_)|
+                (actor.shadow_boxer_opening() || frame.position[1] <= actor.runtime.position()[1]) == back
+            ).map(|(frame,body)|(frame,Some(body)));
+            let trails = actor.effects.afterimages.iter()
+                .chain(actor.effects.frame_afterimages.iter().flat_map(|f|f.visible(&actor.runtime)))
+                .filter(|_| back && actor.particles.quality >= 1).map(|frame|(frame,None));
+            for (n,(trail,body)) in trails.chain(boxers).enumerate() {
                 let Some(tint) = trail.color(actor.runtime.resources.now_ms) else {
                     continue;
                 };
@@ -940,7 +1007,9 @@ impl ActorView {
                     while let Some((_, path, variation)) = layers.next_if(|l| l.0 < 0) {
                         paths.push(assets.varied_animation(path, *variation, path)?);
                     }
-                    paths.extend(source.layers.iter().cloned());
+                    paths.extend(source.layers.iter().enumerate().filter_map(|(i,path)|{
+                        (!(actor.runtime.skill_effects.priest_13 && source.weapon_layers.contains(&i))).then(||path.clone())
+                    }));
                     for (_, path, variation) in layers {
                         paths.push(assets.varied_animation(path, *variation, path)?);
                     }
@@ -949,15 +1018,24 @@ impl ActorView {
                 }
                 for (i, path) in paths.into_iter().enumerate() {
                     let id = scene.add_control(Control::new(
-                        format!("actor-afterimage-{}-{n}-{i}", character.slot),
+                        format!("actor-afterimage-{}-{back}-{n}-{i}", character.slot),
                         at,
                         Parameters::Animation { path },
                     )?, assets)?;
                     scene.sync_game_layer(id, &trail.clock, trail.mirrored, 1.)?;
                     scene.states[id.index()].animation_dodge = Some(tint);
                 }
+                if let Some(body)=body {
+                    let id=scene.add_control(Control::new(
+                        format!("actor-shadow-boxer-{}-{back}-{n}",character.slot), at,
+                        Parameters::Animation { path: "character/priest/effect/animation/shadowboxer/body.ani".into() },
+                    )?,assets)?;
+                    scene.sync_game_animation(id,body,trail.mirrored,1.)?;
+                }
             }
-        }
+            Ok(())
+        };
+        draw_trails(scene,assets,true)?;
         // 状态的后层和前层不能插入装备与主体的连续层索引。
         let draw_status = |scene: &mut Scene, assets: &mut Assets, body: Option<usize>| -> Result<()> {
             let projection = status::Projection {
@@ -1026,6 +1104,13 @@ impl ActorView {
         };
         // 4A6FCA、4A72BE 在主体前后各绘制一次对应的层，保留相同的对象索引和时钟。
         let draw_stationary = |scene: &mut Scene, assets: &mut Assets, back: bool| -> Result<()> {
+            // 5AE850、5BAC10 依受体和绘制趟次提交，层位置及独立时钟由游戏更新。
+            for (index, (visual, flip)) in actor.runtime.common_skills.blessing_visuals(back).map(|v|(v,false))
+                .chain(actor.runtime.common_skills.oriented_protection_visuals(back, mirrored))
+                .chain(actor.awakening_visuals(back).map(|v|(v,false))).enumerate() {
+                scene.add_oriented_common_visual(assets, world,
+                    format!("blessing-{}-{back}-{index}", character.slot), actor.runtime.position(), visual, flip)?;
+            }
             // 5D19D0 与 5D1B40 共用角色附加对象的两趟绘制。直接借用装备帧的 IMG，禁止更改共享 ANI。
             let mut guns = actor.desperado_guns(back).peekable();
             if guns.peek().is_some()
@@ -1082,12 +1167,19 @@ impl ActorView {
         // 77BF70 调 AD79D0 时只写透明度，与 5B65F0 的覆盖图层分别取值。
         let weapon_alpha = resources.weapon_colors.iter().rev()
             .find_map(|e| e.alpha(resources.now_ms, actor.weapon_sub_type()));
+        // 5E383B 先写武器色，5E38EA、5E3913 在闪光帧覆写主体及全部子层的同一 +12C。
+        let striking_overlay = actor.runtime.common_skills.blessing_overlay();
         let weapon_color = resources
             .enchantments
             .iter()
             .find_map(|e| e.color(resources.now_ms))
             .map(|(mode,color)|(mode,color,true))
+            .or_else(||striking_overlay.map(|(mode,color)|(mode,color,true)))
+            .or_else(||resources.weapon_attack_color(actor.weapon_sub_type()))
             .or_else(||resources.weapon_colors.iter().find_map(|e|e.render(resources.now_ms,actor.weapon_sub_type())));
+        let shadow_boxer_overlay = actor.shadow_boxer_overlay();
+        let blessing_overlay = striking_overlay
+            .or_else(|| actor.runtime.common_skills.protection_overlay());
         for number in 0..appearance.layers.len() {
             let id = ControlId(first + number);
             let color = actor
@@ -1125,6 +1217,8 @@ impl ActorView {
             scene.states[id.index()].animation_overlay_monochrome=weapon.is_none_or(|(_,_,monochrome)|monochrome);
             scene.states[id.index()].animation_overlay = actor.runtime.network_identity.and_then(|target|scene.contact_overlay(target))
                 .or_else(||weapon.map(|(mode,color,_)|(mode,color))).or(actor.effects.body_overlay)
+                .or(shadow_boxer_overlay)
+                .or(blessing_overlay)
                 .or(combo)
                 .or_else(||(number==appearance.body_layer).then_some(bellatrix_warning).flatten())
                 .or_else(||(number==appearance.body_layer).then(||actor.white_tiger_overlay()).flatten())
@@ -1145,13 +1239,13 @@ impl ActorView {
             }
         }
         let now = actor.runtime.elapsed_ms();
-        if !actor.runtime.skill_effects.priest_13
-            && let Some(mut trail) = Spectrum::new(appearance, first, actor.runtime.position(), None) {
-            trail.history = self.spectrum.clone();
+        // 4C9FA9 在角色可见层之后绘制。最上层可能正是已卸下的武器，控件循环会跳过它。
+        if let Some(mut trail) = Spectrum::battle(appearance, first, actor, &self.spectrum)
+            && let Some(last) = (first..first + appearance.layers.len()).rev()
+                .find(|&i| scene.states[i].visible)
+        {
             trail.time = Some(now);
-            scene
-                .spectra
-                .insert(first + appearance.layers.len() - 1, trail);
+            scene.spectra.insert(last, trail);
         }
         self.career.draw(scene, assets, &prefix, screen, mirrored, false)?;
         draw_status(scene, assets, Some(first + appearance.body_layer))?;
@@ -1281,6 +1375,7 @@ impl ActorView {
             }
         }
         draw_attached(scene, assets, Some(first))?;
+        draw_trails(scene, assets, false)?;
         // 77DF34 同一 ANI 按每个采样点各自的帧和缩放提交，镜像只影响横向坐标。
         for (n, sample) in actor.effects.repeated.iter().enumerate() {
             let fx = &actor.effects.animations[sample.slot];
@@ -1341,10 +1436,44 @@ impl Spectrum {
         position: [i32; 3],
         actor: Option<u16>,
     ) -> Option<Self> {
-        // 4B6A7E 城镇额外传入转职装备 17h，4C9FC7 地下城入口只传武器 9。
-        let mut layers = a.spectra.clone();
-        layers.retain(|layer| actor.is_some() || layer.slot == 9);
-        if layers.is_empty() {
+        // 4B6A7E 城镇只为剑魂额外采样转职装备 17h。
+        let slots: &[u8] = if actor.is_some() && a.career == Some((0, 1)) {
+            &[9, 0x17]
+        } else {
+            &[9]
+        };
+        Self::sample(a, first, position, actor, slots, None)
+    }
+
+    /// 4C9FC7 提交武器层。75A92A…75A950 在蓝拳离手时以 +2C04 提交转职装备层。
+    fn battle(
+        a: &AppearanceMotion,
+        first: usize,
+        actor: &PlayerCharacter,
+        history: &History,
+    ) -> Option<Self> {
+        let slots: &[u8] = if !actor.runtime.skill_effects.priest_13 {
+            &[9]
+        } else if a.career == Some((4, 2)) {
+            &[0x17]
+        } else {
+            &[]
+        };
+        Self::sample(a, first, actor.runtime.position(), None, slots, Some(history))
+    }
+
+    /// 4C9FA9 先画 +218C 的旧记录。新动作没有可用层时仍让已保存的残影按原寿命消失。
+    fn sample(
+        a: &AppearanceMotion,
+        first: usize,
+        position: [i32; 3],
+        actor: Option<u16>,
+        slots: &[u8],
+        history: Option<&History>,
+    ) -> Option<Self> {
+        let mut layers = a.spectra.iter().copied()
+            .filter(|layer| slots.contains(&layer.slot)).collect::<Vec<_>>();
+        if layers.is_empty() && history.is_none_or(|h| h.lock().expect("spectrum history").is_empty()) {
             return None;
         }
         for layer in &mut layers {
@@ -1352,7 +1481,7 @@ impl Spectrum {
         }
         Some(Self {
             actor,
-            history: Default::default(),
+            history: history.cloned().unwrap_or_default(),
             time: None,
             body: first + a.body_layer,
             layers,
@@ -1412,6 +1541,9 @@ impl Spectrum {
             life,
         } in &self.layers
         {
+            if !scene.states[index].visible {
+                continue;
+            }
             if history
                 .iter()
                 .rev()

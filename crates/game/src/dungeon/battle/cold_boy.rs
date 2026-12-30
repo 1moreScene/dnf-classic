@@ -527,7 +527,7 @@ impl Monster {
             .count()
             + std::iter::once(player)
                 .chain(party.others.iter().copied())
-                .filter(|p| blocks(p.runtime.pvp_group.unwrap_or(0), 0x111))
+                .filter(|p| blocks(p.runtime.combat_team(), 0x111))
                 .count()
             + apcs
                 .iter()
@@ -1038,7 +1038,7 @@ impl Battle {
             // 队友表在战斗更新后由 apply_consumed_objects 取可写引用，同帧按完整身份移除。
             for actor in others {
                 for o in &actor.objects.instances {
-                    erase(o, actor.runtime.pvp_group.unwrap_or(0).into());
+                    erase(o, actor.runtime.combat_team().into());
                 }
             }
             let mut scan = |world: &mut ObjectWorld, team: i32| -> Result<()> {
@@ -1051,7 +1051,7 @@ impl Battle {
             };
             scan(
                 &mut player.objects,
-                player.runtime.pvp_group.unwrap_or(0).into(),
+                player.runtime.combat_team().into(),
             )?;
             if let Some(world) = map.as_deref_mut() {
                 scan(world, 200)?;
@@ -1111,7 +1111,7 @@ impl Battle {
             return Ok(false);
         }
         let mut actors = players
-            .map(|p| (&mut p.objects, i32::from(p.runtime.pvp_group.unwrap_or(0))))
+            .map(|p| (&mut p.objects, i32::from(p.runtime.combat_team())))
             .chain(map.map(|w| (w, 200)))
             .chain(
                 self.apcs
@@ -1168,7 +1168,7 @@ impl Battle {
     /// 86A4F0 → 51D490。每席只给自己控制、同队且存活的角色、APC 与怪物请求零 HP。
     pub(super) fn team_defeat(&mut self, team: u16, player: &mut PlayerCharacter) -> Result<()> {
         let local = self.local_actor();
-        if player.runtime.pvp_group.unwrap_or(0) == team
+        if player.runtime.combat_team() == team
             && player.runtime.controlling
             && !player.runtime.hp.dead
         {

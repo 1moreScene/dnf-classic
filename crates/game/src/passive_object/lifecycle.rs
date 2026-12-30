@@ -56,6 +56,29 @@ impl RemovalChild {
     }
 }
 impl PassiveObject {
+    /// 9446C3…944736 用已安装的攻击资料回放 13h。延时光束的本地 ANI 只控制发起判交的时刻，
+    /// 收件席可在预警末帧之前收到首击。主炮仍须先收到对应的开火状态，收炮后不得再命中。
+    pub(crate) fn accepts_notified_attack(&self) -> bool {
+        self.attack_enabled || (!self.native_controls() && !self.stopping() && self.attack.is_some()
+            && self.notified_contacts.is_some())
+    }
+
+    /// 4AAEDA、4AB375 先查控制权。678F16 的范围弹经 +170(0) 也只由创建席提交 17h。
+    /// 只在普通攻击体确实走到注销处时停掉图形与本地判交，保留 13h 所需的攻击资料和命中历史。
+    /// 转态、附着、落地后继续运动的对象仍先经过各自的运动回调。
+    pub(super) fn finish_projectile(&mut self) -> Result<()> {
+        if self.native_controls() || self.attack.is_none() {
+            return self.destroy();
+        }
+        self.awaiting_removal = true;
+        self.animation = None;
+        self.attached.clear();
+        self.motion_emitters.clear();
+        self.tail = None;
+        self.piercing_trail = None;
+        Ok(())
+    }
+
     /// 93D453 清除存活位后，4AAEF5、4AB360 只允许创建席注销。保留首次终点，避免观察席在
     /// 等待 17h 时继续按累计年龄积分。64E432 若先收到爆炸状态，复用该实例并解除等待。
     pub(super) fn hold_for_removal(&mut self) -> bool {
@@ -64,6 +87,8 @@ impl PassiveObject {
         self.awaiting_removal = !self.native_controls()
             // 679410 的首次地形爆炸在父弹 17h 之前。PTL 先结束时仍须保留这发弹的来源。
             && ((self.remote && self.peer_id.is_some() && self.flame_bullet())
+                // D70334 的 +194 在 4AAEDA 检查控制权后才因 PTL 寿命申请 17h。
+                || self.additional.baekho_orb.is_some()
                 || matches!(self.definition.class, factory::Class::CNCreateOnDestroyObject(Some(_), _)
                 | factory::Class::CNEnergyBall(_))
                 || matches!(self.sub_weapon.as_deref(), Some(heavy::Bullet::Steyr(_) | heavy::Bullet::Cannon(_))));
@@ -1042,9 +1067,13 @@ impl ObjectWorld {
         if o.rasa.is_some() && p.state==2 {
             return o.rasa_state(&p.arguments,now,source.as_mut());
         }
+        if o.crusader_attack.is_some() {return o.crusader_state(p.state,&p.arguments,now);}
+        if o.additional.priest_field.is_some() {return o.priest_state(p.state,&p.arguments,now);}
         ensure!(p.arguments.is_empty(), "unsupported object state arguments");
         if o.additional.twin.is_some() { return o.twin_state(p.state,now); }
         if o.black_hole.is_some() || o.ancient_trigger.is_some() {return o.receive_action_state(p.state,now);}
+        if o.additional.priest_magic.is_some() { return o.receive_action_state(p.state, now); }
+        if o.apocalypse.is_some() { return o.receive_action_state(p.state, now); }
         if o.will_driver.is_some() {
             ensure!(matches!(p.state, 3 | 4), "invalid WillDriver object state");
             return o.receive_action_state(p.state, now);
@@ -1111,6 +1140,28 @@ impl ObjectWorld {
             }
         }
         Ok(())
+    }
+
+    /// 93D260 按创建时刻计算当前坐标。6BA400 的后继和 4ADA00 的末动作读取的是回收帧，
+    /// 已经落地或暂停者保留原坐标，制导和自定义运动继续使用各自的回调。
+    pub(crate) fn finish_peer_particle(&mut self, id:Identity, now:i32) -> Result<bool> {
+        if !self.remote {return Ok(false);}
+        let Some(o) = self.instances.iter_mut().find(|o| o.peer_id == Some(id) && !o.dead) else {return Ok(false)};
+        if o.awaiting_removal || o.last >= now
+            || !(matches!(o.definition.class,factory::Class::CNCreateOnDestroyObject(..))
+                || o.definition.last_action.is_some()) {return Ok(false);}
+        let Some(d) = &o.particle else {return Ok(false)};
+        // 判交在 PTL 之前，命中引发的 17 沿用该次接触点。自然结束则与 update_on_map 共用追踪及普通积分。
+        if o.peer_contact_ms != Some(now) {
+            if o.tracking.is_some() {
+                o.advance_homing_particle(now, now.wrapping_sub(o.motion.spawn.at), now.wrapping_sub(o.last))?;
+            } else {
+                o.motion.step(d, now)?;
+            }
+        }
+        self.receive_destroy(id)?;
+        self.received_removals+=1;
+        Ok(true)
     }
 
     /// 9459A1 对已经回收的实例不会再次创建销毁效果。

@@ -754,6 +754,8 @@ impl Techniques {
                             .iter_mut()
                             .find(|o| o.id == id)
                             .context("missing sword field")?;
+                        // 6444D0 只在初次安装时追加。643EF0 重开命中窗口时保留同份 ATK。
+                        r.resources.install_weapon_attack_change(obj.attack.as_mut(), now);
                         if let Some(owner) = r.network_identity {
                             let packet = StationaryObjectPacket {
                                 owner: Some(owner),
@@ -880,7 +882,7 @@ impl Techniques {
             return Ok(false);
         }
         h.pulse_damage = i32::from_le_bytes(p.data);
-        world.create_stationary(
+        let id = world.create_stationary(
             self.objects[&FIELD].clone(),
             h.center,
             h.right,
@@ -888,6 +890,9 @@ impl Techniques {
             now,
             (p.identity[0], Some(p.identity[1])),
         )?;
+        let obj = world.instances.iter_mut().find(|o| o.id == id)
+            .context("missing sword field replica")?;
+        r.resources.install_weapon_attack_change(obj.attack.as_mut(), now);
         Ok(true)
     }
 }

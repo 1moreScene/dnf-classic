@@ -154,6 +154,8 @@ pub struct PlayerSkillEnvironment {
     pub bindings: CharacterInputBindings,
     pub modifier: SkillModifierChain,
     pub weapon_multipliers: [f32; 4],
+    /// 761B00 当前取消窗口的目标表与 MP 减少百分比。仅当次求值，保留原有技能倍率。
+    pub(crate) cancel_mp: Option<(&'static [(i32, i32)], i32)>,
     pub skill_mp_multiplier: f32,
     pub cool_time_multiplier: f32,
     pub skill_maximum_levels: std::collections::BTreeMap<i32, i32>,
@@ -165,6 +167,7 @@ pub struct PlayerSkillEnvironment {
     pub failure_motion: SkillFailureMotion,
     /// B081A0 模式十的场景资料 +27C，普通副本没有此替换。
     pub tower_cube: bool,
+    pub tower_consumables_only:Option<bool>,
     pub channel_seed: u32,
     pub outputs: Vec<PlayerSkillOutput>,
 }
@@ -261,7 +264,10 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     }
     /// MP 检查和实际扣除分别进入同一数值消费者。
     fn mp_cost(&mut self, skill: &CNRDSkill) -> Result<i32> {
-        skill.mp_cost(-1, Some(&mut self.owner()))
+        let reduction = self.cancel_mp.and_then(|(targets, percent)| {
+            targets.iter().any(|&(id, _)| id == skill.index).then_some(percent)
+        });
+        skill.mp_cost_with_reduction(-1, Some(&mut self.owner()), reduction)
     }
     /// 4EEC60 查询 4DD390 启动的 +30A0，不能把它合并进 MP 保护。
     fn item_timer_started(&mut self) -> bool {

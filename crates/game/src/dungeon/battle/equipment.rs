@@ -61,6 +61,16 @@ impl Battle {
         let mut updates = Vec::new();
         let apcs=self.apcs.iter_mut().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a|&mut a.player);
         let mut characters=players.chain(apcs).collect::<Vec<_>>();
+        // APC 也会施放 52。场景已剔除召回及离场角色，按出手时确定的完整身份交付一次。
+        for i in 0..characters.len() {
+            while let Some(effect) = characters[i].runtime.common_skills.party_deliveries.pop_front() {
+                if let Some(p) = characters.iter_mut().find(|p| p.runtime.network_identity == Some(effect.target)) {
+                    let now = p.runtime.resources.now_ms;
+                    p.runtime.apply_party_effect(effect, now);
+                }
+            }
+        }
+        crate::jobs::priest::crusader::deliver(&mut characters)?;
         let seat = self.roster.members.iter().position(|a| *a == Some(self.roster.local)).map(|i| i as u8);
         super::summoner_support::deliver(&mut self.monsters,&mut characters,self.roster.local,seat,&mut self.summons.created)?;
         // 7086E0…708863 只允许本人的直属机器人执行指令。观察端等 05、15h，不重抽僚机散布。
@@ -225,7 +235,7 @@ impl Battle {
     /// 怪物附加同样需要 578320 成员表，不能依赖房间内是否有角色正在使用光环。
     pub fn has_monster_auras(&self) -> bool {
         self.monsters.iter().any(|m| !m.acknowledged && m.hp > 0
-            && (m.robotics.is_some() || m.native_appendages.is_some() || m.contract_support.is_some() || m.fighting_spirit.is_some() || m.has_bishop_aura() || m.hakudo_dog() || m.has_leader_aura() || m.has_beast_aura()))
+            && (m.robotics.is_some() || m.native_appendages.is_some() || m.contract_support.is_some() || m.fighting_spirit.is_some() || m.has_bishop_aura() || m.kane_aura.is_some() || m.hakudo_dog() || m.has_leader_aura() || m.has_beast_aura()))
     }
 
     /// 复用范围成员表的最终选择，避免客户端再按施法距离或队伍猜测受益者。
@@ -240,9 +250,19 @@ impl Battle {
         let skills = &mut self.aura_changes;
         skills.begin(actors);
         let mut collected_types=false;
+        let mut participants=players.map(|p|(p,0)).collect::<Vec<_>>();
+        // 6A2800 限 211h 的 1、2、3，6AA850 对无模板号的 APC 仍按 6、7、8 分档。
+        let has_fields=|p:&PlayerCharacter|p.exorcist.is_some() && p.objects.instances.iter()
+            .any(|o|!o.dead && matches!(o.definition.index,24010|24019));
+        if participants.iter().any(|(p,_)|has_fields(p)) || self.apcs.iter().any(|a|has_fields(&a.player)){
+            skills.monster_types.extend(self.monsters.iter().filter(|m|m.active()&&!m.acknowledged)
+                .map(|m|(m.identity(),(Some(m.info.monster_index.into()),m.info.monster_type))));
+            skills.monster_types.extend(self.apcs.iter().filter(|a|!a.acknowledged&&!a.unsummoning())
+                .map(|a|(a.identity(),(None,a.info.monster_type))));
+        }
         let apcs = self.apcs.iter_mut().filter(|a|!a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead)
             .map(|a| (&mut a.player, a.team));
-        let participants = players.map(|p|(p,0)).chain(apcs).collect::<Vec<_>>();
+        participants.extend(apcs);
         for (player, _) in &participants {
             if let Some(id) = player.runtime.network_identity {
                 skills.character(id, &player.runtime);
@@ -254,7 +274,15 @@ impl Battle {
             let team=actors.iter().find(|a|Some(a.identity)==p.runtime.network_identity).map_or(*team,|a|a.team);
             Some((team,bonus,p.ordnance.as_ref()?.mechanic.power.clone(),p.runtime.network_identity))
         }).collect::<Vec<_>>();
-        for (player, team) in participants {
+        // 6A4500 的候选表先取快照，再通知同队的每个场地对象。
+        let mut nodes=participants.iter().filter(|(p,_)|p.exorcist.is_some()).flat_map(|(p,team)| {
+            let team=actors.iter().find(|a|Some(a.identity)==p.runtime.network_identity).map_or(*team,|a|a.team);
+            p.objects.baekho_nodes(team)
+        }).collect::<Vec<_>>();
+        crate::passive_object::exorcist_field::Node::order(&mut nodes);
+        for (player, team) in participants.iter_mut() {
+            let team=*team;
+            let player=&mut **player;
             if !collected_types && player.needs_aura_target_kinds() {
                 skills.targets.extend(self.monsters.iter().filter(|m|m.active() && !m.acknowledged)
                     .map(|m|(m.identity(),(m.target_kind(),m.display().categories.contains(&18)))));
@@ -269,13 +297,17 @@ impl Battle {
             }
             let team = owner.map_or(team, |a| a.team);
             let world = &mut player.objects;
+            if player.exorcist.is_some(){world.connect_baekho(team,&nodes);}
             if player.mechanic_awakening.is_some() {
                 let bonus=robotics.iter().filter(|(t,..)|*t==team).map(|(_,b,..)|[b[1],b[2]]).max_by_key(|b|b[0]);
                 for o in &mut world.instances {o.gaebolg_robotics(bonus,world.owner_attack);}
             }
+            if let Some(id)=player.runtime.network_identity {
+                world.rune_changes(id, &mut player.runtime.hp.value, || player.runtime.attributes.integer("[hp max]").ok(), &mut result);
+            }
             world.scan_object_auras(now, team, actors, skills);
             {
-                for o in &world.instances{o.c4_changes(actors,&mut result,skills);}
+                for o in &world.instances{o.c4_changes(actors,&mut result,skills);o.collect_hyunmoo_defense(&mut result,skills);}
             }
             world.collect_rasa(&mut result, skills);
             for field in world.driver_auras() {
@@ -302,9 +334,20 @@ impl Battle {
             monster.advance_native_appendages(now, actors, &mut result);
             monster.collect_leader_aura(now, actors, &mut result);
             monster.collect_beast_aura(&mut result);
+            if !monster.objects.instances.is_empty() {
+                let maximum=monster.max_hp();
+                monster.objects.rune_changes(monster.identity(), &mut monster.hp, || Some(maximum), &mut result);
+            }
         }
         mechanic_awakening::collect(&mut self.monsters,actors,skills,now);
         skills.append_to(&mut result);
+        let templates = participants.iter().find_map(|(p,_)|p.crusader_awakening.as_ref()?.templates.clone());
+        for (player,_) in participants {
+            player.sync_awakening_auras(skills, now, templates.as_ref());
+            let active=player.runtime.network_identity.is_some_and(|id|skills.has_installed(id,0x31));
+            player.runtime.sync_baekho(active,now);
+        }
+        self.collect_kane_auras(now, actors, &mut result);
         self.collect_contract_auras(now,actors,&mut result);
         result
     }
@@ -575,6 +618,11 @@ impl Monster {
         if duration>0 {self.install_stat_group(&mut changes,duration,now,dispellable,category);}
     }
 
+    /// 4770B0 的零时限属性与受体同生灭，复用 5B02F8 的显式卸下标志。
+    pub(super) fn attach_lifetime_stat(&mut self, change: ChangeStatus) {
+        self.install_stat_group(&mut vec![change], 0, self.created, false, None);
+    }
+
     /// 7F48B2、7F4E32 仅移除直接来源为自己的 CNChangeStatus，外来的光环和增益保留。
     pub(super) fn replace_self_change(&mut self,mut changes:Vec<ChangeStatus>,duration:i32,now:i32) {
         let source=self.identity();
@@ -745,7 +793,7 @@ impl Monster {
     /// 5B0470 按能力编号合并装备、范围和当前实例的 ACT 附加，保留公共取整顺序。
     pub(super) fn equipment_value(&self, kind: i32, base: i32) -> i32 {
         // 867831 给 +230 临时加 +3074；86761B 在退出六时撤回。
-        let movement_bonus = if kind == 11 { self.native_ai_mode.movement_bonus
+        let movement_bonus = if kind == 11 { self.native_ai_mode.movement_bonus + self.thief_chase_bonus()
             + if matches!(self.state,State::Jump(_)){self.warrior_jump().map_or(0.,|j|j.1)}else{0.}
         } else { 0. };
         let recovery_bonus=if kind==34 {self.reaction.runtime.brawler.recovery_bonus()} else {0.};
@@ -753,6 +801,11 @@ impl Monster {
             return base;
         }
         let mut value = AttributeValue { base, multiplier:self.native_multipliers.get(&kind).copied().unwrap_or(1.) };
+        let scaled_hp = kind == 13 && (self.data.apc_hp_rate.is_some() || self.data.tower_hp.is_some());
+        if scaled_hp {
+            value.base = self.data.hp_attribute.base;
+            value.multiplier *= self.data.hp_attribute.multiplier;
+        }
         // 5BB34C 将模式增量加到 +230，和装备共用 4C94B0 的最终取整。
         value.multiplier += movement_bonus;
         value.multiplier += recovery_bonus;
@@ -784,7 +837,7 @@ impl Monster {
         if (20..=23).contains(&kind) && let Some(appendages)=&self.act_attributes {
             appendages.elemental_weak.apply((kind-20) as usize,&mut value);
         }
-        value.integer()
+        if scaled_hp { self.data.summon_hp(value) } else { value.integer() }
     }
 
     /// 全异常抗性影响具备抗性字段的槽，不修改固定免疫标志。
@@ -875,8 +928,12 @@ impl Monster {
             }
         }
         self.advance_resources(now, controller)?;
-        if self.hp <= 0 {
+        if let Some(states) = &mut self.statuses
+            && !states.retain_hit_visuals(self.hp > 0)
+        {
             self.statuses = None;
+        }
+        if self.hp <= 0 {
             self.changes.clear();
             return Ok(());
         }

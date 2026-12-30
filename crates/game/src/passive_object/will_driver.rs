@@ -4,6 +4,9 @@ use crate::character::weapon::PriestWeapon;
 use crate::character::equipment_effects::{AuraActor, CNRDAuraModule, object_distance};
 use dnf_pvf::equipment::{ChangeStatus, ItemAura};
 
+/// 6B4062 与 6B3440 共用重插的第一帧延迟。
+const REPLANT_MS: i32 = 0x46;
+
 pub(crate) struct Field {
     phase: u8,
     weapon: PriestWeapon,
@@ -15,6 +18,17 @@ pub(crate) struct Field {
 }
 
 impl AttachedClip {
+    /// 6B43FE…6B4462 覆盖五个 ETC 槽。6B39AF、6B3511 和 6B3B46 另行指定地面位与结束卸载位。
+    fn driver_layer(clips: &[Self], slot: usize, now: i32) -> Result<AttachedAnimation> {
+        let mut layer = clips[slot].start(now, 0.)?;
+        if matches!(slot, 0 | 2 | 6..=8) {
+            layer.clock.set_flip_type(3);
+        }
+        layer.ground = matches!(slot, 0 | 2 | 4..=8);
+        layer.clock.detach_on_finish = matches!(slot, 0..=2 | 9);
+        Ok(layer)
+    }
+
     /// 6B4283 原装备层次扣除 10000，保留每个部件的相互顺序。
     pub(crate) fn weapon(path: String, clip: Arc<AnimationClip>, priority: i32) -> Self {
         Self {
@@ -40,12 +54,12 @@ impl PassiveObject {
         Ok(())
     }
 
-    /// 6B43D8、6B4673、6B35A0 和 6B3716 的缩放、RGB 替换与独立退场透明度。
+    /// 6B43D8、6B4673、6B35A0 的缩放、RGB 替换及重插时装备层的位置与透明度。
     pub fn driver_visual(
         &self,
         path: &str,
         now: i32,
-    ) -> Option<(f32, Option<[u8; 3]>, Option<u8>)> {
+    ) -> Option<(f32, Option<[u8; 3]>, Option<u8>, i32)> {
         let field = self.will_driver.as_ref()?;
         let factory::Class::WillDriver(clips) = &self.definition.class else {
             return None;
@@ -74,11 +88,14 @@ impl PassiveObject {
             let [_, r, g, b] = COLORS[field.weapon.index()][i].to_be_bytes();
             [r, g, b]
         });
-        let alpha = field
-            .removed
-            .filter(|_| slot.is_none() || matches!(slot, Some(3..=8)))
-            .map(|at| crate::random::interpolate_range(255., 0., now.wrapping_sub(at), 600) as u8);
-        Some((scale, color, alpha))
+        // 6B400E…6B4086 武器层的两帧出自同一末帧。插值只改变武器偏移和透明度，
+        // 不动碰撞中心、场地特效、原始帧和同一装备的其他实例。
+        let elapsed = now.wrapping_sub(self.motion.spawn.at);
+        if slot.is_none() && field.phase == 1 && elapsed < REPLANT_MS && field.removed.is_none() {
+            let blend = |a, b| crate::random::interpolate_range(a, b, elapsed, REPLANT_MS);
+            return Some((scale, color, Some(blend(0., 255.) as u8), blend(-100., 0.) as i32));
+        }
+        Some((scale, color, None, 0))
     }
 
     /// 6B3D80 的能力是等级列的原数值，只有暴击与最后一类按十分之一换算。
@@ -139,8 +156,9 @@ impl PassiveObject {
             (Some(2), 3) => {
                 self.attack_enabled = field.impact > 0;
                 let weapon = field.weapon;
-                for clip in &clips[..7] {
-                    self.attached.push(clip.start(now, 0.)?);
+                for slot in 0..=6 {
+                    self.attached
+                        .push(AttachedClip::driver_layer(clips, slot, now)?);
                 }
                 self.class_sound("WD_CRASH");
                 self.class_sound(
@@ -151,7 +169,8 @@ impl PassiveObject {
                 field.removed = Some(now);
                 field.aura.members.clear();
                 self.attack_enabled = false;
-                self.attached.push(clips[9].start(now, 0.)?);
+                self.attached
+                    .push(AttachedClip::driver_layer(clips, 9, now)?);
                 self.class_sound("WD_DISAPPEAR");
             }
             _ => return Ok(()),
@@ -167,14 +186,25 @@ impl PassiveObject {
             .as_mut()
             .context("missing WillDriver field")?;
         if let Some(at) = field.removed {
-            if now.wrapping_sub(at) >= 600 {
+            let elapsed = now.wrapping_sub(at);
+            if elapsed >= 600 {
                 self.destroy()?;
+            } else if let factory::Class::WillDriver(clips) = &self.definition.class {
+                // 6B3716…6B3782 → 649900 让 ETC 3…8 及装备层在插值后乘退场系数。
+                // 起手三层和 Remove 按原帧播放，不参与衰减。
+                let rate = crate::random::interpolate_range(255., 0., elapsed, 600) as u8;
+                for layer in &mut self.attached {
+                    if ![0, 1, 2, 9].iter().any(|&i| clips[i].owns(&layer.clock)) {
+                        layer.clock.alpha_rate = Some(rate);
+                    }
+                }
             }
         } else if !alive {
             self.driver_state(4, now)?;
         } else if self.received_state == Some(2) {
             if !self.remote
-                && now.wrapping_sub(self.motion.spawn.at) >= if field.phase == 1 { 70 } else { 0 }
+                && now.wrapping_sub(self.motion.spawn.at)
+                    >= if field.phase == 1 { REPLANT_MS } else { 0 }
             {
                 self.request_action(ActionTarget::Custom(1), now)?;
             }
@@ -183,10 +213,11 @@ impl PassiveObject {
             && !self
                 .attached
                 .iter()
-                .any(|v| v.path == clips[1].path && !v.clock.finished)
+                .any(|v| clips[1].owns(&v.clock) && !v.clock.finished)
         {
-            for clip in &clips[7..9] {
-                self.attached.push(clip.start(now, 0.)?);
+            for slot in 7..=8 {
+                self.attached
+                    .push(AttachedClip::driver_layer(clips, slot, now)?);
             }
             field.floor = true;
         }
@@ -226,9 +257,11 @@ impl ObjectWorld {
     pub(crate) fn scan_object_auras(&mut self, now: i32, team: u16, actors: &[AuraActor],
         changes: &mut crate::character::equipment_effects::AuraChanges) {
         for o in &mut self.instances {
+            if !o.dead && o.apocalypse.is_some() {o.scan_apocalypse(now,team,actors,changes);}
             if !o.dead && o.additional.napalm.is_some() {o.scan_napalm(now,team,actors,changes);}
             if !o.dead && o.mage_storm.is_some() {o.scan_storm(now,team,actors,changes);}
             if !o.dead && o.mage_potion.is_some() {o.scan_lava(now,team,actors,changes);}
+            if !o.dead && o.additional.priest_field.is_some() {o.scan_priest(now,team,actors,changes);}
             if !o.dead && o.khazan.is_some(){o.scan_khazan(now,team,actors,changes);}
             if o.dead || o.received_state != Some(3) || o.will_driver.is_none() {
                 continue;
@@ -248,7 +281,7 @@ impl ObjectWorld {
     /// 将存活的范围模块交给与装备共用的属性投影。
     pub fn object_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {
         self.driver_auras().chain(self.instances.iter().filter(|o|!o.dead)
-            .filter_map(|o|o.napalm_aura().or_else(||match o.mage_potion.as_deref(){
+            .filter_map(|o|o.apocalypse_aura().or_else(||o.napalm_aura()).or_else(||o.priest_aura()).or_else(||match o.mage_potion.as_deref(){
                 Some(mage::Potion::Lava{aura,..})=>Some(aura),
                 _=>Some(&o.khazan.as_ref()?.effects.as_ref()?.aura)
             })))

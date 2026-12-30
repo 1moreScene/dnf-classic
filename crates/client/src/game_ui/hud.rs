@@ -229,7 +229,7 @@ impl CNRDBaseInterface {
         Ok(())
     }
 
-    /// A53B1B、A53B24 共用会话时钟。只有填充变化才需重建数值与帮助，缓动帧原地改裁剪。
+    /// A53B1B、A53B24 共用会话时钟。数值变化时重建文字与帮助，缓动帧原地改裁剪。
     pub(crate) fn update_gauges(
         &mut self,
         now: i32,
@@ -241,10 +241,10 @@ impl CNRDBaseInterface {
             && previous / 1000 != now / 1000
             && scene.as_ref().is_some_and(|scene| scene.touch_controls);
         for (index, (history, value)) in self.gauges.iter_mut().zip(values).enumerate() {
-            // 横槽显示精确余额。即使 56 像素旧槽的投影未变，文字也必须跟随资源变动。
+            // 按比例改变上限时槽长可能完全不变，桌面悬停提示和触屏数字仍要刷新。
             let raw = (value.current, value.maximum);
             let last = std::mem::replace(&mut self.gauge_values[index], raw);
-            changed |= last != raw && scene.as_ref().is_some_and(|scene| scene.touch_controls);
+            changed |= last != raw;
             let height = value.extent(56);
             if height == history.current && history.trails.is_empty() {
                 continue;

@@ -224,6 +224,18 @@ impl EarthBreak {
 }
 
 impl Strikes {
+    /// 05 在该帧的 04 之前抵达。6E477B 第一帧开始插值前，起点应取控制席的地面位置。
+    pub(in crate::jobs) fn sync_earth_origin(&mut self, r: &CharacterRuntime) {
+        if r.action.state.job::<State>() == Some(State::EarthBreak)
+            && !self.earth.landed && self.earth.peer_position.is_none()
+            && r.position()[2] == 0
+            && let Some((_, body)) = r.resources.current_motion()
+            && body.frame_start_ms.wrapping_add(body.frame_elapsed_ms()) < body.frame_time_ms(1)
+        {
+            self.earth.start = r.position();
+        }
+    }
+
     /// 两条可靠 15 可能先于接收端的第四帧。检查施放状态、位移范围、完整载荷、同一落点及每种对象的唯一性。
     pub(in crate::jobs) fn receive(
         &mut self,

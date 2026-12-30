@@ -54,6 +54,7 @@ impl ActiveCharacter {
         self.bonuses.apply(&mut attributes)?;
         self.projection.rebase(&mut attributes)?;
         self.player.runtime.attributes = attributes;
+        self.projection.sync_actor_sources(&mut self.player, None)?;
         self.player.on_attributes_changed(true, false)?;
         self.player.runtime.hp = initial_hp(&self.player.runtime.attributes)?;
         self.player.usage.mp = MpState::initialized(self.player.skill_environment.maximum_mp);
@@ -108,16 +109,14 @@ impl ActiveCharacter {
             .resources
             .motions
             .set_equipment_super_armor(false, now)?;
-        if self
-            .projection
-            .sync(&mut self.player.runtime.attributes, vec![])?
-        {
-            self.player.on_attributes_changed(true, false)?;
-        }
         self.player.runtime.defense.protected = false;
         self.player.effects.equipment_alpha = None;
         self.player.effects.recovery.clear();
         self.player.clear_object_effects()?;
+        // 基础值只在旧副本的个人附加和能力上限撤销后恢复，保留职业被动。
+        if self.projection.sync_actor_sources(&mut self.player, Some(Vec::new()))? {
+            self.player.on_attributes_changed(true, false)?;
+        }
         self.effects.enter(seed, now, &self.bonuses.effects);
         Ok(())
     }
@@ -166,7 +165,8 @@ impl ActiveCharacter {
         self.player
             .install_skills_with_equipment(archive, &levels, &self.bonuses.common.skills)?;
         self.player.runtime.skill_input.install_slots(info)?;
-        if self.bonuses.refresh_mastery(&mut self.player)? {
+        let mastery_changed = self.bonuses.refresh_mastery(&mut self.player)?;
+        if mastery_changed {
             let (_, doc) = dnf_pvf::character::Document::for_job(archive, character.job)?;
             let details = data.local_details().context("missing mastery details")?;
             let mut attributes = self.base_attributes(&doc, character, details, data.stats_outdated)?;
@@ -175,6 +175,9 @@ impl ActiveCharacter {
             self.player.runtime.sync_bullet_guard(self.attack_instances.guarding());
             self.projection.rebase(&mut attributes)?;
             self.player.runtime.attributes = attributes;
+        }
+        // 428C40、428C4E 经 +67C 刷新组 3。无防具精通变化时也要更新当前被动。
+        if self.projection.sync_actor_sources(&mut self.player, None)? || mastery_changed {
             self.player.on_attributes_changed(in_dungeon, false)?;
         }
         Ok(())
@@ -271,6 +274,8 @@ impl ActiveCharacter {
             .apply(&mut result.player.runtime.attributes)?;
         // 投影的基准须包括装备本身，后续光环刷新不得冲掉武器和防具属性。
         result.install_effect(archive, details, &doc)?;
+        // 42438D、424397 和 428C4E 均进入职业常驻能力分派，个人信息直接读取组 3。
+        result.projection.sync_actor_sources(&mut result.player, None)?;
         result.player.on_attributes_changed(false, false)?;
         // 原 51F090 安装对象类型与 UID；4DF48B..4DF4A2 使用 0x111，频道角色 UID 沿用详细通知身份。
         result.player.runtime.network_identity = Some([0x111, details.actor_id]);
@@ -413,6 +418,8 @@ impl ActiveCharacter {
         self.effects.install(&self.bonuses.effects);
         self.player.update_level(attributes.level);
         self.player.runtime.attributes = attributes;
+        // 4E858E、4E87AF 在重算有效等级后重挂被动，不能只重放上次投影的旧等级。
+        self.projection.sync_actor_sources(&mut self.player, None)?;
         let level_up = self.pending_level_up == Some(character.level);
         self.player.on_attributes_changed(in_dungeon, level_up)?;
         self.pending_level_up = None;
@@ -452,6 +459,9 @@ impl ActiveCharacter {
             self.bonuses.apply(&mut attributes)?;
             self.projection.rebase(&mut attributes)?;
             self.player.apply_growth_attributes(attributes)?;
+            if self.projection.sync_actor_sources(&mut self.player, None)? {
+                self.player.refresh_attributes()?;
+            }
         }
         Ok(())
     }

@@ -9,16 +9,21 @@ use dnf_protocol::peer::{CREATE_PASSIVE_OBJECT,DO_BEHAVIOR,DESTROY_OBJECT,SUMMON
 
 /// 原AIC负责技能、装备和限制，测试仅指定场景与席位，不复制职业配置。
 fn fixture()->Result<(Archive,Room,Battle,Battle,PlayerCharacter,PlayerCharacter)> {
+    apc_fixture(15608, "aicharacter/_weresist/magician/firewitch/body.aic")
+}
+
+/// 在同一个双席房间测试原档的不同职业创建者与接收端。
+fn apc_fixture(id:u16,path:&str)->Result<(Archive,Room,Battle,Battle,PlayerCharacter,PlayerCharacter)> {
     let (pvf,room,mut host,party)=placement_fixture(7106,0,60)?;
     let maps=MapCatalog::load(&pvf)?;
     let mut peer=Battle::load(&pvf,&maps,&room,false,0)?;
     let catalog=Catalog::load_runtime(&pvf)?;let rules=EquipmentRules::load(&pvf)?;
     let values=dnf_pvf::monster::ai::OperatingValues::load(&pvf)?;
-    let scripts=Arc::new(Scripts::load(&pvf,&values,"aicharacter/_weresist/magician/firewitch/body.aic",0)?);
+    let scripts=Arc::new(Scripts::load(&pvf,&values,path,0)?);
     for battle in [&mut host,&mut peer] {
         battle.monsters.clear();battle.apcs.clear();
         battle.apcs.push(Apc::from_scripts(&pvf,&catalog,&rules,scripts.clone(),MapMonster {
-            prefix:0,list_index:0,monster_unique_id:10000,monster_index:15608,monster_level:55,
+            prefix:0,list_index:0,monster_unique_id:10000,monster_index:id,monster_level:55,
             monster_type:5,is_box_monster:0,box_index:0},[321,230,0],100,0)?);
         battle.apcs[0].ai=Controller::new(scripts.clone(),0);
     }
@@ -271,4 +276,95 @@ fn noirpera_enhanced_player_target_registry()->Result<()> {
     assert!(found);assert_eq!(selected,eligible.then_some(((u32::from(id[0])<<16)|u32::from(id[1])) as i32));
     }
     Ok(())
+}
+
+/// 15604 实际登记的是 A 键的技能 82。05h 驱动副本，15h 开门，16h 交付，17h 只删除门。
+#[test]
+fn apc_summon_monster_status_rate() -> Result<()> {
+    use crate::character::equipment_effects::summon::Summons;
+    use dnf_protocol::peer::{SummonActorPacket, SummonCircleData};
+    let (pvf, room, mut host, mut peer, mut player, other) =
+        apc_fixture(15604, "aicharacter/_weresist/magician/kasyas/body.aic")?;
+    let mut remote = actor(&pvf, 22, [900, 330, 0])?;
+    let mut local_table = Summons::default();
+    let mut remote_table = Summons::default();
+    let mut opened = None;
+    let controller = [0x111, 11];
+    let caster = host.apcs[0].identity();
+    host.apcs[0].ai.select(0, 1).context("missing kasyas A key")?;
+    for now in (1..4000).step_by(20) {
+        host.refresh_apc_summons(&local_table);
+        host.update(&mut player, &room.collision, now, &[&other])?;
+        host.deliver_apc_skill_circles(&pvf, &mut local_table, now, std::iter::empty())?;
+        let mut messages = Vec::new();
+        host.collect_peer(controller, [0; 2], now, &mut messages)?;
+        for msg in messages {
+            if let Some(p) = ObjectMessage::decode(&msg, [0; 2], controller, |id| peer.motion(id))?
+                && p.identity() == caster {
+                assert!(peer.receive_object(11, p, &room.collision)?);
+            }
+        }
+        peer.update(&mut remote, &room.collision, now, &[&player])?;
+        if let Some(first) = local_table.publish(&mut player.objects, &[controller, caster], now)?.first() {
+            let (p, data) = SummonCircleData::decode(&first.body)?;
+            assert_eq!(p.owner, Some(caster));
+            assert_eq!(data.index, 60024);
+            assert_eq!(data.team, 100);
+            assert!(!peer.receive_apc_skill_circle(&pvf, 22, &mut remote_table, &p, data, now)?);
+            assert!(peer.receive_apc_skill_circle(&pvf, 11, &mut remote_table, &p, data, now)?);
+            assert!(!peer.receive_apc_skill_circle(&pvf, 11, &mut remote_table, &p, data, now)?);
+            opened = Some((now, p.identity));
+            break;
+        }
+    }
+    let (start, gate) = opened.context("KEY did not create Casillas door")?;
+    assert!(!remote_table.remove_circle(controller, gate));
+    host.refresh_apc_summons(&local_table);
+    assert_eq!(host.apcs[0].player.skill_environment.summon_counts[&60024], 1);
+    let catalog = Catalog::load_runtime(&pvf)?;
+    let rules = EquipmentRules::load(&pvf)?;
+    let mut delivered = None;
+    for now in (start+20..start+4000).step_by(20) {
+        local_table.advance(now, &[controller])?;
+        remote_table.advance(now, &[controller])?;
+        host.apcs[0].player.refresh_skill_delivery(&mut local_table)?;
+        for msg in local_table.publish(&mut player.objects, &[controller, caster], now)? {
+            if msg.opcode == DESTROY_OBJECT {
+                let id = DestroyObjectPacket::decode_body(&msg.body)?.0;
+                assert_eq!(id, gate);
+                let monster = delivered.context("door removed before Casillas arrived")?;
+                assert!(!remote_table.remove_circle(caster, gate));
+                assert!(remote_table.remove_circle(controller, gate));
+                assert!(!remote_table.remove_circle(controller, gate));
+                for table in [&local_table, &remote_table] {
+                    assert!(!table.occupied(gate));
+                    assert!(table.occupied(monster));
+                }
+                assert_eq!(host.monsters[0].identity(), monster);
+                assert_eq!(peer.monsters[0].identity(), monster);
+                return Ok(());
+            }
+            assert_eq!(msg.opcode, SUMMON_MONSTER);
+            let packet = SummonActorPacket::decode(msg.opcode, &msg.body)?;
+            assert!(delivered.replace(packet.identity).is_none());
+            assert_eq!(packet.source, caster);
+            peer.apcs[0].player.refresh_skill_delivery(&mut remote_table)?;
+            assert!(remote_table.receive_creation(&pvf, controller, packet, now)?);
+            assert!(!remote_table.receive_creation(&pvf, controller, packet, now)?);
+            for (battle, table, local) in [
+                (&mut host, &mut local_table, &mut player), (&mut peer, &mut remote_table, &mut remote)
+            ] {
+                battle.install_equipment_summons(&pvf, &room.collision, &room, &catalog, &rules,
+                    table, &[], local, now)?;
+                let m = battle.monsters.first().context("missing Casillas")?;
+                assert_eq!(m.info.monster_index, 60024);
+                assert_eq!(m.source(), Some(caster));
+                assert_eq!(m.data.attacker.final_damage_multiplier, 0.12);
+                assert_eq!(m.max_hp(), 20 * m.data.hp_attribute.base);
+                assert_eq!(m.hp, m.max_hp());
+            }
+            assert_eq!(host.monsters[0].hp, peer.monsters[0].hp);
+        }
+    }
+    anyhow::bail!("missing Casillas delivery or gate removal, monster={delivered:?}")
 }

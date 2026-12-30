@@ -12,6 +12,11 @@ impl CNRDSkill {
         self.pvp = Some((level, table.clone()));
     }
 
+    /// 44ACB0 的实参为队友时，在释放快照中改用该受体的登记等级，不改施法者实例。
+    pub(crate) fn set_receiver_level(&mut self, level: i32) {
+        if let Some((registered, _)) = &mut self.pvp { *registered = level; }
+    }
+
     /// 44ABC0、451B60 从该技能持有者的场景登记等级取倍率。未在决斗场时由调用方选择场景值。
     pub(crate) fn registered_rate(&self, category: usize) -> Option<f32> {
         self.pvp.as_ref().map(|(level, table)| table.row(*level)[category])
@@ -30,8 +35,13 @@ impl CNRDSkill {
         if category == 13 || actual_level == *registered {
             return value;
         }
-        let scaled = (f64::from(value) * f64::from(table.row(actual_level)[category])) as f32;
-        truncate_i32(f64::from(scaled) / f64::from(table.row(*registered)[category]))
+        Self::scale_between(value, table.row(actual_level)[category], table.row(*registered)[category])
+    }
+
+    /// 562731…56274D 两端倍率可属于不同角色。先保存单精度分子，再除以登记倍率。
+    pub(crate) fn scale_between(value: i32, actual: f32, registered: f32) -> i32 {
+        let scaled = (f64::from(value) * f64::from(actual)) as f32;
+        truncate_i32(f64::from(scaled) / f64::from(registered))
     }
 
     /// 4D9B00 的末参 13，百分比不执行攻击等级倍率之比。

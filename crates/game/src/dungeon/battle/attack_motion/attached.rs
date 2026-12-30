@@ -30,6 +30,11 @@ impl Monster {
         crate::passive_object::native_rtti::attached_contact(self.info.monster_index.into())
     }
 
+    /// 7F03E0 在状态 18 的下一轮更新调用 +67C。此时 +42C 已能登记异常。
+    pub(in crate::dungeon::battle) fn releasing_attachment(&self) -> bool {
+        self.attack_motion.releasing && self.attaches_on_contact()
+    }
+
     /// 7EF430 附着期间和 816AC0 雕像起身之前均拒绝 +42C。
     pub(in crate::dungeon::battle) fn blocks_status_install(&self) -> bool {
         self.cold_protected() || self.lotus.is_some() // CNLotus 的 +42C → 81EA30 直接返回。
@@ -153,12 +158,14 @@ impl Monster {
     }
 
     /// 4FAF50 为已登记的受体生成唯一 13，沿用当前附加 ATK 与角色侧结算。
-    pub(super) fn bound_target_hit(&mut self,player:&mut PlayerCharacter,party:&mut PartyFrame<'_>,
+    pub(in crate::dungeon::battle) fn bound_target_hit(&mut self,player:&mut PlayerCharacter,party:&mut PartyFrame<'_>,
         rules:&DamageRules,effects:&mut Vec<HitEffect>,now:i32,target:[u16;2],count:i32,origin:[f32;3])->Result<()> {
         let Some(actor)=std::iter::once(&*player).chain(party.others.iter().copied())
             .find(|v|v.runtime.network_identity==Some(target)) else {return Ok(())};
-        let State::Attack(i)=self.state else {return Ok(())};
-        let attack = self.contact_attack(i).context("missing bite ATK")?;
+        let attack = if let Some(atk)=self.huntress_contact(target) {atk} else {
+            let State::Attack(i)=self.state else {return Ok(())};
+            self.contact_attack(i).context("missing bite ATK")?
+        };
         let r = &actor.runtime;
         let direction = HitDirectionContext {
             hit_direction: attack.hit_direction,
@@ -185,6 +192,7 @@ impl Monster {
         let stuck = StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
         let packet = hit::contact_packet(player, self.identity(), target, bounds, stuck);
         self.champion_actor_hit(player, &mut [], party.others, party.summons, target)?;
+        if self.huntress.is_some(){self.native.sounds.push("WRAITH_KISS");}
         if self.starfish_actor() {self.native.sounds.push("ZGM_ATTACK");}
         if player.runtime.network_identity == Some(target) {
             self.apply_body_hit(&packet, player, party.equipment_hits, rules, effects)?;
@@ -202,6 +210,9 @@ impl Monster {
         &self,
         p: &dnf_protocol::peer::HitPacket,
     ) -> bool {
+        if self.huntress.is_some() {
+            return self.huntress_contact(p.target).is_some() && p.contact_remaining[2..]==[0;3];
+        }
         let limit = if self.tiger_bound() {
             self.tiger_limit()
         } else if self.tree.is_some() || self.bantu_bound() {
@@ -323,7 +334,7 @@ impl Monster {
                 continue;
             };
             if !r.can_receive_checked_hit()
-                || !self.enemy_of_character(victim, r.pvp_group.unwrap_or(0))
+                || !self.enemy_of_character(victim, r.combat_team())
             {
                 continue;
             }

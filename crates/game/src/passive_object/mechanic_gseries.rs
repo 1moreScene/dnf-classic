@@ -181,6 +181,7 @@ pub(super) struct Instance {
     target: Option<Key>,
     aim: Option<[i32; 3]>,
     charged: bool,
+    charge_notified: bool,
     broken: Option<i32>,
     start: [i32; 3],
     endpoint: Option<[i32; 3]>,
@@ -201,6 +202,7 @@ impl Instance {
             target: None,
             aim: None,
             charged: false,
+            charge_notified: false,
             broken: None,
             start: [0; 3],
             endpoint: None,
@@ -285,13 +287,34 @@ impl PassiveObject {
         Ok(())
     }
 
-    /// 66EDE0、670680 的改装动画脱离主体。主体的注销不销毁独立特效。
-    pub(crate) fn g_transform_effect(&mut self, now: i32) -> Result<()> {
-        if let Class::GSeries(res) = &self.definition.class
+    /// 66F078…66F112、66F1C5…66F1D5 的弹道与枪口图形共用同一个发射点。
+    pub(crate) fn g_muzzle_position(&self) -> [i32; 3] {
+        let [x, y, z] = self.position();
+        [x + if self.motion.right { 30 } else { -30 }, y, z + 7]
+    }
+
+    /// 66EE92、66F1AB、670732 经 51F090 独立登记。机体只供排序，图形由场景推进至结束。
+    fn g_effect(&mut self, clip: &EffectClip, now: i32, position: [i32; 3]) -> Result<()> {
+        let reference = self.network_identity().map(|id| GraphicReference {
+            object: GraphicObject::Network(id),
+            before: false,
+        });
+        self.register_independent_effect(clip.referenced(
+            now,
+            position,
+            self.motion.right,
+            reference,
+        )?);
+        Ok(())
+    }
+
+    /// 66EDE0、670680 的改装动画在换动作时登记，旧机体注销后仍播完剩余帧。
+    fn g_transform_effect(&mut self, now: i32) -> Result<()> {
+        let def = self.definition.clone();
+        if let Class::GSeries(res) = &def.class
             && let Some(clip) = &res.transform
         {
-            self.scene_effects
-                .push(clip.independent(now, self.position(), self.motion.right)?);
+            self.g_effect(clip, now, self.position())?;
         }
         Ok(())
     }
@@ -306,6 +329,7 @@ impl PassiveObject {
         self.received_state = Some(match inst.parameters {
             Parameters::Corona { start, .. } => {
                 self.g_motion(&[3], now)?;
+                self.g_transform_effect(now)?;
                 start
             }
             Parameters::Thunder { start, .. } | Parameters::Raptor { start, .. } => start,
@@ -324,6 +348,7 @@ impl PassiveObject {
             Parameters::Drone {
                 bonus, hp, period, ..
             } => {
+                ensure!(period > 0, "invalid G3 interval");
                 let attack = self.attack.as_mut().context("missing G3 ATK")?;
                 attack.damage_bonus = bonus;
                 inst.timer = Some(IntervalTimer::new(period, -1, false, false));
@@ -377,6 +402,8 @@ impl PassiveObject {
             attack.damage_reaction = 0;
         }
         self.particle = None;
+        self.pending_impact = false;
+        self.awaiting_removal = false;
         self.motion.velocity = [0.; 3];
         self.g_motion(&[usize::from(self.position()[2] <= 0)], now)?;
         let scale = size as f32 * 0.01;
@@ -464,15 +491,18 @@ impl PassiveObject {
             (22247, 3, [0]) if matches!(current, Some(2 | 4..=6)) => {
                 self.g_motion(&[2], now)?;
                 self.class_sound("G1_SHOT");
-                if let Class::GSeries(res) = &self.definition.class
+                let def = self.definition.clone();
+                if let Class::GSeries(res) = &def.class
                     && let Some(clip) = &res.muzzle
                 {
-                    self.scene_effects
-                        .push(clip.independent(now, pos, self.motion.right)?);
+                    self.g_effect(clip, now, self.g_muzzle_position())?;
                 }
                 self.additional.gseries.as_mut().unwrap().pending_shot = true;
             }
-            (22247, 7 | 8, []) => self.g_motion(&[4], now)?,
+            (22247, 7 | 8, []) => {
+                self.g_motion(&[4], now)?;
+                self.g_transform_effect(now)?;
+            }
             (22249, 2, []) => self.play_motion_sound(10000, "G2_LOOP"),
             (22249, 3, [_]) => self.class_sound("THUNDERC_LIGHTNING"),
             (22251, 2, []) => self.play_motion_sound(10000, "G3_LOOP"),
@@ -489,6 +519,7 @@ impl PassiveObject {
                 self.attack = Some(atk);
                 let s = self.additional.gseries.as_mut().unwrap();
                 s.timer.as_mut().unwrap().reset();
+                s.charge_notified = false;
                 let charged = s.charged;
                 self.attack_enabled = charged;
                 self.g_motion(if charged { &[2, 3] } else { &[0, 1] }, now)?;
@@ -526,6 +557,10 @@ impl PassiveObject {
             _ => anyhow::bail!("invalid G-series state"),
         }
         self.received_state = Some(state);
+        if id == 22252 {
+            // 672200 召回、重选、改装都会撤销之前受体的直击资格。
+            self.notified_contacts = None;
+        }
         self.history.reset_for_attack();
         let s = self.additional.gseries.as_mut().unwrap();
         s.argument = args.first().copied();
@@ -562,6 +597,20 @@ impl PassiveObject {
     pub(crate) fn g_charged(&self) -> bool {
         self.received_state == Some(2)
             && self.additional.gseries.as_ref().is_some_and(|s| s.charged)
+    }
+
+    /// 66FFCE 先发通知，66F8B0 再检查是否已满。预充子件也会收到一次，不应再次播放充电效果。
+    pub(crate) fn receive_g_charge(&mut self, now: i32) -> Result<bool> {
+        if self.received_state != Some(2) || !self.remote {
+            return Ok(false);
+        }
+        let Some(s) = self.additional.gseries.as_mut() else { return Ok(false) };
+        if s.charge_notified {
+            return Ok(false);
+        }
+        s.charge_notified = true;
+        self.g_charge(now)?;
+        Ok(true)
     }
 
     /// 66FFCE 经 5C37C0 对第 count-1 台发送 1A。首次预充不发，已充满时 66F8B0 直接返回。
@@ -704,6 +753,18 @@ impl PassiveObject {
         Ok(())
     }
 
+    /// 672D60…672D78。收件时按同一台捕食者对当前受体已经交付的轮次决定硬直，
+    /// 不让本机显示用的随机起始偏移改变同一批 13h 的反应。
+    pub(super) fn received_drone_reaction(&mut self, count: usize) {
+        if let Some(Parameters::Drone { reaction_interval, .. }) =
+            self.additional.gseries.as_ref().map(|s| s.parameters)
+            && reaction_interval != 0
+            && let Some(attack) = &mut self.attack
+        {
+            attack.damage_reaction = i32::from(count.is_multiple_of(usize::from(reaction_interval)));
+        }
+    }
+
     /// 672BE1…672DE2。损坏时保留实例，修复后重新进入绕行。到达受体才提交直接命中。
     pub(crate) fn g_drone(
         &mut self,
@@ -711,13 +772,14 @@ impl PassiveObject {
         travel: i32,
         [angle, period]: [i32; 2],
         target: Option<(Key, [i32; 3])>,
-        can_hit: bool,
+        attack_end: Option<i32>,
         random: impl FnOnce() -> u32,
     ) -> Result<()> {
         let Parameters::Drone {
             recovery,
             hp,
             reaction_interval,
+            period: interval,
             ..
         } = self.g_parameters()?
         else {
@@ -736,6 +798,7 @@ impl PassiveObject {
             self.damage_box_enabled = false;
             self.attack_enabled = false;
             self.native_hits.clear();
+            self.notified_contacts = None;
         }
         let broken = s.broken.is_some();
         if now.wrapping_sub(s.changed) < travel {
@@ -745,7 +808,7 @@ impl PassiveObject {
             return Ok(());
         }
         let arrived = s.moving;
-        let enabled = target.is_some() && can_hit && !broken;
+        let enabled = target.is_some() && attack_end.is_some() && !broken;
         if enabled && !self.attack_enabled {
             // 671250 每次重新开始攻击时都按当前时钟和随机偏移重启，包括耐久恢复。
             let delay = (random() % 200) as i32;
@@ -774,6 +837,13 @@ impl PassiveObject {
         }
         if arrived || broken || previous != broken {
             self.g_damage_overlay(now, broken, target.is_some())?;
+        }
+        // B2FA40 非立即触发。总时长来自管理者，S1 来自该机体的 +374。
+        // 不用观察席随机偏移或本地到达时间缩短发射席仍可交付的次数。
+        if !enabled {
+            self.notified_contacts = None;
+        } else if !self.attack_enabled && let Some(end) = attack_end {
+            self.begin_contact_series((end.max(0) / interval) as usize);
         }
         // 671E26 已在 ETC 2 时跳过定位。进入 Round 只定位一次，后续由公共 ANI 时钟推进。
         if arrived

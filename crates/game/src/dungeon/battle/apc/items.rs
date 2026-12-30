@@ -21,6 +21,7 @@ pub(super) struct Projectile {
 use crate::jobs::common::throw_origin;
 
 struct Stack {
+    coin: Option<dnf_pvf::equipment::FortuneCoin>,
     summon: Option<dnf_pvf::equipment::ItemSummon>,
     projectile: Option<Projectile>,
     id: u32,
@@ -69,6 +70,9 @@ pub(super) struct QuickItems {
     pressed: u8,
     preparing: Option<usize>,
     summon: Option<dnf_pvf::equipment::ItemSummon>,
+    /// 硬币奇偶由 18h 时钟给出。ANI 起点使用本端应用该次使用的场景时钟。
+    coins: Vec<(dnf_pvf::equipment::FortuneCoin, u32, i32)>,
+    circle: Option<(UseItemPacket, u16, [i32; 3])>,
     pub(super) released: Option<Projectile>,
     pub(super) mastery_target: Option<[u16;2]>,
 }
@@ -133,6 +137,7 @@ impl QuickItems {
             }
             let summon = stk.consumable.as_ref().and_then(|v|v.summon);
             items.slots.push(Some(Stack {
+                coin: consumable.and_then(|c| c.coin),
                 summon,
                 projectile,
                 id,
@@ -178,6 +183,7 @@ impl QuickItems {
         }
         self.preparing = None;
         self.released = None;
+        self.circle = None;
         self.summon = None;
     }
 
@@ -186,6 +192,16 @@ impl QuickItems {
         let pressed = mask & !self.pressed;
         self.pressed = mask;
         (pressed != 0).then_some(pressed.trailing_zeros() as usize)
+    }
+    /// 4D1220 → 48A75B → 488CB8。控制席与跟随按键的观察席均在按下时判定，拒绝后不延至收招补穿。
+    fn request_equipment(&mut self, n: usize, player: &PlayerCharacter, now: i32) {
+        if let Some(piece) = self.gear.get(&n)
+            && !player.runtime.hp.dead
+            && !self.wear_times.cooling(piece.slot.into(), now)
+            && player.can_change_equipment(piece.slot.into())
+        {
+            self.pending_gear = Some(n);
+        }
     }
     /// 4DC7D0、58B520。投掷时先请求准备动作，4E8D23 在准备阶段登记冷却。
     pub(super) fn input(
@@ -221,16 +237,14 @@ impl QuickItems {
                     .as_ref()
                     .is_some_and(|s| s.id == cast.skill as u32)
             {
-                return self.use_stack(n, p, now, true);
+                return self.use_stack(n, p, now, true, now as u32);
             }
             return Ok(None);
         }
         self.preparing = None;
         let Some(n) = key else { return Ok(None) };
         if self.gear.contains_key(&n) {
-            if !p.runtime.hp.dead && !self.cooling(n as i32 + 1, now) {
-                self.pending_gear = Some(n);
-            }
+            self.request_equipment(n, p, now);
             return Ok(None);
         }
         let Some(Some(s)) = self.slots.get(n) else {
@@ -285,7 +299,7 @@ impl QuickItems {
         p: &mut PlayerCharacter,
         now: i32,
     ) -> Result<Option<u32>> {
-        self.use_stack(n, p, now, false)
+        self.use_stack(n, p, now, false, now as u32)
     }
     /// 远端只接受在本地 STK 中声明并已使用的投掷物，成功创建后撤销该次许可。
     pub(super) fn take_projectile(&mut self) -> Option<Projectile> {
@@ -303,6 +317,7 @@ impl QuickItems {
         p: &mut PlayerCharacter,
         now: i32,
         releasing: bool,
+        time: u32,
     ) -> Result<Option<u32>> {
         let Some(Some(item)) = self.slots.get(n) else {
             return Ok(None);
@@ -325,6 +340,13 @@ impl QuickItems {
         }
         for &(hp, amount) in &item.restore {
             self.effects.restore_item(hp, amount, now, p)?;
+        }
+        if let Some(coin) = item.coin {
+            self.coins.push((coin, time, now));
+        }
+        if let Some(dnf_pvf::equipment::WeaponPotion::Circle { index, data }) = item.enchantment {
+            let identity = p.runtime.network_identity.context("missing APC item user")?;
+            self.circle = Some((UseItemPacket { identity, item: item.id, time }, index, data));
         }
         if let Some(summon) = item.summon {
             self.summon = Some(summon);
@@ -374,6 +396,10 @@ impl QuickItems {
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
+        for (coin, time, start) in self.coins.drain(..) {
+            self.effects.start_fortune_coin(p, pvf, coin, time, start)?;
+        }
+        self.effects.advance_fortune_coins(p, pvf, now)?;
         if self.projection.expire_stats(&mut p.runtime.attributes, now)? {
             p.on_attributes_changed(true, false)?;
         }
@@ -394,16 +420,14 @@ impl QuickItems {
 
     /// 道具和外部光环共用一次投影，任一来源离开都应保留另一来源。
     fn sync_attributes(&mut self, p: &mut PlayerCharacter) -> Result<()> {
-        if self.projection.sync(
-            &mut p.runtime.attributes,
-            self.effects
+        let changes = self.effects
                 .changes
                 .iter()
                 .map(|(c, _)| c.clone())
                 .chain(self.aura_changes.iter().cloned())
-                .chain(p.runtime.common_skills.changes().cloned())
-                .collect(),
-        )? {
+                .chain(p.runtime.common_skills.actor_changes(&p.runtime.appendages).cloned())
+                .collect();
+        if self.projection.sync_character(p, changes)? {
             p.on_attributes_changed(true, false)?;
         }
         Ok(())
@@ -411,6 +435,12 @@ impl QuickItems {
 }
 
 impl Apc {
+    /// 队员的 05、1A 在场景扫描之外也可送达 APC，按实际控制权处理上限附加。
+    pub fn sync_maximum_bonus(&mut self) -> Result<()> {
+        self.party.items.projection.sync_maximum_bonus(&mut self.player)?;
+        Ok(())
+    }
+
     /// 47F815 只把队伍属性分派给存活且仍在场的同队 APC。
     pub fn receive_party_stats(&mut self, group: u16, id: u32, stats: &dnf_pvf::equipment::ItemStats, now: i32) -> Result<()> {
         if self.team == group && !self.acknowledged && !self.unsummoning() && !self.player.runtime.hp.dead
@@ -506,10 +536,8 @@ impl Apc {
             .press(now, input, false, None, || r.damage.random_value())
             .filter(|key| (0x2e..=0x33).contains(key))
             .fold(0u8, |mask, key| mask | (1 << (key - 0x2e)));
-        if let Some(n) = items.edge(mask)
-            && items.gear.contains_key(&n)
-        {
-            items.pending_gear = Some(n);
+        if let Some(n) = items.edge(mask) {
+            items.request_equipment(n, &self.player, now);
         }
         Ok(())
     }
@@ -550,10 +578,11 @@ impl Apc {
             }
         };
         let mut bonuses = rules.collect(pvf, catalog, job, &worn)?;
-        let mut attributes = crate::character::attributes::CharacterAttributes::from_apc(
+        let mut attributes = crate::character::attributes::CharacterAttributes::from_apc_scaled(
             pvf,
             p.runtime.level,
             profile,
+            self.tower_hp.unwrap_or(1.),
         )?;
         let (_, doc) = dnf_pvf::character::Document::for_job(pvf, job)?;
         p.change_weapon(pvf, &doc, bonuses.weapon_index()?)?;
@@ -582,6 +611,13 @@ impl Apc {
         Ok(true)
     }
 
+    /// 594FF0 → 4FA8F0 与玩家共用场景的范围物件创建及受体检查。每次使用只交付一次。
+    pub fn take_item_circle(&mut self) -> Option<(UseItemPacket, u16, [i32; 3])> {
+        self.party.items.circle.take().filter(|(_, index, _)| {
+            self.ai.scripts.character.profile.permits_object(u32::from(*index))
+        })
+    }
+
     /// 47D390…47D52C 仅控制端抽取等级。当前物品两端等级相等，阵和出生沿用 4FAB70 的方式二。
     pub fn install_item_summon(
         &mut self,
@@ -599,7 +635,7 @@ impl Apc {
 }
 
 impl Battle {
-    /// 945A97 以角色身份查找实例，仅接受该角色控制席位的已登记物品。发送时钟只用于去重。
+    /// 945A97 按角色身份和控制席位检查物品。发送时钟用于去重并保留 5924D0 的原始分支。
     pub fn receive_apc_item(
         &mut self,
         sender: u16,
@@ -622,7 +658,7 @@ impl Battle {
         else {
             return Ok(false);
         };
-        if items.commit(i, &mut a.player, now)?.is_none() {
+        if items.use_stack(i, &mut a.player, now, false, packet.time)?.is_none() {
             return Ok(false);
         }
         items.last = Some((sender, packet.time));
@@ -633,6 +669,50 @@ impl Battle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 18h 的发送时钟与接收时钟奇偶相反。动画未完时换主，只有新控制席可结算一次。
+    #[test]
+    fn apc_fortune_and_weapon_circle() -> Result<()> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let pvf = Archive::open(root.join("dnf-client/Script.pvf"), &Default::default())?;
+        let catalog = Catalog::load_runtime(&pvf)?;
+        let mut p = PlayerCharacter::load_job(&pvf, 1, [300., 200., 0.], 0, 0, 60, 0)?;
+        p.runtime.network_identity = Some([0x111, 10000]);
+        p.skill_environment.network_identity = p.runtime.network_identity;
+        let max = p.runtime.attributes.integer("[hp max]")?;
+        for (clock, good) in [(1, true), (2, false)] {
+            p.runtime.controlling = false;
+            p.skill_environment.controlling = false;
+            let begin = max / 2;
+            p.runtime.assign_hp(begin, true);
+            let mut items = QuickItems::load(&pvf, &catalog, &[[1047, 1]])?;
+            let start = 13 - clock as i32;
+            assert_eq!(items.use_stack(0, &mut p, start, false, clock)?, Some(1047));
+            let path = if good { "common/etc/animation/fortunecoingood.ani" }
+                       else { "common/etc/animation/fortunecoinbad.ani" };
+            let end = start + crate::passive_object::EffectClip::load(&pvf, path)?.duration();
+            items.advance(&mut p, 100, &pvf, start)?;
+            items.change_master(true);
+            p.runtime.controlling = true;
+            p.skill_environment.controlling = true;
+            items.advance(&mut p, 100, &pvf, end)?;
+            assert_eq!(p.runtime.hp.value, begin);
+            for tick in [end+1, end+101, end+2200] {
+                items.advance(&mut p, 100, &pvf, tick)?;
+            }
+            let rate = if good { 0.2_f32 } else { -0.15_f32 };
+            assert_eq!(p.runtime.hp.value, begin + (f64::from(max) * f64::from(rate)) as i32);
+        }
+        for (id, element) in [(1017, 0), (1018, 1)] {
+            let mut items = QuickItems::load(&pvf, &catalog, &[[id, 1]])?;
+            assert_eq!(items.input(1, &mut p, 30)?, Some(id as u32));
+            let (packet, index, data) = items.circle.take().context("missing weapon circle")?;
+            assert_eq!(packet.identity, p.runtime.network_identity.unwrap());
+            assert_eq!((packet.item, index, data), (id as u32, 48018, [60000, element, 93]));
+            assert!(items.input(1, &mut p, 31)?.is_none() && items.circle.is_none());
+        }
+        Ok(())
+    }
 
     /// 投掷许可随控制权失效，接管中的装备键仍需等到松开后才可再次触发。
     #[test]

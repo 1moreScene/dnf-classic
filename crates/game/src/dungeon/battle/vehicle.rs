@@ -566,6 +566,14 @@ impl Monster {
         &mut self, player: &mut PlayerCharacter, party: &mut PartyFrame<'_>, now: i32,
         projectile: &Projectile, position: [i32;3], right: bool, level: i32,
     ) -> Result<u32> {
+        self.native_moving_data(player,party,now,projectile,position,right,level,vec![])
+    }
+
+    /// 4FA8F0 → 4FA610 运动创建的附加数据区与运动参数分开发送。
+    pub(super) fn native_moving_data(
+        &mut self, player: &mut PlayerCharacter, party: &mut PartyFrame<'_>, now: i32,
+        projectile: &Projectile, position: [i32;3], right: bool, level: i32, data:Vec<u8>,
+    ) -> Result<u32> {
         let uid = summon::allocate(player, &Default::default())?;
         let identity = [passive_network(party.seat), uid];
         let owner = self.identity();
@@ -589,7 +597,7 @@ impl Monster {
         player.objects.summon_ids.insert(uid);
         if !party.others.is_empty() {
             let packet = PassiveObjectPacket { owner, identity, secondary:[u16::MAX,0],
-                index:projectile.definition.index.try_into()?, parameter:level, data:vec![], motion };
+                index:projectile.definition.index.try_into()?, parameter:level, data, motion };
             party.summons.created.push(dnf_protocol::nudp::PeerMessage {kind:2, opcode:dnf_protocol::peer::CREATE_PASSIVE_OBJECT,
                 body:packet.encode_particle()?});
         }
@@ -745,7 +753,7 @@ impl Battle {
             || p.secondary != [u16::MAX, 0]
             || if p.index == 30200 {
                 !(0..=map.rows() as i32 * 12).contains(&p.parameter)
-            } else if matches!(p.index,30004|30058|30110|30321|30070|30360) {false} else { p.parameter != 0 }
+            } else if matches!(p.index,30004|30058|30110|30321|30070|30360|30529) {false} else { p.parameter != 0 }
             || p.data.len()!=match p.index {30564..=30566=>2,30553=>6,_=>0}
             || self.summons.impacts.contains_key(&p.identity)
         {
@@ -753,13 +761,14 @@ impl Battle {
         }
         let Some(m) = self.monsters.iter_mut().find(|m| {
             m.identity() == p.owner
-                && (matches!(m.state,State::Attack(i) if m.uses_particle_packet(i)) || m.doll_master.is_some() || m.dragon.is_some() || m.nugol_spinning())
+                && (matches!(m.state,State::Attack(i) if m.uses_particle_packet(i)) || m.doll_master.is_some() || m.dragon.is_some() || m.nugol_spinning() || (p.index==30529 && m.piper.is_some()))
                 && m.master() == Some(sender)
                 && m.hp > 0
                 && !m.acknowledged
         }) else {
             return Ok(false);
         };
+        if p.index==30529 {return m.receive_rat_rush(p,map,now);}
         if m.nugol_spinning(){return m.receive_needle(p,now);}
         if m.dragon.is_some(){return m.receive_dragon_shot(p,map,now);}
         if m.doll_master.is_some(){return m.receive_doll_bubble(p,now);}

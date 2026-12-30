@@ -118,7 +118,47 @@ fn drake_actions() -> Result<()> {
 fn drake_offering_slow() -> Result<()> {
     let (pvf, room, mut battle, _) = placement_fixture(5424, 3, 47)?;
     battle.install_control(11, None, 0);
-    let mut player = actor(&pvf, 11, [480, 202, 0])?;
+    let player = actor(&pvf, 11, [480, 202, 0])?;
+    let mut player = kill_offering(&pvf, &room, &mut battle, player)?;
+    assert_eq!(
+        player
+            .objects
+            .instances
+            .iter()
+            .filter(|o| o.definition.index == 30396)
+            .count(),
+        1
+    );
+    assert!(
+        player
+            .runtime
+            .common_skills
+            .changes()
+            .any(|c| c.kind == 11 && !c.percent && c.value == -50.)
+    );
+    player.objects.advance_on_map(
+        17000,
+        player.runtime.position(),
+        true,
+        Some(&room.collision),
+    )?;
+    assert!(
+        !player
+            .objects
+            .instances
+            .iter()
+            .any(|o| !o.dead && o.definition.index == 30396)
+    );
+    Ok(())
+}
+
+/// 从攻击槽生成祭品，走同一伤害回调、死亡动作和物件创建。
+fn kill_offering(
+    pvf: &Archive,
+    room: &Room,
+    battle: &mut Battle,
+    mut player: PlayerCharacter,
+) -> Result<PlayerCharacter> {
     player.objects.install_scene(
         [0x111, 11],
         false,
@@ -131,8 +171,8 @@ fn drake_offering_slow() -> Result<()> {
     for now in (0..=6000).step_by(20) {
         player.runtime.resources.now_ms = now;
         battle.update(&mut player, &room.collision, now, &[])?;
-        battle.resolve_monster_summons(&pvf, &room.collision, &mut player, &mut scene, now)?;
-        battle.resolve_zealots(&pvf, &room.collision, &mut player, now)?;
+        battle.resolve_monster_summons(pvf, &room.collision, &mut player, &mut scene, now)?;
+        battle.resolve_zealots(pvf, &room.collision, &mut player, now)?;
         if !killed
             && let Some(child) = battle.monsters.get_mut(1)
             && child.master() == Some(11)
@@ -167,35 +207,61 @@ fn drake_offering_slow() -> Result<()> {
         }
     }
     assert!(killed);
-    assert_eq!(
-        player
-            .objects
-            .instances
-            .iter()
-            .filter(|o| o.definition.index == 30396)
-            .count(),
-        1
-    );
-    assert!(
-        player
-            .runtime
-            .common_skills
-            .changes()
-            .any(|c| c.kind == 11 && !c.percent && c.value == -50.)
-    );
-    player.objects.advance_on_map(
-        17000,
-        player.runtime.position(),
+    Ok(player)
+}
+
+/// 让蓝拳本人实际击杀祭品，再在同一个有祭品的战场切换到观察席重放其 15h。
+#[test]
+fn monk_drake_order_peer() -> Result<()> {
+    use crate::character::equipment_effects::StatusProjection;
+    use dnf_protocol::peer::{CREATE_PASSIVE_OBJECT, StationaryObjectPacket};
+    let (pvf, room, mut battle, group) = placement_fixture(5424, 3, 47)?;
+    battle.install_control(11, Some(group.clone()), 0);
+    battle.monsters[0].set_master(Some(11), 0);
+    let monk = |remote: bool| -> Result<PlayerCharacter> {
+        let mut p = PlayerCharacter::load_job(&pvf, 4, [480., 202., 0.], 2, 0, 60, 2)?;
+        p.install_skills(&pvf, &[[14, 10]])?;
+        p.runtime.network_identity = Some([0x111, 11]);
+        p.runtime.controlling = !remote;
+        p.runtime.physics.locally_controlled = !remote;
+        p.runtime.damage.clock = || 0;
+        Ok(p)
+    };
+    let mut local = kill_offering(&pvf, &room, &mut battle, monk(false)?)?;
+    let mut remote = monk(true)?;
+    remote.objects.install_scene(
+        [0x111, 11],
         true,
-        Some(&room.collision),
-    )?;
-    assert!(
-        !player
-            .objects
-            .instances
-            .iter()
-            .any(|o| !o.dead && o.definition.index == 30396)
+        Arc::from([super::scasa::character(11, 0, remote.runtime.position())]),
     );
+    let packets: Vec<_> = local
+        .objects
+        .take_messages()
+        .into_iter()
+        .filter(|m| m.opcode == CREATE_PASSIVE_OBJECT)
+        .filter_map(|m| StationaryObjectPacket::<0>::decode_body(&m.body).ok())
+        .filter(|p| p.index == 30396)
+        .collect();
+    assert_eq!(packets.len(), 1);
+    let packet = &packets[0];
+    assert!(!battle.receive_drake_slow(11, &mut remote, packet, 6000)?);
+    battle.install_control(22, Some(group), 6000);
+    let mut wrong = actor(&pvf, 22, [500, 202, 0])?;
+    assert!(!battle.receive_drake_slow(11, &mut wrong, packet, 6000)?);
+    assert!(battle.receive_drake_slow(11, &mut remote, packet, 6000)?);
+    assert!(remote.objects.take_messages().is_empty());
+    for mut p in [local, remote] {
+        let mut projection = StatusProjection::default();
+        // 原 4C94B0 的两个截断结果由 test_monk_order.py 在独立映像核对。
+        for expected in [779, 780] {
+            assert!(projection.sync_actor_sources(&mut p, Some(vec![]))?);
+            p.on_attributes_changed(true, false)?;
+            assert_eq!(p.runtime.resources.attributes.movement_speed, expected);
+            assert_eq!(p.runtime.attributes.action_speed("[move speed]")?, expected);
+            assert!(!projection.sync_actor_sources(&mut p, None)?);
+            p.install_skills(&pvf, &[[14, 10]])?;
+        }
+    }
     Ok(())
 }
 

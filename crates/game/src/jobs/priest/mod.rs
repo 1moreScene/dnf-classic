@@ -7,11 +7,47 @@ use crate::character::state::{CharacterState, JobState};
 use anyhow::Result;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PriestState {
+    BladeOfPureWhite,
+    DeflectWall,
+    SpearOfVictory,
+    HammerOfContrition,
+    HealWind,
+    GiantSwing,
+    RepeatedSmash,
+    HomeRun,
+    ThrowWeapon,
+    ThrowTalisman,
+    GaleSmash,
+    AtomicSmash,
+    BlueDragon,
+    CuttingDarkness,
     AntiairUpper,
     Smasher,
+    QuakeArea,
+    LuckyStraight,
+    SecondUpper,
     WillDriver,
+    Apocalypse,
+    Ducking,
+    Sway,
+    DuckingAttack,
+    HolyCounter,
+    GorgeousCombination,
+    ChoppingHammer,
+    HurricaneOfJudgement,
+    HurricaneRoll,
+    HeavenlyCombination,
+    DivineCrush,
+    Sidewind,
+    MachineGunJab,
+    BigBangPunch,
+
 }
-super::basic::job_state!(PriestState, AntiairUpper, 20, Smasher, 25, WillDriver, 27);
+super::basic::job_state!(PriestState,
+    BladeOfPureWhite, 36, DeflectWall, 39, SpearOfVictory, 40, HammerOfContrition, 41, HealWind, 52,
+    GiantSwing, 23, RepeatedSmash, 24, HomeRun, 35, ThrowWeapon, 38, ThrowTalisman, 46, GaleSmash, 48, AtomicSmash, 49, BlueDragon, 51, CuttingDarkness, 53,
+     AntiairUpper, 20, Smasher, 25, QuakeArea, 26, WillDriver, 27, Apocalypse, 47, LuckyStraight, 29, SecondUpper, 30,
+    Ducking, 21, Sway, 22, DuckingAttack, 28, HolyCounter, 31, GorgeousCombination, 32, ChoppingHammer, 33, HurricaneOfJudgement, 34, HurricaneRoll, 37, HeavenlyCombination, 42, DivineCrush, 43, Sidewind, 44, MachineGunJab, 45, BigBangPunch, 50);
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -36,10 +72,41 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [100, -300],
     forward: [200, -300],
 };
-pub(super) mod smasher;
+pub(crate) mod exorcist_mastery;
+pub(crate) mod exorcist;
+pub(crate) mod exorcist_magic;
+pub(crate) mod crusader;
+pub(super) mod physical;
+pub(crate) mod cast;
+pub(crate) mod blessing;
+pub(super) mod evil;
+pub(crate) mod smasher;
 pub(super) mod will_driver;
+pub(super) mod monk;
 pub(super) const SMASHER: i32 = 8;
-initial_job!(CNPriest, PriestState, [SMASHER, 9], will_driver::availability);
+initial_job!(CNPriest, PriestState, [43, 44], [SMASHER, 9], [61, 62], [38, 94], [41, 72], [49, 71], [85, 95], [2, 59], [3, 60], [4, 46], [31, 32], [77, 79], [78, 80], [11, 12], [99, 102], availability);
+
+/// 公共允许位和强制表更新后，各分支只补充自己负责的技能。
+pub(crate) fn availability(
+    s: &crate::character::skill_availability::SkillAvailabilityState,
+    access: &mut impl crate::character::skill_availability::SkillAvailabilityAccess,
+) -> Result<()> {
+    cast::availability(s, access)?;
+    will_driver::availability(s, access)?;
+    crusader::attacks::availability(s, access)?;
+    crusader::awakening::availability(s, access)?;
+    crusader::availability(s, access)?;
+    exorcist::availability(s, access)?;
+    monk::availability(s, access)?;
+    // 75C3BE 的 +333C 已切至空手。强制被动也不能把依赖手持武器的动作重新打开。
+    if s.priest_13 {
+        for id in [1, 11, 41, 5, 49, 50, 85, 88, 93] {
+            access.set_optional_skill_enabled(id, false)?;
+        }
+    }
+    Ok(())
+}
+
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {

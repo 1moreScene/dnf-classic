@@ -109,6 +109,10 @@ fn gunner_ranger_rapid_multi_party() -> Result<()> {
             assert!(remote.native_contact_targets().next().is_none());
             assert!(remote.native_contact_only() && shot.native_contact_only());
 
+            // 客户端先处理队员接触，再推进怪物战斗。移动碰撞收尾不得提前注销指定目标的子弹。
+            actor.objects.instances[0].finish_move_collision()?;
+            replica.objects.instances[0].finish_move_collision()?;
+
             // 保留实际命中处理，只排除随机 STUCK。战斗更新负责分派原生接触，测试不手动取走候选。
             actor.runtime.attributes.stuck_on_attack = -1000.;
             // update 已经推进发射帧的物件时钟。观察席在收到 15、尚未收到 13 时走一次正常战斗更新。

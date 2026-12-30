@@ -100,7 +100,12 @@ impl ChargeTime {
         if after_full_ms < 200 {
             return Ok(None);
         }
-        let phase = crate::animation::triangle_phase((after_full_ms - 200) as u64, 100)? as i32;
+        Self::pulse_color(after_full_ms - 200)
+    }
+
+    /// 766F1A、788136 共用 4A2510，实际起始时刻由各自的蓄力状态指定。
+    pub(crate) fn pulse_color(elapsed_ms:i32) -> Result<Option<[u8; 4]>> {
+        let phase = crate::animation::triangle_phase(elapsed_ms.max(0) as u64, 100)? as i32;
         let value = truncate_i32(interpolate_range(255., 220., phase, 100)) as u8;
         Ok(Some([255, value, value, 255]))
     }
@@ -137,15 +142,21 @@ impl ChargeTime {
 
     /// 79A5D2..79A5FE 由收包时间参数计算 43F720 插值及满蓄标志，副本不查询本机输入。
     pub fn resolve(self, elapsed: i32, low: i32, high: i32) -> Result<(i32, bool)> {
-        ensure!(self.limit_ms > 0 && elapsed >= 0, "missing charge time");
+        ensure!(self.limit_ms > 0, "missing charge time");
+        Self::resolve_fixed(self.limit_ms, elapsed, low, high)
+    }
+
+    /// 43F720 → BC7406 先判断经过时间已达上限。固定上限经装备减至零时直接取右端点。
+    pub(crate) fn resolve_fixed(limit: i32, elapsed: i32, low: i32, high: i32) -> Result<(i32, bool)> {
+        ensure!(limit >= 0 && elapsed >= 0, "invalid charge time");
         Ok((
             truncate_i32(interpolate_range(
                 low as f32,
                 high as f32,
                 elapsed,
-                self.limit_ms,
+                limit,
             )),
-            elapsed >= self.limit_ms,
+            elapsed >= limit,
         ))
     }
 }

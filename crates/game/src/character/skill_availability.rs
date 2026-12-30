@@ -17,6 +17,9 @@ pub struct SkillAvailabilityState {
     /// 只读取已经接收的 05 参数，不提前采样请求队列里的下一动作。
     #[cfg_attr(feature = "probe", serde(default, skip_serializing_if = "Option::is_none"))]
     pub first_state_argument: Option<i32>,
+    /// 75C3BE 从意念驱动物件实际落地或回收后的武器状态刷新。
+    #[cfg_attr(feature = "probe", serde(default))]
+    pub priest_13: bool,
     pub damage_phase: DamagePhase,
     pub jump_phase: JumpPhase,
     pub jump_attack_count: i32,
@@ -157,6 +160,32 @@ impl super::runtime::CharacterRuntime {
                 self.resources.motions.motion_snapshot().is_some_and(|m| m.frame >= frame)
             });
             skill.set_enabled_for_state(open, &mut self.checker)?;
+        }
+        Ok(())
+    }
+
+    /// 702A7B、702C07 与接枪窗口：仲裁前按当前动作帧同时开放技能指令及对应基本键。
+    /// 只改允许位，按住、松开和方向指令优先级仍由同一个 CNCommandChecker 处理。
+    pub(crate) fn set_follow_up_commands(
+        &mut self,
+        index: i32,
+        start: i32,
+        commands: &[BasicCommand],
+    ) -> Result<()> {
+        if !self.controlling {
+            return Ok(());
+        }
+        self.set_follow_up_frame(index, Some(start))?;
+        let open = self.skills.skills.get(&index).is_some_and(|s| s.enabled_for_state);
+        let mut access = SkillAvailabilityContext {
+            skills: &mut self.skills,
+            entries: &self.skill_input.entries,
+            checker: &mut self.checker,
+            bindings: &mut self.bindings,
+            modifier: None,
+        };
+        for &command in commands {
+            access.set_basic_enabled(command, open)?;
         }
         Ok(())
     }

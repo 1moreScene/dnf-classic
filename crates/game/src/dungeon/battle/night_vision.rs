@@ -44,9 +44,7 @@ impl Monster {
 
         // 5090B4 → 84A940。接令时两轴均被裁掉，先面向开关再请求出招。
         let [x, y, _] = self.position();
-        let arriving = self.kagel_chasing_switch()
-            && self.pending_walk(now).is_none()
-            && self.native_ai_mode.destination_stopped();
+        let arriving = self.kagel_chasing_switch() && self.destination_callback_due(now);
         if arriving {
             self.right = x <= target[0];
             // 84A9F4 在派生回调末尾调用 501570，无论是否有亮灯都退出模式 25。

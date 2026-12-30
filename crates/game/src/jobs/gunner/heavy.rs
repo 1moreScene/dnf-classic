@@ -87,7 +87,7 @@ pub(in crate::jobs) struct Heavy {
     count: i32,
     maximum: i32,
     pending: Option<[u16; 2]>,
-    caught: Option<([u16; 2], i32)>,
+    caught: super::GrabShotTarget<([u16; 2], i32)>,
     close: std::sync::OnceLock<bool>,
     impact_ms: std::sync::Mutex<Option<i32>>,
     bounce: EffectClip,
@@ -284,7 +284,7 @@ impl Heavy {
             count: 0,
             maximum: 0,
             pending: None,
-            caught: None,
+            caught: super::GrabShotTarget::Empty,
             close: Default::default(),
             impact_ms: Default::default(),
             bounce: EffectClip::load(a, "common/hiteffect/animation/knocksmall.ani")?,
@@ -310,10 +310,11 @@ impl Heavy {
     pub(in crate::jobs) fn firing_gatling(&self) -> bool {
         self.skill == GATLING && self.stage == Stage::Firing
     }
-    /// 722749 在射击阶段复查 12，首个射击帧也须在按键仲裁前启用指令。
+    /// 702A7B…702ABA 在 12 的射击阶段同步开放 +2304、+2330 和技能指令。
     pub(in crate::jobs) fn prepare_commands(&self, r: &mut CharacterRuntime) -> Result<()> {
+        use crate::character::skill_availability::BasicCommand;
         if self.firing_gatling() && r.movement.pause_kind != PauseKind::Full {
-            r.set_follow_up_frame(GATLING, Some(0))?;
+            r.set_follow_up_commands(GATLING, 0, &[BasicCommand::Attack, BasicCommand::Jump])?;
         }
         Ok(())
     }
@@ -429,7 +430,7 @@ impl Heavy {
             && matches!(next.arguments.as_slice(), [BBQ, _, _]);
         if !continues && !confirm {
             self.pending = None;
-            self.caught = None;
+            self.caught = super::GrabShotTarget::Empty;
             self.stage = Stage::Idle;
         }
         Ok(())
@@ -473,7 +474,7 @@ impl Heavy {
         );
         let end = phase == 1 && self.stage == Stage::Firing;
         ensure!(
-            id != BBQ || self.caught.is_some() && !end,
+            id != BBQ || self.caught.shot().is_some() && !end,
             "missing BBQ target"
         );
         self.skill = id;
@@ -659,7 +660,9 @@ impl Heavy {
         };
         self.pending = None;
         self.skill = BBQ;
-        self.caught = confirmed.map(|id| (id, r.resources.now_ms));
+        self.caught = confirmed.map_or(super::GrabShotTarget::Empty, |id| {
+            super::GrabShotTarget::Held((id, r.resources.now_ms))
+        });
         self.close.take();
         *self.impact_ms.get_mut().unwrap() = None;
         self.bounced = false;
@@ -715,7 +718,7 @@ impl Heavy {
     }
     /// 20 → 26 → 26 之间传递同一目标，普通回收不依赖创建者的当前动作。
     pub(in crate::jobs) fn target(&self) -> Option<u32> {
-        self.caught.map(|(id, _)| key(id))
+        self.caught.held().map(|(id, _)| key(id))
     }
     /// 9447B5 → 946D55 → 729440，受体当前有效的拘束接收 13，包括 STUCK 与其他攻击者。
     pub(in crate::jobs) fn impact(&self, id: u32, now_ms: i32) {
@@ -724,9 +727,9 @@ impl Heavy {
         }
     }
     /// 受体死亡或离场时解绑，不能让新对象沿用旧的抓取关系。
-    pub(in crate::jobs) fn lost(&mut self, id: u32) {
+    pub(in crate::jobs) fn lost(&mut self, id: u32, controlling: bool) {
         if self.target() == Some(id) {
-            self.caught = None;
+            self.caught.release(controlling);
         }
     }
     /// 5D11C0…5D12D3 只在绑定时用受体的底面试探一次，随后位移与子弹共用 +37AC。
@@ -737,7 +740,7 @@ impl Heavy {
         mut foot: crate::world::CollisionFootprint,
         floating_height: i32,
     ) {
-        if self.caught.is_some() {
+        if self.caught.held().is_some() {
             self.close.get_or_init(|| {
                 let [x, y, _] = r.position();
                 foot.position = [
@@ -761,7 +764,7 @@ impl Heavy {
         _origin: [i32; 3],
         height: i32,
     ) -> Option<[i32; 3]> {
-        let (target, start) = self.caught?;
+        let (target, start) = self.caught.held()?;
         if key(target) != id || r.hp.dead {
             return None;
         }
@@ -1022,7 +1025,7 @@ impl Heavy {
         if self.skill == STINGER {
             return self.advance_stinger(r, e);
         }
-        if self.skill == BBQ && self.stage != Stage::Knee && self.caught.is_none() {
+        if self.skill == BBQ && self.stage != Stage::Knee && self.caught.shot().is_none() {
             if r.controlling {
                 r.queue
                     .request(CharacterState::Standing, vec![], 0, true, false);
@@ -1032,7 +1035,7 @@ impl Heavy {
         // 5D1380…5D14F8，在第一段受阻轨迹末尾按受体朝向登记一次独立的撞击动画。
         if !self.bounced
             && self.close.get() == Some(&true)
-            && let Some((target, start)) = self.caught
+            && let Some((target, start)) = self.caught.held()
             && r.resources.now_ms.wrapping_sub(start) >= 610
         {
             let [x, y, z] = r.position();
@@ -1212,7 +1215,7 @@ impl Heavy {
             "character/gunner/effect/animation/hiteffect/gatlingup.ani"
         });
         if mode == 2 {
-            let target = self.caught.context("missing aerial target")?.0;
+            let target = self.caught.shot().context("missing aerial target")?.0;
             o.start_aerial(target, self.close.get() == Some(&true), receive);
         }
         Ok(())

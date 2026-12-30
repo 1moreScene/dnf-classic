@@ -46,6 +46,9 @@ pub struct CharacterAttributes {
     pub(crate) pvp: Option<[f32; 13]>,
     #[serde(skip)]
     reference_scales: [f32; 2],
+    /// HP 紧凑记录和已安装的基础部分，不含装备、状态和追加点数。
+    #[serde(skip)]
+    compact_hp: (i32, i32),
     values: BTreeMap<String, AttributeValue>,
     #[serde(skip)]
     pub(super) status_modifiers: super::active_status::StatusModifiers,
@@ -110,7 +113,7 @@ impl CharacterAttributes {
         };
         let mut result = Self::from_record(doc, level, growth, &record, 100)?;
         let row = table.row(level.into());
-        result.set_base("[hp max]", record.scaled_hp(row[2]))?;
+        result.register_hp_scale(row[2])?;
         for (&tag, &scale) in ATTRIBUTE_TAGS[2..6].iter().zip(&row[3..7]) {
             let base = result.get(tag)?.base;
             result.set_base(tag, truncate_i32(f64::from(base as f32) * f64::from(scale)))?;
@@ -181,9 +184,31 @@ impl CharacterAttributes {
         level: i8,
         profile: &dnf_pvf::monster::ai::character::Profile,
     ) -> Result<Self> {
+        Self::from_apc_scaled(archive, level, profile, 1.)
+    }
+
+    /// B091AF → 4DE438 取登记时的塔内倍率，在原十分位 HP 上运算。重穿装备时仍从 AIC 开始。
+    pub(crate) fn from_apc_scaled(
+        archive: &Archive, level: i8, profile: &dnf_pvf::monster::ai::character::Profile, hp_scale: f32,
+    ) -> Result<Self> {
         let (_, doc) = Document::for_job(archive, profile.identity.job)?;
         let record = super::attribute_record::AttributeRecord::for_apc(&doc, level, profile)?;
-        Self::from_record(&doc, level, profile.identity.growth, &record, 100)
+        let mut attributes = Self::from_record(&doc, level, profile.identity.growth, &record, 100)?;
+        attributes.register_hp_scale(hp_scale)?;
+        // 4BFD7C 在逐件累加装备前调 +374。换装同样从新建的属性记录开始。
+        if profile.equipment_status_from_level.unwrap_or_default() != 0 {
+            attributes.add_apc_equipment(profile.identity.job, profile.armor_subtype);
+        }
+        Ok(attributes)
+    }
+
+    /// 4DE438 只替换原始 HP 贡献。重入、重新登记等级时不能把已经放大的值再乘一次。
+    pub(crate) fn register_hp_scale(&mut self, scale: f32) -> Result<()> {
+        let (raw, last) = self.compact_hp;
+        let hp = super::attribute_record::AttributeRecord::scale_hp(raw, scale);
+        self.add_base("[hp max]", hp.wrapping_sub(last))?;
+        self.compact_hp.1 = hp;
+        Ok(())
     }
 
     /// 在更新后的成长记录上应用体力，避免沿用上次收到详情时的旧四维。
@@ -235,6 +260,7 @@ impl CharacterAttributes {
             declarations,
             pvp: None,
             reference_scales: [1.; 2],
+            compact_hp: (record.raw_hp(), record.base(0, stamina)),
             stamina,
             status_modifiers: Default::default(),
             element_tolerances: Vec::new(),
@@ -425,6 +451,20 @@ impl CharacterAttributes {
             (f64::from(current) + f64::from(amount) * f64::from(unit)) as f32,
         )
     }
+    /// 5ACBDB 按 +E8 起的八字节行寻址，5ACC0A 在当前值的位表示上做整数加法。
+    /// 第 17 行恰与 4BD22B 读取的 +170 首个单精度倍率相同，不能解释成另一项整数抗性。
+    pub(crate) fn add_resistance_row(&mut self, index: usize, amount: i32) -> Result<()> {
+        const FIRST: usize = 19;
+        const COUNT: usize = (0x170 - 0xe8) / 8;
+        ensure!(index <= COUNT, "invalid resistance row");
+        if index < COUNT {
+            return self.add_base(ATTRIBUTE_TAGS[FIRST + index], amount);
+        }
+        let tag = ATTRIBUTE_TAGS[FIRST];
+        let bits = self.values.get(tag).context("missing resistance")?.multiplier.to_bits();
+        self.set_multiplier(tag, f32::from_bits(bits.wrapping_add_signed(amount)))
+    }
+
     /// 原属性记录拥有独立倍率；调用者必须提供已由所属机制求出的值。
     pub fn set_multiplier(&mut self, tag: &str, multiplier: f32) -> Result<()> {
         ensure!(
@@ -493,4 +533,29 @@ pub fn declaration_storage(value: f64) -> i32 {
     } else {
         scaled + 0.5
     })
+}
+
+impl CharacterAttributes {
+    /// 4CF8A0 从实际职业、等级和模板防具类型追加攻防。4CE440 和 4CE740 建两张独立的系数表。
+    fn add_apc_equipment(&mut self, job: u8, armor: i32) {
+        let level = f64::from(self.level);
+        // 4CE680、4CE6E0 在加常数前把等级乘积存回单精度。魔法师两列的权重互换。
+        let rates = if job == 3 { [0.9_f32, 1.] } else { [1., 0.9_f32] };
+        for (attack, rate) in self.weapon_attack.iter_mut().zip(rates) {
+            let growth = (f64::from(rate) * 8. * level) as f32;
+            attack.add_base(truncate_i32(20. + f64::from(growth)));
+        }
+        // 4CEBF0、4CF9A1…4CFB65 按部位分别截断。防具类型越界时只保留首饰。
+        let parts = [0.3_f32, 0.2, 0.25, 0.15, 0.1, 0.5, 0.3, 0.2];
+        let armor_rates = [0.1_f32, 0.2, 0.3, 0.4, 0.5];
+        for (i, weight) in parts.into_iter().enumerate() {
+            let (kind, rate, base) = if i < 5 {
+                let Some(&rate) = armor_rates.get(armor as usize) else { continue };
+                (0, rate, 400.)
+            } else {
+                (1, 0.2_f32, 800.)
+            };
+            self.equipment_defense[kind].add_base(truncate_i32(f64::from(rate * weight) * base * level));
+        }
+    }
 }

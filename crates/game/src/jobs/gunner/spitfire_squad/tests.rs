@@ -201,6 +201,22 @@ fn spitfire_squad_cross_shoot() -> Result<()> {
                         );
                     }
                 }
+                // 模拟同一网络批次到达，多个受体各自有创建资料规定的次数。重传不占用下一轮。
+                let o = &mut peer.objects.instances[0];
+                for key in [41, 42] {
+                    for n in 0..=body[4] {
+                        let hit = dnf_protocol::peer::HitPacket {
+                            attacker: p.identity,
+                            target: [0x211, key],
+                            contact_x_bits: (o.position()[0] as f32).to_bits(),
+                            contact_remaining: [300, 85, 20, 0, 10],
+                            stuck: false,
+                            random_seed: n.into(),
+                        };
+                        assert_eq!(o.register_monster_contact(key.into(), &hit), n < body[4]);
+                        assert!(!o.register_monster_contact(key.into(), &hit));
+                    }
+                }
                 if level == 1 {
                     for actor in [&mut host, &mut peer] {
                         cross_hit(&a, actor, now, base * (100 + bonus) / 100)?;

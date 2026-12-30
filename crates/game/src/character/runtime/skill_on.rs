@@ -18,6 +18,19 @@ fn buff_kind(job: i32, skill: i32) -> Option<u8> {
 }
 
 impl PartyBuffs {
+    /// 4DB680 的六种祝福由受体持有。同步读已登记的普通附加和仍在场的外部实例。
+    pub(crate) fn from_target(r: &super::CharacterRuntime) -> Self {
+        let mut buffs = r.skill_effects.party_buffs();
+        for id in [7, 19, 20, 21, 45, 53] {
+            if let Some(category) = buff_kind(4, id)
+                && r.common_skills.has_buff_category(category)
+            {
+                buffs.0 |= 1 << category;
+            }
+        }
+        buffs
+    }
+
     /// 53BFA5 对选中的队员检查该类附加对象的存活数量是否大于零。
     pub fn has(self, job: i32, skill: i32) -> bool {
         buff_kind(job, skill).is_some_and(|kind| self.0 & (1 << kind) != 0)
@@ -50,6 +63,8 @@ pub struct SkillEffects {
     pub(crate) baek_ho_x: Option<i32>,
     /// 7583E8 初值为一，75E0DF 切换。这里存储 75BE84 取反后的判定。
     pub priest_13: bool,
+    /// 77977F 为当前临时动作缓存急速闪避时限和原千分点。
+    pub(crate) quick_parry: Option<(i32,i32)>,
 }
 
 impl SkillEffects {
@@ -109,6 +124,31 @@ impl SkillEffects {
     }
 }
 
+/// 75BCF0 的落点参数。使用时再查当前物件和 S1，不缓存随装备、附加和落点而变的结果。
+pub(crate) struct BaekhoPlacement {
+    owner: Option<[u16; 2]>,
+    position: [i32; 3],
+    offset: Option<i32>,
+}
+
+impl BaekhoPlacement {
+    /// 同一来源的白虎按 XY 平面计算。第一次遇到存活实例时才读技能列，之后沿用本次读值。
+    pub(crate) fn available(&self, world: &crate::passive_object::ObjectWorld,
+        skill: &crate::skill::CNRDSkill, modifier: &mut crate::skill::SkillModifierChain) -> Option<bool> {
+        let Some(owner) = self.owner else { return Some(true) };
+        let mut objects = world.owned_skill_objects(24020, Some(owner)).peekable();
+        if objects.peek().is_none() { return Some(true); }
+        let radius = skill.static_data(1, Some(modifier));
+        let mut center = self.position;
+        center[0] += self.offset?;
+        Some(!objects.any(|o| {
+            let mut p = o.position();
+            p[2] = center[2];
+            crate::character::equipment_effects::object_distance(center, p) <= radius
+        }))
+    }
+}
+
 impl crate::jobs::player::PlayerCharacter {
     /// 6DB380、703C60 和 75BCF0 的对象检查都要求 +198 指向自身。场景中已销毁的实例不参与查询。
     fn owned_skill_objects(&self, index: u32) -> impl Iterator<Item = [i32; 3]> + '_ {
@@ -130,10 +170,39 @@ impl crate::jobs::player::PlayerCharacter {
             return self.objects.instances.iter().any(|o|!o.dead && o.mage_chaser.as_ref().is_some_and(|c|
                 c.phase==2 && crate::passive_object::CNChaser::SKILLS[c.group]==id));
         }
-        if job == 0 && matches!(id, 47 | 52) && self.runtime.common_skills.active(id) {
+        // 75BDDE…75BE74 从当前角色的 +3E8 取实例。579077 写入 +4 的是受体，
+        // 579095 的 +38 才是施放者。此处没有类别过滤，队友交付的附加同样参与。
+        if (job, id) == (4, 22)
+            && (self.runtime.common_skills.has_live_appendage()
+                || self.runtime.appendages.has_live_appendage()
+                || self.runtime.has_live_recovery_appendage())
+        {
+            return true;
+        }
+        // 77D730、7358E0 查询当前存活的职业附加。与职业切换、解除和到期使用同一份实例。
+        if matches!((job, id), (0, 18 | 47 | 52 | 76 | 84) | (3, 37))
+            && self.runtime.common_skills.active(id)
+        {
             return true;
         }
         self.runtime.skill_effects.check(job, id)
+    }
+
+    /// 75C197 与 76739A 用实际朝向和角色坐标，先保存落点，匹配到使用请求才扫描物件。
+    pub(crate) fn baekho_placement(&self) -> BaekhoPlacement {
+        let offset = self.exorcist.as_ref().map(|e|e.fields.baekho_x()).or(self.runtime.skill_effects.baek_ho_x);
+        let right = self.runtime.resources.facing == crate::character::movement::MovementDirection::Right;
+        BaekhoPlacement {
+            owner: self.runtime.network_identity,
+            position: self.runtime.position(),
+            offset: offset.map(|dx| if right { dx } else { -dx }),
+        }
+    }
+
+    /// 75C197 的 APC 试用和 7673FE 的玩家提交共用同一检查。
+    pub(crate) fn can_place_baekho(&mut self) -> Option<bool> {
+        self.baekho_placement().available(&self.objects, self.runtime.skills.skills.get(&70)?,
+            &mut self.skill_environment.modifier)
     }
 
     /// 4E9AD0 先检查等级、冷却、MP。AI 跳过玩家次数和背包，再分派各职业 +770。
@@ -159,22 +228,7 @@ impl crate::jobs::player::PlayerCharacter {
                 .runtime
                 .skill_effects
                 .grenade_ready(id, self.runtime.elapsed_ms()),
-            (4, 70) => {
-                let radius = skill.static_data(1, Some(&mut self.skill_environment.modifier));
-                let mut center = self.runtime.position();
-                let offset = self.runtime.skill_effects.baek_ho_x?;
-                center[0] += if self.runtime.resources.facing
-                    == crate::character::movement::MovementDirection::Right
-                {
-                    offset
-                } else {
-                    -offset
-                };
-                !self.owned_skill_objects(24020).any(|mut p| {
-                    p[2] = center[2];
-                    crate::character::equipment_effects::object_distance(center, p) <= radius
-                })
-            }
+            (4, 70) => self.can_place_baekho()?,
             _ => true,
         })
     }

@@ -19,7 +19,7 @@ pub(super) struct Order {
 }
 impl Order {
     /// 544DC0 正时长才启动计时，546CA7 在达到时长时一并撤销命令与指定目标。
-    fn new(command: i32, duration: i32, focus: Option<[u16; 2]>, now: i32) -> Self {
+    pub(super) fn new(command: i32, duration: i32, focus: Option<[u16; 2]>, now: i32) -> Self {
         Self {
             command,
             focus,
@@ -37,6 +37,16 @@ pub(super) struct Execution {
     vars: BTreeMap<String, i32>,
 }
 impl Monster {
+    /// AED88D…AED8EE 由受体控制端直接提交状态 8。此处使用已抽出的原槽，不再经过 34h 待机门。
+    pub(super) fn directed_attack(&mut self, index: i32, now: i32) -> Result<()> {
+        if let Ok(index) = usize::try_from(index)
+            && let Some(slot) = self.data.attack_slot(index)
+        {
+            self.switch(State::Attack(slot), now)?;
+        }
+        Ok(())
+    }
+
     /// 切换动作时重置次数和执行时间，仅为带消息的动作分配执行状态。
     pub(super) fn start_commands(&mut self, now: i32) {
         self.commands = self.attack_body().messages.as_ref().map(|program| {
@@ -175,10 +185,12 @@ impl Battle {
         if !pending {
             return;
         }
-        let objects: Vec<_> = self
-            .monsters
-            .iter()
-            .filter_map(Monster::object_candidate)
+        // AFE35E…AFE3B9 的 CHARACTER 从活动表选 111h，不能只提供 211h。
+        // 角色沿用本帧 ACT 快照。怪物取更新后的实例，避免把旧坐标或已注销对象重复计数。
+        let objects: Vec<_> = player.objects.action_scene().iter()
+            .filter(|c| matches!(c.kind, action::Kind::Character(_) | action::Kind::Apc))
+            .copied()
+            .chain(self.monsters.iter().filter_map(Monster::object_candidate))
             .collect();
         let mut out = vec![];
         for m in &mut self.monsters {
@@ -381,6 +393,12 @@ impl Battle {
                 }
             }
             _ if m.state == State::ComeIn => {}
+            Command::Restore(n, percent) if controller == self.roster.local => {
+                m.assign_act_hp(super::act::restored(m.hp, m.max_hp(), n, percent), now)?;
+            }
+            Command::AttackAction(action::Number::Fixed(index), false) if controller == self.roster.local => {
+                m.directed_attack(index, now)?;
+            }
             Command::SetAction(action::ActionTarget::Stand) if controller == self.roster.local => {
                 m.switch(State::Waiting, now)?;
             }

@@ -443,14 +443,20 @@ fn main() -> Result<()> {
                 contact_x_bits: 0,
                 contact_remaining: [0; 5],
                 random_seed: 0,
-                stuck: false,
+                stuck: step["stuck"].as_bool().unwrap_or(false),
             };
             let before = target.runtime.hp.value;
             let body = packet.encode_body();
             let packet = HitPacket::decode_body(&body)?;
             let hit =
                 receive_initial_character_hit(&packet, &mut actor.player, &mut target, &rules)?;
+            let pos = target.runtime.position();
+            let r = &mut target.runtime.resources;
+            r.statuses.advance_visuals(&archive, &mut target.particles, pos, true, r.now_ms)?;
+            let weakness_layers = r.statuses.layers()
+                .filter(|l| l.path.contains("/weakness")).map(|l| &l.path).collect::<Vec<_>>();
             results.push(json!({
+                "weakness_layers": weakness_layers,
                 "attacks": attacks,
                 "base_attacks": base_attacks,
                 "sources": actor.player.runtime.resources.equipment_attacks,

@@ -378,10 +378,7 @@ impl Gunner {
         res: &CharacterResources,
         identity: Option<[u16; 2]>,
     ) -> Result<bool> {
-        if !c.controlling
-            || c.pause_kind == PauseKind::Full
-            || self.ammo.kind != GunnerWeapon::HandCannon
-        {
+        if !c.controlling || c.pause_kind == PauseKind::Full {
             return Ok(false);
         }
         // 724CEA 只在发动时匹配键组。状态 28 转入普攻拔枪后，重复匹配会清空 724ED7 要检查的原按键。
@@ -405,7 +402,9 @@ impl Gunner {
             }
             return Ok(false);
         }
-        Ok(basic::ground_skill_allowed(c)
+        // 724D08 只限制首次发动。724DEB…724ED7 的松键和超时检查不再读取武器。
+        Ok(self.ammo.kind == GunnerWeapon::HandCannon
+            && basic::ground_skill_allowed(c)
             && self.cannon.input.matched(input, ID)?
             && basic::request_matched_skill(
                 input,
@@ -456,18 +455,16 @@ impl Gunner {
     }
     /// 对手机长按提示扣除拔枪前摇，满蓄后保留松开窗口。
     pub(in crate::jobs) fn cannon_hold(&self, r: &CharacterRuntime) -> Option<SkillHold> {
-        (self.ammo.kind == GunnerWeapon::HandCannon).then(|| {
-            if matches!(self.current, Stage::Drawing { skill: Some(ID) }) {
-                SkillHold::active(0, 0)
-            } else if self.aiming_cannon() {
-                SkillHold::active(
-                    (ChargeTime::elapsed(&r.resources) - self.cannon.draw).max(0),
-                    self.cannon.full_ms,
-                )
-            } else {
-                SkillHold::default()
-            }
-        })
+        if matches!(self.current, Stage::Drawing { skill: Some(ID) }) {
+            Some(SkillHold::active(0, 0))
+        } else if self.aiming_cannon() {
+            Some(SkillHold::active(
+                (ChargeTime::elapsed(&r.resources) - self.cannon.draw).max(0),
+                self.cannon.full_ms,
+            ))
+        } else {
+            (self.ammo.kind == GunnerWeapon::HandCannon).then(SkillHold::default)
+        }
     }
 }
 impl PlayerCharacter {

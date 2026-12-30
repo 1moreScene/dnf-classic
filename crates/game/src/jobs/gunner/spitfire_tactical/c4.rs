@@ -10,9 +10,9 @@ use crate::{
     combat::target_kind::TargetKind,
     jobs::{
         gunner::GunnerState,
-        player::{EffectAnimation, PlayerCharacter, StationaryEffect},
+        player::{EffectAnimation, PlayerCharacter},
     },
-    passive_object::EffectClip,
+    passive_object::{EffectClip, GraphicObject, GraphicReference},
     skill::CoolTimeRequest,
 };
 use dnf_protocol::peer::SkillEffectPacket;
@@ -517,17 +517,17 @@ impl PlayerCharacter {
         } else {
             c.expected = Some((p, key, at));
         }
+        // 70AB3C…70ABA4：命中图形只在登记时引用受体，独立播放，不跟随炸弹。
         let [x, _, z] = contact.center();
-        self.effects.stationary.push(StationaryEffect {
-            behind_body: false,
-            slot: None,
-            clip_ground: false,
-            variation: [0; 2],
-            path: c.hit.path.into(),
-            animation: c.hit.start(r.resources.now_ms)?,
-            mirrored: r.resources.facing == Direction::Left,
-            position: [x, at[1], z],
-        });
+        self.objects.effects.push(c.hit.referenced(
+            r.resources.now_ms,
+            [x, at[1], z],
+            r.resources.facing == Direction::Right,
+            Some(GraphicReference {
+                object: GraphicObject::Network(target),
+                before: false,
+            }),
+        )?);
         c.attached = true;
         Ok(())
     }

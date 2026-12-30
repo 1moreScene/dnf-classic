@@ -812,7 +812,7 @@ impl CNRDSkill {
         if self.data.maintain_mp.is_empty() || (if level == -1 { self.level } else { level }) == 0 {
             return Ok(0.0);
         }
-        let rate = self.mp_multiplier(owner);
+        let rate = self.mp_multiplier(owner, None);
         ensure!(rate.is_finite(), "non-finite skill MP multiplier");
         Ok(owner.modifier.modify(
             truncate_i32(f64::from(base) * f64::from(rate)),
@@ -822,22 +822,38 @@ impl CNRDSkill {
         ) as f32)
     }
     /// 5631F0 和 563340 都先将技能倍率与武器 MP 倍率的乘积写回单精度。
-    fn mp_multiplier(&self, owner: &SkillOwner<'_>) -> f32 {
+    fn mp_multiplier(&self, owner: &SkillOwner<'_>, reduction: Option<i32>) -> f32 {
+        // 761BC0…761BDC 临时改变被取消技能的原倍率，在乘武器倍率之前仅作一次单精度写回。
+        let skill_rate = reduction.map_or(self.mp_cost_rate, |percent| {
+            // 72B425…72B43D 将临时倍率的负值归零。
+            ((f64::from(100_i32.wrapping_sub(percent))
+                * f64::from(self.mp_cost_rate)
+                * f64::from(0.01_f32)) as f32).max(0.)
+        });
         let weapon = match self.data.weapon_effect_type {
             WeaponEffectType::None => 1.,
             WeaponEffectType::Physical => owner.weapon_multipliers[0],
             WeaponEffectType::Magical => owner.weapon_multipliers[2],
         };
-        owner.skill_mp_multiplier * self.mp_cost_rate * weapon
+        owner.skill_mp_multiplier * skill_rate * weapon
     }
     /// 原 5631F0：技能自身 MP 倍率、武器倍率、指令优惠、整数截断、所有者修正依次执行。
     pub fn mp_cost(&self, level: i32, owner: Option<&mut SkillOwner<'_>>) -> Result<i32> {
+        self.mp_cost_with_reduction(level, owner, None)
+    }
+    /// 761B00 与 5631F0。折扣以临时值传入，成功、失败和预检均不改动持久倍率。
+    pub(crate) fn mp_cost_with_reduction(
+        &self,
+        level: i32,
+        owner: Option<&mut SkillOwner<'_>>,
+        reduction: Option<i32>,
+    ) -> Result<i32> {
         let base = self.table_value(&self.data.consume_mp, level);
         let Some(owner) = owner else { return Ok(base) };
         if self.data.consume_mp.is_empty() || (if level == -1 { self.level } else { level }) == 0 {
             return Ok(0);
         }
-        let mut rate = self.mp_multiplier(owner);
+        let mut rate = self.mp_multiplier(owner, reduction);
         if self.command_advantage && self.data.command_mp_reduction > 0 {
             rate = (f64::from(rate) - f64::from(self.data.command_mp_reduction) * 0.001_f64) as f32;
         }

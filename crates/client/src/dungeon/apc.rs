@@ -58,13 +58,31 @@ impl ActorView {
 fn checks_contacts(source: &PlayerCharacter, target: &PlayerCharacter) -> bool {
     source.runtime.controlling || target.runtime.controlling
         && target.runtime.network_identity.is_some_and(|id| {
-            source.objects.instances.iter().any(|o| !o.dead && !o.triggered_contact()
+            source.smasher_target()==Some(id) || source.objects.instances.iter().any(|o| !o.dead && !o.triggered_contact()
                 && o.target_controls_contact(id))
         })
 }
 
+#[cfg(test)]
 /// 接收包只匹配已有对象。发起时不能因受体有场地判定权而扫描远端主体和普通子弹。
 pub(super) fn contacts(
+    score: Option<&mut dnf_game::dungeon::score::Score>,
+    source: &mut PlayerCharacter,
+    target: &mut PlayerCharacter,
+    rules: &DamageRules,
+    last: &mut Option<i32>,
+    stuck: &mut i32,
+    direct: Option<CollisionBox>,
+    received: Option<&HitPacket>,
+    now: i32,
+    effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
+) -> Result<Vec<HitPacket>> {
+    team_contacts([0,1],score,source,target,rules,last,stuck,direct,received,now,effects)
+}
+
+/// 4FB700 在请求 13 及回放前按真实来源分别应用关系附加，保留同队 APC 的实际组号。
+fn team_contacts(
+    teams: [i32;2],
     mut score: Option<&mut dnf_game::dungeon::score::Score>,
     source: &mut PlayerCharacter,
     target: &mut PlayerCharacter,
@@ -90,7 +108,8 @@ pub(super) fn contacts(
             }
             if object
                 .as_ref()
-                .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none() || o.device_attack() || o.fairy().is_some())
+                .is_some_and(|o| o.dead || (received.is_none() && !o.attack_enabled)
+                    || o.attack.is_none() || o.device_attack() || o.fairy().is_some())
             {
                 continue;
             }
@@ -103,26 +122,33 @@ pub(super) fn contacts(
                 if Some(packet.attacker) != id {
                     continue;
                 }
-                if let Some(o) = object.as_deref_mut() && o.native_contact_only() {
-                    // 角色和 APC 共用 13 的单次消费，身份不符不得耗掉真正受体的命中。
-                    if target.runtime.network_identity != Some(packet.target)
-                        || !o.accept_character_contact(packet)
-                    {
-                        continue;
-                    }
+                // 先核对受体，再消费指定接触或持续攻击。接收时不依赖本席预警动画的结束位。
+                if let Some(o) = object.as_deref_mut()
+                    && (target.runtime.network_identity != Some(packet.target)
+                        || !o.accept_character_notification(packet))
+                {
+                    continue;
                 }
                 // 6F21F5、6EFD24 仍检查 STUCK。绑定受体一次只消费一拳，物件保留独立的命中历史。
                 if object.is_none() {
                     let checked=source.checked_direct_hit();
-                    if (checked || source.grab_target().is_some())
-                        && (target.runtime.network_identity!=Some(packet.target)
-                            || (packet.stuck && !checked) || !source.receive_direct(packet.target)) {
+                    if source.smasher_throwing(packet.target) {
+                        if !source.receive_smasher_direct(packet) {break;}
+                    } else if (checked || source.home_run_confirmation(packet.target)
+                        || source.grab_target().is_some() && !source.smasher_dashing()
+                            && !source.held_knee_contact(packet.target)
+                            && source.direct_hit_flags() != [true, false])
+                        && (packet.stuck && !checked
+                            || !crate::actor_hit::accept_direct_hit(source, target, packet)?) {
                         break;
                     }
                 }
                 packet.clone()
             } else {
-                if !source.runtime.controlling && !object.as_deref().is_some_and(|o| {
+                // 75DB6E 的虎袭只放行已确认受体的直击，旁边的角色与其他物件仍走原控制端。
+                let thrown=object.is_none() && direct.is_some() && target.runtime.controlling
+                    && source.smasher_target().is_some_and(|id|Some(id)==target.runtime.network_identity);
+                if !source.runtime.controlling && !thrown && !object.as_deref().is_some_and(|o| {
                     target.runtime.network_identity.is_some_and(|id| o.target_controls_contact(id))
                 }) {
                     continue;
@@ -136,7 +162,7 @@ pub(super) fn contacts(
                     target,
                     object.as_deref_mut(),
                     contact,
-                    [0,1],
+                    teams,
                     HitTiming {
                         last_hit: *last,
                         last_stuck: stuck,
@@ -205,7 +231,11 @@ pub(super) fn exchange(
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
-    if !enemies(a, actor) || a.acknowledged || a.unsummoning() {
+    let hero_team=actor.runtime.pvp_group.unwrap_or(0);
+    let enemy=enemies(a,actor);
+    let attack_apc=actor.runtime.damage.enemy_relation(hero_team,a.team,enemy);
+    let attack_actor=a.player.runtime.damage.enemy_relation(a.team,hero_team,enemy);
+    if !attack_apc && !attack_actor || a.acknowledged || a.unsummoning() {
         return Ok(vec![]);
     }
     // 5C5110 的跟随和解除也要在非施放端执行。致死或施放者中断时先解除状态九。
@@ -221,9 +251,9 @@ pub(super) fn exchange(
         return Ok(vec![]);
     }
     let mut hits = vec![];
-    if received.map_or_else(|| checks_contacts(actor, &a.player), |p| p.target == a.identity()) {
+    if attack_apc && received.map_or_else(|| checks_contacts(actor, &a.player), |p| p.target == a.identity()) {
         let previous = a.player.runtime.hp.value;
-        hits = contacts(
+        hits = team_contacts([hero_team.into(),a.team.into()],
             score,
             actor,
             &mut a.player,
@@ -241,13 +271,13 @@ pub(super) fn exchange(
             a.event(actor, previous, true, false, now)?;
         }
     }
-    if !a.player.runtime.hp.dead
+    if attack_actor && !a.player.runtime.hp.dead
         && received.map_or_else(|| checks_contacts(&a.player, actor), |p| {
             Some(p.target) == actor.runtime.network_identity
         })
     {
         let previous = a.player.runtime.hp.value;
-        let outgoing = contacts(
+        let outgoing = team_contacts([a.team.into(),hero_team.into()],
             None,
             &mut a.player,
             actor,
@@ -280,7 +310,8 @@ pub(super) fn apc_contacts(
     now: i32,
     effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
 ) -> Result<Vec<HitPacket>> {
-    if source.team == target.team || source.acknowledged || target.acknowledged
+    if !source.player.runtime.damage.enemy_relation(source.team,target.team,source.team!=target.team)
+        || source.acknowledged || target.acknowledged
         || source.unsummoning() || target.unsummoning()
     {
         return Ok(Vec::new());
@@ -300,7 +331,7 @@ pub(super) fn apc_contacts(
     }
     let previous = target.player.runtime.hp.value;
     let own_hp = source.player.runtime.hp.value;
-    let hits = contacts(None, &mut source.player, &mut target.player, rules,
+    let hits = team_contacts([source.team.into(),target.team.into()], None, &mut source.player, &mut target.player, rules,
         &mut target.last_hit, &mut target.last_stuck, direct, received, now, effects)?;
     if hits.iter().any(|p| !p.stuck) {
         party_hit::projectile_contacts(
@@ -314,6 +345,19 @@ pub(super) fn apc_contacts(
 }
 
 impl DungeonScene {
+    /// 4FB700 的命中对应本次判交姿态。进入下一次角色更新前交付 13，避免下一动作、
+    /// 6E09B6 的身体判定或 4ADA00 的末动作先到，导致接收端丢失直接来源。
+    pub(super) fn collect_apc_contacts(&mut self, local: &mut ActiveCharacter, now: i32) -> Result<()> {
+        let start = self.combat.battle.hits.len();
+        self.attack_apcs(local, now)?;
+        if !self.others.is_empty() {
+            for hit in self.combat.battle.hits.drain(start..) {
+                self.outgoing.push(dnf_protocol::peer::ObjectMessage::Hit(hit).message()?);
+            }
+        }
+        Ok(())
+    }
+
     /// 对每个目标单独维护 STUCK 时钟，副本角色只作为本机 APC 的碰撞目标。
     pub(super) fn attack_apcs(&mut self, local: &mut ActiveCharacter, now: i32) -> Result<()> {
         let Battle {
@@ -330,7 +374,8 @@ impl DungeonScene {
             let (before, tail) = apcs.split_at_mut(i);
             let a = &mut tail[0];
             for b in before {
-                if a.team == b.team { continue; }
+                if a.team == b.team && !a.player.runtime.damage.enemy_relation(a.team,b.team,false)
+                    && !b.player.runtime.damage.enemy_relation(b.team,a.team,false) { continue; }
                 let ab = apc_contacts(a, b, &local.rules, Exchange::Frame(map, network.then_some(&mut self.outgoing)), now, effects)?;
                 let ba = apc_contacts(b, a, &local.rules, Exchange::Frame(map, network.then_some(&mut self.outgoing)), now, effects)?;
                 if !self.others.is_empty() {
@@ -371,9 +416,13 @@ impl DungeonScene {
                 )?);
             }
         }
+        if network && let Some(seat)=self.local_seat {
+            self.combat.battle.publish_smasher_apcs(&mut local.player,
+                self.others.iter_mut().map(|m|&mut m.active.player),seat,now)?;
+        }
         Ok(())
     }
-    /// 13 的发送座位必须持有攻击者，不能借 APC 身份把攻击转给其他成员。
+    /// 13 核对发起席。75DB6E 的虎袭由受体控制席发起，普通攻击由角色控制席发起。
     pub(super) fn receive_apc_hit(
         &mut self,
         local: &mut ActiveCharacter,
@@ -391,7 +440,9 @@ impl DungeonScene {
             apcs.iter().position(|a| a.owns(p.attacker)),
             apcs.iter().position(|a| a.identity() == p.target),
         ) {
-            if i == j || apcs[i].master != Some(sender)
+            let thrown=apcs[i].identity()==p.attacker && apcs[i].player.smasher_throwing(p.target);
+            let author=if thrown{apcs[j].master}else{apcs[i].master};
+            if i == j || author != Some(sender)
                 || !self.others.iter().any(|m| m.active.actor_id == sender)
                 || !f32::from_bits(p.contact_x_bits).is_finite()
                 || p.contact_remaining[2..].iter().any(|&size| size < 0)
@@ -401,7 +452,8 @@ impl DungeonScene {
             let (left, right) = apcs.split_at_mut(i.max(j));
             let (source, target) = if i < j { (&mut left[i], &mut right[0]) }
                 else { (&mut right[0], &mut left[j]) };
-            let accepted = !apc_contacts(source, target, &local.rules, Exchange::Received(p), now, effects)?.is_empty();
+            let delivery=if thrown {Exchange::Target(p)}else{Exchange::Received(p)};
+            let accepted = !apc_contacts(source, target, &local.rules, delivery, now, effects)?.is_empty();
             if accepted && !p.stuck && target.master == Some(local.actor_id)
                 && let Some(seat) = self.local_seat
             {
@@ -432,20 +484,28 @@ impl DungeonScene {
             return Ok(Some(false));
         }
         let incoming = a.identity() == p.target;
+        let thrown=if incoming {
+            std::iter::once(&local.player).chain(self.others.iter().map(|m|&m.active.player))
+                .any(|actor|actor.runtime.network_identity==Some(p.attacker)&&actor.smasher_throwing(p.target))
+        }else{a.identity()==p.attacker&&a.player.smasher_throwing(p.target)};
         if !self.others.iter().any(|m| m.active.actor_id == sender)
-            || (!incoming && a.master != Some(sender))
+            || thrown && (if incoming {a.master!=Some(sender)} else {p.target!=[0x111,sender]})
+            || (!incoming && !thrown && a.master != Some(sender))
         {
             return Ok(Some(false));
         }
         let (actor, last, stuck) =
-            if !incoming && local.player.runtime.network_identity == Some(p.target) {
+            if (!incoming && local.player.runtime.network_identity == Some(p.target))
+                || (incoming && thrown && local.player.runtime.network_identity == Some(p.attacker)) {
                 (
                     &mut local.player,
                     &mut self.last_object_hit,
                     &mut self.last_object_stuck,
                 )
             } else if let Some(m) = self.others.iter_mut().find(|m| {
-                if incoming {
+                if incoming && thrown {
+                    m.active.player.runtime.network_identity == Some(p.attacker)
+                } else if incoming {
                     m.active.actor_id == sender
                 } else {
                     m.active.player.runtime.network_identity == Some(p.target)
@@ -458,6 +518,7 @@ impl DungeonScene {
         let accepted = !exchange(
             None, a, actor, &local.rules, last, stuck, Exchange::Received(p), now, effects,
         )?.is_empty();
+        if accepted && !incoming { a.remember_grab(p); }
         // APC 使用自身的组合身份承受伤害，代发 15h 的席位则是其 master。
         if accepted && !p.stuck && let Some(seat) = self.local_seat {
             let caster = if incoming && a.master == Some(local.actor_id) {

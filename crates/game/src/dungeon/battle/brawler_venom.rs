@@ -95,12 +95,12 @@ impl Battle {
     ) -> Result<()> {
         let mut requests = vec![];
         let mut fields = vec![];
-        let team = player.runtime.pvp_group.unwrap_or(0);
+        let team = player.runtime.combat_team();
         let all = std::iter::once((&*player, team))
             .chain(
                 others
                     .iter()
-                    .map(|p| (*p, p.runtime.pvp_group.unwrap_or(0))),
+                    .map(|p| (*p, p.runtime.combat_team())),
             )
             .chain(
                 self.apcs

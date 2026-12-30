@@ -334,3 +334,74 @@ fn delayed_contact_training() -> Result<()> {
     assert_eq!(times, [0, 200]);
     Ok(())
 }
+
+/// 用真实穿戴的十字斩刀和普攻框触发 4C1A56，核对双层顺序、左右朝向、投影和回收。
+#[test]
+fn equipment_completion_weakness_projection() -> Result<()> {
+    use dnf_game::character::equipment::EquipmentRules;
+    use dnf_protocol::player::EquippedItem;
+    use dnf_pvf::equipment::Catalog;
+
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let mut font = Font::new(assets.font()?)?;
+    let (mut dungeon, mut active) = super::super::meteor_test::setup(&mut assets, 1)?;
+    let gear = EquipmentRules::load(&assets.pvf)?.collect(
+        &assets.pvf, &Catalog::load_runtime(&assets.pvf)?, 0,
+        &[EquippedItem {
+            slot: 9, id: 27713, additional: 0, attribute: 0, durability: 1, look: 0,
+            enchant: 0, enhance_type: 0, enhance_value: 0, avatar_sockets: vec![],
+        }],
+    )?;
+    gear.install_attacks(&mut active.player.runtime.resources);
+    let m = &dungeon.combat.battle.monsters[0];
+    let [x, y, _] = m.position();
+    let height = m.hit_height();
+    let [owner, uid] = m.identity();
+    dungeon.world.follow_world([x, y]);
+    super::super::meteor_test::place_attack(&assets, &mut active, [x, y])?;
+    let r = &mut active.player.runtime.resources;
+    assert_eq!(r.motions.attack.weakness, [3., 30.]);
+    r.statuses.room_seed = 0;
+    dungeon.combat.battle.update(&mut active.player, dungeon.world.collision_map(), 0, &[])?;
+    let mut pixels = [0; 2];
+    // 两份 ANI 的第 4 帧持续 1000 毫秒，首尾另有五帧各 90 毫秒。
+    for now in [0, 100, 200, 350, 1310, 1410, 1500] {
+        let m = &mut dungeon.combat.battle.monsters[0];
+        let pos = m.position();
+        let states = m.statuses.as_mut().context("命中未登记弱点动画")?;
+        states.advance_visuals(&assets.pvf, &mut active.player.particles, pos, m.right, now)?;
+        let layers: Vec<_> = states.layers().enumerate()
+            .filter(|(_, l)| l.path.contains("/weakness")).collect();
+        if now == 1500 {
+            assert!(layers.is_empty(), "结束时仍有 {} 层", layers.len());
+            break;
+        }
+        assert_eq!(layers.len(), 2, "{now}");
+        assert!(layers[0].1.path.ends_with("/weakness_dodge.ani"));
+        assert!(layers[1].1.path.ends_with("/weakness.ani"));
+        for (_, layer) in &layers {
+            assert_eq!(layer.animation.image_position_offset, [0, -height]);
+        }
+        let indices = [layers[0].0, layers[1].0];
+        for right in [false, true] {
+            dungeon.combat.battle.monsters[0].right = right;
+            let mut scene = dungeon.scene(&mut assets, &mut font, &active)?;
+            let ids = indices.map(|n| scene.find(&format!("mob-status-{owner}-{uid}-{n}")).unwrap().index());
+            assert!(ids[0] < ids[1]);
+            let mut all = Canvas::desktop()?;
+            scene.render_frame(&mut assets, &mut font, &mut all)?;
+            for (i, id) in ids.into_iter().enumerate() {
+                assert!(!scene.mirrored_animations.contains(&id));
+                scene.states[id].visible = false;
+                let mut removed = Canvas::desktop()?;
+                scene.render_frame(&mut assets, &mut font, &mut removed)?;
+                pixels[i] += all.pixels.iter().zip(&removed.pixels).filter(|(a, b)| a != b).count();
+                scene.states[id].visible = true;
+            }
+        }
+    }
+    eprintln!("弱点两层分别移除后的宽屏像素差 {pixels:?}");
+    assert!(pixels.into_iter().all(|n| n > 0));
+    Ok(())
+}

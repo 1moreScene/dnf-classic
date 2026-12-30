@@ -9,9 +9,77 @@ use crate::character::{
 use crate::physics::{AxisMotionState, BASE_GRAVITY, GravityParameters, compute_lift_velocity};
 
 impl Monster {
+    /// 7F14D0、86713E 的跳跃来自方向选择，不要求空中继续持有攻击目标。
+    pub(in crate::dungeon::battle) fn directional_jump(&self) -> bool {
+        self.warrior_jump().is_some() || native_rtti::spider_jump(self.info.monster_index)
+    }
+
+    /// 7F1713…7F1776 两轴未全部停止时提交状态六。与 50B660 同轮的攻击请求可以覆盖它。
+    pub(in crate::dungeon::battle) fn start_spider_jump(
+        &mut self,
+        walk: Walk,
+        now: i32,
+    ) -> Result<bool> {
+        if !native_rtti::spider_jump(self.info.monster_index) {
+            return Ok(false);
+        }
+        if let Walk::Direction(step) = walk
+            && step != [0; 2]
+            && self.data.jump_motion.is_some()
+            && matches!(self.state, State::Waiting | State::Moving)
+            && !self
+                .statuses
+                .as_ref()
+                .is_some_and(|s| s.has(crate::character::active_status::ActiveStatus::Hold))
+        {
+            self.native_ai_mode.jump_direction = step;
+            if step[0] != 0 {
+                self.right = step[0] > 0;
+            }
+            self.switch(State::Jump(JumpPhase::Preparing), now)?;
+        }
+        // 停止或者已提交跳跃时均不能再用步行动画移动一次。
+        Ok(true)
+    }
+
+    /// 7EFF6A…7F0082 的直行、斜行速度分别截断。纵向有输入时单独取一次余数。
+    fn spider_jump_velocity(&mut self, rate: i32) -> [f32; 2] {
+        use crate::character::movement::MovementAxisParameters;
+        let [x, y] = self.native_ai_mode.jump_direction;
+        let diagonal = x != 0 && y != 0;
+        let small = y != 0 && self.reaction.runtime.random_value() as i32 % 100 >= 50;
+        let axis = |direction, divisor| {
+            MovementAxisParameters {
+                straight_speed: rate / (4 * divisor),
+                diagonal_speed: rate / (10 * divisor),
+                acceleration: 0,
+            }
+            .resolve(direction, diagonal, rate)
+            .velocity
+        };
+        [
+            if x == 0 { 0. } else { axis(facing(x > 0), 1) },
+            if y == 0 {
+                0.
+            } else {
+                axis(
+                    if y > 0 {
+                        MovementDirection::Down
+                    } else {
+                        MovementDirection::Up
+                    },
+                    if small { 2 } else { 1 },
+                )
+            },
+        ]
+    }
+
     /// 8658D3…8658E3 为 0、1、2，81D2DE…81D2F2 为 1、3、5。
     fn monster_jump_frames(&self) -> [i32; 3] {
-        if self.warrior_jump().is_some() {
+        if native_rtti::spider_jump(self.info.monster_index) {
+            // 7EFE4B…7EFE5B 写入 +2010、+2014、+2018。
+            [0, 2, 3]
+        } else if self.warrior_jump().is_some() {
             [0, 1, 2]
         } else {
             [1, 3, 5]
@@ -165,7 +233,7 @@ impl Monster {
         }
         if phase == JumpPhase::Preparing
             && self.control.target.is_none()
-            && self.warrior_jump().is_none()
+            && !self.directional_jump()
         {
             return self.switch(State::Waiting, now);
         }
@@ -197,7 +265,7 @@ impl Monster {
                     .find(|m| Some(crate::action::Key::Monster(m.identity())) == key && m.hp > 0)
                     .map(|m| m.position())
             });
-        if target.is_none() && self.warrior_jump().is_none() {
+        if target.is_none() && !self.directional_jump() {
             return self.switch(State::Waiting, now);
         }
         self.install_jump_phase(next, now, entered)?;
@@ -217,6 +285,17 @@ impl Monster {
                 2,
                 compute_lift_velocity(req.arguments[2], self.data.weight, speed)?,
             )?;
+            if native_rtti::spider_jump(self.info.monster_index) {
+                for (i, velocity) in self
+                    .spider_jump_velocity(self.movement_rate())
+                    .into_iter()
+                    .enumerate()
+                {
+                    physics.set_velocity(i, velocity)?;
+                }
+                self.attack_motion.axes = Some(physics.axes);
+                return Ok(());
+            }
             let directions = if self.warrior_jump().is_some() {
                 self.warrior_jump_axes()
                     .unwrap_or([MovementDirection::Stopped; 2])

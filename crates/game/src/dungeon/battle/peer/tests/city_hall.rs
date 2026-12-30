@@ -16,7 +16,8 @@ fn city_hall_removal() -> Result<()> {
     let m = &mut host.monsters[0];
     assert_eq!(m.info.monster_index, 1093);
     assert_eq!(m.position(), [875, 151, 0]);
-    assert_eq!(m.team(), 101);
+    // 4954EE 已覆盖构造值。20ms 即遭击毁，未到 8742B0 的第一次普通 AI。
+    assert_eq!(m.team(), 100);
     let source = m.identity();
     m.apply_damage(
         m.hp,
@@ -56,7 +57,7 @@ fn city_hall_removal() -> Result<()> {
         let packet = SummonPacket::decode_body(&msg.body)?;
         assert!(!packet.channel);
         assert_eq!(packet.source, source);
-        assert_eq!(packet.team, 101);
+        assert_eq!(packet.team, 100);
         let [row] = packet.monsters.as_slice() else {
             panic!("16h")
         };
@@ -109,11 +110,11 @@ fn city_hall_attack() -> Result<()> {
     let mut scene = death::DeathScene::load(&pvf)?;
     let map = &room.collision;
     let mut local = actor(&pvf, 11, [337, 242, 0])?;
-    for now in [0, 2000, 2001] {
+    for now in [0, 333, 334, 2000, 2334, 2335] {
         battle.update(&mut local, map, now, &[])?;
         assert_eq!(
             battle.monsters[0].state,
-            if now > 2000 {
+            if now > 2334 {
                 State::Attack(0)
             } else {
                 State::Waiting
@@ -143,11 +144,11 @@ fn city_hall_attack() -> Result<()> {
         &AttackInfo::default(),
         MovementDirection::Left,
         0,
-        2100,
+        2434,
     )?;
-    battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 2100)?;
+    battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 2434)?;
     assert_eq!(battle.monsters.len(), 2);
-    battle.update(&mut local, map, 2400, &[])?;
+    battle.update(&mut local, map, 2734, &[])?;
     battle.monsters[0].confirm_death()?;
     for now in [8000, 11000, 20000] {
         battle.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, now)?;
@@ -171,8 +172,12 @@ fn city_hall_intervals() -> Result<()> {
         assert_eq!(p.removal_count(end - 1), count);
         assert_eq!(p.removal_count(end), count - 2);
     }
+    // 首次 8742C0 重启时钟后再降血，单独检查快速分支和上限。
+    battle.update(&mut player,map,334,&[])?;
+    let m=&mut battle.monsters[0];
+    assert_eq!(m.team(),101);
     m.hp = m.max_hp() * 20 / 100 - 1;
-    let mut now = 0;
+    let mut now = 334;
     for count in 0..22 {
         let wait = if count < 10 { 101 } else { 2001 };
         // 874A39 在 100 毫秒后清快速标志，当帧不再回到 874940 的普通分支。
@@ -246,10 +251,11 @@ fn city_hall_mad_thief_team() -> Result<()> {
     let mut other = actor(&pvf, 22, [337, 242, 0])?;
     let mut scene = death::DeathScene::load(&pvf)?;
     let map = &room.collision;
-    for now in [0, 333, 334, 2001, 4001] {
+    for now in [0, 333, 334, 2334, 2335, 4335] {
         host.update(&mut local, map, now, &[&other])?;
         peer.update(&mut other, map, now, &[&local])?;
         for battle in [&host, &peer] {
+            assert_eq!(battle.monsters[2].team(), if now <= 333 { 100 } else { 101 });
             for m in &battle.monsters[..2] {
                 assert_eq!(m.info.monster_index, 1069);
                 assert_eq!(m.team(), if now <= 333 { 100 } else { 101 });
@@ -257,13 +263,13 @@ fn city_hall_mad_thief_team() -> Result<()> {
             }
         }
     }
-    host.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 4001)?;
+    host.resolve_monster_summons(&pvf, map, &mut local, &mut scene.scene, 4335)?;
     let mut out = Vec::new();
-    host.collect_peer([0x111, 11], [2, 1], 4001, &mut out)?;
+    host.collect_peer([0x111, 11], [2, 1], 4335, &mut out)?;
     for msg in transfer(0, out)?.iter().filter(|p| p.opcode == SUMMON_MONSTER) {
         let packet = SummonPacket::decode_body(&msg.body)?;
         assert_eq!(packet.team, 101);
-        assert!(peer.receive_summon(&pvf, map, &local, packet, 4001)?);
+        assert!(peer.receive_summon(&pvf, map, &local, packet, 4335)?);
     }
     for battle in [&host, &peer] {
         assert_eq!(battle.monsters.len(), 4);

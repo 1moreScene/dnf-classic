@@ -7,7 +7,7 @@ use crate::{
         target_kind::TargetKind,
     },
 };
-use dnf_protocol::peer::CREATE_PASSIVE_OBJECT;
+use dnf_protocol::peer::{CREATE_PASSIVE_OBJECT, DESTROY_OBJECT, DestroyObjectPacket};
 
 /// 同步双方都从本地 PVF 安装 52、53、62，手动放入两格快捷栏。
 fn asura(a: &Archive, cube: bool) -> Result<PlayerCharacter> {
@@ -199,6 +199,7 @@ fn release_and_peer() -> Result<()> {
         let mut cost = 0;
         let mut states = vec![];
         let mut waves = 0;
+        let mut removed = 0;
         let mut boxes = false;
         let mut actors = vec![target(0, [600, 200, 0], TargetKind::Normal)];
         if weight > 0 {
@@ -295,6 +296,21 @@ fn release_and_peer() -> Result<()> {
                 );
                 waves += 1;
             }
+            // 和战斗循环一样交付 17h。接收端无控制权，不能只凭自己的动画终点注销对象。
+            let mut removals = vec![];
+            p.objects.publish_removals(&mut removals)?;
+            for packet in removals {
+                assert_eq!(packet.opcode, DESTROY_OBJECT);
+                let id = DestroyObjectPacket::decode_body(&packet.body)?.0;
+                assert!(
+                    peer.objects
+                        .instances
+                        .iter()
+                        .any(|o| o.peer_id == Some(id) && o.definition.index == 20027)
+                );
+                peer.objects.receive_destroy(id)?;
+                removed += 1;
+            }
             boxes |= p
                 .objects
                 .instances
@@ -319,6 +335,7 @@ fn release_and_peer() -> Result<()> {
         }
         assert_eq!(waves, i32::from(weight > 0));
         assert_eq!(boxes, weight > 0);
+        assert_eq!(removed, waves);
         assert!(p.objects.instances.is_empty() && peer.objects.instances.is_empty());
     }
     Ok(())

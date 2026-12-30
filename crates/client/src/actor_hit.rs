@@ -97,6 +97,42 @@ fn swordman_saya_player_hit() -> Result<()> {
     Ok(())
 }
 
+/// 4F91F7 → ADABE0 首次命中可能早于绘制，先选定当前帧再检查受击框及 +32C 防御响应。
+fn can_receive_contact(
+    target: &mut PlayerCharacter,
+    attacker: u32,
+    attack: Option<&dnf_game::attack::AttackInfo>,
+) -> Result<bool> {
+    use dnf_game::combat::character_hit::HitCharacter;
+    let res = &mut target.runtime.resources;
+    if res.motions.current_frame().is_none() {
+        res.motions.advance(res.now_ms)?;
+    }
+    if !target.runtime.can_receive_checked_hit() {
+        return Ok(false);
+    }
+    let Some(attack) = attack else { return Ok(true); };
+    let response = target.defense_against(attacker, attack)?;
+    Ok(response.kind != 3 && response.damage_percent != 0)
+}
+
+/// 已按发包席验证施放者。先检查实际受体及两项开关，再消费当前动作的直击次数。
+pub(crate) fn accept_direct_hit(
+    source: &mut PlayerCharacter,
+    target: &mut PlayerCharacter,
+    packet: &HitPacket,
+) -> Result<bool> {
+    if target.runtime.network_identity != Some(packet.target) {
+        return Ok(false);
+    }
+    if source.home_run_confirmation(packet.target)
+        && (packet.stuck || !can_receive_contact(target, 1, Some(&source.runtime.resources.motions.attack))?)
+    {
+        return Ok(false);
+    }
+    Ok(source.receive_direct(packet.target))
+}
+
 /// 同一碰撞源针对房间内不同目标分别记忆命中，对等身份只在封送时使用。
 pub(crate) fn attempt_player_hit(
     attacker: &mut PlayerCharacter,
@@ -124,7 +160,12 @@ pub(crate) fn attempt_player_hit(
         hit
     }else{None};
     use dnf_game::combat::character_hit::HitCharacter;
-    let checked = direct.is_some() && object.is_none() && attacker.checked_direct_hit();
+    // 指定受体的 13 只由施放端发出。相同受体的自动判交不可再由决斗场受击端提交。
+    if object.is_none() && direct.is_none() && target.runtime.network_identity
+        .is_some_and(|id| attacker.home_run_confirmation(id))
+    {
+        return Ok(None);
+    }
     let source = &attacker.runtime;
     if let (Some(o),Some(id)) = (object.as_deref(),target.runtime.network_identity)
         && o.excludes_target(id) {
@@ -136,7 +177,7 @@ pub(crate) fn attempt_player_hit(
     }
 
     let now = source.resources.now_ms;
-    let target_id = if source.regeneration_scene.pvp_elapsed_ms.is_some() || teams[0] == teams[1] || target.skill_environment.modifier.ai.is_some() || attacker.skill_environment.modifier.ai.is_some() {
+    let target_id = if source.regeneration_scene.pvp_elapsed_ms.is_some() || teams[0] == teams[1] || source.combat_team()!=target.runtime.combat_team() || target.skill_environment.modifier.ai.is_some() || attacker.skill_environment.modifier.ai.is_some() {
         dnf_game::combat::hit_history::HitHistory::party_target(
             target.runtime.network_identity.context("target missing")?,
         )
@@ -157,7 +198,10 @@ pub(crate) fn attempt_player_hit(
     let mut random = shared.borrow_mut();
     let mut environment = Environment {
         object: object.as_deref(),
-        friendly: if object.is_none() && teams[0]==teams[1] {attacker.friendly_attack()}else{None},
+        friendly: if object.is_none() && teams[0]==teams[1]
+            && !source.damage.enemy_relation(teams[0] as u16,teams[1] as u16,false) {
+            attacker.friendly_attack()
+        }else{None},
         source: Some(source),
         target,
         teams,
@@ -223,7 +267,12 @@ pub(crate) fn attempt_player_hit(
         environment.dispatch_hit(1, target_id, contact, check_target, check_stuck)?;
         true
     } else if let Some(contact) = direct {
-        environment.dispatch_hit(1, target_id, contact, checked, checked)?;
+        let [check_target, check_stuck] = if environment.object.is_none() {
+            attacker.direct_hit_flags()
+        } else {
+            [false; 2]
+        };
+        environment.dispatch_hit(1, target_id, contact, check_target, check_stuck)?;
         true
     } else {
         attempt_hit(
@@ -369,7 +418,12 @@ impl HitEnvironment for Environment<'_> {
             attacker_team: self.object.and_then(|o| o.candidate().team).unwrap_or(self.teams[0]),
             target_team: self.teams[1],
         }
-        .is_enemy(|_| {}))
+        .is_enemy(|enemy| {
+            if let Some(source)=self.source
+                && let [Ok(team), Ok(target)] = self.teams.map(u16::try_from) {
+                *enemy=source.damage.enemy_relation(team,target,*enemy);
+            }
+        }))
     }
     /// 每次资格查询读取当前主体帧，不合并所有帧，也不把距离阈值作为命中框。
     fn intersect_hit(&mut self, _attacker: u32, _target: u32) -> Result<Option<CollisionBox>> {
@@ -433,20 +487,9 @@ impl HitDispatchEnvironment for Environment<'_> {
     }
     /// 4FAF94 → 4F91C0 的受击门含主体、受击框、当前帧类别和保护。
     fn can_receive_hit(&mut self, _target: u32, attacker: u32) -> Result<bool> {
-        use dnf_game::combat::character_hit::HitCharacter;
-        // 4F91F7 → ADABE0 首次命中可能早于绘制，先选定当前帧再检查受击框。
-        let res = &mut self.target.runtime.resources;
-        if res.motions.current_frame().is_none() {
-            res.motions.advance(res.now_ms)?;
-        }
-        if !self.target.runtime.can_receive_checked_hit() {
-            return Ok(false);
-        }
         let attack = self.object.and_then(|o|o.attack.as_ref()).or(self.friendly)
             .or_else(||self.source.map(|r|&r.resources.motions.attack));
-        let Some(attack) = attack else { return Ok(true); };
-        let response = self.target.defense_against(attacker, attack)?;
-        Ok(response.kind != 3 && response.damage_percent != 0)
+        can_receive_contact(self.target, attacker, attack)
     }
     /// 原角色类型位包含 0x11，执行实际 STUCK 计算。
     fn target_checks_stuck(&mut self, _target: u32) -> Result<bool> {
@@ -588,7 +631,7 @@ impl Impacts {
         &mut self,
         pvf: &dnf_pvf::Archive,
         rules: &dnf_game::combat::damage::DamageRules,
-        source: Option<&mut PlayerCharacter>,
+        mut source: Option<&mut PlayerCharacter>,
         target: &mut PlayerCharacter,
         event: StatusHit,
         outgoing: &mut Vec<dnf_protocol::nudp::PeerMessage>,
@@ -611,7 +654,13 @@ impl Impacts {
             StatusHit::Received(packet, hit) => (packet, None, Some(hit), None, true),
             StatusHit::Native(packet, stats, hit, right) => (packet, None, hit, Some(stats), right),
         };
-        let mut object = StatusAttack::create(pvf, &mut target.objects, &mut packet, network, now)?;
+        // 4FA3A0 的 15 由发送席取号。攻击方创建的追加段若用对手的计数器，会与仍在场的母弹重号。
+        let world = match source.as_deref_mut() {
+            Some(actor) if network.is_some() && actor.runtime.controlling
+                && actor.runtime.network_identity == packet.owner => &mut actor.objects,
+            _ => &mut target.objects,
+        };
+        let mut object = StatusAttack::create(pvf, world, &mut packet, network, now)?;
         object.motion.right = right;
         if let Some(m) = &mark {
             m.bind_character(&mut object)?;

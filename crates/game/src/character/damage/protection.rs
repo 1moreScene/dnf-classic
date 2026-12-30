@@ -196,6 +196,7 @@ impl CharacterRuntime {
         if !self.controlling && self.network_identity == Some(packet.target) && self.desperado_victim.is_some() {
             self.confirm_desperado_actor(packet.attacker);
         }
+        self.observe_protection_hit(&packet);
         self.record_standing_damage(&packet)?;
         if self.action.gravity_damage_tracking {
             self.action.gravity_damage_total = if self.tracks_gravity_damage() {

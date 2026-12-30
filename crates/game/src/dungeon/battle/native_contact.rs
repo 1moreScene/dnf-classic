@@ -24,16 +24,18 @@ impl Monster {
         let attacker = self.attack_values();
         let mut contacts = Vec::new();
         for (i, o) in self.objects.instances.iter().enumerate() {
-            if o.dead || !o.native_controls() || !o.has_native_contact() || !o.attack_enabled {
+            // 6CDAD0 由受体控制端发起 4FAF50，其他投射物仍由物件控制端判交。
+            let blue = o.definition.index == 51325;
+            if o.dead || (!blue && !o.native_controls()) || !o.has_native_contact() || !o.attack_enabled {
                 continue;
             }
             let Some(attack) = &o.attack else { continue };
-            for (actor, team) in std::iter::once((&*player, player.runtime.pvp_group.unwrap_or(0)))
+            for (actor, team) in std::iter::once((&*player, player.runtime.combat_team()))
                 .chain(
                     party
                         .others
                         .iter()
-                        .map(|p| (*p, p.runtime.pvp_group.unwrap_or(0))),
+                        .map(|p| (*p, p.runtime.combat_team())),
                 )
                 .chain(
                     apcs.iter()
@@ -48,8 +50,11 @@ impl Monster {
                 let forced = manual.iter().find(|(source, h)| {
                     *source == o.local_identity() && h.target == Key::Character(id)
                 });
+                if blue && (!r.controlling || forced.is_none()) {
+                    continue;
+                }
                 if forced.is_none()
-                    && (!o.can_attack_team(self.team().into(), team.into())
+                    && (!o.can_attack_with_source(self.team(), team, &self.reaction.runtime, false)
                         || !r.can_receive_checked_hit())
                 {
                     continue;
@@ -117,6 +122,7 @@ impl Monster {
         }
         let mut feedback = Vec::new();
         let root = self.identity();
+        let owner = self.position();
         for (i, id, bounds, chance, target) in contacts {
             // 零贯穿弹可能在同帧第一次判交后已经销毁。
             if self.objects.instances[i].dead { continue; }
@@ -153,7 +159,7 @@ impl Monster {
                     (&self.data, o.object_flags(), penalty),
                     &stats,
                     (source, root),
-                    o.position(),
+                    super::StrikeOrigin {object:o.position(),owner},
                     party.equipment_hits,
                     player,
                     rules,
@@ -175,7 +181,7 @@ impl Monster {
                     (&self.data, o.object_flags(), 0.),
                     &stats,
                     (source, root),
-                    o.position(),
+                    super::StrikeOrigin {object:o.position(),owner},
                     party.equipment_hits,
                     &mut a.player,
                     rules,
@@ -295,14 +301,14 @@ impl Battle {
         }
         // 51D914 查受体控制权。异席的 +268 在 13h 到达时执行，+274 已由受体处理。
         if let Some(source) = self.monsters.iter_mut().find(|m| {
-            m.identity() == p.attacker && (m.dragon_body_callback() || m.spirit_body_callback())
+            m.identity() == p.attacker && (m.dragon_body_callback() || m.spirit_body_callback() || m.rune_ghost_attack() || m.huntress_trying())
         }) {
             let (target, owner, team) = if let Some(i) = apc {
                 let a = &mut self.apcs[i];
                 (&mut a.player, a.master, a.team)
             } else {
                 let owner = actor.runtime.network_identity.filter(|id| id[0] == 0x111).map(|id| id[1]);
-                let team = actor.runtime.pvp_group.unwrap_or(0);
+                let team = actor.runtime.combat_team();
                 (actor, owner, team)
             };
             if sender == self.roster.local || owner != Some(sender) || source.master() == Some(sender)
@@ -311,6 +317,17 @@ impl Battle {
                 || p.contact_remaining[2..].iter().any(|&v| v < 0)
             {
                 return Ok(Some(false));
+            }
+            if source.huntress_trying() {
+                if p.stuck || source.master()!=Some(self.roster.local) || source.consumed || apc.is_some(){
+                    return Ok(Some(false));
+                }
+                source.huntress_hit(target,now)?;
+                source.consumed=true;
+                return Ok(Some(true));
+            }
+            if source.rune_ghost_attack() {
+                return Ok(Some(source.rune_contact(p.target, target.runtime.attributes.integer("[hp max]")?, p.stuck, now)?));
             }
             if source.spirit_body_callback() {
                 let r=&mut target.runtime;
@@ -326,7 +343,7 @@ impl Battle {
             return Ok(Some(true));
         }
         // 7F32D0 的常驻攻击槽在待机或行走时同样参与 13。接收者不再次申请附着。
-        if let Some(m) = self.monsters.iter_mut().find(|m| m.identity()==p.attacker && (m.attaches_on_contact() || m.hold_slot().is_some() || m.direct_bite_actor() || m.tree_grab_slot().is_some() || m.ice_tiger_slot().is_some() || (m.tree.is_some() || m.tiger_bound() || m.bantu_bound()) && m.biting(p.target))) {
+        if let Some(m) = self.monsters.iter_mut().find(|m| m.identity()==p.attacker && (m.huntress.is_some() && m.state==State::Custom(0) || m.attaches_on_contact() || m.hold_slot().is_some() || m.direct_bite_actor() || m.tree_grab_slot().is_some() || m.ice_tiger_slot().is_some() || (m.tree.is_some() || m.tiger_bound() || m.bantu_bound()) && m.biting(p.target))) {
             let bite=m.accepts_bite_hit(p);
             if sender == self.roster.local || m.master()!=Some(sender) || m.acknowledged || m.hp <= 0
                 || actor.runtime.network_identity != Some(p.target) || (m.consumed && !bite)
@@ -335,8 +352,27 @@ impl Battle {
                 return Ok(Some(false));
             }
             m.apply_body_hit(p, actor, &mut self.equipment_hits, &self.rules, &mut self.effects)?;
-            if bite {m.record_bite_hit(p); m.king_bite_status(actor)?;}
+            if bite {
+                if m.huntress.is_some(){m.native.sounds.push("WRAITH_KISS");}
+                m.record_bite_hit(p);
+                m.king_bite_status(actor)?;
+            }
             m.consumed=true;
+            return Ok(Some(true));
+        }
+        // 877CF5 的受体由当前角色身份核对。原槽 7 的延迟命中可晚于主体结束。
+        if let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==p.attacker && m.rush_contact(p)) {
+            if sender==self.roster.local || m.master()!=Some(sender) || !m.accept_rush_hit(p,now) {
+                return Ok(Some(false));
+            }
+            if let Some(a)=apc {
+                let victim=&mut self.apcs[a];
+                let before=victim.player.runtime.hp.value;
+                m.apply_body_hit(p,&mut victim.player,&mut Vec::new(),&self.rules,&mut self.effects)?;
+                victim.monster_event(m,before,true,now)?;
+            } else {
+                m.apply_body_hit(p,actor,&mut self.equipment_hits,&self.rules,&mut self.effects)?;
+            }
             return Ok(Some(true));
         }
         // 7E21F0 手动接触使用固定尺寸。普通 ANI 交集继续走原 13 分派。
@@ -387,9 +423,13 @@ impl Battle {
         }) else {
             return Ok(None);
         };
-        if sender == self.roster.local
-            || p.attacker[0] != dnf_protocol::peer::passive_network(seat as u8)
-            || m.objects.instances[i].native_controls()
+        let o = &m.objects.instances[i];
+        let accepts_source = if o.definition.index == 51325 {
+            apc.map_or_else(|| p.target == [0x111, sender], |j| self.apcs[j].master == Some(sender))
+        } else {
+            p.attacker[0] == dnf_protocol::peer::passive_network(seat as u8) && !o.native_controls()
+        };
+        if sender == self.roster.local || !accepts_source
             || m.objects.instances[i].dead
             || !m.objects.instances[i].accepts_temporary_hit(p)
         {
@@ -404,11 +444,12 @@ impl Battle {
         };
         let before = victim.runtime.hp.value;
         let root = m.identity();
+        let owner = m.position();
         let o = &mut m.objects.instances[i];
         let Some(target) = native_scene::character(
             victim,
             Kind::Character(0),
-            victim.runtime.pvp_group.unwrap_or(0),
+            victim.runtime.combat_team(),
         ) else {
             return Ok(Some(false));
         };
@@ -436,7 +477,7 @@ impl Battle {
             (&m.data, o.object_flags(), 0.),
             &stats.monster_projectile(o),
             (p.attacker, root),
-            o.position(),
+            super::StrikeOrigin {object:o.position(),owner},
             &mut self.equipment_hits,
             victim,
             &self.rules,
@@ -491,14 +532,18 @@ impl Monster {
         rules: &DamageRules,
         effects: &mut Vec<HitEffect>,
     ) -> Result<()> {
-        let i = match self.state {
-            State::Attack(i) => i,
-            State::Waiting | State::Moving if self.attaches_on_contact() =>
-                self.data.attack_slot(0).context("missing contact ATK")?,
-            _ => return Ok(()),
-        };
-        let Some(attack) = self.contact_attack(i) else {
-            return Ok(());
+        let attack = if let Some(attack) = self.huntress_contact(p.target) {
+            attack
+        } else {
+            let i = match self.state {
+                _ if self.rush_contact(p) => self.data.attack_slot(7).context("missing RatSummon")?,
+                State::Attack(i) => i,
+                State::Waiting | State::Moving if self.attaches_on_contact() =>
+                    self.data.attack_slot(0).context("missing contact ATK")?,
+                _ => return Ok(()),
+            };
+            let Some(attack) = self.contact_attack(i) else {return Ok(())};
+            attack
         };
         let enchant=self.enchanted_attack(attack);
         let attack=enchant.as_ref().unwrap_or(attack);
@@ -546,11 +591,11 @@ impl Battle {
         let m = &self.monsters[source];
         let attacker = m.identity();
         let mut targets = Vec::new();
-        for (actor, team) in std::iter::once((&*player, player.runtime.pvp_group.unwrap_or(0)))
+        for (actor, team) in std::iter::once((&*player, player.runtime.combat_team()))
             .chain(
                 others
                     .iter()
-                    .map(|p| (*p, p.runtime.pvp_group.unwrap_or(0))),
+                    .map(|p| (*p, p.runtime.combat_team())),
             )
             .chain(
                 self.apcs

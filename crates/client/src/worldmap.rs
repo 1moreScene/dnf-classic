@@ -290,6 +290,7 @@ impl Selection {
         let Some(d) = self.selected.and_then(|i| self.dungeons.get(i)) else {
             return false;
         };
+        if !d.tower_maps.is_empty() {return false;}
         let max = self
             .permissions
             .get(&d.id)
@@ -357,12 +358,12 @@ impl Selection {
     pub fn request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         let dungeon = self.dungeons.get(self.selected?)?;
         let id = u16::try_from(dungeon.id).ok()?;
-        (dungeon.normal_entry
+        ((dungeon.normal_entry || !dungeon.tower_maps.is_empty())
             && (!self.hell || dungeon.hell_entry)
             && dungeon.minimum_required_level <= i32::from(self.level))
         .then_some(dnf_protocol::dungeon::SelectDungeon {
             dungeon_index: id,
-            dungeon_difficulty: self.difficulty,
+            dungeon_difficulty: if dungeon.tower_maps.is_empty() {self.difficulty} else {0},
             mode: self.hell.into(),
         })
     }

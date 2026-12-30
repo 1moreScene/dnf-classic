@@ -214,7 +214,7 @@ impl Battle {
         if let Some(c) = super::native_scene::character(
             player,
             Kind::Character(0),
-            player.runtime.pvp_group.unwrap_or(0),
+            player.runtime.combat_team(),
         ) {
             actors.push(c.candidate);
         }
@@ -225,7 +225,7 @@ impl Battle {
                     super::native_scene::character(
                         p,
                         Kind::Character(0),
-                        p.runtime.pvp_group.unwrap_or(0),
+                        p.runtime.combat_team(),
                     )
                 })
                 .map(|t| t.candidate),

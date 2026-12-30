@@ -76,6 +76,7 @@ pub(super) struct Bomb {
     aura: CNRDAuraModule,
     changes: [ChangeStatus; 2],
     damage: f32,
+    interval: i32,
     tick: IntervalTimer,
     flames: IntervalTimer,
     landed: Option<i32>,
@@ -124,6 +125,7 @@ impl Bomb {
                 None,
             ),
             changes,
+            interval,
             tick: IntervalTimer::new(interval, -1, true, false),
             flames: IntervalTimer::new(cadence.try_into()?, -1, false, true),
             landed: None,
@@ -222,6 +224,9 @@ impl PassiveObject {
             d.show(&mut self.attached, if d.photon { 2 } else { 0 }, scale, now)?;
             self.play_motion_sound(10000, if d.photon { "BECK_CIRCLE_LOOP" } else { "SIZZLE_LOOP" });
             self.attack_enabled = true;
+            // 67D4E0 非立即计时，先判断寿命再检查周期，仍须通过光环实际成员校验。
+            let interval = self.additional.napalm.as_ref().unwrap().interval;
+            self.begin_contact_series((self.level.saturating_sub(1).max(0) / interval) as usize);
             self.additional.napalm.as_mut().unwrap().landed = Some(now);
         }
         let controls = self.native_controls();

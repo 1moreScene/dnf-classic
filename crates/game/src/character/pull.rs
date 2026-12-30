@@ -17,6 +17,47 @@ struct PullClock {
     fraction: [f32; 2],
 }
 
+/// 5AC9A0 在没有附着中心的情况下可直接记录世界坐标。5ABE00 仍按轴计算目标，零速轴不参与。
+#[derive(Default)]
+pub(crate) struct ContactPulls(BTreeMap<[u16;2],([i32;2],[i32;2],PullClock)>);
+impl ContactPulls {
+    /// 5ABDA0 刷新同一受体时重置余数，不能让两个相同的附加对象重复移动。
+    pub(crate) fn attach(&mut self,id:[u16;2],target:[i32;2],speed:[i32;2],now:i32) {
+        self.0.insert(id,(target,speed,PullClock{last:now,fraction:[0.;2]}));
+    }
+    /// 5AC9A0、6A76AC 刷新跟随来源的目标点。连续接触保留各自时钟与余数，离开当帧撤销。
+    pub(crate) fn follow(&mut self, now:i32, actors:&[PullActor],
+        mut project:impl FnMut(PullActor)->Option<([i32;2],[i32;2])>,
+        output:&mut Vec<([u16;2],[i32;2])>) {
+        let mut previous=std::mem::take(&mut self.0);
+        for &actor in actors {
+            if actor.fixture || actor.point.excluded { continue; }
+            if let Some((point,speed))=project(actor) {
+                let id=actor.point.identity;
+                let clock=previous.remove(&id).map(|(_,_,clock)|clock)
+                    .unwrap_or(PullClock{last:now,fraction:[0.;2]});
+                self.0.insert(id,(point,speed,clock));
+            }
+        }
+        self.advance(now,actors,output);
+    }
+    /// 5AC180 复用位移余数与地图阻挡交付，目标消失、固定物件或所有有效轴到位时撤销。
+    pub(crate) fn advance(&mut self,now:i32,actors:&[PullActor],output:&mut Vec<([u16;2],[i32;2])>){
+        self.0.retain(|id,(target,speed,clock)|{
+            let Some(actor)=actors.iter().find(|a|a.point.identity==*id) else{return false};
+            let pos=actor.point.position;
+            if actor.fixture || actor.point.excluded || (0..2).all(|i|speed[i]==0||pos[i]==target[i]){return false;}
+            let dt=now.wrapping_sub(clock.last);
+            if dt>0{
+                let shift=displacement(pos,*target,*speed,dt,&mut clock.fraction);
+                clock.last=now;
+                if shift!=[0;2] {output.push((*id,shift));}
+            }
+            true
+        });
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct PullField {
     pub radius: i32,

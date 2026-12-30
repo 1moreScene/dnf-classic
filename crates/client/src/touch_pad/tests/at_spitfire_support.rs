@@ -28,6 +28,19 @@ impl Support {
         assert!(self.pad.event(3, Ended, point));
     }
 
+    /// 对准真实宽屏几何，将与选人共用的摇杆、技能环和当前冷却交给 HUD 绘制。
+    pub(crate) fn show(&mut self, scene: &mut crate::scene::Scene, p: &mut PlayerCharacter) -> Result<()> {
+        let job = p.skill_environment.job as u8;
+        self.pad.prepare(scene, Some(Mode::Battle(job)), false, job);
+        self.pad.sync_context(scene, p, true);
+        let (order, geometry) = self.pad.ring_layout();
+        self.pad.rings.sync(p, true, order, geometry);
+        scene.hud_layout.end = scene.states.len();
+        scene.touch_pad = self.pad.overlay()?;
+        assert!(scene.touch_pad.is_some());
+        Ok(())
+    }
+
     /// 移动、释放和取消都由摇杆自身管理，检查每个方向的按下沿。
     pub(crate) fn direction(&mut self, phase: TouchPhase, [dx, dy]: [i32; 2]) {
         let [x, y] = self.pad.geo.at(0);

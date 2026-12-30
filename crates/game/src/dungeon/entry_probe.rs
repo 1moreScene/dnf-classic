@@ -9,6 +9,7 @@ impl DungeonEntry {
             return Self::from_selection(pvf, level, selection);
         }
         Ok(Self {
+            tower: tower::DeathTower::load(&script)?,
             dungeon: Some((selection, script)),
             destroy_remaining: Vec::new(),
             phase: EntryPhase::Selecting,

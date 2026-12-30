@@ -28,7 +28,7 @@ use state::{
 
 /// 鬼剑士通过 4FA610 创建的技能投射物。78A9F8 的卡洛地面和空中两段同样带有 PTL。
 pub fn moving_mastery_object(index: u16) -> bool {
-    matches!(index, 20008 | 20019 | 20028 | 20037 | 20045 | 20046)
+    matches!(index, 20008 | 20019 | 20028 | 20032 | 20037 | 20045 | 20046)
 }
 
 #[derive(Clone, Copy, Debug)]

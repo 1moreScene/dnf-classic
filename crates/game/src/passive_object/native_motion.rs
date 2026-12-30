@@ -88,13 +88,18 @@ impl ObjectWorld {
                 .into_iter()
                 .chain(packet.velocity)
                 .any(|v| !v.is_finite())
-            || packet.acceleration != [0,0,o.z_acceleration.unwrap_or(0)]
+            || (packet.acceleration != [0,0,o.z_acceleration.unwrap_or(0)]
+                && !o.accepts_hyunmoo_gravity(packet.acceleration))
             || packet.remaining != [-1; 3]
             || packet.direction > 4
         {
             return Ok(Some(false));
         }
         o.native_physics.as_mut().unwrap().received = Some(*packet);
+        // 6AB333 的扑咬和 6AB7EE 的松口都在状态内部换重力，两端动画可能相差一帧。
+        if o.additional.priest_field.is_some() {
+            o.z_acceleration=(packet.acceleration[2]!=0).then_some(packet.acceleration[2]);
+        }
         o.motion.position = packet.position;
         o.motion.velocity = packet.velocity;
         if packet.direction < 2 {

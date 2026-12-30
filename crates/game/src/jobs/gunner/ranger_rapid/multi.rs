@@ -56,10 +56,12 @@ pub(super) fn enter(
                 .filter(|h| h.phase < 2)
                 .context("multi head shot sequence")?;
             if h.phase == 0 {
+                // 712872…7128B4 首方向已经成立，按此时枪型保存上限。724B42 仅用它限制续发。
                 h.maximum = s.static_data(4 + i32::from(gun.ammo.kind), Some(m));
                 h.radius = s.static_data(1, Some(m)) / 2;
+            } else {
+                ensure!(h.count < h.maximum, "multi head shot exhausted");
             }
-            ensure!(h.count < h.maximum, "multi head shot exhausted");
             h.count += 1;
             h.phase = 1;
             h.dir = *dir as usize;

@@ -84,7 +84,8 @@ impl Mine {
             .context("unlearned VenomMine")?;
         self.fired = false;
         match entry.arguments.as_slice() {
-            &[0, n] if n > 0 && n == s.level_data(1, s.level, Some(m)) => {
+            // 6E3421、6E3650 对零次仍播放抛投，跳过雷体和后续捶地。
+            &[0, n] if n >= 0 && n == s.level_data(1, s.level, Some(m)) => {
                 self.count = n;
                 self.phase = 0;
                 self.origin = r.position();

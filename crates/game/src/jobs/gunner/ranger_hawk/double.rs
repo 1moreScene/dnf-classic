@@ -119,6 +119,15 @@ impl DoubleGunhawk {
         })
     }
 
+    /// 726417…7264F8 在接枪动作的第 2 帧就检查续投，先于本帧按键仲裁刷新。
+    pub(in crate::jobs) fn prepare_commands(&self, r: &mut CharacterRuntime) -> Result<()> {
+        use crate::character::skill_availability::BasicCommand;
+        if self.catching && r.action.state == state() && r.movement.pause_kind != PauseKind::Full {
+            r.set_follow_up_commands(SKILL, 2, &[BasicCommand::Attack])?;
+        }
+        Ok(())
+    }
+
     /// 726417…7264F8 只在接枪末帧响应攻击或技能键。技能按键匹配方向优先。
     pub(in crate::jobs) fn process(
         &self,
@@ -388,23 +397,6 @@ impl DoubleGunhawk {
                 self.received[n as usize] = true;
             }
             self.pending = false;
-        }
-        if self.catching && r.controlling {
-            let start = (body.frame >= 2).then_some(2);
-            r.set_follow_up_frame(SKILL, start)?;
-            if start.is_some() {
-                use crate::character::skill_availability::{
-                    BasicCommand, SkillAvailabilityContext,
-                };
-                let mut access = SkillAvailabilityContext {
-                    skills: &mut r.skills,
-                    entries: &r.skill_input.entries,
-                    checker: &mut r.checker,
-                    bindings: &mut r.bindings,
-                    modifier: None,
-                };
-                access.set_basic_enabled(BasicCommand::Attack, true)?;
-            }
         }
         if body.finished && r.controlling {
             r.queue

@@ -33,6 +33,7 @@ pub(super) struct Roster {
     pub(super) host: u16,
     pub(super) members: [Option<u16>; 8],
     pub(super) groups: Option<[u16; 8]>,
+    pub(super) separate_teams: bool,
 }
 
 impl Roster {
@@ -47,12 +48,14 @@ impl Roster {
                 seats
             },
             groups: None,
+            separate_teams: false,
         }
     }
 
     /// 56BF10、56C5AA 给参战角色分组。地下城本队仍使用 4954EE 的零组。
     pub(super) fn group(&self, actor: u16) -> Option<u16> {
         let seat = self.members.iter().position(|a| *a == Some(actor))?;
+        if self.groups.is_none() && self.separate_teams {return Some(seat as u16);}
         let group = self.groups.map_or(0, |groups| groups[seat]);
         (group != 2).then_some(group)
     }
@@ -217,6 +220,7 @@ impl Battle {
     /// 切换地图只携带有效成员和房主，不能把旧图的对象归属带到新 UID。
     pub fn enter_from(&mut self, previous: &Battle, now: i32) {
         self.roster = previous.roster;
+        self.roster.separate_teams=false;
         self.install_map_monsters(now);
     }
 

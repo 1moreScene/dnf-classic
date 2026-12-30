@@ -604,15 +604,22 @@ fn fallen_laboratory_natural_apcs() -> Result<()> {
     let values = dnf_pvf::monster::ai::OperatingValues::load(&assets.pvf)?;
     let list = "aicharacter/aicharacter.lst";
     let paths = dnf_pvf::appearance::numbered_paths(&assets.pvf.read(list)?)?;
-    for (dungeon, map, index, level, team) in [
-        (111, 13015, 20407, 49, 100),
-        (111, 13020, 10609, 48, 100),
-        (110, 13005, 15403, 48, 100),
-        (112, 13038, 20606, 51, 100),
-        (112, 13032, 611, 51, 100),
-        (112, 13026, 409, 51, 0),
-        (112, 13027, 5400, 51, 0),
-    ] {
+    // 章鱼猎人的攻击成功事件有两个互斥的随机区间。每次从完整房间开始，只改变初始随机种子。
+    let mut hunter = BTreeSet::new();
+    for (dungeon, map, index, level, team, seed) in (0..16)
+        .map(|seed| (111, 13015, 20407, 49, 100, seed))
+        .chain([
+            (111, 13020, 10609, 48, 100, 0),
+            (110, 13005, 15403, 48, 100, 0),
+            (112, 13038, 20606, 51, 100, 0),
+            (112, 13032, 611, 51, 100, 0),
+            (112, 13026, 409, 51, 0, 0),
+            (112, 13027, 5400, 51, 0, 0),
+        ])
+    {
+        if index == 20407 && hunter.contains(&1) && hunter.contains(&3) {
+            continue;
+        }
         let (mut scene, mut active) =
             benchmark_room::setup_monsters(&mut assets, 0, 0, (9, dungeon))?;
         load_room(&mut scene, &active, &mut assets, &maps, map)?;
@@ -703,6 +710,9 @@ fn fallen_laboratory_natural_apcs() -> Result<()> {
         }
         assert_eq!((a.info.monster_index, a.team), (index, team));
         a.player.runtime.damage.clock = || 1;
+        if index == 20407 && seed != 0 {
+            a.player.runtime.damage.random.borrow_mut().seed = seed;
+        }
         let hp = a.player.runtime.hp.value;
         let mut states = BTreeSet::new();
         let mut objects = BTreeSet::new();
@@ -878,7 +888,10 @@ fn fallen_laboratory_natural_apcs() -> Result<()> {
         );
         match index {
             15403 => assert!(hits.contains(&7) && hits.contains(&8)),
-            20407 => assert!(hits.contains(&8) && combo.contains(&3)),
+            20407 => {
+                assert!(hits.contains(&8), "章鱼猎人未命中，种子 {seed}");
+                hunter.extend(combo);
+            }
             10609 => {
                 assert!(
                     threshold
@@ -897,6 +910,7 @@ fn fallen_laboratory_natural_apcs() -> Result<()> {
             laboratory_thresholds(&mut scene, &mut active, &assets, time, hp, index)?;
         }
     }
+    assert!(hunter.contains(&1) && hunter.contains(&3), "章鱼猎人缺少二段或四段连击 {hunter:?}");
     Ok(())
 }
 

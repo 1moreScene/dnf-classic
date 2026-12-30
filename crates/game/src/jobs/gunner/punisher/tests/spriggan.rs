@@ -136,6 +136,9 @@ fn at_gunner_spriggan_weapons() -> Result<()> {
                         info.damage,
                         (fixed * 100 / (100 + info.damage_bonus)) as f32
                     );
+                    // 先走客户端的队员移动碰撞收尾，钉刺射的追射仍应等待抓取目标消费。
+                    o.finish_move_collision()?;
+                    assert!(!o.dead);
                     let (hit, flags) = o.take_native_contact_for(Key::Monster(TARGET)).unwrap();
                     assert_eq!(hit.origin, [(300 + dir * 70) as f32, 301., 16.]);
                     assert_eq!(flags, [1, 1]);
@@ -270,7 +273,15 @@ fn at_gunner_spriggan_peer() -> Result<()> {
             let Some(packet) = o.take_creation(passive_network(1)) else {
                 continue;
             };
+            if shots == 1 {
+                // 队长先确认第一发致死，队员收到死亡通知前已提交下一段 05。
+                peer.check_grab_target(&[]);
+                assert_eq!(peer.grab_target(), None);
+            }
             peer.receive_state(&fire)?;
+            if shots > 0 {
+                assert_eq!(peer.grab_target(), None);
+            }
             let id = packet.identity;
             peer.receive_passive(packet.clone())?;
             assert!(peer.receive_passive(packet).is_err());

@@ -2,6 +2,12 @@
 use super::*;
 use crate::{particle::Emitter, particle_scene::GraphicSource, passive_object::EffectClip};
 
+/// 4FC663…4FC69A 的同优先级状态请求。+6AC 成功时会覆盖 +60C 和 +5FC 的待发请求。
+pub(super) enum DestinationRequest {
+    Goal(crate::action::Key, [i32; 2]),
+    Attack(i32),
+}
+
 pub(super) struct Horse {
     pub(super) dash: Arc<Motion>,
     death: EffectClip,
@@ -191,12 +197,6 @@ impl Monster {
         apcs: &[Apc],
         now: i32,
     ) -> Result<()> {
-        if self.info.monster_index == 50096
-            && self.native_ai_mode.mode == 25
-            && matches!(self.state,State::Attack(i) if self.data.skills[i].index==3)
-        {
-            self.change_native_ai_mode(13, now)?;
-        }
         if self.info.monster_index == 1094 && party.controller {
             self.skeleton_head(now)?;
         }
@@ -204,12 +204,12 @@ impl Monster {
             return self.advance_rider(p, party.controller, now);
         }
         if native_rtti::soul_eter(self.info.monster_index) && self.state_packet().state == 0 && party.controller {
-            let chars = std::iter::once((&*p, p.runtime.pvp_group.unwrap_or(0)))
+            let chars = std::iter::once((&*p, p.runtime.combat_team()))
                 .chain(
                     party
                         .others
                         .iter()
-                        .map(|q| (*q, q.runtime.pvp_group.unwrap_or(0))),
+                        .map(|q| (*q, q.runtime.combat_team())),
                 )
                 .chain(
                     apcs.iter()
@@ -408,27 +408,49 @@ impl Monster {
         if self.alignment_attack(has, now)? {
             return Ok(true);
         }
-        if self.native_ai_mode.mode != 25
-            && (id == 50096 && (self.hp as f32) < self.max_hp() as f32 * 0.5
-                || id == 1094 && self.removed_equipment.contains(&9))
-        {
-            let mut visible = self.goal_candidates().filter(|c| self.sees(c.position));
-            let found = if id == 1094 {
-                visible
-                    .by_ref()
-                    .min_by_key(|c| object_distance(self.position(), c.position))
-            } else {
-                visible.next()
-            };
-            drop(visible);
-            if let Some(c) = found {
-                let goal = [c.position[0], c.position[1]];
-                self.native_ai_mode.object_goal = Some(c.key);
+        Ok(false)
+    }
+
+    /// 7EA9E2 和 7D9DE7 仅提交坐标，须等 +238 接受后才能进入 25。5090B4 只能消费先前已接受的目标。
+    pub(super) fn destination_request(&mut self, now: i32) -> Result<Option<DestinationRequest>> {
+        let id = self.info.monster_index;
+        if !matches!(id, 50096 | 1094) {
+            return Ok(None);
+        }
+        if self.native_ai_mode.mode == 25 {
+            if id == 50096 && self.destination_callback_due(now) {
+                // 7EAA66 先排入 8(3)，7EAA8F 随后调用 501570，即使后续换招也已经离开追踪。
+                self.change_native_ai_mode(13, now)?;
+                self.native_ai_mode.object_goal = None;
+                return Ok(Some(DestinationRequest::Attack(3)));
+            }
+            return Ok(None);
+        }
+        if !self.native_ai_mode_due(now) {
+            return Ok(None);
+        }
+        let mut visible = self.goal_candidates().filter(|c| self.sees(c.position));
+        let found = match id {
+            50096 if (self.hp as f32) < self.max_hp() as f32 * 0.5 => visible.next(),
+            1094 if self.removed_equipment.contains(&9) => {
+                visible.min_by_key(|c| object_distance(self.position(), c.position))
+            }
+            _ => None,
+        };
+        Ok(found.map(|c| DestinationRequest::Goal(c.key, [c.position[0], c.position[1]])))
+    }
+
+    /// 只有普通选招没有覆盖本次请求时才实际切换，避免同轮既发追踪又发攻击。
+    pub(super) fn commit_destination(&mut self, request: DestinationRequest, now: i32) -> Result<()> {
+        match request {
+            DestinationRequest::Goal(key, goal) => {
+                self.native_ai_mode.object_goal = Some(key);
                 self.set_native_ai_destination(goal, now)?;
                 self.native_ai_mode.pending_goal = Some(goal);
+                Ok(())
             }
+            DestinationRequest::Attack(slot) => self.directed_attack(slot, now),
         }
-        Ok(false)
     }
 }
 
@@ -680,7 +702,7 @@ impl Monster {
             .all(|c| {
                 let r = &c.runtime;
                 let [tx, ty, _] = r.position();
-                self.enemy_of_character(c, r.pvp_group.unwrap_or(0))
+                self.enemy_of_character(c, r.combat_team())
                     && !r.hp.dead
                     && !r.protected()
                     && (tx - x).abs() <= p[0]

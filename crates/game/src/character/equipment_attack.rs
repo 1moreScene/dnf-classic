@@ -3,6 +3,54 @@ use crate::attack::AttackInfo;
 use dnf_pvf::equipment::Ability;
 use serde::{Deserialize, Serialize};
 
+/// 5E3710 的 +8 修改当次 ATK，5B6790 的 +10 共用父项的有效时间和受体武器。
+pub(crate) struct CNStriking {
+    pub(crate) order: u64,
+    pub(crate) stuck: f32,
+    pub(crate) color: super::change_weapon_color::CNChangeWeaponColor,
+}
+
+impl CNStriking {
+    /// 5E3710 直接加到 +108，不受 ATK +1C 武器伤害开关限制，也不改写面板命中率。
+    pub(super) fn install(&self, attack: &mut AttackInfo, now: i32) {
+        if self.color.active(now) {
+            attack.stuck += self.stuck;
+        }
+    }
+}
+
+/// CNChangeStatus 的 +08 → 5B1740。35 只改写新安装 ATK 的 +188，
+/// 不修改面板僵直度。先取当时的单精度倍率，百分比行和固定行依次累加。
+pub(super) fn install_attack_changes(attack: &mut AttackInfo, changes: &[dnf_pvf::equipment::ChangeStatus]) {
+    for c in changes {
+        if c.kind == 35 {
+            let add = if c.percent {
+                (f64::from(attack.hit_scale) * f64::from(c.value) * f64::from(0.01_f32)) as f32
+            } else {
+                c.value
+            };
+            attack.hit_scale += add;
+        }
+    }
+}
+
+impl super::runtime_resources::CharacterResources {
+    /// 644558、646338、677B18 只在三类物件安装 ATK 时调用一次所属角色的 +8。
+    pub(crate) fn install_weapon_attack_change(&self, attack: Option<&mut AttackInfo>, now: i32) {
+        if let Some(attack) = attack {
+            install_attack_changes(attack, &self.attack_changes);
+            if let Some(change) = &self.weapon_attack_change {
+                change.install(attack, now);
+            }
+        }
+    }
+
+    /// 5B6640 每次取当前主体和第九槽，换装不重置效果起点。调用者只对实际武器附层提交。
+    pub fn weapon_attack_color(&self, weapon: i32) -> Option<(i16, [u8; 4], bool)> {
+        self.weapon_attack_change.as_ref()?.color.render(self.now_ms, weapon)
+    }
+}
+
 /// 4C5BD0 逐个调有效附加的 +8。异常附加和元素附魔的武器条件、槽位规则不同。
 pub(crate) struct StatusEnchantment {
     pub order: u64,
@@ -55,9 +103,9 @@ impl CNEnchantWeapon {
         }
     }
 
-    /// 5B7C64 的模式一由技能附加持有，与装备和怪物附魔分别回收。
+    /// 5B7C64 和 75D097 的子项记主技能的类别和驱散顺序，与装备和怪物附魔分别回收。
     pub(crate) fn skill_order(&self)->Option<u64> {
-        self.dispel_order.filter(|_|self.category==1)
+        self.dispel_order.filter(|_|matches!(self.category,1 | 0x2f))
     }
 
     /// 5B8574 光效只在 +98 从零变为一的这一帧创建。
@@ -69,13 +117,13 @@ impl CNEnchantWeapon {
 
     /// 578EA0 的到期检查也用于仍处在启动延迟中的对象。
     pub(crate) fn expired(&self, now: i32) -> bool {
-        now.wrapping_sub(self.start) >= self.duration
+        !(self.category==0x31 && self.duration==0) && now.wrapping_sub(self.start) >= self.duration
     }
 
     /// 578EA0 在到达持续时间的那一帧撤销，5B84F0 仅在严格越过延迟后开放效果。
     pub fn active(&self, now: i32) -> bool {
         let elapsed = now.wrapping_sub(self.start);
-        elapsed > self.delay && elapsed < self.duration
+        elapsed > self.delay && !self.expired(now)
     }
 
     /// 4C5BD0 → 5B7D80 在所有常驻装备之后插入元素。模式 2 的 +84 加值为零。
@@ -109,12 +157,38 @@ impl CNEnchantWeapon {
 }
 
 impl super::runtime::CharacterRuntime {
+    /// 6A4DB0 创建的模式二光属性跟随类别 31h 的能力附加，离开单只白虎范围即回收。
+    pub(crate) fn sync_baekho(&mut self,active:bool,now:i32) {
+        if !active {
+            self.resources.enchantments.retain(|e|e.category!=0x31 || e.duration!=0);
+        }else if !self.has_baekho(){
+            self.resources.enchantments.push(CNEnchantWeapon{
+                element:3,category:0x31,dispel_order:None,start:now,duration:0,
+                delay:(self.damage.random_value()%100) as i32,damage_bonus:0,light_visual:false,
+            });
+        }
+    }
+
+    /// 物件已回收时也要让受体的光附加再参与一次范围清理。
+    pub(crate) fn has_baekho(&self)->bool{
+        self.resources.enchantments.iter().any(|e| e.category==0x31 && e.duration==0)
+    }
+
     /// 6F7628 → 4773C0(等级,光,1)。+7C 的物攻倍率由同序号的能力附加提供。
     pub(crate) fn enchant_light(&mut self,duration:i32,now:i32,order:u64) {
-        self.resources.enchantments.retain(|e|e.skill_order().is_none());
+        self.resources.enchantments.retain(|e|e.category!=1 || e.skill_order().is_none());
         self.resources.enchantments.push(CNEnchantWeapon{
             element:3,category:1,dispel_order:Some(order),start:now,duration,
             delay:(self.damage.random_value()%100) as i32,damage_bonus:0,light_visual:true,
+        });
+    }
+
+    /// 75CD7F、75CF82 创建模式二的元素附加，75D097 将其寿命绑定到同一份脉轮。
+    pub(crate) fn enchant_chakra(&mut self, element:i32, duration:i32, now:i32, order:u64) {
+        self.resources.enchantments.retain(|effect|effect.category!=0x2f || effect.skill_order().is_none());
+        self.resources.enchantments.push(CNEnchantWeapon{
+            element, category:0x2f, dispel_order:Some(order), start:now, duration,
+            delay:(self.damage.random_value()%100) as i32,damage_bonus:0,light_visual:false,
         });
     }
 
@@ -148,6 +222,7 @@ impl super::runtime_resources::CharacterResources {
     /// 过期对象不再参与后续 ATK 安装和装备层绘制，已安装的副本保持原值。
     pub fn advance_enchantments(&mut self, now: i32) {
         self.weapon_colors.retain(|e|e.active(now));
+        self.weapon_attack_change.take_if(|v| !v.color.active(now));
         self.enchantments
             .retain(|e| !e.expired(now));
     }
@@ -165,6 +240,13 @@ pub struct EquipmentAttackAbility {
     pub weakness: Option<[f32; 2]>,
     pub elemental_property: Option<i32>,
     pub stuck: f32,
+}
+
+/// 4BEBD0 和 677AD0..677B03 都按穿戴顺序把 +B8 作用于新建的 ATK 副本。
+pub(crate) fn install_equipment_attacks(attack: &mut AttackInfo, equipment: &[EquipmentAttackAbility]) {
+    for ability in equipment {
+        ability.install(attack);
+    }
 }
 
 impl EquipmentAttackAbility {

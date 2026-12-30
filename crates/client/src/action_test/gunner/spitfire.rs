@@ -335,10 +335,11 @@ fn gunner_spitfire_touch_ammo() -> Result<()> {
 fn gunner_spitfire_touch_grenades() -> Result<()> {
     run(&[56, 57, 58])
 }
-/// 狙击、移动与两种开枪输入。
+/// 男女枪各自用两种朝向验证狙击、移动与两种开枪输入。
 #[test]
 fn gunner_spitfire_touch_scope() -> Result<()> {
-    run(&[78])
+    run(&[78])?;
+    run_job(5, &[78])
 }
 /// 地雷、C4、散弹枪与持续按压的地狱烈炎。
 #[test]

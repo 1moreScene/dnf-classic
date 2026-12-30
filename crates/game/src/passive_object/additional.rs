@@ -14,6 +14,11 @@ pub(super) fn target_departed(old: &[Candidate], next: &[Candidate], id: Identit
 
 #[derive(Default)]
 pub(super) struct Parameters {
+    pub(super) thrown_weapon:Option<Box<super::exorcist_weapon::Throw>>,
+    pub(super) priest_magic: Option<Box<super::exorcist_magic::MagicInstance>>,
+    pub(super) priest_field:Option<Box<super::exorcist_field::Field>>,
+    pub(super) baekho_orb:Option<Box<super::exorcist_field::Orb>>,
+    pub(super) grasp: Option<Box<super::priest_area::Grasp>>,
     pub(super) twin: Option<Box<super::at_ranger::Flight>>,
     pub(super) rose:Option<Box<super::spitfire_squad_rose::Team>>,
     pub(super) rose_diameter:Option<u16>,
@@ -112,6 +117,16 @@ impl Parameters {
                 p.scale=Some(data.scale);
                 p.energy=Some(data);
             }
+            Class::CNGraspHandOfAnger => {
+                p.grasp=Some(Box::new(super::priest_area::Grasp::read(&mut r)?));
+            }
+            // 6AE610…6AE7B7 的有符号百分比及无符号伤害、浮空力和图形直径。
+            Class::CNRisingArea => {
+                p.bonus = Some(i32::from(r.u16()? as i16));
+                p.damage = Some(r.u32()? as f32);
+                p.lift_up = Some(i32::from(r.u16()?));
+                p.scale = Some(f32::from(r.u16()?) * 0.005);
+            }
             // D7781C +374 → 64E0D0。空数据仍供怪物使用，角色写 BYTE、FLOAT、WORD、WORD。
             Class::CNEarthBreak => {
                 let percent = r.u8()?;
@@ -155,6 +170,8 @@ impl Parameters {
                     p.power = Some(r.u32()? as i32);
                 }
             }
+            // 5F81D4…5F81FA 从 WORD 读取直径，D6ADC4 的单精度常数仅作用于主体。
+            Class::QuakeArea => p.scale = Some(f32::from(r.u16()?) * (1. / 280.)),
             // 639C50、5FC1B0 从首个 WORD 取缩放百分比，ADDAC0 同时更新图像和判定框。
             Class::AshenForkSub | Class::StandAloneWave => p.scale = Some(f32::from(r.u16()?) * 0.01),
             // 5FD490 的眩晕参数按 float、WORD、DWORD 顺序写入第一个槽。
@@ -329,7 +346,7 @@ impl PassiveObject {
     pub fn layer_scale(&self, layer: i32) -> f32 {
         if self.jol.is_some() || matches!(self.definition.class, Class::CNDragonSpearExplosion | Class::CNWildCannonSpikeExp(_) | Class::CNSuplexCyclonSub)
             || layer == 100 && self.fairy().is_some()
-            || matches!(self.definition.class, Class::CNEarthBreak | Class::AshenForkSub | Class::HopSmashSub(_) | Class::GrandWave(_) | Class::Hellbenter(..))
+            || matches!(self.definition.class, Class::CNEarthBreak | Class::CNRisingArea | Class::AshenForkSub | Class::HopSmashSub(_) | Class::GrandWave(_) | Class::Hellbenter(..))
             || layer == 1 && matches!(self.definition.class, Class::Void)
         {
             self.body_scale()
@@ -459,6 +476,10 @@ impl PassiveObject {
         if matches!(self.definition.class,Class::CNBlackRoseBulletRifle|Class::CNBlackRoseBulletShotGun)
             && let Some(attack)=&mut self.attack {attack.damage=self.level as f32*self.fixed_damage_scale;}
         if let Some(c)=p.cross_shoot.as_deref_mut(){c.install(self)?;}
+        // 673100 从 15h 的附加区读取 S2。接收端可在本地门动画结束前收到首个 13h。
+        if let Some(punch) = &p.gaebolg {
+            self.begin_contact_series(punch.count as usize);
+        }
         if let Some(g)=p.gseries.as_deref_mut(){self.begin_g(g)?;}
         if let Some(f) = p.twin.as_deref_mut() { f.install(self)?; }
         self.additional = p;

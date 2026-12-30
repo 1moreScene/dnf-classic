@@ -37,6 +37,11 @@ pub(crate) enum DefenseEvent {
 }
 
 impl CharacterRuntime {
+    /// 43E3F0 读取当前战斗队伍，决斗场分组和地下城临时分组各自维护。
+    pub fn combat_team(&self)->u16 {
+        self.pvp_group.unwrap_or_else(||self.dungeon_team.get())
+    }
+
     /// 4776F0 的属性附加只由受体控制席建立；5E6900结束首个同类后立即刷新原属性读取。
     pub(crate) fn change_element_tolerance(&mut self,change:Option<dnf_pvf::equipment::ChangeStatus>,sound:Option<&str>)->Result<()> {
         if !self.controlling {return Ok(())}
@@ -112,6 +117,8 @@ pub struct CharacterRuntime {
     pub network_identity: Option<[u16; 2]>,
     /// 56C5AA 场内角色的 +1D0。未上场、已离场和保护中的角色不参与召唤物索敌。
     pub pvp_group: Option<u16>,
+    /// 43E3E0 的地下城队伍。远端角色也随房间内同一次状态 05 更新，保留独立的决斗场席位。
+    pub(crate) dungeon_team: std::cell::Cell<u16>,
     /// 4EF703…4EF87B 生命首次归零时保存角色坐标，场景按在场同组角色决定是否播放。
     pub pvp_death_position: Option<[i32; 3]>,
     /// 4FC500 从角色模板 +AF8 复制到对象 +4CC，和装备的面板攻击分开。
@@ -383,6 +390,7 @@ impl CharacterRuntime {
         self.appendages = Default::default();
         self.attributes.element_tolerances.clear();
         self.skill_effects.clear();
+        self.resources.motions.detach_weapon(false);
         self.advance_defense_events(true)?;
         self.common_skills.clear();
         self.native_2c7e=false;
@@ -392,6 +400,10 @@ impl CharacterRuntime {
         self.resources.motions.temporary_equipment.clear();
         self.resources.enchantments.clear();
         self.resources.status_enchantment = None;
+        // 778F41、7605EF 的 CNChangeHp、CNChangeMp 和受体附层同去留。过门不移除它们。
+        self.damage.delayed.retain(|row| !row.attached);
+        self.resources.weapon_attack_change = None;
+        self.resources.attack_changes.clear();
         self.resources.weapon_colors.clear();
         Ok(())
     }
@@ -411,6 +423,7 @@ impl CharacterRuntime {
 
     /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
+        self.dungeon_team.set(0);
         self.desperado_cast = None;
         self.end_desperado_actor();
         self.drop_target_cursor();
@@ -445,7 +458,7 @@ impl CharacterRuntime {
             position: self.position(),
             width: self.footprint[0],
             depth: self.footprint[1],
-            team: self.pvp_group.unwrap_or(0).into(),
+            team: self.combat_team().into(),
             bounded_by_map: true,
         }
     }
@@ -504,6 +517,7 @@ impl CharacterRuntime {
             regeneration_scene: super::runtime_regeneration::RegenerationScene::without_scene(),
             network_identity: None,
             pvp_group: None,
+            dungeon_team: Default::default(),
             pvp_death_position: None,
             attack_damage_rate: 1.,
             overkill_protection_eligible: true,
@@ -659,10 +673,17 @@ impl CharacterRuntime {
             elapsed_ms,
             overkill_protection_eligible: self.overkill_protection_eligible,
         };
-        let before = self.hp.value;
-        let accepted = self.hp.request(value, immediate, &mut environment);
-        self.after_hp_assignment(before);
+        let accepted = self.hp.submit_request(value, immediate, &mut environment);
+        if accepted {
+            self.assign_requested_hp(value, false);
+        }
         Ok(accepted)
+    }
+
+    /// 4BE21D 和 943C5D 都调用 +410。4C3A6D → 4C5E91 先让受体有效附加修改请求，再钳制和更新生命。
+    fn assign_requested_hp(&mut self, requested: i32, reset_synchronization: bool) {
+        let value = self.intercept_fountain(requested);
+        self.assign_hp(value, reset_synchronization);
     }
     /// 原 case 0x0C 消费实际赋值入口；接收不再请求扣血，也不产生回送包。
     pub fn receive_hp(&mut self, packet: &dnf_protocol::peer::HpPacket) -> Result<()> {
@@ -671,7 +692,11 @@ impl CharacterRuntime {
             "HP notification identity mismatch"
         );
         // 943C57..943C5D 调用 +410(value, 0, 1)，覆盖本机尚未发出的合并请求。
-        self.assign_hp(packet.requested, true);
+        if self.prior_fountain_request(packet) {
+            return Ok(());
+        }
+        self.sync_fountain_hp(packet);
+        self.assign_requested_hp(packet.requested, true);
         Ok(())
     }
     /// 原 case 0x0D 按身份找到对象后调用 +418(value,1)，不经过控制端请求或最大值钳制。
@@ -903,7 +928,7 @@ impl CharacterRuntime {
                     dnf_pvf::skill::SkillDocument::parse(&archive.read(&format!("skill/{path}"))?)?;
                 new_commands.insert(
                     index,
-                    SkillCommandBindings::from_document(&source, 0, &keys, &mut checker)?,
+                    SkillCommandBindings::from_document(&source, self.resources.statuses.mode.try_into()?, &keys, &mut checker)?,
                 );
             }
             self.checker = checker;
@@ -956,6 +981,7 @@ impl CharacterRuntime {
     /// 公共刷新和职业入口后置取消门共用当前真实状态快照。
     pub fn availability_state(&self) -> SkillAvailabilityState {
         SkillAvailabilityState {
+            priest_13: self.skill_effects.priest_13,
             first_state_argument: self.action.first_state_argument,
             controlling: self.controlling,
             skill_input_allowed: true,

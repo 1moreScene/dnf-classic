@@ -40,6 +40,12 @@ impl crate::character::runtime::CharacterRuntime {
         if back {
             rate += self.attributes.back_stuck;
         }
+        // 75BC00 在 4BD0E0 返回后才加回避，不放大背击或角色面板数值。
+        if let Some((limit, points))=self.skill_effects.quick_parry
+            && let Some((_,body))=self.resources.motions.current()
+            && body.frame_start_ms.wrapping_add(body.frame_elapsed_ms())<=limit {
+            rate+=points as f32*0.1;
+        }
         Ok(f64::from(rate))
     }
 }

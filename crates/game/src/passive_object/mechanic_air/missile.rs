@@ -220,6 +220,7 @@ impl PassiveObject {
         self.attack = Some(atk);
         self.attack_enabled = true;
         self.history.reset_for_attack();
+        self.pending_impact = false;
         self.received_state = Some(3);
         Ok(())
     }

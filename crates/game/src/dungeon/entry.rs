@@ -78,6 +78,10 @@ fn review_boss_skill_snapshot() -> Result<()> {
 impl crate::jobs::player::PlayerCharacter {
     /// 跨房间的玩家和 APC 重新绑定物件世界、地图种子和动作时钟。
     pub fn place_in_room(&mut self, room: &Room, now: i32, point: [i32; 2]) -> Result<()> {
+        // 550736…550826 只对死亡之塔的存活角色执行 +35C。
+        if room.monster_difficulty.tower && !self.runtime.hp.dead {
+            self.leave_driver_scene(true)?;
+        }
         self.runtime.resources.surface = room.movement_surface();
         self.place_in_scene(room.start.map_random_seed, now, point)?;
         self.objects.place_followers(&room.collision);
@@ -118,12 +122,7 @@ impl super::PathGate {
     }
     /// 491601 为左右与上下通道分别创建 92ACD0 的矩形。
     pub fn area(&self) -> [i32; 4] {
-        let [x, y] = self.position;
-        match self.direction {
-            Direction::Left => [x, y - 53, 120, 106],
-            Direction::Right => [x - 120, y - 53, 120, 106],
-            Direction::Up | Direction::Down => [x - 70, y - 20, 140, 40],
-        }
+        self.direction.spawn_area(self.position)
     }
     /// 54F2B2、92AD50 使用脚底平面坐标和左闭右开区间。
     pub fn contains(&self, [x, y]: [i32; 2]) -> bool {
@@ -248,5 +247,16 @@ impl CNRDMap {
             }
         }
         Ok(())
+    }
+}
+
+impl Direction {
+    /// 491601 的通道落点矩形同时用于普通换房与塔内出生。
+    pub(super) fn spawn_area(self, [x,y]:[i32;2]) -> [i32;4] {
+        match self {
+            Direction::Left => [x, y - 53, 120, 106],
+            Direction::Right => [x - 120, y - 53, 120, 106],
+            Direction::Up | Direction::Down => [x - 70, y - 20, 140, 40],
+        }
     }
 }

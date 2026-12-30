@@ -119,6 +119,7 @@ impl Techniques {
                 let now = r.resources.now_ms;
                 let own = target == r.network_identity;
                 let effect = PartyEffect {
+                    priest: None,
                     nen: None,
                     recovery_visual: None,
                     bullets: None,

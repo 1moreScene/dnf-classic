@@ -1807,7 +1807,7 @@ impl CharacterFlow {
                     }
                     self.dirty = true;
                 }
-                dungeon::DUNGEON_INFO => {
+                dungeon::DUNGEON_INFO | dungeon::DEATHTOWER_INFO => {
                     ensure!(
                         self.worldmap.is_some() && self.party.info.is_none(),
                         "unexpected dungeon info"
@@ -1820,7 +1820,7 @@ impl CharacterFlow {
                     self.set_hell_progress(percent);
                     self.dirty = true;
                 }
-                dungeon::START_MAP if self.dungeon.is_some() => {
+                dungeon::START_MAP | dungeon::START_DEATHTOWER_MAP if self.dungeon.is_some() => {
                     // 通知 30 已放行全队时，队友可能在本机首房插图结束前过门。
                     // 此后的 29 仍交给已有入口校验阶段和相邻格，不再消费一次通知 28。
                     let room = self.dungeon.as_mut().context("missing dungeon")?;
@@ -1832,6 +1832,9 @@ impl CharacterFlow {
                 | dungeon::MONSTER_DIED
                 | dungeon::BOSS_CHECK
                 | dungeon::DUNGEON_CLEAR
+                | dungeon::DEATHTOWER_RANKING
+                | dungeon::DEATHTOWER_REWARD
+                | dungeon::DEATHTOWER_EPLP
                 | dungeon::DROP_ITEM
                 | dungeon::ITEM_PICKED
                 | dungeon::PLAY_RESULT
@@ -1864,6 +1867,7 @@ impl CharacterFlow {
                 }
                 dungeon::USE_COIN
                 | dungeon::MOVE_MAP
+                | dungeon::DEATHTOWER_STAGE_COMMAND
                 | dungeon::SCORE_SCROLL_STATE
                 | dungeon::CARD_SELECT_RIGHT_STATE
                 | dungeon::SELECT_CARD
@@ -1885,25 +1889,25 @@ impl CharacterFlow {
                         )?;
                     self.dirty = true;
                 }
-                dungeon::START_MAP => {
+                dungeon::START_MAP | dungeon::START_DEATHTOWER_MAP => {
                     let first = self
                         .party
                         .info
                         .take()
                         .context("start map before dungeon info")?;
-                    let dungeon::Notification::DungeonInfo(info) =
-                        dungeon::Notification::parse(&first)?
-                    else {
-                        unreachable!()
+                    let (dungeon_index, difficulty) = match dungeon::Notification::parse(&first)? {
+                        dungeon::Notification::DungeonInfo(info) => (info.dungeon_index, info.dungeon_difficulty),
+                        dungeon::Notification::DeathTowerInfo { dungeon_index, .. } => (dungeon_index.try_into()?, 0),
+                        _ => anyhow::bail!("missing dungeon info"),
                     };
                     let selection = self.worldmap.as_mut().context("missing party selection")?;
                     let index = selection
                         .dungeons
                         .iter()
-                        .position(|d| d.id == i32::from(info.dungeon_index))
+                        .position(|d| d.id == i32::from(dungeon_index))
                         .context("unknown dungeon")?;
                     selection.select(index);
-                    selection.difficulty = info.dungeon_difficulty;
+                    selection.difficulty = difficulty;
                     // 封印坐标可为零，队员按通知 29 的建房标记确认深渊状态。
                     selection.hell=matches!(dungeon::Notification::parse(&frame)?,
                         dungeon::Notification::StartMap(dungeon::StartMap{info:dungeon::MapInfo::Create(ref data),..}) if data.hell_enabled!=0);

@@ -100,6 +100,13 @@ impl Monster {
 
     /// 4CB7EE、4CAE0F 在安装状态时执行，命中、动作结束和后到的频道确认都不重播。
     pub(super) fn ai_state_sound(&mut self) {
+        // 87517E…8751A7 在安装状态 8(1) 时按顺序播放两项，观察端走同一入口。
+        if let State::Attack(i) = self.state
+            && self.data.skills[i].index == 1
+            && native_rtti::ai_mode_callback(self.info.monster_index) == 0x8752E0
+        {
+            self.native.sounds.extend(["R_DOG_ATK_V", "DOG_BITE"]);
+        }
         let Some(tags) = self.data.ai_sound.as_deref() else {
             return;
         };

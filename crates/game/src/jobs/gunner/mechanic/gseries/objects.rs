@@ -62,9 +62,14 @@ impl Geometry {
     }
 }
 
-/// 672C9C…672CC8 先从总寿命扣 300，再与 670C90 的有符号累计时钟比较。
+/// 672C9C…672CC8 在最后 300 毫秒前停止发起新一轮攻击，保留相等点。
+fn raptor_attack_end(duration: i32) -> i32 {
+    duration.wrapping_sub(300)
+}
+
+/// 670C90 返回有符号累计时钟。比较之前不能先将已用时间从总时长中扣掉。
 fn raptor_attack_time(duration: i32, elapsed: i32) -> bool {
-    elapsed <= duration.wrapping_sub(300)
+    elapsed <= raptor_attack_end(duration)
 }
 
 /// 670C9E 累加后可越过有符号上界，避免把末段判断改写为总寿命减去累计值。
@@ -333,7 +338,8 @@ impl Form {
                 travel,
                 [phase, period],
                 target.map(|(key, _, _)| (key, pos)),
-                raptor_attack_time(self.duration, self.elapsed(now)),
+                raptor_attack_time(self.duration, self.elapsed(now))
+                    .then(|| raptor_attack_end(self.duration)),
                 || r.damage.random_value(),
             )?;
         }
@@ -457,11 +463,6 @@ impl GSeries {
                 } else {
                     None
                 };
-                if f.skill == CORONA
-                    && let Some(o) = object_mut(w, f.manager)
-                {
-                    o.g_transform_effect(now)?;
-                }
                 f.remove(w)?;
                 self.create(
                     r,
@@ -495,12 +496,7 @@ impl GSeries {
                     {
                         manager.g_command(3, vec![0], now)?;
                         f.last_shot = Some(now);
-                        let pos = [
-                            center[0] + if right { 30 } else { -30 },
-                            center[1],
-                            center[2] + 7,
-                        ];
-                        let packet = self.bullet(r, m, pos, right)?;
+                        let packet = self.bullet(r, m, manager.g_muzzle_position(), right)?;
                         manager.g_shot_delivered();
                         if w.permits_creation(r.network_identity.map(Key::Character), 22248) {
                             w.skill_motion(

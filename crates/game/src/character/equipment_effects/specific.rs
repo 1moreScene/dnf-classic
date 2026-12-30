@@ -29,6 +29,7 @@ pub(super) fn requires_set(id: u32) -> bool {
             | 10087
             | 10092
             | 10094
+            | 10095
             | 10100
             | 10457
             | 10472
@@ -100,6 +101,16 @@ impl Specific {
             boots: worn[14] == 18909,
             ..Default::default()
         }
+    }
+
+    /// 7067E0…7068C2 先检查实际武器。4DEB40 只过滤职业默认件，其他武器会挡住锦鳞战袍分支。
+    pub(crate) fn runner_speed(self, weapon: Option<u32>) -> Option<ChangeStatus> {
+        let value = match weapon {
+            Some(32265) => 20.,
+            None if self.jacket == 10095 => 15.,
+            _ => return None,
+        };
+        Some(ChangeStatus { kind: 11, percent: true, value })
     }
 
     /// 星临的 21008 在施放者生成时写入伤害，收包不再乘一次。

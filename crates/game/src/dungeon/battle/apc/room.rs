@@ -39,6 +39,15 @@ impl Battle {
         living: &[[u16; 2]],
         now: i32,
     ) -> Result<BTreeMap<u16, u16>> {
+        self.transfer_apcs_at(previous, summons, room, gate.area(), gate.entry_facing(), living, now)
+    }
+
+    /// 550E5F 的塔层与普通房共用角色过图，塔的来路由地图的左门记录给出。
+    pub fn transfer_apcs_at(
+        &mut self, previous: &mut Battle, summons: &mut Summons, room: &Room,
+        area: [i32; 4], facing: crate::character::movement::MovementDirection,
+        living: &[[u16; 2]], now: i32,
+    ) -> Result<BTreeMap<u16, u16>> {
         let owners = previous
             .apcs
             .iter()
@@ -85,7 +94,7 @@ impl Battle {
                 }
                 positions.insert(
                     old,
-                    room.spawn_at(uid, a.player.runtime.footprint, gate.area())?,
+                    room.spawn_at(uid, a.player.runtime.footprint, area)?,
                 );
             }
         }
@@ -93,7 +102,7 @@ impl Battle {
             let old = a.identity()[1];
             let Some(&uid) = ids.get(&old) else { continue };
             a.enter_room(uid, now)?;
-            a.player.runtime.resources.facing = gate.entry_facing();
+            a.player.runtime.resources.facing = facing;
             a.player.place_in_room(room, now, positions[&old])?;
             a.player
                 .runtime
@@ -103,7 +112,7 @@ impl Battle {
             self.target_registry.register(crate::action::Key::Character(a.identity()));
             self.apcs.push(a);
         }
-        let linked = self.transfer_linked_monsters(previous,room,gate,living,&ids,now)?;
+        let linked = self.transfer_linked_monsters(previous,room,area,facing,living,&ids,now)?;
         // 召唤登记继续参与数量上限和销毁判定，不能再发布 16、2E 或保留旧房间的阵。
         summons.0.retain_mut(|s| {
             if let Some(&(id,position)) = s.network.as_ref().and_then(|old|linked.get(old)) {

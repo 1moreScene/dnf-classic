@@ -65,7 +65,7 @@ impl Pair<'_> {
                 .then_some(&player.runtime.resources.motions.attack),
             _ => {
                 let o = self.source()?;
-                if !o.attack_enabled
+                if !o.accepts_notified_attack()
                     || o.field_timer().is_some()
                     || o.dead
                     || o.fairy().is_some()
@@ -174,7 +174,9 @@ impl Pair<'_> {
                 if o.native_contact_only() && !o.native_controls() && !o.accept_temporary_contact(packet) {
                     return Ok(false);
                 }
-                o.with_collision_history_mut(|h|h.objects.insert(key))
+                // 同一批次可以含有多个周期的 13h，控制席判交和普通单次接触仍走原历史。
+                o.receive_series_contact(key, packet)
+                    .unwrap_or_else(|| o.with_collision_history_mut(|h| h.objects.insert(key)))
             }
             Origin::Device(o, _) => o.history.objects.insert(key),
         };
@@ -261,6 +263,22 @@ impl Pair<'_> {
         let direction = self
             .source()
             .map_or_else(|| r.hit_direction_at(x), |o| o.direction(x));
+        // 470BD0 对有生命的被动对象也查询其自身类别，不能用发射者的类别替代。
+        let bonus = match &self.origin {
+            Origin::Player(player, Some(i)) if player.objects.instances[*i].gunner_bullet => {
+                player.objects.instances[*i].gunner_bullet_bonus(
+                    player.skill_environment.modifier.slots[9].item_index,
+                    self.target.definition.document.categories.iter().any(|tag| tag == Doc::CATEGORIES[7]),
+                )
+            }
+            _ => 0,
+        };
+        let mut adjusted;
+        let attack = if bonus != 0 {
+            adjusted = attack.clone();
+            adjusted.damage_bonus = adjusted.damage_bonus.wrapping_add(bonus);
+            &adjusted
+        } else { attack };
         self.target.map_hit_damage(
             attack,
             attacker,
@@ -541,7 +559,7 @@ impl HitEnvironment for Pair<'_> {
         let default_team = if matches!(self.origin, Origin::Device(..)) {
             200
         } else if self.target.player_guard() {
-            i32::from(self.runtime().pvp_group.unwrap_or(0))
+            i32::from(self.runtime().combat_team())
         } else {
             0
         };
@@ -552,7 +570,7 @@ impl HitEnvironment for Pair<'_> {
             self.target.candidate().team.unwrap_or_else(|| {
                 if self.target.player_guard() || self.source().is_some_and(PassiveObject::erases_objects)
                     && self.target.peer_id.is_some_and(|id| id[0] != dnf_protocol::peer::MAP_OBJECT_NETWORK)
-                { self.runtime().pvp_group.unwrap_or(0).into() } else { 200 }
+                { self.runtime().combat_team().into() } else { 200 }
             }),
             false,
             false,

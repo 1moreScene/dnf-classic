@@ -120,6 +120,7 @@ impl DungeonScene {
         pvf: &dnf_pvf::Archive,
         p: dnf_protocol::peer::StatusObjectPacket,
     ) -> Result<()> {
+        let training = self.training();
         let battle = &mut self.combat.battle;
         let Some((object, hit)) = battle.immediate_hit(pvf, &mut local.player, p, None, None)? else {
             return Ok(());
@@ -143,6 +144,9 @@ impl DungeonScene {
             .find(|m| m.identity() == object.target)
         {
             for report in m.take_damage_reports() {
+                if training && m.hostile {
+                    self.analysis.record(report);
+                }
                 self.impacts.numbers.hit(
                     report,
                     m.position(),
@@ -627,15 +631,22 @@ impl DungeonScene {
             let mut clock = player.runtime.damage.clock;
             for member in &mut self.others {
                 let target = &mut member.active.player;
+                // 876C10 分组只改变角色敌我关系，继续走地下城席位及 13h 交付。
+                let teams=[i32::from(player.runtime.combat_team()),i32::from(target.runtime.combat_team())];
+                let enemy=teams[0]!=teams[1];
                 for mut object in std::iter::once(None).chain(objects.iter_mut().map(Some)) {
                     if let Some(o) = object.as_deref() {
                         if o.dead
                             || !o.attack_enabled
-                            || !o.can_attack_team(0, 0)
+                            || !o.can_attack_team(teams[0],teams[1])
                         {
                             continue;
                         }
-                    } else if !player.runtime.resources.motions.attack.attack_friend {
+                    } else if if enemy {
+                        !player.runtime.resources.motions.attack.attack_enemy
+                    } else {
+                        !player.runtime.resources.motions.attack.attack_friend
+                    } {
                         continue;
                     }
                     let Some(p) = attempt_player_hit(
@@ -643,7 +654,7 @@ impl DungeonScene {
                         target,
                         object.as_deref_mut(),
                         None,
-                        [0, 0],
+                        teams,
                         crate::actor_hit::HitTiming {
                             last_hit: member.last_hit,
                             last_stuck: &mut member.last_stuck,
@@ -656,10 +667,11 @@ impl DungeonScene {
                     let attack = object
                         .as_deref()
                         .and_then(|o| o.attack.as_ref())
-                        .or_else(||player.friendly_attack())
+                        .or_else(||if enemy {None} else {player.friendly_attack()})
                         .unwrap_or(&player.runtime.resources.motions.attack)
                         .clone();
-                    let hit = receive_party_hit(&p, player, target, &local.rules, object)?;
+                    let receive=if enemy {receive_attack_hit} else {receive_party_hit};
+                    let hit = receive(&p, player, target, &local.rules, object)?;
                     if hit.received {
                         self.outgoing.push(PeerMessage {
                             kind: 2,
@@ -932,7 +944,9 @@ impl DungeonScene {
             };
             &mut target.active
         };
-        let enemy=self.pvp.as_ref().is_some_and(|p|p.info.enemies(sender,target.actor_id));
+        let enemy=self.pvp.as_ref().map_or_else(
+            ||actor.player.runtime.combat_team()!=target.player.runtime.combat_team(),
+            |p|p.info.enemies(sender,target.actor_id));
         let attack = actor
             .player
             .objects
@@ -956,8 +970,12 @@ impl DungeonScene {
         {
             return Ok(false);
         }
+        if enemy && self.pvp.is_none() && (!attack.attack_enemy || !target.player.runtime.damage_box_enabled
+            || actor.player.runtime.network_identity==Some(packet.attacker) && !actor.player.runtime.attack_enabled) {
+            return Ok(false);
+        }
         if enemy && actor.player.runtime.network_identity == Some(packet.attacker)
-            && !actor.player.receive_direct(packet.target) {
+            && !crate::actor_hit::accept_direct_hit(&mut actor.player, &mut target.player, &packet)? {
             return Ok(false);
         }
         let result = deliver(actor, target, &packet, enemy, self.pvp.is_some())?;

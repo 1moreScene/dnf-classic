@@ -119,6 +119,52 @@ fn item_status(r: &mut CharacterRuntime, rule: ItemActiveStatus) -> Result<()> {
     Ok(())
 }
 
+/// D20634 保存本次选中的异常编号。模式 1 的解药和模式 2 的净化共用 +428。
+pub(crate) struct CNRemoveActiveStatus {
+    selected: Vec<ActiveStatus>,
+}
+
+impl CNRemoveActiveStatus {
+    /// 75D2E2…75D33E 读取槽内最高等级，只有选中的异常才占本受体的名额。
+    pub(crate) fn select(
+        actor: &CharacterRuntime,
+        kinds: Vec<ActiveStatus>,
+        limit: i32,
+        maximum: i32,
+    ) -> Self {
+        let selected = kinds.into_iter()
+            .filter(|&kind| actor.has_active_status(kind)
+                && actor.resources.statuses.get(kind).level(None) <= maximum)
+            .take(limit.max(0) as usize)
+            .collect();
+        Self { selected }
+    }
+
+    /// 5BAD95…5BADDA 只在首次更新时复查已选编号，跳过其他来源提前解除的槽。
+    pub(crate) fn apply(self, actor: &mut CharacterRuntime) -> Result<()> {
+        for kind in self.selected {
+            Self::request(actor, kind)?;
+        }
+        Ok(())
+    }
+
+    /// 5BADC4 将实际受体自身作为第三个参数，4BF9E0 在控制端送出等级零的 0E。
+    fn request(actor: &mut CharacterRuntime, kind: ActiveStatus) -> Result<()> {
+        if actor.controlling && actor.has_active_status(kind) {
+            let source = ActiveStatusSource::character(actor)?;
+            if actor.network_identity.is_some() {
+                actor.request_active_status(&AttackActiveStatus {
+                    status: kind as i32,
+                    ..Default::default()
+                }, source)?;
+            } else {
+                actor.set_active_status(kind, 0, 0, &[], source)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 /// 47EDBD、47F4D5 取活动槽的最高等级，指定状态的 -1 跳过等级比较。
 fn remove_specific(r: &mut CharacterRuntime, index: usize, level: i32) -> Result<bool> {
     let kind = ActiveStatus::from_id(index as i32)?;
@@ -128,9 +174,7 @@ fn remove_specific(r: &mut CharacterRuntime, index: usize, level: i32) -> Result
     {
         return Ok(false);
     }
-    if r.has_active_status(kind) {
-        r.remove_active_status(kind, true)?;
-    }
+    CNRemoveActiveStatus::request(r, kind)?;
     Ok(true)
 }
 

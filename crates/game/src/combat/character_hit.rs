@@ -15,6 +15,17 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::{HitPacket, HpDamagePacket};
 
+impl CharacterRuntime {
+    /// 4C1A56 在非 STUCK 受击时挂层。玩家与 APC 的观察席共用，扣血仍由控制席处理。
+    pub(crate) fn record_hit_visuals(&mut self, attack: &crate::attack::AttackInfo, back: bool, counter: bool) {
+        let r = &mut self.resources;
+        self.damage.labels.hit(r.now_ms, back, counter);
+        if attack.triggers_weakness(r.statuses.room_seed) {
+            r.statuses.attach_weakness(r.now_ms, self.height, r.animation_percent);
+        }
+    }
+}
+
 /// 94464D..944890 一次命中的输入。离线无对象身份时不能用固定值代替本击种子。
 #[derive(Clone, Copy)]
 pub struct DefenseHit<'a> {
@@ -33,6 +44,11 @@ pub(crate) fn calculate_defended(
     input: &mut DamageCalculationInput,
     environment: &mut impl DamageEnvironment,
 ) -> Result<DamageCalculationResult> {
+    // 5DD10F 保护容量的参照伤害按 100% 计算，避免 HP、MP 和其他受击消耗再次结算。
+    if target.runtime().absorbs_hit(&input.attack) {
+        input.event.damage_percent = 100;
+        return input.calculate(environment);
+    }
     let mut base = input.calculate(environment)?;
     let original = input.event.damage_percent;
     let remaining = target.remaining_damage_percent(base.damage)?.map_or(original, |p| p.min(original));
@@ -45,6 +61,8 @@ pub(crate) fn calculate_defended(
 }
 
 pub trait HitCharacter {
+    /// 944C2E 在实际暴击报告产生后回调 +27C，不由预测伤害或物件所有者代发。
+    fn body_critical_report(&mut self, _p:&HpDamagePacket, _position:[i32;3])->Result<()> { Ok(()) }
     /// 73975C、72C573 对比同一次攻击结算前后的死亡位。物件攻击不经过主体回调。
     fn body_life_event(&mut self,_stage:HitCallback,_target:[u16;2],_position:[i32;3],_dead:bool,_stuck:bool,_controlled:bool)->Result<()> {Ok(())}
     /// 仅 +268 明确查询 +32C 的职业动作获取此次防御百分比。
@@ -57,6 +75,10 @@ pub trait HitCharacter {
         _previous:Option<crate::character::state::DamagePhase>)->Option<Vec<i32>> { None }
     /// 6DEFBB 按单名受体临时改写攻击副本，不能把状态倍率累加到下一名受体。
     fn adjust_contact_attack(&self, _attack:&mut crate::attack::AttackInfo, _statuses:Option<&crate::character::active_status::ActiveStatuses>) {}
+    /// +268 在本体有效命中后登记受体的落地状态。无关职业没有追踪容器。
+    fn landing_contact(&mut self,_id:[u16;2],_landed:bool,_z:i32){}
+    /// +264 对原状态 4 的受体按接触前高度选取攻击副本，不对独立物件应用主体增伤。
+    fn adjust_damage_pose_attack(&self, _attack:&mut crate::attack::AttackInfo, _z:i32) {}
     /// 739698 友方可切换独立 ATK，不清除当前攻击的命中历史。
     fn friendly_attack(&self) -> Option<&crate::attack::AttackInfo> {None}
     /// 与攻击目标的通用接触回调分开，友军增益仅在本体命中后触发。
@@ -79,6 +101,8 @@ pub trait HitCharacter {
     fn object_defeated_target(&mut self, _index: u32, _point: [i32; 3], _height: i32) {}
     /// 命中产生的附加对象使用攻击者此刻的技能与装备修正链。
     fn skill_source(&mut self) -> crate::skill::SkillSource<'_>;
+    /// 946C70 对本体攻击的通知在六回调和目标附加效果之后，STUCK 也会到达。
+    fn body_attack_appendages(&mut self,_target:[u16;2],_position:[i32;3],_bounds:CollisionBox)->Result<()> {Ok(())}
     /// 946C70 由实际碰撞物件的归属角色调用攻击附加效果。
     fn apply_object_appendages(&mut self,_object:&crate::passive_object::PassiveObject,
                                _target:&mut crate::action::appendage::Appendages,_now:i32) {}
@@ -211,11 +235,12 @@ fn receive_character_hit(
         || identity != Some(packet.attacker)
         || object
             .as_ref()
-            .is_some_and(|o| o.dead || !o.attack_enabled || o.attack.is_none() || o.excludes_target(packet.target)
+            .is_some_and(|o| o.dead || !o.accepts_notified_attack() || o.attack.is_none() || o.excludes_target(packet.target)
                 || !o.accepts_temporary_hit(packet))
         || target.runtime().network_identity != Some(packet.target)
         || target.runtime().held_desperado_actor()
         || object.as_deref().is_some_and(|o| !o.consume_triggered_contact(packet.target))
+        || object.as_deref_mut().is_some_and(|o| !o.accepts_local_pursuit(packet))
     {
         return Ok(CharacterHitResult::default());
     }
@@ -264,6 +289,7 @@ fn receive_character_hit(
         if !packet.stuck {
             object.contact_effect(crate::combat::hit_receive::hit_contact(packet),crate::passive_object::ContactTarget{position:t.position(),height:t.height,identity:t.network_identity},t.resources.now_ms)?;
             object.record_hit(packet.target);
+            object.peer_contact_ms = Some(t.resources.now_ms);
             object.ancient_pull_hit(packet.target, false, t.skill_effects.ungrabbable, t.resources.now_ms);
             // 690E30 的 +310 只在非 STUCK 且接受抓取时挂状态九，不覆盖受体的位移。
             if object.definition.index==23054 && crate::character::grab::Grab::eligible(t) {
@@ -313,6 +339,9 @@ fn receive_character_hit(
     }
     if let Some(report) = pair.report {
         pair.target.runtime_mut().record_damage_report(report)?;
+        if report.critical && pair.object.is_none() && let Some(source) = &mut pair.attacker {
+            source.body_critical_report(&report, pair.target.runtime().position())?;
+        }
         if report.applied > 0 && report.hp == 0
             && let Some(object) = &pair.object
             && let Some(source) = &mut pair.attacker
@@ -448,6 +477,9 @@ impl Pair<'_, '_> {
         let mut attack = self.object.as_deref().and_then(|o|o.shock_attack(self.packet.target)).unwrap_or_else(||self.attack().clone());
         if self.object.is_none() && let Some(attacker)=self.attacker.as_deref() {
             attacker.adjust_contact_attack(&mut attack,Some(&target.resources.statuses));
+            if target.action.state==crate::character::state::CharacterState::Damage {
+                attacker.adjust_damage_pose_attack(&mut attack,target.position()[2]);
+            }
         }
         if self.object.as_deref().is_some_and(|o| o.suppress_blast_reaction(self.packet.target)) {
             attack.damage_reaction = 0;
@@ -540,13 +572,14 @@ impl Pair<'_, '_> {
             &attack, direction, target.resources.facing,
         );
         let counter_attack = character_counter_attack(&attack, target.action.state);
-        let now = target.resources.now_ms;
-        self.target.runtime_mut().damage.labels.hit(now, back_attack, counter_attack);
+        self.target.runtime_mut().record_hit_visuals(&attack, back_attack, counter_attack);
         self.back_attack = back_attack;
         self.counter_attack = counter_attack;
         // 场地物件没有角色属性来源。绝不能用受击者自身的武器、强化和暴击再次放大伤害。
         let field = self.object.as_deref().is_some_and(|o| o.device_attack() || crate::character::active_status::StatusAttack::native(o.definition.index as u16))
             && self.attacker.is_none();
+        let mut shield_damage = 0;
+        let shielded = feedback.kind != 3 && self.target.runtime().absorbs_hit(&attack);
         if self.target.runtime().can_calculate_hit_damage() {
             let mut owner = if field { ActiveStatusSource::default() }
                 else { ActiveStatusSource::character(self.source())? };
@@ -575,9 +608,8 @@ impl Pair<'_, '_> {
                 .runtime_mut()
                 .apply_attack_statuses(&attack, owner)?;
             let response = self.target.defense_against(1, &attack)?.with_ice_wall(wall,attacker_flags&0x11==0x11);
-            let has_damage =
-                attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0;
-            let mut value = if response.damage_percent > 0 && has_damage {
+            let has_damage = attack.has_damage();
+            let mut value = if (response.damage_percent > 0 || shielded) && has_damage {
                 let seed = {
                     let target = self.target.runtime_mut();
                     next_time_random(
@@ -676,11 +708,17 @@ impl Pair<'_, '_> {
                 }
             };
             let before = self.target.runtime().hp.value;
-            value.damage=self.target
-                .runtime_mut()
-                .apply_hit_damage_value(&attack, value.damage)?;
+            if shielded {
+                shield_damage = value.damage;
+                value.damage = 0;
+                value.recorded_additional_damage = 0;
+                value.critical = false;
+            } else {
+                let root = self.attacker.as_deref().and_then(|a| a.runtime().network_identity);
+                value.damage = self.target.runtime_mut().apply_damage_from(&attack, value.damage, root)?;
+            }
             let hp = self.target.runtime().hp.value;
-            if has_damage {
+            if attack.reports_hit_damage() {
                 self.report = Some(HpDamagePacket {
                     attacker: self.packet.attacker,
                     target: self.packet.target,
@@ -708,9 +746,15 @@ impl Pair<'_, '_> {
         // 13h 只登记真正进入普通地面硬直分支的命中，实扣由随后本机或对端的 14h 提供。
         self.target.runtime_mut().track_standing_contact(
             self.packet,
-            self.enemy && attack.has_damage()
+            self.enemy && attack.reports_hit_damage()
                 && reaction == Some(crate::character::state::CharacterState::Knockback),
         );
+        if shielded {
+            self.target.runtime_mut().consume_shield(&attack, shield_damage, direction)?;
+        }
+        if let Some(a) = self.attacker.as_deref() {
+            self.target.runtime_mut().counter_lightning(&attack, a.runtime().position(), self.seed as u32)?;
+        }
         let owner = if field { self.packet.attacker }
             else { self.source().network_identity.unwrap_or(self.packet.attacker) };
         self.target
@@ -773,6 +817,11 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
         }
         if matches!(callback,HitCallback::AttackerBefore|HitCallback::AttackerAfter)
             && let Some(object)=self.object.as_deref_mut() {
+            if object.definition.index == 24008 {
+                let counter = object.attack.as_ref().is_some_and(|a|
+                    character_counter_attack(a, self.target.runtime().action.state));
+                object.hurricane_contact(false, counter, callback == HitCallback::AttackerBefore);
+            }
             object.contact_human_armor(self.target.runtime().queue.object_flags&0x111==0x111,callback==HitCallback::AttackerBefore);
         }
         if callback == HitCallback::AttackerBefore && let Some(object) = self.object.as_deref_mut() {
@@ -793,6 +842,11 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                 if matches!(callback,HitCallback::AttackerBefore|HitCallback::AttackerAfter) {
                     let t=self.target.runtime();
                     attacker.body_life_event(callback,self.packet.target,t.position(),t.hp.dead,stuck,t.controlling)?;
+                }
+                if callback==HitCallback::Attacker && !stuck && !blocked{
+                    let t=self.target.runtime();
+                    let landed=t.action.state==crate::character::state::CharacterState::Damage&&t.damage.landed_after_bounce(t.action.damage_phase);
+                    attacker.landing_contact(self.packet.target,landed,t.position()[2]);
                 }
                 attacker.body_hit_callback(callback,self.packet.target,self.target.runtime().position(),*contact,stuck || blocked,Some(self.packet.target[1]),self.target.runtime().controlling)?;
                 attacker.hit_notification(callback, stuck)?;
@@ -826,6 +880,12 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
             HitCallback::Attacker => {
                 if let Some(object)=self.object.as_deref_mut() {
                     // 657C2D 与怪物共用 +310，控制端只登记本次通过受击和防御检查的角色。
+                    // 6B222C 的角色受体走 +310，未要求 +30C 的普通投技开关。
+                    if object.spear_accepts_contact(stuck)
+                        && crate::character::grab::GrabCheck::Hittable.contact(self.target,1)?
+                        && self.target.runtime().hit_damage_type()==0 && self.target.defense_response(1)?.kind==0 {
+                        object.pin_spear_target(self.packet.target);
+                    }
                     object.release_extruder(self.packet.target);
                     if object.collecting_extruder(self.packet.target,stuck)
                         && crate::character::grab::GrabCheck::Hittable.contact(self.target,1)? {object.extruder_hit(self.packet.target);}
@@ -883,6 +943,21 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
     }
     /// 5D6980 使用完成六回调后的实际物件和当前 ATK，双方通过同一份命中通知重放。
     fn character_hit_effects(&mut self,_character:u32,_attacker:u32,_target:u32,_contact:&mut CollisionBox,stuck:bool)->Result<()> {
+        if self.object.is_none() && let Some(owner) = self.attacker.as_deref_mut() {
+            owner.body_attack_appendages(self.packet.target,self.target.runtime().position(),*_contact)?;
+        }
+        // 5E0790 的攻击者必须是本人或 CNGunnerBullet，其他技能物件不会二次触发。
+        if !stuck && self.attacker.as_deref().is_some_and(|a| a.runtime().has_revenge())
+            && self.object.as_deref().is_none_or(|o| o.gunner_bullet)
+            && self.target.runtime().queue.object_flags & 0x11 == 0x11
+            && self.target.runtime().hit_damage_type() != 2 && self.attack().can_counter_attack()
+        {
+            let attack = self.attack().clone();
+            if self.target.defense_against(1, &attack)?.damage_percent != 0 {
+                let pos = self.target.runtime().position();
+                self.attacker.as_deref_mut().unwrap().runtime_mut().trigger_lightning(true, pos, self.seed as u32)?;
+            }
+        }
         if !stuck && let (Some(owner),Some(object))=(self.attacker.as_deref_mut(),self.object.as_deref()) {
             let target=self.target.runtime_mut();
             if target.queue.object_flags&0x11==0x11 {

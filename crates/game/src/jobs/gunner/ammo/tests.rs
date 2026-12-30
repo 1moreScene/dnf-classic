@@ -274,7 +274,7 @@ fn at_gunner_ammo_five_equipped_weapons() -> Result<()> {
 fn equipped_weapons(job: u8) -> Result<()> {
     use crate::character::{attributes::CharacterAttributes, equipment::EquipmentRules};
     use dnf_protocol::{
-        peer::{PassiveObjectPacket, passive_network},
+        peer::{PassiveObjectPacket, DestroyObjectPacket, DESTROY_OBJECT},
         player::EquippedItem,
     };
     use dnf_pvf::{character::Document, equipment::Catalog};
@@ -398,13 +398,10 @@ fn equipped_weapons(job: u8) -> Result<()> {
                     .map(|v| (v.variation, v.offset))
             };
             assert_eq!(muzzle(&p), muzzle(&peer), "{file} {direction}");
-            let packet = p
-                .objects
-                .instances
-                .last_mut()
-                .context("missing bullet")?
-                .take_creation(passive_network(0))
-                .context("missing shot")?;
+            let mut out = Vec::new();
+            p.objects.publish_creations(0, &mut out)?;
+            assert_eq!(out.len(), 1);
+            let packet = PassiveObjectPacket::decode_body(&out[0].body)?;
             assert_eq!(
                 packet.index,
                 22001 + 3 * kind as u16 + mode as u16,
@@ -416,7 +413,7 @@ fn equipped_weapons(job: u8) -> Result<()> {
                 [500, 400, 550, [300, 300, 350][mode], 450][kind as usize]
             );
             let before = peer.objects.instances.len();
-            peer.receive_passive(PassiveObjectPacket::decode_body(&packet.encode_body()?)?)?;
+            peer.receive_passive(packet)?;
             assert_eq!(peer.objects.instances.len(), before + 1);
             for actor in [&mut p, &mut peer] {
                 let o = actor.objects.instances.last().unwrap();
@@ -453,8 +450,22 @@ fn equipped_weapons(job: u8) -> Result<()> {
         EquipmentRules::install_worn_weapon_data(&catalog, &[], actor)?;
         assert_eq!(actor.gun_parameters().unwrap()[8], 15);
         frame(actor, now + 600, false)?;
-        assert!(actor.objects.instances.is_empty());
     }
+    // 观察席跨过各把武器的寿命后停止碰撞。只有发射席发出的 17h 可以注销相应身份。
+    assert!(p.objects.instances.is_empty());
+    assert_eq!(peer.objects.instances.len(), 18);
+    assert!(peer.objects.instances.iter().all(|o| o.attack_boxes().is_empty()));
+    let mut removals = vec![];
+    p.objects.publish_removals(&mut removals)?;
+    assert_eq!(removals.len(), 18);
+    for msg in removals {
+        assert_eq!(msg.opcode, DESTROY_OBJECT);
+        let id = DestroyObjectPacket::decode_body(&msg.body)?.0;
+        assert!(peer.objects.receive_registered_removal(id)?);
+        assert!(!peer.objects.receive_registered_removal(id)?);
+    }
+    frame(&mut peer, now + 601, false)?;
+    assert!(peer.objects.instances.is_empty());
     Ok(())
 }
 

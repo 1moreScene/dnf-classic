@@ -22,6 +22,14 @@ pub struct SkillLearning {
 }
 
 impl SkillLearning {
+    /// 560A90 的有符号除法向零取整。4D001D 写回时只保底一级，不走玩家学习上限。
+    pub(crate) fn level_for_apc(&self, character_level: i32) -> Option<i32> {
+        let steps = character_level
+            .wrapping_sub(self.required_level?)
+            .checked_div(self.required_level_range?)?;
+        Some(steps.wrapping_add(1).max(1))
+    }
+
     /// 560AE0 先排除五列普通转职上限中有正值的技能，再查五组二次转职上限。
     pub(crate) fn second_type(&self) -> bool {
         !self.growtype_maximum_level.iter().flatten().any(|v| *v > 0)

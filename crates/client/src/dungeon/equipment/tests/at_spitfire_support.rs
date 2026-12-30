@@ -144,7 +144,7 @@ fn support_pair<const MALE: bool>() -> Result<()> {
         touch.direction(TouchPhase::Moved, [60, 0]);
         now += 10;
         touch.frame(&mut owner.player, now, &mut out)?;
-        source.deliver_bullets(&mut owner, 9);
+        source.deliver_party_effects(&mut owner, 9)?;
         picture(&source, &owner, &mut a, &mut font, &mut retained, false)?;
         recipient.player.runtime.resources.now_ms = now;
         let mut states = vec![];
@@ -189,7 +189,7 @@ fn support_pair<const MALE: bool>() -> Result<()> {
 }
 
 /// 第一份 05h 聚合包在途中滞留，重发先到且 ACK 丢失。旧包后到只确认，不再给角色第二份状态。
-fn lost_support_packet(messages: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> {
+pub(super) fn lost_support_packet(messages: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> {
     use dnf_protocol::nudp::RESEND_MS;
     let mut source = NUDPCore::new(0)?;
     let mut peer = NUDPCore::new(1)?;

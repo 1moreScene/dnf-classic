@@ -391,7 +391,7 @@ impl Battle {
             team != 100 && p[2] <= position[2] && object_distance(position, p) <= 200
         };
         if reaches(
-            player.runtime.pvp_group.unwrap_or(0) as u16,
+            player.runtime.combat_team() as u16,
             player.runtime.position(),
         ) {
             ink_character(player, source, v)?;

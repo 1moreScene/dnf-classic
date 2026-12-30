@@ -55,14 +55,13 @@ pub(in crate::jobs) struct Punisher {
     flashes: Vec<EffectClip>,
     shock: Arc<ObjectDefinition>,
     phase: Phase,
-    target: Option<u32>,
+    target: super::GrabShotTarget<u32>,
     shock_created: bool,
     pending_bullet: bool,
     count: i32,
     limit: i32,
     protect: i32,
     stepped: bool,
-    weapon: GunnerWeapon,
 }
 
 /// 67790B…677A65 追加原武器百分比后才以实际合计倍率归一化技能固定伤害。
@@ -88,7 +87,7 @@ fn point(r: &CharacterRuntime, frame: i32) -> [i32; 3] {
             -60
         },
         y - 1,
-        -i32::from(frame == 4),
+        if frame == 4 { crate::character::grab::GrabFrame::GROUND_CONTACT_Z } else { 0 },
     ]
 }
 
@@ -159,14 +158,13 @@ impl Punisher {
             flashes,
             shock: Arc::new(ObjectDefinition::load(a, SHOCK.into())?),
             phase: Phase::Idle,
-            target: None,
+            target: super::GrabShotTarget::Empty,
             shock_created: false,
             pending_bullet: false,
             count: 0,
             limit: 0,
             protect: 0,
             stepped: false,
-            weapon: GunnerWeapon::Revolver,
         })
     }
 
@@ -224,7 +222,7 @@ impl Punisher {
         match (&self.phase, request.arguments.as_slice()) {
             (Phase::Try(Some(a)), [0, b]) => *a == *b as u32,
             (Phase::Slide | Phase::Tread | Phase::Shoot, [1]) => {
-                self.count < self.limit && self.target.is_some()
+                self.count < self.limit && !self.pending_bullet && self.shot_target().is_some()
             }
             (Phase::Slide | Phase::Shoot | Phase::Tread, [2]) => true,
             _ => false,
@@ -250,9 +248,11 @@ impl Punisher {
             return Ok(());
         }
         if r.action.state.job::<GunnerState>() == Some(GunnerState::TreadShoot) {
-            if !female && state == CharacterState::Standing {
-                r.resources
-                    .play(super::shooting::sounds(self.weapon).holster);
+            // 70BD8A 男踏射离开状态 22 才查当前武器。女钉刺射在结束段入口已经收枪。
+            if !female && state == CharacterState::Standing
+                && let Some(kind) = r.resources.gunner_weapon
+            {
+                r.resources.play(super::shooting::sounds(kind).holster);
             }
             // 70BDCE → 70C304，保护计时独立于下一个状态。
             r.start_defense_event(DefenseEvent::DisableDamageBox, self.protect)?;
@@ -261,7 +261,7 @@ impl Punisher {
             e.attached = false;
         }
         self.phase = Phase::Idle;
-        self.target = None;
+        self.target = super::GrabShotTarget::Empty;
         self.pending_bullet = false;
         Ok(())
     }
@@ -281,7 +281,6 @@ impl Punisher {
         let WeaponSubType::Gunner(kind) = weapon else {
             anyhow::bail!("missing gunner weapon")
         };
-        self.weapon = kind;
         let now = r.resources.now_ms;
         let start = entry.state.job::<GunnerState>() == Some(GunnerState::TryTread);
         let args = entry.arguments.clone();
@@ -339,7 +338,7 @@ impl Punisher {
             }
             &[0, key] => {
                 self.phase = if female { Phase::Slide } else { Phase::Tread };
-                self.target = Some(key as u32);
+                self.target = super::GrabShotTarget::Held(key as u32);
                 self.stepped = false;
                 self.shock_created = false;
                 self.count = 0;
@@ -355,8 +354,7 @@ impl Punisher {
                     0,
                     [0; 2],
                 )?;
-                r.resources
-                    .sound_at_frame(6, super::shooting::sounds(kind).draw);
+                r.resources.sound_at_frame_with(6, super::shooting::draw_sound);
             }
             [1] => {
                 self.phase = Phase::Shoot;
@@ -424,7 +422,7 @@ impl Punisher {
         gun: &Gunner,
         o: &mut PassiveObject,
     ) -> Result<()> {
-        let key = self.target.context("missing tread target")?;
+        let key = self.shot_target().context("missing tread target")?;
         gun.install_shot(o, r, modifier, 3, Some(ID), false)?;
         o.animation = None;
         o.collision = None;
@@ -481,7 +479,7 @@ impl Punisher {
         right: bool,
         identity: Option<[u16; 2]>,
     ) -> Result<()> {
-        let key = self.target.context("missing tread target")?;
+        let key = self.shot_target().context("missing tread target")?;
         let id = world.stationary_with_binding(
             ObjectSpawn {
                 definition: self.shock.clone(),
@@ -535,7 +533,7 @@ impl Punisher {
         p: StationaryObjectPacket<0>,
     ) -> Result<bool> {
         if self.shock_created
-            || self.target.is_none()
+            || self.shot_target().is_none()
             || !p.direction.horizontal()
             || p.parameter != r.skills.skills[&ID].fixed_damage(1, Some(modifier))
         {
@@ -603,7 +601,7 @@ impl Punisher {
             Phase::Try(_) if body.finished => None,
             Phase::End if ended => None,
             Phase::Tread if body.frame >= shock_frame => {
-                if !self.shock_created && self.target.is_some() {
+                if !self.shock_created && self.target().is_some() {
                     let damage = r.skills.skills[&ID].fixed_damage(1, Some(modifier));
                     let [x, y, z] = r.position();
                     let right = r.resources.facing == MovementDirection::Right;
@@ -620,11 +618,11 @@ impl Punisher {
                 if body.frame < first_shot {
                     return Ok(());
                 }
-                Some(if self.target.is_some() { 1 } else { 2 })
+                Some(if self.target().is_some() { 1 } else { 2 })
             }
             Phase::Shoot if body.frame >= next_shot => {
                 self.limit = r.skills.skills[&ID].static_data(0, Some(modifier));
-                Some(if self.target.is_some() && self.count < self.limit {
+                Some(if self.target().is_some() && self.count < self.limit {
                     1
                 } else {
                     2
@@ -647,25 +645,29 @@ impl Punisher {
 
     /// 仅确认状态暴露抓取身份，试探命中不会让受体提前进入状态九。
     pub(in crate::jobs) fn target(&self) -> Option<u32> {
-        self.target
+        self.target.held()
+    }
+
+    /// 15 创建沿用本段 05 确认的身份，不能据此重新抓取受体。
+    pub(in crate::jobs) fn shot_target(&self) -> Option<u32> {
+        self.target.shot()
     }
 
     /// 5D4F72 只在男枪手的 CNTrodden 控制分支执行 5D4CA8 的落地和踩踏声。
     pub(in crate::jobs) fn stomps(&self) -> bool {
-        self.spriggan.is_none() && self.target.is_some()
+        self.spriggan.is_none() && self.target().is_some()
     }
 
     /// 失去原对象后终止下一次连射，不允许重用编号续接。
-    pub(in crate::jobs) fn lost(&mut self, key: u32) {
-        if self.target == Some(key) {
-            self.target = None;
-            self.pending_bullet = false;
+    pub(in crate::jobs) fn lost(&mut self, key: u32, controlling: bool) {
+        if self.target() == Some(key) {
+            self.target.release(controlling);
         }
     }
 
     /// 5D4ED0 在整段动作期间维持绑定，退出和施放者死亡立即解除。
     pub(in crate::jobs) fn follow(&self, r: &CharacterRuntime, key: u32) -> Option<[i32; 3]> {
-        if self.target != Some(key) || r.hp.dead {
+        if self.target() != Some(key) || r.hp.dead {
             return None;
         }
         if let Some(at) = &self.spriggan {
@@ -680,7 +682,7 @@ impl Punisher {
         r: &CharacterRuntime,
     ) -> Option<crate::character::grab::GrabFrame> {
         use crate::character::grab::GrabFrame;
-        self.target?;
+        self.target()?;
         if let Some(at) = &self.spriggan {
             return at.grab_frame(r);
         }

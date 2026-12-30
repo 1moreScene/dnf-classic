@@ -196,6 +196,10 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
         }
     }
     if id==60011 {result.insert(40002,ObjectDefinition::load(pvf,40002)?.into());}
+    // 8483B0 的 +3058 与 848820 覆盖后的编号分别经过 848E21 创建。
+    if native_rtti::goblin_suicide(id) {
+        result.insert(30055, ObjectDefinition::load(pvf, 30055)?.into());
+    }
     if native_rtti::krazy_ivan(id) {
         result.insert(40008,ObjectDefinition::load(pvf,40008)?.into());
     }
@@ -755,7 +759,7 @@ impl Battle {
             }
             let in_range =
                 |point| center.is_none_or(|pos| control::distance(pos, point) <= 600 / 2);
-            if source.enemy_of_character(player, player.runtime.pvp_group.unwrap_or(0))
+            if source.enemy_of_character(player, player.runtime.combat_team())
                 && !player.runtime.hp.dead
                 && in_range(player.runtime.position())
             {

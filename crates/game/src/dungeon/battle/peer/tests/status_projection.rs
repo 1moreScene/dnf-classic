@@ -370,3 +370,54 @@ fn delayed_contact_rapid_lightning() -> Result<()> {
     assert!(!remote.receive_hit(&mut copy, hit)?);
     Ok(())
 }
+
+/// 同一 13 在扣血端击杀、在观察端保留原生命。两端必须各播放一组 +104，死亡清槽不提前截断。
+#[test]
+fn equipment_completion_weakness_lethal_peer() -> Result<()> {
+    use crate::character::{action_entry::ActionEntryEnvironment, motion_player::AttackSelection};
+    use dnf_protocol::peer::HitPacket;
+    let (a, maps) = antberr_archive();
+    let (room, mut host, group) = placement_with_maps(a, maps, 3, 0, 1)?;
+    let mut peer = Battle::load(a, maps, &room, false, 0)?;
+    host.install_control(11, Some(group.clone()), 0);
+    peer.install_control(22, Some(group), 0);
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(a)?;
+    let gear = crate::character::equipment::EquipmentRules::load(a)?.test_gear(a, &catalog, 0, &[27713])?;
+    for (b, controller) in [(&mut host, true), (&mut peer, false)] {
+        let m = &mut b.monsters[0];
+        m.set_master(Some(11), 0);
+        m.hp = 1;
+        m.animation.advance(0)?;
+        let [x, y, _] = m.position();
+        let mut p = actor(a, 11, [x - 30, y, 0])?;
+        p.runtime.controlling = controller;
+        let r = &mut p.runtime.resources;
+        gear.install_attacks(r);
+        let handle = r.load_attack(a, AttackSelection::Normal(0))?;
+        r.install_attack_info(handle)?;
+        r.statuses.room_seed = 0;
+        let hit = HitPacket {
+            attacker: [0x111, 11],
+            target: m.identity(),
+            contact_x_bits: (x as f32).to_bits(),
+            contact_remaining: [y as i16, 30, 2, 2, 2],
+            random_seed: 109,
+            stuck: false,
+        };
+        assert!(m.receive_attack(&mut p, &hit, controller, &b.rules, &mut b.effects, None)?);
+        assert_eq!(m.hp, if controller { 0 } else { 1 });
+        for now in [0, 100, 1600] {
+            m.advance_equipment(now, controller)?;
+            let pos = m.position();
+            let states = m.statuses.as_mut().context("受击层提前清除")?;
+            states.advance_visuals(a, &mut p.particles, pos, m.right, now)?;
+            let n = states.layers().filter(|l| l.path.contains("/weakness")).count();
+            assert_eq!(n, if now < 1600 { 2 } else { 0 });
+        }
+        m.advance_equipment(1601, controller)?;
+        if controller {
+            assert!(m.statuses.is_none());
+        }
+    }
+    Ok(())
+}

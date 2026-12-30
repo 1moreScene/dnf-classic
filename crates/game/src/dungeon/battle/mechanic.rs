@@ -230,7 +230,7 @@ impl Monster {
                         std::iter::once(&*player)
                             .chain(party.others.iter().copied())
                             .filter(|p| {
-                                self.enemy_of_character(p, p.runtime.pvp_group.unwrap_or(0))
+                                self.enemy_of_character(p, p.runtime.combat_team())
                             })
                             .filter_map(|p| AimTarget::character(&p.runtime)),
                     )

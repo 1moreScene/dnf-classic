@@ -602,7 +602,7 @@ impl Techniques {
                     rain,
                     now,
                     map,
-                    r.pvp_group.unwrap_or(0).into(),
+                    r.combat_team().into(),
                     || r.damage.random_value(),
                 )
             } else {

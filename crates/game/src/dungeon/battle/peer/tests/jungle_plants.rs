@@ -53,6 +53,9 @@ fn jungle_plant_friend_death() -> Result<()> {
             "{index} {:?}",
             battle.hits
         );
+        // 4C1D5B 跳过即时报告。40003、40006 保留 13h，只有 1070 额外提交一次 14h。
+        let reports = battle.monsters[1].take_damage_reports();
+        assert_eq!(reports.len(), usize::from(index == 1070), "{index}");
         // 40003、40006 用 [burn]，接触当帧的 HP 和贡献都不提前变化。
         battle.monsters[1].advance_resources(1500, true)?;
         let m = &battle.monsters[1];

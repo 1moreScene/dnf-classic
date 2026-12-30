@@ -1,11 +1,27 @@
 //! CNNaias 的 827450 读取当前目标，824350 在目标受击回调中按来源和朝向创建冰冻气体。
 use super::*;
-use crate::passive_object::{ObjectDefinition, NativeChildCreation, native_rtti};
+use crate::character::{equipment_effects::Restore, recovery::RecoveryVisual};
+use crate::passive_object::EffectClip;
+use crate::passive_object::{NativeChildCreation, ObjectDefinition, native_rtti};
 use dnf_protocol::peer::StationaryObjectPacket;
 
 pub(super) struct Parameters {
     wave: Arc<ObjectDefinition>,
+    recovery: Option<Recovery>,
     gas: Option<(i32, Arc<ObjectDefinition>)>,
+}
+
+struct Recovery {
+    interval: i32,
+    percent: i32,
+    clip: EffectClip,
+}
+
+/// 8242FC 和 824303 分别清理请求标记和相对出生时钟。计时不能随 AttackMotion 重置。
+#[derive(Default)]
+pub(super) struct Clock {
+    pending: bool,
+    until: i32,
 }
 
 impl Parameters {
@@ -21,7 +37,18 @@ impl Parameters {
         } else {
             None
         };
+        let recovery = if id == 60006 {
+            let values = mob.field("[int data]")?;
+            Some(Recovery {
+                interval: values.integer(3)?,
+                percent: values.integer(4)?,
+                clip: RecoveryVisual::clip(pvf, true)?,
+            })
+        } else {
+            None
+        };
         Ok(Some(Box::new(Self {
+            recovery,
             wave: Arc::new(ObjectDefinition::load(pvf, wave)?),
             gas,
         })))
@@ -29,6 +56,61 @@ impl Parameters {
 }
 
 impl Monster {
+    /// 82A4A0 在进入普通 50B660 之前独立检查，严格超过截止值才请求原槽 3。
+    pub(super) fn request_naias_recovery(&mut self, now: i32) -> Result<bool> {
+        if self
+            .data
+            .naias
+            .as_ref()
+            .is_none_or(|p| p.recovery.is_none())
+            || self.naias_clock.pending
+            || now.wrapping_sub(self.created) <= self.naias_clock.until
+            || !matches!(self.state, State::Waiting | State::Moving)
+        {
+            return Ok(false);
+        }
+        let Some(i) = self.data.attack_slot(3) else {
+            return Ok(false);
+        };
+        self.switch(State::Attack(i), now)?;
+        self.naias_clock.pending = true;
+        Ok(true)
+    }
+
+    /// 8274C4…82766D 在下一次对象更新消费请求。无受体或已满血也必须重启计时。
+    fn deliver_naias_recovery(&mut self, player: &mut PlayerCharacter, now: i32) -> Result<()> {
+        if !self.naias_clock.pending
+            || !matches!(self.state,State::Attack(i) if self.data.skills[i].index==3)
+        {
+            return Ok(());
+        }
+        let Some(heal) = self.data.naias.as_ref().and_then(|p| p.recovery.as_ref()) else {
+            return Ok(());
+        };
+        self.naias_clock.pending = false;
+        self.naias_clock.until = now.wrapping_sub(self.created).wrapping_add(heal.interval);
+        // 82755C…827599 只接受 111h 友方角色。4BE060 只让受体控制端写 HP。
+        let r = &mut player.runtime;
+        if !r.controlling || r.hp.dead || self.attacks_team(r.combat_team(), 0x111) {
+            return Ok(());
+        }
+        let maximum = r.attributes.integer("[hp max]")?;
+        let ratio = heal.percent as f32 * 0.01_f32;
+        let amount = crate::numeric::truncate_i32(f64::from(maximum) * f64::from(ratio))
+            .min(maximum.saturating_sub(r.hp.value));
+        if amount > 0 {
+            // 82763E…82764D 传 1000、0、1。5AEC96 跳过场景倍率，5AEB64 选普通恢复动画。
+            r.damage
+                .delayed
+                .push(Restore::new(true, false, amount, 0, 1000, now));
+            player
+                .effects
+                .recovery
+                .push(RecoveryVisual::from_clip(&heal.clip, true, r.height, now)?);
+        }
+        Ok(())
+    }
+
     /// 82B270 按进入时的原始攻击槽选取 82A5F0 登记的准备音，动作实例已重置发射次数。
     pub(super) fn enter_naias(&mut self) {
         if self.data.naias.is_none() {
@@ -55,6 +137,9 @@ impl Monster {
             return Ok(());
         }
         self.start_spirit_audio("WATERSOUL_01_LOOP", "WATERSOUL_CREATE");
+        if party.controller {
+            self.deliver_naias_recovery(player, now)?;
+        }
         if !party.controller
             || self.attack_motion.emitted != 0
             || !matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
@@ -93,10 +178,14 @@ impl Monster {
         controller: bool,
         draw: impl FnOnce() -> u32,
     ) {
-        let Some(params) = &self.data.naias else { return };
+        let Some(params) = &self.data.naias else {
+            return;
+        };
         // 824B77 同样进入 824350。43E66E 对缺项返回零，仍须保留 82436D 的随机抽样。
         let roll = (draw() % 100) as i32;
-        let Some((rate, def)) = params.gas.as_ref() else { return };
+        let Some((rate, def)) = params.gas.as_ref() else {
+            return;
+        };
         if roll >= *rate || !controller || right != self.right {
             return;
         }
@@ -167,5 +256,29 @@ impl Battle {
             m.attack_motion.emitted = 1;
         }
         Ok(Some(true))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 真实 16h 召唤的回放在 peer 测试。本处另外检查未装入治疗动作的普通版保持原波动行为。
+    #[test]
+    fn naias_recovery_table() -> Result<()> {
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &Default::default(),
+        )?;
+        let paths = Doc::paths(&pvf)?;
+        for id in [600, 60006] {
+            let (_, doc) = Doc::load(&pvf, &paths, id)?;
+            let data = Parameters::load(&pvf, id.try_into()?, &doc)?.unwrap();
+            assert_eq!(
+                data.recovery.as_ref().map(|r| (r.interval, r.percent)),
+                (id == 60006).then_some((60000, 2))
+            );
+        }
+        Ok(())
     }
 }

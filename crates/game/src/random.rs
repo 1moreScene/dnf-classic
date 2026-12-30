@@ -75,3 +75,18 @@ pub fn interpolate_range(first: f32, last: f32, index: i32, count: i32) -> f64 {
             + f64::from(first)
     }
 }
+
+/// B3B170 为天启之珠的两轴和苍龙的三轴共用。相同端点和切线直接取端点，
+/// 其余使用原双精度切线，最后加半再向零截断，负坐标不使用 round。
+pub(crate) fn hermite_axis(t: f64, p: i32, q: i32, m: f64, n: f64) -> i32 {
+    if p == q && m == n {
+        return p;
+    }
+    let square = t * t;
+    let cube = square * t;
+    ((cube - 2. * square + t) * m
+        + (2. * cube - 3. * square + 1.) * f64::from(p)
+        + (3. - 2. * t) * t * t * f64::from(q)
+        + (cube - square) * n
+        + 0.5) as i32
+}

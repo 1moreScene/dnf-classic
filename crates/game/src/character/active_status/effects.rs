@@ -74,6 +74,9 @@ pub(super) struct Visuals {
     poison_floor: Option<Box<PoisonFloor>>,
     freeze_rate: Option<[f32; 2]>,
     pending: Vec<(Option<ActiveStatus>, i32, &'static str)>,
+    pending_hits: Vec<(i32, i32, f32)>,
+    hits_only: bool,
+    weakness: Option<Box<[EffectClip; 2]>>,
     layers: Vec<StatusLayer>,
     streams: Vec<Stream>,
 }
@@ -173,6 +176,48 @@ impl ActiveStatuses {
         }));
     }
 
+    /// 4C1A56..4C1B25 在受击时取 +F0 高度，挂到当前受体。无异常槽，也不生成 0E。
+    pub(crate) fn attach_weakness(&mut self, now: i32, height: i32, speed: f32) {
+        self.visuals.pending_hits.push((now, height, speed));
+    }
+
+    /// 4BBD80 的末参为 1，主体改速时同步仍附着的命中动画。
+    pub(crate) fn change_hit_speed(&mut self, speed: f32, now: i32) -> Result<()> {
+        for (_, _, pending) in &mut self.visuals.pending_hits {
+            *pending = speed;
+        }
+        for layer in &mut self.visuals.layers {
+            if layer.owner.is_none() && layer.attachment_layer.is_some() {
+                layer.animation.change_speed(speed, now)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 清除死亡对象的异常及通知，保留 +104 单独挂接的命中动画直至播放完毕。
+    pub(crate) fn retain_hit_visuals(&mut self, alive: bool) -> bool {
+        let v = &mut self.visuals;
+        if alive {
+            v.hits_only = false;
+            return true;
+        }
+        // 死亡动作可能持续数十帧。只在死亡时清空一次状态表，之后只等末帧回收。
+        if v.hits_only {
+            return !v.pending_hits.is_empty() || !v.layers.is_empty();
+        }
+        v.layers.retain(|l| l.owner.is_none() && l.attachment_layer.is_some());
+        if v.pending_hits.is_empty() && v.layers.is_empty() {
+            return false;
+        }
+        let mut cleared = self.empty_like();
+        cleared.visuals.hits_only = true;
+        cleared.visuals.layers = std::mem::take(&mut self.visuals.layers);
+        cleared.visuals.pending_hits = std::mem::take(&mut self.visuals.pending_hits);
+        cleared.visuals.weakness = self.visuals.weakness.take();
+        *self = cleared;
+        true
+    }
+
     /// 统一向本地和远端角色提交前后层。
     pub fn layers(&self) -> impl Iterator<Item = &StatusLayer> {
         self.visuals.layers.iter().chain(self.emp.iter().filter_map(|e|e.layer.as_ref()))
@@ -204,6 +249,28 @@ impl ActiveStatuses {
         }
         let mut hold = [0.85_f32, 0.55, 0.25].into_iter();
         let previous_count = v.layers.len();
+        for (at, height, speed) in v.pending_hits.drain(..) {
+            if v.weakness.is_none() {
+                v.weakness = Some(Box::new([
+                    EffectClip::load(a, "common/hiteffect/animation/weakness.ani")?,
+                    EffectClip::load(a, "common/hiteffect/animation/weakness_dodge.ani")?,
+                ]));
+            }
+            for (order, clip) in [100, 99].into_iter().zip(v.weakness.as_deref().unwrap()) {
+                let mut animation = clip.start(at)?;
+                animation.image_position_offset[1] = -height;
+                animation.ignore_parent_direction = true;
+                animation.change_speed(speed, at)?;
+                v.layers.push(StatusLayer {
+                    path: clip.path.into(),
+                    owner: None,
+                    animation,
+                    height_rate: None,
+                    attachment_layer: Some(order),
+                    back: false,
+                });
+            }
+        }
         for (owner, at, name) in v.pending.drain(..) {
             let common = matches!(owner, Some(Haste | Bless));
             let root = if common {

@@ -47,7 +47,7 @@ pub(super) fn can_jump(index: u16) -> bool {
 
 /// 8658D3 的班图短跳和 81D2DE 的猎人跳跃共享三阶段，附带攻击只在后者上存在。
 pub(super) fn has_jump_motion(index:u16)->bool {
-    can_jump(index) || matches!(index,50079|50089)
+    can_jump(index) || matches!(index,50079|50089) || native_rtti::spider_jump(index)
 }
 
 /// +6F0 的 81C340 与 CNHunterMaster 原工厂同域，选敌、吐毒、台词和起身复用。
@@ -126,7 +126,7 @@ impl Monster {
             // 81D906 在没有 +2430 时立即转回站立，同一轮仍要消费 6 → 0。
             if party.controller
                 && self.control.target.is_none()
-                && self.warrior_jump().is_none()
+                && !self.directional_jump()
                 && matches!(
                     self.state,
                     State::Jump(crate::character::state::JumpPhase::Preparing)

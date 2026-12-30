@@ -52,7 +52,7 @@ pub(in crate::dungeon) fn party_room(assets: &mut Assets, id: u16, leader: u8) -
 }
 
 /// 双方使用同一份真实穿戴和外观声明，避免手工注入接收端的装备效果。
-fn party_with_loadout(
+pub(in crate::dungeon) fn party_with_loadout(
     assets: &mut Assets,
     id: u16,
     leader: u8,
@@ -213,7 +213,7 @@ fn soul_chaser_party() -> Result<()> {
         reference
             .combat
             .battle
-            .receive_hit(&mut owner.player, hit)?
+            .receive_hit(&mut owner.player, hit.clone())?
     );
     let report = |scene: &mut DungeonScene| {
         let m = &mut scene.combat.battle.monsters[0];
@@ -236,6 +236,7 @@ fn soul_chaser_party() -> Result<()> {
     );
     source.combat.pending_damage.push(EventContext {
         target: Some(target),
+        hit: Some(hit),
         ..Default::default()
     });
     for message in transfer(1, vec![remote.message()])? {
@@ -249,7 +250,7 @@ fn soul_chaser_party() -> Result<()> {
 
     owner.player.runtime.resources.now_ms = 20_100;
     source.refresh_peer_state();
-    source.collect_status(&owner)?;
+    source.collect_status(&mut owner)?;
     let snapshot = source
         .outgoing
         .drain(..)
@@ -287,7 +288,7 @@ fn soul_chaser_party() -> Result<()> {
 }
 
 /// 两端从同一份等级、武器和项链资料重建角色。
-fn loadout(assets: &Assets, actor_id: u16) -> Result<(Character, CharacterDetails)> {
+pub(in crate::dungeon) fn loadout(assets: &Assets, actor_id: u16) -> Result<(Character, CharacterDetails)> {
     let character = Character {
         slot: 0,
         name: String::new(),

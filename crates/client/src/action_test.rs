@@ -198,6 +198,12 @@ impl ActionTest {
             "at_mechanic-resources.json",
             "gunner-ranger-hawk-resources.json",
             "at_ranger_sonic-resources.json",
+            "priest_common-resources.json",
+            "priest_awakening-resources.json",
+            "crusader-blessings-resources.json",
+            "priest-protection-resources.json",
+            "priest_monk-resources.json",
+            "priest_area-resources.json",
             "at_ranger-resources.json",
             "at_ranger_dance-resources.json",
             "gunner-launcher-resources.json",
@@ -206,6 +212,7 @@ impl ActionTest {
             "nen-skill-resources.json",
             "striker-skill-resources.json",
             "brawler-skill-resources.json",
+            "exorcist-resources.json",
             "grappler-resources.json",
             "grappler-storm-resources.json",
             "throw-resources.json",
@@ -216,6 +223,17 @@ impl ActionTest {
             "character-action-resources.json",
         ] {
             assets.mount(manifest)?;
+        }
+        if job == 4 {
+            // 施法、落雷、觉醒及驱魔粒子与房间使用相同来源图集。
+            for name in [
+                "dungeon-monster-objects", "equipment-apc", "crusader-attacks",
+                "passive-special", "bloodcolumn", "elementalist", "dungeon-noirpera-apc",
+                // 蓝拳转职层、极速飓风拳和地形粒子在正式场景由其他清单持有。
+                "career", "witch", "dungeon-vehicle",
+            ] {
+                assets.mount(&format!("{name}-resources.json"))?;
+            }
         }
         if matches!(job, 2 | 5) {
             // LaserRifleFullCharge 的两套 ANI 复用鬼斩图集。
@@ -287,6 +305,7 @@ impl ActionTest {
         position[0] += (self.actor.runtime.footprint[0] * 2) as f32;
         let (mut target, appearance) = TestAppearance::load(assets, job, 1, position, now)?;
         assets.mount("active-status-resources.json")?;
+        assets.mount("weakness-resources.json")?;
         assets.mount("active-status-hud-resources.json")?;
         self.actor.runtime.network_identity = Some([0, 1]);
         target.runtime.network_identity = Some([0, 2]);

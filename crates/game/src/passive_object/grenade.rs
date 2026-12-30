@@ -104,7 +104,7 @@ impl PassiveObject {
     }
 
     /// 6754C0 飞行可直接爆炸，着地后只能从滚动进入爆炸。
-    pub(super) fn grenade_transition(&self, state: u8) -> bool {
+    pub(crate) fn grenade_transition(&self, state: u8) -> bool {
         matches!(self.definition.class, factory::Class::CNGrenade(_))
             && matches!(
                 (self.received_state, state),
@@ -113,18 +113,9 @@ impl PassiveObject {
     }
 
     /// 675120 在 STUCK 检查之前处理短引信的直接接触，爆炸二次命中不再进入此分支。
-    pub(super) fn grenade_contact(&mut self, now: i32) -> Result<()> {
-        if self.native_controls()
-            && self.received_state == Some(2)
-            && self
-                .additional
-                .grenade
-                .as_ref()
-                .is_some_and(|p| p.fuse < 1000)
-        {
-            self.request_action(ActionTarget::Custom(2), now)?;
-        }
-        Ok(())
+    pub(super) fn short_fuse_contact(&self) -> bool {
+        self.received_state == Some(2)
+            && self.additional.grenade.as_ref().is_some_and(|p| p.fuse < 1000)
     }
 
     /// 675642 首次弹跳由 05 两端各自重置 PTL；674B20 后续落地通过 09 同步。
@@ -148,7 +139,14 @@ impl PassiveObject {
         axes[0].first[0] /= 2;
         let z = axes[2].first[0];
         axes[2].first[0] = if initial || z <= 0 { 100 } else { z / 2 };
-        let [x, y, _] = self.position();
+        // 09 在观察席运动更新前到达时按相同时刻重算弹跳点。只试算副本，错误块不能推进现场。
+        let [x, y, _] = if received.is_some() && self.last < now {
+            let mut sample = self.motion.clone();
+            sample.step(self.particle.as_deref().unwrap(), now)?;
+            sample.position.map(crate::physics::round_coordinate)
+        } else {
+            self.position()
+        };
         let pos = [x, y, 1];
         if initial {
             let m = moving::movement(&doc, pos, self.motion.right)?;
@@ -225,6 +223,10 @@ impl PassiveObject {
         };
         self.received_state = Some(state);
         if state == 3 {
+            // 675081 控制席先推进飞行轨迹再发 05。提前收到时补齐落地这一段，避免滚动原点落后。
+            if self.remote && self.last < now && let Some(doc) = &self.particle {
+                self.motion.step(doc, now)?;
+            }
             self.rebound(now, true, None)?;
             let body = &data.layers[0];
             self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
@@ -238,6 +240,8 @@ impl PassiveObject {
             let scale = f32::from(params.diameter) * (1. / 300.);
             self.particle = None;
             self.motion.velocity = [0.; 3];
+            self.pending_impact = false;
+            self.awaiting_removal = false;
             let body = &data.layers[i];
             self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
             for clip in std::iter::once(&data.layers[i - 1]).chain(data.ice_layers.iter().flatten())

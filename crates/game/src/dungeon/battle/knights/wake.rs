@@ -243,7 +243,7 @@ impl Battle {
             if !m.acknowledged
                 && m.knight.is_some()
                 && m.soldier_sleeping()
-                && m.enemy_of_character(player, player.runtime.pvp_group.unwrap_or(0))
+                && m.enemy_of_character(player, player.runtime.combat_team())
             {
                 m.order_soldier_wake(now);
             }

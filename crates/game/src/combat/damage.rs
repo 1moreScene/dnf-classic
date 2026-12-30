@@ -171,17 +171,19 @@ pub struct DamageCalculationResult {
 }
 
 impl AttackInfo {
-    /// 4F92F0 → 4FD35F 使用房间基准，与暴击、条件效果及命中通知的随机序列相互独立。
+    /// 4C1A56 和 4FD35F 共用 4F92F0。按房间基准重算同一抽值，不推进命中随机序列。
+    pub(crate) fn triggers_weakness(&self, room_seed: u32) -> bool {
+        let chance = self.weakness[0];
+        chance > 0. && f64::from(chance) * 100.
+            > f64::from(crate::random::room_random(room_seed, 0x1ecec1c, 10000))
+    }
+
     /// 4FD37A 先把百分率乘积存为 f32，再乘受击前当前生命、截断，最后按怪物类型整除。
     pub fn weakness_damage(&self, room_seed: u32, hp: i32, monster: Option<(u8, bool)>) -> Option<i32> {
-        let [chance, percent] = self.weakness;
-        if chance <= 0. || !(self.weapon_damage_apply || self.damage > 0. || self.absolute_damage > 0) {
+        if !self.has_damage() || !self.triggers_weakness(room_seed) {
             return None;
         }
-        let draw = crate::random::room_random(room_seed, 0x1ecec1c, 10000);
-        if f64::from(chance) * 100. <= f64::from(draw) {
-            return None;
-        }
+        let percent = self.weakness[1];
         let addition = truncate_i32(f64::from(hp) * f64::from(percent * 0.01_f32));
         Some(match monster {
             Some((1 | 2, _)) => addition / 3,

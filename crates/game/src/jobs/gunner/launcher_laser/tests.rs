@@ -732,3 +732,39 @@ fn gunner_launcher_laser_interrupt() -> Result<()> {
     }
     Ok(())
 }
+
+/// 660009 的男女枪两列只各加一次 18%，核验 41 L1 及满蓄后实际 22017 攻击副本。
+#[test]
+fn equipment_completion_charged_laser() -> Result<()> {
+    let a = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &dnf_pvf::KeyMaterial::default(),
+    )?;
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
+    let rules = crate::character::equipment::EquipmentRules::load(&a)?;
+    for job in [2, 5] {
+        for (ids, expected) in [(&[][..], 40), (&[660009], 47)] {
+            let mut p = player_for_job(&a, job, 39, 3, true, false)?;
+            let gear = rules.test_gear(&a, &catalog, job, ids)?;
+            gear.install_modifiers(&mut p.skill_environment.modifier);
+            gear.install_attacks(&mut p.runtime.resources);
+            let c = &p.runtime.skills.skills[&41];
+            let limit = c.level_data(0, c.level, None);
+            assert_eq!(c.level_data(1, c.level, Some(&mut p.skill_environment.modifier)), expected);
+            let percent = p.runtime.skills.skills[&39].attack_percent(1, None);
+            for arguments in [vec![39, 0], vec![39, 1, limit]] {
+                p.receive_state(&StateRequest {
+                    state: CharacterState::for_job(GunnerState::SubWeapon),
+                    arguments,
+                    priority: 1,
+                    sent: true,
+                })?;
+            }
+            let beam = p.objects.instances.iter().find(|o| o.definition.index == 22017).context("缺少满蓄光束")?;
+            let rate = f64::from(expected as f32 * 0.01);
+            assert_eq!(beam.attack.as_ref().unwrap().damage_bonus,
+                ((1. + rate) * f64::from(percent) - 100.) as i32);
+        }
+    }
+    Ok(())
+}

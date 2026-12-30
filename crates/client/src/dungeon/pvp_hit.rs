@@ -9,6 +9,34 @@ use dnf_game::{
 };
 use dnf_protocol::peer::{HitPacket, ObjectMessage, SetStatePacket, passive_network};
 
+/// 944736 取实际碰撞源的 ATK 和命中前状态。仅受理成功后才将事件交给攻击角色的控制端。
+fn receive_duel_attack(
+    packet: &HitPacket,
+    actor: &mut PlayerCharacter,
+    target: &mut PlayerCharacter,
+    rules: &dnf_game::combat::damage::DamageRules,
+    object: Option<&mut PassiveObject>,
+    attacks: &mut Vec<EventContext>,
+) -> Result<CharacterHitResult> {
+    let attack = match object.as_deref() {
+        Some(o) => o.attack.as_ref(),
+        None => Some(&actor.runtime.resources.motions.attack),
+    };
+    let ctx = attack.and_then(|a| EventContext::from_attack_hit(actor, object.as_deref(), a, packet))
+        .map(|mut ctx| {
+            ctx.target_type = Some("human");
+            ctx.target_statuses = target.runtime.resources.statuses.active().map(|(kind, _)| kind).collect();
+            ctx
+        });
+    let hit = receive_attack_hit(packet, actor, target, rules, object)?;
+    if hit.received && let Some(mut ctx) = ctx {
+        ctx.counter = hit.counter_attack;
+        ctx.back_attack = hit.back_attack;
+        attacks.push(ctx);
+    }
+    Ok(hit)
+}
+
 /// 678454、67B7DA 和 6769F1 由物件控制席针对已绑定的受体提交 13。
 /// 创建出的银弹附加攻击仍在本次遍历内完成，命中失败也结束对应的单发物件。
 fn direct_projectiles(
@@ -21,6 +49,7 @@ fn direct_projectiles(
     last_stuck: &mut i32,
     outgoing: &mut Vec<dnf_protocol::nudp::PeerMessage>,
     impacts: &mut crate::actor_hit::Impacts,
+    attacks: &mut Vec<EventContext>,
 ) -> Result<()> {
     let Some(id) = target.runtime.network_identity else {return Ok(())};
     let now = actor.runtime.resources.now_ms;
@@ -34,7 +63,7 @@ fn direct_projectiles(
         let result = (|| -> Result<bool> {
             let Some(contact) = attempt_player_hit(actor,target,Some(o),None,teams,
                 HitTiming {last_hit:*last_hit,last_stuck,clock:&mut clock})? else {return Ok(false)};
-            let hit = receive_attack_hit(&contact,actor,target,rules,Some(o))?;
+            let hit = receive_duel_attack(&contact, actor, target, rules, Some(o), attacks)?;
             if !hit.received {return Ok(false);}
             let stuck = contact.stuck;
             outgoing.push(ObjectMessage::Hit(contact).message()?);
@@ -235,7 +264,7 @@ impl DungeonScene {
                 let teams = [i32::from(p.team(local.actor_id)?), i32::from(p.team(member.active.actor_id)?)];
                 direct_projectiles(&mut local.player, &mut member.active.player, &local.rules, teams,
                     std::iter::once(index), &mut member.last_hit, &mut member.last_stuck,
-                    &mut self.outgoing, &mut self.impacts)?;
+                    &mut self.outgoing, &mut self.impacts, &mut attacks)?;
             }
         }
         for member in &mut self.others {
@@ -246,28 +275,32 @@ impl DungeonScene {
                 .runtime
                 .network_identity
                 .context("missing PVP peer")?;
-            let enemy = p.info.enemies(id, local.actor_id);
-            let teams = [i32::from(p.team(id)?), i32::from(p.team(local.actor_id)?)];
+            let [attacker_team,local_team]=[p.team(id)?,p.team(local.actor_id)?];
+            let base=p.info.enemies(id, local.actor_id);
+            let enemy=remote.player.runtime.damage.enemy_relation(attacker_team,local_team,base);
+            let outgoing_enemy=local.player.runtime.damage.enemy_relation(local_team,attacker_team,base);
+            let teams = [i32::from(attacker_team), i32::from(local_team)];
             let mut direct = None;
             let mut wall=None;
+            if outgoing_enemy {local.player.sync_palm_body(&mut remote.player)?;}
+            if enemy {wall=remote.player.sync_palm_body(&mut local.player)?;}
+            let outgoing=if outgoing_enemy {
+                local.player.sync_target_with(&mut remote.player,key(peer),map,None)?
+            }else{None};
             if enemy {
-                local.player.sync_palm_body(&mut remote.player)?;
-                wall=remote.player.sync_palm_body(&mut local.player)?;
-                let outgoing =
-                    local
-                        .player
-                        .sync_target_with(&mut remote.player, key(peer), map, None)?;
                 direct = remote.player.sync_target_with(
                     &mut local.player,
                     key(local_id),
                     map,
                     Some(&mut self.outgoing),
                 )?;
+            }
+            if outgoing_enemy {
                 if p.live(local.actor_id) && !local.player.runtime.hp.dead && !remote.player.runtime.hp.dead
                     && p.hittable(id,now) && let Some(first)=local.player.objects.instances.iter()
                         .position(|o|o.pending_character_contact(peer)||o.pending_gravity_contact(remote.player.runtime.position())) {
                     direct_projectiles(&mut local.player,&mut remote.player,&local.rules,[teams[1],teams[0]],first..,
-                        &mut member.last_hit,&mut member.last_stuck,&mut self.outgoing,&mut self.impacts)?;
+                        &mut member.last_hit,&mut member.last_stuck,&mut self.outgoing,&mut self.impacts, &mut attacks)?;
                 }
                 // 7978CD、7893B5、78ACB6 由施放端指定接触点，不能再对全场扫一次攻击框。
                 if let Some(bounds) = outgoing
@@ -288,18 +321,13 @@ impl DungeonScene {
                         },
                     )?
                 {
-                    let hit = receive_attack_hit(
-                        &packet,
-                        &mut local.player,
-                        &mut remote.player,
-                        &local.rules,
-                        None,
+                    let hit = receive_duel_attack(
+                        &packet, &mut local.player, &mut remote.player, &local.rules, None, &mut attacks,
                     )?;
                     if hit.received {
                         self.outgoing.push(ObjectMessage::Hit(packet.clone()).message()?);
                         self.impacts.pending.extend(hit.effect);
                         member.last_hit = Some(now);
-                        if !packet.stuck {attacks.push((id, hit.counter_attack, hit.back_attack, packet));}
                     }
                 }
             }
@@ -334,7 +362,7 @@ impl DungeonScene {
                                                 && !p.observes(s.actor)
                                         })
                                     })))
-                            || !o.can_attack_team(teams[0], teams[1])
+                            || !o.can_attack_with_source(attacker_team,local_team,&remote.player.runtime.damage,false)
                         {
                             continue;
                         }
@@ -390,6 +418,7 @@ impl DungeonScene {
             remote.player.objects.instances = objects;
             result?;
             if enemy && let Some(seat)=self.local_seat {
+                remote.player.publish_smasher_body(&mut local.player,passive_network(seat),now,&mut self.outgoing)?;
                 remote.player.publish_palm_body(&mut local.player,passive_network(seat),now,&mut self.outgoing)?;
                 remote.player.objects.send_contact_children(local.actor_id,passive_network(seat),
                     &mut local.player.objects,now,&mut self.outgoing)?;
@@ -410,10 +439,7 @@ impl DungeonScene {
             }
         }
         self.defense_events(local, pvf, defense, now)?;
-        for (id, counter, back, packet) in attacks {
-            self.body_attack_events(local, pvf, id, counter, back, &packet)?;
-        }
-        Ok(())
+        self.duel_attack_events(local, pvf, attacks)
     }
 
     /// 9446F9 通过碰撞源而非发包者定位攻击方。13 没有技能号，按到达时的真实动作分派 +268。
@@ -456,13 +482,20 @@ impl DungeonScene {
         if !p.live(source.actor_id) {
             return Ok(false);
         }
-        let enemy = p.info.enemies(source.actor_id, id);
+        let enemy = source.player.runtime.damage.enemy_relation(
+            p.team(source.actor_id)?,p.team(id)?,p.info.enemies(source.actor_id,id));
         let actor = &mut source.player;
         if target.player.owns_guard(packet.target) {
             if !enemy {return Ok(false)}
             return self.combat.battle.receive_duel_guard_hit(actor,&mut target.player,packet);
         }
         let body = actor.runtime.network_identity == Some(packet.attacker);
+        // 763622、763917 的受体已经绑定，不能以普通判交的受击席身份反向重放。
+        if body && actor.home_run_confirmation(packet.target) {
+            return Ok(false);
+        }
+        if body && actor.smasher_throwing(packet.target)
+            && (!enemy || !actor.receive_smasher_direct(packet)){return Ok(false);}
         let wall=enemy && !body && actor.receive_palm_wall(packet,&target.player);
         #[cfg(debug_assertions)]
         let trace = (body && actor.runtime.controlling)
@@ -484,23 +517,13 @@ impl DungeonScene {
             actor.objects.instances = objects;
             return Ok(false);
         }
-        let attack = object
-            .as_deref()
-            .and_then(|o| o.attack.as_ref())
-            .unwrap_or(&actor.runtime.resources.motions.attack);
-        let result = if enemy || attack.attack_friend {
-            let receive = if enemy {
-                receive_attack_hit
-            } else {
-                receive_party_hit
-            };
-            Some(receive(
-                packet,
-                actor,
-                &mut target.player,
-                &source.rules,
-                object,
-            ))
+        let mut attacks = Vec::new();
+        let result = if enemy {
+            Some(receive_duel_attack(packet, actor, &mut target.player, &source.rules, object, &mut attacks))
+        } else if object.as_deref().and_then(|o| o.attack.as_ref())
+            .unwrap_or(&actor.runtime.resources.motions.attack).attack_friend
+        {
+            Some(receive_party_hit(packet, actor, &mut target.player, &source.rules, object))
         } else {
             None
         };
@@ -521,59 +544,34 @@ impl DungeonScene {
             && let Some(child)=actor.objects.shoot_gunner_contact(parent,packet.target,now,&mut self.outgoing)? {
             let teams=[i32::from(p.team(source.actor_id)?),i32::from(p.team(id)?)];
             direct_projectiles(actor,&mut target.player,&source.rules,teams,child..,
-                &mut member.last_hit,&mut member.last_stuck,&mut self.outgoing,&mut self.impacts)?;
+                &mut member.last_hit,&mut member.last_stuck,&mut self.outgoing,&mut self.impacts, &mut attacks)?;
         }
         #[cfg(debug_assertions)]
         if let Some(trace) = trace {
             trace.report(actor, packet);
         }
-        if enemy && body && actor.runtime.controlling && !packet.stuck {
-            self.body_attack_events(local, pvf, id, hit.counter_attack, hit.back_attack, packet)?;
-        }
+        self.duel_attack_events(local, pvf, attacks)?;
         Ok(true)
     }
 
-    /// 只有本体控制者触发装备攻击成功事件，受击端及旁观者不复算。
-    fn body_attack_events(
+    /// 普通碰撞与施放者指定的直击共用同一队列，按原始 13 顺序等待对手的 14。
+    fn duel_attack_events(
         &mut self,
         local: &mut ActiveCharacter,
         pvf: &dnf_pvf::Archive,
-        id: u16,
-        counter: bool,
-        back: bool,
-        packet: &HitPacket,
+        attacks: Vec<EventContext>,
     ) -> Result<()> {
-        let target = &self
-            .others
-            .iter()
-            .find(|m| m.active.actor_id == id)
-            .context("missing PVP target")?
-            .active;
-        let r = &local.player.runtime;
-        let mut ctx = equipment::attack_context(target, &r.resources.motions.attack);
-        ctx.record_character(
-            local.player.skill_environment.job,
-            r.action.current_attack_skill,
-        );
-        ctx.counter = counter;
-        ctx.back_attack = back;
-        let [y,z,w,d,h]=packet.contact_remaining;
-        ctx.contact=Some([f32::from_bits(packet.contact_x_bits) as i16,y,z,w,d,h]);
-        let attack=&r.resources.motions.attack;
-        let wait=local.effects.requires_damage_report
-            && (attack.weapon_damage_apply || attack.damage>0. || attack.absolute_damage>0);
-        let now = r.resources.now_ms;
-        self.event(
-            local,
-            pvf,
-            EquipmentEvent::EventAttackSuccess,
-            ctx.clone(),
-            now,
-        )?;
-        if wait {
-            self.combat.pending_damage.push(ctx);
-            return Ok(());
+        let now = local.player.runtime.resources.now_ms;
+        for ctx in attacks {
+            if ctx.hit.as_ref().map(|p| p.attacker) == local.player.runtime.network_identity {
+                self.event(local, pvf, EquipmentEvent::EventAttackSuccess, ctx.clone(), now)?;
+            }
+            if local.effects.requires_damage_report && !ctx.damage_known {
+                self.combat.pending_damage.push(ctx);
+            } else {
+                self.event(local, pvf, EquipmentEvent::AttackSuccess, ctx, now)?;
+            }
         }
-        self.event(local, pvf, EquipmentEvent::AttackSuccess, ctx, now)
+        Ok(())
     }
 }

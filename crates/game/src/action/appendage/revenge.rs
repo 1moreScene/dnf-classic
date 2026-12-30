@@ -10,6 +10,11 @@ pub(crate) struct CNCosmoFiendRevengeAppendage {
 }
 
 impl CNCosmoFiendRevengeAppendage {
+    /// 75BE6A 查询有效附加期间，待发送的创建包不延长已结束的持续时间。
+    pub(super) fn attached(&self) -> bool {
+        self.started.is_some()
+    }
+
     /// 首次构造清零 +A0；已存在的同类仅重启持续时间，保留上次触发值。
     pub(crate) fn attach(&mut self, now: i32) {
         self.expire(now);

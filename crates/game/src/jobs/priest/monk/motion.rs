@@ -1,0 +1,607 @@
+//! 76C701/761C7B 动作安装和推进，远端只执行已获确认的 05 阶段。
+use super::*;
+
+/// 将已证实的相对名称同时编译为静态路径，缓存实例不泄漏动态字符串。
+macro_rules! layers {
+    ($(($name:literal,$layer:expr)),* $(,)?) => {&[$(($name,$layer,concat!("character/priest/effect/animation/",$name,".ani"))),*]};
+}
+pub(super) const LAYERS: &[(&str, i32, &str)] = layers![
+    ("duckingstraight", 1),
+    ("duckingupper", 1),
+    ("holycounter", 1),
+    ("gorgeouscombination/effect", 1),
+    ("choppinghammer", 1),
+    ("heavenlycombination/effect1", 1),
+    ("heavenlycombination/effect2", 2),
+    ("heavenlycombination/effect3", 3),
+    ("sidewind/default", 1),
+    ("sidewind/attack", 2),
+    ("sidewind/second", 3),
+    ("machinegunjab/jab", 1),
+    ("machinegunjab/finish1", 1),
+    ("machinegunjab/finish2", 2),
+    ("machinegunjab/upper1", 1),
+    ("machinegunjab/upper2", 2),
+    ("hurricaneroll/area1", 5),
+    ("hurricaneroll/area2", -5),
+    ("hurricaneroll/area3", 0),
+    ("hurricaneroll/area4", 0),
+    ("hurricaneroll/hookstart", 1),
+    ("hurricaneroll/hookloop", 1),
+    ("hurricaneroll/hookeffect", 2),
+    ("hurricaneroll/upper", 1),
+];
+
+/// 以 +4B0 的速度、加速度原值写轴；方向和倍率独立走 +4C4 与 +4BC。
+fn axis(
+    r: &mut CharacterRuntime,
+    i: usize,
+    speed: i32,
+    acceleration: i32,
+    steer: bool,
+) -> Result<()> {
+    r.movement.set_axis_parameters(
+        i,
+        MovementAxisControl {
+            parameters: MovementAxisParameters {
+                straight_speed: speed,
+                diagonal_speed: speed,
+                acceleration,
+            },
+            accept_direction_input: steer,
+            stop_at_zero_velocity: acceleration != 0,
+        },
+        &mut r.physics,
+    )
+}
+
+/// 非手动反击、直拳和末段追加共用 SKL 速度列，朝向由实际状态进入时取得。
+fn dash(r: &mut CharacterRuntime, m: &mut SkillModifierChain, id: i32, column: i32) -> Result<()> {
+    let mut v = Values {
+        skills: &r.skills,
+        modifier: m,
+    };
+    axis(r, 0, v.data(id, column), v.data(id, column + 1), false)?;
+    basic::directions(r, [r.resources.facing, Direction::Stopped])
+}
+
+impl Monk {
+    /// 75F3AC…75F4D6 每次命中重写站立受击参数。408620 严格判前方，408520 只量横距。
+    pub(in crate::jobs) fn sidewind_contact(
+        &self,
+        r: &mut CharacterRuntime,
+        modifier: &mut SkillModifierChain,
+        target_x: i32,
+    ) {
+        if self.skill != 77 || r.action.state.job::<State>() != Some(State::Sidewind) {
+            return;
+        }
+        let x = r.position()[0];
+        let front = match r.resources.facing {
+            Direction::Right => target_x > x,
+            Direction::Left => target_x < x,
+            _ => false,
+        };
+        let distance = x.wrapping_sub(target_x).wrapping_abs();
+        let mut values = Values {
+            skills: &r.skills,
+            modifier,
+        };
+        r.resources.motions.attack.knuck_back = match self.phase {
+            0 if front && distance > values.data(77, 0) => -1,
+            1 if front && distance > values.data(77, 2) => 1,
+            1 if front && distance > values.data(77, 1) => 2,
+            _ => 0,
+        };
+    }
+
+    /// 05 只带原参数，不传本机动作下标、伤害或连按次数。先验参数再撤旧附层。
+    pub(in crate::jobs) fn decode(
+        &self,
+        r: &CharacterRuntime,
+        state: CharacterState,
+        args: &[i32],
+        mut modifier: &SkillModifierChain,
+    ) -> Option<(i32, i32)> {
+        let job = state.job::<State>()?;
+        let id = match (job, args) {
+            (State::DuckingAttack, [id @ 56..=58]) => *id,
+            (State::DuckingAttack, _) => return None,
+            _ => *ACTIVE
+                .iter()
+                .find(|&&id| action(id, 0).is_some_and(|v| v.0 == job))?,
+        };
+        if !r.skills.skills.get(&id).is_some_and(|s| s.level > 0) {
+            return None;
+        }
+        let active = r.action.state == state && self.skill == id;
+        let phase = match (id, args) {
+            (30, [1, 0 | 1]) if active && self.phase == 0 => 1,
+            (4 | 77 | 78, [p @ 1..=2]) if active && self.phase + 1 == *p => *p,
+            (4, [0]) if active && self.phase == 0 => 0,
+            (30 | 4 | 77 | 78, [0]) if !active => 0,
+            (56..=58, [_])
+                if matches!(
+                    r.action.state.job::<State>(),
+                    Some(State::Ducking | State::Sway)
+                ) =>
+            {
+                0
+            }
+            (33, [])
+                if matches!(
+                    r.action.state.job::<State>(),
+                    Some(State::Ducking | State::Sway)
+                ) =>
+            {
+                0
+            }
+            (2 | 3 | 31 | 75 | 76, []) if !active => 0,
+            _ => return None,
+        };
+        // 75C3BE 和 75C839…75CB37。远端收到的攻击也只能访问已学精通，错误序列不能拆除当前阶段。
+        if id != 30 && !r.skill_effects.priest_13 {
+            return None;
+        }
+        let requirement = match (id, phase, r.action.state.job::<State>()) {
+            (30, 1, _) if args.get(1) == Some(&1) => Some((14, 1)),
+            (33, _, Some(State::Ducking)) => Some((14, 2)),
+            (56..=58, _, Some(State::Sway)) => Some((14, id - 53)),
+            (77, 1, _) => Some((17, 1)),
+            (78, 2, _) => Some((17, 2)),
+            _ => None,
+        };
+        if let Some((passive, column)) = requirement {
+            let s = r.skills.skills.get(&passive)?;
+            if s.level <= 0 || s.level < s.static_data(column, Some(&mut modifier)) {
+                return None;
+            }
+        }
+        action(id, phase)?;
+        Some((id, phase))
+    }
+
+    /// 756CE0 与 76CD4F：两轴按各自距离和同一时长求匀减速，只有纵向采样方向。
+    fn weave(&mut self, r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
+        let mut v = Values {
+            skills: &r.skills,
+            modifier: m,
+        };
+        let time = v.value(self.skill, 2);
+        ensure!(time > 0, "invalid weave duration");
+        self.end_ms = time + v.data(self.skill, 0);
+        self.footstep.start(0);
+        let distances = [v.value(self.skill, 0), v.value(self.skill, 1)];
+        for (i, distance) in distances.into_iter().enumerate() {
+            let acceleration = distance.wrapping_mul(-2_000_000) / time / time;
+            axis(
+                r,
+                i,
+                acceleration.wrapping_mul(time) / -1000,
+                acceleration,
+                false,
+            )?;
+        }
+        let facing = r.resources.facing;
+        let vertical = r.resources.input_directions[1];
+        basic::directions(
+            r,
+            [
+                if self.skill == 2 {
+                    facing
+                } else {
+                    facing.opposite()
+                },
+                vertical,
+            ],
+        )?;
+        r.resources.play("R_PR_DDASH");
+        r.resources
+            .play(if self.skill == 2 { "DDASH" } else { "SWAY" });
+        Ok(())
+    }
+
+    /// 75AA30、76E9D2 等入口只改本次攻击副本，各段 ATK 分别安装。
+    fn damage(&self, r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
+        let id = self.skill;
+        let mut v = Values {
+            skills: &r.skills,
+            modifier: m,
+        };
+        let atk = &mut r.resources.motions.attack;
+        let mut pct = match (id, self.phase) {
+            (30, 0) | (2 | 3, _) => return Ok(()),
+            (31 | 75, _) => v.percent(id, self.hit as i32),
+            (77, 1) => v.percent(17, 0),
+            (78, 2) => v.percent(17, 1),
+            (4 | 78, p) => v.percent(id, p),
+            _ => v.percent(id, 0),
+        };
+        if id == 30 && self.manual {
+            pct = pct * v.value(14, 2) / 100;
+        }
+        atk.damage_bonus = pct - 100;
+        match id {
+            57 => {
+                atk.hit_scale = v.value(id, 1) as f32 * 0.001;
+                let status = &mut atk.active_status[0];
+                status.status = 3;
+                status.probability = v.value(id, 2) as f32 * 0.1;
+                status.level = v.value(id, 3);
+                status.duration = v.value(id, 4);
+            }
+            58 => atk.lift_up = v.value(id, 1),
+            31 if self.hit == 2 => atk.hit_scale = v.value(id, 4) as f32 * 0.001,
+            33 => atk.lift_up = v.value(id, 2),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// 76FB8E、77282F 两处创建同一 5AC4A0 吸附实例，吸附中心与扫描中心分别设置。
+    fn attraction(&mut self, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
+        let mut v = Values {
+            skills: &r.skills,
+            modifier: m,
+        };
+        if self.skill == 4 {
+            let mut field = PullField::new(v.value(4, 3) / 2, [v.value(4, 4); 2], v.data(4, 1));
+            field.offset = [self.sd.int("hrl attraction pos")?, 0];
+            self.pull = Some(field);
+        } else if self.skill == 78 && v.learned(14, 0) {
+            let mut field = PullField::new(
+                v.value(14, 3) / 2,
+                [v.value(14, 4), v.value(14, 5)],
+                v.data(14, 6),
+            );
+            field.offset = [95, 0];
+            self.pull = Some(field);
+        }
+        Ok(())
+    }
+
+    /// 只有进入职业状态时读取动作与攻击资料。连段在同个 CHR 动作内换 ATK，不重启身体时钟。
+    pub(in crate::jobs) fn enter(
+        &mut self,
+        r: &mut CharacterRuntime,
+        entry: ActionEntryRequest,
+        m: &mut SkillModifierChain,
+        fx: &mut PlayerEffects,
+    ) -> Result<()> {
+        let (id, p) = self
+            .decode(r, entry.state, &entry.arguments, m)
+            .context("invalid infighter phase")?;
+        let (_, motion, attack) = action(id, p).context("invalid infighter action")?;
+        let now = r.resources.now_ms;
+        if id == 33 {
+            self.objects.landing = Default::default();
+            self.objects.landing.power = Some(());
+        }
+        if id == 76 {
+            self.objects.crush_sent = false;
+        }
+        let again = id == 4 && self.skill == 4 && p == 0;
+        self.skill = id;
+        self.phase = p;
+        self.hit = if again { self.hit + 1 } else { 0 };
+        self.emitted = false;
+        self.manual = id == 30 && entry.arguments.get(1) == Some(&1);
+        self.buffered = false;
+        if !again {
+            self.started = now;
+        }
+        if p == 0 && !again && matches!(id, 4 | 78) {
+            self.repeat.reset(now);
+            self.attraction(r, m)?;
+        }
+        if p > 0 && id != 4 {
+            self.pull = None;
+        }
+        let wait = id == 30 && p == 1;
+        basic::begin_extra(
+            r,
+            if wait { 18 } else { motion },
+            attack.map(|i| self.attacks[&i]),
+        )?;
+        CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
+        let mut v = Values {
+            skills: &r.skills,
+            modifier: m,
+        };
+        let rate = if id == 31 {
+            1. + v.value(id, 3) as f32 * 0.01
+        } else {
+            1.
+        };
+        r.movement.set_rates(
+            [if matches!(id, 2 | 3) { 0 } else { 2 }; 2],
+            [1000; 2],
+            [rate; 2],
+            &mut r.physics,
+            &mut r.resources,
+        )?;
+        basic::directions(r, [Direction::Stopped; 2])?;
+        let mut v = Values {
+            skills: &r.skills,
+            modifier: m,
+        };
+        match (id, p) {
+            (2 | 3, _) => self.weave(r, m)?,
+            (30, 0) => r.resources.play("PR_HC_PRAY"),
+            (30, 1) => self.end_ms = self.sd.int("hc delay")?,
+            (56..=58 | 33, _) => {
+                dash(r, m, id, 0)?;
+                let (voice, sound) = match id {
+                    56 => ("PR_DSTRAIGHT", "DSTRAIGHT"),
+                    57 => ("PR_DBODY", "DBBLOW"),
+                    58 => ("PR_DUPPER", "DUPPER"),
+                    _ => ("PR_HAMMER", "C_HAMMER"),
+                };
+                r.resources.play(voice);
+                r.resources.play(sound);
+            }
+            (31, 0) => {
+                r.resources.play("PR_COMB");
+                r.resources.play("GC_012");
+            }
+            (76, 0) => {
+                // 771108…771166 本体普通与低位两份倍率在发动时一次性写入。
+                self.crush_bonus = (100 + v.data(76, 0)).wrapping_mul(v.percent(76, 0)) / 100 - 100;
+                r.resources.play("HCOMBI_STRAIGHT");
+            }
+            (4, 0) => {
+                let speed = v.data(id, 0);
+                self.end_ms = v.value(4, 2);
+                if !again {
+                    use crate::character::runtime_resources::ActionOutput;
+                    r.resources
+                        .outputs
+                        .push(ActionOutput::StatusLoop("HR_HURRICANE_LOOP".into(), 18));
+                    let diameter = v.value(4, 3) as f32;
+                    let x = self.sd.int("hrl attraction pos")?;
+                    // 76FC80 保存各 ANI 的原始直径、相对图层和高度。4BA080 只覆盖第四个实例。
+                    for (i, name) in [
+                        "hurricaneroll/area1",
+                        "hurricaneroll/area2",
+                        "hurricaneroll/area3",
+                        "hurricaneroll/area4",
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let e = &mut fx.animations[self.layers[name]];
+                        e.ground = i >= 2;
+                        let scale = diameter / if i < 2 { 380. } else { 364. };
+                        PlayerEffects::start(
+                            std::slice::from_mut(e),
+                            r,
+                            scale,
+                            0,
+                            [x, if i < 2 { -50 } else { 0 }],
+                        )?;
+                        if i == 3 {
+                            e.animation.set_flip_type(3);
+                        }
+                    }
+                }
+                r.resources.play("R_HR_ATK");
+                axis(r, 0, speed, 0, true)?;
+            }
+            (78, 0) => {
+                self.jab = input::Jab::default();
+                let max = v.data(78, 1);
+                let interval = v.data(78, 3) * 1000 / r.resources.attributes.attack_speed.max(1);
+                self.jab.attacks.configure(interval, max, false, false);
+                r.resources.play("PR_MJAP");
+            }
+            _ => {}
+        }
+        self.damage(r, m)?;
+        basic::finish_motion(r, entry)?;
+        if matches!(motion, 20 | 48 | 49) {
+            basic_attack::battle_aura(r, m, motion)?;
+        }
+        self.protect(r, m, true)?;
+        match (id, p) {
+            (56, _) => self.attach(r, fx, "duckingstraight", [0; 2])?,
+            (58, _) => self.attach(r, fx, "duckingupper", [0; 2])?,
+            (31, _) => self.attach(r, fx, "gorgeouscombination/effect", [0; 2])?,
+            (33, _) => self.attach(r, fx, "choppinghammer", [0; 2])?,
+            (75, _) => {
+                self.attach(r, fx, "heavenlycombination/effect1", [0; 2])?;
+                self.attach(r, fx, "heavenlycombination/effect2", [0; 2])?;
+                // 770F53 只展开 +3654。770FBB 将这一层挂在拳端，前两层仍用角色原点。
+                let third = "heavenlycombination/effect3";
+                fx.animations[self.layers[third]].animation.set_flip_type(3);
+                self.attach(r, fx, third, [124, -59])?;
+            }
+            (77, 0) => {
+                self.attach(r, fx, "sidewind/default", [0; 2])?;
+                self.attach(r, fx, "sidewind/attack", [0; 2])?;
+            }
+            (77, 1) => self.attach(r, fx, "sidewind/second", [0; 2])?,
+            (78, 0) => self.attach(r, fx, "machinegunjab/jab", [0; 2])?,
+            (78, 1) => {
+                self.attach(r, fx, "machinegunjab/finish1", [0; 2])?;
+                self.attach(r, fx, "machinegunjab/finish2", [0; 2])?;
+            }
+            (78, 2) => {
+                self.attach(r, fx, "machinegunjab/upper1", [0; 2])?;
+                self.attach(r, fx, "machinegunjab/upper2", [0; 2])?;
+            }
+            (4, 0) => {
+                self.attach(
+                    r,
+                    fx,
+                    if again {
+                        "hurricaneroll/hookloop"
+                    } else {
+                        "hurricaneroll/hookstart"
+                    },
+                    [0; 2],
+                )?;
+                self.attach(r, fx, "hurricaneroll/hookeffect", [0; 2])?;
+            }
+            (4, 1) => self.attach(r, fx, "hurricaneroll/upper", [0; 2])?,
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// 763262 和 764845 的帧表切换命中历史，跨帧直接推进到当前实际段。
+    fn combination(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        frame: i32,
+    ) -> Result<()> {
+        let (base, frames) = if self.skill == 31 {
+            (15, [4, 9])
+        } else {
+            (30, [6, 12])
+        };
+        let hit = frames.iter().filter(|&&f| frame >= f).count();
+        if hit <= self.hit {
+            return Ok(());
+        }
+        self.hit = hit;
+        r.resources
+            .install_attack_info(Some(self.attacks[&(base + hit)]))?;
+        r.resources.motions.hit_history.reset_for_attack();
+        self.damage(r, m)?;
+        self.protect(r, m, true)?;
+        if self.skill == 31 {
+            r.resources.play(if hit == 1 { "GC_012" } else { "GC_03" });
+            if hit == 2 && r.controlling {
+                use crate::character::skill_availability::SkillAvailabilityContext;
+                let mut a = SkillAvailabilityContext {
+                    skills: &mut r.skills,
+                    entries: &r.skill_input.entries,
+                    checker: &mut r.checker,
+                    bindings: &mut r.bindings,
+                    modifier: Some(m),
+                };
+                for (id, passive) in [(2, 59), (3, 60)] {
+                    let enabled = a.skill_level(passive)? > 0;
+                    a.set_optional_skill_enabled(id, enabled)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 761C7B 控制端与回放端用同一主体读帧；只有控制端发出后续请求与物件。
+    pub(in crate::jobs) fn advance(
+        &mut self,
+        r: &mut CharacterRuntime,
+        m: &mut SkillModifierChain,
+        fx: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+    ) -> Result<()> {
+        if r.movement.pause_kind == PauseKind::Full {
+            return Ok(());
+        }
+        if r.action.state.job::<State>() == Some(State::LuckyStraight) {
+            return self.protect(r, m, false);
+        }
+        if self.skill == 0 || !handles(r.action.state) {
+            return Ok(());
+        }
+        // 762830、7630B9、764A6F 均查询 +1E28。动作重入重置，受击停顿延后起点。
+        let elapsed = r
+            .resources
+            .now_ms
+            .wrapping_sub(r.resources.state_started_ms);
+        let Some(snap) = r.resources.motions.motion_snapshot() else {
+            return Ok(());
+        };
+        let frame = snap.frame;
+        let mut end = snap.finished;
+        match (self.skill, self.phase) {
+            (2 | 3, _) => {
+                // 756E28、76CE94 的 B2FA40 从零开始。762855、762B14 均经 +4F8(1) 取当前地形的小粒子。
+                if self.footstep.check(elapsed) {
+                    let mut at = r.position();
+                    at[1] += 7;
+                    let path = r.resources.surface.landing_particle(false);
+                    w.outputs.push((
+                        0,
+                        at,
+                        r.resources.facing == Direction::Left,
+                        crate::action::Command::Particle(path.into(), [0; 3]),
+                    ));
+                }
+                if !self.emitted {
+                    self.emitted = true;
+                    self.objects.weave(r, w, self.skill, fx)?;
+                }
+                end = elapsed >= self.end_ms;
+            }
+            // 76199A…761AB3 腹拳到第 2 帧在当时脚点创建独立图形，无需命中。
+            (57, _) if frame >= 2 && !self.emitted => {
+                self.emitted = true;
+                w.effects.push(self.objects.body_blow.independent(
+                    r.resources.now_ms,
+                    r.position(),
+                    r.resources.facing == Direction::Right,
+                )?);
+            }
+            (31 | 75, _) => self.combination(r, m, frame)?,
+            (30, 1) if !self.emitted => {
+                if elapsed >= self.end_ms {
+                    self.emitted = true;
+                    basic::select_extra_motion(r, 19)?;
+                    dash(r, m, 30, if self.manual { 4 } else { 0 })?;
+                    self.attach(r, fx, "holycounter", [0; 2])?;
+                    r.resources.play("PR_HC_ATK");
+                    r.resources.play("H_COUNTER");
+                }
+                end = false;
+            }
+            (76, _) if frame >= 2 && !self.emitted => {
+                self.emitted = true;
+                self.objects.crush(r, w, m)?;
+            }
+            (78, 0) => {
+                if self.jab.attacks.check(elapsed)
+                    && self.jab.attacks.count() != self.jab.attacks.limit()
+                {
+                    r.resources.motions.hit_history.reset_for_attack();
+                }
+                end = false;
+            }
+            (78, 1 | 2) if frame >= 1 && !self.emitted => {
+                self.emitted = true;
+                dash(r, m, 78, if self.phase == 1 { 6 } else { 8 })?;
+            }
+            (4, 0) => {
+                if frame >= 7 && !self.emitted {
+                    self.emitted = true;
+                    r.resources.motions.hit_history.reset_for_attack();
+                    r.resources.play("R_HR_ATK");
+                }
+                if end && r.controlling {
+                    let now = r.resources.now_ms;
+                    let finish = self.hit as i32 + 1 >= self.end_ms
+                        || (now.wrapping_sub(self.started) >= 1000
+                            && self.repeat.rate(now)
+                                < f64::from(self.sd.floats["hrl need input frequency"]));
+                    r.queue
+                        .request(r.action.state, vec![i32::from(finish)], 0, true, false);
+                }
+                end = false;
+            }
+            (4, 1) if frame >= 2 && !self.emitted => {
+                self.emitted = true;
+                r.resources.play("HR_LAST_ATK");
+            }
+            _ => {}
+        }
+        self.protect(r, m, false)?;
+        if end {
+            r.queue
+                .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+        }
+        Ok(())
+    }
+}

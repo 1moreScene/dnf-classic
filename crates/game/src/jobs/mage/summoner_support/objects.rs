@@ -17,8 +17,11 @@ pub(crate) struct Sacrifice {
 /// 8295D3、829AC1、829235、829EC5。所有窄字段保留原始宽度，异常等级按浮点传输。
 fn payload(r: &CharacterRuntime, id: i32, m: &mut SkillModifierChain) -> Option<(i32, Vec<u8>)> {
     let s = r.skills.skills.get(&id).filter(|s| s.level > 0)?;
-    let bonus = s.attack_percent(1, if id == 54 { Some(m) } else { None }) - 100;
-    let level = |col| s.level_data(col, s.level, None);
+    // 829F23 保存直接来源转成的角色。雷沃斯的 L1 和 L2…L5 共用它，
+    // 829EE4 的 L0 索敌距离在构造预警前单独读取，仍不带所有者。
+    let use_caster = id == 54;
+    let bonus = s.attack_percent(1, if use_caster { Some(m) } else { None }) - 100;
+    let mut level = |col| s.level_data(col, s.level, if use_caster { Some(m) } else { None });
     let mut b = Vec::new();
     match id {
         51 | 53 => {

@@ -982,81 +982,88 @@ fn gbl_hatchery_natural_counters() -> Result<()> {
 #[test]
 fn gbl_hatchery_natural_dark() -> Result<()> {
     use std::collections::BTreeSet;
-    let mut e = Encounter::load(13035, 8, 50, 73)?;
-    let mut marked = BTreeSet::new();
     let mut blast = false;
     let mut jumps = BTreeSet::new();
     let mut spawned = BTreeSet::new();
-    for now in (0..=90000).step_by(40) {
-        let [x, y, _] = e.battle.monsters[0].position();
+    // 每个种子重建房间，物件身份不可跨房去重。最后一次反击要推进到 253 真正生成。
+    // 与下方 56105 一样遍历独立样本。只固定角色的随机种子不能保证整个场景的每次命中相同。
+    'rooms: for seed in [73, 3].into_iter().chain((0..40).filter(|&n| n != 3)) {
+        let mut e = Encounter::load(13035, 8, 50, seed)?;
+        let mut marked = BTreeSet::new();
+        let mut pending = false;
+        for now in (0..=95000).step_by(40) {
+            let [x, y, _] = e.battle.monsters[0].position();
 
-        e.step(
-            now,
-            [x + if now >= 8000 { 48 } else { 20 }, y, 0],
-            now >= 8000 && jumps.len() < 2,
-        )?;
-        let m = &e.battle.monsters[0];
-        if let Some(slot) = active_slot(m) {
-            if slot == 0 {
-                for o in &m.objects.instances {
-                    if o.definition.index == 8548 && marked.insert(o.position()) {
-                        assert!(
-                            e.world
-                                .instances
-                                .iter()
-                                .any(|body| body.position() == o.position() && !body.dead)
+            e.step(
+                now,
+                [x + if now >= 8000 { 48 } else { 20 }, y, 0],
+                now >= 8000 && !pending,
+            )?;
+            let m = &e.battle.monsters[0];
+            if let Some(slot) = active_slot(m) {
+                if slot == 0 {
+                    for o in &m.objects.instances {
+                        if o.definition.index == 8548 && marked.insert(o.position()) {
+                            assert!(
+                                e.world
+                                    .instances
+                                    .iter()
+                                    .any(|body| body.position() == o.position() && !body.dead)
+                            );
+                        }
+                    }
+                } else {
+                    assert!(now >= 8000);
+                    if jumps.insert(slot) {
+                        pending = true;
+                        assert_eq!(
+                            e.hero.runtime.action.state,
+                            crate::character::state::CharacterState::NormalAttack
                         );
+                        eprintln!("56104 随机种子 {seed} 普攻命中 {now}，反击槽 {slot}");
                     }
                 }
-            } else {
-                assert!(now >= 8000);
-                if jumps.insert(slot) {
-                    assert_eq!(
-                        e.hero.runtime.action.state,
-                        crate::character::state::CharacterState::NormalAttack
+            }
+            for o in &e.hero.objects.instances {
+                if o.definition.index == 8549 && !o.attack_boxes().is_empty() {
+                    assert!(marked.contains(&o.position()));
+                    assert!(
+                        !e.world
+                            .instances
+                            .iter()
+                            .any(|body| body.position() == o.position() && !body.dead)
                     );
-                    eprintln!("56104 普攻命中 {now}，反击槽 {slot}");
+                    blast = true;
                 }
             }
-        }
-        for o in &e.hero.objects.instances {
-            if o.definition.index == 8549 && !o.attack_boxes().is_empty() {
-                assert!(marked.contains(&o.position()));
-                assert!(
-                    !e.world
-                        .instances
-                        .iter()
-                        .any(|body| body.position() == o.position() && !body.dead)
-                );
-                blast = true;
-            }
-        }
-        if let Some(slot @ (1 | 2)) = active_slot(m) {
-            for a in &e.battle.monsters[1..] {
-                if spawned.iter().any(|&(_, id)| id == a.identity()) {
-                    continue;
+            if let Some(slot @ (1 | 2)) = active_slot(m) {
+                for a in &e.battle.monsters[1..] {
+                    if spawned.iter().any(|&(_, id)| id == (seed, a.identity())) {
+                        continue;
+                    }
+                    assert_eq!(
+                        (
+                            a.info.monster_index,
+                            a.info.monster_level,
+                            a.team(),
+                            a.source()
+                        ),
+                        (253, 50, 100, Some(m.identity()))
+                    );
+                    assert_eq!(
+                        (a.position()[0] - m.position()[0]).abs(),
+                        if slot == 1 { 0 } else { 20 }
+                    );
+                    spawned.insert((slot, (seed, a.identity())));
+                    pending = false;
                 }
-                assert_eq!(
-                    (
-                        a.info.monster_index,
-                        a.info.monster_level,
-                        a.team(),
-                        a.source()
-                    ),
-                    (253, 50, 100, Some(m.identity()))
-                );
-                assert_eq!(
-                    (a.position()[0] - m.position()[0]).abs(),
-                    if slot == 1 { 0 } else { 20 }
-                );
-                spawned.insert((slot, a.identity()));
             }
-        }
-        if blast && spawned.len() >= 2 && jumps.len() == 2 {
-            break;
+            if blast && spawned.iter().any(|v| v.0 == 1) && spawned.iter().any(|v| v.0 == 2) {
+                break 'rooms;
+            }
         }
     }
-    assert!(blast, "暗击未执行尸爆，已标记 {marked:?}");
+    assert!(blast, "暗击未执行尸爆");
     assert_eq!(jumps, BTreeSet::from([1, 2]));
     assert_eq!(
         spawned

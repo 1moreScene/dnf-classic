@@ -36,6 +36,13 @@ impl PassiveObject {
             self.update_air_field(now,&mut || crate::random::next_time_random(None,&mut random,&mut ||now as u32))?;
             self.random=random;
         }
+        if matches!(self.definition.class,Class::CNThrowWeapon) {
+            self.advance_priest_throw()?;
+            if self.dead {return Ok(());}
+        }
+        if matches!(self.definition.class, Class::CNGraspHandOfAnger) {
+            self.advance_grasp()?;
+        }
         self.before_generator()?;
         self.advance_fireball()?;
         self.prepare_sunken();
@@ -206,6 +213,11 @@ impl PassiveObject {
     }
 }
 pub(super) enum Class {
+    CNDeflectWall,
+    CNFlashGlobe,
+    CNSpearOfVictory,
+    CNHammerOfContrition,
+    CNJudgement,
     CNG0(Box<super::at_mechanic::Resources>),
     CNExsViperBullet(AttachedClip),
     CNTempesterGunBullet(AttachedClip),
@@ -237,7 +249,16 @@ pub(super) enum Class {
     CNBlackRoseBulletRifle,
     CNBlackRoseBulletGrenade(Box<super::spitfire_squad_rose::Grenade>),
     CNMantis(Box<super::mantis::Mantis>),
+    QuakeArea,
+    Apocalypse(Box<super::apocalypse::Resources>),
     WillDriver(Vec<AttachedClip>),
+    CNThrowWeapon,
+    CNRepeatedSmashSub(Vec<AttachedClip>),
+    CNChargeWeaponSub,
+    CNAntiairUpperBlade,
+    CNAntiairUpperQuake,
+    CNGraspHandOfAnger,
+    CNRisingArea,
     KallaShadow(Box<[EffectClip; 2]>),
     KallaFire(Vec<AttachedClip>),
     CNGhost(Box<khazan::FieldMotions>),
@@ -599,6 +620,23 @@ impl Class {
                     })
                     .collect::<Result<_>>()?,
             ),
+            // 61508D → 6158DD → 5F8150，D6AA34+374 指向 5F81B0。
+            24001 => Self::QuakeArea,
+            // 610710 → 5F86D0 / 603DF0。两者分别持有 D6B524 与 D86084。
+            24014 => Self::CNThrowWeapon,
+            24015 => Self::CNRepeatedSmashSub(super::exorcist_weapon::repeated_layers(pvf,owner,d)?),
+            24016 => Self::CNChargeWeaponSub,
+            24017 => Self::CNAntiairUpperBlade,
+            24018 => Self::CNAntiairUpperQuake,
+            24003 => Self::CNGraspHandOfAnger,
+            24032 => Self::CNRisingArea,
+            24029 => Self::Apocalypse(super::apocalypse::Resources::load(pvf,owner,d)?),
+            // 61592D→61ADFC。附加区由 CNPriest 和收到的 15 共用。
+            24004 => Self::CNDeflectWall,
+            24005 => Self::CNFlashGlobe,
+            24022 => Self::CNSpearOfVictory,
+            24023 => Self::CNHammerOfContrition,
+            24026 => Self::CNJudgement,
             24002 => {
                 ensure!(d.motions.len() >= 10, "missing WillDriver motion");
                 Self::WillDriver(d.motions.iter().zip([5,1,4,1,3,2,1,2,3,1])
@@ -1091,9 +1129,17 @@ impl Class {
                 pvf, owner, doc.motions.first().context("missing PoisonMist layer")?, 0, -1,
             )?,
             // 655544…65558B 的下层和上层属于同一个攻击体。
-            Self::CNSuplexCyclonSub | Self::CNWildCannonSpikeExp(_) | Self::CNIcePillar => {
+            // 6AE570 的升天阵依次挂接 ETC 0…2，亦从第一层排起。
+            Self::CNSuplexCyclonSub | Self::CNWildCannonSpikeExp(_) | Self::CNIcePillar | Self::CNRisingArea => {
                 for (i,name) in doc.motions.iter().enumerate() {
                     basic.attached.push(AttachedClip::load(pvf,owner,name,0,i as i32+1)?);
+                }
+                return Ok(());
+            }
+            // 5F820C、5F8231 两层均在主体后方，使用原尺寸和各自的翻转。
+            Self::QuakeArea => {
+                for name in doc.motions.get(..2).context("missing QuakeArea ETC")? {
+                    basic.attached.push(AttachedClip::load(pvf, owner, name, 0, -2)?);
                 }
                 return Ok(());
             }
@@ -1259,6 +1305,20 @@ impl PassiveObject {
         }
         Ok(())
     }
+    /// 684930、66DF20、65ED60、675120 经 +2A0 请求换段。下一次运动前在接触坐标提交，
+    /// 不让 05h 在本次飞行 13h 前发出，也不让一次遍历中后面的目标提前使用爆炸 ATK。
+    pub(super) fn apply_impact_request(&mut self, now: i32) -> Result<()> {
+        if self.additional.tempester.is_some() {
+            self.air_missile_contact(now)
+        } else if self.short_fuse_contact() {
+            self.request_action(ActionTarget::Custom(2), now)
+        } else if matches!(self.definition.class, Class::CNBlackRoseBulletGrenade(_)) {
+            self.rose_grenade_contact(now)
+        } else {
+            self.g_bullet_contact(now)
+        }
+    }
+
     /// 6B7620 在转入 4AA6D0 前播放破裂动画和声音，接触时的 STUCK 不跳过这一步。
     pub(super) fn class_contact(&mut self, now: i32) -> Result<()> {
         // 6C99A7 先登记后继，再将包括 STUCK 在内的本次接触交回公共 4AA6D0。
@@ -1266,9 +1326,14 @@ impl PassiveObject {
         if matches!(self.definition.class, Class::CNSpiralNen(_)) {
             self.spiral_contact()?;
         }
-        if self.definition.index==22248 {self.g_bullet_contact(now)?;}
-        self.rose_grenade_contact(now)?;
-        self.grenade_contact(now)?;
+        if self.short_fuse_contact()
+            || self.received_state == Some(2)
+                && (self.additional.tempester.is_some() || self.definition.index == 22248)
+            || self.received_state != Some(2)
+                && matches!(self.definition.class, Class::CNBlackRoseBulletGrenade(_))
+        {
+            self.pending_impact = true;
+        }
         // 6C92E3 先放命中音，再走 4AA6D0。
         if matches!(self.definition.class, Class::CNFallingBone(_)) {
             self.class_sound("BONE_HIT_02");
@@ -1353,6 +1418,7 @@ impl PassiveObject {
         let point = self.position();
         if self.dead { return Ok(()); }
         if self.additional.napalm.is_some(){self.napalm_particles(scene,now)?;}
+        if self.hurricane.is_some() { self.hurricane_particles(scene,now)?; }
         self.flash_particles(scene,now)?;
         self.steam_particles(scene,now)?;
         match &self.definition.class {
@@ -1443,6 +1509,11 @@ impl PassiveObject {
                 self.class_sound("NEN_BEGIN");
             }
             Class::CNSpikeKingGrandWave=>self.class_sound("AIR_SWORD"),
+            // 5EC950、5F8207 关闭物件命中停顿，固定攻击用构造参数，只有主体双轴展开。
+            Class::QuakeArea => {
+                self.apply_native_damage_parameter();
+                self.class_sound("SAJAHU_SPREAD");
+            }
             // 65553B、65557F 通过 4BA080 分别覆盖主动画和两个附层，碰撞仍属于一个物件。
             Class::CNSuplexCyclonSub => {
                 self.animation.as_mut().context("missing SuplexCyclonSub motion")?.set_flip_type(3);
@@ -1471,9 +1542,9 @@ impl PassiveObject {
                 self.native_hit_pause = Some(false);
                 self.attack.as_mut().context("missing VeiledCut ATK")?.damage_bonus = self.level;
             }
-            // 64D970 只把定点创建参数写入 +5DC，不覆盖动作翻转。
-            Class::CNBlockBusterSub(..) => {
-                self.attack.as_mut().context("missing BlockBusterSub ATK")?.damage=self.level as f32;
+            // 64D970、5F874B 将定点创建参数写入 +5DC，不覆盖动作翻转。
+            Class::CNBlockBusterSub(..) | Class::CNGraspHandOfAnger => {
+                self.attack.as_mut().context("missing stationary ATK")?.damage=self.level as f32;
             }
             // 64DDF0 只设置 +5EC，原主动画未调用 4BA080。
             Class::CNClosePunchSub => {

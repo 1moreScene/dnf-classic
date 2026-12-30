@@ -16,10 +16,7 @@ const TARGET: Identity = [0x111, 12];
 
 /// 直接打开项目使用的同一份脚本包。
 fn archive() -> Result<Archive> {
-    Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )
+    crate::test_archive()
 }
 
 /// 同屏放入一个可受击但不可抓取的角色。G3 的选择无需抓取权限。
@@ -248,7 +245,15 @@ fn gunner_mechanic_gseries_shortcut_and_bullet() -> Result<()> {
                     .to_ascii_lowercase()
                     .ends_with("bullet.ani")
             );
-            shot.receive_action_state(3, now)?;
+            // +268 包括 STUCK 只登记一次爆炸，不能清除本次飞行命中的历史。
+            shot.history.objects.insert(1);
+            shot.hit_result(now, true)?;
+            shot.hit_result(now, false)?;
+            assert_eq!(shot.received_state, Some(2));
+            assert!(shot.history.objects.contains(&1));
+            shot.update(now, origin, true)?;
+            assert_eq!(shot.received_state, Some(3));
+            assert!(shot.history.objects.is_empty());
             let attack = shot.attack.as_ref().unwrap();
             assert_eq!(attack.damage_bonus, shot.level);
             assert_eq!(attack.damage_reaction, 0);
@@ -289,11 +294,123 @@ fn gunner_mechanic_gseries_shortcut_and_bullet() -> Result<()> {
     Ok(())
 }
 
+/// 科罗纳连射时逐帧检查枪口独立图形。上一发播完后机体继续工作，飞行弹和爆炸另行回收。
+#[test]
+fn gunner_mechanic_gseries_muzzle_lifetime() -> Result<()> {
+    let a = archive()?;
+    for (job, right) in [(2, false), (5, true)] {
+        let mut p = player(&a, job, false)?;
+        p.runtime.resources.facing = if right {
+            MovementDirection::Right
+        } else {
+            MovementDirection::Left
+        };
+        cast(&mut p, CORONA)?;
+        let mut shots = 0;
+        let mut last = None;
+        let mut exploded = false;
+        for now in (0..=4000).step_by(20) {
+            tick(&mut p, now)?;
+            let w = &p.objects;
+            let manager = object(
+                w,
+                p.gseries.as_ref().unwrap().active.as_ref().unwrap().manager,
+            )
+            .context("连射期间机体消失")?;
+            let (phase, _, changed) = manager.g_phase();
+            if phase == 3 && changed == now {
+                shots += 1;
+                let bullet = w
+                    .instances
+                    .iter()
+                    .find(|o| o.definition.index == 22248 && o.motion.spawn.at == now)
+                    .context("出手没有生成弹体")?;
+                last = Some((now, bullet.position()));
+            }
+            exploded |= w
+                .instances
+                .iter()
+                .any(|o| o.definition.index == 22248 && o.g_phase().0 == 3);
+            let Some((at, position)) = last else { continue };
+            let sparks = w
+                .effects
+                .iter()
+                .chain(&manager.scene_effects)
+                .filter(|e| e.path.ends_with("/g1/attack2.ani"))
+                .collect::<Vec<_>>();
+            let age = now - at;
+            assert_eq!(sparks.len(), usize::from(age < 180), "job={job} t={now}");
+            if let [spark] = sparks.as_slice() {
+                assert_eq!(spark.animation.frame, Some((age / 60) as usize));
+                assert_eq!((spark.position, spark.right), (position, right));
+            }
+        }
+        assert!(shots > 1 && exploded);
+        let f = p.gseries.as_ref().unwrap().active.as_ref().unwrap();
+        let end = f.started + f.duration;
+        for now in [end, end + 1000] {
+            tick(&mut p, now)?;
+        }
+        assert!(p.objects.instances.is_empty() && p.objects.effects.is_empty());
+    }
+    Ok(())
+}
+
+/// 捕食者改回旋雷者时，三台子件各播一份改装光。两席都要在原地播完，子件继续运转。
+#[test]
+fn gunner_mechanic_gseries_rotor_effects() -> Result<()> {
+    let a = archive()?;
+    for (job, seat) in [(2, 0), (5, 1)] {
+        let mut owner = player(&a, job, false)?;
+        let mut viewer = player(&a, job, true)?;
+        let mut start = None;
+        for now in (0..=11000).step_by(10) {
+            for p in [&mut viewer, &mut owner] {
+                tick(p, now)?;
+                match now {
+                    0 => cast(p, CORONA)?,
+                    1500 => cast(p, RAPTOR)?,
+                    10200 => cast(p, THUNDER)?,
+                    _ => {}
+                }
+            }
+            let created = relay(&mut owner, &mut viewer, seat, now)?;
+            if created.contains(&22249) {
+                assert_eq!(created, [22249, 22250, 22250, 22250]);
+                start = Some(now);
+            }
+            let Some(at) = start else { continue };
+            let age = now - at;
+            for p in [&mut owner, &mut viewer] {
+                p.objects.collect_outputs();
+                let rotors = p
+                    .objects
+                    .instances
+                    .iter()
+                    .filter(|o| o.definition.index == 22250);
+                assert_eq!(rotors.count(), 3);
+                let effects = p
+                    .objects
+                    .effects
+                    .iter()
+                    .filter(|e| e.path.ends_with("/g2/transformeffect.ani"))
+                    .collect::<Vec<_>>();
+                assert_eq!(effects.len(), if age < 150 { 3 } else { 0 });
+                for e in effects {
+                    assert_eq!(e.animation.frame, Some((age / 50) as usize));
+                }
+            }
+        }
+        assert!(start.is_some_and(|at| at + 150 <= 11000));
+    }
+    Ok(())
+}
+
 /// 两方向控制席交替，实际重放同一份创建、切换和直接攻击通知。连续三周期各只接收一次 13。
 #[test]
 fn gunner_mechanic_gseries_peer_and_raptor() -> Result<()> {
     let a = archive()?;
-    for (job, seat) in [(2, 0), (5, 1)] {
+    for (job, seat, batch) in [(2, 0, false), (5, 1, false), (2, 0, true), (5, 1, true)] {
         let mut owner = player(&a, job, false)?;
         let mut viewer = player(&a, job, true)?;
         for p in [&mut owner, &mut viewer] {
@@ -322,10 +439,23 @@ fn gunner_mechanic_gseries_peer_and_raptor() -> Result<()> {
             let created = relay(&mut owner, &mut viewer, seat, at)?;
             if at == 401 {
                 assert_eq!(created, [22251, 22252, 22252, 22252, 22252, 22252, 22252]);
+                // 301 毫秒开火并改装，旧机体注销后枪口和解体光仍各自播放。
+                for p in [&owner, &viewer] {
+                    for (name, frame) in [("attack2.ani", 1), ("transformeffect.ani", 2)] {
+                        let mut effects =
+                            p.objects.effects.iter().filter(|e| e.path.ends_with(name));
+                        assert_eq!(
+                            effects.next().context("丢失独立图形")?.animation.frame,
+                            Some(frame)
+                        );
+                        assert!(effects.next().is_none());
+                    }
+                }
             }
         }
         for p in [&mut owner, &mut viewer] {
             tick(p, 701)?;
+            assert!(p.objects.effects.iter().all(|e| !e.path.contains("/g1/")));
         }
         let form = owner.gseries.as_mut().unwrap().active.as_mut().unwrap();
         assert_eq!(form.skill, RAPTOR);
@@ -342,7 +472,10 @@ fn gunner_mechanic_gseries_peer_and_raptor() -> Result<()> {
         for cycle in 0..3 {
             let at = 1618 + 417 * cycle;
             tick(&mut owner, at)?;
-            tick(&mut viewer, at)?;
+            // 观察席已到达目标，同一次收件处理余下两次直击，中间不经过本席计时器。
+            if !batch || cycle == 0 {
+                tick(&mut viewer, at)?;
+            }
             let mut hits = 0;
             for o in owner
                 .objects
@@ -385,9 +518,11 @@ fn gunner_mechanic_gseries_peer_and_raptor() -> Result<()> {
                 }));
                 assert!(
                     peer.accept_character_contact(&packet),
-                    "missing cycle {cycle}"
+                    "job={job} batch={batch} missing cycle {cycle}"
                 );
                 assert!(!peer.accept_character_contact(&packet));
+                assert_eq!(peer.attack.as_ref().unwrap().damage_reaction,
+                    o.attack.as_ref().unwrap().damage_reaction);
                 hits += 1;
             }
             assert_eq!(hits, 2);

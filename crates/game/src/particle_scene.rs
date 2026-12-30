@@ -65,6 +65,7 @@ pub struct GraphicSource {
     scale: f32,
     document: Arc<ParticleDocument>,
     graphics: Vec<Graphic>,
+    paired_animations: Vec<(Graphic, (String, Arc<AnimationClip>, String))>,
 }
 impl GraphicSource {
     /// 运行时参数只覆盖这一次发射的 PTL。其它实例仍使用原始脚本和时钟。
@@ -106,6 +107,22 @@ impl GraphicSource {
         let clip=AnimationClip::from_animation(&Animation::parse_for_playback(&a.read(path)?)?)?;
         self.overlay=Some((path.into(),Arc::new(clip),image.into()));
         Ok(())
+    }
+
+    /// 6B09D7、6B0D00、6B18D2。空槽 PTL 在 +5C 返回后为一批中的每个粒子抽取一对 ANI。
+    pub(crate) fn paired_animations(a:&Archive, path:&str, pairs:&[(String,String)], order:i32)->Result<Arc<Self>> {
+        let mut source=Self::load(a,path)?;
+        let g=Arc::make_mut(&mut source);
+        ensure!(matches!(g.graphics.as_slice(),[Graphic::Empty])&&!pairs.is_empty(),"invalid particle animation pairs");
+        let clip=|name:&str| -> Result<Arc<AnimationClip>> {
+            Ok(Arc::new(AnimationClip::from_animation(&Animation::parse_for_playback(&a.read(name)?)?)?))
+        };
+        for (main,overlay) in pairs {
+            g.paired_animations.push((Graphic::Animation(main.as_str().into(),clip(main)?),
+                (overlay.clone(),clip(overlay)?,String::new())));
+        }
+        g.overlay_order=order;
+        Ok(source)
     }
 
     /// 预载重复使用的图像粒子，物理和动画时钟仍按每个实例独立创建。
@@ -156,6 +173,7 @@ impl GraphicSource {
             scale: 1.,
             document: Arc::new(d),
             graphics,
+            paired_animations:Vec::new(),
         }))
     }
 }
@@ -380,7 +398,14 @@ impl GraphicSource {
         let g = self;
         for (ordinal,&spawn) in spawns.iter().enumerate() {
             let rotation=g.angle_offset.map_or(0.,|offset|crate::particle::screen_rotation_offset([spawn.rotation[0],spawn.rotation[1]],offset));
-            let visual = match &g.graphics[spawn.object] {
+            let (graphic,overlay)=if g.paired_animations.is_empty() {
+                (&g.graphics[spawn.object],g.overlay.as_ref())
+            } else {
+                let i=rng.next_value() as usize % g.paired_animations.len();
+                let (graphic,overlay)=&g.paired_animations[i];
+                (graphic,Some(overlay))
+            };
+            let visual = match graphic {
                 // ADABA7..ADABCD 无帧时动画结束。有独立寿命的运动块仍继续推进。
                 Graphic::Missing(_) if g.document.life.unwrap_or_default() == 0 => continue,
                 Graphic::Missing(_) | Graphic::Empty => Visual::Empty,
@@ -397,7 +422,7 @@ impl GraphicSource {
                 image:g.indexed_image.as_ref().map(|name|(name.clone(),ordinal as i32)).or_else(||g.image.as_ref()
                     .map(|(name,count)|(name.clone(),(rng.next_value()%*count as u32) as i32))),
                 overlay_order:g.overlay_order,
-                overlay: match &g.overlay {
+                overlay: match overlay {
                     Some((path, clip, img)) => {
                         let mut layer=CNRDAnimation::new(clip.clone(),spawn.at)?;
                         layer.rotation=rotation;
@@ -826,7 +851,7 @@ impl ParticleScene {
     }
     /// 656CFD、688215、694A4F 只执行一次 +5C，520160 接收该批实例。
     /// +28 已写入世界坐标。宿主同帧注销不撤回本批，零档也不排队等待下一帧。
-    fn emit_once(
+    pub(crate) fn emit_once(
         &mut self,
         source: &Arc<GraphicSource>,
         point: [i32; 3],

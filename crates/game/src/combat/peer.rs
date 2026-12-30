@@ -42,6 +42,14 @@ impl crate::passive_object::PassiveObject {
 }
 
 impl ObjectWorld {
+    /// 69F610 的墙体需要等父亲取到网络号才写定点创建，首帧即失效的直线弹另在回收表中。
+    pub(crate) fn pending_creations(&self) -> bool {
+        !self.retired_shots.is_empty() || self.instances.iter().any(|o| {
+            o.rose_state_pending() || o.stationary_creation.is_some() || o.creation.is_some() || o.particle_creation.is_some()
+                || (o.definition.index == 23022 && !self.remote && !o.dead && o.peer_id.is_none())
+        })
+    }
+
     /// 4FA610 把角色原座位分给新实例。只在控制端实际发送时登记一次。
     pub fn publish_creations(&mut self, seat: u8, out: &mut Vec<PeerMessage>) -> Result<()> {
         self.publish_from(seat, out, 0, None)
@@ -52,6 +60,27 @@ impl ObjectWorld {
         start: usize, mut allocator: Option<&mut ObjectWorld>) -> Result<()> {
         let first = out.len();
         let mut precedes_exit = false;
+        let mut before_state = Vec::new();
+        // 4FA610 已创建、但在第一次遍历中撞墙的直线弹仍须先于地形子物件和 17h 上网。
+        if start == 0 && allocator.is_none() {
+            for (mut p, order) in std::mem::take(&mut self.retired_shots) {
+                p.identity[0] = passive_network(seat);
+                if self.summon_ids.contains(&p.identity[1]) || self.reserved_summons.contains(&p.identity[1]) {
+                    p.identity[1] = self.allocate_id()?;
+                }
+                ensure!(self.published.insert(p.identity), "duplicate retired passive object");
+                let message = ObjectMessage::Create(p).message()?;
+                if let Some(at) = order {
+                    before_state.push((at, message));
+                } else {
+                    out.push(message);
+                }
+            }
+        }
+        // 66164B 的首发可能与开火阶段在同一帧。已登记的队伍在队员弹丸之前发 05。
+        for o in &mut self.instances[start..] {
+            if o.rose_firing() { o.publish_rose(out)?; }
+        }
         let mut burst=Vec::new();
         for i in start..self.instances.len() {
             if matches!(self.instances[i].definition.index,22250|22252) {self.bind_g_manager(i)?;}
@@ -71,6 +100,7 @@ impl ObjectWorld {
                 && matches!(self.instances[i].definition.index,22279..=22281) {
                 self.bind_emp_publication(i,[passive_network(seat),uid],out)?;
             }
+            if self.instances[i].definition.index==24020 {self.publish_baekho_request(i,out);}
             let o = &mut self.instances[i];
             if let Some(creation) = o.stationary_creation.take() {
                 use crate::passive_object::StationaryCreation;
@@ -79,7 +109,7 @@ impl ObjectWorld {
                 o.peer_id = Some(id);
                 o.bind_warning_identity(id);
                 o.action_requests.get_or_insert_with(Vec::new);
-                out.push(match *creation {
+                let message = match *creation {
                     StationaryCreation::ShockWaveArea(mut p, target) => {
                         p.identity=id;
                         p.message_with_secondary(target)
@@ -108,6 +138,9 @@ impl ObjectWorld {
                     }
                     StationaryCreation::KallaFire(mut p) => { p.identity = id; p.message() }
                     StationaryCreation::Additional(mut p,data) => {
+                        if matches!(p.index, 24004 | 24005 | 24023 | 24026) {
+                            precedes_exit |= owner_returns_to_standing(&out[..first], p.owner);
+                        }
                         // 7203E3、72060D、7209F5、728263 末发先于同帧退出，714DD0 的跳射则在进入时立即创建。
                         if matches!(p.index, 22273..=22276) && let Some(msg)=out[..first].last()
                             && msg.opcode==SET_STATE && let Ok(q)=SetStatePacket::decode_body(&msg.body)
@@ -115,10 +148,10 @@ impl ObjectWorld {
                             precedes_exit = true;
                         }
                         // 71FC4F 的双枪可在一次长帧内同时跨过投掷帧和末帧，先登记两件 15 再退出角色。
-                        if p.index==22254 {precedes_exit |= owner_returns_to_standing(&out[..first],p.owner);}
+                        if matches!(p.index,22254|24009|24010|24011|24019|24020|24033) {precedes_exit |= owner_returns_to_standing(&out[..first],p.owner);}
                         // 6E0D24、6E3895、6E3FA9 的创建先于该角色随后提交的退出或阶段切换。
                         // 719A1D 的 22278 由进入施法 [1] 创建，必须保留该次 05h 在母弹及 22279 之前。
-                        if matches!(p.index,21013|21018|21028|22228|22237|22253){
+                        if matches!(p.index,21013|21018|21028|22228|22237|22253|24030){
                             precedes_exit |= out[..first].last().filter(|msg|msg.opcode==SET_STATE)
                                 .and_then(|msg|SetStatePacket::decode_body(&msg.body).ok())
                                 .is_some_and(|s|Some([s.network_id,s.object_id])==p.owner);
@@ -163,12 +196,19 @@ impl ObjectWorld {
                         p.identity = id;
                         p.message()
                     }
-                });
+                };
+                if let Some(at) = o.emitted_before_state.take() {
+                    before_state.push((at, message));
+                } else {
+                    out.push(message);
+                }
             }
+            o.publish_chaser_states(out)?;
             o.publish_dual_hits(out);
             if let Some(mut p)=o.particle_creation.take(){
                 // 6E2E4F 的出手层和施法时钟可能在一次更新内同时结束，先登记念气波再退出施法。
-                precedes_exit |= p.index == 21002 && owner_returns_to_standing(&out[..first], Some(p.owner));
+                // 764163 的投掷同样早于 769805 的站立请求，观察席退出状态 38 时会撤销本次资格。
+                precedes_exit |= matches!(p.index, 21002 | 24014 | 24022) && owner_returns_to_standing(&out[..first], Some(p.owner));
                 p.identity=[passive_network(seat),uid];
                 ensure!(self.published.insert(p.identity),"duplicate moving object");
                 o.peer_id=Some(p.identity);
@@ -189,12 +229,12 @@ impl ObjectWorld {
             if let Some(p) = o.take_creation(passive_network(seat)) {
                 // 78A9F8 直接发 15h，78F7DF、78F863、78F8F0 只排队请求状态。
                 // 一帧内同时发射并收招时，接收端仍需在原动作中安装该投射物。
-                // 71DD38、71E753 末发和下一段 33 可能同帧。接收端须在原 27 或空中 33 上安装范围弹。
-                // 71CF4F 先创建实体，722357、72242F 再排队退出或切换姿势。共享范围弹保持该顺序。
-                if o.gunner_area && let Some(msg) = out[..first].last()
-                    && msg.opcode == SET_STATE && let Ok(s) = SetStatePacket::decode_body(&msg.body)
-                    && [s.network_id, s.object_id] == p.owner {
-                    precedes_exit = true;
+                // 71BBD3、71CF4F、71DD38、71E753 的末发必须仍在原动作中安装。
+                // 按实际登记顺序区分帧内发射和 05h 入口发射，不能把新动作的第一发一起提前。
+                if let Some(at) = o.emitted_before_state.take() {
+                    ensure!(self.published.insert(p.identity), "duplicate live passive object");
+                    before_state.push((at, ObjectMessage::Create(p).message()?));
+                    continue;
                 }
                 if matches!(p.index, 20045 | 20046)
                     && let Some(msg) = out[..first].last()
@@ -218,6 +258,11 @@ impl ObjectWorld {
         if allocator.is_none() { self.publish_actions(out)?; }
         if precedes_exit && first>0 {
             out[first-1..].rotate_left(1);
+        }
+        // 同一批次可以连续进入不同动作。按请求入队位置倒序插入，保留每个动作中各发的原顺序。
+        before_state.sort_by_key(|(at, _)| *at);
+        for (at, message) in before_state.into_iter().rev() {
+            out.insert(at.min(first), message);
         }
         for o in &mut self.instances[start..] {if o.definition.index==22237 {o.publish_extruder(out)?;}}
         Ok(())
@@ -280,6 +325,9 @@ impl ObjectWorld {
         if let ObjectMessage::State(p) = &message
             && let Some(valid) = instance.accepts_g0_state(p.state, &p.arguments)
                 .or_else(|| instance.accepts_extruder_state(p.state, &p.arguments))
+                .or_else(|| instance.accepts_priest_field_state(p.state, &p.arguments))
+                .or_else(|| instance.accepts_priest_magic_state(p.state, &p.arguments))
+                .or_else(|| instance.accepts_crusader_state(p.state, &p.arguments))
         {
             if valid { self.receive_object_state(p, now)?; }
             return Ok(valid);
@@ -364,6 +412,9 @@ impl PlayerCharacter {
         for p in self.take_frenzy_heals(){
             if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         }
+        for p in self.runtime.take_protection_notifications() {
+            if let Some(queue) = out.as_deref_mut() {queue.push(p);}
+        }
         for p in self.take_absorptions() {
             if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         }
@@ -373,9 +424,11 @@ impl PlayerCharacter {
         if let Some(p)=self.take_cannon_release() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.take_napalm_release() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.take_desperado_speed() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
+        if let Some(p)=self.take_machine_jab() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.take_random_kick() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.ordnance.as_mut().and_then(|o|o.mechanic.release.take())
             && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
+        for message in self.take_exorcist_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(message);}}
         for p in self.take_mage_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}}
         for p in self.take_chaser_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}}
         for p in self.take_teana_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p);}}
@@ -396,6 +449,11 @@ impl PlayerCharacter {
         }
         if let Some(p)=self.ranger_rapid.as_mut().and_then(|s|s.notification.take())
             && let Some(queue)=out.as_deref_mut(){ queue.push(p.message()); }
+        if let Some(p) = self.take_fighting_aura()
+            && let Some(queue) = out.as_deref_mut()
+        {
+            queue.push(p.message());
+        }
         if let Some(p) = self.take_swordman_effect()
             && let Some(queue) = out.as_deref_mut()
         {
@@ -449,9 +507,27 @@ impl PlayerCharacter {
 
     /// 4FD040 单独发送状态并本机回放。附加对象的即时抓取与释放不排空技能、MP 等其它通知。
     pub fn apply_state_notification(&mut self, mut out: Option<&mut Vec<PeerMessage>>) -> Result<()> {
+        // 764BB8、76A3CA 的帧事件先于 76A3D8 请求的站立。进入新状态生成的名单仍在 05 后发送。
+        let pending = self.take_blessing_packets();
+        if let Some(queue) = out.as_deref_mut() { queue.extend(pending); }
         if let Some(request) = self.runtime.pending_request().cloned() {
             if let Some(queue) = out.as_deref_mut() {
                 let [network_id, object_id] = self.runtime.network_identity.context("missing state owner")?;
+                // 4FA610 在原动作内同步发射。这里尚未调用新状态入口，踏射等在入口生成的弹仍排在 05h 后。
+                for o in &mut self.objects.instances {
+                    // 6E09B6 命中回调内已经产生四字节 CNBodyHit，新状态会清空该次命中的受体表。
+                    let body = matches!(o.stationary_creation.as_deref(),
+                        Some(crate::passive_object::StationaryCreation::Additional(p, data))
+                        if p.index == 48028 && data.len() == 4 && p.owner == Some([network_id, object_id]));
+                    if body || o.creation.as_ref().is_some_and(|p| p.owner == [network_id, object_id]) {
+                        o.emitted_before_state.get_or_insert(queue.len());
+                    }
+                }
+                for (p, order) in &mut self.objects.retired_shots {
+                    if p.owner == [network_id, object_id] {
+                        order.get_or_insert(queue.len());
+                    }
+                }
                 queue.push(
                     ObjectMessage::State(SetStatePacket {
                         network_id,
@@ -475,6 +551,9 @@ impl PlayerCharacter {
         if let Some((packet,point))=self.runtime.common_skills.detonation_packet.take()
             && let Some(queue)=out.as_deref_mut() {
             queue.push(packet.detonation_message(point)?);
+        }
+        for message in self.take_blessing_packets() {
+            if let Some(queue)=out.as_deref_mut() {queue.push(message);}
         }
         // 79EEF9 在施法出手段产生 1A，先发状态，再发按本次场景顺序组成的目标表。
         if let Some(packet)=self.runtime.common_skills.area_packet.take()
@@ -516,15 +595,46 @@ impl PlayerCharacter {
     /// 角色本体与地图 APC 共用投递入口，运动包的控制者由房间注册表指定。
     pub(crate) fn receive_controlled(&mut self,packet:ObjectMessage,seat:u8,map:&CNRDMap,
         motion:&mut Option<MotionPacket>, owner:[u16;2])->Result<bool>{
+        self.receive_controlled_at(packet, seat, map, motion, owner, self.runtime.resources.now_ms)
+    }
+
+    /// 投掷物在房间推进前就可能收到控制席的落地状态。物理采样使用收件时刻，角色动作仍用自己的时钟。
+    pub(crate) fn receive_controlled_at(&mut self,packet:ObjectMessage,seat:u8,map:&CNRDMap,
+        motion:&mut Option<MotionPacket>, owner:[u16;2], received_at:i32)->Result<bool>{
         if self.runtime.controlling {
             return Ok(false);
         }
+        // 房间已经核对 sender 是此角色的控制席。跨席命中物件的网络域属于分配者。
+        if let ObjectMessage::Destroy(id) = &packet
+            && id[0] != passive_network(seat)
+            && let Some(source) = self.runtime.network_identity
+            && self.objects.receive_contact_end(source, *id)?
+        {
+            return Ok(true);
+        }
         if packet.identity()[0] == passive_network(seat) {
+            if let ObjectMessage::Destroy(id) = &packet
+                && !self
+                    .objects
+                    .instances
+                    .iter()
+                    .any(|o| o.network_identity() == Some(*id))
+                && self.cancel_equipment_identity(*id)
+            {
+                return Ok(true);
+            }
             if let ObjectMessage::Motion(p)=&packet
                 && let Some(accepted)=self.objects.receive_native_motion(owner[1],seat,p)? {return Ok(accepted);}
+            let now = if let ObjectMessage::State(p) = &packet
+                && self.objects.instances.iter().any(|o| o.network_identity()==Some(packet.identity()) && o.grenade_transition(p.state))
+            {
+                received_at
+            } else {
+                self.runtime.resources.now_ms
+            };
             return self
                 .objects
-                .receive_instance(seat, packet, self.runtime.resources.now_ms, Some(crate::skill::SkillSource {
+                .receive_instance(seat, packet, now, Some(crate::skill::SkillSource {
                     skills: &self.runtime.skills, modifier: &mut self.skill_environment.modifier,
                 }));
         }
@@ -563,6 +673,7 @@ impl PlayerCharacter {
                 } else {
                     MovementDirection::Right
                 };
+                self.sync_strike_origin();
             }
             ObjectMessage::State(p) => self.receive_state_on_map(&StateRequest {
                 state: CharacterState::from_native(p.state.into()),

@@ -445,18 +445,9 @@ impl PlayerCharacter {
         use crate::passive_object::ObjectDefinition;
         use anyhow::Context;
         let definition = ObjectDefinition::load(pvf, index.into())?.into();
-        let id = if let Some(net) = binding {
-            self.objects
-                .create_stationary(definition, position, right, level, now, net)?
-        } else {
-            self.objects.create_at_level(
-                definition,
-                position.map(|v| v as f32),
-                right,
-                now,
-                level,
-            )?
-        };
+        let id = self.objects.create_equipment_stationary(
+            definition, position, right, level, now, binding,
+        )?;
         let skill_id = match index {
             20011 => 25,
             20013 => 41,

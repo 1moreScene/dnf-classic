@@ -246,7 +246,7 @@ impl Battle {
         if owner.runtime.hp.dead
             || check_target && m.damage_protected()
             || o.excludes_target(m.identity())
-            || !m.enemy_of_character(owner, owner.runtime.pvp_group.unwrap_or(0))
+            || !m.enemy_of_character(owner, owner.runtime.combat_team())
         {
             return Ok(None);
         }

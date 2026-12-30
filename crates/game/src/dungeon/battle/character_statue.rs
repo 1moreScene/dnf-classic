@@ -248,7 +248,7 @@ impl Battle {
         let Some(i) = self
             .monsters
             .iter()
-            .position(|m| Some(m.identity()) == header.owner && m.info.monster_index == 82)
+            .position(|m| Some(m.identity()) == header.owner && matches!(m.info.monster_index,82|1091))
         else {
             return Ok(None);
         };
@@ -260,6 +260,7 @@ impl Battle {
                 return Ok(Some(false));
             }
             let m = &mut self.monsters[i];
+            if m.huntress.is_some() {return m.receive_huntress_jol(sender,&p,now).map(Some);}
             let Some((def, spec, position)) = m.statue_jol() else {
                 return Ok(Some(false));
             };

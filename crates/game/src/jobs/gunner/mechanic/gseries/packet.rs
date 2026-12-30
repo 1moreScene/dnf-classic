@@ -354,11 +354,8 @@ impl PlayerCharacter {
         for &id in &f.children {
             if let Some(o) = object_mut(&mut self.objects, id)
                 && o.network_identity() == Some(p.identity)
-                && o.g_phase().0 == 2
-                && !o.g_charged()
             {
-                o.g_charge(now)?;
-                return Ok(true);
+                return o.receive_g_charge(now);
             }
         }
         Ok(false)

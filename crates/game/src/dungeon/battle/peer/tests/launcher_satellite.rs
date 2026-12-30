@@ -65,6 +65,8 @@ fn gunner_launcher_satellite_room_hit() -> Result<()> {
     let start = p.runtime.skills.skills[&54].static_data(4, None);
     for now in (10..=8000).step_by(10) {
         for actor in [&mut p, &mut mirror] {
+            // 观察席的预警动画比控制席晚一帧，首个 13h 不应被显示进度挡住。
+            let now = if actor.runtime.controlling { now } else { now - 10 };
             actor.runtime.resources.now_ms = now;
             actor.runtime.attributes.stuck_on_attack = -1000.;
             actor.objects.advance_on_map(
@@ -85,8 +87,10 @@ fn gunner_launcher_satellite_room_hit() -> Result<()> {
                         continue;
                     }
                     assert!(now >= start && !times.contains(&now));
-                    assert!(guest.receive_hit(&mut mirror, hit.clone())?);
+                    assert!(guest.receive_hit(&mut mirror, hit.clone())?, "t={now} prior={times:?} hit={hit:?}");
                     assert!(!guest.receive_hit(&mut mirror, hit)?);
+                    assert_eq!(p.objects.instances[0].attack.as_ref().unwrap().damage,
+                        mirror.objects.instances[0].attack.as_ref().unwrap().damage);
                     times.push(now);
                 }
                 DESTROY_OBJECT if DestroyObjectPacket::decode_body(&msg.body)?.0 == id => {
@@ -174,5 +178,51 @@ fn gunner_launcher_satellite_radar_hit() -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+/// 同一批收件中的初击和持续伤害都应打到耐久物件，重传两份通知均不能二次扣血。
+#[test]
+fn gunner_launcher_satellite_durable_batch() -> Result<()> {
+    use crate::passive_object::ObjectDefinition;
+    use dnf_protocol::peer::MAP_OBJECT_NETWORK;
+    let (pvf, maps) = antberr_archive();
+    let (_, mut battle, group) = placement_with_maps(pvf, maps, 3, 0, 1)?;
+    battle.install_control(11, Some(group), 0);
+    let point = [300, 300, 0];
+    let mut caster = launcher(pvf, point, true)?;
+    let mut peer = launcher(pvf, point, false)?;
+    let mut wire = vec![];
+    caster.objects.publish_creations(0, &mut wire)?;
+    assert!(peer.receive_satellite(&wire[0].body, 0)?);
+    let beam = &peer.objects.instances[0];
+    assert!(!beam.attack_enabled);
+    let initial = beam.attack.as_ref().unwrap().damage;
+    let mut p = HitPacket {
+        attacker: beam.local_identity(),
+        target: [MAP_OBJECT_NETWORK, 9],
+        contact_x_bits: 300f32.to_bits(),
+        contact_remaining: [300, 60, 12, 8, 10],
+        stuck: false,
+        random_seed: 9,
+    };
+    let mut def = ObjectDefinition::load(pvf, 5000)?;
+    def.document.hp_max = Some(100000);
+    def.document.hp_destroy = false;
+    def.document.allow_friend_hit = true;
+    let mut world = ObjectWorld::default();
+    world.create_stationary(Arc::new(def), point, true, 0, 0, (MAP_OBJECT_NETWORK, Some(9)))?;
+    for round in 0..2 {
+        let before = world.instances[0].hp.unwrap();
+        assert!(battle.receive_map_hit(&mut peer, &mut world, &p)?, "round={round}");
+        let after = world.instances[0].hp.unwrap();
+        assert!(after < before);
+        assert!(!battle.receive_map_hit(&mut peer, &mut world, &p)?);
+        assert_eq!(world.instances[0].hp, Some(after));
+        p.random_seed += 1;
+    }
+    assert_ne!(peer.objects.instances[0].attack.as_ref().unwrap().damage, initial);
+    peer.objects.receive_destroy(p.attacker)?;
+    assert!(!battle.receive_map_hit(&mut peer, &mut world, &p)?);
     Ok(())
 }

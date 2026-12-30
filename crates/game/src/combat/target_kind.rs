@@ -9,6 +9,11 @@ pub(crate) enum TargetKind {
     HumanArmor,
 }
 
+/// 6A83B0、470BD0 按 FECC90 检查实际目标。拥有多种标签仍只应用一次。
+pub(crate) fn is_undead_devil_or_spirit(categories: &[usize]) -> bool {
+    categories.iter().any(|c| matches!(*c, 7 | 8 | 9))
+}
+
 /// 501350 的 +630 只看模板编号。技能、绿名显示和服务端精英筛选共用。
 pub fn named_monster(index: impl Into<u32>) -> bool {
     matches!(index.into(), 50000..=51000 | 56000..=60000)

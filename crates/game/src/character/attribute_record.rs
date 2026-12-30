@@ -74,7 +74,17 @@ pub struct AttributeRecord([u32; 36]);
 impl AttributeRecord {
     /// 4DE46D…4DE49E 先把倍率除十写回单精度，不能先把基础 HP 截为整数。
     pub(super) fn scaled_hp(&self, scale: f32) -> i32 {
-        crate::numeric::truncate_i32(f64::from(self.0[0] as i32) * f64::from(scale / 10.))
+        Self::scale_hp(self.raw_hp(), scale)
+    }
+
+    /// 4DE46D 保留有符号十分位原值，供地图登记晚于装备安装时使用。
+    pub(super) fn raw_hp(&self) -> i32 {
+        self.0[0] as i32
+    }
+
+    /// 4DE49E 只在乘完倍率后转为整数。
+    pub(super) fn scale_hp(raw: i32, scale: f32) -> i32 {
+        crate::numeric::truncate_i32(f64::from(raw) * f64::from(scale / 10.))
     }
 
     /// 原职业记录重置后逐标签写入；二字节字段的溢出在写入时发生。

@@ -199,7 +199,7 @@ impl Monster {
             |pos, team: u16| in_enemy_rectangle(self.position(), pos, Some(team.into()), area);
         std::iter::once(player)
             .chain(party.others.iter().copied())
-            .map(|p| (p, p.runtime.pvp_group.unwrap_or(0)))
+            .map(|p| (p, p.runtime.combat_team()))
             .chain(
                 apcs.iter()
                     .filter(|a| !a.acknowledged && !a.unsummoning())

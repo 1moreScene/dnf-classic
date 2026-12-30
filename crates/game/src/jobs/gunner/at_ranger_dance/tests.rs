@@ -423,6 +423,41 @@ fn at_ranger_dance_peer() -> Result<()> {
     Ok(())
 }
 
+/// 快捷键起手后只按 X，首次换姿势的 05 就应带上起手阶段的连按频率。
+#[test]
+fn gunner_first_pose_attack_rate() -> Result<()> {
+    let a = archive()?;
+    for job in [2, 5] {
+        let mut p = actor(&a, job, 1, 1, false)?;
+        step(&mut p, 1, true, &[])?;
+        let rate = p.runtime.movement.animation_rate;
+        let mut presses = 0;
+        let mut changed = false;
+        for dt in (8..1000).step_by(8) {
+            let down = (dt - 8) % 120 < 40;
+            let keys = if down { &[LogicalKey::Attack][..] } else { &[] };
+            sample(&mut p, dt + 1, false, keys)?;
+            let edge = (dt - 8) % 120 == 0;
+            assert_eq!(p.runtime.checker.commands[p.runtime.bindings.attack].matched(), edge);
+            presses += i32::from(edge);
+            if let Some(q) = p.runtime.pending_request() {
+                assert_eq!(q.state, CharacterState::for_job(GunnerState::RandomShoot));
+                assert_eq!(q.arguments[2], presses * 1_000_000 / dt);
+                p.apply_local_notifications()?;
+                assert!(p.runtime.movement.animation_rate > rate);
+                assert_eq!(p.usage.counted_skill_uses, 1);
+                eprintln!("job={job} first pose={dt}ms presses={presses} rate={rate}→{}",
+                    p.runtime.movement.animation_rate);
+                changed = true;
+                break;
+            }
+            p.apply_local_notifications()?;
+        }
+        assert!(changed);
+    }
+    Ok(())
+}
+
 /// 方向加 X 真指令启动，C 主动退场。受击与换房也不得再发弹或遗留霸体附层。
 #[test]
 fn at_ranger_dance_input() -> Result<()> {

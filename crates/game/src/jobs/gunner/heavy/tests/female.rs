@@ -392,6 +392,11 @@ fn gunner_heavy_female_bbq_peer() -> Result<()> {
         for m in out {
             let packet = PassiveObjectPacket::decode_body(&m.body)?;
             assert_eq!(packet.index, 22217);
+            // 观察席先解除拘束，仍按确认身份接收控制席已发出的上射子弹。
+            if hits > 0 {
+                peer.check_grab_target(&[]);
+                assert_eq!(peer.grab_target(), None);
+            }
             check_shot(&local, &packet, true);
             for p in [&local, &peer] {
                 assert_eq!(layer(p, "/gatlinggunshootup.ani").offset, [0, 0]);

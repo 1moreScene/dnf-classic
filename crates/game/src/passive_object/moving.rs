@@ -200,18 +200,18 @@ impl ObjectWorld {
             origin[1].wrapping_add(y),
             origin[2].wrapping_add(z),
         ];
-        self.create_moving(
+        self.with_equipment_source(|world| world.create_moving(
             ObjectSpawn {
                 definition: def,
                 level: effect.level,
-                master: sender.map(|s| s.0).or(self.owner).map(Key::Character),
+                master: sender.map(|s| s.0).or(world.owner).map(Key::Character),
             },
             doc,
             position,
             right,
             now,
             sender,
-        )
+        ))
     }
 
     /// 944F0D 读取完毕后，按已登记的 ACT 或装备声明复核全部轴参数和运动类型。
@@ -320,7 +320,7 @@ impl ObjectWorld {
             return Ok(false);
         }
         let path = relative("equipment/character/Particle/", &effect.particle)?;
-        self.accept_moving(pvf, p, &path, Some(Key::Character(p.owner)), now)
+        self.with_equipment_source(|world| world.accept_moving(pvf, p, &path, Some(Key::Character(p.owner)), now))
     }
 }
 

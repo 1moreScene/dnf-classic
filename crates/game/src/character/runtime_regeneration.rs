@@ -24,6 +24,11 @@ impl RegenerationScene {
     }
 }
 impl CharacterRuntime {
+    /// 5AEC8E…5AED06 在 CNChangeHp 首次更新按受体场景列 2 调整正数，5AEECB 在累计插值前截断。
+    pub(crate) fn positive_hp_change(&self, amount: i32) -> i32 {
+        crate::numeric::truncate_i32(f64::from(amount as f32 * self.regeneration_scene.hp_scale as f32))
+    }
+
     /// 原公共帧更新在 HP/MP 延迟同步之前执行恢复；职业仅提供其已有 MP 所有者。
     pub fn update_regeneration(
         &mut self,

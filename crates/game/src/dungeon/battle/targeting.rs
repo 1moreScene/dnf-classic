@@ -101,9 +101,9 @@ impl Target<'_> {
             Self::Monster(_) => return false,
         };
         kind & flags == flags && !hidden && self.alive() && !(200..=204).contains(&team)
-            && crate::combat::relation::EnemyRelationContext::dungeon(
-                source.team().into(), team.into(), confused, false, kind,
-            )
+            && source.reaction.runtime.enemy_relation(source.team(),team,
+                crate::combat::relation::EnemyRelationContext::dungeon(
+                    source.team().into(), team.into(), confused, false, kind))
             && radius.map_or_else(|| source.sees(self.position()),
                 |r| object_distance(source.position(), self.position()) <= r)
     }
@@ -126,8 +126,7 @@ impl Target<'_> {
         };
         TargetingCandidate {
             active: true,
-            enemy: crate::combat::relation::EnemyRelationContext::dungeon(
-                source.team().into(), team.into(), source.confused(), false, flags),
+            enemy: source.attacks_team(team,flags),
             hidden, visible: self.visible_to(source), out_of_targetting,
             excluded: !self.alive(), score: 0,
         }
@@ -253,8 +252,8 @@ impl Monster {
 
     /// 111h 的查询只遍历角色与 APC，保留各自队伍，避免每个发言者都扫描全房怪物。
     fn active_characters<'a>(player:&'a PlayerCharacter, party:&'a PartyFrame<'_>, apcs:&'a [Apc]) -> impl Iterator<Item=Target<'a>> + Clone {
-        std::iter::once(Target::Actor(player, player.runtime.pvp_group.unwrap_or(0)))
-            .chain(party.others.iter().map(|p| Target::Actor(p, p.runtime.pvp_group.unwrap_or(0))))
+        std::iter::once(Target::Actor(player, player.runtime.combat_team()))
+            .chain(party.others.iter().map(|p| Target::Actor(p, p.runtime.combat_team())))
             .chain(apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| Target::Actor(&a.player, a.team)))
     }
 
@@ -460,7 +459,7 @@ impl Battle {
                 || m.native.departure_markers!=0 {continue}
             let Some(limit)=m.luis_departure_limit() else {continue};
             let actors=std::iter::once(&*player).chain(others.iter().copied())
-                .map(|p|Target::Actor(p,p.runtime.pvp_group.unwrap_or(0)))
+                .map(|p|Target::Actor(p,p.runtime.combat_team()))
                 .chain(self.apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a|Target::Actor(&a.player,a.team)))
                 .chain(self.monsters.iter().filter(|m| !m.acknowledged).map(Target::Monster));
             let targets=m.ordered_enemies(actors,0x11,Some(300));

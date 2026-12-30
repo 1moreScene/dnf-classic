@@ -317,7 +317,7 @@ impl Battle {
             .chain(others.iter().copied())
             .find(|p| p.runtime.network_identity == Some(id))
         {
-            return Some(Target::Actor(p, p.runtime.pvp_group.unwrap_or(0)));
+            return Some(Target::Actor(p, p.runtime.combat_team()));
         }
         if let Some(a) = self
             .apcs

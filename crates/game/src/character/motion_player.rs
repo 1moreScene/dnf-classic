@@ -125,6 +125,11 @@ pub struct CharacterMotionPlayer {
     attack_resources: BTreeMap<AttackSelection, AttackInfo>,
     additional_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
     weapon_bodies: BTreeMap<BodyMotion, Vec<Arc<AnimationClip>>>,
+    /// +554 卸下的正式武器仍保留原编号及 ANI 缓存，恢复时直接复用。
+    detached_weapon: bool,
+    weapon_layers: BTreeMap<BodyMotion, Vec<usize>>,
+    /// 779ABA 保存每个动作未经扩展的攻击框，避免反复学习或切换装备时累加。
+    attack_extents: BTreeMap<BodyMotion, ([i32; 4], Arc<AnimationClip>)>,
     /// 登记需要读图的帧，值只保留本次装入武器的最大右边距。
     weapon_right: BTreeMap<(BodyMotion, usize), i32>,
     pub temporary_equipment:super::temporary_equipment::TemporaryEquipment,
@@ -235,6 +240,9 @@ impl CharacterMotionPlayer {
             attack_resources: BTreeMap::new(),
             additional_bodies: BTreeMap::new(),
             weapon_bodies: BTreeMap::new(),
+            detached_weapon: false,
+            weapon_layers: BTreeMap::new(),
+            attack_extents: BTreeMap::new(),
             weapon_right: BTreeMap::new(),
             temporary_equipment:Default::default(),
             attack: AttackInfo::default(),
@@ -620,6 +628,72 @@ impl CharacterMotionPlayer {
     pub(crate) fn weapon_image_right(&self, motion: BodyMotion, frame: usize) -> i32 {
         self.weapon_right.get(&(motion, frame)).copied().unwrap_or_default()
     }
+    /// 762579→46EDF0 只枚举实际武器层，保留无武器和该帧没有攻击框的空结果。
+    pub(crate) fn weapon_attack_boxes(&self, motion: BodyMotion, frame: usize) -> impl Iterator<Item = &[i32; 6]> {
+        self.weapon_bodies.get(&motion).filter(|_|!self.detached_weapon).into_iter().flatten()
+            .filter_map(move |clip| clip.frames.get(frame)).flat_map(|frame| &frame.attack_boxes)
+    }
+
+    /// 779626、7796F6 仅替换主体帧的攻击框及受击类型，原动作的帧长、声音和受击框保持不变。
+    pub(crate) fn install_frame_attacks(&mut self, motion: BodyMotion, source: &AnimationClip) -> Result<()> {
+        let clock = &mut self.bodies.get_mut(&motion).context("missing attack motion")?.animation;
+        let original = clock.source_clip();
+        anyhow::ensure!(original.frames.len() == source.frames.len(), "attack frame count mismatch");
+        if original.frames.iter().zip(&source.frames).all(|(a, b)|
+            a.attack_boxes == b.attack_boxes && a.damage_type == b.damage_type) {
+            return Ok(());
+        }
+        let mut clip = (**original).clone();
+        for (frame, data) in clip.frames.iter_mut().zip(&source.frames) {
+            frame.attack_boxes.clone_from(&data.attack_boxes);
+            frame.damage_type = data.damage_type;
+        }
+        clock.replace_instance_clip(Arc::new(clip));
+        Ok(())
+    }
+    /// 4E7840 和 4E76E0 分别移除、装回第九槽的动作层，不影响其他装备或临时装备。
+    pub(crate) fn detach_weapon(&mut self, detached: bool) {
+        self.detached_weapon = detached;
+    }
+
+    /// 装配外观时记录武器部件在附层中的位置，不能以图像路径区分同图的不同部件。
+    pub fn set_weapon_layers(&mut self, key: BodyMotion, layers: impl Iterator<Item = usize>) {
+        let positions = layers.collect::<Vec<_>>();
+        if positions.is_empty() {
+            self.weapon_layers.remove(&key);
+        } else {
+            self.weapon_layers.insert(key, positions);
+        }
+    }
+
+    /// 75B6A0 对每帧攻击框按 X 正向、Y 双向、Z 正负方向扩展。只在参数变化时复制实例。
+    pub(crate) fn extend_attack_boxes(&mut self, key: BodyMotion, margins: [i32; 4]) -> Result<()> {
+        let clock = &mut self.bodies.get_mut(&key).context("missing attack motion")?.animation;
+        if margins == [0; 4] {
+            if let Some((_, source)) = self.attack_extents.remove(&key) {
+                clock.replace_instance_clip(source);
+            }
+            return Ok(());
+        }
+        let (previous, source) = self.attack_extents.entry(key)
+            .or_insert_with(|| ([0; 4], clock.source_clip().clone()));
+        if *previous == margins {
+            return Ok(());
+        }
+        let [width, side, up, down] = margins;
+        let mut clip = (**source).clone();
+        for bounds in clip.frames.iter_mut().flat_map(|frame| &mut frame.attack_boxes) {
+            bounds[3] += width;
+            bounds[1] -= side;
+            bounds[4] += 2 * side;
+            bounds[2] -= down;
+            bounds[5] += up + down;
+        }
+        clock.replace_instance_clip(Arc::new(clip));
+        *previous = margins;
+        Ok(())
+    }
+
     /// 744DA7→46EDF0 遍历武器层，45E2F0 取同号动作，AD8030 按指定帧号读取攻击框。
     pub(crate) fn weapon_attack_extent(&self,motion:BodyMotion,frame:usize,include_body:bool)->i32 {
         let Some(weapons)=self.weapon_bodies.get(&motion) else {return 0};
@@ -639,9 +713,16 @@ impl CharacterMotionPlayer {
             return Vec::new();
         };
         let mut boxes = clock.clip.frames[frame].attack_boxes.clone();
-        if let Some(clips) = self.additional_bodies.get(&key).or_else(||self.weapon_bodies.get(&key)) {
-            for clip in clips {
-                if let Some(frame)=clip.frames.get(frame) {boxes.extend_from_slice(&frame.attack_boxes);}
+        let additional = self.additional_bodies.get(&key);
+        if let Some(clips) = additional.or_else(|| self.weapon_bodies.get(&key)) {
+            let weapon = self.weapon_layers.get(&key);
+            for (index, clip) in clips.iter().enumerate() {
+                if self.detached_weapon && (additional.is_none() || weapon.is_some_and(|v| v.contains(&index))) {
+                    continue;
+                }
+                if let Some(frame) = clip.frames.get(frame) {
+                    boxes.extend_from_slice(&frame.attack_boxes);
+                }
             }
         }
         for (_,_,_,_,clip) in self.temporary_equipment.layers(key) {

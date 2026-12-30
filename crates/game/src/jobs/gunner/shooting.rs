@@ -35,6 +35,11 @@ pub(super) fn sounds(kind: GunnerWeapon) -> WeaponSounds {
     }
 }
 
+/// 71BE5A、71CDBC 在达到拔枪帧时才经 +644 取枪型，普通射击与男踏射共用。
+pub(super) fn draw_sound(resources: &crate::character::runtime_resources::CharacterResources) -> Option<&'static str> {
+    resources.gunner_weapon.map(|kind| sounds(kind).draw)
+}
+
 mod advanced;
 mod launcher_cannon;
 mod spitfire_napalm;
@@ -73,6 +78,48 @@ enum Stage {
     Reload(Shot),
     JumpEnd,
 }
+/// 70668E 指向的枪械资料和依赖枪型的显示资源。连射、蓄力、滑铲等动作归角色持有。
+pub(in crate::jobs) struct GunResources {
+    info: GunInfo,
+    ammo: super::ammo::AmmoResources,
+    flashes: Vec<(String, Arc<AnimationClip>)>,
+    emitters: Vec<ObjectEmitter>,
+}
+
+impl GunResources {
+    /// 705710 先取本枪型的默认值，三种射法的 PTL 和枪口必须与同一把枪对应。
+    pub(in crate::jobs) fn load(a: &Archive, kind: GunnerWeapon) -> Result<Self> {
+        let info = GunInfo::load(a, kind.index())?;
+        let emitters = info.strings[..3]
+            .iter()
+            .map(|p| {
+                let mut emitter = ObjectEmitter::load(a, p)?;
+                // 7058DC 的第九列写入 +340C，67990F 将其复制给子弹的 +530。
+                emitter.piercing_power = Some(info.integers[8]);
+                Ok(emitter)
+            })
+            .collect::<Result<_>>()?;
+        // 705E50 按实际枪械子类型拼接三种方向，左轮与自动手枪共用 Pistol。
+        let suffix=match kind {GunnerWeapon::Revolver|GunnerWeapon::AutomaticPistol=>"pistol",
+            GunnerWeapon::Rifle=>"musket",GunnerWeapon::HandCannon=>"handcannon",GunnerWeapon::Bowgun=>"bowgun"};
+        let flashes = ["up", "down", "jump"]
+            .into_iter()
+            .map(|direction| {
+                let path =
+                    format!("character/gunner/effect/animation/shooteffect/{direction}{suffix}.ani");
+                let ani = dnf_pvf::ani::Animation::parse(&a.read(&path)?)?;
+                Ok((path, Arc::new(AnimationClip::from_animation(&ani)?)))
+            })
+            .collect::<Result<_>>()?;
+        Ok(Self {
+            info,
+            ammo: super::ammo::AmmoResources::load(a, kind)?,
+            flashes,
+            emitters,
+        })
+    }
+}
+
 pub struct Gunner {
     pub(in crate::jobs) cannon:launcher_cannon::Cannon,
     napalm: Option<Napalm>,
@@ -103,6 +150,15 @@ pub struct Gunner {
     fast:bool,
 }
 impl Gunner {
+    /// 706660 只替换当前枪械资料。此后按事件时刻查枪型，既有动作时钟、发射许可和物件均不重建。
+    pub(in crate::jobs) fn install_gun(&mut self, gun: GunResources) {
+        self.defaults = gun.info.integers;
+        self.info = gun.info;
+        self.ammo = gun.ammo;
+        self.flashes = gun.flashes;
+        self.emitters = gun.emitters;
+    }
+
     /// 706660 → 7057C5。只覆盖当前实例提供且不等于 -1 的列，同子类换装也从原 ETC 恢复。
     pub(in crate::jobs) fn install_equipment(&mut self, values: &[i32]) {
         let mut columns = self.defaults;
@@ -123,7 +179,7 @@ impl Gunner {
     }
     /// 原 705710 的三条发射路径与 702E90 的职业倍率。
     pub fn load(a: &Archive, job: BasicJob, kind: GunnerWeapon) -> Result<Self> {
-        let info = GunInfo::load(a, kind.index())?;
+        let GunResources { info, ammo, flashes, emitters } = GunResources::load(a, kind)?;
         let female = job == BasicJob::AtGunner;
         let (delay_rate, draw_rate) = if female {
             let fields = declarations(&a.read("data/skill/gunner.sd")?)?;
@@ -143,31 +199,10 @@ impl Gunner {
         } else {
             (1., 1.)
         };
-        let emitters = info.strings[..3]
-            .iter()
-            .map(|p| {
-                let mut emitter = ObjectEmitter::load(a, p)?;
-                // 7058DC 的第九列写入 +340C，67990F 将其复制给子弹的 +530。
-                emitter.piercing_power = Some(info.integers[8]);
-                Ok(emitter)
-            })
-            .collect::<Result<_>>()?;
-        // 705E50 按实际枪械子类型拼接三种方向，左轮与自动手枪共用 Pistol。
-        let suffix=match kind {GunnerWeapon::Revolver|GunnerWeapon::AutomaticPistol=>"pistol",
-            GunnerWeapon::Rifle=>"musket",GunnerWeapon::HandCannon=>"handcannon",GunnerWeapon::Bowgun=>"bowgun"};
-        let flashes = ["up", "down", "jump"]
-            .into_iter()
-            .map(|direction| {
-                let path =
-                    format!("character/gunner/effect/animation/shooteffect/{direction}{suffix}.ani");
-                let ani = dnf_pvf::ani::Animation::parse(&a.read(&path)?)?;
-                Ok((path, Arc::new(AnimationClip::from_animation(&ani)?)))
-            })
-            .collect::<Result<_>>()?;
         Ok(Self {
             cannon:launcher_cannon::Cannon::load(a)?,
             napalm: Some(Napalm::load(a, female)?),
-            ammo: super::ammo::AmmoResources::load(a,kind)?,
+            ammo,
             rapid: super::ranger_rapid::Resources::load(a,female)?,
             flashes,
             revolver_flashes: ranger::flashes(a)?,
@@ -405,6 +440,13 @@ impl Gunner {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let old = std::mem::take(&mut self.current);
+        // 70BBC6、7172F6 只在地面射击回站立、跳射回跳跃时按现用武器收枪，同状态续段不播。
+        if matches!((previous_state, r.action.state),
+            (CharacterState::NormalAttack, CharacterState::Standing)
+            | (CharacterState::JumpAttack, CharacterState::Jump))
+        {
+            r.resources.play(sounds(self.ammo.kind).holster);
+        }
         if start_skill.is_some() || r.action.state!=CharacterState::NormalAttack {self.cannon.leave(fx);}
         ensure!(start_skill!=Some(launcher_cannon::ID) || self.ammo.kind==GunnerWeapon::HandCannon,"CannonBall requires HandCannon");
         if let Some(n)=&mut self.napalm && (start_skill.is_some() || r.action.state!=CharacterState::NormalAttack){
@@ -474,7 +516,7 @@ impl Gunner {
             } else {
                 // 71BE0E..71BE86 首发在准备期第一次更新，末发等到第 2 帧。
                 r.resources
-                    .sound_at_frame(if last { 2 } else { 0 }, sounds(self.ammo.kind).draw);
+                    .sound_at_frame_with(if last { 2 } else { 0 }, draw_sound);
                 Stage::Drawing {
                     skill: start_skill.filter(|id|*id!=FAST_SHOOT),
                 }
@@ -883,6 +925,12 @@ impl Gunner {
         if let Some(id @ (15|72))=skill {
             super::ranger_rapid::install(self, object,r,modifier,id)?;
         }
+        // 677AD0..677B03 在所属角色的附加对象之前，对每颗本地或接收的枪弹安装装备能力。
+        if let Some(attack) = &mut object.attack {
+            crate::character::equipment_attack::install_equipment_attacks(attack, &r.resources.equipment_attacks);
+        }
+        // 677B18 取发射者的附加对象，独立于 677C81 的弹药技能。
+        r.resources.install_weapon_attack_change(object.attack.as_mut(), now);
         self.ammo.install(object,r,skill,mode,modifier)?;
         if !self.female {
             self.ammo.advanced(object, r, modifier, skill, mode)?;

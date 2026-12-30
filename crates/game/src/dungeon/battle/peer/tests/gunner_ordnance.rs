@@ -204,6 +204,7 @@ fn grab_attack(skill: i32, start: i32, attack: i32, shots: usize) -> Result<()> 
     )?;
     let mut bound = false;
     let mut down_frames = [false; 2];
+    let mut ground_contact = false;
     let mut bullets = std::collections::BTreeSet::new();
     let mut damage = 0;
     for t in (1..=4501).step_by(10) {
@@ -237,9 +238,44 @@ fn grab_attack(skill: i32, start: i32, attack: i32, shots: usize) -> Result<()> 
             .filter(|o| o.pending_single_contact(target))
             .map(|o| o.id)
             .collect::<Vec<_>>();
+        // 与客户端一致，先结束角色间的移动碰撞，再让踏射或 BBQ 的指定目标结算。
+        for object in &mut p.objects.instances {
+            object.finish_move_collision()?;
+        }
         let before = b.monsters[0].hp;
         b.update(&mut p, &room.collision, t, &[])?;
-        let m = &b.monsters[0];
+        let m = &mut b.monsters[0];
+        // 重现两席错开一帧时收到的 04。校验不放宽普通站立高度或更低的坐标。
+        if t == 1 || (!ground_contact && m.position[2] == -1.) {
+            let mut motion = dnf_protocol::peer::MotionPacket {
+                object: target,
+                owner: [0x111, 11],
+                room: [0; 2],
+                position: m.position,
+                velocity: [0.; 3],
+                acceleration: [0; 3],
+                remaining: [0; 3],
+                direction: m.right as u8,
+            };
+            if t == 1 {
+                motion.position[2] = -1.;
+                assert!(
+                    m.receive(&room.collision, ObjectMessage::Motion(motion))
+                        .is_err()
+                );
+            } else {
+                m.position[2] = 0.;
+                motion.position[2] = -2.;
+                assert!(
+                    m.receive(&room.collision, ObjectMessage::Motion(motion))
+                        .is_err()
+                );
+                motion.position[2] = -1.;
+                assert!(m.receive(&room.collision, ObjectMessage::Motion(motion))?);
+                assert_eq!(m.position[2], -1.);
+                ground_contact = true;
+            }
+        }
         if p.grab_target() == Some(key)
             && m.held.is_some_and(|h| h.owner == [0x111, 11])
             && p.runtime.action.state == CharacterState::from_native(attack)
@@ -280,6 +316,7 @@ fn grab_attack(skill: i32, start: i32, attack: i32, shots: usize) -> Result<()> 
         m.hp
     );
     if skill == 6 {
+        assert!(ground_contact);
         assert_eq!(down_frames, [true; 2]);
     }
     assert!(p.grab_target().is_none() && m.held.is_none());
@@ -426,12 +463,12 @@ fn rx78_attack(job: u8) -> Result<()> {
 /// 输出真实 16h，拒绝重复和参数替换。无目标时到期仍能引爆并按子物件、本体先后注销。
 #[test]
 fn gunner_ordnance_rx78_peer() -> Result<()> {
-    rx78_peer(2, 105)?;
-    rx78_peer(5, 110)
+    rx78_peer(2, 105, None)?;
+    rx78_peer(5, 110, None)
 }
 
 /// 接收席必须按技能所有者的 S1 校验 22214 的尺寸与真正的注册号。
-fn rx78_peer(job: u8, scale: u8) -> Result<()> {
+fn rx78_peer(job: u8, scale: u8, gear: Option<(&crate::character::equipment::EquipmentBonuses, f32)>) -> Result<()> {
     let (pvf, maps) = antberr_archive();
     let (room, mut b, party) = placement_with_maps(pvf, maps, 10002, 4, 62)?;
     let (_, mut guest, _) = placement_with_maps(pvf, maps, 10002, 4, 62)?;
@@ -441,6 +478,12 @@ fn rx78_peer(job: u8, scale: u8) -> Result<()> {
     let pos = [x + 120, y, 0];
     let mut p = gunner_job(pvf, job, pos, &[[27, 1]], 27)?;
     let mut remote = gunner_job(pvf, job, pos, &[[27, 1]], 27)?;
+    if let Some((equipment, _)) = gear {
+        for caster in [&mut p, &mut remote] {
+            equipment.install_modifiers(&mut caster.skill_environment.modifier);
+            equipment.install_attacks(&mut caster.runtime.resources);
+        }
+    }
     let mut other = actor(pvf, 22, [x + 200, y, 0])?;
     remote.runtime.controlling = false;
     let mut scene = crate::particle_scene::ParticleScene::default();
@@ -494,8 +537,15 @@ fn rx78_peer(job: u8, scale: u8) -> Result<()> {
         assert_eq!(robot.source(), Some([0x111, 11]));
         assert!(!robot.hostile);
         robot.set_master(Some(11), 601);
+        // 46F2F0 先存单精度倍率，4C94B0 再截断。1.15f32 乘 1000 后为 1149。
+        let rate = f64::from(gear.map_or(1., |(_, rate)| rate));
+        assert_eq!(robot.equipment_value(11, 1000), (1000. * rate) as i32);
+        assert_eq!(robot.movement_rate(), (f64::from(robot.data.movement_rate) * rate) as i32);
         assert!(robot.rx78_tint(robot.created + 5499).is_none());
         assert!(robot.rx78_tint(robot.created + 5501).is_some());
+    }
+    if gear.is_some() {
+        return Ok(());
     }
     let mut emitted = None;
     let mut removed = vec![];
@@ -568,6 +618,27 @@ fn rx78_peer(job: u8, scale: u8) -> Result<()> {
             .particles
             .advance(pvf, &mut player.objects, expiry + 5000)?;
         assert!(player.particles.particles.is_empty());
+    }
+    Ok(())
+}
+
+/// 16h 配对创建后核对双方对象实际移速，包括空武器、整套、武器优先和非目标武器阻断。
+#[test]
+fn equipment_completion_rx78() -> Result<()> {
+    let (a, _) = antberr_archive();
+    let catalog = dnf_pvf::equipment::Catalog::load_runtime(a)?;
+    let rules = crate::character::equipment::EquipmentRules::load(a)?;
+    let set = [10095, 12093, 14091, 18078, 16077];
+    for (job, scale) in [(2, 105), (5, 110)] {
+        for (armor, weapon, speed) in [
+            (0, Some(32265), 1.2), (5, Some(32265), 1.2), (5, Some(31967), 1.),
+            (5, None, 1.15), (4, None, 1.),
+        ] {
+            let mut ids = set[..armor].to_vec();
+            ids.extend(weapon);
+            let gear = rules.test_gear(a, &catalog, job, &ids)?;
+            rx78_peer(job, scale, Some((&gear, speed)))?;
+        }
     }
     Ok(())
 }

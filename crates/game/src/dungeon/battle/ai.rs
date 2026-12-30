@@ -25,6 +25,43 @@ fn attack_success(event: Option<Event>) -> f32 {
     if matches!(event, Some(Event::Attack(false))) { 1. } else { -1. }
 }
 
+/// 539FA0 清空事件变量。545CDA、54632F 只在非 STUCK 时写入，54607C 仅在无色事件写两列。
+fn event_value(field: Field, event: Option<Event>, distance: impl FnOnce() -> i32) -> Option<f32> {
+    Some(match (field, event) {
+        (Field::Hit, Some(Event::Hit(false))) => 1.,
+        (Field::AttackSuccess, _) => attack_success(event),
+        (Field::CubeItemNumber, Some(Event::Cube(n, _))) => n as f32,
+        (Field::SecondType, Some(Event::Cube(_, second))) => i32::from(second) as f32,
+        (Field::Distance, Some(Event::Hit(_) | Event::Attack(_))) => {
+            i32::from(distance() >= 150) as f32
+        }
+        (Field::Hit | Field::CubeItemNumber | Field::SecondType | Field::Distance, _) => -1.,
+        _ => return None,
+    })
+}
+
+/// 7AC375、7ABFB0 的独立定时器和 +308C。保留有符号余数及切换后持续到下一次抽取的结果。
+#[derive(Default)]
+pub(super) struct Intelligence {
+    last: Option<i32>,
+    alternate: Option<i32>,
+}
+
+impl Intelligence {
+    /// 7ACA25 在每次可行动的思考中执行一次，即使这次已经提交了攻击。
+    fn update(&mut self, created: i32, now: i32, [chance, term]: [i32; 2], mut random: impl FnMut() -> u32) -> Option<i32> {
+        if now.wrapping_sub(self.last.unwrap_or(created)) >= term {
+            self.last = Some(now);
+            self.alternate = if random() as i32 % 100 < chance {
+                None
+            } else {
+                Some(random() as i32 % 3 + 2)
+            };
+        }
+        self.alternate
+    }
+}
+
 pub(super) struct Action {
     tree: Arc<Decision>,
     event: Option<Arc<Decision>>,
@@ -36,6 +73,7 @@ pub(super) struct Action {
     back_vision: i32,
     term: i32,
     probability: i32,
+    movement: [i32; 2],
 }
 
 impl Action {
@@ -49,7 +87,7 @@ impl Action {
     ) -> Result<Option<Self>> {
         let pattern = doc.pattern(owner)?;
         let term = pattern.think_term;
-        let [probability, _, _] = pattern.intelligence;
+        let [probability, chance, interval] = pattern.intelligence;
         let scripts = pattern.scripts(difficulty)?;
         let Some(Some(file)) = scripts.get(2) else {
             return Ok(None);
@@ -84,6 +122,7 @@ impl Action {
             back_vision: pattern.back_vision,
             term,
             probability,
+            movement: [chance, interval],
         }))
     }
 }
@@ -180,9 +219,6 @@ impl Monster {
             if let Some(enabled)=self.knight_attack_enabled(self.data.skills[i].index,now){
                 self.attack_timers[i].set_enabled(enabled);
             }
-            if let Some(enabled)=self.overgrowth_attack_enabled(self.data.skills[i].index){
-                self.attack_timers[i].set_enabled(enabled);
-            }
         }
     }
 
@@ -201,6 +237,9 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let r = &p.runtime;
+        if self.huntress_trying() && matches!(event, Event::Attack(false)) {
+            self.huntress_hit(p,now)?;
+        }
         if matches!(event, Event::Attack(false)) && let Some(exec) = &mut self.proc_action {
             exec.hit = r.network_identity.map(crate::action::Key::Character);
         }
@@ -241,6 +280,10 @@ impl Monster {
     ) -> Result<bool> {
         use crate::character::active_status::ActiveStatus;
         if matches!(event, Event::Attack(false)) {
+            // +268→7F5600→+6EC→7F7490，非 STUCK 的原槽 3 在检查受体类型之前清除 +304C。
+            if self.huntress_scream && matches!(self.state,State::Attack(i) if self.data.skills[i].index==3) {
+                self.huntress_scream=false;
+            }
             self.action_trigger(crate::action::Event::AttackSuccess, now);
         }
         if self.state == State::ComeIn || self.hp <= 0 || self.data.action.as_ref().is_none_or(|a| a.event.is_none()) {
@@ -252,11 +295,6 @@ impl Monster {
         let env = self.ai_context(target, target_state, random());
         let distance = || object_distance(self.position(), target);
         let mut window = self.ai_events.window;
-        let (cube, second) = if let Event::Cube(count, second) = event {
-            (count, second)
-        } else {
-            (0, false)
-        };
         let index = tree.evaluate(
             env,
             &mut random,
@@ -266,20 +304,12 @@ impl Monster {
                 Some(match op {
                     // 5453A0 和 545C8A 都发生在 7ACF14 的常规伤害之前。
                     Operation::PreviousHp => self.hp as f32,
-                    Operation::Value(Field::Hit) => {
-                        i32::from(matches!(event, Event::Hit(false))) as f32
-                    }
-                    Operation::Value(Field::AttackSuccess) => {
-                        attack_success(Some(event))
-                    }
+                    Operation::Value(field) => event_value(field, Some(event), distance)?,
                     // 546356 取 +22B4，不读动作序号 +20DC。4C1523 初始化为 -1。
                     Operation::MyAttack(id) => i32::from(
                         matches!(event, Event::Attack(_)) && self.ai_events.attack_skill == id,
                     ) as f32,
-                    Operation::Value(Field::CubeItemNumber) => cube as f32,
-                    Operation::Value(Field::SecondType) => i32::from(second) as f32,
                     Operation::DamageCheck(min) => i32::from(window.check(min, now)) as f32,
-                    Operation::Value(Field::Distance) => i32::from(distance() >= 150) as f32,
                     Operation::MyActiveStatus(id) => {
                         self.own_ai_status(id)?
                     }
@@ -346,18 +376,30 @@ impl Monster {
                 |q| Some(query(self, q)),
                 |op| match op {
                     Operation::MyActiveStatus(id) => self.own_ai_status(id),
-                    Operation::Value(Field::AttackSuccess) => Some(attack_success(None)),
+                    Operation::Value(field) => event_value(field, None, || 0),
                     _ => None,
                 },
             )
             .unwrap_or(-1);
         // 7AC430 以入场计时器 +302C 限制最早攻击。概率比较以有符号整数执行。
-        if random() as i32 % 100 < action.probability
+        let selected = if random() as i32 % 100 < action.probability
             && now.wrapping_sub(self.created) >= 2000
-            && let Ok(index) = usize::try_from(index)
-            && let Some(slot) = self.data.attack_slot(index)
         {
-            return Some(slot);
+            usize::try_from(index).ok().and_then(|id| self.data.attack_slot(id))
+        } else {
+            None
+        };
+        // 7ACA77…7ACAA1 检查 +308C 的范围后固定 push 2，并不把抽到的 3 或 4 传给 546520。
+        if let Some(value) = self.ai_events.intelligence.update(self.created, now, action.movement, &mut random) {
+            self.route.reset();
+            if (0..=13).contains(&value) {
+                self.route.select(2, random, action.keep_range);
+                self.destination_mode = Some(2);
+            }
+            return selected;
+        }
+        if selected.is_some() {
+            return selected;
         }
         // 7ACA3B…7ACA75 未出招时进入槽 1。负数和越界结果不改写目的地类型。
         if let Some(tree) = &action.destination {
@@ -372,7 +414,7 @@ impl Monster {
                 // 7ACA5C → 546140 → 545770 → 539FA0 每次清为 -1。
                 // 只有攻击事件入口 54632F 写成功值，不能沿用上次命中或把未写字段当成缺少条件。
                 |op| match op {
-                    Operation::Value(Field::AttackSuccess) => Some(attack_success(None)),
+                    Operation::Value(field) => event_value(field, None, || 0),
                     Operation::MyActiveStatus(id) => self.own_ai_status(id),
                     _ => route.parameter(op).then_some(1.),
                 },
@@ -582,7 +624,7 @@ impl Actor {
             position: p.runtime.position(),
             width: p.runtime.footprint[0],
             right: p.runtime.resources.facing == MovementDirection::Right,
-            team: p.runtime.pvp_group.unwrap_or(0).into(),
+            team: p.runtime.combat_team().into(),
             kind: 4,
             index: p.skill_environment.job,
             alive: !p.runtime.hp.dead,

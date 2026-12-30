@@ -173,9 +173,9 @@ impl PassiveObject {
         self.arrow_terrain();
         // 接收端保留接触点供 13 核对，take_append_hits 不会把它送入本地结算。
         if let Some((id, contact)) = self.collision_hit(other) {
-            if !self.pending_contact {
+            if !self.pending_move_collision && !self.pending_contact {
                 self.append_hits.push((id, contact));
-                self.pending_contact = true;
+                self.pending_move_collision = true;
             }
             return Ok(true);
         }
@@ -190,10 +190,10 @@ impl PassiveObject {
         Ok(true)
     }
 
-    /// 4AB741 在命中回调之后请求销毁。受控端等待 17，不产生回送。
+    /// 4AB741 仅回收由移动碰撞登记的来源，不能消费稍后交给怪物的原生接触。受控端等待 17。
     pub fn finish_move_collision(&mut self) -> Result<()> {
-        if self.pending_contact && !self.remote {
-            self.pending_contact = false;
+        if self.pending_move_collision && !self.remote {
+            self.pending_move_collision = false;
             self.destroy()?;
         }
         Ok(())

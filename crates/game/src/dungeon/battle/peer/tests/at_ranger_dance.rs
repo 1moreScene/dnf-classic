@@ -160,6 +160,10 @@ fn at_ranger_dance_party() -> Result<()> {
         let bullet = actor.objects.instances[0].network_identity().unwrap();
         from.update(&mut actor, &room.collision, 11, &[&observer])?;
         from.collect_peer(owner, [0; 2], 11, &mut wire)?;
+        // 队员发射时，怪物控制席的范围 ANI 先播完。延迟交付的两份 13 仍须各结算一次。
+        if seat == 1 {
+            replica.objects.advance(501, replica.runtime.position(), true)?;
+        }
         let mut targets = std::collections::BTreeSet::new();
         for packet in transfer_hits(&mut to, &mut replica, &mut wire)? {
             assert_eq!(packet.attacker, bullet);
@@ -167,6 +171,9 @@ fn at_ranger_dance_party() -> Result<()> {
         }
         assert_eq!(targets.len(), 2);
         check_hp(&mut from, &mut to, source, &[1, 1]);
+        if seat == 1 {
+            assert!(replica.objects.instances[0].attack_boxes().is_empty());
+        }
         actor.objects.advance(501, actor.runtime.position(), true)?;
         actor.objects.publish_removals(&mut wire)?;
         assert_eq!(

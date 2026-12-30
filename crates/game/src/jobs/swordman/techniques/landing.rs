@@ -2,39 +2,7 @@
 use super::*;
 use crate::passive_object::StationaryCreation;
 
-/// 只保留这次跳跃攻击命中的对象，禁止按范围搜索附近的其他倒地目标。
-#[derive(Default)]
-pub(crate) struct Landing {
-    pub(super) power: Option<i32>,
-    started: Option<i32>,
-    targets: BTreeMap<[u16; 2], bool>,
-}
-
-impl Landing {
-    /// 7855BF 真实命中才开始计时。已经在空中的目标必须先离开原有着地阶段。
-    pub(crate) fn contact(&mut self, target: [u16; 2], landed: bool, height: i32, now: i32) {
-        if self.power.is_some() {
-            self.targets.insert(target, !landed || height <= 0);
-            self.started.get_or_insert(now);
-        }
-    }
-    /// 781C40 的超时和就绪位由目标的状态驱动。整次跳跃攻击最多生成一枚。
-    fn check(&mut self, target: [u16; 2], landed: bool, now: i32) -> Option<i32> {
-        if now.wrapping_sub(self.started?) >= 2000 {
-            *self = Self::default();
-            return None;
-        }
-        let ready = self.targets.get_mut(&target)?;
-        if !landed {
-            *ready = true;
-            return None;
-        }
-        if !*ready {
-            return None;
-        }
-        std::mem::take(self).power
-    }
-}
+pub(crate) type Landing=crate::character::landing::Landing<i32>;
 
 impl Techniques {
     /// 781CD3 使用目标的坐标和网络身份，方向保持 4，不按发起者位置二次偏移。

@@ -5,6 +5,9 @@ use dnf_protocol::{nudp::PeerMessage, peer::*};
 
 #[derive(Default)]
 pub(super) struct Replica {
+    /// 6A7F7F、6A7FA2 将破魔符本次命中与该目标绑定，1A 仅含施放者标识。
+    pub(super) nirvana_owner: Option<[u16;2]>,
+    pub(super) nirvana_kill: Option<SkillEffectPacket<0>>,
     pub(super) armor: Vec<MonsterArmorPacket>,
     pub(super) reflections: Vec<reflection::Pending>,
     pub(super) reflected: Vec<PeerMessage>,
@@ -182,7 +185,7 @@ impl Monster {
             let [network_id, object_id] = self.identity();
             return SetStatePacket {network_id,object_id,state:17,arguments:vec![]};
         }
-        if let Some((state, arguments)) = self.hold_packet().or_else(|| self.bite_packet()) {
+        if let Some((state, arguments)) = self.hold_packet().or_else(|| self.bite_packet()).or_else(||self.huntress_packet()) {
             let [network_id, object_id] = self.identity();
             return SetStatePacket {
                 network_id,
@@ -233,6 +236,7 @@ impl Monster {
                 let slot = self.data.skills[i].index as i32;
                 // 852D97、852DD2 分开读取直线的纵坐标和间距、环形攻击的随机参数。
                 let args = match (self.data.attack_motion.kinol.is_some(), slot, self.attack_motion.line) {
+                    _ if self.rune_arguments().is_some() => self.rune_arguments().unwrap().to_vec(),
                     (_, 5, _) if self.white_target().is_some() => {
                         let [a,b] = self.white_target().unwrap();
                         vec![5, a.into(), b.into()]
@@ -352,6 +356,7 @@ impl Monster {
                 && self.act_movement.as_ref().is_some_and(|e| e.can_change_height))
             || self.state == State::Held
             || self.hold_packet().is_some()
+            || self.huntress_packet().is_some()
             || self.bite_packet().is_some()
             || self.attack_motion.axes.is_some();
         if self.state == State::Custom(1)
@@ -368,6 +373,11 @@ impl Monster {
             self.collect_hp(out);
         }
         if let Some(p)=self.take_prey_state(last.is_none()){out.push(ObjectMessage::State(p).message()?);}
+        // 若跨多次更新才收集，先发送前一轮已接受的 17/19，再发后续状态。
+        if let Some(goal)=self.native_ai_mode.pending_goal.take() {
+            let [network_id,object_id]=self.identity();
+            out.push(ObjectMessage::State(SetStatePacket{network_id,object_id,state:self.object_goal_state().context("missing object goal state")?,arguments:goal.to_vec()}).message()?);
+        }
         if send_state && state_first {
             out.push(ObjectMessage::State(self.state_packet()).message()?);
         }
@@ -399,10 +409,6 @@ impl Monster {
             for p in k.pending.drain(..) { out.push(ObjectMessage::State(p).message()?); }
             for p in k.messages.drain(..) {out.push(p.message()?);}
         }
-        if let Some(goal)=self.native_ai_mode.pending_goal.take() {
-            let [network_id,object_id]=self.identity();
-            out.push(ObjectMessage::State(SetStatePacket{network_id,object_id,state:self.object_goal_state().context("missing object goal state")?,arguments:goal.to_vec()}).message()?);
-        }
         if self.guard_height.is_some() {
             for packet in self.take_guard_states() {
                 out.push(ObjectMessage::State(packet).message()?);
@@ -412,10 +418,21 @@ impl Monster {
         if !copy_hp {
             self.collect_hp(out);
         }
+        if let Some(packet)=self.sync.nirvana_kill.take() {
+            out.push(packet.message());
+        }
         if let Some(change) = self.sync.outgoing_mp.take() {
             out.push(change.message());
         }
         Ok(())
+    }
+
+    /// 6A7F88、6A7FD5。收到 0C/HP 后只允许目标控制席为本次有效命中发一次 1A。
+    pub fn accept_nirvana_kill(&mut self,sender:u16,owner:[u16;2])->bool {
+        if self.master()!=Some(sender) || self.sync.nirvana_owner!=Some(owner)
+            || (self.hp>0 && self.death.is_none() && self.sync.pending_death.is_none()) {return false;}
+        self.sync.nirvana_owner=None;
+        true
     }
 
     /// 05 的死亡状态只取一个动作参数。零跳过显示，不能由重复通知重新打开。
@@ -463,7 +480,8 @@ impl Monster {
                         (0.0..(map.columns() * 16) as f32).contains(&x)
                         && (0.0..(map.rows() * 12) as f32).contains(&y)})
                         && (z == self.position[2]
-                            || self.air_motion_height(z) || self.countdown_height(z)
+                            || self.air_motion_height(z) || self.countdown_height(z) || self.huntress_height(z)
+                            || self.grab_frame().is_some_and(|frame| frame.accepts_ground_contact(z))
                             || ((dying || matches!(self.state, State::Damage | State::Held)
                                 || self.act_vertical.is_some()
                                 || self.attack_can_fly()?
@@ -521,6 +539,17 @@ impl Monster {
                 }
             }
             ObjectMessage::State(p) => {
+                if self.huntress.is_some() && p.state>=17 {
+                    return match (p.state,p.arguments.as_slice()) {
+                        (17,[0x111,id,job]) if u16::try_from(*id).is_ok() =>
+                            self.begin_huntress([0x111,*id as u16],*job,now,true),
+                        (18,[]) if self.state==State::Custom(0) && self.hp>0 => {
+                            self.switch_from(State::Custom(1),now,None,true)?;
+                            Ok(true)
+                        }
+                        _=>Ok(false)
+                    }
+                }
                 if p.state==18 && self.info.monster_index==60003 {
                     let &[x,y]=p.arguments.as_slice() else{return Ok(false)};
                     if !(0..map.columns() as i32*16).contains(&x) || !(0..map.rows() as i32*12).contains(&y){return Ok(false)}
@@ -712,6 +741,7 @@ impl Monster {
                         return Ok(true);
                     } else if !resuming || next != self.state {
                         self.switch_from(next, now, None, true)?;
+                        if matches!(next, State::Attack(_)) { self.accept_rune_arguments(&p.arguments); }
                         if self.data.attack_motion.kinol.is_some() && matches!(next, State::Attack(_)) {
                             self.attack_motion.line = p.arguments.get(1).copied();
                         }
@@ -793,6 +823,13 @@ impl Monster {
 }
 
 impl Battle {
+    /// 169 和 MOVE_MAP 都按队伍座次提交四个计数，空席不左移。
+    pub fn room_attack_counts(&self) -> [u16; 4] {
+        std::array::from_fn(|seat| {
+            self.roster.members[seat].map_or(0, |id| self.score.room_attacks(id))
+        })
+    }
+
     /// 只接收当前队员的个人增量。怪物控制者可代报本队其他成员的对应计分项。
     pub fn receive_score(&mut self, sender: u16, delta: ScorePacket) -> bool {
         let members = &self.roster.members;
@@ -836,6 +873,7 @@ impl Battle {
         }
         out.append(&mut self.summons.created);
         let seat=self.roster.members.iter().position(|a|*a==Some(owner[1])).context("missing object controller seat")? as u8;
+        let mut deferred=Vec::new();
         for a in &mut self.apcs {
             if a.master!=Some(owner[1]) || a.acknowledged{continue;}
             // 4A5DD0 的注销只发一次。KEY 物件会自行排入 17h，公用回收表只负责其余实例。
@@ -847,7 +885,13 @@ impl Battle {
                     }
                 }
             }
-            out.append(&mut a.outgoing);
+            // 13h 与 17h 同帧时，接收席必须在销毁之前看到已确认的那次命中。
+            for message in a.outgoing.drain(..) {
+                if message.opcode==DESTROY_OBJECT && {
+                    let id=DestroyObjectPacket::decode_body(&message.body)?.0;
+                    self.hits.iter().any(|hit|hit.attacker==id)
+                } {deferred.push(message);} else {out.push(message);}
+            }
             let axes=a.player.runtime.physics.axes;
             MotionPacket{object:a.identity(),owner,room,position:axes.map(|a|a.position),velocity:axes.map(|a|a.velocity),
                 acceleration:axes.map(|a|a.acceleration),remaining:axes.map(|a|a.acceleration_remaining_ms),
@@ -929,6 +973,7 @@ impl Battle {
             out.push(ObjectMessage::Hit(hit).message()?);
         }
         out.append(&mut self.summons.contact_creations);
+        out.append(&mut deferred);
         for m in &mut self.monsters {
             out.append(&mut m.sync.reflected);
             m.objects.publish_removals(out)?;
@@ -1056,11 +1101,12 @@ impl Battle {
         {
             target.reaction.runtime.labels.received_damage(now, &p, target.max_hp());
         }
-        if p.critical && p.hp > 0
+        if (p.critical || p.attacker[0] == 0x111)
             && let Some(source) = players.find(|actor| self.damage_owner(p.attacker, actor))
             && let Some(target) = self.monsters.iter_mut().find(|m| m.identity() == p.target)
         {
-            target.critical_change(source, now);
+            if p.critical && p.hp > 0 { target.critical_change(source, now); }
+            source.receive_priest_damage(&p, target.position())?;
         }
         Ok(true)
     }
@@ -1143,6 +1189,13 @@ impl Battle {
         sender: u16,
         message: ObjectMessage,
         map: &CNRDMap,
+    ) -> Result<bool> {
+        self.receive_object_at(sender, message, map, None)
+    }
+
+    /// 房间已采样本机帧时钟时，允许提前抵达的 05 在该帧的 PTL 终点切换动作。
+    pub fn receive_object_at(
+        &mut self, sender: u16, message: ObjectMessage, map: &CNRDMap, received_at: Option<i32>,
     ) -> Result<bool> {
         if let ObjectMessage::Destroy(id)=&message
             && let Some(accepted)=self.receive_apc_pooled_destroy(sender,*id)? {return Ok(accepted);}
@@ -1239,12 +1292,22 @@ impl Battle {
                     _ => {}
                 }
             }
-            return a.player.receive_controlled(
+            // 79740A、796170、76DB6F。收到 05 前必须已经核验同一抓取发起者和 13 的实际目标。
+            if let ObjectMessage::State(p)=&message && message.identity()==a.identity(){
+                let hit=a.grab_contact.take();
+                if let Some(target)=a.player.peer_grab_request(p.state,&p.arguments)
+                    && a.player.probing_grab()
+                    && (hit!=Some(target)||!a.player.bind_peer_grab(target,p.state)){
+                    return Ok(false);
+                }
+            }
+            return a.player.receive_controlled_at(
                 message,
                 seat as u8,
                 map,
                 &mut a.received,
                 [0x111, sender],
+                received_at.unwrap_or(a.player.runtime.resources.now_ms),
             );
         }
         if let ObjectMessage::State(p)=&message && p.state==18
@@ -1396,8 +1459,8 @@ impl Battle {
             .monsters
             .iter_mut()
             .find(|m| m.identity() == packet.target && m.active() && !m.acknowledged && m.hp > 0 &&
-                (m.enemy_of_character(player, player.runtime.pvp_group.unwrap_or(0)) || m.nen_flower.is_some() ||
-                 (m.team()==player.runtime.pvp_group.unwrap_or(0) && Some(packet.attacker)==player.runtime.network_identity &&
+                (m.enemy_of_character(player, player.runtime.combat_team()) || m.nen_flower.is_some() ||
+                 (m.team()==player.runtime.combat_team() && Some(packet.attacker)==player.runtime.network_identity &&
                   player.whip_friend_attack(true).is_some())))
         else {
             return Ok(false);
@@ -1467,11 +1530,7 @@ mod tests {
     /// 天界各入口共用只读的同版 PVF 和 MAP 目录。每次仍重建房间、控制关系及对象。
     fn antberr_archive() -> &'static (Archive, MapCatalog) {
         static DATA: std::sync::LazyLock<(Archive, MapCatalog)> = std::sync::LazyLock::new(|| {
-            let pvf = Archive::open(
-                concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-                &Default::default(),
-            )
-            .unwrap();
+            let pvf = crate::test_archive().unwrap();
             let maps = MapCatalog::load(&pvf).unwrap();
             (pvf, maps)
         });
@@ -1718,10 +1777,7 @@ mod tests {
         list_index: u8,
         level: u8,
     ) -> Result<(Archive, Room, Battle, dnf_protocol::party::Party)> {
-        let pvf = Archive::open(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-            &dnf_pvf::KeyMaterial::default(),
-        )?;
+        let pvf = crate::test_archive()?;
         let maps = MapCatalog::load(&pvf)?;
         let (room, battle, group) = placement_with_maps(&pvf, &maps, map_index, list_index, level)?;
         Ok((pvf, room, battle, group))
@@ -4410,6 +4466,38 @@ mod tests {
         Ok(())
     }
 
+    /// 4AA888 只检查创建来源和当次 ATK。同一物件模板的装备版、普通版和无伤害版分别验证。
+    #[test]
+    fn equipment_object_attack_success() -> Result<()> {
+        use crate::character::equipment_effects::EventContext;
+        use crate::passive_object::ObjectDefinition;
+        let (pvf, _, battle, _) = fixture()?;
+        let mut player = actor(&pvf, 22, [180, 60, 0])?;
+        player.runtime.controlling = true;
+        let owner = player.runtime.network_identity.unwrap();
+        player.objects.install_scene(owner, false, Arc::from([]));
+        let m = &battle.monsters[0];
+        let def = Arc::new(ObjectDefinition::load(&pvf, 48076)?);
+        player.objects.create_equipment_stationary(def.clone(), m.position(), true, 1, 0, None)?;
+        player.objects.create_stationary(def, m.position(), true, 1, 0, (0xf001, None))?;
+        for (i, o) in player.objects.instances.iter().enumerate() {
+            let packet = HitPacket {
+                attacker: o.local_identity(), target: m.identity(), stuck: false, random_seed: 0,
+                contact_x_bits: 0, contact_remaining: [0; 5],
+            };
+            let attack = o.attack.as_ref().unwrap();
+            assert!(attack.has_damage());
+            let test = |a| EventContext::from_attack_hit(&player, Some(o), a, &packet);
+            assert_eq!(test(attack).is_some(), i == 1);
+            let mut empty = attack.clone();
+            empty.weapon_damage_apply = false;
+            empty.damage = 0.;
+            empty.absolute_damage = 0;
+            assert!(test(&empty).is_none());
+        }
+        Ok(())
+    }
+
     /// 两个独立物件只在同一帧覆盖哥布林。分别使用创建时的武器资料和自己的命中历史。
     #[test]
     fn equipment_object_simultaneous() -> Result<()> {
@@ -4426,7 +4514,7 @@ mod tests {
         for (id, power) in [(17, 125), (18, 400)] {
             p.runtime.attributes.weapon_attack[0].base = power;
             p.refresh_attributes()?;
-            p.objects.create_stationary(def.clone(), pos, true, 1, 0, (0xf001, Some(id)))?;
+            p.objects.create_equipment_stationary(def.clone(), pos, true, 1, 0, Some((0xf001, Some(id))))?;
             let o = p.objects.instances.last_mut().unwrap();
             // 隔离动画时序和贯穿，只覆盖一次真实地图碰撞与 13 收发。
             o.body_target = Some(1);
@@ -5146,12 +5234,14 @@ mod tests {
         let m = &mut battle.monsters[0];
         // 5017A0 允许停步时转向。固定控制席的时钟和抽样，让 APC 在出招后才越过哥布林。
         owner.runtime.damage.clock = || 0;
-        owner.runtime.damage.random.borrow_mut().seed = 7;
-        m.position = [675., 180., 0.];
+        owner.runtime.damage.random.borrow_mut().seed = if frontal { 7 } else { 5 };
+        // 849A7B 的取样会改变追击轨迹。825、830、835 均出现先向右出招，再被 APC 绕到左侧的过程。
+        m.position = [if frontal { 675. } else { 830. }, 180., 0.];
         m.right = false;
         m.awake = true;
         // 让自主交战持续到实际命中，反击时再设置一击可击杀的生命值。
         m.hp = 100000;
+        let mut attack_facing = None;
         let mut missed = false;
         let mut hits = false;
         let mut placed = false;
@@ -5160,7 +5250,10 @@ mod tests {
         let mut deaths = Vec::new();
         for now in (0..30000).step_by(16) {
             owner.runtime.resources.now_ms = now;
-            if frontal && targeted && !placed && matches!(battle.monsters[0].state, State::Waiting | State::Moving) {
+            // 绕后样本先自由交战到出现真实挥空，再和正面样本一样对齐攻击框。后续每次命中仍由战斗判定。
+            if (frontal || missed) && targeted && !placed
+                && matches!(battle.monsters[0].state, State::Waiting | State::Moving)
+            {
                 placed = true;
                 // 等实际选敌和意念驱动的击退结束，再按 ANI 的首个有效攻击框中心布置正面接触。
                 let m = &mut battle.monsters[0];
@@ -5169,6 +5262,7 @@ mod tests {
                     .find_map(|(i, f)| f.attack_boxes.first().map(|b| (i, *b)))
                     .context("哥布林缺少攻击框")?;
                 m.position = [(x + bounds[0] + bounds[3] / 2) as f32, y as f32, 0.];
+                m.right = false;
                 m.switch_at(State::Attack(0), now, Some(frame as i32))?;
             }
             deaths.extend(battle.update(&mut owner, &room.collision, now, &[])?);
@@ -5176,7 +5270,13 @@ mod tests {
             hits |= battle.apcs[0].player.runtime.hp.value < hp;
             let m = &battle.monsters[0];
             let apc = &battle.apcs[0].player;
-            if !frontal && !hits && targeted && let State::Attack(_) = m.state
+            // 必须在同一次攻击中从正面越过出招者；起手就已经站在背后不算。
+            if !matches!(m.state, State::Attack(_)) {
+                attack_facing = None;
+            } else if (apc.runtime.position()[0] > m.position()[0]) == m.right {
+                attack_facing = Some(m.right);
+            }
+            if !frontal && !hits && targeted && attack_facing == Some(m.right)
                 && (apc.runtime.position()[0] > m.position()[0]) != m.right
                 && let Some(frame) = m.animation.current_frame()
                 && !frame.attack_boxes.is_empty()
@@ -5199,11 +5299,11 @@ mod tests {
         let a = &battle.apcs[0];
         assert_eq!(owner.runtime.hp.value, player_hp);
         assert!(targeted, "monster did not target APC");
-        assert_eq!(placed, frontal);
         if !frontal {
             // 挥空只限这一击。之后的正面重叠仍须受击并由 APC 反击。
             assert!(missed, "自主交战未出现绕后挥空");
         }
+        assert!(placed, "未能进入正面接触，frontal={frontal}");
         assert!(hits && counter, "受击后未启动反击，frontal={frontal}");
         assert_eq!(deaths.len(), 1, "state={:?}, position={:?}, mob={:?}", a.player.runtime.action.state, a.player.runtime.position(), battle.monsters[0].position());
         assert_eq!(deaths[0].1, packet.identity[1]);
@@ -5650,6 +5750,32 @@ mod tests {
             }
         }
         assert!(errors.is_empty(), "{errors:#?}");
+        Ok(())
+    }
+
+    /// 在更新之前发送 16h。901 等级与角色不同，倍率必须按角色登记行取两次整数结果。
+    #[test]
+    fn apc_tower_summon_health() -> Result<()> {
+        let (pvf, room, mut battle, group) = fixture()?;
+        battle.install_control(11, Some(group), 0);
+        let mut player = actor(&pvf, 11, [500, 180, 0])?;
+        let mut packet = native_summon()?;
+        packet.monsters[0].index = 901;
+        packet.monsters[0].level = 19;
+        packet.monsters[0].identity[1] = u16::MAX;
+        let script = dnf_pvf::town::dungeon::DungeonScript::load(&pvf, 11000)?;
+        let table = dnf_pvf::parameter::TowerEqualization::load(&pvf, &script)?;
+        let level = i32::from(player.runtime.level);
+        let rate = table.rate(level, 2, packet.team, 0x211);
+        battle.tower = Some(table);
+        let ids = battle.summon(&pvf, &room.collision, &mut player, packet, 0)?;
+        let m = battle.monsters.last().unwrap();
+        assert_eq!(battle.tower_level(ids[0]), level);
+        let mut value = m.data.hp_attribute;
+        value.base = (f64::from(value.base) * f64::from(rate)) as i32;
+        value.base = (f64::from(value.base) * f64::from(0.2_f32)) as i32;
+        assert_eq!(m.hp, value.integer());
+        assert_eq!(m.max_hp(), m.hp);
         Ok(())
     }
 
@@ -6490,7 +6616,16 @@ mod tests {
         Ok(())
     }
 
-    /// 在视野边缘丢失目标时，已提交的方向仍要走完，不能在同毫秒第二次检查时回到首帧。
+    /// 固定 501D15 的方向命令，排除模式 4 的 20% 停步分支，仍由正式时钟推进移动和换模式。
+    fn commit_goblin_walk(m: &mut Monster, now: i32) -> Result<()> {
+        m.change_native_ai_mode(4, now)?;
+        assert_eq!(m.movement_rate(), 330);
+        let walk = m.choose_walk(walking::Mode::Approach, [1, 0], now, || 999);
+        assert_eq!(walk, Walk::Direction([1, 0]));
+        Ok(())
+    }
+
+    /// 丢失目标时保持已提交的方向，只有 5018D5 再次到期后 849A6D 才转入巡逻。
     #[test]
     fn monster_walk_vision() -> Result<()> {
         let (pvf, room, mut battle, _) = fixture()?;
@@ -6500,23 +6635,25 @@ mod tests {
         player.runtime.attack_enabled = false;
         let map = &room.collision;
         battle.update(&mut player, map, 999, &[])?;
-        assert_eq!(battle.monsters[0].state, State::Waiting);
+        assert!(battle.monsters[0].control.target.is_none());
+        commit_goblin_walk(&mut battle.monsters[0], 1000)?;
         battle.update(&mut player, map, 1000, &[])?;
         let m = &battle.monsters[0];
         assert_eq!(m.state, State::Moving);
         assert!(m.control.target.is_some());
         let limit = m.sight.unwrap() * 2;
         player.runtime.physics.axes[0].position = (x + limit) as f32;
-        for now in [0, 16, 16, 333, 333, 400] {
+        for now in [0, 16, 16, 332, 332] {
             battle.update(&mut player, map, 1000 + now, &[])?;
             let m = &battle.monsters[0];
             assert!(m.control.target.is_none());
+            assert_eq!(m.native_ai_mode.mode, 4);
             assert_eq!(m.state, State::Moving);
-            assert_eq!(m.animation.frame, Some((now / 333) as usize));
+            assert_eq!(m.animation.frame, Some((now / (10000 / 33)) as usize));
         }
-        battle.update(&mut player, map, 1600, &[])?;
-        assert_eq!(battle.monsters[0].state, State::Waiting);
-        assert!(battle.monsters[0].control.heading.is_none());
+        battle.update(&mut player, map, 1333, &[])?;
+        assert_eq!(battle.monsters[0].native_ai_mode.mode, 13);
+        assert_eq!(battle.monsters[0].movement_rate(), 291);
         Ok(())
     }
 
@@ -6529,6 +6666,7 @@ mod tests {
         Arc::get_mut(&mut m.data).unwrap().delay = None;
         // 以首次选敌为起点保留一秒动作冷却。
         m.next_attack = 2000;
+        commit_goblin_walk(m, 1000)?;
         let [x, y, _] = m.position();
         let mut player = actor(&pvf, 11, [x + 40, y, 0])?;
         player.runtime.attack_enabled = false;
@@ -6537,7 +6675,7 @@ mod tests {
                 battle.update(&mut player, &room.collision, 1000 + now, &[])?;
                 let m = &battle.monsters[0];
                 assert_eq!(m.state, State::Moving, "t={now}");
-                assert_eq!(m.animation.frame, Some((now / 333) as usize));
+                assert_eq!(m.animation.frame, Some((now / (10000 / 33)) as usize));
             }
         }
         Ok(())
@@ -6618,7 +6756,7 @@ mod tests {
         Ok(())
     }
 
-    /// 洛兰移动 ANI 的 100 毫秒帧按 30% 播放。模拟一毫秒更新两次，检查位置与帧进度。
+    /// 洛兰移动 ANI 的 100 毫秒帧在模式 4 按 33% 播放。模拟一毫秒更新两次，检查位置与帧进度。
     #[test]
     fn goblin_same_millisecond_walk() -> Result<()> {
         let (pvf, room, mut battle, _) = fixture()?;
@@ -6627,8 +6765,10 @@ mod tests {
         let mut player = actor(&pvf, 11, [x + 120, y, 0])?;
         player.runtime.controlling = true;
         player.runtime.attack_enabled = false;
+        player.runtime.damage.clock = || 0;
+        player.runtime.damage.random.borrow_mut().seed = 123;
         let map = &room.collision;
-        // 504B74 的敌方初值为零。行走动画从 501865 首次到期时起算。
+        commit_goblin_walk(&mut battle.monsters[0], 1000)?;
         battle.update(&mut player, map, 1000, &[])?;
         let mut switches = 0;
         let mut frames = Vec::new();
@@ -6648,10 +6788,10 @@ mod tests {
         let m = &battle.monsters[0];
         assert_eq!(switches, 0, "frames={frames:?} state={:?}", m.state);
         assert_eq!(m.state, State::Moving);
-        assert_eq!(m.animation.speed_percent, 30.);
+        assert_eq!(m.animation.speed_percent, 33.);
         assert_eq!(frames, [0, 1, 2, 3, 4, 5, 0].map(Some));
-        assert!((m.walking_velocity[0] - 42.9).abs() < 0.001);
-        assert_eq!(m.position()[0], x + crate::physics::round_coordinate(42.9 * 1.999));
+        assert!((m.walking_velocity[0] - 47.19).abs() < 0.001);
+        assert_eq!(m.position()[0], x + crate::physics::round_coordinate(47.19 * 1.999));
         Ok(())
     }
 

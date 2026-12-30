@@ -15,6 +15,18 @@ impl Battle {
         for m in &mut self.monsters {if m.objects.receive_interception(id,target)? {self.confirm_interception(id,target);return Ok(true)}}
         Ok(false)
     }
+    /// 17 在本席帧更新之前到达时，先按接收时钟采样原 PTL，再登记末动作和销毁产生的子对象。
+    pub fn receive_apc_projectile_end(&mut self, sender:u16, id:Identity, now:i32) -> Result<Option<bool>> {
+        let Some(seat) = self.roster.members.iter().position(|m| *m == Some(sender)) else {return Ok(None)};
+        if sender == self.roster.local || id[0] != passive_network(seat as u8) { return Ok(None); }
+        for a in &mut self.apcs {
+            if a.master == Some(sender) && !a.acknowledged && a.player.objects.finish_peer_particle(id,now)? {
+                return Ok(Some(true));
+            }
+        }
+        Ok(None)
+    }
+
     /// 4ADA00登记的21h末动作仍由原APC控制者注销，不送入角色F000域或地图机关的接收表。
     pub fn receive_apc_pooled_destroy(&mut self,sender:u16,id:Identity)->Result<Option<bool>> {
         if id[0]!=MAP_OBJECT_NETWORK {return Ok(None);}
