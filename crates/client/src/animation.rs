@@ -95,6 +95,7 @@ pub struct Player {
     pub(crate) visual_scale: f32,
     pub(crate) shadow_override: Option<bool>,
     rotation: f32,
+    rotation_multiplier: f32,
     image_rate: Option<[f32; 2]>,
     flip_type: Option<i16>,
     /// AD79D0 对当前实例的颜色缓存使用 FF000000 掩码，帧间插值不再写回原透明度。
@@ -226,12 +227,13 @@ impl Player {
         self.started = true;
         self.shadow_override = Some(clock.shadow_override.unwrap_or(self.clip.global_shadow));
         self.image_rate = clock.image_rate;
-        self.flip_type = clock.flip_type;
+        self.flip_type = clock.current_flip_type();
         self.alpha_override = clock.alpha_override;
         self.alpha_rate = clock.alpha_rate;
         self.graphic_effect = clock.graphic_effect;
         self.image_position_offset = clock.image_position_offset;
         self.rotation = clock.rotation;
+        self.rotation_multiplier = clock.rotation_multiplier;
         self.state.frame = frame;
         // AD9452、AD9653 读取当前 ANI 的计时器，暂停、定位和切换动作均跟随外部时钟。
         self.state.elapsed_ms = clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()).max(0) as u64;
@@ -246,6 +248,7 @@ impl Player {
             visual_scale: 1.,
             shadow_override: None,
             rotation: 0.,
+            rotation_multiplier: 1.,
             image_rate: None,
             flip_type: None,
             alpha_override: None,
@@ -380,7 +383,7 @@ impl Player {
     pub(crate) fn silhouette_frame(&self, delta: f32) -> std::borrow::Cow<'_, Frame> {
         let raw = &self.clip.frames[self.state.frame];
         if !raw.interpolate && self.visual_scale == 1. && delta == 0.
-            && self.rotation == 0. && self.image_position_offset == [0; 2]
+            && self.rotation == 0. && self.rotation_multiplier == 1. && self.image_position_offset == [0; 2]
             && self.image_override.is_none() && self.image_rate.is_none() && self.flip_type.is_none()
             && self.alpha_override.is_none() && self.alpha_rate.is_none() && self.graphic_effect.is_none()
         {
@@ -415,7 +418,7 @@ impl Player {
     /// 普通动画、单色层和借用 IMG 的动态特效共用同一插值顺序。
     fn interpolated(&self, mut current: Frame) -> Frame {
         current.position=std::array::from_fn(|i|current.position[i]+self.image_position_offset[i]);
-        current.rotation += self.rotation;
+        current.rotation = current.rotation * self.rotation_multiplier + self.rotation;
         if let Some(flip) = self.flip_type {
             current.flip = flip;
         }
@@ -445,7 +448,7 @@ impl Player {
             self.image_rate,
             t,
         );
-        current.rotation += (next.rotation + self.rotation - current.rotation) * t;
+        current.rotation += (next.rotation * self.rotation_multiplier + self.rotation - current.rotation) * t;
         let channels = if self.alpha_override.is_some() { 3 } else { 4 };
         for i in 0..channels {
             current.rgba[i] = (f32::from(current.rgba[i])

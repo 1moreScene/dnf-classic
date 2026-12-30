@@ -802,8 +802,18 @@ fn graphic_registration()->u64 {
     static NEXT:std::sync::atomic::AtomicU64=std::sync::atomic::AtomicU64::new(1);
     NEXT.fetch_add(1,std::sync::atomic::Ordering::Relaxed)
 }
+/// 549050 的地图裁剪边界。左右为世界横坐标，上下为世界纵深和高度。缺边时延伸到当前视口。
+#[derive(Default)]
+pub struct WorldClip {
+    pub left: Option<i32>,
+    pub right: Option<i32>,
+    pub top: Option<[i32; 2]>,
+    pub bottom: Option<[i32; 2]>,
+}
 /// 4BA680 创建的独立 ANI，原对象销毁后仍由场景推进。
 pub struct WorldAnimation {
+    /// 6AC322 绘制独立光线时才启用，附层和后续图形不继承该矩形。
+    pub world_clip: Option<Box<WorldClip>>,
     /// 70A266、899760 的独立图形实例层，未指定时保留原有地面和普通层。
     explicit_layer: Option<dnf_pvf::town::Layer>,
     /// 659FF0、65A040 可由创建者和后继物件先后缩短同一独立图形的期限。
@@ -872,10 +882,19 @@ pub(crate) struct EffectClip {
     clip: Arc<AnimationClip>,
 }
 impl EffectClip {
+    /// 复制后再修改指定帧，保证共用同一 ANI 的其他技能和已播放的实例不受影响。
+    pub(crate) fn set_frame_flip_type(
+        &mut self,
+        frames: std::ops::Range<usize>,
+        flip: i16,
+    ) -> Result<()> {
+        Arc::make_mut(&mut self.clip).set_frame_flip_type(frames, flip)
+    }
+
     /// ADDDB0(1) + AD8030(0) 的无图单帧。主体提供寿命，显示与层序完全来自 4A8C30 的附层。
     fn empty_body(delay_ms:i32)->Self {
         let frame=crate::animation::AnimationFrame {
-            image_rate_x:None, delay_ms, loop_target:None, loop_repetitions:0, flag:None, shadow:None,
+            image_rate_x:None, flip_override:None, delay_ms, loop_target:None, loop_repetitions:0, flag:None, shadow:None,
             sound:None, damage_type:None, attack_boxes:Vec::new(), damage_boxes:Vec::new(),
         };
         Self{path:"",clip:Arc::new(AnimationClip{frames:vec![frame],looping:false})}
@@ -923,6 +942,7 @@ impl EffectClip {
     /// 按创建瞬间的方向、坐标放置动画，默认随所属对象的绘制批次提交。
     pub fn place(&self, now: i32, position: [i32; 3], right: bool) -> Result<WorldAnimation> {
         Ok(WorldAnimation {
+            world_clip: None,
             explicit_layer: None,
             next_motion: None,
             delayed_sound:None,

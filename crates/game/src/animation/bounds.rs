@@ -203,7 +203,7 @@ impl BodyMotion {
         Ok(Some(sprite.bounds(
             position,
             scale,
-            clock.flip_type.unwrap_or(frame.flip),
+            clock.current_flip_type().unwrap_or(frame.flip),
         )))
     }
 }

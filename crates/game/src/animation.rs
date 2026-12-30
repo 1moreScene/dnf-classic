@@ -25,6 +25,9 @@ pub struct AnimationFrame {
     /// ANI 参数 7 的横向比例。ADDC40 用它作为两个碰撞框表的旧倍率。
     #[serde(skip)]
     pub image_rate_x: Option<f32>,
+    /// AD8030 返回的帧记录 +54。未被创建函数改写的帧继续使用该帧原有的 ANI 参数。
+    #[serde(skip)]
+    pub flip_override: Option<i16>,
     pub delay_ms: i32,
     pub loop_target: Option<usize>,
     pub loop_repetitions: i32,
@@ -44,6 +47,22 @@ pub struct AnimationClip {
     pub looping: bool,
 }
 impl AnimationClip {
+    /// 5DD030 和 6A16F1 均在播放前只写指定帧。调用者持有本组独立的剪辑，其他用途仍读原档。
+    pub(crate) fn set_frame_flip_type(
+        &mut self,
+        frames: std::ops::Range<usize>,
+        flip: i16,
+    ) -> Result<()> {
+        for frame in self
+            .frames
+            .get_mut(frames)
+            .context("invalid animation flip range")?
+        {
+            frame.flip_override = Some(flip);
+        }
+        Ok(())
+    }
+
     /// 4DBD90 仅复制两套 ANI 都有的帧延迟；附层尾部和帧数量仍来自该层声明。
     pub fn copy_frame_delays_from(&mut self, owner: &Self) {
         for (target,source) in self.frames.iter_mut().zip(&owner.frames) {
@@ -78,6 +97,7 @@ impl AnimationClip {
         for frame in &source.frames {
             let mut result = AnimationFrame {
                 image_rate_x: None,
+                flip_override: None,
                 delay_ms: 0,
                 loop_target: None,
                 loop_repetitions: -1,
@@ -157,6 +177,8 @@ pub struct CNRDAnimation {
     size_source: Option<Arc<AnimationClip>>,
     /// 4BA080 覆盖本实例所有帧的 FLIP TYPE，与角色朝向无关。
     pub flip_type: Option<i16>,
+    /// +104 第五参存入挂接节点 +18。4A755F、4A767A 只屏蔽随主体朝向的镜像。
+    pub ignore_parent_direction: bool,
     /// AD79D0 取掩码 FF000000 时只替换当前动画实例的透明度，原 ANI 与其他实例不变。
     pub alpha_override: Option<u8>,
     /// 649965 对当前帧已经插值的透明度乘以实例比例，保留原 ANI 的淡入淡出。
@@ -173,6 +195,8 @@ pub struct CNRDAnimation {
     pub shadow_override: Option<bool>,
     /// AD7AA0 的实例旋转增量，单位为弧度，独立于共享帧数据。
     pub rotation: f32,
+    /// AD8030 修改全部帧的 +18 时使用实例倍率，避免复制共享 ANI 中的每一个帧。
+    pub rotation_multiplier: f32,
     pub loop_remaining: i32,
     pub frame_start_ms: i32,
     pub frame_end_ms: i32,
@@ -232,6 +256,11 @@ impl CNRDAnimation {
     pub fn set_flip_type(&mut self, flip: i16) {
         self.flip_type = Some(flip);
     }
+    /// 4BA080 后写入时覆盖整段，普通换帧则以本帧 +54 为准。绘制和可见性均从同一帧取值。
+    pub fn current_flip_type(&self) -> Option<i16> {
+        self.flip_type
+            .or_else(|| self.clip.frames.get(self.frame.unwrap_or(0))?.flip_override)
+    }
     /// AD830D..AD8402 在同步附层时只消费当前帧的声音。跳过的帧不补播，离开后可再次触发。
     pub(crate) fn take_frame_sound(&mut self) -> Option<&str> {
         let frame = self.frame?;
@@ -267,6 +296,7 @@ impl CNRDAnimation {
             image_rate: None,
             size_source: None,
             flip_type: None,
+            ignore_parent_direction: false,
             image_position_offset: [0; 2],
             alpha_override: None,
             alpha_rate: None,
@@ -275,6 +305,7 @@ impl CNRDAnimation {
             detach_on_finish:true,
             shadow_override: None,
             rotation: 0.,
+            rotation_multiplier: 1.,
             loop_remaining: -1,
             frame_start_ms: 0,
             frame_end_ms: 0,
@@ -346,12 +377,14 @@ impl CNRDAnimation {
     pub fn restart(&mut self, now_ms: i32) -> Result<()> {
         let speed = self.speed_percent;
         let flip_type = self.flip_type;
+        let ignore_parent_direction = self.ignore_parent_direction;
         let detach_on_finish=self.detach_on_finish;
         // AD9BF1..AD9C1B 重启不清除动画当前的阴影位。
         let shadow = self.shadow_override;
         *self = Self::new(self.clip.clone(), now_ms)?;
         self.shadow_override = shadow;
         self.flip_type = flip_type;
+        self.ignore_parent_direction = ignore_parent_direction;
         self.detach_on_finish=detach_on_finish;
         self.speed_percent = speed;
         Ok(())
@@ -544,6 +577,7 @@ impl CNRDAnimation {
         layer.rgb_override = self.rgb_override;
         layer.image_position_offset = self.image_position_offset;
         layer.rotation = self.rotation;
+        layer.rotation_multiplier = self.rotation_multiplier;
         Ok(layer)
     }
 

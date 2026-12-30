@@ -738,6 +738,17 @@ impl MapScene {
             let id=scene.add_control(Control::new(name.to_owned(),screen,Parameters::Animation{path:fx.path.to_owned()})?,assets)?;
             scene.sync_game_animation(id,&fx.animation,!fx.right,fx.scale)?;scene.states[id.index()].animation_alpha=fx.alpha;
             scene.states[id.index()].animation_overlay=fx.motion_overlay();
+            if let Some(clip)=fx.world_clip.as_deref() {
+                // 49DE20、49DE50、51BE50 只投影已指定的边。549050 的右端由实际画布决定。
+                let view=self.screen_view();
+                let x=|v| self.screen_position([v,0,0],fx.map_layer())[0].clamp(view.left,view.left+view.width);
+                let y=|[v,z]:[i32;2]| self.screen_position([0,v,z],fx.map_layer())[1].clamp(0,mobile::HEIGHT);
+                let left=clip.left.map_or(view.left,x);
+                let top=clip.top.map_or(0,y);
+                let right=clip.right.map_or(view.left+view.width,x);
+                let bottom=clip.bottom.map_or(mobile::HEIGHT,y);
+                scene.set_clip(id,Some([left-screen[0],top-screen[1],(right-left).max(0),(bottom-top).max(0)]))?;
+            }
             scene.states[id.index()].draw_gate=fx.draw_gate.clone();
         }
         for (index,layer) in layers.iter().enumerate().filter(|(_,a)|a.layer>=0) {
