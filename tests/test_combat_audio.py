@@ -43,7 +43,8 @@ class CombatAudio(unittest.TestCase):
     def test_actions(self):
         """X、Z、X 确认临时替换恢复，随后按顺序检查跑攻、跳攻、后跳的实际标签。"""
         mounted = set()
-        for name in ('audio-resources.json', 'combat-audio.json', 'default-weapon-audio.json'):
+        for name in ('audio-resources.json', 'combat-audio.json', 'default-weapon-audio.json',
+                     'gunner-skill-audio.json'):
             mounted.update(json.loads((ROOT/'dnf-client'/name).read_bytes())['tags'])
         for job in range(6):
             with self.subTest(job=job):
@@ -69,16 +70,18 @@ class CombatAudio(unittest.TestCase):
                 r.tick(1000)
                 actual = tags(job,r)
                 self.assertEqual(set(actual)-mounted, set())
-                expected = [NORMAL[job], UPPER[job], NORMAL[job], DASH[job],
-                            'JUMP_START', JUMP[job], 'JUMP_END', 'JUMP_START', BACK[job], 'JUMP_END']
+                holster = ' GUN_IN' if job in (2, 5) else ''
+                normal = NORMAL[job] + holster
+                expected = [normal, UPPER[job], normal, DASH[job],
+                            'JUMP_START', JUMP[job], 'JUMP_END' + holster, 'JUMP_START', BACK[job], 'JUMP_END']
                 self.assertEqual(actual, ' '.join(expected).split())
 
     def test_combos(self):
         """连续按 X 到末段。圣职者首帧不因调速再入，枪手只在末发切换开火声并进入装填。"""
         shots = 'G_SMALLGUNA G_SMALLGUNA G_SMALLGUNA G_SMALLGUNA GUN_DRAW1 GUN_GRAB G_SMALLGUNB'
         ends = [NORMAL[0]+' '+NORMAL[0], 'R_FT_ATK R_KNUCKLEB R_FT_ATK R_KNUCKLEB R_FT_KICK_AX KICK_AX',
-                shots+' R_GN_FINAL_SHOT', 'R_WZ_ATK R_POLE R_WZ_LAST_ATK R_POLE',
-                'R_PR_ATK_02 PUNCH3 PR_3ATK DUPPER PR_4ATK0 R_CROSS AUPPER_CRASH', shots+' R_FG_FINALSHOT']
+                shots+' R_GN_FINAL_SHOT GUN_IN', 'R_WZ_ATK R_POLE R_WZ_LAST_ATK R_POLE',
+                'R_PR_ATK_02 PUNCH3 PR_3ATK DUPPER PR_4ATK0 R_CROSS AUPPER_CRASH', shots+' R_FG_FINALSHOT GUN_IN']
         for job in range(6):
             with self.subTest(job=job):
                 r = Replay()

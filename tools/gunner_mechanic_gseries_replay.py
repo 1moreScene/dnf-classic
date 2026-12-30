@@ -63,7 +63,7 @@ def main():
         root.mkdir(parents=True, exist_ok=True)
         folder = Path(tempfile.mkdtemp(prefix="replay-", dir=root))
         if args.game:
-            replay(args.game, 4, folder)
+            replay(args.game, 8, folder)
         result = check_frames(folder, replay(args.client, 1, folder))
     else:
         parser.error("指定 --client 和可选的 --game，或指定 --frames 和 --log")

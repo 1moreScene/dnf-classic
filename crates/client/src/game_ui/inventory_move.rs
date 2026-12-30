@@ -12,6 +12,9 @@ use dnf_protocol::{
     inventory::{EQUIPMENT_SLOTS, QUICK_ITEM_SLOTS, equipment_bag_slot},
 };
 
+#[cfg(test)]
+mod gunner_switch;
+
 /// A42FAF 和 449CC4 共用设置表的六个快捷物品动作。
 pub(super) const ITEM_ACTIONS: std::ops::Range<usize> = 32..38;
 

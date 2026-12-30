@@ -85,6 +85,10 @@ class TrainingSession(unittest.TestCase):
     def prepare_dojo(self, capture_loading=False):
         """预置角色位置和副本权限，走到风振前通过二级菜单入场。"""
         self.prepare(10000).close()
+        return self.enter_dojo(capture_loading)
+
+    def enter_dojo(self, capture_loading=False):
+        """为本用例已创建的角色开放修炼道场，沿正式城镇入口入场。"""
         with closing(mysql_database.Session(self.db)) as db, db:
             db.execute('UPDATE characters SET level=60')
             db.execute('INSERT INTO character_area SELECT character_id,2,0,776,260,5 FROM characters')
@@ -98,6 +102,69 @@ class TrainingSession(unittest.TestCase):
             events += mark('loading')
         events += [dict(type='wait_server')] + mark('base')
         return events
+
+    def test_revolver_contacts(self):
+        """男漫游的左轮多重爆头和踏射。"""
+        self.check_revolver_contacts(2, 31115)
+
+    def test_spriggan_contacts(self):
+        """女漫游的左轮多重爆头和钉刺射。"""
+        self.check_revolver_contacts(5, 31116)
+
+    def check_revolver_contacts(self, job, weapon):
+        """队员碰撞收尾后，多目标射击和抓取追射都应对各自的练习怪逐发结算。"""
+        from reference_pvf import Archive
+        from reference_gunner_melee_exe import skill_data
+        archive = Archive.open(ROOT / 'dnf-client/Script.pvf')
+        root = 'skill/gunner' if job == 2 else 'skill/atgunner'
+        _, _, multi = skill_data(archive, f'{root}/multiheadshot.skl')
+        _, _, grab = skill_data(archive, f'{root}/punisher.skl')
+        # 多重爆头按枪种取列，左轮是第一种。抓取追射取各自 SKL 的第零列。
+        counts = {'KeyQ': multi[4], 'KeyW': grab[0]}
+        self.db = self.root / 'characters.json'
+        with closing(self.peer()) as peer:
+            peer.roster()
+            peer.create('左轮练习', job)
+        with closing(mysql_database.Session(self.db)) as db, db:
+            db.execute('UPDATE characters SET grow_type=17')
+            db.execute('DELETE FROM character_skills')
+            for skill, slot in [(72, 216), (6, 217)]:
+                db.execute('INSERT INTO character_skills SELECT character_id,?,20 FROM characters', (skill,))
+                db.execute('INSERT INTO character_skill_slots SELECT character_id,?,? FROM characters',
+                           (skill, slot))
+            db.execute('INSERT INTO character_items(character_id,space,slot,item_id,additional,durability) '
+                       'SELECT character_id,3,9,?,0,35 FROM characters', (weapon,))
+        events = self.enter_dojo()
+        # 无限生命、命中率 100%，避免目标被首发击杀或随机 STUCK 干扰计数。
+        events += select(360, 133, 4) + test_npc.click(515, 190)
+        for key, count in counts.items():
+            if key == 'KeyW':
+                # 无攻速装时先等多重爆头完成收招，确保走近目标的输入生效。
+                events += [dict(type='tick', milliseconds=800)]
+                events += button('open') + press('Delete')
+            events += button('summon') + button('close') + mark(key)
+            if key == 'KeyW' and job == 2:
+                # 默认召唤点在踏射起手范围外，向右走近后再抓取。
+                events += walk('Right', 300) + [dict(type='tick', milliseconds=60)]
+            # 每 100 毫秒取样。只发动一次技能，多重爆头从准备段结束前开始连续点按方向。
+            for ms in range(0, 3500, 100):
+                tap = key if ms == 0 else None
+                if key == 'KeyQ' and 300 <= ms < 100 + 300 * count:
+                    tap = 'ArrowRight'
+                for frame in range(5):
+                    if tap and frame in (0, 2):
+                        events.append(dict(type='physical_key_state', key=tap, down=frame == 0))
+                    events.append(dict(type='tick', milliseconds=20))
+                events += mark(key + str(ms + 100))
+        frames = self.replay(events)['checkpoints']
+        for key, count in counts.items():
+            with self.subTest(key=key):
+                steps = [frames[key + str(ms)]['dungeon'] for ms in range(100, 3501, 100)]
+                if key == 'KeyW':
+                    self.assertTrue(any(s['battle']['monsters'][0]['state'] == 'Held' for s in steps))
+                damage = [frames[key]['dungeon']['training']['damage']]
+                damage.extend(step['training']['damage'] for step in steps)
+                self.assertEqual(sum(b > a for a, b in zip(damage, damage[1:])), count, damage)
 
     def test_training_reentry(self):
         """首次校验资源时仍能画出城镇。回城后再次使用同一个菜单，复用已挂载的场景。"""

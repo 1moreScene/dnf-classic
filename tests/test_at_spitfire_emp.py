@@ -3,9 +3,12 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from capstone import Cs, CS_ARCH_X86, CS_MODE_32
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
 from at_spitfire_emp_evidence import OUTPUT, evidence
+from gunner_common_evidence import ROOT, load_pe, original_pvf
+from reference_ani import parse
 
 
 class EmpObjects(unittest.TestCase):
@@ -44,6 +47,37 @@ class EmpObjects(unittest.TestCase):
         self.assertEqual([row[1] for row in phases[:5]], [0, -71, -95, -90, -90])
         self.assertEqual([row[2] for row in phases], [0] * 5 + list(range(1, 17)))
         self.assertEqual([row[0] for row in phases if row[3]], [3281])
+
+    def test_discharge_graphics(self):
+        """补查计时回放跳过的放电分支及图形资源，区分初次电场、放电和爆炸。"""
+        raw, _, _, offset = load_pe(ROOT / 'raw-exe/DNF.exe')
+        decoder = Cs(CS_ARCH_X86, CS_MODE_32)
+
+        def calls(start, end):
+            """保留所有直接调用和虚表槽，检查物件与特效实际走的入口。"""
+            code = raw[offset(start):offset(end)]
+            return [i.op_str.split(' + ')[-1].rstrip(']') for i in decoder.disasm(code, start)
+                    if i.mnemonic == 'call']
+
+        self.assertEqual(calls(0x665068, 0x665314), [
+            '0x198', '0x600f60', '0x548e20', '0x118', '0x92b830',
+            '0x401e80', '0xb305f0', '0xade330', '0x401e80', '0x4a1690',
+            '0x9c', '0x98', '0x8c', '0xcc', '0xc8', '0x51f090',
+            '0x401e80', '0xb305f0', '0xade330', '0xcc', '0x401e80', '0x4a1690',
+            '0xa0', '0x9c', '0x98', '0x8c', '0xcc', '0xc8', '0x51f090',
+        ])
+        self.assertEqual(calls(0x663D40, 0x663D76), ['0x4aae90', '0x170'])
+        source = original_pvf()
+
+        def boxes(name):
+            """读取每帧攻击框数，独立放电图形不可重复触发母体命中。"""
+            data = source.read(f'passiveobject/character/gunner/animation/empstorm/{name}.ani')
+            return [sum(b['tag'] == '[ATTACK BOX]' for b in f['boxes']) for f in parse(data)['frames']]
+
+        self.assertEqual(boxes('emp_bomb_bottom1'), [0]*4 + [1]*4 + [0]*5)
+        self.assertEqual(boxes('emp_bomb_sub'), [3]*10)
+        for name in ['elec_floor_dodge'] + [f'elec_dodge{i}' for i in range(1, 9)]:
+            self.assertFalse(any(boxes(name)), name)
 
     def test_detach(self):
         """直接来源、同根另一母弹、其他角色三种情形分别覆盖控制和观察席。"""

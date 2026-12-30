@@ -176,6 +176,10 @@ pub(crate) mod ranger_rapid;
 mod slide;
 #[cfg(test)]
 mod learning_tests;
+#[cfg(test)]
+mod switch_common_tests;
+#[cfg(test)]
+mod switch_profession_tests;
 pub(in crate::jobs) mod windmill;
 pub(in crate::jobs) mod at_ranger_sonic;
 pub(super) use shooting::{GunResources, Gunner};

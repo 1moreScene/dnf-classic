@@ -13,6 +13,7 @@ sys.path[:0] = [str(ROOT / 'tests'), str(ROOT / 'tools')]
 from exe_disasm import load_pe
 from item_script_research import registry, decode
 from passive_lifecycle_evidence import registered_constructors
+from reference_ani import parse
 from reference_pvf import Archive
 
 DOWNLOADS = Path.home() / 'Downloads'
@@ -78,8 +79,14 @@ class TacticalEvidence(unittest.TestCase):
                 if target:
                     self.assertEqual(unpack_from('<I', raw, off(table + slot))[0], target)
         self.assertEqual(raw[off(0x71844A):off(0x718450)], bytes.fromhex("ff93cc020000"))
+        # 角色附层按从右到左的压栈顺序传入 Y=0、X=83，出现和消失共用 +104。
+        self.assertEqual(unpack_from('<I', raw, off(0xDF2844 + 0x104))[0], 0x4BBD80)
+        for args, call in [(0x7186ED, 0x7186F8), (0x71F9E4, 0x71F9EF)]:
+            self.assertEqual(raw[off(args):off(args)+4], bytes.fromhex("6a006a53"))
+            self.assertEqual(raw[off(call):off(call)+6], bytes.fromhex("ff9204010000"))
         for call, target in [
             (0x6FFCC9, 0x4FA3A0), (0x66881D, 0x4FA3A0), (0x70AAC4, 0x4FA3A0),
+            (0x70AB3C, 0x4BA680), (0x70AB62, 0x51F090), (0x70AB87, 0x4FF0B0), (0x70AB9B, 0x4FF050),
             (0x718851, 0x4FA3A0), (0x725591, 0x4F8E50), (0x66246B, 0x4FAF50),
             (0x67F2A7, 0x6FFB30), (0x600E2A, 0x67F4F0),
         ]:
@@ -87,6 +94,23 @@ class TacticalEvidence(unittest.TestCase):
                 self.assertEqual(raw[off(call)], 0xE8)
                 self.assertEqual(call + 5 + unpack_from('<i', raw, off(call) + 1)[0], target)
 
+    def test_c4_hit(self):
+        """命中图形按三帧原延迟结束，附着的循环动画保留给炸弹。"""
+        path = 'character/gunner/effect/animation/c4remote/hit.ani'
+        raw = self.source.read(path)
+        self.assertEqual(self.game.read(path), raw)
+        hit = parse(raw)
+        self.assertFalse(any(p['tag'] == '[LOOP]' and p['value']['value']
+                             for p in hit['global_parameters']))
+        self.assertEqual([p['value']['value'] for frame in hit['frames'] for p in frame['parameters']
+                          if p['tag'] == '[DELAY]'], [70, 70, 70])
+        self.assertFalse(any(frame['boxes'] for frame in hit['frames']))
+        path = 'passiveobject/character/gunner/animation/c4remote/attacheffect.ani'
+        raw = self.source.read(path)
+        self.assertEqual(self.game.read(path), raw)
+        attached = parse(raw)
+        self.assertTrue(any(p['tag'] == '[LOOP]' and p['value']['value']
+                            for p in attached['global_parameters']))
 
     def test_scope_alpha(self):
         """执行 67E481…67E4A2 验证保留底色，并核对准星三个 IMG 的原始四角像素。"""

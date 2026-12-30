@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 from gunner_common_evidence import Archive, OriginalGameWindows, original_pvf, registry
 from gunner_mechanic_gseries_apc import collect
+from reference_ani import parse
 
 
 def tables(raw, pvp):
@@ -114,6 +115,24 @@ class TestGunnerMechanicGSeries(unittest.TestCase):
         assert [Path(r["path"]).stem for r in objects] == ["g1", "g1bullet", "g2manager", "g2", "g3manager", "g3"]
         for row in objects:
             assert project.read(row["path"]) == source.read(row["path"])
+        cls.graphics = {}
+        for name in ("g1/attack2", "g1/transformeffect", "g2/transformeffect"):
+            path = f"passiveobject/character/gunner/animation/{name}.ani"
+            raw = source.read(path)
+            assert project.read(path) == raw
+            cls.graphics[name] = parse(raw)
+
+    def test_graphics(self):
+        """原版枪口与改装使用一次性图形。动画时长独立于主机待机和弹体爆炸。"""
+        for name, animation in self.graphics.items():
+            with self.subTest(name=name):
+                self.assertFalse(any(p["tag"] == "[LOOP]" and p["value"]["value"]
+                                     for p in animation["global_parameters"]))
+                frames = animation["frames"]
+                delays = [p["value"]["value"] for f in frames for p in f["parameters"]
+                          if p["tag"] == "[DELAY]"]
+                self.assertEqual(delays, [60 if name == "g1/attack2" else 50] * 3)
+                self.assertFalse(any(f["boxes"] for f in frames))
 
     def check_columns(self, machine, levels):
         """检查两种场景、技能等级、关联技能未学和人为修改后每一字节的变化。"""

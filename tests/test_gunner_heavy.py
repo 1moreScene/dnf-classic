@@ -16,6 +16,27 @@ from reference_pvf import Archive
 
 
 class GunnerHeavy(unittest.TestCase):
+    def test_gatling_follow_up(self):
+        """隔离 402180 的数值读取，执行原 702A7B 对攻击、跳跃和技能 12 的允许判断。"""
+        m = OriginalGameWindows()
+        owner = m.manager + 0x1000
+        m.cpu.mem_write(0x402180, bytes.fromhex("8b01c3"))
+        for skill, phase, enabled in [(12, 0, False), (12, 1, True), (12, 2, False), (13, 1, False)]:
+            m.write(owner + 0x3414, skill)
+            m.write(owner + 0x35B8, phase)
+            for offset in [0x2304, 0x2330]:
+                m.write(owner + offset, 0)
+            m.cpu.reg_write(UC_X86_REG_ESI, owner)
+            m.cpu.reg_write(UC_X86_REG_ESP, m.stack)
+            stop = 0x702AB2 if enabled else 0x702B00
+            m.cpu.emu_start(0x702A7B, stop, count=64)
+            self.assertEqual(m.cpu.reg_read(UC_X86_REG_EIP), stop)
+            for offset in [0x2304, 0x2330]:
+                self.assertEqual(m.read(owner + offset), int(enabled))
+            if enabled:
+                args = m.cpu.reg_read(UC_X86_REG_ESP)
+                self.assertEqual((m.read(args), m.read(args + 4)), (12, 1))
+
     def test_atgunner_scripts(self):
         """女枪从自己的 CHR、学习表和地下城列读取，不能只改枪口层和语音。"""
         pvf = Archive.open(ROOT / 'dnf-client/Script.pvf')
