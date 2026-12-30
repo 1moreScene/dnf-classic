@@ -16,7 +16,8 @@
 | `[searching information]` | 9163FB 写入任务 +241，9893E0 对值为零的任务隐藏追踪复选框。未声明时允许追踪。 |
 | `[job]`、`[grow type]`、`[target character]` | 旧职业、转职限制与可重复的职业、转职、觉醒三元组。−1 表示该项无限制 |
 | `[level]`、`[PVP RANK]`、`[creature kind]`、`[creature level]` | 等级区间、决斗等级下限、宠物种类及等级 |
-| `[job change quest]`、`[grow number]` | 任务分类中的转职、觉醒、宠物进化、副职业标志，以及成长编号 |
+| `[job change quest]` | 9153A3..9153CA 写入任务 +88。转职、觉醒、宠物进化和副职业共用这个字段。5522E0 优先判定活动任务，非活动且值为 1 时进入转职分类 |
+| `[grow number]` | 916414..916432 写入 +244。转职首项的视频序号从 0 起，缺省 −1 时不预览。文件号为当前职业号 × 4 加此值。与限制职业的 `[grow type]`、交付时奖励的转职编号分别读取。见[转职任务的视频预览](../../../resources/quest.md#转职任务的视频预览) |
 | `[pre required quest]`、`[collision quest]`、`[relation quest]` | 前置组内全满足，组间任选一组。互斥项排除进行中或已完成任务。关联任务号独立保存 |
 | `[type]`、`[sub type]`、`[int data]` | 七类目标见下表。没有子类型时保留缺省状态 |
 | `[appear map]` | 地下城编号、第二列（本版有效声明均为 -1）、任务地图编号、出现概率。四列全为 -1 表示无规则。参考服将 0 至 99 的随机整数与末列作小于或等于比较，命中后替换一个未选为领主房的候选格。详见[任务迷宫](../../../resources/quest.md#任务迷宫难度和入场物品) |
@@ -123,10 +124,10 @@
 | [first level] | 1 | 1 | sample/questsample.qst:173 | 词法识别；语义待验证 |
 | [gold multiple] | 1471 | 1471 | quest/screamingcave(new)/cavef_01_02.qst:42 | 词法识别；语义待验证 |
 | [grade] | 2103 | 2103 | quest/epic/1-6.qst:1 | 词法识别；语义待验证 |
-| [grow number] | 23 | 23 | quest/cchange/as1.qst:52 | 词法识别；语义待验证 |
+| [grow number] | 23 | 23 | quest/cchange/as1.qst:52 | 职业内的转职预览序号，A76FFB..A77029 计算视频号和标题帧 |
 | [grow type] | 2103 | 2103 | quest/epic/1-6.qst:11 | 词法识别；语义待验证 |
 | [int data] | 2105 | 2103 | quest/epic/1-6.qst:23 | 词法识别；语义待验证 |
-| [job change quest] | 281 | 281 | quest/epic job/holyorder_7.qst:5 | 词法识别；语义待验证 |
+| [job change quest] | 281 | 281 | quest/epic job/holyorder_7.qst:5 | 任务分类标志，值为 1 且非活动任务时再检查转职预览条件 |
 | [job] | 2099 | 2099 | quest/epic/1-6.qst:9 | 词法识别；语义待验证 |
 | [level] | 2102 | 2102 | quest/epic/1-6.qst:13 | 词法识别；语义待验证 |
 | [light condition message] | 1 | 1 | sample/questsample.qst:169 | 词法识别；语义待验证 |

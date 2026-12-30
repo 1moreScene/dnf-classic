@@ -251,6 +251,7 @@ pub(super) fn load(root: &Path) -> Result<(Database, HashSet<String>)> {
         "npc-dialog-audio.json",
         "quest-audio.json",
         "class-change-audio.json",
+        "class-change-video-audio.json",
         "tutorial-audio.json",
         "throw-audio.json",
         "dungeon-audio.json",

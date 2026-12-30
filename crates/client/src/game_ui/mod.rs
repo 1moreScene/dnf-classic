@@ -207,6 +207,7 @@ impl GameUi {
         assets.mount("npc-skill-resources.json")?;
         assets.mount("town-guide-resources.json")?;
         assets.mount("quest-dialog-resources.json")?;
+        assets.mount("class-change-video-resources.json")?;
         assets.mount("quest-slot-resources.json")?;
         assets.mount("quest-selection-resources.json")?;
         assets.mount("item-info-resources.json")?;
@@ -580,6 +581,9 @@ impl GameUi {
     /// 公共控件事件交给所属窗口；页签状态保存在窗口实例中，地图重建不会重置选择。
     pub fn events(&mut self, events: &[UiEvent], scene: &Scene, assets: &Assets) -> Result<bool> {
         if self.npc_dialog.is_some() {
+            if let Some(changed) = self.class_change_video_events(events, scene) {
+                return Ok(changed);
+            }
             if let Some(handle) = self.manager.find(WindowKind::Popup(129)) {
                 for e in events {
                     if matches!(e.kind, EventKind::Clicked)

@@ -285,6 +285,7 @@ def verify(root, *, windows=False):
                 'Script.pvf', 'ChannelScript.pvf', 'native/ui-numbered-override.str'}
     required.update(f'{name}-resources.json' for name in DUNGEON_IMAGES)
     required.update(f'{name}-resources.json' for name in EXTRA_IMAGES)
+    required.update(('class-change-video-resources.json', 'class-change-videos.json', 'class-change-video-audio.json'))
     required.update(f'{name}-audio.json' for name in SKILL_GROUPS)
     required.add('gunner-mechanic-spirit-audio.json')
     required.update(f'{name}.json' for name in DUNGEON_AUDIO)

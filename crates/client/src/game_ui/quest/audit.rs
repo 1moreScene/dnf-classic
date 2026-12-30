@@ -30,7 +30,7 @@ fn click(scene: &Scene, name: &str) -> Result<UiEvent> {
 }
 
 /// 从列表进入详情，逐段推进 107，核对选择奖励与确认命令。
-fn dialog(
+pub(super) fn dialog(
     ui: &mut GameUi,
     a: &mut Assets,
     font: &mut Font,
@@ -48,6 +48,16 @@ fn dialog(
     let mut list = screen(a)?;
     ui.draw_quests(&mut list, a, font)?;
     ui.quest_events(&[click(&list, &format!("quest:row:{id}"))?], a, 0)?;
+    // 首次转职先走原右键跳过路径，再审计同一任务的 107 号对白。
+    if ui.previewing_class() {
+        let mut preview = screen(a)?;
+        let handle = ui.manager.find(WindowKind::Popup(107)).context("转职委托")?;
+        ui.build_dialog_window(&mut preview, a, font, ui.manager.window(handle)?)?;
+        preview.right_mouse(true);
+        preview.right_mouse(false);
+        ui.events(&preview.drain_events(), &preview, a)?;
+        ensure!(!ui.previewing_class(), "转职视频未跳过");
+    }
     let mut detail = screen(a)?;
     ui.draw_quests(&mut detail, a, font)?;
     let action = if finish { "finish" } else { "accept" };

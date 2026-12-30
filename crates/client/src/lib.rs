@@ -46,5 +46,6 @@ pub mod strings;
 pub mod tabs;
 mod touch_pad;
 pub mod town;
+mod video;
 pub mod window;
 pub mod worldmap;

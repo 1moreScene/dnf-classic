@@ -18,6 +18,7 @@ pub(crate) const TRACK_LIMIT: usize = 3;
 pub(crate) const ACTIVE_LIMIT: usize = 10;
 mod repeat;
 mod reward;
+mod video;
 #[cfg(test)]
 mod audit;
 
@@ -54,6 +55,7 @@ pub(crate) struct QuestWindow {
     start: usize,
     list_start: usize,
     pub(super) dialog: Option<QuestDialog>,
+    pub(super) video: Option<video::ClassChangeVideo>,
     pub(crate) active: BTreeMap<u16, u32>,
     pub(crate) order: Vec<u16>,
     offers: BTreeMap<u32, Vec<u16>>,
@@ -580,6 +582,7 @@ impl GameUi {
         self.quest.confirm_giveup = None;
         self.quest.owner = None;
         self.quest.dialog = None;
+        self.quest.video = None;
         self.quest.list_start = 0;
         self.quest.start = 0;
         self.quest.selected = None;
@@ -852,6 +855,7 @@ impl GameUi {
         };
         let text = assets.script_text(message)?;
         if self.open_dialog_lines(assets, &text, npc, now, None)? {
+            self.prepare_class_change_video(assets, id, now);
             self.quest.dialog = Some(QuestDialog {
                 id,
                 finish: self.quest.active.contains_key(&id),

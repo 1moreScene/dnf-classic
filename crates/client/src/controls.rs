@@ -943,7 +943,9 @@ impl Scene {
                         rgba: [r, g, b, state.alpha], ..Default::default()
                     });
                     // PTL 可直接引用 IMG。平铺、地图列和描边的范围超出原图，保留各自的裁剪。
-                    if self.touch_controls && let Some(sprite) = self.touch_sprites.get(&index) {
+                    if let Some((id, sprite)) = &self.video_frame && id.index() == index {
+                        canvas.sprite_anchored(sprite, position, offset, style);
+                    } else if self.touch_controls && let Some(sprite) = self.touch_sprites.get(&index) {
                         canvas.sprite_anchored(sprite, position, offset, style);
                     } else if let Some(sprite) = assets.sprite_if_visible(&image_ref.path, image_ref.frame, |trim, size| {
                         tiled || tile || outline.is_some() || canvas.frame_visible(trim, size, position, offset, style)

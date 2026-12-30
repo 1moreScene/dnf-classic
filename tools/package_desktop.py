@@ -18,7 +18,7 @@ MAC = "macos-arm64"
 WIN = "windows-x64"
 PATTERNS = ["*.json", "Script.pvf", "ChannelScript.pvf", "audio.xml", "native/*.str",
             "native/*.json", "Strings/*.txt", "Fonts/*.ttf", "Fonts/*.ttc",
-            "ImagePacks2/*.npk", "SoundPacks/*.npk", "Music/*.ogg"]
+            "ImagePacks2/*.npk", "SoundPacks/*.npk", "Music/*.ogg", "Video/ClassChange*.avi"]
 
 
 def stage_resources(dest, windows):

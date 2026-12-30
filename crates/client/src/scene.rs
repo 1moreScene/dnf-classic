@@ -329,6 +329,8 @@ pub struct Scene {
     pub(crate) sprite_styles: std::collections::BTreeMap<usize, crate::canvas::SpriteStyle>,
     /// 触屏面板和无图按钮共用控件的层次、透明度、位置及裁剪。
     pub(crate) touch_sprites: std::collections::BTreeMap<usize, crate::assets::Sprite>,
+    /// 活动视频和普通图像共用画布、裁剪与纹理生命周期。
+    pub(crate) video_frame: Option<(ControlId, crate::assets::Sprite)>,
     /// 人物状态先于 HUD 生成，触屏模式在主界面按优先级和展开状态统一排版。
     pub(crate) touch_statuses: Vec<crate::game_ui::TouchStatus>,
     /// 余次、弹药等 CustomUI 数据只在当前帧等待触屏物品栏确定上沿。
@@ -679,6 +681,7 @@ impl Scene {
             jitter_images: Default::default(),
             sprite_styles: Default::default(),
             touch_sprites: Default::default(),
+            video_frame: None,
             touch_statuses: Default::default(),
             touch_counted_gauges: Default::default(),
             touch_status_controls: Default::default(),

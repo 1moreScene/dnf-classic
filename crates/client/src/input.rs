@@ -301,6 +301,14 @@ impl Scene {
         if self.defer_button(false, down) {
             return;
         }
+        // A7BAE8 播放器在按下时消费右键，弹出对白或更高模态层后失去捕获。
+        if let Some((id, _)) = &self.video_frame && id.index() >= self.modal_start {
+            self.right_pressed = false;
+            if down && self.window_focused {
+                self.emit(id.index(), EventKind::RightClicked);
+            }
+            return;
+        }
         if down {
             self.dismiss_popup = self.popup_press(self.hit_record().as_ref());
             self.right_pressed =

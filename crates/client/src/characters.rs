@@ -5595,6 +5595,10 @@ impl CharacterFlow {
         }
         if self.state.page == Page::Town {
             self.dirty |= self.game_ui.tick_store(scene.elapsed_ms);
+            if self.game_ui.tick_class_change_video(scene) {
+                self.dirty = true;
+                self.show_quest_notice(assets)?;
+            }
             if let Some(order) = self.game_ui.tick_disjoint(
                 assets, scene, !self.state.pending && self.state.modal.is_none() && self.worldmap.is_none(),
                 &mut self.state.modal, &mut self.dirty,

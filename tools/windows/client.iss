@@ -41,6 +41,7 @@ Source: "..\..\dnf-client\Fonts\*.otf"; DestDir: "{app}\dnf-client\Fonts"; Flags
 Source: "..\..\dnf-client\ImagePacks2\*.npk"; DestDir: "{app}\dnf-client\ImagePacks2"; Flags: ignoreversion
 Source: "..\..\dnf-client\SoundPacks\*.npk"; DestDir: "{app}\dnf-client\SoundPacks"; Flags: ignoreversion
 Source: "..\..\dnf-client\Music\*.ogg"; DestDir: "{app}\dnf-client\Music"; Flags: ignoreversion nocompression
+Source: "..\..\dnf-client\Video\ClassChange*.avi"; DestDir: "{app}\dnf-client\Video"; Flags: ignoreversion nocompression
 
 [Icons]
 Name: "{group}\DNF Classic"; Filename: "{app}\dnf-client.exe"; WorkingDir: "{app}"; Check: not VerifyPackage

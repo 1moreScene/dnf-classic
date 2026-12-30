@@ -31,6 +31,8 @@ def quest_selection_resources(client, output):
 
 def quest_resources(client, output):
     """440646 的转职奖励及 A13F09 的两类非 NPC 头像，仅重包索引实际使用的图集。"""
+    from class_change_video_resources import prepare
+    prepare(client, output)
     build(client, output, {'sprite/interface/' + name + '.img' for name in (
         'questreward', 'apcdialogface', 'monsterdialogface')},
         'quest-dialog-resources.json', [], 'quest_dialog', refresh_manifest=True)

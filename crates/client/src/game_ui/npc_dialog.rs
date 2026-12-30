@@ -444,7 +444,7 @@ impl GameUi {
     }
 
     /// A13380、A16120 将各段编排到同一个 107 号窗，发言者改变才创建对侧窗口。
-    pub(super) fn open_dialog_lines(
+    pub(crate) fn open_dialog_lines(
         &mut self,
         assets: &Assets,
         raw: &str,
@@ -508,9 +508,18 @@ impl GameUi {
         font: &mut Font,
         window: &IRDWindow,
     ) -> Result<()> {
+        // A76760 的画面在两个 107 号窗下层，只随最底下的窗绘制一次。
+        if self.dialog_listener.as_ref().is_none_or(|(handle, _)| *handle == window.handle) {
+            self.draw_quests(scene, assets, font)?;
+            if let Some(video) = &self.quest.video {
+                video.draw(scene, assets, font)?;
+                if self.previewing_class() {
+                    return Ok(());
+                }
+            }
+        }
         if let Some((handle, other)) = &self.dialog_listener {
             if *handle == window.handle {
-                self.draw_quests(scene, assets, font)?;
                 other.draw_pane(scene, assets, font, window, false)?;
                 if self.quest.dialog.is_some() {
                     let id = scene.find("npc-listener:body")?;
@@ -520,14 +529,15 @@ impl GameUi {
                 }
                 return Ok(());
             }
-        } else {
-            self.draw_quests(scene, assets, font)?;
         }
         self.npc_dialog
             .as_ref()
             .context("missing NPC dialog")?
             .build(scene, assets, font, window)?;
         self.quest_dialog_layer(scene, assets, font, window.position)?;
+        if let Some(video) = &self.quest.video {
+            video.replay_button(scene, assets)?;
+        }
         // A0E31C 在首段登记坐标，A7A391 结束模块时清除。两段共用同一组箭头动画。
         if self
             .npc_dialog
@@ -565,6 +575,10 @@ impl GameUi {
 
     /// 跟随窗口实例而非控件的生命周期。取消、退回选角等提前离开不触发完成提示。
     pub fn update_dialog(&mut self, scene: &mut Scene, font: &mut Font) -> Result<()> {
+        if self.previewing_class() {
+            scene.audio.interface_loop(5, None);
+            return Ok(());
+        }
         if let Some(tag) = self.dialog_sound.take() {
             scene.audio.play(tag);
         }
@@ -642,6 +656,9 @@ impl GameUi {
     }
     /// 先展开当前段。读完或取消后经 951000 对应的公共回收队列释放窗口。
     pub fn advance_dialog(&mut self, cancel: bool) -> Result<()> {
+        if !cancel && self.previewing_class() {
+            return Ok(());
+        }
         if let Some(dialog) = self.npc_dialog.as_mut() {
             if !cancel && !dialog.complete {
                 dialog.complete = true;
@@ -698,6 +715,7 @@ impl GameUi {
                 });
             }
             self.quest.dialog = None;
+            self.quest.video = None;
             self.dialog_queue.clear();
             self.dialog_listener = None;
             self.dialog_sound = None;

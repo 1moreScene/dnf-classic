@@ -18,6 +18,27 @@ fn root() -> &'static Path {
     Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client"))
 }
 
+/// A7706C、A7BB81 的三号音乐从原 XML 选取，跳过或结束后回到地图音乐。
+#[test]
+fn class_change_video_bgm() -> Result<()> {
+    let mut audio = AudioProcessor::open(root())?;
+    let map = vec!["M_NPERA".into()];
+    audio.enter_scene(&map, 320, true)?;
+    let mut scene = SceneAudio::default();
+    scene.stage.clone_from(&map);
+    scene.select_bgm(3, Some("M_JOB_GUIDE"));
+    assert_eq!(scene.stage, ["M_JOB_GUIDE"]);
+    audio.change_bgm(&scene.stage, 320)?;
+    assert!(samples(&mut audio, RATE as usize)?.iter().flatten().any(|v| v.abs() > 0.001));
+    let Kind::Music(track) = &audio.tags["M_JOB_GUIDE"].kind else {
+        anyhow::bail!("转职音乐未登记");
+    };
+    assert!(matches!(&audio.music.as_ref().unwrap().tag.kind, Kind::Music(t) if Arc::ptr_eq(t, track)));
+    audio.change_bgm(&map, 320)?;
+    assert_eq!(audio.stage, map);
+    Ok(())
+}
+
 /// 原七号Hell音乐切换仅停地图组；角色/被动对象声音、延迟请求及相同音乐的播放位置均保留。
 #[test]
 fn noirpera_darksteel_audio_scene_priority()->Result<()> {
