@@ -167,7 +167,13 @@ class MonsterAudit(unittest.TestCase):
         self.assertGreaterEqual(len({r[3] for r in cases if elite(r)}), 161)
         for r in results:
             if elite(r['case']) and r['case'][-1] != 8:
-                self.assertTrue(r['natural']['states'] or any(p['states'] for p in r['probes']), r['case'])
+                if r['case'][3] == 56110:
+                    # Action.ai 只返回 -1。Event.ai 要求有效受击，区分目标状态和 150 的距离边界。
+                    self.assertFalse(r['natural']['states'] or any(p['states'] for p in r['probes']))
+                    self.assertEqual(r['counters'], [[7, 40, False, 8], [8, 40, False, 0],
+                                                     [0, 150, False, 11], [0, 151, False, 5]])
+                else:
+                    self.assertTrue(r['natural']['states'] or any(p['states'] for p in r['probes']), r['case'])
         slots = {(r['case'][3], s['slot']): s for r in results for s in r['slots']}
         pvf = Archive.open(ROOT / "dnf-client/Script.pvf")
         for (mob, slot), skill in slots.items():

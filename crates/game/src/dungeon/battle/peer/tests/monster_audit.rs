@@ -64,6 +64,9 @@ fn simulate_room(
     );
     battle.summons.emitted.clear();
     let mut states = BTreeSet::new();
+    if forced.is_none() && let Some(m) = battle.monsters.first_mut() {
+        m.audit_attack_entries = Some(Default::default());
+    }
     let mut objects = BTreeMap::new();
     let mut last_actions = BTreeMap::new();
     let mut summoned = BTreeMap::new();
@@ -266,7 +269,9 @@ fn simulate_room(
         }
     }
     Ok(
-        json!({"exited":exit.is_some(),"states":states,"delta":displacement,"ms":exit.unwrap_or(elapsed),"observed_ms":elapsed,"attack_boxes":boxes,
+        json!({"exited":exit.is_some(),"states":states,
+        "mapped":battle.monsters.first().map(|m|&m.audit_replaced_entries),
+        "entries":battle.monsters.first().and_then(|m|m.audit_attack_entries.as_ref()),"delta":displacement,"ms":exit.unwrap_or(elapsed),"observed_ms":elapsed,"attack_boxes":boxes,
         "player_hp_loss":initial_hp.saturating_sub(player.runtime.hp.value),
         "objects":objects.into_values().collect::<Vec<_>>(),"last_actions":last_actions.into_values().collect::<Vec<_>>(),"throw_slots":throw_slots,"emitted":battle.summons.emitted,"moving":moved,"graphics":graphics,"summoned":summoned.into_values().collect::<Vec<_>>(),"circles":circles.len()}),
     )
@@ -324,25 +329,77 @@ pub(super) fn inspect(
     case: [u16; 6],
 ) -> Result<Value> {
     let (room, info) = audit_room(pvf, maps, case, 0)?;
-    let mut battle = Battle::load(pvf, maps, &room, false, 0)?;
+    inspect_instance(pvf, player, case, &room, info, || Battle::load(pvf, maps, &room, false, 0))
+}
+
+/// 隔离回放只借用碰撞图与出生坐标，普通 MAP 的实际摆放和通知校验照旧。
+fn inspect_isolated(
+    pvf: &Archive,
+    maps: &MapCatalog,
+    player: &mut PlayerCharacter,
+    case: [u16; 6],
+) -> Result<Value> {
+    let (room, info, data, position) = isolated_template(pvf,maps,case)?;
+    let basis = i32::from(info.monster_level);
+    inspect_instance(pvf, player, case, &room, info.clone(), || {
+        let mut battle = Battle::load(pvf, maps, &room, false, 0)?;
+        // 同一来源与房间按同一基准等级校验 16h，不能继承借用场地的等级。
+        battle.summon_basis = basis;
+        battle.monsters.push(Monster::spawn(data.clone(), info.clone(), position, true, 0)?);
+        Ok(battle)
+    })
+}
+
+/// 地图只提供碰撞和出生坐标。模板编号和等级独立于原 MAP 的摆放行。
+fn isolated_template(pvf:&Archive,maps:&MapCatalog,case:[u16;6]) -> Result<(Room,MapMonster,Arc<Template>,[i32;3])> {
+    let (mut room, info) = audit_room(pvf, maps, case, 0)?;
+    let MapInfo::Create(start) = &mut room.start.info else { unreachable!() };
+    start.monsters.clear();
+    let mut difficulty = MonsterDifficulty::without_dungeon();
+    difficulty.basis = i32::from(info.monster_level);
+    difficulty.dungeon_index = Some(case[0]);
+    let data = Arc::new(Template::load(
+        pvf, &maps.monster_resources.paths, &info, &maps.monster_tables,
+        &maps.monster_resources, Origin::Map(difficulty, 0),
+    )?);
+    let position = maps.maps[&case[1]].map.dungeon.placement(info.list_index)
+        .context("缺少测试地图坐标")?.position;
+    Ok((room, info, data, position))
+}
+
+/// 两种场地共用同一更新、动作时钟和记录，复测时重新建立整个战斗实例。
+fn inspect_instance(
+    pvf: &Archive,
+    player: &mut PlayerCharacter,
+    case: [u16; 6],
+    room: &Room,
+    info: MapMonster,
+    load: impl Fn() -> Result<Battle>,
+) -> Result<Value> {
+    let mut battle = load()?;
     let mut slots = vec![];
+    let follow = std::env::var_os("MONSTER_SLOT_FOLLOWUP").is_some();
     if let Some(m) = battle.monsters.first() {
-        let (data, pos, hostile) = (m.data.clone(), m.position(), m.hostile);
+        let data = m.data.clone();
         for (i, s) in data.skills.iter().enumerate() {
+            if follow {
+                slots.push(json!({"slot":s.index,"enabled":s.enabled}));
+                continue;
+            }
             let mut plays = vec![];
             for right in [false, true] {
-                battle.monsters =
-                    vec![Monster::spawn(data.clone(), info.clone(), pos, hostile, 0)?];
+                // 每个方向都从零开始。上一轮留下的角色附层、召唤和待处理动作不能回拨。
+                let mut copy = load()?;
+                let mut target = actor(pvf, 11, [0; 3])?;
                 plays.push(
-                    simulate(pvf, &room, &mut battle, player, Some((i, right)), None)
+                    simulate(pvf, room, &mut copy, &mut target, Some((i, right)), None)
                         .with_context(|| format!("攻击 {} 朝右 {right}", s.index))?,
                 );
             }
-            slots.push(json!({"slot":s.index,"enabled":s.enabled,"body":s.motion.body,"bindings":s.motion.creations.len(),"plays":plays}));
+            slots.push(json!({"slot":s.index,"enabled":s.enabled,"body":s.motion.body,"looping":s.motion.clip.looping,"bindings":s.motion.creations.len(),"plays":plays}));
         }
-        battle = Battle::load(pvf, maps, &room, false, 0)?;
     }
-    let natural = simulate(pvf, &room, &mut battle, player, None, None)?;
+    let natural = simulate(pvf, room, &mut battle, player, None, None)?;
     let mut probes = Vec::new();
     let mut reactions = Vec::new();
     // 旧式 MOB 的发动率和前后外框分别判定。保留第一轮结果，另测不同距离和种子。
@@ -362,11 +419,27 @@ pub(super) fn inspect(
     if (expanded || (palace && !missing.is_empty()) || natural["states"] == json!([])) && !slots.is_empty() {
         let mut samples=vec![(17,40,0),(79,120,0),(219,10,0),(321,60,0)];
         if expanded {samples.extend([(53,160,45),(149,140,-45)]);}
+        // 仅对已有范围、实际启动且未观测的原生槽追加边界与低概率样本，不给关闭的技能改开关。
+        if follow {
+            // 补测远距边界与横向转身。每次重新装入实例，记录嵌套状态 8 的时间。
+            samples = vec![(13, 15, 0), (36, 48, 0), (44, 80, 0), (133, 145, 0),
+                (84, 190, 0), (59, 281, 0), (186, 315, 0), (285, 375, 0)];
+            // 对低概率、近身及同帧改态的未观测行补测。只改变相对站位和初始种子。
+            if matches!(battle.monsters[0].info.monster_index,1076|1085|1092|50088|55009) {
+                samples.extend((1..=32).flat_map(|seed|[(seed,45,0),(seed,75,0)]));
+            }
+        } else if std::env::var_os("MONSTER_SLOT_PROBES").is_some() {
+            let m=&battle.monsters[0];
+            if m.data.action.is_none() && m.data.skills.iter().any(|s|missing.contains(&(s.index as u64))
+                && m.data.attack_kinds.get(s.index).is_some_and(|k|k.parameters[0]>0. || k.parameters[1]>0.)) {
+                samples.extend([(2,0,0),(31,70,10),(181,195,0),(7,210,0),(111,260,0),(113,295,25),(5,45,0),(18,100,0),(19,65,0)]);
+            }
+        }
         if std::env::var_os("CHARNAK_REACTIONS").is_some() {
             for &(seed, distance, dy) in &samples {
-                let mut copy = Battle::load(pvf, maps, &room, false, 0)?;
+                let mut copy = load()?;
                 let mut target = actor(pvf, 11, [0; 3])?;
-                let mut play = simulate_room(pvf, &room, &mut copy, &mut target, None,
+                let mut play = simulate_room(pvf, room, &mut copy, &mut target, None,
                     Some((seed, distance, dy)), true)
                     .with_context(|| format!("距离 {distance} 纵向 {dy} 种子 {seed}"))?;
                 play["seed"] = json!(seed);
@@ -380,24 +453,41 @@ pub(super) fn inspect(
             samples.extend((1..=24).flat_map(|seed| [(seed, 100, 0), (seed, 220, 0)]));
         }
         for (seed, distance, dy) in samples {
-            battle = Battle::load(pvf, maps, &room, false, 0)?;
+            battle = load()?;
             let mut target = actor(pvf, 11, [0; 3])?;
             let retry = simulate(
                 pvf,
-                &room,
+                room,
                 &mut battle,
                 &mut target,
                 None,
                 Some((seed, distance,dy)),
             )?;
-            probes.push(json!({"seed":seed,"distance":distance,"dy":dy,"states":retry["states"]}));
+            probes.push(json!({"seed":seed,"distance":distance,"dy":dy,"states":retry["states"],"entries":retry["entries"],"mapped":retry["mapped"]}));
             record(&mut missing, &retry);
             if !expanded && (if palace { missing.is_empty() } else { retry["states"] != json!([]) }) {
                 break;
             }
         }
     }
-    Ok(json!({"case":case,"natural":natural,"probes":probes,"reactions":reactions,"slots":slots}))
+    // 单测受击事件的原槽选择。与自然攻击、强制状态回放分列，不伪造物理接触或受伤。
+    let mut counters = vec![];
+    if natural["states"] == json!([]) && probes.iter().all(|p| p["states"] == json!([]))
+        && let Some(prototype) = battle.monsters.first()
+        && native_rtti::ai_hit_event(case[3].into())
+    {
+        for (state, distance) in [(7, 40), (8, 40), (0, 150), (0, 151)] {
+            for stuck in [true, false] {
+                let mut m = Monster::spawn(prototype.data.clone(), info.clone(), prototype.position(), prototype.hostile, 0)?;
+                let [x, y, z] = m.position();
+                m.hit_event([x + distance, y, z], state, ai::Event::Hit(stuck), 20000, || 0, |_| false)?;
+                if let State::Attack(i) = m.state {
+                    counters.push(json!([state, distance, stuck, m.data.skills[i].index]));
+                }
+            }
+        }
+    }
+    Ok(json!({"case":case,"natural":natural,"probes":probes,"reactions":reactions,"counters":counters,"slots":slots}))
 }
 
 /// 每行独立输出，单个模板失败时仍继续检查后续地图。
@@ -410,12 +500,14 @@ fn monster_action_audit() -> Result<()> {
         &Default::default(),
     )?;
     let maps = MapCatalog::load(&pvf)?;
-    let mut player = actor(&pvf, 11, [0; 3])?;
     let cases: Vec<[u16; 6]> = serde_json::from_slice(&std::fs::read(dir.join("cases.json"))?)?;
     let mut output = std::fs::File::create(dir.join("combat.jsonl"))?;
     let mut failures = vec![];
+    let inspect_case = if std::env::var_os("MONSTER_ISOLATED").is_some() {inspect_isolated} else {inspect};
     for case in cases {
-        let report = inspect(&pvf, &maps, &mut player, case)
+        // 前一房间的抓取、异常状态或隐身不能干扰下一房间选敌。
+        let mut player = actor(&pvf, 11, [0; 3])?;
+        let report = inspect_case(&pvf, &maps, &mut player, case)
             .unwrap_or_else(|e| json!({"case":case,"error":format!("{e:#}")}));
         writeln!(output, "{report}")?;
         if report.get("error").is_some() {
@@ -2670,3 +2762,897 @@ fn monster_salvo_burrow_height() -> Result<()> {
     }
     Ok(())
 }
+
+/// 7F14D0 从普通怪物移动入口起跳。两席重放 05 的三阶段，空目标时也要完整落地。
+#[test]
+fn monster_ai_spider_jump() -> Result<()> {
+    use crate::character::state::JumpPhase;
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let maps = MapCatalog::load(&pvf)?;
+    for case in [[32, 4405, 2, 420, 42, 0], [32, 4413, 0, 421, 42, 0], [32, 4420, 6, 422, 45, 3]] {
+        let (room, _) = audit_room(&pvf, &maps, case, 0)?;
+        let mut local = Battle::load(&pvf, &maps, &room, false, 0)?;
+        let mut remote = Battle::load(&pvf, &maps, &room, false, 0)?;
+        for (id, battle) in [(11, &mut local), (22, &mut remote)] {
+            battle.install_control(id, None, 0);
+            let m = &mut battle.monsters[0];
+            m.set_master(Some(11), 0);
+            m.switch(State::Waiting, 0)?;
+            for timer in &mut m.attack_timers {timer.set_enabled(false);}
+        }
+        let m = &mut local.monsters[0];
+        let [x, y, _] = m.position();
+        let mut player = actor(&pvf, 11, [x + 120, y, 0])?;
+        player.runtime.hit_enabled = false;
+        player.runtime.attack_enabled = false;
+        let mut count = 0;
+        let idle = m.choose_walk(walking::Mode::Approach, [0,0], 1, || {count+=1; 0});
+        assert_eq!(count, 2);
+        assert!(m.start_spider_jump(idle, 1)?);
+        assert_eq!(m.state, State::Waiting);
+        assert!(m.pending_walk(301).is_some() && m.pending_walk(302).is_none());
+        m.change_native_ai_mode(5, 302)?;
+        let walk = m.native_mode_walk(&room.collision, Some([x+120,y,0]),302,||99)?;
+        assert!(m.start_spider_jump(walk,302)?);
+        assert_eq!(m.state, State::Jump(JumpPhase::Preparing), "{case:?}");
+        let power = m.data.attack_motion.jump.unwrap().0;
+        assert_eq!(m.state_packet().arguments, [0,0,power]);
+        assert!(m.pending_walk(1302).is_some() && m.pending_walk(1303).is_none());
+        let mut phases = Vec::new();
+        let mut height = 0;
+        for now in (302..4302).step_by(10) {
+            let m = &local.monsters[0];
+            let packet = m.state_packet();
+            if packet.state != 6 {break;}
+            if phases.last() != packet.arguments.first() {
+                phases.push(packet.arguments[0]);
+                let peer = &mut remote.monsters[0];
+                assert!(peer.receive(&room.collision, ObjectMessage::State(packet))?);
+                assert_eq!(peer.state, m.state);
+            }
+            height = height.max(m.position()[2]);
+            player.runtime.resources.now_ms = now;
+            local.update(&mut player, &room.collision, now, &[])?;
+        }
+        let m = &local.monsters[0];
+        assert_eq!(phases, [0,1,2], "{case:?} {:?}", m.state);
+        assert!(height > 0 && m.position()[2] == 0 && !matches!(m.state, State::Jump(_)), "{case:?} {height} {:?}", m.state);
+    }
+    Ok(())
+}
+
+/// 849A20 依条件提交通知，848CF0 的两个时限、槽开关、生成和控制权分别验证。
+#[test]
+fn monster_ai_goblin_explosion() -> Result<()> {
+    use dnf_protocol::peer::StationaryObjectPacket;
+    let (pvf, room, mut host, group) = placement_fixture(10, 0, 1)?;
+    let maps = MapCatalog::load(&pvf)?;
+    let mut guest = Battle::load(&pvf, &maps, &room, false, 0)?;
+    host.install_control(11, Some(group.clone()), 0);
+    guest.install_control(22, Some(group), 0);
+    guest.monsters[0].set_master(Some(11), 0);
+    let m = &mut host.monsters[0];
+    m.set_master(Some(11), 0);
+    let mut player = actor(&pvf, 11, m.position())?;
+    m.control.target = Some(crate::action::Key::Character([0x111, 11]));
+    m.switch(State::Waiting, 0)?;
+    m.apply_condition([0, 1]);
+    m.advance_goblin_mode(334, || 0)?;
+    m.advance_goblin_mode(668, || 0)?;
+    assert_eq!(m.native_ai_mode.mode, 4);
+    m.apply_condition([0, 0]);
+    m.advance_goblin_mode(1002, || 99)?;
+    assert_eq!(m.native_ai_mode.mode, 20);
+    m.advance_native_notifications(1501)?;
+    assert!(matches!(m.attack_timers[1], AttackTimer::Disabled));
+    m.advance_native_notifications(1502)?;
+    assert_eq!(m.native_ai_mode.mode, 7);
+    assert!(matches!(m.attack_timers[0], AttackTimer::Disabled));
+    assert!(matches!(m.attack_timers[1], AttackTimer::Ready));
+    assert!(m.frenzy_color().is_some());
+    m.switch(State::Attack(m.data.attack_slot(1).unwrap()), 1502)?;
+    host.dispatch_native_notifications(&mut player, true, 1901)?;
+    assert!(host.summons.created.is_empty());
+    host.dispatch_native_notifications(&mut player, true, 1902)?;
+    assert_eq!(host.summons.created.len(), 1);
+    let shot = StationaryObjectPacket::<0>::decode_body(&host.summons.created[0].body)?;
+    assert_eq!((shot.index, shot.parameter, shot.position[2]), (30055, 0, 50));
+    assert!(host.monsters[0].act_destroyed);
+    let mut wrong = shot.clone();
+    wrong.index = 40008;
+    assert_eq!(guest.receive_ador_explosion(11, &wrong, 1902)?, Some(false));
+    assert_eq!(guest.receive_ador_explosion(11, &shot, 1902)?, Some(true));
+    assert_eq!(guest.receive_ador_explosion(11, &shot, 1903)?, Some(false));
+    for kind in [1, 2, 3, 6, 7, 8] {
+        let m = &mut guest.monsters[0];
+        m.info.monster_type = kind;
+        m.goblin_notification(15, 2000)?;
+        assert_ne!(m.native_ai_mode.mode, 7);
+    }
+    Ok(())
+}
+
+/// 灵幻之魂移动时先检查召唤者，再按角色距离给自身发命令。只进入移动，不直接指定任何攻击。
+#[test]
+fn monster_slot_character_commands() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 56412, 60, 0])?;
+    for (distance, control, expected) in [
+        (None, true, None),
+        (Some(100), true, Some(1)),
+        (Some(101), true, Some(2)),
+        (Some(101), false, None),
+    ] {
+        let mut battle = Battle::load(&pvf, &maps, &room, false, 0)?;
+        battle
+            .monsters
+            .push(Monster::spawn(data.clone(), info.clone(), pos, true, 0)?);
+        battle.install_control(11, None, 0);
+        let m = &mut battle.monsters[0];
+        m.switch(State::Moving, 0)?;
+        if !control {
+            m.set_master(Some(12), 0);
+        }
+        let [x, y, z] = m.position();
+        let mut local = actor(&pvf, 11, [x, y, z])?;
+        let scene = distance
+            .into_iter()
+            .map(|d| super::scasa::character(11, 0, [x + d, y, z]))
+            .collect::<Vec<_>>();
+        local
+            .objects
+            .install_scene([0x111, 11], false, scene.into());
+        battle.dispatch_commands(&mut local, 100);
+        let m = &battle.monsters[0];
+        let slot = if let State::Attack(i) = m.state {
+            Some(m.data.skills[i].index)
+        } else {
+            None
+        };
+        assert_eq!(slot, expected, "距离 {distance:?} 控制 {control}");
+    }
+    Ok(())
+}
+
+/// 凯恩的第四号动作退出后只给 1086 加速，半径内不同编号不能共享。计时独立于通用候选检查。
+#[test]
+fn monster_slot_kane_aura() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1090, 54, 0])?;
+    let mut battle = Battle::load(&pvf, &maps, &room, false, 0)?;
+    battle
+        .monsters
+        .push(Monster::spawn(data, info, pos, true, 0)?);
+    for (i, id) in [1086, 1085].into_iter().enumerate() {
+        let (_, mut target, data, _) = isolated_template(&pvf, &maps, [1, 10, 0, id, 54, 0])?;
+        target.monster_unique_id += i as u16 + 1;
+        battle
+            .monsters
+            .push(Monster::spawn(data, target, pos, true, 0)?);
+    }
+    let m = &mut battle.monsters[0];
+    let slot = m.data.attack_slot(4).unwrap();
+    assert_ne!(slot, 4);
+    m.switch(State::Attack(slot), 100)?;
+    m.switch(State::Attack(0), 200)?;
+    assert!(m.kane_aura.is_none());
+    m.switch(State::Attack(slot), 300)?;
+    m.switch(State::Waiting, 400)?;
+    assert!(!m.kane_ready(50399));
+    assert!(m.kane_ready(50400));
+    let mut actors = vec![];
+    battle.append_aura_actors(&mut actors);
+    let target = battle.monsters[1].identity();
+    for time in [400, 899, 900, 50399, 50400] {
+        let results = battle.object_aura_changes(time, &actors, std::iter::empty());
+        let speed = results
+            .iter()
+            .filter(|(_, s)| s.kind == 11)
+            .map(|(id, s)| (*id, s.value, s.percent))
+            .collect::<Vec<_>>();
+        if time < 50400 {
+            assert_eq!(speed, vec![(target, 120., true)]);
+        } else {
+            assert!(speed.is_empty());
+        }
+    }
+    Ok(())
+}
+
+/// 1020 的投掷 ANI 和 ATK 存在，但 [attack kind] 只有三行，原生轮询不得降级为逐帧接触判定。
+#[test]
+fn monster_slot_partial_attack_kind() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (_, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1020, 18, 0])?;
+    assert_eq!(data.attack_kinds.len(), 3);
+    let mut m = Monster::spawn(data, info, pos, true, 0)?;
+    let i = m.data.attack_slot(3).unwrap();
+    assert!(!m.data.skills[i].enabled);
+    assert!(!m.attack_timers[i].ready(m.data.skills[i].cooltime, 20000));
+    m.switch(State::Attack(i), 20000)?;
+    assert_eq!(m.state_packet().arguments, vec![3]);
+    Ok(())
+}
+
+/// 只借用通行图。第一个 2 放黑柱，第二次放金柱，重复 05 不得再放一根。
+#[test]
+fn monster_slot_rune_sequence() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1086, 54, 0])?;
+    let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
+    b.monsters.push(Monster::spawn(data, info, pos, true, 0)?);
+    b.install_control(11, None, 0);
+    let mut p = actor(&pvf, 11, pos)?;
+    let map = &room.collision;
+    for (seq, chosen, placed) in [(1, 2, 0), (2, 1, 2), (3, 0, 1)] {
+        let now = seq * 100;
+        let m = &mut b.monsters[0];
+        m.right = seq != 2;
+        m.rune_attack(chosen, now)?;
+        let args = m.state_packet().arguments;
+        assert_eq!(args, vec![placed, chosen as i32, 10000, seq]);
+        m.switch(State::Waiting, now + 1)?;
+        m.accept_rune_arguments(&args);
+        b.install_native_targets(&mut p, &[])?;
+        b.advance_runes(&mut p, map, now + 1, false)?;
+        let m = &b.monsters[0];
+        let o = m.objects.instances.last().unwrap();
+        assert_eq!(o.definition.index, 51324 + placed as u32);
+        assert_eq!(
+            o.position(),
+            [
+                m.position()[0] + if seq == 2 { -50 } else { 50 },
+                m.position()[1],
+                0
+            ]
+        );
+        assert_eq!(o.attached.len(), 2);
+        assert_eq!(o.hp, Some(4000));
+    }
+    assert_eq!(b.monsters[0].objects.instances.len(), 3);
+    b.siroco_scream(302)?;
+    b.advance_runes(&mut p, map, 302, false)?;
+    let objects = &mut b.monsters[0].objects;
+    let hits = objects.take_native_hits();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].1.flags, [1, 1]);
+    assert!(objects.instances[2].attack.is_some());
+    assert_eq!(objects.take_native_target_commands().len(), 1);
+    b.resolve_native_object_summons(&pvf, map, &mut p, 302)?;
+    assert!(
+        b.monsters
+            .iter()
+            .any(|m| m.info.monster_index == 1000 && m.info.monster_level == 52)
+    );
+    assert!(b.monsters.iter().all(|m| m.info.monster_index != 1089));
+    let (_, mut k, data, _) = isolated_template(&pvf, &maps, [1, 10, 0, 1090, 54, 0])?;
+    k.monster_unique_id += 1;
+    b.monsters.push(Monster::spawn(data, k, pos, true, 0)?);
+    b.advance_runes(&mut p, map, 303, false)?;
+    b.resolve_native_object_summons(&pvf, map, &mut p, 303)?;
+    assert!(b.monsters.iter().all(|m| m.info.monster_index != 1089));
+    // 第二次黑柱计时与尖叫同帧，16h 中的 1000、1089 都应交付。
+    b.siroco_scream(5203)?;
+    b.advance_runes(&mut p, map, 5203, false)?;
+    b.resolve_native_object_summons(&pvf, map, &mut p, 5203)?;
+    assert_eq!(
+        b.monsters
+            .iter()
+            .filter(|m| m.info.monster_index == 1000)
+            .count(),
+        2
+    );
+    assert_eq!(
+        b.monsters
+            .iter()
+            .filter(|m| m.info.monster_index == 1089 && m.info.monster_level == 10)
+            .count(),
+        3
+    );
+    let ghost = b
+        .monsters
+        .iter_mut()
+        .find(|m| m.info.monster_index == 1089)
+        .unwrap();
+    ghost.set_master(Some(11), 5209);
+    ghost.switch(State::Attack(0), 5210)?;
+    let id = p.runtime.network_identity.unwrap();
+    assert!(!ghost.rune_contact(id, 1000, true, 5210)?);
+    assert!(!ghost.rune_contact(id, 0, false, 5210)?);
+    assert!(ghost.rune_contact(id, 1000, false, 5210)?);
+    assert_eq!(ghost.hp, 0);
+    ghost.confirm_death()?;
+    b.remove_rune_ghosts(&mut p, 5210, map)?;
+    assert!(p.objects.instances.is_empty());
+    let ghost = b
+        .monsters
+        .iter_mut()
+        .find(|m| m.info.monster_index == 1089)
+        .unwrap();
+    ghost.advance_death(10000, &mut vec![]);
+    assert!(ghost.death_ready());
+    for t in [10000, 10001] {
+        b.remove_rune_ghosts(&mut p, t, map)?;
+    }
+    assert_eq!(p.objects.instances.len(), 1);
+    let o = &p.objects.instances[0];
+    assert_eq!(o.definition.index, 51327);
+    let [x, y, z] = p.runtime.position();
+    let [a, c, d] = o.position();
+    assert!((a - x).abs() < 30 && c == y && (0..100).contains(&(d - z)));
+    Ok(())
+}
+
+/// 501F3B 的零视野不能拦截已通过 504E30 的敌人，等待原检查时钟和 1089 本体碰撞。
+#[test]
+fn monster_slot_rune_ghost_auto() -> Result<()> {
+    let pvf = Archive::open(
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+        &Default::default(),
+    )?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1089, 54, 0])?;
+    let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
+    b.monsters.push(Monster::spawn(data, info, pos, true, 0)?);
+    b.install_control(11, None, 0);
+    let [x, y, _] = pos;
+    let mut p = actor(&pvf, 11, [x + 12, y, 0])?;
+    p.runtime
+        .attributes
+        .set_base("[stuck resistance]", -100000)?;
+    p.runtime.attributes.set_base("[hp max]", 1000000)?;
+    p.runtime.hp.value = 1000000;
+    p.runtime.hit_enabled = true;
+    let mut saw_attack = false;
+    for now in (0..=9000).step_by(20) {
+        p.update(now, &Default::default(), Some(&room.collision))?;
+        // 固定相对位置，避免三秒禁攻期间双方被通行脚印挤开。候选、随机数和伤害仍由 Battle 推进。
+        let m = &b.monsters[0];
+        let [x, y, _] = m.position();
+        p.runtime.physics.axes[0].position = (x + if m.right { 9 } else { -9 }) as f32;
+        p.runtime.physics.axes[1].position = y as f32;
+        b.update(&mut p, &room.collision, now, &[])?;
+        let m = &b.monsters[0];
+        saw_attack |= m.rune_ghost_attack();
+        if m.hp == 0 {
+            break;
+        }
+    }
+    let m = &b.monsters[0];
+    assert!(
+        saw_attack,
+        "{:?} {:?} {:?}",
+        m.control.target,
+        m.position(),
+        p.runtime.position()
+    );
+    assert_eq!(m.hp, 0, "{:?} {:?}", m.position(), p.runtime.position());
+    Ok(())
+}
+/// 05 锁存颜色，15 只能核销一次。+168 后即便原怪物已移出列表仍可关联迟到的附身。
+#[test]
+fn monster_slot_rune_peer() -> Result<()> {
+    use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
+    let (pvf, _, _, party) = fixture()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1086, 54, 0])?;
+    let map = &room.collision;
+    let mut host = Battle::load(&pvf, &maps, &room, false, 0)?;
+    let mut guest = Battle::load(&pvf, &maps, &room, false, 0)?;
+    for (b, seat) in [(&mut host, 11), (&mut guest, 22)] {
+        b.monsters
+            .push(Monster::spawn(data.clone(), info.clone(), pos, true, 0)?);
+        b.install_control(seat, Some(party.clone()), 0);
+        b.monsters[0].set_master(Some(11), 0);
+    }
+    let mut p = actor(&pvf, 11, pos)?;
+    p.runtime.controlling = false;
+    let m = &mut host.monsters[0];
+    m.rune_attack(2, 100)?;
+    let attack = m.state_packet();
+    assert!(guest.monsters[0].receive(map, ObjectMessage::State(attack))?);
+    let mut packet = StationaryObjectPacket::<0> {
+        owner: Some(m.identity()),
+        identity: [passive_network(0), 8123],
+        index: 51324,
+        parameter: 0,
+        direction: m.right.into(),
+        position: [(pos[0] + 50) as i16, pos[1] as i16, 0],
+        data: [],
+    };
+    assert!(!guest.receive_rune(11, &mut p, &packet, 100)?);
+    m.switch(State::Waiting, 101)?;
+    assert!(guest.monsters[0].receive(map, ObjectMessage::State(m.state_packet()))?);
+    packet.index = 51326;
+    assert!(!guest.receive_rune(11, &mut p, &packet, 101)?);
+    packet.index = 51324;
+    assert!(guest.receive_rune(11, &mut p, &packet, 101)?);
+    assert!(!guest.monsters[0].objects.instances[0].native_controls());
+    packet.identity[1] += 1;
+    assert!(!guest.receive_rune(11, &mut p, &packet, 102)?);
+    let (_, mut g, data, _) = isolated_template(&pvf, &maps, [1, 10, 0, 1089, 10, 0])?;
+    g.monster_unique_id += 1;
+    let mut ghost = Monster::spawn(data, g, pos, true, 0)?;
+    ghost.set_master(Some(11), 0);
+    ghost.switch(State::Attack(0), 200)?;
+    assert!(ghost.rune_contact([0x111, 11], 1000, false, 200)?);
+    packet.direction = ghost.right.into();
+    ghost.confirm_death()?;
+    ghost.advance_death(5000, &mut vec![]);
+    guest.monsters.push(ghost);
+    guest.remove_rune_ghosts(&mut p, 5000, map)?;
+    guest.monsters.pop();
+    packet.index = 51327;
+    packet.position = pos.map(|c| c as i16);
+    packet.owner = Some([0x111, 22]);
+    assert!(!guest.receive_rune(11, &mut p, &packet, 5001)?);
+    packet.owner = Some([0x111, 11]);
+    assert!(!guest.receive_rune(22, &mut p, &packet, 5001)?);
+    assert!(guest.receive_rune(11, &mut p, &packet, 5001)?);
+    packet.identity[1] += 1;
+    assert!(!guest.receive_rune(11, &mut p, &packet, 5001)?);
+    assert_eq!(p.objects.instances.len(), 1);
+    assert!(!p.objects.instances[0].native_controls());
+    Ok(())
+}
+
+/// 原包 last.obj 没有 LST 登记。独立装入原 ACT 核验受体顺序，不把此例算作地图实际出现。
+#[test]
+fn monster_slot_external_attack() -> Result<()> {
+    use crate::action::{Command, Event, Key, Kind, Program, Subject};
+    let (pvf, _, _, party) = fixture()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 61128, 60, 0])?;
+    let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
+    b.monsters.push(Monster::spawn(data, info, pos, true, 0)?);
+    b.install_control(11, Some(party), 0);
+    let doc = crate::action::playback_document(
+        &pvf.read("passiveobject/actionobject/monster/lizardman/action/last.act")?,
+    )?;
+    let program = Program::compile_for_playback(&doc)?;
+    for seat in [22, 11] {
+        let m = &mut b.monsters[0];
+        m.set_master(Some(seat), 0);
+        m.switch(State::Attack(0), 10)?;
+        m.hp = 1;
+        let target = m.instance_candidate();
+        let me = crate::action::Candidate {
+            key: Key::Passive(None, 0),
+            network: None,
+            kind: Kind::Passive(0),
+            ..target
+        };
+        let subject = Subject {
+            me,
+            objects: &[target],
+            frame: 0,
+            master: None,
+            hit: None,
+            attacker: None,
+            removed: None,
+        };
+        let mut rng = crate::random::SeededRandom { seed: 1 };
+        let mut n = 0;
+        for command in crate::action::State::new(&program, 0).dispatch(
+            &program,
+            Event::Enter,
+            0,
+            &mut Default::default(),
+            &mut rng,
+            &subject,
+        ) {
+            if let Command::Directed(recipient, cmd) = command {
+                assert_eq!(recipient.key, target.key);
+                b.passive_monster_action(
+                    me,
+                    recipient.network.unwrap(),
+                    *cmd,
+                    &room.collision,
+                    20,
+                )?;
+                n += 1;
+            }
+        }
+        assert_eq!(n, 3);
+        let m = &b.monsters[0];
+        assert_eq!(m.hp, if seat == 11 { m.max_hp() } else { 1 });
+        assert_eq!(
+            m.state_packet().arguments[0],
+            if seat == 11 { 10 } else { 0 }
+        );
+    }
+    Ok(())
+}
+
+/// 4EA05B 的二转标志、随机门、同房间鼠塔、连续攻击 9 和周期鼠群共同验证。
+#[test]
+fn monster_slot_piper() -> Result<()> {
+    let (pvf, _, _, _) = fixture()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1077, 50, 0])?;
+    let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
+    b.monsters.push(Monster::spawn(data, info, pos, true, 0)?);
+    b.install_control(11, None, 0);
+    let m = &mut b.monsters[0];
+    m.switch(State::Waiting, 0)?;
+    m.piper_cube(false, 0, || panic!("普通无色不抽样"))?;
+    m.piper_cube(true, 0, || 1)?;
+    assert_eq!(m.state, State::Waiting);
+    m.piper_cube(true, 0, || 0)?;
+    assert_eq!(m.state_packet().arguments[0], 8);
+    assert_eq!(m.piper_damage(7), 0);
+    let raw = m.data.skills[m.data.attack_slot(8).unwrap()].throws[0]
+        .object
+        .definition
+        .clone();
+    assert_eq!(raw.index, 30534);
+    let mut p = actor(&pvf, 11, pos)?;
+    let map = &room.collision;
+    let basis = b.summon_basis;
+    let mut other = Monster::spawn(m.data.clone(), m.info.clone(), pos, true, 0)?;
+    other.switch(State::Waiting, 0)?;
+    assert_eq!(other.piper_damage(90000), 90000);
+    other.piper_update(&mut p, map, basis, true, 10001)?;
+    assert_eq!(other.state, State::Waiting);
+    assert_eq!(other.piper_damage(90001), 90001);
+    other.piper_update(&mut p, map, basis, true, 20001)?;
+    assert_eq!(other.state, State::Waiting);
+    other.piper_update(&mut p, map, basis, true, 20002)?;
+    assert_eq!(other.state_packet().arguments[0], 8);
+    let mut wave = Monster::spawn(m.data.clone(), m.info.clone(), pos, true, 0)?;
+    wave.directed_attack(6, 0)?;
+    wave.piper_update(&mut p, map, basis, true, 0)?;
+    let child = wave.act_summons.pop().context("原槽 6 应召唤鼠群")?;
+    assert_eq!((child.index, child.duration), (1080, 4000));
+    let mut packet = crate::dungeon::battle::last_action::packet(wave.identity(), &child)?;
+    packet.inherited = wave.inheritance();
+    assert!(wave.permits_circle_summon(&packet, basis));
+    packet.monsters[0].parameters.as_mut().unwrap().lifetime += 1;
+    assert!(!wave.permits_circle_summon(&packet, basis));
+    let mut seen = [false; 4];
+    for now in (0..=12000).step_by(20) {
+        p.runtime.resources.now_ms = now;
+        b.update(&mut p, map, now, &[])?;
+        b.resolve_act_summons(&pvf, map, &mut p, now)?;
+        let m = &b.monsters[0];
+        if let Some(o) = m
+            .objects
+            .instances
+            .iter()
+            .find(|o| o.definition.index == 30534 && !o.dead)
+        {
+            if !seen[0] {
+                assert_eq!(o.object_layers().len(), 2, "首次出现 {now}");
+            }
+            seen[0] = true;
+            assert_eq!(o.hp, Some(500));
+            seen[1] |= m.position()[2] > 0;
+        }
+        seen[2] |= matches!(m.state,State::Attack(i) if m.data.skills[i].index==9);
+        seen[3] |= !b.monster_circles().is_empty();
+        if b.monsters.iter().any(|m| m.info.monster_index == 1080) {
+            break;
+        }
+    }
+    assert_eq!(seen, [true; 4]);
+    assert!(b.monsters.iter().any(|m| m.info.monster_index == 1080));
+    let tower = b.monsters[0]
+        .objects
+        .instances
+        .iter_mut()
+        .find(|o| o.definition.index == 30534)
+        .unwrap();
+    for i in 1..=5 {
+        tower.damage_contact(None, 1, true, tower.position(), false, 12000 + i)?;
+        assert!(!tower.dead);
+    }
+    for now in (12020..=16000).step_by(20) {
+        p.runtime.resources.now_ms = now;
+        b.update(&mut p, map, now, &[])?;
+    }
+    assert!(!b.monsters[0].piper_tower());
+    assert_eq!(b.monsters[0].piper_damage(7), 7);
+    Ok(())
+}
+
+/// 873F9C 严格超过一秒，4FC970 的两轴限值为闭区间。原槽关闭也由类回调启动。
+#[test]
+fn monster_slot_rat_wave() -> Result<()> {
+    let (pvf, _, _, _) = fixture()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1080, 47, 0])?;
+    let mut b = Battle::load(&pvf, &maps, &room, false, 0)?;
+    b.monsters.push(Monster::spawn(data, info, pos, true, 0)?);
+    b.install_control(11, None, 0);
+    let mut p = actor(&pvf, 11, pos)?;
+    for (now, dx, dy, hit) in [
+        (1000, 80, 10, false),
+        (1020, 81, 0, false),
+        (1040, 0, 11, false),
+        (1060, 80, 10, true),
+    ] {
+        let [x, y, _] = b.monsters[0].position();
+        p.runtime.physics.axes[0].position = (x + dx) as f32;
+        p.runtime.physics.axes[1].position = (y + dy) as f32;
+        b.install_native_targets(&mut p, &[])?;
+        b.monsters[0].piper_update(&mut p, &room.collision, b.summon_basis, true, now)?;
+        assert_eq!(
+            matches!(b.monsters[0].state, State::Attack(_)),
+            hit,
+            "{now}"
+        );
+    }
+    assert_eq!(b.monsters[0].state_packet().arguments[0], 0);
+    for now in (1080..=6000).step_by(20) {
+        p.runtime.resources.now_ms = now;
+        b.update(&mut p, &room.collision, now, &[])?;
+        if b.monsters[0].hp == 0 {
+            break;
+        }
+    }
+    assert_eq!(b.monsters[0].hp, 0);
+    Ok(())
+}
+
+/// 878603 按原先后顺序开槽。876C10 两端按房间席位分组，组 2 不能误作决斗场观察席。
+#[test]
+fn monster_slot_piper_teams() -> Result<()> {
+    let (pvf, _, _, mut party) = fixture()?;
+    party.members[2] = Some(33);
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1077, 50, 0])?;
+    let mut host = Battle::load(&pvf, &maps, &room, false, 0)?;
+    let mut guest = Battle::load(&pvf, &maps, &room, false, 0)?;
+    for (b, seat) in [(&mut host, 11), (&mut guest, 22)] {
+        b.monsters
+            .push(Monster::spawn(data.clone(), info.clone(), pos, true, 0)?);
+        b.install_control(seat, Some(party.clone()), 0);
+        b.monsters[0].set_master(Some(11), 0);
+        b.monsters[0].switch(State::Waiting, 0)?;
+    }
+    let mut p = actor(&pvf, 11, pos)?;
+    let mut q = actor(&pvf, 22, pos)?;
+    let r = actor(&pvf, 33, pos)?;
+    let m = &mut host.monsters[0];
+    let enabled = |m: &Monster, i| {
+        matches!(
+            m.attack_timers[m.data.attack_slot(i).unwrap()],
+            AttackTimer::Ready
+        )
+    };
+    let mut other = Monster::spawn(data.clone(), info.clone(), pos, true, 0)?;
+    let slot = other.data.attack_slot(2).unwrap();
+    let initial = other.attack_cooltime(slot);
+    other.piper_removed(50506);
+    other.piper_removed(1080);
+    assert_eq!(other.attack_cooltime(slot), initial);
+    assert!(!enabled(&other, 2));
+    other.piper_removed(50506);
+    assert_eq!(other.attack_cooltime(slot), initial - 1000);
+    assert!(enabled(&other, 2));
+    other.piper_removed(1080);
+    assert_eq!(other.attack_cooltime(slot), initial - 2000);
+    assert_eq!(
+        other.attack_cooltime(other.data.attack_slot(8).unwrap()),
+        1000
+    );
+    assert_eq!(m.attack_cooltime(slot), initial);
+    m.hp = m.max_hp() / 5 * 4;
+    m.piper_health();
+    assert!(!enabled(m, 3) && !enabled(m, 7));
+    m.hp = m.max_hp() / 2 - 1;
+    m.piper_health();
+    assert!(enabled(m, 3) && enabled(m, 7) && !enabled(m, 2) && !enabled(m, 6));
+    m.piper_health();
+    assert!(enabled(m, 2) && enabled(m, 6) && enabled(m, 8) && !enabled(m, 4));
+    m.directed_attack(2, 0)?;
+    m.piper_health();
+    assert!(!enabled(m, 2));
+    let red_layers = |m: &Monster| {
+        m.attached
+            .iter()
+            .filter(|(a, _)| {
+                (4..=5).any(|i| m.data.extra_motion(i).is_some_and(|v| v.body == a.path))
+            })
+            .count()
+    };
+    assert_eq!(
+        red_layers(m),
+        2,
+        "{:?}",
+        m.attached.iter().map(|(a, _)| &a.path).collect::<Vec<_>>()
+    );
+    let state = m.state_packet();
+    assert!(guest.monsters[0].receive(&room.collision, ObjectMessage::State(state))?);
+    for (now, group) in [(0, 1), (60000, 1), (60001, 0)] {
+        host.advance_piper_teams(&mut p, &[&q, &r], now);
+        guest.advance_piper_teams(&mut q, &[&p, &r], now);
+        assert_eq!(
+            [
+                p.runtime.combat_team(),
+                q.runtime.combat_team(),
+                r.runtime.combat_team()
+            ],
+            [0, group, 2 * group]
+        );
+        for b in [&host, &guest] {
+            assert_eq!(b.roster.group(33), Some(2 * group));
+            assert_eq!(b.monsters[0].master(), Some(11));
+            assert_eq!(red_layers(&b.monsters[0]), if group == 1 { 2 } else { 0 });
+        }
+    }
+    host.monsters[0].directed_attack(2, 60002)?;
+    host.advance_piper_teams(&mut p, &[&q], 60003);
+    assert_eq!(q.runtime.combat_team(), 1);
+    host.monsters[0].assign_act_hp(0, 60004)?;
+    host.advance_piper_teams(&mut p, &[&q], 60004);
+    assert_eq!(q.runtime.combat_team(), 0);
+    assert!(q.runtime.pvp_group.is_none());
+    Ok(())
+}
+
+/// 877BE0 的目标在计时到达时重查。13h 与 15h 独立验证控制者、目标、运动和本次调用次数。
+#[test]
+fn monster_slot_piper_rush() -> Result<()> {
+    use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket};
+    let (pvf, _, _, party) = fixture()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let (room, info, data, pos) = isolated_template(&pvf, &maps, [1, 10, 0, 1077, 50, 0])?;
+    let map = &room.collision;
+    let mut host = Battle::load(&pvf, &maps, &room, false, 0)?;
+    let mut guest = Battle::load(&pvf, &maps, &room, false, 0)?;
+    for (b, seat) in [(&mut host, 11), (&mut guest, 22)] {
+        b.monsters
+            .push(Monster::spawn(data.clone(), info.clone(), pos, true, 0)?);
+        b.install_control(seat, Some(party.clone()), 0);
+        b.monsters[0].set_master(Some(11), 0);
+        b.monsters[0].switch(State::Waiting, 0)?;
+    }
+    let mut p = actor(&pvf, 11, pos)?;
+    let mut q = actor(&pvf, 22, pos)?;
+    q.runtime.hit_enabled = true;
+    q.runtime.attributes.set_base("[hp max]", 1000000)?;
+    q.runtime.hp.value = 1000000;
+    for now in [0, 100, 1000, 2000, 3000] {
+        q.update(now, &Default::default(), Some(map))?;
+    }
+    assert!(
+        q.runtime.can_receive_checked_hit(),
+        "目标须先完成原地站立和受击框初始化"
+    );
+    let id = q.runtime.network_identity.unwrap();
+    let key = crate::action::Key::Character(id);
+    let m = &mut host.monsters[0];
+    m.control.target = Some(key);
+    m.directed_attack(7, 0)?;
+    assert!(guest.monsters[0].receive(map, ObjectMessage::State(m.state_packet()))?);
+    for now in [3000, 3001] {
+        p.runtime.resources.now_ms = now;
+        host.monsters[0].control.target = Some(key);
+        host.monsters[0].set_master(Some(11), now);
+        host.update(&mut p, map, now, &[&q])?;
+        assert_eq!(host.monsters[0].master(), Some(11));
+        if now == 3000 {
+            assert!(
+                host.monsters[0]
+                    .objects
+                    .instances
+                    .iter()
+                    .all(|o| o.definition.index != 30529)
+            );
+            assert!(host.hits.iter().all(|h| h.target != id));
+        }
+    }
+    let h = host
+        .hits
+        .iter()
+        .find(|h| h.target == id)
+        .context("未发鼠群突袭 13")?
+        .clone();
+    let mut packet = host
+        .summons
+        .created
+        .iter()
+        .filter_map(|msg| PassiveObjectPacket::<ParticleMovement>::decode_particle(&msg.body).ok())
+        .find(|v| v.index == 30529)
+        .context("未发鼠群突袭 15")?;
+    assert_eq!(packet.motion.position, q.runtime.position());
+    assert_eq!(packet.parameter, 30);
+    assert!(!guest.receive_native_throw(11, &packet, map, 3000)?);
+    packet.parameter += 1;
+    assert!(!guest.receive_native_throw(11, &packet, map, 3001)?);
+    packet.parameter -= 1;
+    packet.motion.first[0][0] += 1;
+    assert!(!guest.receive_native_throw(11, &packet, map, 3001)?);
+    packet.motion.first[0][0] -= 1;
+    assert!(guest.receive_native_throw(11, &packet, map, 3001)?);
+    assert!(!guest.receive_native_throw(11, &packet, map, 3001)?);
+    q.runtime.resources.now_ms = 3001;
+    assert_eq!(
+        guest.receive_native_contact(11, &h, &mut q, map, 3000)?,
+        Some(false)
+    );
+    assert_eq!(
+        guest.receive_native_contact(11, &h, &mut q, map, 3001)?,
+        Some(true)
+    );
+    assert_eq!(
+        guest.receive_native_contact(11, &h, &mut q, map, 3001)?,
+        Some(false)
+    );
+    let o = guest.monsters[0]
+        .objects
+        .instances
+        .iter_mut()
+        .find(|o| o.definition.index == 30529)
+        .unwrap();
+    for now in (3021..=4201).step_by(20) {
+        o.update(now, pos, true)?;
+    }
+    assert!(o.animation.is_some() && !o.dead);
+    assert!(
+        o.animation_path()
+            .to_ascii_lowercase()
+            .ends_with("/ratrush.ani"),
+        "{}",
+        o.animation_path()
+    );
+    for now in (4221..=8041).step_by(20) {
+        if !o.dead {
+            o.update(now, pos, true)?;
+        }
+    }
+    // 4AAEDA 观察端在终点停绘，保留 13h 的归属；只有发射席的 17h 才能注销。
+    assert!(!o.dead && o.animation.is_none());
+    let source = host.monsters[0]
+        .objects
+        .instances
+        .iter_mut()
+        .find(|o| o.definition.index == 30529)
+        .unwrap();
+    for now in (3021..=8041).step_by(20) {
+        if !source.dead {
+            source.update(now, pos, true)?;
+        }
+    }
+    assert!(source.dead);
+    assert!(!guest.receive_object(22, ObjectMessage::Destroy(packet.identity), map)?);
+    assert!(guest.receive_object(11, ObjectMessage::Destroy(packet.identity), map)?);
+    assert!(!guest.receive_object(11, ObjectMessage::Destroy(packet.identity), map)?);
+    // 高度 5 的目标不满足条件。时钟到达时失败，落地后也不能再使用这一次原槽 7。
+    host.monsters[0].directed_attack(7, 8100)?;
+    let count = host.summons.created.len();
+    let hits = host.hits.len();
+    for (now, z) in [(11101, 5.), (11102, 0.)] {
+        q.runtime.physics.axes[2].position = z;
+        p.runtime.resources.now_ms = now;
+        let m = &mut host.monsters[0];
+        m.set_master(Some(11), now);
+        m.control.target = Some(key);
+        host.update(&mut p, map, now, &[&q])?;
+    }
+    assert_eq!(host.summons.created.len(), count);
+    assert_eq!(host.hits.len(), hits);
+    Ok(())
+}
+
+mod remaining;

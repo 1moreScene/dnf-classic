@@ -35,6 +35,9 @@ class IvanSpeed(OriginalHealth):
         self.cpu.reg_write(UC_X86_REG_ESI, self.obj)
         self.execute(0x84a161, 0x84a196)
         self.initial = struct.unpack('<30i', self.cpu.mem_read(self.obj + 0x2460, 30 * 4))
+        # 7B4B20 构造到 849F60 结束，只有 7B4EC0 的派生类再做伊凡专属覆盖。
+        if self.read(table + 4) == 0x848cf0:
+            return
         self.execute(0x84ad3a, 0x84ad63)
         self.execute(0x84af00, 0x84aff8)
 
@@ -233,7 +236,7 @@ class Ivan:
             m.call(0x849a20, obj)
         return self.events.copy()
 
-    def notify(self, command, level, *, kind=0, local=True, age=1000):
+    def notify(self, command, level, *, kind=0, local=True, age=1000, parent=False):
         """执行 849060 和父类 848CF0，仅替换外部接口及双份状态池。"""
         self.age, self.local, self.rolls = age, local, iter([])
         self.events.clear()
@@ -245,7 +248,7 @@ class Ivan:
         m.write(obj + 0x2268, kind)
         m.write(obj + 0x301c, 0)
         m.write(obj + 0xd000, command)
-        m.call(0x849060, obj, obj + 0xd000)
+        m.call(0x848cf0 if parent else 0x849060, obj, obj + 0xd000)
         return self.events.copy()
 
     def attack_slot(self, slot):

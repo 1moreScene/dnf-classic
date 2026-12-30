@@ -112,7 +112,7 @@
 | [dark resistance] | 367 | 366 | monster/magma/goliath.mob:35 | 两端属性抗性，按等级插值后写入受击方属性。 |
 | [dash attack] | 9 | 7 | monster/icetiger/shavante.mob:380 | 按子键读取函数和攻击编号、震动三项、起止速度、持续时间、准备时间、动画起始编号。准备、冲刺、碰壁读取连续三个附加动作，速度按等级插值。[shakeable] 三项为开关、时长、强度。首次碰壁时交给公共震屏处理。 |
 | [deadlystrike resistance] | 1 | 1 | sample/monstersample.mob:110 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
-| [death tower item] | 38 | 38 | monster/dog/tower_dog.mob:93 | 已读取物品与权重对，死亡之塔结算待接入。 |
+| [death tower item] | 38 | 38 | monster/dog/tower_dog.mob:93 | 塔内物品编号、权重对。普通怪物共用一次 0 至 9999 的累积区间抽取，APC 在 AIC 中逐项独立抽取。 |
 | [deelement resistance] | 1 | 1 | sample/monstersample.mob:109 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [destination change term] | 438 | 438 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:164 | 目的地更新间隔，单位毫秒。545A60 使用独立计时，已接入模式 0 和 1。 |
 | [destroy count damage] | 2 | 2 | monster/newmonsters/slime/slime_firm/slime_firm.mob:58 | 非零时作为命中伤害返回值，并参与初始当前 HP 计算。 |
@@ -127,7 +127,7 @@
 | [equipment physical attack] | 1 | 1 | sample/monstersample.mob:83 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [equipment physical defense] | 1 | 1 | sample/monstersample.mob:84 | 保留源声明及参数。未在本版 MOB 根分派中确认独立读取或运行时效果。 |
 | [equipment] | 40 | 38 | monster/succubus/azuriness.mob:106 | 数量后跟该数量的装备路径，重复段累加，装备动画按层合成。 |
-| [etc action] | 44 | 44 | monster/newmonsters/gbl/invader/invader.mob:130 | 额外文件引用表，按声明顺序保留空项。 已解析，完整运行时效果待核对。 |
+| [etc action] | 44 | 44 | monster/newmonsters/gbl/invader/invader.mob:130 | 905829 登记独立 ACT 表，按原槽保留空项。512A6D 至 512B2B 装入动作，CUSTOM 转移通过 7A6BD0 取对应槽，不能用同号的额外 ANI 遮盖后续触发器。 |
 | [etc attack info] | 90 | 90 | monster/new_flydragon/summon_serimalion.mob:137 | 按声明顺序保留空项。513021 对非空异常槽加怪物等级，抓咬和抓取按附加动作取对应攻击。 |
 | [etc motion] | 343 | 343 | monster/new_flydragon/summon_serimalion.mob:126 | 额外文件引用表，按声明顺序保留空项。 已解析，完整运行时效果待核对。信徒 0、1、2 对应牺牲、维修、施法，4 至 6 为施法附件。载具 0、1 为准备附件。 |
 | [event super on scr] | 24 | 24 | monster/new_golem/bronzegolem.mob:154 | 按常驻、时间或 HP 门槛开启独立霸体，按段处理单次、重复、恢复、破甲和同步。counter 无登记样本。 |
@@ -148,7 +148,7 @@
 | [hp regen rate] | 19 | 19 | monster/newmonsters/tau/event_child_tau/event_child_tau.mob:128 | 906F93 读取两个单精度系数，分别用于有目标和无目标时的 HP 恢复。502C20 对类型 3、8 用 HP 上限乘系数后加基础恢复量，任一项为负时改用 0.15、0.60。失明且无目标时另按四分之一截断。 |
 | [independent drop] | 173 | 172 | monster/lugaru/lugaru.mob:73 | 十一列。物品、四档概率、四档人数次数、上限和列表标记。普通房间服务端先结算此表。 |
 | [int data] | 334 | 334 | monster/new_flydragon/summon_serimalion.mob:141 | 有符号整数数组。[城主宫殿](../../palace-of-lord.md)中 3000 的槽 0 为多人近身时追加新星的概率，80 至 84 的槽 0 为起身检测距离，80 的槽 1 为重新判定的间隔，82 的槽 2 至 6 为 23008 创建参数。 已解析，完整运行时效果待核对。信徒施法取 0 作为召唤模板，[龙头炮](../../temple-catapult.md) 270 取下标 0 作为炮弹模板 30034。[牛头兵和牛头械王](../../vilmark.md)分别读取下标 0 和 13 的动作缩放百分比。 [暗黑城原生派生类](../../underfoot.md)读取六骑士的阶段、周期、伤害、召唤与目标参数；巨人读取血量阈值、召唤等级/数量，油商读取红石参数和油瓶编号。1081 使用槽 1、2 修改速度，槽 3、5 控制累计伤害阈值和窗口，槽 4 为投射物反击概率。50090 读取槽 0、1 的防守矩形和槽 2 的恢复倍率，50091 读取槽 0、1 的震屏参数。按原构造器区分槽含义，不把同名整数表统一解释成技能等级。 |
-| [intelligence] | 204 | 200 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:168 | 三个整数。已接入第一项的攻击概率，其余两项保留。 |
+| [intelligence] | 204 | 200 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:168 | 三个整数。7AC930 在攻击树之后比较第一项攻击概率。7ABFB0 每隔第三项毫秒按第二项概率恢复脚本目的地，否则保留随机结果 2 至 4，7ACA77 统一提交目的地 2。 |
 | [is direction to move] | 26 | 26 | monster/newmonsters/silverspoon/silverclown/runsilverclown.mob:3 | 整数模式。站立时模式 0、2 按目标横坐标，其余按实际水平速度方向。攻击状态转向尚待接入。 |
 | [is grabable] | 4 | 4 | monster/act8/chiefmong/chiefmong.mob:173 | 非零允许抓取。CNAIMonster 构造时设置实例开关，默认开启，ACT 可在运行时覆盖。 |
 | [is on the object] | 3 | 3 | monster/newmonsters/goblin/guardiantraper/guardiantraper1.mob:3 | 启用位和吊灯受击次数。CNAIMonster 按坐标绑定 CNChandelierWithAction，达到次数后由控制端发状态 19，乘员落地后解除。 |
@@ -156,7 +156,7 @@
 | [jump attack] | 8 | 6 | monster/icetiger/shavante.mob:332 | 按原攻击槽、帧范围、距离倍率与坐标限制起跳。类型 0 不读跳跃高度，碰撞按附加动作下标换主体，落地定位结束帧。其他类型待核对。 |
 | [jump motion] | 38 | 38 | monster/spider/spider.mob:130 | 相对 MOB 的跳跃主体 ANI。夜叉系由 +301D 决定能否进入状态 6，起跳、下落及落地帧取 81D2DE。 |
 | [jump power] | 57 | 57 | monster/lugaru/lugaru.mob:39 | 两个整数，按等级排列的属性端点。 已解析，完整运行时效果待核对。 |
-| [jump speed] | 44 | 44 | monster/lugaru/lugaru.mob:42 | 90628D 识别跳跃攻击内的同名子键，独立根声明保留原参数，未确认有独立消费者。 |
+| [jump speed] | 44 | 44 | monster/lugaru/lugaru.mob:42 | 9045F6 读取根声明的两个等级端点，909F35 至 909F55 缺省为 100，按等级插值。90628D 的跳跃攻击内子键单独读取。 |
 | [jumpattack info] | 12 | 12 | monster/skeleton/infernalskeleton.mob:148 | 跳跃攻击 ATK 相对路径，9058A9 读入，512D76 对非空异常槽加怪物等级，512DF5 装载，4CB7A2 至 4CB7AB 在状态 7 安装。11 个登记骷髅主动跳攻走状态 8 原槽 2 的普通攻击表。独立状态 7 的主动入口未证实。 |
 | [jumpattack motion] | 13 | 13 | monster/skeleton/infernalskeleton.mob:136 | 跳跃攻击 ANI 相对路径，90558C 读入，511FB8 装载，4CB76E 在状态 7 取出并安装。11 个登记骷髅主动跳攻走状态 8 原槽 2 的普通攻击表。独立状态 7 的主动入口未证实。 |
 | [keep distance with target] | 416 | 412 | monster/newmonsters/ancient/infected_ghoulc/infected_ghoulc.mob:166 | 903B7C 写入 AI 模板 +220。模式 1 在目标 X 左侧减去该距离，右侧和同 X 时加上该距离。 |

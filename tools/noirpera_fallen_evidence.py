@@ -3,6 +3,7 @@ import hashlib
 import json
 import sys
 from exe_disasm import ROOT,load_pe
+from version_manifest import load_sources
 sys.path.insert(0,str(ROOT/'tests'))
 from reference_fallen_guardian_exe import target_hit_sounds,constructor_and_damage,sleep_producer,burrow_targets,stick_damage_callback,stick_parameters,zero_level_status_gate,ai_modes
 
@@ -18,7 +19,10 @@ def collect():
         (0x4C0150,0x4C0475),(0xADAF80,0xADAFF5),(0x7D78F0,0x7D797C),
         (0x7D79B0,0x7D79E1),
     )}
-    return dict(exe_sha256=hashlib.sha256(raw).hexdigest(),pvf_sha256=hashlib.sha256((ROOT/'dnf-client/Script.pvf').read_bytes()).hexdigest(),
+    # 证据文件锁定的是原包。安装包的相关条目由 test_reachable_resources 另行逐份核对。
+    with (load_sources()['client'] / 'Script.pvf').open('rb') as pvf:
+        pvf_sha256 = hashlib.file_digest(pvf, 'sha256').hexdigest()
+    return dict(exe_sha256=hashlib.sha256(raw).hexdigest(),pvf_sha256=pvf_sha256,
         hit_sounds=target_hit_sounds(),constructor_and_damage=constructor_and_damage(),sleep_producer=sleep_producer(),burrow_targets=burrow_targets(),
         stick_damage_callback=stick_damage_callback(),stick_parameters=stick_parameters(),zero_level_status_gate=zero_level_status_gate(),ai_modes=ai_modes(),
         ranges={name:dict(start=v['start'],end=v['end'],sha256=hashlib.sha256(raw[offset(int(v['start'],16)):offset(int(v['end'],16))]).hexdigest()) for name,v in entries.items()},

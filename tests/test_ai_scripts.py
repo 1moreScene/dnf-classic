@@ -646,8 +646,11 @@ class AiScripts(unittest.TestCase):
         native = OriginalAttributeGrowth()
         script, info, frame = 0x20b0000, 0x20b4000, 0x200e000
         native.cpu.mem_write(0xb8e410, bytes.fromhex("c2 10 00"))
-        run = subprocess.run(["cargo", "test", "--quiet", "-p", "dnf-game", "--lib",
-                              "ai_attribute_records", "--", "--nocapture"], cwd=ROOT,
+        program = os.environ.get("DNF_APC_TEST_PROGRAM")
+        command = ([program, "ai_attribute_records", "--nocapture"] if program else
+                   ["cargo", "test", "--quiet", "-p", "dnf-game", "--lib",
+                    "ai_attribute_records", "--", "--nocapture"])
+        run = subprocess.run(command, cwd=ROOT,
                              env=dict(os.environ, DNF_TEST_AIC_ATTRIBUTES="1"),
                              stdout=subprocess.PIPE, encoding="utf-8", check=True)
         records = re.findall(r"AIC_RECORD (\[.*\])", run.stdout)
@@ -766,6 +769,11 @@ class AiScripts(unittest.TestCase):
             slots.append(struct.unpack("<If", cpu.mem_read(sp + 4, 8)))
         c.mem_write(0x5427f0, bytes.fromhex("c20c00"))
         c.hook_add(UC_HOOK_CODE, record, begin=0x5427f0, end=0x5427f0)
+        # 545770 的每次根入口均将 60 个事件变量置为 −1，未设置的 26/39 也参与比较。
+        u.write(u.obj + 4, 0)
+        u.call(0x539fa0, u.obj)
+        self.assertEqual(slots, [(i, -1.) for i in range(60)])
+        slots.clear()
         c.reg_write(UC_X86_REG_ESP, u.stack)
         c.reg_write(UC_X86_REG_EBP, u.stack + 128)
         c.reg_write(UC_X86_REG_ESI, u.obj)

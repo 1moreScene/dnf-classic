@@ -9,6 +9,7 @@ sys.path.insert(0,str(ROOT/'tools'))
 from noirpera_fallen_evidence import collect
 from reference_pvf import Archive
 from audit_death_actions import registry
+from version_manifest import load_sources
 
 
 class FallenGuardian(unittest.TestCase):
@@ -41,6 +42,13 @@ class FallenGuardian(unittest.TestCase):
     def test_reachable_resources(self):
         """只取1502声明的60036原封印房、1006投掷和30504原PTL，不虚构普通摆放。"""
         pvf=Archive.open(ROOT/'dnf-client/Script.pvf');maps=registry(pvf,'map');mobs=registry(pvf,'monster');objects=registry(pvf,'passiveobject')
+        original = Archive.open(load_sources()['client'] / 'Script.pvf')
+        for category, ids in [('dungeon', [1502]), ('map', [60036]), ('monster', [1006]),
+                              ('passiveobject', [30504, 30505])]:
+            expected, installed = registry(original, category), registry(pvf, category)
+            for index in ids:
+                self.assertEqual(installed[index], expected[index])
+                self.assertEqual(pvf.read(installed[index]), original.read(expected[index]), expected[index])
         dungeon=pvf.read(registry(pvf,'dungeon')[1502]).decode('cp949')
         self.assertIn('[seal door map index]\r\n60036',dungeon)
         self.assertIn('30528',pvf.read(maps[60036]).decode('cp949'))
