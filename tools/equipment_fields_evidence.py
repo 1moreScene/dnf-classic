@@ -102,7 +102,7 @@ def walk(rows, scope=''):
         yield from walk(children, scope + name)
 
 
-def build():
+def build(path=ROOT / 'dnf-client/Script.pvf'):
     """只保留实际注册的角色普通装备，记录本次追踪的字段与关联 ATK 摘要。"""
     raw, _, _, offset = load_pe(ROOT / 'raw-exe/DNF.exe')
     assert digest(raw) == EXE_HASH
@@ -125,7 +125,7 @@ def build():
     assert word(0x5a4087) == 60000 and word(0x591f78) == 1000
     assert [word(0x5b1668+i*4) for i in (4, 31)] == [0x5b0ae7, 0x5b0b4e]
     assert [word(i) for i in range(0xddbd48,0xddbd84,4)] == [21,22,23,24,25,44,45,46,47,76,77,78,79,80,82]
-    pvf = Archive.open(ROOT / 'dnf-client/Script.pvf')
+    pvf = Archive.open(path)
     group_table = pvf.read('etc/itemgroupname.tbl')
     tokens, _, errors = lex(decode(group_table)[1])
     assert not errors and len(tokens) % 2 == 0
@@ -165,9 +165,16 @@ def build():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
+    args = parser.parse_args()
     report = build()
+    if args.check and report['pvf_sha256'] != json.loads(OUTPUT.read_bytes())['pvf_sha256']:
+        # 逐件校验两包的 EQU、关联 ATK 和作用域，完整证据仍以登记时的原包为准。
+        from version_manifest import load_sources
+        original = build(load_sources()['client'] / 'Script.pvf')
+        assert report == dict(original, pvf_sha256=report['pvf_sha256']), '项目装备作用域或 EXE 区间已变化'
+        report = original
     content = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode()
-    if parser.parse_args().check:
+    if args.check:
         assert content == OUTPUT.read_bytes(), '装备作用域或 EXE 区间已变化'
     else:
         OUTPUT.write_bytes(content)

@@ -4,6 +4,7 @@ import json
 import math
 import os
 import struct
+import sys
 import subprocess
 import unittest
 from pathlib import Path
@@ -107,7 +108,7 @@ class EquipmentAttack(unittest.TestCase):
                                step(22125, 17, [[10000, 0, 0], [10001, 0, 4]])]),
             dict(job=4, steps=[step(36266, 9, [[999, 1, 0], [1000, 0, 0], [1000, 1, 5],
                                                [1001, 1, 4], [2001, 1, 0]])]),
-            dict(job=0, steps=[dict(equipment=[item(20134, 16)], party=n) for n in (1, 4)] +
+            dict(job=0, steps=[dict(equipment=[item(20134, 16)], party=n) for n in (0, 1, 2, 3, 4)] +
                                [dict(equipment=[], party=4)])])
         blocked = self.native.equipment_clock(5000, [(4999, 0), (5000, 1), (10000, 0), (10001, 0)])
         self.assertEqual([r[0] for group in wrist for r in group], [int(not v) for v in blocked])
@@ -119,8 +120,11 @@ class EquipmentAttack(unittest.TestCase):
         self.assertTrue(wave['motion'] and wave['boxes'])
         bolt, = axe[0][3][1]
         self.assertEqual((bolt['index'], bolt['bolts']), (10000, 5))
-        self.assertEqual([[c['kind'] for c in row] for row in party], [[12, 10], [12, 10], []])
-        self.assertEqual([row[0]['value'] for row in party[:2]], [3.0, 7.5])
+        # 20134 按装备说明每人 1.5%，空队按单人。卸下后不再保留任一速度。
+        self.assertEqual([[c['kind'] for c in row] for row in party], [[12, 10]] * 5 + [[]])
+        for row, amount in zip(party, [15, 15, 30, 45, 60]):
+            self.assertEqual([c['value'] for c in row], [amount, amount])
+            self.assertTrue(all(not c['percent'] for c in row))
 
     def test_equipment_skill_data(self):
         """用 27564 的真实命中与 20132 的 SKL、召唤阵和怪物表核对职业分派。"""
@@ -149,7 +153,7 @@ class EquipmentAttack(unittest.TestCase):
             (0, [27340, 27528], 20, 0, [0, 0]), (0, [27918, 27954], 30, 0, [0, 0]),
             (1, [29941, 29967], 20, 0, [0, 0]), (2, [32237, 32261], 30, 0, [0, 0]),
             (3, [33651, 33652], 50, 0, [0, 0]), (1, [29346], 0, 35, [0, 0]),
-            (0, [27692, 27713], 0, 0, [3, 30]), (2, [31095, 31115], 0, 0, [1, 30]),
+            (0, [27692, 27713], 0, 0, [3, 30]), (2, [31095], 0, 0, [1, 30]), (2, [31115], 0, 0, [2, 20]),
             (3, [34252], 0, 0, [3, 30]), (4, [35969], 0, 0, [3, 20])]
         requests = []
         for job, ids, *_ in groups:
@@ -160,8 +164,12 @@ class EquipmentAttack(unittest.TestCase):
             for row in results[1:-2]:
                 atk = row['attack']
                 self.assertEqual((atk['push_aside'], atk['lift_up'], atk['weakness']), (push, lift, weak), ids)
-            self.assertEqual(results[0]['attack'], results[-2]['attack'])
-            self.assertEqual(results[0]['attack'], results[-1]['attack'])
+            # 4DCBD0 保留损坏武器的实际子类，4DECC0 仍由该子类补全 CHR 命中资料。
+            # 其余所有字段应与空手一致，真正卸下时也要还原 CHR 四项。
+            defaults = ('hit_attack_type', 'blood', 'hit_integer', 'hit_scale')
+            broken = {**results[0]['attack'], **{key: results[1]['attack'][key] for key in defaults}}
+            self.assertEqual(broken, results[-2]['attack'], ids)
+            self.assertEqual(results[0]['attack'], results[-1]['attack'], ids)
 
     def test_weakness_damage(self):
         """原房间随机、当前 HP、怪物类别和地狱怪物标志，包括整除余数和概率失败。"""
@@ -177,7 +185,13 @@ class EquipmentAttack(unittest.TestCase):
         """同一武器只改变房间基准，核对控制端实际 HP 差和非控制端的回放边界。"""
         steps = [dict(equipment=[item(27692)], room_seed=seed, controlling=control)
                  for seed, control in [(123, True), (0, True), (0, False)]]
-        miss, hit, remote = self.probe([dict(job=0, steps=steps)])[0]
+        steps.append(dict(equipment=[item(27692)], room_seed=0, controlling=True, stuck=True))
+        miss, hit, remote, stuck = self.probe([dict(job=0, steps=steps)])[0]
+        layers = ['common/hiteffect/animation/weakness_dodge.ani', 'common/hiteffect/animation/weakness.ani']
+        self.assertEqual(hit['weakness_layers'], layers)
+        self.assertEqual(remote['weakness_layers'], layers)
+        self.assertEqual(miss['weakness_layers'], [])
+        self.assertEqual(stuck['weakness_layers'], [])
         self.assertEqual(hit['attacks'][0]['weakness'], [3, 30])
         self.native.install(source_tokens(b'[weapon damage apply] 1 [weakness] 3 30'))
         self.assertIsNone(self.native.weakness(123, hit['hp_before'], None))
@@ -365,7 +379,7 @@ class EquipmentAttack(unittest.TestCase):
     def test_evidence_rebuild(self):
         """从原映像与注册表重建元素、攻击和状态字段，哈希及正文必须逐字节相同。"""
         for name in ('equipment_attack_evidence.py', 'equipment_fields_evidence.py'):
-            subprocess.run([ROOT / '.venv/Scripts/python.exe', '-X', 'utf8', '-B',
+            subprocess.run([sys.executable, '-X', 'utf8', '-B',
                             ROOT / 'tools' / name, '--check'], cwd=ROOT, check=True)
 
 

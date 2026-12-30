@@ -20,6 +20,64 @@ from reference_ani import parse
 class DamageNumber(unittest.TestCase):
     """只读原始映像和本机素材，禁止启动或修改来源客户端。"""
 
+    def test_passive_attack_success(self):
+        """运行 4AA6D0 末段。替代外部查询，记录原指令向装备传递的事件、受体、物件和攻击资料。"""
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_ESP
+        raw, _, _, off = load_pe(ROOT / "raw-exe/DNF.exe")
+        self.assertEqual(hashlib.sha256(raw).hexdigest(), EXE_HASH)
+        for table in (0xD11AD4, 0xD63634, 0xD4CB04):
+            self.assertEqual(struct.unpack_from("<I", raw, off(table + 0x268))[0], 0x4AA6D0)
+        cpu = Uc(UC_ARCH_X86, UC_MODE_32)
+        cpu.mem_map(0x200000, 0x8000)
+        for page in (0x4AA000, 0x402000, 0x438000, 0x4A8000, 0xF14000, 0x1091000):
+            cpu.mem_map(page, 4096)
+        cpu.mem_write(0x4AA888, raw[off(0x4AA888):off(0x4AA9BD)])
+        cpu.mem_write(0xF14264, raw[off(0xF14264):off(0xF14264) + 4])
+        obj, owner, item, atk, table = 0x201000, 0x202000, 0x203000, 0x204000, 0x205000
+        frame, target, contact = 0x207000, 0x201800, 0x202800
+        for ptr in (obj, owner, item):
+            cpu.mem_write(ptr, struct.pack("<I", table))
+        # 外部函数返回测试给定的 ATK、创建者、类型判定、控制权和装备槽。数值读取只返回明文输入。
+        cpu.mem_write(0x402180, bytes.fromhex("8b 01 c3"))
+        cpu.mem_write(0x438B60, bytes.fromhex("d9 01 c3"))
+        cpu.mem_write(0x4A8E70, bytes.fromhex("8b 41 08 c3"))
+        for slot, code in [(0x1A8, "8b 41 04 c3"), (0x2B8, "8b 41 08 c3"),
+                           (0x37C, "c3"), (0x2C, "8b 41 04 c2 04 00"),
+                           (0x44C, "8b 41 0c c2 04 00"), (0x1D0, "c2 18 00"), (0xD0, "c2 14 00")]:
+            cpu.mem_write(table + slot, struct.pack("<I", 0x206000 + slot))
+            cpu.mem_write(0x206000 + slot, bytes.fromhex(code))
+        calls = []
+
+        def record(uc, address, _size, _data):
+            """记录压栈后的参数及原生装备回调范围。"""
+            count = 6 if address == 0x4AA967 else 5
+            args = struct.unpack("<" + "I" * count, uc.mem_read(uc.reg_read(UC_X86_REG_ESP), 4 * count))
+            calls.append((args, uc.mem_read(0x1091F90, 1)[0]))
+
+        for call in (0x4AA967, 0x4AA99A):
+            cpu.hook_add(UC_HOOK_CODE, record, begin=call, end=call)
+        for weapon, damage, absolute, blocked in [
+            (1, 0., 0, None), (0, 0.5, 0, None), (0, 0., 1, None),
+            (0, 0., 0, "empty"), (0, -1., -1, "negative"),
+            *((1, 1., 1, reason) for reason in ("equipment", "atk", "stuck", "owner", "type", "control")),
+        ]:
+            calls.clear()
+            cpu.reg_write(UC_X86_REG_ESI, obj)
+            cpu.reg_write(UC_X86_REG_EBP, frame)
+            cpu.reg_write(UC_X86_REG_ESP, frame - 0x80)
+            cpu.mem_write(frame + 8, struct.pack("<III", target, contact, blocked == "stuck"))
+            cpu.mem_write(obj + 4, struct.pack("<II", 0 if blocked == "atk" else atk,
+                                               0 if blocked == "owner" else owner))
+            cpu.mem_write(obj + 0x514, bytes([blocked == "equipment"]))
+            cpu.mem_write(owner + 4, struct.pack("<III", blocked != "type", blocked != "control", item))
+            cpu.mem_write(atk, struct.pack("<f4xi16xI", damage, absolute, weapon))
+            cpu.emu_start(0x4AA888, 0x4AA9BD, count=3000)
+            self.assertEqual(calls, [] if blocked else [
+                ((0, target, 0, obj, contact, 0), 0), ((target, contact, 0, 1, atk), 1)
+            ] * 23, blocked)
+            self.assertEqual(cpu.mem_read(0x1091F90, 1)[0], 0)
+
     def test_equipment_source(self):
         """核对即时命中的注销请求，执行 944B49 的来源比较。来源查找结果是显式输入。"""
         raw, _, _, off = load_pe(ROOT / "raw-exe/DNF.exe")
@@ -97,6 +155,16 @@ class DamageNumber(unittest.TestCase):
         self.assertEqual(hashlib.sha256(data[316:]).hexdigest(),
                          "6a06a7f898a739e709c0718b354f2ee01996680c7acec16935cb6c43e88119fb")
         pvf = Archive.open(root / "Script.pvf")
+        equipment = pvf.read("equipment/equipment.lst").splitlines()
+        for item, required, percent in [(b"27098", [], b"30"),
+                                        (b"28011", [b"[my active status]", b"`blind`"], b"50")]:
+            path = equipment[equipment.index(item) + 1].strip(b"`").decode("ascii")
+            lines = pvf.read("equipment/" + path).splitlines()
+            effect = lines.index(b"[add absolute damage]")
+            self.assertEqual(lines[effect - 7 - len(required):effect + 5],
+                             [b"[if]", *required, b"[attack success]", b"1", b"[/if]",
+                              b"[then]", b"[target]", b"`enemy`", b"[add absolute damage]",
+                              b"`all`", b"`%`", percent, b"[/then]"])
         ani = parse(pvf.read("common/hiteffect/animation/criticalhit.ani"))
         self.assertEqual(ani["image_paths"][0]["text"].lower(), "common/hiteffect/criticalhit.img")
         lst = pvf.read("passiveobject/passiveobject.lst").splitlines()

@@ -69,7 +69,7 @@ def equipment_elements(archive):
     return result
 
 
-def build(output):
+def build(output, pvf=ROOT / 'dnf-client/Script.pvf'):
     """原始映像只读，导出固定 VA 区间，并链接已经完成的伤害、HP 与通知证据。"""
     exe = ROOT / 'raw-exe/DNF.exe'
     raw, _, _, _ = load_pe(exe)
@@ -78,7 +78,6 @@ def build(output):
     report = json.loads(output.read_text('utf8'))
     for name, block in zip(RANGES, report['ranges']):
         block['name'] = name
-    pvf = ROOT / 'dnf-client/Script.pvf'
     archive = Archive.open(pvf)
     report['pvf_sha256'] = hashlib.sha256(pvf.read_bytes()).hexdigest()
     report['equipment'] = equipment_elements(archive)
@@ -118,6 +117,13 @@ def main():
         with tempfile.TemporaryDirectory() as directory:
             candidate = Path(directory) / destination.name
             build(candidate)
+            current = json.loads(candidate.read_bytes())
+            if current['pvf_sha256'] != json.loads(destination.read_bytes())['pvf_sha256']:
+                # 工作包还承载其他系统的修改。逐项比对本次装备资料，并用同版原包重建完整字节证据。
+                from version_manifest import load_sources
+                build(candidate, load_sources()['client'] / 'Script.pvf')
+                original = json.loads(candidate.read_bytes())
+                assert current == dict(original, pvf_sha256=current['pvf_sha256']), '项目装备元素或 EXE 区间已变化'
             for suffix in ('.json', '.txt'):
                 assert candidate.with_suffix(suffix).read_bytes() == destination.with_suffix(suffix).read_bytes()
     else:
