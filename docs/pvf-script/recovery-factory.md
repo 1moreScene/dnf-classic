@@ -19,11 +19,11 @@
 
 ## 塔内物品的前置机制
 
-1. `dungeon/dungeon.lst` 注册 11000 死亡之塔（45 层）和 11001 迷妄之塔（25 层）。TowerOfDeath5.dgn 未注册。8AD2E2 读 [tower limit of stackable item]，8AD31F 读 [tower recovery]，8AD5DB 读 [tower item drop]。死亡之塔的限制和 [tower fp cubepiece] 均为 1，迷妄之塔均为 0。前者未写掉落开关，后者显式为 0。楼层恢复表与道具持续恢复各有入口，尚未证实楼层恢复的实际交付时机。
+1. `dungeon/dungeon.lst` 注册 11000 死亡之塔（45 层）和 11001 迷妄之塔（25 层）。TowerOfDeath5.dgn 未注册。8AD2E2 读 [tower limit of stackable item]，8AD31F 读 [tower recovery]，8AD5DB 读 [tower item drop]。死亡之塔的限制和 [tower fp cubepiece] 均为 1，迷妄之塔均为 0。前者未写掉落开关，后者显式为 0。楼层清场时 54F1D1 调用 B08720，按人数以外的楼层、计时条件执行。见[恢复调用及数据](apc-tower-network.md)。
 2. 4C743E 判断模块 10。符合 4C7448..4C746C 的角色和道具条件后，4C746E 读取运行时 +284。等于 1 时，483BE0 判断编号在 [6500, 7000) 内，4C74A4 放行例外 24。只验证了该段资格判断，未追完 DGN +384 到运行时 +284 的复制。Citris60-Server 的 DungeonAdmissionAndMonsters.cs:362 和 DungeonEntryHandler.cs:401 保存 towerConsumablesOnly，InventoryHandlers.cs:914 还会拒绝塔外使用临时物品。关闭限制时仍需经过其余使用检查。
 3. CombatHandler.cs:310 → GameServices.cs:785 → DropAndLootRules.cs:359。QuestRules.cs:165 对缺省标签返回空列表，显式 0 禁止掉落。取注册 MOB、AIC 的 [death tower item]，怪物抽一次，APC 各行独立抽取，生成后按人数复制，最多四份。注册 MOB 有 37 个表，其中 20 个为空，AIC 有 71 个表，其中 40 个为空。非空表涉及 6515、6516、6518、6519、6520、6521、6523、6524。只统计脚本引用，不能据此保证某层掉落。
 4. 6515 是材料。6516、6517 分别恢复 HP、MP 的 50%，6520 至 6522 恢复 HP 的 35%、25%、10%，6523 至 6525 恢复对应 MP，持续均为 1000 毫秒。6512 万能恢复箱走 5960EE → 593F30(编号,0,0,0) → D36C64+C0 → 5AAFE0 → 5AAEF0，遍历 18 个活动槽和附加对象，检查 +74 并调用 +64。附加对象的可解除集合仍需逐类核对。
-5. CargoHandlers.cs:80 拦截临时物品入库，TowerSettlementHandler.cs:136 排除临时奖励。TowerHandler.cs:9 和 CharacterStore.Inventory.cs:41 在事务内清理空间 0、3 的临时编号。TownAndTutorialHandlers.cs:279、CharacterHandlers.cs:148、420 分别涉及回城、选角和退出角色。当前 Rust 复用临时编号判断，未接通塔楼层、掉落、跨层保留及离塔清理。普通地下城和个人金库继续拒绝这些物品。
+5. CargoHandlers.cs:80 拦截临时物品入库，TowerSettlementHandler.cs:136 排除临时奖励。TowerHandler.cs:9 和 CharacterStore.Inventory.cs:41 在事务内清理空间 0、3 的临时编号。TownAndTutorialHandlers.cs:279、CharacterHandlers.cs:148、420 分别涉及回城、选角和退出角色。Rust 已接入塔楼层、掉落、跨层保留及离塔清理，限制开关由 DGN 传入角色的战斗环境。普通地下城和个人金库继续拒绝这些物品。
 
 ## 自身异常和活动恢复
 

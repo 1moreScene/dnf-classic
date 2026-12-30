@@ -20,7 +20,7 @@ use dnf_protocol::{
     player::PlayerData,
 };
 use dnf_pvf::town::WorldMap;
-pub(super) use play::Combat;
+pub(super) use play::{Combat,clear_tower_items};
 use rand::{Rng, seq::IndexedRandom};
 
 pub(super) struct Instance {
@@ -117,17 +117,22 @@ impl Store {
 impl Session {
     /// 单人和队伍都以当前地图的加载确认为准，选图和等待其他席位时不能消耗装备或材料。
     pub(super) fn room_ready(&self, store: &Store) -> bool {
+        self.ready_room(store).is_some()
+    }
+
+    /// 耗材验证需要同一份单人或队伍的已加载场景，不能按请求体猜测是否在塔内。
+    fn ready_room<'a>(&'a self, store: &'a Store) -> Option<&'a DungeonEntry> {
         let entry = match store.parties.run(self.actor_id) {
             Some(crate::party::Run::Dungeon { entry, .. }) => entry.as_ref(),
-            Some(crate::party::Run::Selecting(_) | crate::party::Run::Busy) => return false,
+            Some(crate::party::Run::Selecting(_) | crate::party::Run::Busy) => return None,
             None => {
                 let Some(instance) = &self.dungeon else {
-                    return false;
+                    return None;
                 };
                 &instance.entry
             }
         };
-        entry.phase() == dnf_game::dungeon::EntryPhase::Ready
+        (entry.phase() == dnf_game::dungeon::EntryPhase::Ready).then_some(entry)
     }
 
     /// 487D50 的副本耗材请求。先验证连接、模板、槽位和余量，整批提交后再更新房间与客户端。
@@ -139,11 +144,12 @@ impl Session {
     ) -> Result<Vec<u8>> {
         use dnf_protocol::inventory::{Material, UPDATE_ITEM_LIST};
         let denied = vec![0, 23, 0];
-        let ready = self.room_ready(store);
+        let Some(entry) = self.ready_room(store) else { return Ok(denied) };
+        let tower = entry.tower_floor().is_some_and(|(floor, _)| floor != 0);
         let (Some(row), Some(data)) = (&self.selected, &mut self.loading_data) else {
             return Ok(denied);
         };
-        if !store.leases.contains(&row.id) || !ready {
+        if !store.leases.contains(&row.id) {
             return Ok(denied);
         }
         let Ok((rows, value)) = Material::parse(body) else {
@@ -162,11 +168,11 @@ impl Session {
                 }
                 continue;
             }
-            // InventoryHandlers.cs 238..243 的普通副本耗材范围。持有材料不等于可以任意删除。
+            // InventoryHandlers.cs 238..243 的副本耗材范围。6515 仅塔内可用。持有材料不等于可以任意删除。
             let Some(stk) = store.equipment.1.stackables.get(&item.id) else {
                 return Ok(denied);
             };
-            if !matches!(item.id, 3187 | 3033..=3037)
+            if !(matches!(item.id, 3187 | 3033..=3037) || (tower && item.id == 6515))
                 || stk.kind != "[material]"
                 || !dnf_game::inventory::stackable_destination(stk)?.accepts(0, item.slot)
             {
@@ -319,6 +325,10 @@ impl Session {
                 // WDM 可以允许深渊，但单个 DGN 未必有封印格。不可用模式保留命令 16 的拒绝码。
                 return Ok(reject(if request.mode == 1 { 0x13 } else { 0x15 }));
             };
+            // 特殊地下城仅允许有完整塔层表的正常入口，不能附带地狱模式或普通难度解锁。
+            if !entry.script().normal_entry() && !(entry.tower_floor().is_some() && request.mode==0 && request.dungeon_difficulty==0) {
+                return Ok(reject(0x15));
+            }
             let requirements: Vec<_> = world.dungeons.iter()
                 .filter(|row| row[0] == i32::from(request.dungeon_index))
                 .map(|row| row[1]).collect();
@@ -386,77 +396,93 @@ impl Session {
                 progress = Some((reduced, rules.percent(reduced)));
             }
         }
-        let eligible = maze::candidates(store, &entry, seats, hell_world.is_some(), random_hell)?;
-        let Some(&index) = eligible.indices.choose(&mut random) else {
-            return Ok(reject(0x15));
-        };
-        let maze = &entry.script().mazes[index];
-        let boss = *maze.boss_map.choose(&mut random).context("missing boss")?;
-        let start = *maze
-            .start_map
-            .choose(&mut random)
-            .context("missing start")?;
-        let info = DungeonInfo {
-            dungeon_index: request.dungeon_index,
-            dungeon_difficulty: request.dungeon_difficulty,
-            maze_index: index.try_into()?,
-            boss_position: if tutorial && boss == [-1,-1] { Default::default() }
-                else { [boss[0].try_into()?, boss[1].try_into()?] },
-            // 9F6872 先检查地狱状态，普通模式该坐标无消费者。
-            seal_door_position: entry
-                .script()
-                .seal(index)
-                .filter(|_| hell_world.is_some() || random_hell)
-                .map_or([0; 2], |s| s.0),
-        };
-        let map_index = *maps
-            .initial_maps(&info, maze, start)?
-            .choose(&mut random)
-            .context("missing initial MAP")?;
         let mut combat = Combat::default();
-        combat.rules=Some(store.reward_rules.clone());
-        if let Some(world) = &hell_world && !store.hell_eligible(world, seats)? {
-            return Ok(reject(0x15));
-        }
-        if (hell_world.is_some() || random_hell)
-            && combat
-                .plan_hell(
-                    &store.archive,
-                    &entry,
-                    maps,
-                    index,
-                    hell_world.is_some(),
-                    random.random_range(1..=100),
-                )
-                .is_err()
-        {
-            return Ok(reject(0x15));
-        }
+        combat.rules = Some(store.reward_rules.clone());
         let members = party.map_or(1, |p| p.actors().count());
-        let position = [start[0].try_into()?, start[1].try_into()?];
-        // DungeonEntryHandler 在首房分配活动前已选定迷宫。此处只更新本地状态，扣费成功后再发两份通知。
-        let dungeon_frame = Notification::DungeonInfo(info).frame()?;
-        entry.notify(&store.archive, maps, &dungeon_frame)?;
-        let seed = play::room_random::fresh_seed();
-        let room = StartMap {
-            position,
-            map_random_seed: seed,
-            dungeon_flags: combat.grade(),
-            info: MapInfo::Create(combat.prepare_room(
-                &store.archive, &entry, maps, map_index, members, position, &store.database, seed,
-            )?),
+        let notifications = if let Some(info) = entry.tower_info() {
+            // 旧版本的 3 号存档可能没有塔表。在入场事务扣票前确认两张持久表已安装。
+            if store.database.pool().is_some() && store.database.query_row(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('tower_records','tower_reward_runs')",
+                [], |r| r.get::<_, i64>(0),
+            )? != 2 {
+                eprintln!("两塔尚未安装成绩与奖励表，请在当前库执行 crates/server/tower_upgrade.sql");
+                return Ok(reject(0x15));
+            }
+            let header = info.frame()?;
+            entry.notify(&store.archive, maps, &header)?;
+            let first = combat.tower_map(&mut entry, &store.archive, maps, members)?;
+            [header, first]
+        } else {
+            let eligible = maze::candidates(store, &entry, seats, hell_world.is_some(), random_hell)?;
+            let Some(&index) = eligible.indices.choose(&mut random) else {
+                return Ok(reject(0x15));
+            };
+            let maze = &entry.script().mazes[index];
+            let boss = *maze.boss_map.choose(&mut random).context("missing boss")?;
+            let start = *maze
+                .start_map
+                .choose(&mut random)
+                .context("missing start")?;
+            let info = DungeonInfo {
+                dungeon_index: request.dungeon_index,
+                dungeon_difficulty: request.dungeon_difficulty,
+                maze_index: index.try_into()?,
+                boss_position: if tutorial && boss == [-1,-1] { Default::default() }
+                    else { [boss[0].try_into()?, boss[1].try_into()?] },
+                // 9F6872 先检查地狱状态，普通模式该坐标无消费者。
+                seal_door_position: entry
+                    .script()
+                    .seal(index)
+                    .filter(|_| hell_world.is_some() || random_hell)
+                    .map_or([0; 2], |s| s.0),
+            };
+            let map_index = *maps
+                .initial_maps(&info, maze, start)?
+                .choose(&mut random)
+                .context("missing initial MAP")?;
+            if let Some(world) = &hell_world && !store.hell_eligible(world, seats)? {
+                return Ok(reject(0x15));
+            }
+            if (hell_world.is_some() || random_hell)
+                && combat
+                    .plan_hell(
+                        &store.archive,
+                        &entry,
+                        maps,
+                        index,
+                        hell_world.is_some(),
+                        random.random_range(1..=100),
+                    )
+                    .is_err()
+            {
+                return Ok(reject(0x15));
+            }
+            let position = [start[0].try_into()?, start[1].try_into()?];
+            // DungeonEntryHandler 在首房分配活动前已选定迷宫。此处只更新本地状态，扣费成功后再发两份通知。
+            let dungeon_frame = Notification::DungeonInfo(info).frame()?;
+            entry.notify(&store.archive, maps, &dungeon_frame)?;
+            let seed = play::room_random::fresh_seed();
+            let room = StartMap {
+                position,
+                map_random_seed: seed,
+                dungeon_flags: combat.grade(),
+                info: MapInfo::Create(combat.prepare_room(
+                    &store.archive, &entry, maps, map_index, members, position, &store.database, seed,
+                )?),
+            };
+            let map_frame = Notification::StartMap(room).frame()?;
+            entry.notify(&store.archive, maps, &map_frame)?;
+            let notifications = [dungeon_frame, map_frame];
+            let layout = entry.layout().context("missing dungeon layout")?;
+            combat.quest_room = eligible.active.iter().find_map(|id| {
+                let room = layout.quest_rooms.iter().find(|r| r.quest == *id)?;
+                (random.random_range(0..100u8) <= room.chance).then_some(*room)
+            });
+            combat.plan_hunts(&entry, maps, position)?;
+            notifications
         };
-        let map_frame = Notification::StartMap(room).frame()?;
-        entry.notify(&store.archive, maps, &map_frame)?;
-        let notifications = [dungeon_frame, map_frame];
-        let layout = entry.layout().context("missing dungeon layout")?;
-        combat.quest_room = eligible.active.iter().find_map(|id| {
-            let room = layout.quest_rooms.iter().find(|r| r.quest == *id)?;
-            (random.random_range(0..100u8) <= room.chance).then_some(*room)
-        });
-        combat.plan_hunts(&entry, maps, position)?;
         // 先验证所有席位，再原子扣费。只有通过入场事务才发布挑战和首房。
-        if !tutorial && entry.script().uses_fatigue() {
+        if !tutorial && (entry.script().uses_fatigue() || entry.script().required_item.is_some()) {
             let seats = party.map_or([Some(self.actor_id), None, None, None], |p| p.members);
             let mut recipients = [None; 4];
             for (seat, actor) in seats.into_iter().enumerate() {
@@ -493,20 +519,23 @@ impl Session {
                             detail: Some(seat.try_into()?),
                         });
                     }
-                    if !costs.is_empty() {
+                    let mut changes=if entry.tower_floor().is_some(){clear_tower_items(&tx,id)?}else{vec![]};
+                    if !costs.is_empty(){
                         let list = Material::remaining(costs, &data.inventory)?;
-                        let frame = crate::avatar::changed(0, list.items)?;
+                        changes.push(crate::avatar::changed(0,list.items)?);
+                    }
+                    if !changes.is_empty() {
                         let mut updated = data.clone();
-                        updated.receive(frame.opcode, &frame.body)?;
+                        for frame in &changes {updated.receive(frame.opcode, &frame.body)?;}
                         let check = LoadingValues::from_player(&updated)?;
                         if actor == self.actor_id {
                             expected = check;
                         }
-                        tickets.push((actor, member.clone(), updated, frame));
+                        tickets.push((actor, member.clone(), updated, changes));
                     }
                 }
             }
-            if let Some(seat) =
+            if entry.script().uses_fatigue() && let Some(seat) =
                 crate::stamina::charge_in(&tx, &store.guild_rules, &recipients, true)?
             {
                 frames.push(Frame {
@@ -527,15 +556,15 @@ impl Session {
             if party.is_none() {
                 self.area_dirty = false;
             }
-            for (actor, member, data, frame) in tickets {
+            for (actor, member, data, changes) in tickets {
                 if party.is_some() {
                     store
                         .parties
-                        .publish_progress(actor, member, data, &[frame], &mut store.town);
+                        .publish_progress(actor, member, data, &changes, &mut store.town);
                 } else {
                     store.parties.slots_changed(actor, &data);
                     self.loading_data = Some(data);
-                    frames.push(frame);
+                    frames.extend(changes);
                 }
             }
             if party.is_some() {

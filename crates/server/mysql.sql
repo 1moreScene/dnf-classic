@@ -43,6 +43,23 @@ CREATE TABLE game_options (
     FOREIGN KEY (account_id) REFERENCES accounts (account_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+CREATE TABLE tower_records (
+    character_id BIGINT NOT NULL,
+    dungeon BIGINT NOT NULL,
+    floor BIGINT NOT NULL,
+    milliseconds BIGINT NOT NULL,
+    PRIMARY KEY(character_id,dungeon),
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+CREATE TABLE tower_reward_runs (
+    run BIGINT PRIMARY KEY AUTO_INCREMENT,
+    character_id BIGINT NOT NULL,
+    dungeon BIGINT NOT NULL,
+    awarded BIGINT NOT NULL DEFAULT 0,
+    FOREIGN KEY (character_id) REFERENCES characters (character_id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
 CREATE TABLE dungeon_permissions (
     character_id BIGINT NOT NULL,
     dungeon_id BIGINT NOT NULL,

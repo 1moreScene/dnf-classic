@@ -317,8 +317,13 @@ impl Session {
         if returning && self.in_tutorial() {
             crate::tutorial::finish(&tx, row.id)?;
         }
+        let removed=crate::dungeon::clear_tower_items(&tx,row.id)?;
         let status = update(&tx, row.id, phase, now()?)?;
         tx.commit()?;
+        for frame in removed{
+            if let Some(data)=self.loading_data.as_mut(){data.receive(frame.opcode,&frame.body)?;}
+            if returning && let Some(out)=&self.outbox{out.queue(&frame);}
+        }
         self.next_status = status.next;
         self.stamina_transfer = status.transfer.map(|mut t| {
             t.pvp = store.channels.pvp(self.channel);
@@ -444,6 +449,21 @@ impl Session {
             body: vec![1, phase, action],
         };
         if let Some(p) = party {
+            if phase == 1 && matches!(store.parties.run(actor),Some(Run::Dungeon{entry,..}) if entry.tower_floor().is_some()){
+                let tx=store.database.unchecked_transaction()?;
+                let mut changed=vec![];
+                for id in p.actors(){
+                    let (member,data)=store.parties.participant(id)?;
+                    let packets=crate::dungeon::clear_tower_items(&tx,member.id)?;
+                    let mut updated=data.clone();
+                    for f in &packets{updated.receive(f.opcode,&f.body)?;}
+                    changed.push((id,member.clone(),updated,packets));
+                }
+                tx.commit()?;
+                for (id,member,data,packets) in changed{
+                    store.parties.publish_progress(id,member,data,&packets,&mut store.town);
+                }
+            }
             store.parties.broadcast(p, &frame);
             if phase == 1 {
                 store.parties.restore_area(p, &mut store.town, true)?;

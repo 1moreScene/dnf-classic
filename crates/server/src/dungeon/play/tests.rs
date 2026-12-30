@@ -1530,3 +1530,76 @@ fn vilmark_ivan_death() -> Result<()> {
     assert!(!state.scripted_death(&pvf, uid)?);
     Ok(())
 }
+
+/// 两座塔的单人和队伍共用逐层验证。以实际击杀表核对阶段、奖励路径和跨层 UID。
+#[test]
+fn tower_apc_rooms() -> Result<()> {
+    let pvf = archive()?;
+    let maps = MapCatalog::load(&pvf)?;
+    let mut rewards = RewardRules::load(&pvf)?;
+    let mut towers = BTreeSet::new();
+    for key in numbered_paths(&pvf.read("worldmap/worldmap.lst")?)?.into_keys() {
+        let world = WorldMap::load(&pvf, key.try_into()?)?;
+        for &[id, _] in &world.dungeons {
+            if !matches!(id, 11000 | 11001) || !towers.insert(id) {
+                continue;
+            }
+            for members in [1, 4] {
+                let mut entry = DungeonEntry::select(
+                    &pvf,
+                    &world,
+                    60,
+                    SelectDungeon {
+                        dungeon_index: id.try_into()?,
+                        dungeon_difficulty: 0,
+                        mode: 0,
+                    },
+                )?;
+                let header = entry.tower_info().unwrap().frame()?;
+                entry.notify(&pvf, &maps, &header)?;
+                let mut state = Combat::default();
+                let mut seen = BTreeSet::new();
+                while entry.next_tower_map().is_some() {
+                    let frame = state.tower_map(&mut entry, &pvf, &maps, members)?;
+                    assert_eq!(frame.opcode, START_DEATHTOWER_MAP);
+                    assert_eq!(state.tower_stage, 0);
+                    entry.finish_loading(&FinishLoading { values: [0; 2] }.body())?;
+                    entry.notify(&pvf, &maps, &Notification::FinishLoading.frame()?)?;
+                    assert!(state.advance_tower_stage(1));
+                    assert!(!state.advance_tower_stage(0));
+                    if !state.alive.is_empty() {
+                        assert!(!state.advance_tower_stage(2));
+                    }
+                    for (uid, m) in std::mem::take(&mut state.alive) {
+                        assert!(seen.insert(uid));
+                        let (items, points) = rewards.tower_drops(
+                            &pvf,
+                            &m,
+                            &entry,
+                            members,
+                            &mut state.next_drop,
+                            &mut rand::rng(),
+                        )?;
+                        if !m.is_apc() {
+                            assert_eq!(points, 0);
+                        }
+                        if id == 11001 {
+                            assert!(items.is_empty());
+                        }
+                        assert_eq!(items.len() % members, 0);
+                    }
+                    assert!(state.advance_tower_stage(2));
+                    assert!(state.advance_tower_stage(1));
+                    assert_eq!(state.tower_stage, 2);
+                    let floor=entry.tower_floor().unwrap().0;
+                    for flags in 0..=3 {
+                        let (experience,cards)=rewards.tower_prize(&pvf,entry.script(),60,floor,flags,0,&mut rand::rng())?;
+                        assert!(experience<=1_100_000 && cards.len()<=10);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(towers, BTreeSet::from([11000, 11001]));
+    Ok(())
+}

@@ -407,6 +407,13 @@ impl PartyRegistry {
         self.online[&actor].out.schedule_pickup_expiry(end);
     }
 
+    /// 同一个塔层截止时间唤醒每一席。先到者在战斗锁内推进一次，换主无需重设定时器。
+    pub(super) fn schedule_tower(&self, seats:[Option<u16>;4], at:std::time::Instant){
+        for id in seats.into_iter().flatten(){
+            if let Some(member)=self.online.get(&id){member.out.schedule_settlement(at);}
+        }
+    }
+
     /// 同一房间的清场期限写入所有仍在线的席位，实际结算只执行一次。
     pub(super) fn schedule_boss_clear(&self, actor: u16, deadline: std::time::Instant) {
         self.online[&actor].out.schedule_boss_clear(deadline);

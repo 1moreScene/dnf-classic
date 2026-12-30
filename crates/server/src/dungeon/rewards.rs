@@ -1,5 +1,6 @@
 //! 复用 Citris60-Server 的怪物经验参考表、经验倍率、普通金币表和免费翻牌的金币计算。
 mod buildings;
+mod tower;
 mod cards;
 pub(super) mod loot;
 pub(super) use cards::ClearCards;

@@ -1207,6 +1207,7 @@ impl Session {
             wire::dungeon::SCORE_SCROLL_STATE
             | wire::dungeon::CARD_SELECT_RIGHT_STATE
             | wire::dungeon::SELECT_CARD
+            | wire::dungeon::DEATHTOWER_STAGE_COMMAND
             | wire::dungeon::MOVE_MAP
             | wire::dungeon::USE_COIN
             | wire::dungeon::DIE_CHARACTER

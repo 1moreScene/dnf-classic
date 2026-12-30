@@ -12,7 +12,7 @@ pub(in crate::dungeon) struct ClearCards {
 
 impl RewardRules {
     /// 按组名和地下城基准等级查概率，再做类型、稀有度、等级区间和创建率抽取。
-    fn clear_equipment(
+    pub(super) fn clear_equipment(
         &mut self,
         pvf: &Archive,
         level: i32,

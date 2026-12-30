@@ -7,6 +7,9 @@ use dnf_protocol::{Reader, dungeon::*};
 use std::{collections::BTreeMap, time::Instant};
 
 mod discard;
+mod tower;
+mod tower_settlement;
+pub(crate) use tower_settlement::cleanup as clear_tower_items;
 mod fighter_brawler;
 mod hell;
 pub(super) mod event_monsters;
@@ -20,6 +23,8 @@ mod tests;
 mod loot_tests;
 #[derive(Clone, Default)]
 pub(crate) struct Combat {
+    tower_stage: u8,
+    tower_result: tower_settlement::TowerSettlement,
     event_monster_plan_known: bool,
     event_monster_plan: BTreeMap<[u8; 2], dnf_game::dungeon::event_monsters::EventMonsterRow>,
     event_monster_drops: BTreeMap<u16, [i32; 2]>,
@@ -137,7 +142,7 @@ impl Combat {
 
     /// AA3680 的提前结束条件覆盖全队两排，队长单独选完不能带走仍在选牌的队员。
     pub(crate) fn finished_cards(&self, seats: [Option<u16>; 4]) -> bool {
-        self.cleared()
+        self.tower_result.finished() || self.cleared()
             && self.selection_deadline().is_some_and(|at| {
                 Instant::now() >= at || seats.iter().flatten().all(|a| self.return_at.contains_key(a))
             })
@@ -338,9 +343,12 @@ impl Combat {
         pos: [u8; 2],
     ) -> Result<Vec<MapMonster>> {
         let targets = self.hunts.get(&pos).map(Vec::as_slice).unwrap_or_default();
-        let (mut monsters, uid) =
+        let (mut monsters, mut uid) =
             maps.monster_rows(entry, map, members, self.next_uid.unwrap_or(10000), targets)?;
-        Self::promote(entry, &maps.maps[&map].map.dungeon, &mut monsters);
+        maps.append_random_apcs(map, &mut monsters, &mut uid, rand::random)?;
+        if entry.tower_floor().is_none() {
+            Self::promote(entry, &maps.maps[&map].map.dungeon, &mut monsters);
+        }
         self.next_uid = Some(uid);
         self.masters.clear();
         self.item_apcs.clear();
@@ -575,6 +583,7 @@ impl Combat {
 
     /// 参考服 finishBossRoom 在有破坏目标时改由目标达成通关。两条路径共用一次计时与通知 31。
     fn finish(&mut self, entry: &DungeonEntry, frames: &mut Vec<Frame>, members: usize) {
+        if entry.tower_floor().is_some(){return;}
         if self.clear.is_none() && entry.destruction_clear().unwrap_or_else(|| {
             !self.has_required_monsters()
             && !self.bosses.is_empty()
@@ -780,7 +789,7 @@ impl Session {
         let Some(stk) = store.equipment.1.stackables.get(&id) else { return Ok(denied) };
         let unix = crate::avatar::now()?;
         if item.additional == 0
-            || !stk.usable_in_dungeon(id, row.character.level.into(), unix)
+            || !stk.usable_in_room(id,row.character.level.into(),unix,entry.script().tower_consumables_only())
             || !dnf_game::inventory::destination(&store.equipment, &store.archive, id)?.accepts(0, req.slot)
         {
             return Ok(denied);
@@ -1030,6 +1039,9 @@ impl Session {
         } else {
             return Ok(());
         };
+        if state.tower_result.deadline.is_some() {
+            return self.tick_tower(&mut store,deadline);
+        }
         if let Some(&at) = state.return_at.get(&actor) {
             if at == deadline {
                 self.eplp_command(&mut store, 1, 2)?;
@@ -1222,8 +1234,20 @@ impl Session {
             state.rules = Some(RewardRules::load(pvf)?);
         }
         match opcode {
+            DEATHTOWER_STAGE_COMMAND => {
+                let request = match DeathTowerStage::parse(body) {
+                    Ok(DeathTowerStage::Start) => 1,
+                    Ok(DeathTowerStage::Clear(_)) => 2,
+                    Err(_) => return Ok(Some(vec![0, 19])),
+                };
+                let alive = seats.iter().flatten().any(|id| !state.dead.contains(id));
+                let ok = entry.tower_floor().is_some() && alive && state.advance_tower_stage(request);
+                if ok && let Some(at)=state.tower_deadline(entry,seats,Instant::now()){
+                    store.parties.schedule_tower(seats,at);
+                }
+                return Ok(Some(if ok { vec![1] } else { vec![0, 19] }));
+            }
             MOVE_MAP => {
-                let cmd = MoveMap::parse(body)?;
                 // 54F1ED 只统计活人，54F6AB 仍按实际队长提交。团灭时无人能选门。
                 if !is_host || seats.iter().flatten().all(|id| state.dead.contains(id)) {
                     return Ok(Some(vec![0, 0x13]));
@@ -1238,7 +1262,15 @@ impl Session {
                     }
                     Ok(())
                 };
-                reply = state.travel(entry, pvf, maps, cmd, seats, &store.database, commit, &mut frames)?;
+                if entry.tower_floor().is_some() {
+                    if MoveMap::parse(body).is_err() || state.tower_stage != 2 || !state.alive.is_empty() || entry.next_tower_map().is_none() {
+                        return Ok(Some(vec![0, 19]));
+                    }
+                    frames.push(state.tower_map(entry, pvf, maps, members)?);
+                } else {
+                    let cmd = MoveMap::parse(body)?;
+                    reply = state.travel(entry, pvf, maps, cmd, seats, &store.database, commit, &mut frames)?;
+                }
                 if reply.is_none() {
                     if let Some(p) = party {
                         store.parties.wait_room(p)?;
@@ -1257,6 +1289,9 @@ impl Session {
                         times.cancel_repeat();
                     }
                     state.resolve_death(entry, seats, actor, Instant::now(), &mut frames);
+                    if let Some(at)=state.tower_deadline(entry,seats,Instant::now()){
+                        store.parties.schedule_tower(seats,at);
+                    }
                 }
             }
             USE_COIN => {
@@ -1278,6 +1313,7 @@ impl Session {
                     return Ok(Some(vec![0, 19]));
                 };
                 state.revive(actor, target);
+                state.tower_deadline(entry,seats,Instant::now());
                 let mut notice = target.to_le_bytes().to_vec();
                 notice.push(1);
                 frames.push(notification(CHANGE_CHARAC_LIVE, notice));
@@ -1334,7 +1370,9 @@ impl Session {
                 let grow = state.creature_exp
                     && state.alive.values().all(|m| m.monster_unique_id == uid || !state.required(m));
                 let rules = state.rules.as_mut().unwrap();
-                let drops = rules.room_drops(
+                let (drops, tower_points) = if entry.tower_floor().is_some() {
+                    rules.tower_drops(pvf, monster, entry, members, &mut state.next_drop, &mut rand::rng())?
+                } else { (rules.room_drops(
                     pvf,
                     monster,
                     entry,
@@ -1342,12 +1380,15 @@ impl Session {
                     members,
                     &mut state.next_drop,
                     room.start.dungeon_flags,
-                )?;
+                )?, 0) };
                 for (member, level) in recipients.into_iter().zip(levels) {
                     let (Some((id,character_id)), Some(level)) = (member, level) else {
                         continue;
                     };
                     if state.dead.contains(&id) {
+                        if tower_points > 0 {
+                            grants.push(Grant { actor: id, tower_points, ..Default::default() });
+                        }
                         continue;
                     }
                     let exp = rules.experience(
@@ -1358,12 +1399,13 @@ impl Session {
                         Some(monster),
                         hell.map_or(1, |p| u32::from(p.experience)),
                     )?;
-                    if grow || exp > 0 || crate::quest::has_active(match event {PlayEvent::Batch(_,tx)=>tx,_=>&store.database}, character_id)? {
+                    if grow || tower_points > 0 || exp > 0 || crate::quest::has_active(match event {PlayEvent::Batch(_,tx)=>tx,_=>&store.database}, character_id)? {
                         grants.push(Grant {
                             actor: id,
                             grow,
+                            tower_points,
                             quest:Some(dnf_pvf::quest::QuestEvent::Killed{
-                                dungeon:entry.layout().context("missing dungeon layout")?.info.dungeon_index,
+                                dungeon:entry.dungeon_index().context("missing dungeon index")?,
                                 difficulty:entry.difficulty(),enemy:u32::from(monster.monster_index),
                                 enemy_type:if monster.is_apc(){2}else{1},
                             }),
@@ -1459,6 +1501,7 @@ impl Session {
                     },
                 );
             }
+            SET_PLAY_RESULT if entry.tower_floor().is_some() => return Ok(None),
             SET_PLAY_RESULT => {
                 let rules = state.rules.as_mut().unwrap();
                 let score = PlayResult::score(body)?;
@@ -1501,6 +1544,7 @@ impl Session {
                     prize.reward.free.clone_from(&free);
                     grants.push(Grant {
                         actor: id,
+                        tower_points: 0,
                         guild_base: prize.reward.base,
                         exp: prize.reward.total()?,
                         bonus: 0,
@@ -1760,6 +1804,7 @@ impl Session {
 /// 本轮击杀或通关对应的个人增量，计算期间不能把结果广播给其他席位。
 #[derive(Default)]
 struct Grant {
+    tower_points: u32,
     grow: bool,
     quest:Option<dnf_pvf::quest::QuestEvent>,
     guild_base: u32,
@@ -1794,6 +1839,16 @@ impl Store {
             let bonus = self.guild_rates.bonus(&tx, row.id, row.character.job, grant.guild_base)?;
             let exp = grant.exp.checked_add(bonus).context("guild skill experience overflow")?;
             let mut packets=Vec::new();
+            if grant.tower_points > 0 {
+                let progress = data.progress.as_ref().context("missing tower progress")?;
+                let points = progress.win_points.checked_add(grant.tower_points).context("win points overflow")?;
+                ensure!(tx.execute("UPDATE character_progress SET win_points=?1 WHERE character_id=?2 AND win_points=?3",
+                    crate::db::params![points, row.id, progress.win_points])? == 1, "stale win points");
+                // 936050 读取主背包第二槽，进度通知 37 不会更新背包，过层前还需 14。
+                packets.push(crate::cash_shop::currency(2,points)?);
+                let update = dnf_protocol::inventory::Progress::new(progress.level, progress.experience, progress.skill_points, points);
+                packets.push(notification(dnf_protocol::inventory::PROGRESS, update.body()));
+            }
             if let Some(event)=grant.quest{
                 self.advance_quests(&tx,&row,event,&mut packets)?;
             }
