@@ -29,7 +29,7 @@ use anyhow::{Context, Result, ensure};
 pub(crate) use config::CNRDConfigFile;
 use dnf_game::dungeon::{DungeonEntry, LoadingValues, MapCatalog};
 use dnf_protocol::{
-    Character, Client, Frame,
+    Character, Client, Frame, MAX_CHARACTERS,
     production::{Production, ProductionReply},
     dungeon::{self, SelectDungeon, SelectDungeonReply},
 };
@@ -43,6 +43,9 @@ use std::{
     sync::mpsc::{self, Receiver, Sender},
     time::{Duration, Instant},
 };
+
+/// 选角页保持原有两行四列，以名册容量计算末页的首行。
+const ROSTER_LAST_SCROLL: usize = MAX_CHARACTERS.div_ceil(4).saturating_sub(2);
 
 /// 同一频道的公开身份可能早于换装。场景角色用 USERINFO 1 的穿戴行同时确定外观和属性。
 pub(crate) fn equipped_character(
@@ -1324,7 +1327,7 @@ impl CharacterFlow {
             assets,
             "roster-scroll",
             [575, 54, 9, 363],
-            2,
+            ROSTER_LAST_SCROLL as u32,
             self.state.scroll as i32,
         )?;
         let create = layout::numbered_button(
@@ -1349,7 +1352,7 @@ impl CharacterFlow {
             create,
             self.state.pending
                 || (self.connection.is_some() && !self.state.connected)
-                || self.state.characters.len() >= 16
+                || self.state.characters.len() >= MAX_CHARACTERS
                 || self.state.character_session.is_some(),
         )?;
         scene.set_disabled(
@@ -1454,7 +1457,7 @@ impl CharacterFlow {
             layout::numbered_button(scene, assets, font, "confirm-job", 21285, [350, 332], 66)?;
         scene.set_disabled(
             create,
-            self.state.pending || self.state.characters.len() >= 16,
+            self.state.pending || self.state.characters.len() >= MAX_CHARACTERS,
         )?;
         let back = layout::numbered_button(scene, assets, font, "back", 21286, [447, 332], 66)?;
         scene.set_button_audio(back, "CLICK_BUTTON3", None)?;
@@ -4867,7 +4870,7 @@ impl CharacterFlow {
                         .and_then(|name| self.state.characters.iter().position(|c| c.name == name))
                         .or_else(|| (!self.state.characters.is_empty()).then_some(0));
                     self.state.scroll = self.state.selected.unwrap_or(0) / 4;
-                    self.state.scroll = self.state.scroll.min(2);
+                    self.state.scroll = self.state.scroll.min(ROSTER_LAST_SCROLL);
                     self.state.character_session = None;
                     self.town = None;
                     self.party = Default::default();

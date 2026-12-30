@@ -49,7 +49,8 @@ pub const SELECT: u16 = 4;
 pub const CREATE: u16 = 5;
 pub const DELETE: u16 = 6;
 pub const RETURN: u16 = 7;
-pub const MAX_CHARACTERS: usize = 16;
+/// 项目扩展为每账号二十个角色。名册仍使用原来的 u16 数量和槽号。
+pub const MAX_CHARACTERS: usize = 20;
 /// 重写项目使用独立端口，避免占用本机 Citris 启动器的 17002。
 #[cfg(not(feature = "packaged"))]
 pub const DEFAULT_SERVER: &str = "127.0.0.1:18002";
@@ -411,7 +412,11 @@ pub fn roster_body(characters: &[Character]) -> Result<Vec<u8>> {
     );
     let mut out = vec![2];
     out.extend_from_slice(&(characters.len() as u16).to_le_bytes());
+    let mut occupied = [false; MAX_CHARACTERS];
     for c in characters {
+        let slot = usize::from(c.slot);
+        ensure!(slot < MAX_CHARACTERS && !occupied[slot], "invalid roster slot");
+        occupied[slot] = true;
         out.extend_from_slice(&c.slot.to_le_bytes());
         put_string(&mut out, &name_bytes(&c.name)?);
         out.extend_from_slice(&[c.job, c.growth, c.level, c.pvp_grade, 0]);
@@ -431,7 +436,7 @@ pub fn parse_roster(body: &[u8]) -> Result<Vec<Character>> {
     for _ in 0..count {
         let slot = r.u16()?;
         ensure!(
-            slot < 16 && !result.iter().any(|c| c.slot == slot),
+            usize::from(slot) < MAX_CHARACTERS && !result.iter().any(|c| c.slot == slot),
             "invalid roster slot"
         );
         let name = r.string(29)?;

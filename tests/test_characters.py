@@ -379,25 +379,43 @@ class CharacterTests(unittest.TestCase):
                 peer.send(7)
                 self.assertEqual(peer.receive(), (1, 7, b'\1\0'))
 
-    def test_sixteen_slots_and_reuse(self):
-        """验证十六槽上限和删除后重新使用空槽，不覆盖已有角色。"""
+    def test_twenty_slots_and_reuse(self):
+        """核对二十槽、第五行选角、满员拒建和删除后只复用空槽。"""
         peer=self.peer()
-        for i in range(16):
-            self.assertEqual(peer.create(f'Hero{i:02}')[0],b'\1')
-        self.assertEqual(peer.create('Seventeenth')[0],b'\0\2')
+        expected={i:f'Hero{i:02}' for i in range(20)}
+        for slot,name in expected.items():
+            reply,roster=peer.create(name)
+            self.assertEqual(reply,b'\1')
+            self.assertEqual([(r['slot'],r['name']) for r in roster],list(expected.items())[:slot+1])
+        self.assertEqual(peer.create('Hero20'),(b'\0\2',None))
+        self.assertEqual(peer.roster(),roster)
         report,_=self.ui([dict(type='wait_server'),dict(type='pointer',x=579,y=78),
-            dict(type='mouse',down=True),dict(type='pointer',x=579,y=270),dict(type='checkpoint',name='dragged'),
+            dict(type='mouse',down=True),dict(type='pointer',x=579,y=230),dict(type='checkpoint',name='dragged'),
             dict(type='pointer',x=620,y=450),dict(type='checkpoint',name='bottom'),
             dict(type='pointer',x=620,y=60),dict(type='mouse',down=False)],'roster-scroll')
         self.assertEqual(report['checkpoints']['dragged']['flow']['scroll'],1)
-        self.assertEqual(report['checkpoints']['bottom']['flow']['scroll'],2)
+        bottom=report['checkpoints']['bottom']
+        self.assertEqual(bottom['flow']['scroll'],3)
+        self.assertIn('character-19',bottom['control_names'])
+        self.assertNotIn('character-20',bottom['control_names'])
+        self.assertTrue(bottom['ui']['states'][bottom['control_names'].index('create-character')]['disabled'])
         self.assertEqual(report['flow']['scroll'],0)
+        report,_=self.ui([dict(type='wait_server'),dict(type='pointer',x=579,y=78),
+            dict(type='mouse',down=True),dict(type='pointer',x=579,y=450),dict(type='mouse',down=False),
+            dict(type='click',control='character-19'),dict(type='click',control='enter-game'),
+            dict(type='wait_server')],'roster-last')
+        self.assertEqual(report['flow']['page'],'town')
+        self.assertEqual(report['flow']['selected'],19)
+        self.assertEqual(report['flow']['characters'][19]['name'],'Hero19')
         peer.send(6,b'\3'+wire_string('Hero03'))
         self.assertEqual(peer.receive(),(1,6,b'\1'))
-        self.assertEqual(len(peer.read_roster()),15)
+        del expected[3]
+        self.assertEqual([(r['slot'],r['name']) for r in peer.read_roster()],list(expected.items()))
         reply,roster=peer.create('Replacement')
         self.assertEqual(reply,b'\1')
-        self.assertEqual(next(c['slot'] for c in roster if c['name']=='Replacement'),3)
+        expected[3]='Replacement'
+        self.assertEqual([(r['slot'],r['name']) for r in roster],sorted(expected.items()))
+        self.assertEqual(peer.create('Hero20'),(b'\0\2',None))
 
     def test_reject_unauthenticated_and_malformed(self):
         """未认证写入、无效块填充和超长线帧均不得触及角色表。"""

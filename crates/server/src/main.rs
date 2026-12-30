@@ -204,6 +204,43 @@ impl Store {
                 .collect();
         Ok((archive, equipment, stackables))
     }
+    /// SQLite 不能原地修改 CHECK。保留历次升级新增的列、主键、自增水位和用户索引及触发器。
+    fn expand_character_slots(tx: &Connection) -> Result<()> {
+        let ddl: String = tx.query_row(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='characters'",
+            [], |row| row.get(0),
+        )?;
+        let old = "CHECK(slot_index BETWEEN 0 AND 15)";
+        if !ddl.contains(old) {
+            return Ok(());
+        }
+        let columns = &ddl[ddl.find('(').context("missing character columns")?..];
+        let expanded = columns.replace(old, &format!(
+            "CHECK(slot_index BETWEEN 0 AND {})", wire::MAX_CHARACTERS - 1
+        ));
+        let sequence: i64 = tx.query_row(
+            "SELECT coalesce(max(seq),0) FROM sqlite_sequence WHERE name='characters'",
+            [], |row| row.get(0),
+        )?;
+        let extra = tx.prepare(
+            "SELECT sql FROM sqlite_master WHERE tbl_name='characters' AND type IN ('index','trigger') AND sql IS NOT NULL"
+        )?.query_map([], |row| row.get::<_, String>(0))?.collect::<crate::db::Result<Vec<_>>>()?;
+        tx.execute_batch(&format!(
+            "CREATE TABLE characters_expanded{expanded};
+             INSERT INTO characters_expanded SELECT * FROM characters;
+             DROP TABLE characters;
+             PRAGMA legacy_alter_table=ON;
+             ALTER TABLE characters_expanded RENAME TO characters;
+             PRAGMA legacy_alter_table=OFF;"
+        ))?;
+        for sql in extra {
+            tx.execute_batch(&sql)?;
+        }
+        tx.execute("UPDATE sqlite_sequence SET seq=max(seq,?1) WHERE name='characters'", [sequence])?;
+        ensure!(!tx.prepare("PRAGMA foreign_key_check")?.exists([])?, "invalid character references");
+        Ok(())
+    }
+
     /// 显式指定旧文件时用于开发回归及离线升级，MySQL 初始化失败不会切回旧库。
     fn open_sqlite(path: &PathBuf, pvp: &dnf_pvf::pvp::Rules) -> Result<Connection> {
         if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -217,7 +254,7 @@ impl Store {
             INSERT INTO schema_version SELECT 2 WHERE NOT EXISTS(SELECT 1 FROM schema_version);
             CREATE TABLE IF NOT EXISTS accounts(account_id INTEGER PRIMARY KEY,account_name TEXT NOT NULL UNIQUE,password TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS game_options(account_id INTEGER PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,settings BLOB CHECK(length(settings)=84),keys BLOB CHECK(length(keys)=130));
-            CREATE TABLE IF NOT EXISTS characters(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 15),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job BETWEEN 0 AND 5),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
+            CREATE TABLE IF NOT EXISTS characters(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 19),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job BETWEEN 0 AND 5),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
             CREATE TABLE IF NOT EXISTS character_completed_quests(character_id INTEGER NOT NULL REFERENCES characters(character_id) ON DELETE CASCADE,quest_id INTEGER NOT NULL,PRIMARY KEY(character_id,quest_id));
             CREATE TABLE IF NOT EXISTS character_area(character_id INTEGER PRIMARY KEY REFERENCES characters(character_id) ON DELETE CASCADE,town INTEGER NOT NULL,area INTEGER NOT NULL,x INTEGER NOT NULL,y INTEGER NOT NULL,direction INTEGER NOT NULL);")?;
         // 旧库的 CHECK(job=0) 需要重建主表；保留子表引用和已删除角色占用过的自增序号。
@@ -233,7 +270,7 @@ impl Store {
                     [],
                     |row| row.get::<_, i64>(0),
                 )?;
-                tx.execute_batch("CREATE TABLE characters_v2(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 15),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job BETWEEN 0 AND 5),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
+                tx.execute_batch("CREATE TABLE characters_v2(character_id INTEGER PRIMARY KEY AUTOINCREMENT,account_id INTEGER NOT NULL REFERENCES accounts(account_id),slot_index INTEGER NOT NULL CHECK(slot_index BETWEEN 0 AND 19),name TEXT NOT NULL UNIQUE,job INTEGER NOT NULL CHECK(job BETWEEN 0 AND 5),level INTEGER NOT NULL DEFAULT 1,grow_type INTEGER NOT NULL DEFAULT 0,pvp_grade INTEGER NOT NULL DEFAULT 0,tutorial_completed INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL DEFAULT(unixepoch()),UNIQUE(account_id,slot_index));
                     INSERT INTO characters_v2(character_id,account_id,slot_index,name,job,level,grow_type,pvp_grade,tutorial_completed,created_at)
                     SELECT character_id,account_id,slot_index,name,job,level,grow_type,pvp_grade,tutorial_completed,created_at FROM characters;
                     DROP TABLE characters;
@@ -254,6 +291,7 @@ impl Store {
             2 | 3 => {}
             _ => bail!("unsupported character database schema"),
         }
+        Self::expand_character_slots(&tx)?;
         // 旧频道始终下发模块 30。只迁移一次，不能在重启时跳过刚创建的角色。
         tx.execute_batch("UPDATE characters SET tutorial_completed=1
                           WHERE (SELECT version FROM schema_version)=2;
@@ -377,7 +415,7 @@ impl Store {
         }
         Ok(rows)
     }
-    /// 在同一写事务中检查全服重名和十六槽容量，然后提交新角色。
+    /// 在同一写事务中检查全服重名和名册容量，然后提交新角色。
     fn create(&mut self, account: i64, job: u8, name: &str) -> Result<Vec<u8>> {
         // Citris60-Server 的 CharacterStore.Records.cs 在建角时一次性写入 InitialCharacterWinPoints。
         const INITIAL_CHARACTER_WIN_POINTS: u32 = 10_000;
@@ -401,7 +439,7 @@ impl Store {
             .prepare("SELECT slot_index FROM characters WHERE account_id=?1")?
             .query_map([account], |row| row.get(0))?
             .collect::<crate::db::Result<_>>()?;
-        let slot = (0..16i64).find(|slot| !used.contains(slot));
+        let slot = (0..wire::MAX_CHARACTERS as i64).find(|slot| !used.contains(slot));
         let Some(slot) = slot else {
             return Ok(vec![0, 2]);
         };

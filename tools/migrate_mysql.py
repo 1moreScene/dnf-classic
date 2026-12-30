@@ -81,6 +81,34 @@ def transfer(source, cur, *, verify_only=False):
     print(f"Verified {len(counts)} tables, {sum(counts.values())} rows")
 
 
+def expand_character_slots(admin, config):
+    """仅放宽项目原有的十六槽检查。保留角色主键、外键、名称、职业及其他限制。"""
+    with connect(config) as db, db.cursor() as cur:
+        cur.execute("SELECT @@server_uuid,DATABASE(),version FROM schema_version")
+        server, name, version = cur.fetchone()
+        if version != 3 or cur.fetchone() is not None:
+            raise ValueError("项目角色库版本不匹配")
+    with connect(admin, database=name) as db, db.cursor() as cur:
+        cur.execute("SELECT @@server_uuid,DATABASE(),version FROM schema_version")
+        if cur.fetchall() != ((server, name, version),):
+            raise ValueError("管理连接与存档不匹配，未修改存档")
+        cur.execute("SELECT t.constraint_name,c.check_clause FROM information_schema.table_constraints t "
+                    "JOIN information_schema.check_constraints c USING (constraint_schema,constraint_name) "
+                    "WHERE t.table_schema=DATABASE() AND t.table_name='characters' AND t.constraint_type='CHECK'")
+        slots = [(key, re.sub(r'[`\s()]', '', clause.lower())) for key, clause in cur.fetchall()
+                 if 'slot_index' in clause.lower()]
+        if len(slots) != 1 or not re.fullmatch(r'[a-zA-Z0-9_]+', slots[0][0]):
+            raise ValueError("无法识别角色栏约束，未修改存档")
+        key, bounds = slots[0]
+        if bounds == 'slot_indexbetween0and19':
+            return
+        if bounds != 'slot_indexbetween0and15':
+            raise ValueError("非项目原始角色栏约束，未修改存档")
+        cur.execute("SET SESSION lock_wait_timeout=5")
+        cur.execute(f"ALTER TABLE characters DROP CHECK `{key}`, "
+                    "ADD CONSTRAINT characters_slot_capacity CHECK(slot_index BETWEEN 0 AND 19)")
+
+
 def ensure_dimension_schema(admin, config):
     """只给已登记的同一台版本 3 MySQL 补加异界表和默认普通权限，不重写历史记录。"""
     with connect(config) as db, db.cursor() as cur:

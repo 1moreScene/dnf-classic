@@ -18,7 +18,7 @@ CREATE TABLE account_currency (
 CREATE TABLE characters (
     character_id BIGINT PRIMARY KEY AUTO_INCREMENT,
     account_id BIGINT NOT NULL,
-    slot_index BIGINT NOT NULL CHECK(slot_index BETWEEN 0 AND 15),
+    slot_index BIGINT NOT NULL CONSTRAINT characters_slot_capacity CHECK(slot_index BETWEEN 0 AND 19),
     name VARCHAR(255) NOT NULL UNIQUE,
     job BIGINT NOT NULL CHECK(job BETWEEN 0 AND 5),
     level BIGINT NOT NULL DEFAULT 1,
