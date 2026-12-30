@@ -6,6 +6,10 @@
 
 下表区分模板读取与实际消费。角色入场、控制端和未覆盖的场景见 [AI 与 ACT 核对记录](../../ai-act.md)。
 
+[armor subtype] 由 8A0088 读取，4D92BC…4D92F8 的初值为 2。4CF8A0 按类型查防具系数。原档未使用此标签，不计入下表。见 [APC 战斗接入](../../apc-coverage.md)。
+
+[attack stuck rate] 由 8A00E5 读取单精度数，4D4462 复制到属性记录末项。本档没有声明，只验证读取，未把它叠加到攻击数据的 STUCK 概率。
+
 [overhead gauge type] 由 8A016C 写入模板 +B44，读取一个整数。普通地下城中同队 APC 默认显示头顶 HP、MP 条，值为 1 时允许非同队 APC 显示。该版本 214 个 AIC 没有使用此标签，故不计入下表。见[召唤与换房](../../item-summons.md)。
 
 内容分类 `text_lexed`：214 个文件。示例：
@@ -39,15 +43,15 @@
 | [/skill] | 212 | 212 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:163 | 结束 skill 段。 |
 | [/speech on situation] | 201 | 199 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:462 | 结束 speech on situation 段。 |
 | [/summon monster status rate] | 5 | 5 | aicharacter/_weresist/priest/east/body.aic:252 | 结束 summon monster status rate 段。 |
-| [add equipment status from level] | 8 | 8 | aicharacter/priest/octipus_hunter/octipus_hunter_doll.aic:102 | 读取按等级追加装备属性的整数参数。 |
+| [add equipment status from level] | 8 | 8 | aicharacter/priest/octipus_hunter/octipus_hunter_doll.aic:102 | 非零时在逐件装备之前，按本体等级、职业和防具类型追加物理及魔法攻防。换装重算。 |
 | [additional character status] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:18 | 按原字段宽度保存 36 或 37 项。在职业成长后、倍率前追加紧凑属性。 |
 | [ai pattern] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:282 | 按事件、目的地、动作、移动方法四个入口登记 AI，按难度选择。 |
-| [appearance point] | 175 | 175 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:235 | 读取出场点数。 |
+| [appearance point] | 175 | 175 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:235 | 89F481 写入出场点数。DungeonLoader.AppendRandomApcs 按正点数分组，同图固定及已选编号不再入选，组内每项分母仍为原组人数。4D01B0 对非零值跳过本次装备资源遍历。 |
 | [attack damage rate] | 143 | 142 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:252 | 写入本体攻击属性的最终倍率。由公共伤害计算在防御和 PvP 修正之后、破招之前应用。 |
 | [character status rate] | 136 | 135 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:57 | 属性倍率浮点列。保留 37 或 41 项及重复段。对紧凑记录逐字段相乘并向零截断。 |
-| [custom skill level] | 78 | 78 | aicharacter/_weresist/magician/isilien/body.aic:102 | 四整数记录，保留技能、等级和范围。 |
-| [death tower item] | 74 | 74 | aicharacter/swordman/derek/derek.aic:173 | 死亡之塔物品表，每行两个整数。 |
-| [default equipment] | 1 | 1 | aicharacter/magician/happy_very/happy_very.aic:116 | 读取默认装备整数参数。 |
+| [custom skill level] | 78 | 78 | aicharacter/_weresist/magician/isilien/body.aic:102 | 技能编号、覆盖等级、角色最低等级、最高等级。两个端点均包含，在零级换算后按声明顺序覆盖。 |
+| [death tower item] | 74 | 74 | aicharacter/swordman/derek/derek.aic:173 | 89F48F 读取物品编号和概率。塔内允许掉落时，APC 逐行独立抽取 0 至 9999，小于概率即选中，选中后按队伍人数复制。见 [APC 场景](../../apc-modes.md)。 |
+| [default equipment] | 1 | 1 | aicharacter/magician/happy_very/happy_very.aic:116 | 4D9303 初值为 1，8A00BC 按声明覆盖。唯一声明值为 0，未证实需额外发放装备。 |
 | [destination change term] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:227 | 按独立时钟重算目的地。移动时按 16×12 像素分格，依据地图通行类型和物件占格搜索下一格。 |
 | [drop avatar item] | 6 | 6 | aicharacter/_weresist/gunner/mafia/body.aic:243 | 两组各四个浮点值、两个整数和三列物品表。 |
 | [equipment] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:172 | 每行装备编号和两个参数。穿戴部位与攻击信息按 EQU 载入，后两列保留。 |
@@ -72,15 +76,15 @@
 | [on key] | 30 | 6 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:438 | 按键时的发言文本和概率。另读数字或名称选择器。 |
 | [on stand] | 58 | 56 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:343 | 站立时的发言文本和概率。 |
 | [party member] | 13 | 13 | aicharacter/swordman/rookie_sword/rookie_sword.aic:102 | 两列队员声明。按第二列匹配同队 APC 模板，零值表示来源对象。 |
-| [pvp win point] | 147 | 147 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:237 | 读取决斗场胜点的两个整数参数。 |
+| [pvp win point] | 147 | 147 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:237 | 89FC81 检查上限不小于下限。塔内 APC 死亡按闭区间抽一次，参战成员共用本次胜点，物品掉落开关不控制胜点。 |
 | [quick item] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:164 | 按格登记物品号和数量。普通消耗品使用后扣量，投掷和放置在出手时扣量。装备按 EQU 的部位交换，换下的实例回到原快捷格，穿入后开始部位冷却。普通物品的派生效果还需结合原程序的物品工厂读取。 |
-| [quick skill] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:100 | 技能编号、等级，按顺序设置快捷栏。 |
+| [quick skill] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:100 | 技能编号、等级。先于普通表安装，按顺序取前六个主动技能。等级零按角色等级换算。 |
 | [rarity] | 15 | 15 | aicharacter/priest/christian_ronaldo/christian_ronaldo.aic:159 | 角色稀有度字符串，按原有名称校验。 |
 | [skill correction] | 144 | 143 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:240 | 按技能编号与浮点倍率修正原始冷却表。 |
 | [skill data up] | 1 | 1 | aicharacter/swordman/bhan/bhan.aic:227 | 用公共技能数据修正读取器装入 AI 角色技能所有者。 |
-| [skill] | 212 | 212 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:112 | 技能编号、等级。入场时登记到职业技能表。 |
+| [skill] | 212 | 212 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:112 | 技能编号、等级。正等级受技能上限约束。两表安装后重算所有零级记录，再应用自定义区间。 |
 | [speech on situation] | 203 | 201 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:342 | 按事件和按键索引分组，使用最后一次登记的表。以位置和对象号为种子，按累计概率选取原文气泡。 |
-| [summon monster status rate] | 5 | 5 | aicharacter/_weresist/priest/east/body.aic:249 | 按浮点数对保存。召唤怪物攻击伤害使用首对第二项，没有记录则继承角色倍率。 |
+| [summon monster status rate] | 5 | 5 | aicharacter/_weresist/priest/east/body.aic:249 | 首对第一项乘所属 APC 的召唤怪物生命基值，第二项作用于攻击伤害。没有记录时只继承本体伤害倍率。 |
 | [targeting bonus] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:254 | 22 个权重和以零分隔的动作状态、异常状态表。首权重 −1 时总分为零，同分保留先登记者。 |
 | [think term] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:225 | 角色周期间隔，控制下一次动作决策。 |
 | [vision] | 214 | 214 | aicharacter/fighter/slummyprincessparis/slummyprincessparis_grim.aic:233 | 读取视野参数。 |

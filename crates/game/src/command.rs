@@ -271,6 +271,8 @@ pub struct CNCommandChecker {
     keys: BTreeSet<i32>,
     maximum_history_ms: i32,
     last_update_ms: Option<i32>,
+    #[serde(skip)]
+    attack_presses: i32,
 }
 impl CNCommandChecker {
     /// 直接消费完整 PVF 内的 RDARKeyIndex.dat，不在公共输入层硬编码职业键编号。
@@ -288,6 +290,7 @@ impl CNCommandChecker {
             keys: keys.into_iter().collect(),
             maximum_history_ms: 10000,
             last_update_ms: None,
+            attack_presses: 0,
         }
     }
     /// 原 0xB476C0：将指令按复杂度插入，并扩大历史保留时间；返回稳定句柄而非排序下标。
@@ -341,13 +344,19 @@ impl CNCommandChecker {
                     record.down = false;
                     record.changed = true;
                 }
-                (true, None) => self.history.push(STKeyHistoryUnit {
-                    key: *key,
-                    pressed_at_ms: now_ms,
-                    duration_ms: 0,
-                    down: true,
-                    changed: true,
-                }),
+                (true, None) => {
+                    // B47535 在插入新的攻击按键历史后加一。长按与指令匹配次数不影响该值。
+                    if *key == crate::character::input::LogicalKey::Attack as i32 {
+                        self.attack_presses = self.attack_presses.wrapping_add(1);
+                    }
+                    self.history.push(STKeyHistoryUnit {
+                        key: *key,
+                        pressed_at_ms: now_ms,
+                        duration_ms: 0,
+                        down: true,
+                        changed: true,
+                    });
+                }
                 _ => {}
             }
         }
@@ -387,9 +396,15 @@ impl CNCommandChecker {
             .find(|v| v.key == key)
             .map_or(!once, |v| !v.down && (!once || v.changed))
     }
+    /// 52D3F0 取本机角色自上次提交以来的攻击按下次数，52DC50 归零。
+    pub fn take_attack_presses(&mut self) -> i32 {
+        std::mem::take(&mut self.attack_presses)
+    }
+
     /// 入图、离图和失焦交接时清理公共历史与指令锁存，避免旧场景输入进入新对象。
     pub fn clear(&mut self) {
         self.history.clear();
+        self.attack_presses = 0;
         self.last_update_ms = None;
         for command in &mut self.commands {
             command.state = 0;

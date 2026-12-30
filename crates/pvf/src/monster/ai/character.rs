@@ -98,6 +98,29 @@ impl Character {
 mod tests {
     use super::*;
 
+    /// 8A0088、8A00E5 接受未在原档出现的可选字段，89FC81 允许胜点区间的两端相等。
+    #[test]
+    fn ai_character_optional_fields() -> Result<()> {
+        let pvf = Archive::open(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
+            &crate::KeyMaterial::default(),
+        )?;
+        let owner = "aicharacter/magician/happy_very/happy_very.aic";
+        let mut raw = pvf.read(owner)?;
+        let original = Character::parse(owner, &raw)?.profile;
+        assert_eq!(original.default_equipment, Some(0));
+        assert_eq!(original.armor_subtype, 2);
+        assert_eq!(original.attack_stuck_rate, None);
+        raw.extend_from_slice(b"\n[armor subtype] 4\n[attack stuck rate] 0.25\n[pvp win point] 3 3\n");
+        let p = Character::parse(owner, &raw)?.profile;
+        assert_eq!(p.armor_subtype, 4);
+        assert_eq!(p.attack_stuck_rate, Some(0.25));
+        assert_eq!(p.pvp_win_point, Some([3, 3]));
+        raw.extend_from_slice(b"[pvp win point] 5 4\n[pvp win point] 4 5\n");
+        assert!(Character::parse(owner, &raw).is_err());
+        Ok(())
+    }
+
     /// 从同版本归档装入四个入口。路径错误和不支持的条件分开统计。
     #[test]
     fn ai_character_archive() -> Result<()> {

@@ -1,4 +1,13 @@
 {
+  "[/tower monster equalization]": "结束塔内怪物均衡表。",
+  "[tower monster equalization]": "B078D0 和 B08BD0 在列 0、2 对根对象队伍大于 11 且类型为 0x211 的怪物取此表。这里仅核实选表，未核实全部属性消费者。",
+  "[/tower apc equalization]": "结束塔内 APC 均衡表。",
+  "[tower apc equalization]": "B078D0 和 B08BD0 在列 0、2 按根对象分流。队伍大于 11 且类型为 0x111 的角色取此表，行号限制在已声明等级内。",
+  "[/tower equalization]": "结束塔内玩家均衡表。",
+  "[tower equalization]": "B08BD0 按等级读每行 13 列。玩家、根对象队伍 0 至 11 和未传对象的技能参数用本表，角色 HP 取下标 2。",
+  "[tower fp cubepiece]": "B081A0 在场景 10 且本字段为 1 时，把玩家技能的无色小晶块需求 3037 改为 6515。APC 不扣玩家背包。",
+  "[/death tower map indexes]": "结束楼层和地图编号表。",
+  "[death tower map indexes]": "先读条数，随后每对为从 1 开始的楼层与 MAP 编号。通知 154 携带总数，155 逐层携带编号和实际生成表。",
   "[clear condition]": "8ABD45 开始当前迷宫的通关条件表。子项依序读取类型及两个整数，通关进度跨房间保留。见 gbl.md。",
   "[/clear condition]": "8ABDA6 结束当前迷宫的通关条件表。",
   "[destroy object]": "8ABDC2 将类型设为 0。两个整数为被动对象模板号和要求破坏的数量。4ABB47 逐行匹配模板，剩余数大于零才扣一次，控制端通过命令 42 上报。",

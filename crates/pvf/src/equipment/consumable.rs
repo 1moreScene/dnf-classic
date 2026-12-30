@@ -508,6 +508,15 @@ impl Stackable {
 
     /// 客户端和频道使用同一套等级、禁用和塔内资格。实例的到期时间由库存查询负责。
     pub fn usable_in_dungeon(&self, id: u32, level: i32, unix_seconds: i64) -> bool {
+        self.usable_in_room(id,level,unix_seconds,None)
+    }
+
+    /// 4C743E…4C74A8 及 InventoryHandlers.cs 的塔外限制，24 仍须通过 STK 的使用检查。
+    pub fn usable_in_room(&self,id:u32,level:i32,unix_seconds:i64,tower:Option<bool>)->bool {
+        let temporary=is_tower_temporary_item(id);
+        if (tower.is_none() && temporary) || (tower==Some(true) && !temporary && id!=24) {
+            return false;
+        }
         if self
             .expiration_date
             .is_some_and(|t| t > 0 && i64::from(t) <= unix_seconds)
@@ -518,10 +527,10 @@ impl Stackable {
             return false;
         }
         if self.consumable.is_some() || self.projectile.is_some() || self.cera_voucher.is_some() {
-            return !is_tower_temporary_item(id);
+            return true;
         }
         self.recovery
             .as_ref()
-            .is_some_and(|r| r.allowed_in_normal_dungeon(id, level))
+            .is_some_and(|r| r.accepts_recovery(level))
     }
 }

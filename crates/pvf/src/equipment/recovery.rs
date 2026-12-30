@@ -336,10 +336,14 @@ impl RecoveryItem {
             additional: None,
         }))
     }
-    /// 483BE0 和 IsTowerTemporaryItem 的塔内物品只保留脚本，普通地下城不能使用。
+    /// 483BE0 的临时物品不能在普通地下城使用。
     pub fn allowed_in_normal_dungeon(self, id: u32, level: i32) -> bool {
+        !is_tower_temporary_item(id) && self.accepts_recovery(level)
+    }
+    /// 所在场景和塔内物品资格由调用者验证。
+    pub(super) fn accepts_recovery(self,level:i32)->bool {
         // 47F115 的非 2 分支直接结束，不能把 3 号映射成中毒或强删疾病宿主。
         !matches!(self.except, Some((ExceptStatus::Disease, _)))
-            && !is_tower_temporary_item(id) && self.minimum_level.is_none_or(|v| level >= v)
+            && self.minimum_level.is_none_or(|v| level >= v)
     }
 }

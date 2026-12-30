@@ -401,3 +401,93 @@ impl CreatureCommonDocument {
             .unwrap_or_else(|| Ok(Vec::new()))
     }
 }
+
+/// 44A0D0 → B08BD0。无对象的技能列使用第一张表，列 0、2 带对象时才区分队伍和类型。
+#[derive(Debug)]
+pub struct TowerEqualization {
+    /// B081A0 读取该层所属 DGN 的晶块替换开关。
+    pub tower_cube: bool,
+    /// 44A5E6 读取有直接主人的怪物所用的第二次生命倍率。
+    pub slave_hp_rate: f32,
+    pub consumables_only:bool,
+    pub skills: std::sync::Arc<PvpEqualization>,
+    apcs: Vec<[f32; 13]>,
+    monsters: Vec<[f32; 13]>,
+}
+
+impl TowerEqualization {
+    /// 44A61A 读取技能伤害率。44AACA 只跳过 ETC 内的三张旧表，实际行由 DGN +2CC 提供。
+    pub fn load(
+        archive: &crate::Archive,
+        script: &crate::town::dungeon::DungeonScript,
+    ) -> Result<Self> {
+        use crate::town::dungeon::Parameter;
+        let etc =
+            crate::monster::MonsterDocument::parse(&archive.read("etc/deathtowerclient.etc")?)?;
+        let slave_hp_rate = etc.field("[dead tower slave hp equalization]")?
+            .values.first().context("missing tower slave hp rate")?.parse::<f32>()?;
+        ensure!(slave_hp_rate.is_finite(), "invalid tower slave hp rate");
+        let rate = etc.field("[dead tower skill damage equalization rate]")?;
+        let skill_damage_rate = rate
+            .values
+            .first()
+            .context("missing tower skill damage rate")?
+            .parse::<f32>()?;
+        let table = |name: &str| -> Result<Vec<[f32; 13]>> {
+            let rows = script
+                .parameters
+                .iter()
+                .find_map(|(tag, p)| match p {
+                    Parameter::Equalization(rows) if name == tag => Some(rows),
+                    _ => None,
+                })
+                .with_context(|| format!("missing {name}"))?;
+            ensure!(
+                !rows.is_empty()
+                    && rows
+                        .iter()
+                        .all(|row| row.iter().all(|n| n.is_finite()) && row[0] > 0.),
+                "invalid {name}"
+            );
+            Ok(rows.clone())
+        };
+        let rows = table("[tower equalization]")?;
+        let reference_level = (rows
+            .iter()
+            .rposition(|row| row[0] == 1.)
+            .context("missing tower reference")?
+            + 1)
+        .try_into()?;
+        Ok(Self {
+            slave_hp_rate,
+            consumables_only:script.tower_consumables_only().context("missing tower rules")?,
+            tower_cube: script.parameters.iter().any(|(name, value)| {
+                name == "[tower fp cubepiece]" && matches!(value, Parameter::Float(n) if *n == 1.)
+            }),
+            skills: std::sync::Arc::new(PvpEqualization {
+                rows,
+                skill_damage_rate,
+                reference_level,
+            }),
+            apcs: table("[tower apc equalization]")?,
+            monsters: table("[tower monster equalization]")?,
+        })
+    }
+
+    /// B078D0 先取根对象，队伍 0…11 及无根对象均使用玩家表。B08C6E 限制实际行号。
+    pub fn rate(&self, level: i32, column: usize, team: u16, object_kind: u16) -> f32 {
+        if level == -1 {
+            return 1.;
+        }
+        let rows = if matches!(column, 0 | 2) && team > 11 {
+            match object_kind {
+                0x111 => &self.apcs,
+                0x211 => &self.monsters,
+                _ => &self.skills.rows,
+            }
+        } else {
+            &self.skills.rows
+        };
+        rows[level.clamp(1, rows.len() as i32) as usize - 1][column]
+    }
+}

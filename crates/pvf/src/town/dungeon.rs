@@ -264,6 +264,15 @@ pub struct DungeonScript {
 }
 
 impl DungeonScript {
+    /// 8AD421、A65D10、5514F0 按楼层选择开场或清场的首条对话，保留 string.lst 引用。
+    pub fn tower_dialog(&self, floor: u16, complete: bool) -> Option<&TextValue> {
+        let phase = if complete { "on complete" } else { "on start" };
+        self.parameters.iter().find_map(|(_, p)| match p {
+            Parameter::Dialog(n, text, event) if *n == i32::from(floor) && event == phase => Some(text),
+            _ => None,
+        })
+    }
+
     /// 选图时尚未下发迷宫编号，只检查普通候选中是否声明了完整的封印格。
     pub fn has_seal(&self) -> bool {
         self.mazes.iter().enumerate().any(|(i, maze)| {
@@ -334,6 +343,12 @@ impl DungeonScript {
         (*count).try_into().ok()
     }
 
+    /// 8AD2E2、4C746E。普通地下城没有塔内道具资格，塔内另按 DGN 限制普通消耗品。
+    pub fn tower_consumables_only(&self)->Option<bool>{
+        (!self.tower_maps.is_empty()).then(||self.parameters.iter().any(|(name,value)|
+            name=="[tower limit of stackable item]" && matches!(value,Parameter::Float(v) if *v==1.)))
+    }
+
     /// 普通、远古和异界经同一选图入口。门票、任务、人数和每日次数在频道重新核对。
     pub fn normal_entry(&self) -> bool {
         (self.required_item.is_none()
@@ -368,7 +383,7 @@ impl DungeonScript {
                 *limit = count;
             }
             if let Some([id, count, 1]) = script.required_item
-                && id > 0 && count > 0 && script.normal_entry()
+                && id > 0 && count > 0 && (script.normal_entry() || !script.tower_maps.is_empty())
             {
                 items.insert(id.try_into()?);
             }
@@ -552,8 +567,14 @@ impl Parameter {
             | "[evil]"
             | "[evil rate]" => Self::Integers(r.integers::<4>()?.into()),
             "[monster type spawn interval rate]" => Self::Floats(r.floats::<4>()?.into()),
-            "[tower high skill initial cool time]"
-            | "[tower high skill initial cool time rate]" => Self::Floats(r.floats::<2>()?.into()),
+            // 8AD205、8AD228 先读浮点，C5C294 转整数。紧接的倍率仍是单精度。
+            "[tower high skill initial cool time]" => {
+                let times = r.floats::<2>()?;
+                ensure!(times.iter().all(|&n| (-2147483648.0..2147483648.0).contains(&f64::from(n))),
+                    "tower initial cool time outside i32");
+                Self::Integers(times.map(|v| v.trunc() as i32).into())
+            }
+            "[tower high skill initial cool time rate]" => Self::Floats(r.floats::<2>()?.into()),
             "[spawn common monster index]"
             | "[spawn common champion index]"
             | "[spawn super champion index]"
@@ -598,4 +619,16 @@ impl Parameter {
             _ => bail!("unsupported DGN tag {tag}"),
         })
     }
+}
+
+/// 8AD1EF 后两组均读浮点，只有第一组使用 C5C294。
+#[test]
+fn tower_initial_cool_time() -> Result<()> {
+    let mut reader = Reader::new(b"1.75 -1.75 0.5 1.25")?;
+    assert!(matches!(Parameter::read("[tower high skill initial cool time]", &mut reader)?,
+        Parameter::Integers(values) if values == [1, -1]));
+    assert!(matches!(Parameter::read("[tower high skill initial cool time rate]", &mut reader)?,
+        Parameter::Floats(values) if values == [0.5, 1.25]));
+    assert!(!reader.more());
+    Ok(())
 }

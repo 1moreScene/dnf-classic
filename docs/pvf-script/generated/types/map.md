@@ -53,7 +53,7 @@
 | [&#96;[Enchant-Fire] | 1 | 1 | sample/mapsample.map:247 | 词法识别；语义待验证 |
 | [ai character] | 109 | 109 | map/test_lorien/apcs101.map:164 | 每行依次读取 AIC 编号、XYZ、队伍、怪物类型、随机掉落和指定掉落次数。通知 29 中 APC 行号独立于怪物表。按队伍判断敌对，见[根特](../../antberr.md)。 |
 | [animation] | 1607 | 1607 | map/hendonmyre/hendon_auction.map:91 | 每行包含 ANI 路径、图层、世界坐标 X、Y、Z，逐行创建独立动画。 |
-| [apc random point] | 17 | 17 | map/deadtower/035f.map:140 | 词法识别；语义待验证 |
+| [apc random point] | 17 | 17 | map/deadtower/035f.map:140 | 地图随机 APC 可用总点数。频道按 AIC 出场点数从小到大划区间，逐次选取并扣除，使用从 64 开始的摆放行。 |
 | [auto revive interval] | 2 | 2 | map/chaostest/46000.map:1251 | 词法识别；语义待验证 |
 | [background animation] | 1417 | 1417 | map/hendonmyre/hendon_auction.map:36 | 每行指定 ANI 路径、图层及上下位置。按首帧画布宽和缩放确定周期，使用当前帧位移横向平铺。 |
 | [champion] | 10 | 10 | map/sunderlanddark/h2807.map:344 | 本地图随机提升为精英的普通怪物摆放行数，区别于摆放行内部的精英类型和值列表。 |
@@ -77,7 +77,7 @@
 | [map name] | 1907 | 1907 | map/hendonmyre/hendon_auction.map:250 | 词法识别；语义待验证 |
 | [middle sight scroll] | 1506 | 1506 | map/hendonmyre/hendon_auction.map:32 | [middleback] 中景横向滚动百分比，缺省 100。 |
 | [monster condition] | 32 | 32 | map/darkelfcemetary/e5401.map:210 | 条件怪物摆放表。记录布局与普通怪物相同，行号在普通表之后。 |
-| [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 战场通知 91 的位置序号索引此表，按 XYZ 三列取生成点。 |
+| [monster spawn pos] | 20 | 20 | map/deadtower/035f.map:142 | 战场通知 91 按位置序号取 XYZ。塔内 4951CB 以随机 APC 摆放行减 64 后对点数取余，49524B 只取 X、Y，高度为 0。 |
 | [monster specific AI] | 1413 | 1413 | map/sunderlandpoison/b801.map:452 | 8EED27 按怪物行读取。8EED85 的 [zone defence] 保存类型 1 和两个坐标，495806 经 +5E0 将其安装到实例。失去目标按模式 27 返回指定点。见[斯顿雪域](../../charnak.md)。 |
 | [monster team] | 5 | 5 | map/coldboy/b5802.map:226 | 词法识别；语义待验证 |
 | [monster] | 1768 | 1767 | map/sunderlandpoison/b801.map:360 | 普通怪物摆放表。每行依次为编号、自动等级、等级、X、Y、Z、随机掉落、指定掉落、复制类型与怪物类型。精英和超级精英的类型后跟属性数和属性字符串，空表按房间种子抽取。见[精英属性](../../../resources/monster-health.md#精英属性)。CNAIMonster 的入场标记见[地图怪物入场](../../mob.md#地图怪物入场)。 |

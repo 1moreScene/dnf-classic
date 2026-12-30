@@ -25,6 +25,7 @@ pub struct Score {
     monsters: usize,
     counts: BTreeMap<u16, [i32; 7]>,
     chains: [Chain; 2],
+    room_attacks: BTreeMap<u16, f32>,
     pub pending: Vec<ScorePacket>,
 }
 
@@ -53,6 +54,11 @@ impl Score {
 
     /// 52D320 接收远端增量，不再次发往其他席位。
     pub fn receive(&mut self, p: ScorePacket) -> bool {
+        // 52CEA7 的第七项为每个房间独立的浮点累计值，不参与 52C5D0 归一化。
+        if p.category == 7 && p.amount > 0 {
+            *self.room_attacks.entry(p.actor).or_default() += p.amount as f32;
+            return true;
+        }
         if !matches!(
             (p.category, p.amount),
             (0, 5..) | (2, 1..) | (3..=5, 1) | (6, -1)
@@ -62,6 +68,23 @@ impl Score {
         let n = &mut self.counts.entry(p.actor).or_default()[usize::from(p.category)];
         *n = n.saturating_add(p.amount);
         true
+    }
+
+    /// 52D445 将已采样的增量发给同房队员。仅本地角色有此入口。
+    pub fn record_room_attacks(&mut self, actor: u16, amount: i32) {
+        if amount > 0 {
+            self.add(actor, 7, amount);
+        }
+    }
+
+    /// 4DB3BE→52C3B0 换房清空各席的 +54，保留连击和技巧。
+    pub fn reset_room_attacks(&mut self) {
+        self.room_attacks.clear();
+    }
+
+    /// 52C320 由 A17ADB 和 4900C5 共用。先向零截断，再写低十六位。
+    pub(super) fn room_attacks(&self, actor: u16) -> u16 {
+        crate::numeric::truncate_i32(f64::from(self.room_attacks.get(&actor).copied().unwrap_or_default())) as u16
     }
 
     /// 可靠类型二包含本地接收，远端发送在本帧末尾集中进行。
@@ -278,4 +301,33 @@ mod tests {
         assert_eq!(result.categories, [2, 0, 0, 2, 1, 1]);
         assert_eq!(PlayResult::score(&result.body()).unwrap(), 11);
     }
+}
+
+/// B47535 只累计攻击键按下沿。远端不重发，换房清空次数并保留原技巧。
+#[test]
+fn apc_tower_score_inputs() -> anyhow::Result<()> {
+    use crate::{character::input::LogicalKey, command::CNCommandChecker};
+    let attack = LogicalKey::Attack as i32;
+    let jump = LogicalKey::Jump as i32;
+    let mut checker = CNCommandChecker::new([attack, jump]);
+    let mut score = Score::default();
+    let mut peer = Score::default();
+    checker.update(1, &[attack].into())?;
+    checker.update(2, &[attack, jump].into())?;
+    checker.update(3, &[jump].into())?;
+    checker.update(4, &[attack].into())?;
+    score.record_room_attacks(9, checker.take_attack_presses());
+    score.record_room_attacks(9, checker.take_attack_presses());
+    assert_eq!(score.pending.len(), 1);
+    let packet = score.pending[0].message();
+    assert!(peer.receive(ScorePacket::parse(&packet.body)?));
+    assert!(!peer.receive(ScorePacket { actor: 9, category: 7, amount: -1 }));
+    assert!(peer.pending.is_empty());
+    assert_eq!(peer.room_attacks(9), 2);
+    assert_eq!(peer.room_attacks(10), 0);
+    peer.add(9, 5, 1);
+    peer.reset_room_attacks();
+    assert_eq!(peer.room_attacks(9), 0);
+    assert_eq!(peer.counts[&9][5], 1);
+    Ok(())
 }

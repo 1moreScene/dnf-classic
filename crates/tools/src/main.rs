@@ -718,7 +718,12 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
             } else if ext == ".key" {
                 "按键流的控制转移、创建指令及异常源文件见 [AI 与 ACT 核对记录](../../ai-act.md)。"
             } else if ext == ".aic" {
-                "下表区分模板读取与实际消费。角色入场、控制端和未覆盖的场景见 [AI 与 ACT 核对记录](../../ai-act.md)。"
+                concat!(
+                    "下表区分模板读取与实际消费。角色入场、控制端和未覆盖的场景见 [AI 与 ACT 核对记录](../../ai-act.md)。\n\n",
+                    "[armor subtype] 由 8A0088 读取，4D92BC…4D92F8 的初值为 2。4CF8A0 按类型查防具系数。原档未使用此标签，不计入下表。见 [APC 战斗接入](../../apc-coverage.md)。\n\n",
+                    "[attack stuck rate] 由 8A00E5 读取单精度数，4D4462 复制到属性记录末项。本档没有声明，只验证读取，未把它叠加到攻击数据的 STUCK 概率。\n\n",
+                    "[overhead gauge type] 由 8A016C 写入模板 +B44，读取一个整数。普通地下城中同队 APC 默认显示头顶 HP、MP 条，值为 1 时允许非同队 APC 显示。该版本 214 个 AIC 没有使用此标签，故不计入下表。见[召唤与换房](../../item-summons.md)。"
+                )
             } else if ext == ".atk" {
                 "下表按原始拼写统计。声明安装、运行时消费和严格诊断的范围见 [ATK 攻击信息](../../atk.md)。数值类型、大小写与失败读取规则按同版本 8A19D0。"
             } else if ext == ".skl" {

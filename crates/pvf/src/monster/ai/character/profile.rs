@@ -84,12 +84,16 @@ pub struct Profile {
     pub equipment: Vec<[i32; 3]>,
     pub default_equipment: Option<i32>,
     pub equipment_status_from_level: Option<i32>,
+    /// 4D92BC 初始化为 2，8A0088 读取声明时覆盖。仅用于按等级追加的防具属性。
+    pub armor_subtype: i32,
     pub skill_corrections: Vec<(i32, f32)>,
     pub custom_levels: Vec<[i32; 4]>,
     pub modifications: Vec<SkillModification>,
     pub limited_objects: Vec<i32>,
     pub party: Vec<[i32; 2]>,
     pub attack_damage_rate: Option<f32>,
+    /// 8A00E5 写入 +28B，4D4462 复制到紧凑记录末项。保留未声明与显式零的区别。
+    pub attack_stuck_rate: Option<f32>,
     /// 89FBFE 对百分数乘一百后截断，重复声明覆盖同一个字段。
     pub far_reaction_rate: i32,
     pub summon_rates: Vec<[f32; 2]>,
@@ -138,6 +142,8 @@ impl Profile {
         let mut rates = Vec::new();
         let mut skill_corrections = Vec::new();
         let mut avatar_drop = None;
+        let mut pvp_win_point = None;
+        let mut attack_stuck_rate = None;
         let mut summon_rates = Vec::new();
         let mut in_speech = false;
         for d in &doc.0 {
@@ -233,12 +239,19 @@ impl Profile {
                 | "[appearance point]"
                 | "[attack damage rate]"
                 | "[default equipment]"
+                | "[armor subtype]"
                 | "[add equipment status from level]"
                 | "[far attack reaction rate]"
                 | "[rarity]" => r.at += 1,
                 "[keep range distance with target]" => r.at += 4,
                 "[intelligence]" => r.at += 3,
-                "[pvp win point]" => r.at += 2,
+                "[attack stuck rate]" => attack_stuck_rate = Some(r.float()?),
+                "[pvp win point]" => {
+                    // 89FC81 使用有符号比较，每个声明都须满足下限不超过上限。
+                    let [low, high] = r.integers()?;
+                    ensure!(low <= high, "{}: invalid {tag} range", d.line);
+                    pvp_win_point = Some([low, high]);
+                }
                 "[additional character status]"
                 | "[quick skill]"
                 | "[skill]"
@@ -304,6 +317,7 @@ impl Profile {
             equipment: table(doc, "[equipment]")?,
             default_equipment: number("[default equipment]")?,
             equipment_status_from_level: number("[add equipment status from level]")?,
+            armor_subtype: number("[armor subtype]")?.unwrap_or(2),
             skill_corrections,
             custom_levels: table(doc, "[custom skill level]")?,
             modifications,
@@ -313,6 +327,7 @@ impl Profile {
                 .last("[attack damage rate]")
                 .map(|d| float_value(d.first()?))
                 .transpose()?,
+            attack_stuck_rate,
             far_reaction_rate: doc
                 .last("[far attack reaction rate]")
                 .map(|d| float_value(d.first()?))
@@ -321,10 +336,7 @@ impl Profile {
             summon_rates,
             overhead_gauge_type: number("[overhead gauge type]")?,
             appearance_point: number("[appearance point]")?,
-            pvp_win_point: doc
-                .last("[pvp win point]")
-                .map(|d| d.numbers())
-                .transpose()?,
+            pvp_win_point,
             rarity,
             // 4D74F9 初始化 AI 模板，903C24 覆盖有符号原值。
             warlike: number("[warlike]")?.unwrap_or(100),

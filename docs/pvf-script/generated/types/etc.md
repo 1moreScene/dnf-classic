@@ -324,8 +324,8 @@
 | [dead tower monster equalization] | 1 | 1 | etc/deathtowerclient.etc:2660 | 词法识别；语义待验证 |
 | [dead tower recovery max stair] | 1 | 1 | etc/deathtowerclient.etc:52 | 词法识别；语义待验证 |
 | [dead tower recovery] | 3 | 1 | etc/deathtowerclient.etc:10 | 词法识别；语义待验证 |
-| [dead tower skill damage equalization rate] | 1 | 1 | etc/deathtowerclient.etc:3 | 词法识别；语义待验证 |
-| [dead tower slave hp equalization] | 1 | 1 | etc/deathtowerclient.etc:1 | 词法识别；语义待验证 |
+| [dead tower skill damage equalization rate] | 1 | 1 | etc/deathtowerclient.etc:3 | 44A61A 读取塔内技能伤害率，56293D 在技能伤害取整前使用。等级均衡表由对应 DGN 提供。 |
+| [dead tower slave hp equalization] | 1 | 1 | etc/deathtowerclient.etc:1 | 44A5E6 将有直接主人的怪物生命倍率写入 1072168。B09015 在 DGN 生命倍率截断后再次相乘并截断。 |
 | [dead tower weapon grade] | 1 | 1 | etc/deathtowerclient.etc:58 | 词法识别；语义待验证 |
 | [decrease abuse point] | 1 | 1 | etc/serverparameter.etc:101 | 词法识别；语义待验证 |
 | [decrease experience point] | 1 | 1 | etc/serverparameter.etc:105 | 词法识别；语义待验证 |

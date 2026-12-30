@@ -1,4 +1,5 @@
 {
+  "[dead tower skill damage equalization rate]": "44A61A 读取塔内技能伤害率，56293D 在技能伤害取整前使用。等级均衡表由对应 DGN 提供。",
   "[/group]": "结束 group 段。",
   "[/hellparty basic values]": "结束 hellparty basic values 段。",
   "[/hellparty monster group]": "结束 hellparty monster group 段。",

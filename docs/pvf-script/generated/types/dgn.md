@@ -22,7 +22,7 @@
 | [/clear condition] | 2 | 2 | dungeon/village/gbl/gbl_branchofarad.dgn:140 | 8ABDA6 结束当前迷宫的通关条件表。 |
 | [/common champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:142 | 词法识别；语义待验证 |
 | [/common monster item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:140 | 词法识别；语义待验证 |
-| [/death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:80 | 词法识别；语义待验证 |
+| [/death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:80 | 结束楼层和地图编号表。 |
 | [/event monster2] | 54 | 54 | dungeon/act1/lorien.dgn:83 | 结束第二类事件五列记录，8AD081 检查头首项非零时累计记录不可为空。 |
 | [/event monster] | 54 | 54 | dungeon/act1/lorien.dgn:74 | 词法识别；语义待验证 |
 | [/item] | 1 | 1 | sample/dungeonsample.dgn:28 | 词法识别；语义待验证 |
@@ -36,9 +36,9 @@
 | [/special passive object item] | 53 | 53 | dungeon/act1/lorien.dgn:65 | 结束 special passive object item 表 |
 | [/start map] | 117 | 75 | dungeon/act1/lorien.dgn:47 | 词法识别；语义待验证 |
 | [/super champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:144 | 词法识别；语义待验证 |
-| [/tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2880 | 词法识别；语义待验证 |
-| [/tower equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:1591 | 词法识别；语义待验证 |
-| [/tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:4169 | 词法识别；语义待验证 |
+| [/tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2880 | 结束塔内 APC 均衡表。 |
+| [/tower equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:1591 | 结束塔内玩家均衡表。 |
+| [/tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:4169 | 结束塔内怪物均衡表。 |
 | [/tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:95 | 结束本段塔内恢复区间。 |
 | [ai character appear rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:20 | 词法识别；语义待验证 |
 | [ancient dungeon] | 8 | 8 | dungeon/chaos/mazeofmillenium20-30.dgn:20 | 整数。Citris60-Server 对非零值豁免离图虚弱，本项不免疲劳。 |
@@ -61,7 +61,7 @@
 | [common monster item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:139 | 词法识别；语义待验证 |
 | [common monster item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:123 | 词法识别；语义待验证 |
 | [cutscene image] | 78 | 78 | dungeon/act1/lorien.dgn:3 | 词法识别；语义待验证 |
-| [death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:28 | 词法识别；语义待验证 |
+| [death tower map indexes] | 3 | 3 | dungeon/towers/towerofillusion.dgn:28 | 先读条数，随后每对为从 1 开始的楼层与 MAP 编号。通知 154 携带总数，155 逐层携带编号和实际生成表。 |
 | [destroy object] | 1 | 1 | dungeon/village/gbl/gbl_branchofarad.dgn:137 | 8ABDC2 将类型设为 0。两个整数为被动对象模板号和要求破坏的数量。4ABB47 逐行匹配模板，剩余数大于零才扣一次，控制端通过命令 42 上报。 |
 | [dimension dungeon] | 3 | 3 | dungeon/impossible/goblinkingdom.dgn:38 | 两个整数。异界次数分组和本组每日上限。分组 0 不计次，1～3 各自按角色在北京时间 06:00 换日，同组上限须一致。非零组免离图虚弱，仍扣疲劳。见[入场结算](../../../resources/dimension-dungeon.md)。 |
 | [dummy appear count] | 1 | 1 | dungeon/act6/villageoftemptation.dgn:89 | 词法识别；语义待验证 |
@@ -119,16 +119,16 @@
 | [super champion exp const] | 5 | 5 | dungeon/village/grim_low/grim02.dgn:148 | 词法识别；语义待验证 |
 | [super champion item drop list] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:143 | 词法识别；语义待验证 |
 | [super champion item drop prob] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:127 | 词法识别；语义待验证 |
-| [tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:1592 | 词法识别；语义待验证 |
-| [tower dialog] | 230 | 3 | dungeon/towers/towerofillusion.dgn:103 | 词法识别；语义待验证 |
-| [tower equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:303 | 词法识别；语义待验证 |
-| [tower fp cubepiece] | 3 | 3 | dungeon/towers/towerofillusion.dgn:87 | 词法识别；语义待验证 |
-| [tower high skill initial cool time rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:84 | 词法识别；语义待验证 |
-| [tower high skill initial cool time] | 3 | 3 | dungeon/towers/towerofillusion.dgn:81 | 词法识别；语义待验证 |
+| [tower apc equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:1592 | B078D0 和 B08BD0 在列 0、2 按根对象分流。队伍大于 11 且类型为 0x111 的角色取此表，行号限制在已声明等级内。 |
+| [tower dialog] | 230 | 3 | dungeon/towers/towerofillusion.dgn:103 | 层号、时机和词条引用。8AD421 读取 on start 或 on complete，按本层进场或清场打开 107 号对话窗口。 |
+| [tower equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:303 | B08BD0 按等级读每行 13 列。玩家、根对象队伍 0 至 11 和未传对象的技能参数用本表，角色 HP 取下标 2。 |
+| [tower fp cubepiece] | 3 | 3 | dungeon/towers/towerofillusion.dgn:87 | B081A0 在场景 10 且本字段为 1 时，把玩家技能的无色小晶块需求 3037 改为 6515。APC 不扣玩家背包。 |
+| [tower high skill initial cool time rate] | 3 | 3 | dungeon/towers/towerofillusion.dgn:84 | 8AD265、8AD283 读入两个浮点倍率，+36C、+374 保留小数。模块 10 的运行时使用条件待核。 |
+| [tower high skill initial cool time] | 3 | 3 | dungeon/towers/towerofillusion.dgn:81 | 8AD205、8AD228 读取两个浮点数，各经 C5C294 向零截断写入 +35C、+364。模块 10 的运行时使用条件待核。 |
 | [tower item drop] | 1 | 1 | dungeon/towers/towerofillusion.dgn:101 | 塔内物品掉落开关。Citris60-Server 在缺省或 1 时读取 [death tower item]。迷妄之塔显式为 0。 |
 | [tower limit of stackable item] | 3 | 3 | dungeon/towers/towerofillusion.dgn:89 | 塔内道具使用限制。死亡之塔为 1，限制消耗品为塔内临时物品及编号 24。迷妄之塔为 0。 |
-| [tower max clear item num] | 3 | 3 | dungeon/towers/towerofillusion.dgn:26 | 词法识别；语义待验证 |
-| [tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2881 | 词法识别；语义待验证 |
-| [tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:91 | 塔内恢复区间。8AD351 起读取两个楼层整数及浮点数，独立于 STK 恢复，具体结算时机待核。 |
+| [tower max clear item num] | 3 | 3 | dungeon/towers/towerofillusion.dgn:26 | 整塔结算时每席可发牌数上限。按楼层牌数叠加资格后取此值与协议上限 10 的较小者。 |
+| [tower monster equalization] | 3 | 3 | dungeon/towers/towerofillusion.dgn:2881 | B078D0 和 B08BD0 在列 0、2 对根对象队伍大于 11 且类型为 0x211 的怪物取此表。B08FCA 取列 2，B08FEC 截断基础 HP。有直接主人时 B09015 再乘 ETC 召唤倍率。 |
+| [tower recovery] | 8 | 3 | dungeon/towers/towerofillusion.dgn:91 | 起止层与缺省百分比，结束层 0 表示无上界。其后每行是起始秒、截止秒和百分比，左闭右开。54F1D1 清场调用，存活角色按 HP、MP 上限分别计算，500 毫秒恢复。 |
 | [warroom map index] | 4 | 4 | dungeon/warroom/grenselos20-30.dgn:55 | 8AC40F 写入战场地图编号，和通知 87 的地图字段对应。 |
 | [worldmap info] | 78 | 78 | dungeon/act1/lorien.dgn:8 | 词法识别；语义待验证 |

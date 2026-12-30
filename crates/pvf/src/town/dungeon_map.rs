@@ -146,14 +146,20 @@ pub struct DungeonMap {
 }
 
 impl DungeonMap {
+    /// 495190 处理点数表在固定 APC 之后追加的敌人。
+    pub fn random_apc(&self, index: u8) -> bool {
+        (64..128).contains(&index) && self.apc_random_point.is_some_and(|v| v > 0)
+    }
+
     /// 通知 29 中同一个行号在 APC 和 MOB 表中可以同时存在。
     pub fn hostile_row(&self,index:u8,apc:bool)->bool{
-        if apc {self.ai_characters.get(usize::from(index)).is_some_and(|r|r.team=="[monster]")}
+        if apc {self.random_apc(index) || self.ai_characters.get(usize::from(index)).is_some_and(|r|r.team=="[monster]")}
         else {self.hostile(index)}
     }
 
     /// DungeonLoader 分别从两张表读取随机与指定掉落次数。
     pub fn drop_counts(&self,index:u8,apc:bool)->Option<[i32;2]> {
+        if apc && self.random_apc(index) { return Some([0, 0]); }
         if apc {return Some(self.ai_characters.get(usize::from(index))?.parameters)}
         let m=self.placement(index)?;
         Some([m.random_item_drop,m.specified_item_drop])
