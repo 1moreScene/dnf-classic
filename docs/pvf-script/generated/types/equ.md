@@ -230,7 +230,7 @@
 | [set item] | 426 | 426 | equipment/character/common/amulet/n_neck_waveamp.equ:51 | 词法识别；语义待验证 |
 | [set name] | 495 | 495 | equipment/character/common/amulet/n_neck_waveamp.equ:49 | 词法识别；语义待验证 |
 | [sit motion] | 288 | 276 | equipment/character/gunner/avatar/pants/apants_blbyhembelt.equ:42 | 词法识别；语义待验证 |
-| [skill data up] | 4985 | 4838 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:60 | 词法识别；语义待验证 |
+| [skill data up] | 4985 | 4838 | equipment/character/common/pants/leather/pant_lt_2choro92.equ:60 | 装备与套装 · 七项记录为职业、技能编号、模式、资料来源、下标、运算符及数值；查询时按23部位依次消费本件与附加资料，不覆盖SKL注册表。静态、等级和消耗物品保留下标，其余来源使用零；套装查询门独立于常驻属性生效标志 |
 | [skill levelup] | 1602 | 1464 | equipment/character/swordman/weapon/club/n_club_axshauta.equ:74 | 普通装备条件 · 职业、技能编号和等级增量。普通装备条件使用动作临时表，已学技能在穿戴等级上重算 |
 | [skill] | 10 | 5 | equipment/character/swordman/weapon/katana/kat_nugolbone.equ:79 | 普通装备条件 · 职业和技能号列表，与拥有者当前技能编号匹配 |
 | [sleep resistance] | 10 | 10 | equipment/character/common/belt/plate/belt_mt_skillfulbehemoth.equ:48 | 词法识别；语义待验证 |

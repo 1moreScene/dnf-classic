@@ -423,9 +423,20 @@ impl Ability {
                 expect(r, "[/skill levelup]")?;
             }
             "[skill data up]" => {
-                while r.peek().is_some_and(|value| value.kind != TokenKind::Tag) {
-                    self.skill_data_up
-                        .push(crate::skill::SkillModification::read(r)?);
+                let start = self.skill_data_up.len();
+                while let Some(token) = r.peek().filter(|value| value.kind != TokenKind::Tag) {
+                    let misspelled = token.value == "`[gt unner]`";
+                    let mut row = crate::skill::SkillModification::read(r)?;
+                    // 同一段内成对声明，男枪后紧跟相同修正的女枪误拼时，限定为女枪。
+                    // 其余未知职业以及单独出现的原拼写沿用 89C230 的通配回退。
+                    if misspelled && let Some(previous) = self.skill_data_up[start..].last() {
+                        let mut paired = row.clone();
+                        paired.job = 2; // JOBS[2] = [gunner]
+                        if previous == &paired {
+                            row.job = 5; // JOBS[5] = [at gunner]
+                        }
+                    }
+                    self.skill_data_up.push(row);
                 }
                 expect(r, "[/skill data up]")?;
             }
@@ -950,4 +961,29 @@ impl Catalog {
             .get(&id)
             .with_context(|| format!("unregistered equipment {id}"))
     }
+}
+
+/// 单件和套装共用技能资料读取器。仅相邻、同段、六项相同的男女枪误拼配对可以校正。
+#[cfg(test)]
+#[test]
+fn equipment_completion_skill_data_pair() -> Result<()> {
+    let mut ability = Ability::default();
+    let mut r = Reader::new(br#"
+        `[gunner]` 8 `[dungeon]` `[level]` 2 `%` 17
+        `[gt unner]` 8 `[dungeon]` `[level]` 2 `%` 17
+        `[gunner]` 8 `[dungeon]` `[level]` 2 `%` 17
+        `[gt unner]` 8 `[dungeon]` `[level]` 2 `%` 18
+        `[gunner]` 8 `[dungeon]` `[level]` 2 `%` 17
+        `[common]` 8 `[dungeon]` `[level]` 2 `%` 17
+        `[gunner]` 8 `[dungeon]` `[level]` 2 `%` 17
+        [/skill data up]
+        `[gt unner]` 8 `[dungeon]` `[level]` 2 `%` 17
+        [/skill data up]"#)?;
+    for _ in 0..2 {
+        ability.read(&mut r, "[skill data up]")?;
+    }
+    assert_eq!(ability.skill_data_up.iter().map(|row| row.job).collect::<Vec<_>>(),
+        [2, 5, 2, 6, 2, 6, 2, 6]);
+    assert!(!r.more());
+    Ok(())
 }

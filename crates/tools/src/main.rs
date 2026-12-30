@@ -763,6 +763,13 @@ fn write_markdown(report: &Inventory<'_>, output: &Path) -> Result<()> {
                     _ => None,
                 })?;
                 Some(format!("{label} · {}", markdown(row["meaning"].as_str()?)))
+            }).or_else(|| {
+                // 单件与套装共用的技能修正保存在 common，沿用物品条目中的原证据与含义。
+                let row = (ext == ".equ").then(|| &meanings["common"][name])?;
+                if row[1].as_str()? != "equipment-sets" {
+                    return None;
+                }
+                Some(format!("装备与套装 · {}", markdown(row[0].as_str()?)))
             });
             doc.push_str(&format!(
                 "| {} | {} | {} | {}:{} | {} |\n",
