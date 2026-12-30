@@ -7,136 +7,135 @@
  */
 
 /**
- * Returns the absolute value of a number, as an integer.
- * @param {integer} x A numeric expression.
+ * 求整数绝对值。
+ * @param {integer} x 输入整数
  * @returns {integer}
  */
 function abs(x) {}
 
 /**
- * Returns the arccosine (or inverse cosine) of a number.
- * @param {float} x A numeric expression.
+ * 求反余弦，结果用弧度表示。
+ * @param {float} x 余弦值
  * @returns {float}
  */
 function acos(x) {}
 
 /**
- * Returns the arcsine of a number.
- * @param {float} x A numeric expression.
+ * 求反正弦，结果用弧度表示。
+ * @param {float} x 正弦值
  * @returns {float}
  */
 function asin(x) {}
 
 /**
- * Returns the arctangent of a number.
- * @param {float} x A numeric expression.
+ * 求反正切，结果用弧度表示。
+ * @param {float} x 正切值
  * @returns {float}
  */
 function atan(x) {}
 
 /**
- * Returns the angle in radians from the x-axis to a point.
- * @param {float} y A numeric expression representing the cartesian y-coordinate.
- * @param {float} x A numeric expression representing the cartesian x-coordinate.
+ * 求从原点指向给定点的方向角，结果用弧度表示。
+ * @param {float} y 纵坐标
+ * @param {float} x 横坐标
  * @returns {float}
  */
 function atan2(y, x) {}
 
 /**
- * Returns a float representing the smallest integer greater than or equal to x.
- * @param {float} x A numeric expression.
+ * 取不小于输入值的最小整数。
+ * @param {float} x 向上取整的值
  * @returns {float}
  */
 function ceil(x) {}
 
 /**
- * Returns the cosine of a number.
- * @param {float} x A numeric expression.
+ * 求余弦。
+ * @param {float} x 弧度角
  * @returns {float}
  */
 function cos(x) {}
 
 /**
- * Returns e (the base of natural logarithms) raised to a power.
- * @param {float} x A numeric expression representing the power of e.
+ * 计算自然常数 e 的指定次幂。
+ * @param {float} x 指数
  * @returns {float}
  */
 function exp(x) {}
 
 /**
- * Returns the absolute value of a number.
- * @param {float} x A numeric expression.
+ * 求浮点数绝对值。
+ * @param {float} x 输入数值
  * @returns {float}
  */
 function fabs(x) {}
 
 /**
- * Returns a float representing the largest integer less than or equal to x.
- * @param {float} x A numeric expression.
+ * 取不大于输入值的最大整数。
+ * @param {float} x 向下取整的值
  * @returns {float}
  */
 function floor(x) {}
 
 /**
- * Returns the natural logarithm (base e) of a number.
- * @param {float} x A numeric expression.
+ * 求自然对数。
+ * @param {float} x 真数
  * @returns {float}
  */
 function log(x) {}
 
 /**
- * Returns the base 10 logarithm of a number.
- * @param {float} x A numeric expression.
+ * 求以十为底的对数。
+ * @param {float} x 真数
  * @returns {float}
  */
 function log10(x) {}
 
 /**
- * Returns the value of a base expression taken to a specified power.
- * @param {float} x The base value of the expression.
- * @param {float} y The exponent value of the expression.
+ * 求指定次幂。
+ * @param {float} x 底数
+ * @param {float} y 指数
  * @returns {float}
  */
 function pow(x, y) {}
 
 /**
- * Returns a pseudorandom integer between `0` and `RAND_MAX`.
+ * 生成零到 RAND_MAX 之间的伪随机整数。
  * @returns {integer}
  */
 function rand() {}
 
 /**
- * Returns the sine of a number.
- * @param {float} x A numeric expression.
+ * 求正弦。
+ * @param {float} x 弧度角
  * @returns {float}
  */
 function sin(x) {}
 
 /**
- * Returns the square root of a number.
- * @param {float} x A numeric expression.
+ * 求平方根。
+ * @param {float} x 被开方数
  * @returns {float}
  */
 function sqrt(x) {}
 
 /**
- * Sets the starting point for generating a series of pseudorandom integers.
- * @param {integer} x
+ * 初始化伪随机数序列。
+ * @param {integer} seed 伪随机数种子
  */
 function srand(seed) {}
 
 /**
- * Returns the tangent of a number.
- * @param {float} x A numeric expression.
+ * 求正切。
+ * @param {float} x 弧度角
  * @returns {float}
  */
 function tan(x) {}
 
-/** The maximum value that can be returned by the `rand()` function */
-RAND_MAX <- 0;
+/** rand 可返回的最大整数。 */
+RAND_MAX <- 32767;
 
-/** The numeric constant Pi `3.141592`
- *
- * The ratio of the circumference of a circle to its diameter.
-*/
-PI <- 3.141592;
+/**
+ * 单精度圆周率。
+ */
+PI <- 3.1415927410125732;

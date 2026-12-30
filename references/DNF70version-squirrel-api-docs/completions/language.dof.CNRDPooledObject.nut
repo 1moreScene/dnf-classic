@@ -7,12 +7,8 @@
  */
 
 /**
- * 对象池类
+ * 从对象池管理的场景对象。
  * @global
  * @exports
  */
-class CNRDPooledObject extends CNRDObject {
-	
-	function setObjectVisibility() {}
-	
-}
+class CNRDPooledObject extends CNRDObject {}

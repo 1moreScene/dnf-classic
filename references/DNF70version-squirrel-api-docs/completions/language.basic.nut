@@ -6,8 +6,8 @@
  */
 
 /**
- * Run a Squirrel script
- * @param {string($file("sqr"))} script - The script to run
- * @returns {void} - True if the script ran successfully, false otherwise
+ * 执行指定的 Squirrel 脚本。不返回成功标记。
+ * @param {string($file("sqr"))} script - 要执行的脚本路径
+ * @returns {void}
  */
-function sq_RunScript(script) { }
+function sq_RunScript(script) {}

@@ -5,51 +5,64 @@
  * @version 2.2.1
  */
 
-/** 计时器类 */
-class CNTimer extends EventTimer {
-	function getEventTerm() {}
+/**
+ * 记录起始时间、暂停状态和经过时间的计时器。
+ */
+class CNTimer {
 	/**
-	 * 设置定时器是否启用
-	 * @param {boolean} enable 是否启用
+	 * 启动计时器，IsTime() 比较已过时间与设定时限。
+	 * @param {integer} duration - 到时阈值，单位为毫秒
+	 * @param {integer} elapsed - 启动时传入的初始计时时间
+	 * @returns {void}
 	 */
-	function SetEnable(enable) {}
+	function Start(duration, elapsed) {}
+
 	/**
-	 * 判断定时器是否挂起
-	 * @returns {boolean}
-	 */
-	function IsSuspend() {}
-	/**
-	 * 判断定时器是否到时间
-	 * @returns {boolean}
-	 */
-	function IsTime() {}
-	/**
-	 * 重置定时器
+	 * 重置定时器。
+	 * @returns {void}
 	 */
 	function Reset() {}
+
 	/**
-	 * 获取定时器剩余时间
-	 * @returns {integer}
-	 */
-	function Get() {}
-	/**
-	 * 判断定时器是否启用
+	 * 判断定时器是否启用。
 	 * @returns {boolean}
 	 */
 	function IsEnable() {}
+
 	/**
-	 * 启动定时器
-	 * @param {integer} interval 未知
-	 * @param {integer} repeat 未知
+	 * 设置计时器是否启用。
+	 * @param {boolean} enable - 为真时启用计时器
+	 * @returns {void}
 	 */
-	function Start(int = 0, int = 0) {}
+	function SetEnable(enable) {}
+
 	/**
-	 * 挂起定时器
-	 */
-	function Suspend() {}
-	/**
-	 * 判断定时器是否启动
+	 * 判断定时器是否启动。
 	 * @returns {boolean}
 	 */
 	function IsStart() {}
+
+	/**
+	 * 判断已过时间是否达到 Start 传入的时限。
+	 * @returns {boolean}
+	 */
+	function IsTime() {}
+
+	/**
+	 * 挂起定时器。
+	 * @returns {void}
+	 */
+	function Suspend() {}
+
+	/**
+	 * 判断定时器是否挂起。
+	 * @returns {boolean}
+	 */
+	function IsSuspend() {}
+
+	/**
+	 * 读取已过时间。未启用或未启动时返回零，暂停时保持暂停前的值。
+	 * @returns {integer} 已经过的毫秒数
+	 */
+	function Get() {}
 }

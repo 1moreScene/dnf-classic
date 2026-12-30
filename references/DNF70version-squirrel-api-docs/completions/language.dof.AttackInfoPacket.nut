@@ -7,86 +7,104 @@
  */
 
 /**
- * 攻击信息数据包类
+ * 攻击信息数据包类。
  * @global
  * @exports
  */
 class AttackInfoPacket {
-
-
 	/**
-	 * 应该是击退拉扯，类似破军的冲撞
+	 * 固定攻击力数值。
+	 * @type {float}
 	 */
-	knockBackType = 1
+	power = 0.0
 
 	/**
-	 * 百分比
+	 * 百分比攻击力倍率。
+	 * @type {integer}
 	 */
-	powerRate = 1.0
+	powerRate = 0
 
 	/**
-	 * 异常状态类型
+	 * 攻击范围倍率。
+	 * @type {integer}
 	 */
-	changeStatusType = 1
+	sizeRate = 0
 
 	/**
-	 * 异常状态概率
-	 */
-	changeStatusProb = 1.0
-
-	/**
-	 * 僵直时间
-	 */
-	hitStunTimeAttackerDamager = 1
-
-	/** * 致使浮空的高度 */
-	upForce = 1
-
-	/** * 攻击类型 魔法还是物理， 常量(ATTACKTYPE_MAGICAL) */
-	eType = 1
-
-	/** * 异常状态持续时间 */
-	changeStatusDuration = 1
-
-	/** 固伤 */
-	power = 1
-
-	/**
-	 * 异常状态伤害
-	 */
-	changeStatusdamage = 1
-
-	/**
-	 * 属性
-	 */
-	element = 1
-
-	/**
-	 * 是否吃武器伤害
-	 */
-	/**
-	 * 是否吃武器伤害
+	 * 是否使用武器攻击力。
 	 * @type {boolean}
 	 */
 	useWeapon = false
 
 	/**
-	 * 异常状态等级
+	 * 异常状态类型编号。
+	 * @type {integer}
 	 */
-	changeStatusLevel = 1.0
+	changeStatusType = 0
 
 	/**
-	 * 攻击大小
+	 * 异常状态触发概率。
+	 * @type {float}
 	 */
-	sizeRate = 1.0
+	changeStatusProb = 0.0
 
 	/**
-	 * 推开距离
+	 * 异常状态等级。
+	 * @type {float}
 	 */
-	backForce = 1
+	changeStatusLevel = 0.0
 
 	/**
-	 * 命中率
+	 * 异常状态持续时间。
+	 * @type {integer}
 	 */
-	stuckRate = 1.0
+	changeStatusDuration = 0
+
+	/**
+	 * 异常状态伤害数值。保留 changeStatusdamage 的大小写。
+	 * @type {integer}
+	 */
+	changeStatusdamage = 0
+
+	/**
+	 * 攻击的未命中率参数。
+	 * @type {float}
+	 */
+	stuckRate = 0.0
+
+	/**
+	 * 击退方式编号。
+	 * @type {integer}
+	 */
+	knockBackType = 0
+
+	/**
+	 * 水平方向的击退力。
+	 * @type {integer}
+	 */
+	backForce = 0
+
+	/**
+	 * 垂直方向的浮空力。
+	 * @type {integer}
+	 */
+	upForce = 0
+
+	/**
+	 * 命中时攻击者与受击者的停顿时间参数。
+	 * @type {integer}
+	 */
+	hitStunTimeAttackerDamager = 0
+
+	/**
+	 * 攻击元素属性。
+	 * @type {integer}
+	 */
+	element = 0
+
+	/**
+	 * 物理、魔法等攻击类型。
+	 * @type {integer}
+	 */
+	eType = 0
 }

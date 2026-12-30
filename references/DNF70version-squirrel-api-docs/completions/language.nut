@@ -50,17 +50,17 @@
 // Global symbols
 
 /**
- * Creates a new array of a given size.
- * @param {integer} size The size of the array.
- * @param {*} fill The value to fill new elements. Defaults to `null`.
+ * 创建指定长度的数组。
+ * @param {integer} size 初始元素个数
+ * @param {*} fill 各元素的初始值
  * @returns {array}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function array(size, fill = null) {}
 
 /**
- * Sets the runtime error handler, which is called when an exception is thrown.
- * @param {function} callback A function that handles the error.
+ * 设置处理脚本运行时异常的函数。
+ * @param {function} callback 接收错误对象的回调
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  * @example
  * ```
@@ -72,15 +72,8 @@ function array(size, fill = null) {}
 function seterrorhandler(callback) {}
 
 /**
- * Returns the currently running function.
- * @returns {function}
- * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
- */
-function callee() {}
-
-/**
- * Sets the debug hook function, which is called as the script gets executed.
- * @param {function} callback The hook function. Use `null` to remove.
+ * 设置脚本调试钩子。
+ * @param {function} callback 接收调试事件的回调，传null移除
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  * @example
  * ```
@@ -94,91 +87,68 @@ function callee() {}
 function setdebughook(callback) {}
 
 /**
- * Enable debug line information generation at compile time.
- * @param {boolean} enable Non-null to enable, `null` to disable.
+ * 控制编译时是否生成调试行号。
+ * @param {boolean} enable 是否生成调试信息
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function enabledebuginfo(enable) {}
 
 /**
- * Returns the *root table*, which contains global classes, functions, and variables.
+ * 取得保存全局名称的根表。
  * @returns {table}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function getroottable() {}
 
 /**
- * Sets the *root table*, and returns the previous *root table*.
- * @param {table} table The new table to set.
+ * 更换根表并返回原先的根表。
+ * @param {table} table 新的根表
  * @returns {table}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function setroottable(table) {}
 
 /**
- * Returns the *constants table*, which contains global constants and enum-like tables.
- * @returns {table}
- * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
- */
-function getconsttable() {}
-
-/**
- * Sets the *constants table*, and returns the previous *constants table*.
- * @param {table} table The new table to set.
- * @returns {table}
- * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
- */
-function setconsttable(table) {}
-
-/**
- * Throws an exception if the given assertion is falsy.
+ * 检查断言，条件不成立时抛出异常。
  *
  * An exception will halt script execution and trigger the `errorhandler`.
- * @param {*} assertion The value to assert.
+ * @param {*} assertion 要检查的条件
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function assert(assertion) {}
 
 /**
- * Prints the given value to the standard output.
- * @param {*} value The value to print.
+ * 向虚拟机配置的输出函数传递内容。
+ * @param {*} value 要输出的值
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function print(value) {}
 
 /**
- * Prints the given value to the standard output.
- * @param {*} value The value to print.
- * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
- */
-function error(value) {}
-
-/**
- * Compiles the given string into a function and returns it.
- * @param {string} script The string containing a squirrel script.
- * @param {string} name The name for the compiled script source.
+ * 将源码编译为可调用的闭包。
+ * @param {string} script 要编译的Squirrel源码
+ * @param {string} name 用于定位编译错误的源码名称
  * @returns {function}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function compilestring(script, name = "") {}
 
 /**
- * Runs the garbage collector and returns the number of reference cycles that were deleted.
+ * 请求虚拟机进行垃圾回收。
  * @returns {integer}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function collectgarbage() {}
 
 /**
- * Runs the garbage collector and returns an array containing all unreachable objects, or `null` if no objects were found.
- * @returns {array}
- * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
+ * 空操作，忽略传入的参数。
+ * @returns {void}
  */
-function resurrectunreachable() {}
+function dummy(...) {}
 
 /**
- * Returns the type of the given object.
- * @param {*} object The object to find the type of.
+ * 查询值的类型名称。
+ * @param {*} object 要检查的值
  * @raw Does not invoke metamethods.
  * @returns {string}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
@@ -186,13 +156,13 @@ function resurrectunreachable() {}
 function type(object) {}
 
 /**
- * Returns stack information for the given level.
+ * 读取指定调用层的栈信息。
  * - `0` - The current function.
  * - `1` - The caller.
  * - `#` - So on, up until main.
  *
  * Levels greater than the main function will return `null`.
- * @param {integer} level The stack level to return.
+ * @param {integer} level 要检查的调用层级
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
 function getstackinfos(level) {
@@ -205,11 +175,11 @@ function getstackinfos(level) {
 }
 
 /**
- * Creates a new Thread object.
+ * 创建一个执行指定闭包的线程。
  *
  * Threads can be suspended mid-execution to return a value to the caller, then resumed later from the point they were suspended.
  * Threads have their own execution stack, global table, and error handler.
- * @param {function} coroutine A function that can be suspended.
+ * @param {function} coroutine 新线程的入口函数
  * @returns {Thread}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  * @example
@@ -224,10 +194,10 @@ function getstackinfos(level) {
 function newthread(coroutine) {}
 
 /**
- * Suspends a Thread coroutine mid-execution.
+ * 挂起当前线程，等待外部唤醒。
  *
  * Returns the value provided by the subsequent Thread `wakeup` call that resumes the coroutine.
- * @param {*} value The value to return to the Thread's `call` or `wakeup` method. Defaults to `null`.
+ * @param {*} value 挂起时交给调用方的值
  * @returns {*}
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
@@ -236,40 +206,26 @@ function suspend(value = null) {}
 // -------------------------------------------------------------------------------------
 
 /**
- * The Squirrel version represented as an integer.
+ * 内置的 Squirrel 版本字符串。
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
-const _versionnumber_ = 0;
+const _version_ = "Squirrel 2.1.1 stable";
 
 /**
- * The Squirrel version.
- * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
- */
-const _version_ = "";
-
-/**
- * Size in bytes of the internal representation for characters.
+ * 单个 Squirrel 字符占用的字节数。
  * - `1` - ASCII builds.
  * - `2` - UNICODE builds.
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
-const _charsize_ = 0;
+const _charsize_ = 2;
 
 /**
- * Size in bytes of the internal VM representation for integers.
+ * Squirrel 整数占用的字节数。
  * - `4` - 32bit builds.
  * - `8` - 64bit builds.
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
  */
-const _intsize_ = 0;
-
-/**
- * Size in bytes of the internal VM representation for floats.
- * - `4` - Single precision builds.
- * - `8` - Double precision builds.
- * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2365
- */
-const _floatsize_ = 0;
+const _intsize_ = 4;
 
 // -------------------------------------------------------------------------------------
 
@@ -281,35 +237,35 @@ const _floatsize_ = 0;
  */
 class IntegerLiteral {
     /**
-     * Returns a float representation of the integer.
+     * 将当前值转换为浮点数。
      * @returns {float}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2621
      */
     function tofloat() {}
 
     /**
-     * Returns a string representation of the integer.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2621
      */
     function tostring() {}
 
     /**
-     * Returns an integer representation of the integer.
+     * 将当前值转换为整数。
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2621
      */
     function tointeger() {}
 
     /**
-     * Returns the character represented by the integer.
+     * 将数值转换为单个字符组成的字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2621
      */
     function tochar() {}
 
     /**
-     * Returns the integer itself.
+     * 取得指向当前值的弱引用。
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2621
      */
@@ -326,35 +282,35 @@ class IntegerLiteral {
  */
 class FloatLiteral {
     /**
-     * Returns a float representation of the float.
+     * 将当前值转换为浮点数。
      * @returns {float}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2685
      */
     function tofloat() {}
 
     /**
-     * Returns an integer representation of the float.
+     * 将当前值转换为整数。
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2685
      */
     function tointeger() {}
 
     /**
-     * Returns a string representation of the float.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2685
      */
     function tostring() {}
 
     /**
-     * Returns the character represented by the float's integral.
+     * 将数值转换为单个字符组成的字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2685
      */
     function tochar() {}
 
     /**
-     * Returns the float itself.
+     * 取得指向当前值的弱引用。
      * @returns {float}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2685
      */
@@ -370,8 +326,15 @@ class FloatLiteral {
  * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2749
  */
 class BooleanLiteral {
+
     /**
-     * Returns a float representation of the boolean.
+     * 将布尔值转为整数后用作字符编码。
+     * @returns {string} 对应字符组成的字符串
+     */
+    function tochar() {}
+
+    /**
+     * 将当前值转换为浮点数。
      * - `1.0` for true
      * - `0.0` for false
      * @returns {float}
@@ -380,7 +343,7 @@ class BooleanLiteral {
     function tofloat() {}
 
     /**
-     * Returns an integer representation of the boolean.
+     * 将当前值转换为整数。
      * - `1` for true
      * - `0` for false
      * @returns {integer}
@@ -389,7 +352,7 @@ class BooleanLiteral {
     function tointeger() {}
 
     /**
-     * Returns a string representation of the boolean
+     * 将当前值转换为字符串。
      * - `"true"` for true
      * - `"false"` for false
      * @returns {string}
@@ -398,7 +361,7 @@ class BooleanLiteral {
     function tostring() {}
 
     /**
-     * Returns the boolean itself.
+     * 取得指向当前值的弱引用。
      * @returns {boolean}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2749
      */
@@ -415,39 +378,39 @@ class BooleanLiteral {
  */
 class StringLiteral {
     /**
-     * Returns the length of the string.
+     * 取得字符串长度。
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
     function len() {}
 
     /**
-     * Returns an integer representation of the string.
+     * 将当前值转换为整数。
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
     function tointeger() {}
 
     /**
-     * Returns a float representation of the string.
+     * 将当前值转换为浮点数。
      * @returns {float}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
     function tofloat() {}
 
     /**
-     * Returns a string representation of the string.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
     function tostring() {}
 
     /**
-     * Returns a section of the string.
+     * 截取指定下标区间，结束位置不包含在结果中。
      *
      * Negative indexes are calculated from the end of the string.
-     * @param {integer} start The index to start from.
-     * @param {integer} end The index to end at (non-inclusive). Defaults to the string length.
+     * @param {integer} start 起始下标
+     * @param {integer} end 结束下标，省略时取至末尾
      * @throws Error if index out of range.
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
@@ -455,30 +418,30 @@ class StringLiteral {
     function slice(start = 0, end = 0) {}
 
     /**
-     * Returns the index of the first occurrence of a substring, or `null` if it is not present.
-     * @param {string} substring The substring to search for.
-     * @param {integer} start The index to start from. Defaults to `0`.
+     * 查找子串并返回匹配位置。
+     * @param {string} substring 要查找的子串
+     * @param {integer} start 开始查找的下标
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
     function find(substring, start = 0) {}
 
     /**
-     * Returns a lowercase representation of the string.
+     * 将字符串中的字母转换为小写。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
     function tolower() {}
 
     /**
-     * Returns an uppercase representation of the string.
+     * 将字符串中的字母转换为大写。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
     function toupper() {}
 
     /**
-     * Returns the string itself.
+     * 取得指向当前值的弱引用。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2819
      */
@@ -495,15 +458,15 @@ class StringLiteral {
  */
 class ObjectExpression {
     /**
-     * Returns the number of slots in the table.
+     * 取得表的槽位数量。
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
      */
     function len() {}
 
     /**
-     * Returns the value of the given key in the table.
-     * @param {*} key The name of the slot.
+     * 直接按键读取槽位，跳过委托查找。
+     * @param {*} key 要读取的键
      * @raw Does not employ delegation.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
@@ -511,19 +474,19 @@ class ObjectExpression {
     function rawget(key) {}
 
     /**
-     * Sets the value of the given key in the table.
+     * 直接写入槽位。
      *
      * Creates a new slot if one does not exist.
-     * @param {*} key The name of the slot.
-     * @param {*} value The value to set.
+     * @param {*} key 要写入的键
+     * @param {*} value 新的槽值
      * @raw Does not employ delegation.
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
      */
     function rawset(key, value) {}
 
     /**
-     * Deletes a slot and returns it, or `null` if it did not exist.
-     * @param {*} key The name of the slot.
+     * 删除指定键对应的槽位。
+     * @param {*} key 要删除的键
      * @raw Does not employ delegation.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
@@ -531,8 +494,8 @@ class ObjectExpression {
     function rawdelete(key) {}
 
     /**
-     * Returns `true` if the slot exists.
-     * @param {*} key The name of the slot.
+     * 检查自身是否含有给定键。
+     * @param {*} key 要查找的键
      * @raw Does not employ delegation.
      * @returns {boolean}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
@@ -540,7 +503,7 @@ class ObjectExpression {
     function rawin(key) {}
 
     /**
-     * Returns a weak reference to the table.
+     * 取得指向当前值的弱引用。
      *
      * Weak references allow objects to be used without influencing their lifetime.
      *
@@ -551,32 +514,11 @@ class ObjectExpression {
     function weakref() {}
 
     /**
-     * Returns a string representation of the table.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
      */
     function tostring() {}
-
-    /**
-     * Removes all slots from the table.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
-     */
-    function clear() {}
-
-    /**
-     * Sets the delegate of the table, and returns the original table.
-     * @param {table} delegate The delegate for the table. Use `null` to remove.
-     * @returns {table}
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
-     */
-    function setdelegate(delegate) {}
-
-    /**
-     * Returns the delegate of the table, or `null` if none is set.
-     * @returns {table}
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e2931
-     */
-    function getdelegate() {}
 }
 
 // -------------------------------------------------------------------------------------
@@ -589,35 +531,35 @@ class ObjectExpression {
  */
 class ArrayExpression {
     /**
-     * Returns the length of the array.
+     * 取得数组元素个数。
      * @returns {integer}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function len() {}
 
     /**
-     * Adds an element to the end of the array.
-     * @param {*} item The element to add.
+     * 在数组末尾追加一个元素。
+     * @param {*} item 要追加的值
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function append(item) {}
 
     /**
-     * Adds an element to the end of the array.
-     * @param {*} item The element to add.
+     * 将一个元素压入数组末尾。
+     * @param {*} item 要压入的值
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function push(item) {}
 
     /**
-     * Extends the array in place by appending all elements from the given array.
-     * @param {array} items The array of elements to add.
+     * 将另一数组的元素依次追加到末尾。
+     * @param {array} items 提供待追加元素的数组
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function extend(items) {}
 
     /**
-     * Removes the element at the end of the array and returns it.
+     * 移除并返回数组末尾元素。
      * @throws Error if array empty.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
@@ -625,7 +567,7 @@ class ArrayExpression {
     function pop() {}
 
     /**
-     * Returns the element at the end of the array.
+     * 读取数组末尾元素，保留该元素。
      * @throws Error if array empty.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
@@ -633,17 +575,17 @@ class ArrayExpression {
     function top() {}
 
     /**
-     * Inserts an element at the given index in the array.
-     * @param {integer} index The index to insert the element.
-     * @param {*} item The element to insert.
+     * 在指定下标插入元素。
+     * @param {integer} index 插入位置
+     * @param {*} item 新元素的值
      * @throws Error if index out of range.
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function insert(index, item) {}
 
     /**
-     * Removes an element at the given index in the array, and returns it.
-     * @param {integer} index The index of the element to remove.
+     * 移除指定下标的元素。
+     * @param {integer} index 要移除的元素下标
      * @throws Error if index out of range.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
@@ -651,16 +593,16 @@ class ArrayExpression {
     function remove(index) {}
 
     /**
-     * Resizes the array in place.
-     * @param {integer} size The new length of the array.
-     * @param {*} fill The value to fill new elements. Defaults to `null`.
+     * 改变数组长度。
+     * @param {integer} size 新元素个数
+     * @param {*} fill 扩展时新增元素的初始值
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function resize(size, fill = null) {}
 
     /**
-     * Sorts the array elements in place.
-     * @param {function} compare A function that determines the element order. Defaults to sorting in ascending order.
+     * 对数组进行原地排序。
+     * @param {function} compare 比较两个元素的回调，省略时按默认顺序排序
      * @throws Error if array empty.
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      * @example
@@ -677,17 +619,17 @@ class ArrayExpression {
     function sort(compare = null) {}
 
     /**
-     * Reverses the array elements in place.
+     * 反转当前数组的元素顺序。
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function reverse() {}
 
     /**
-     * Returns a section of the array.
+     * 截取指定下标区间，结束位置不包含在结果中。
      *
      * Negative indexes are calculated from the end of the array.
-     * @param {integer} start The index to start from.
-     * @param {integer} end The index to end at (non-inclusive). Defaults to the array length.
+     * @param {integer} start 起始下标
+     * @param {integer} end 结束下标，省略时取至末尾
      * @throws Error if index out of range.
      * @returns {array}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
@@ -695,7 +637,7 @@ class ArrayExpression {
     function slice(start = 0, end = 0) {}
 
     /**
-     * Returns a weak reference to the array.
+     * 取得指向当前值的弱引用。
      *
      * Weak references allow objects to be used without influencing their lifetime.
      *
@@ -706,90 +648,11 @@ class ArrayExpression {
     function weakref() {}
 
     /**
-     * Returns a string representation of the array.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
      */
     function tostring() {}
-
-    /**
-     * Removes all elements from the array.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
-     */
-    function clear() {}
-
-    /**
-     * Calls a function on each element of the array, and returns a new array that contains the results.
-     * @param {function} callback A function that maps each element.
-     * @returns {array}
-     * @example
-     * ```
-     * local arr = [1, 2, 3, 4];
-     * local mapped_arr = arr.map(function (item) {
-     *     return item + 1;
-     * });
-     * // mapped_arr = [2, 3, 4, 5]
-     * ```
-     */
-    function map(callback) {}
-
-    /**
-     * Calls a function on each element of the array, updating it in place.
-     * @param {function} callback A function that updates each element.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
-     * @example
-     * ```
-     * local arr = [1, 2, 3, 4];
-     * arr.apply(function (item) {
-     *     return item + 1;
-     * });
-     * // arr = [2, 3, 4, 5]
-     * ```
-     */
-    function apply(callback) {}
-
-    /**
-     * Calls a function on each element of the array, and returns the accumulated result.
-     *
-     * The result of each call is provided as an argument to the next call.
-     * The function is *not* called on the first array element, as it is used for the initial result.
-     * @param {function} callback A function that accumulates the result.
-     * @returns {*}
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
-     * @example
-     * ```
-     * local arr = [1, 2, 3, 4];
-     * local reduced = arr.reduce(function (result, item) {
-     *     return result + item;
-     * });
-     * // reduced = 10
-     * ```
-     */
-    function reduce(callback) {}
-
-    /**
-     * Returns a new array containing elements that meet the condition in the callback.
-     * @param {function} callback A function that returns true when its condition it met.
-     * @returns {array}
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
-     * @example
-     * ```
-     * local arr = [1, 2, 3, 4];
-     * local filtered_arr = arr.filter(function (index, item) {
-     *     return item > 2;
-     * });
-     * // filtered_arr = [3, 4]
-     * ```
-     */
-    function filter(callback) {}
-
-    /**
-     * Returns the index of the first occurrence of an element in an array, or `null` if it is not present.
-     * @param {*} item The element to search for.
-     * @returns {integer}
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3053
-     */
-    function find(item) {}
 }
 
 // -------------------------------------------------------------------------------------
@@ -802,18 +665,18 @@ class ArrayExpression {
  */
 class FunctionDeclaration {
     /**
-     * Calls the function, substituting another object for the current environment.
-     * @param {*} env The object to be used as the current environment.
-     * @param {*} ...args The parameters for the function.
+     * 在指定环境调用闭包。
+     * @param {*} env 调用时的接收者环境
+     * @param {*} ...args 传给闭包的其余实参
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3310
      */
     function call(env, ...) {}
 
     /**
-     * Calls the function, substituting another object for the current environment.
-     * @param {*} env The object to be used as the current environment.
-     * @param {*} ...args The parameters for the function.
+     * 在指定环境受保护地调用闭包。
+     * @param {*} env 调用时的接收者环境
+     * @param {*} ...args 传给闭包的其余实参
      * @protectedCall Does not invoke the error callback on failure.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3310
@@ -821,16 +684,16 @@ class FunctionDeclaration {
     function pcall(env, ...) {}
 
     /**
-     * Calls the function, substituting another object for the current environment.
-     * @param {array} args An array where the first element is used as the current environment, and the remainder as parameters for the function.
+     * 用数组提供调用闭包所需的环境及实参。
+     * @param {array} args 首项为接收者，后续项为调用实参
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3310
      */
     function acall(args) {}
 
     /**
-     * Calls the function, substituting another object for the current environment.
-     * @param {array} args An array where the first element is used as the current environment, and the remainder as parameters for the function.
+     * 用数组提供实参，受保护地调用闭包。
+     * @param {array} args 首项为接收者，后续项为调用实参
      * @protectedCall Does not invoke the error callback on failure.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3310
@@ -838,7 +701,7 @@ class FunctionDeclaration {
     function pacall(args) {}
 
     /**
-     * Returns a weak reference to the function.
+     * 取得指向当前值的弱引用。
      *
      * Weak references allow objects to be used without influencing their lifetime.
      *
@@ -849,22 +712,22 @@ class FunctionDeclaration {
     function weakref() {}
 
     /**
-     * Returns a string representation of the function.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3310
      */
     function tostring() {}
 
     /**
-     * Creates a closure, substituting another object for the current environment.
-     * @param {*} env The object to be used as the current environment (Weakref).
+     * 取得绑定了接收者环境的闭包。
+     * @param {*} env 要绑定的表、类或实例
      * @returns {function}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3310
      */
     function bindenv(env) {}
 
     /**
-     * Returns information about the function, such as name, parameters and source.
+     * 读取闭包的参数和来源等信息。
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3310
      */
     function getinfos() {
@@ -909,7 +772,7 @@ class LambdaExpression extends FunctionDeclaration {}
  */
 class ClassDeclaration {
     /**
-     * Returns a new instance of the class.
+     * 直接创建类实例，无需调用脚本构造器。
      * @raw Does not invoke the constructor.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
@@ -917,25 +780,25 @@ class ClassDeclaration {
     function instance() {}
 
     /**
-     * Returns the attributes for the given member.
-     * @param {string} member The name of the member. Use `null` to get class attributes.
+     * 读取类或类成员的属性。
+     * @param {string} member 成员名，传null表示类本身
      * @returns {table}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
      */
     function getattributes(member) {}
 
     /**
-     * Sets the attributes of the given member, and returns the previous attributes.
-     * @param {string} member The name of the member. Use `null` to set class attributes.
-     * @param {table} attributes The attributes to set.
+     * 设置类或类成员的属性。
+     * @param {string} member 成员名，传null表示类本身
+     * @param {table} attributes 新的属性值
      * @returns {table}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
      */
     function setattributes(member, attributes) {}
 
     /**
-     * Returns `true` if the slot exists.
-     * @param {*} key The name of the slot.
+     * 检查自身是否含有给定键。
+     * @param {*} key 要查找的键
      * @raw Does not employ delegation.
      * @returns {boolean}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
@@ -943,7 +806,7 @@ class ClassDeclaration {
     function rawin(key) {}
 
     /**
-     * Returns a weak reference to the class.
+     * 取得指向当前值的弱引用。
      *
      * Weak references allow objects to be used without influencing their lifetime.
      *
@@ -954,56 +817,11 @@ class ClassDeclaration {
     function weakref() {}
 
     /**
-     * Returns a string representation of the class.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
      */
     function tostring() {}
-
-    /**
-     * Returns the value of the given key in the class.
-     * @param {*} key The name of the slot.
-     * @raw Does not employ delegation.
-     * @returns {*}
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
-     */
-    function rawget(key) {}
-
-    /**
-     * Sets the value of the given key in the class.
-     *
-     * Creates a new slot if one does not exist.
-     * @param {*} key The name of the slot.
-     * @param {*} value The value to set.
-     * @raw Does not employ delegation.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
-     */
-    function rawset(key, value) {}
-
-    /**
-     * Sets the value of the given key in the class.
-     *
-     * Creates a new slot if one does not exist.
-     * @param {*} key The name of the slot.
-     * @param {*} value The value to set.
-     * @param {table} attributes The attributes to set.
-     * @param {boolean} isStatic If true creates a `static` slot.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
-     */
-    function newmember(key, value, attributes = null, isStatic = false) {}
-
-    /**
-     * Sets the value of the given key in the class.
-     *
-     * Creates a new slot if one does not exist.
-     * @param {*} key The name of the slot.
-     * @param {*} value The value to set.
-     * @param {table} attributes The attributes to set.
-     * @param {boolean} isStatic If true creates a `static` slot.
-     * @raw Does not invoke metamethods.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3416
-     */
-    function rawnewmember(key, value, attributes = null, isStatic = false) {}
 }
 
 /**
@@ -1023,15 +841,15 @@ class ClassExpression extends ClassDeclaration {}
  */
 class Instance {
     /**
-     * Returns the class that created the instance.
+     * 取得实例所属的类。
      * @returns {class}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3540
      */
     function getclass() {}
 
     /**
-     * Returns `true` if the slot exists.
-     * @param {*} key The name of the slot.
+     * 检查自身是否含有给定键。
+     * @param {*} key 要查找的键
      * @raw Does not employ delegation.
      * @returns {boolean}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3540
@@ -1039,7 +857,7 @@ class Instance {
     function rawin(key) {}
 
     /**
-     * Returns a weak reference to the instance.
+     * 取得指向当前值的弱引用。
      *
      * Weak references allow objects to be used without influencing their lifetime.
      *
@@ -1050,31 +868,11 @@ class Instance {
     function weakref() {}
 
     /**
-     * Returns a string representation of the instance.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3540
      */
     function tostring() {}
-
-    /**
-     * Returns the value of the given key in the instance.
-     * @param {*} key The name of the slot.
-     * @raw Does not employ delegation.
-     * @returns {*}
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3540
-     */
-    function rawget(key) {}
-
-    /**
-     * Sets the value of the given key in the instance.
-     *
-     * Creates a new slot if one does not exist.
-     * @param {*} key The name of the slot.
-     * @param {*} value The value to set.
-     * @raw Does not employ delegation.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3540
-     */
-    function rawset(key, value) {}
 }
 
 // -------------------------------------------------------------------------------------
@@ -1086,7 +884,7 @@ class Instance {
  */
 class Generator {
     /**
-     * Returns the status of the generator.
+     * 取得生成器当前的执行状态。
      * - `"running"` - The generator is currently running.
      * - `"suspended"` - The generator has yielded.
      * - `"dead"` - The generator has returned.
@@ -1096,7 +894,7 @@ class Generator {
     function getstatus() {}
 
     /**
-     * Returns a weak reference to the generator.
+     * 取得指向当前值的弱引用。
      *
      * Weak references allow objects to be used without influencing their lifetime.
      *
@@ -1107,7 +905,7 @@ class Generator {
     function weakref() {}
 
     /**
-     * Returns a string representation of the generator.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3616
      */
@@ -1123,8 +921,8 @@ class Generator {
 class Thread {
 
     /**
-     * Starts the Thread's coroutine.
-     * @param {*} ...args The parameters for the coroutine.
+     * 启动线程的入口函数。
+     * @param {*} ...args 传给线程入口函数的实参
      * @throws Error if Thread is suspended.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3656
@@ -1132,8 +930,8 @@ class Thread {
     function call(...) {}
 
     /**
-     * Resumes a suspended Thread.
-     * @param {*} arg The value to return to the coroutine's `suspend` function.
+     * 恢复已挂起的线程。
+     * @param {*} arg 恢复时传给挂起点的值
      * @throws Error if Thread is idle.
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3656
@@ -1141,7 +939,7 @@ class Thread {
     function wakeup(arg = null) {}
 
     /**
-     * Returns the status of the Thread.
+     * 取得线程当前的执行状态。
      * - `"running"` - The coroutine is currently running.
      * - `"suspended"` - The coroutine has been suspended.
      * - `"idle"` - The coroutine has not started, or has completed.
@@ -1154,37 +952,18 @@ class Thread {
     // http://www.squirrel-lang.org/doc/squirrel3.html#d0e2615
 
     /**
-     * Returns the Thread itself.
+     * 取得指向当前值的弱引用。
      * @returns {Thread}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3656
      */
     function weakref() {}
 
     /**
-     * Returns a string representation of the Thread.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3656
      */
     function tostring() {}
-
-    /**
-     * Returns stack information for the given level.
-     * - `0` - The current function.
-     * - `1` - The caller.
-     * - `#` - So on, up until main.
-     *
-     * Levels greater than the main function will return `null`.
-     * @param {integer} level The stack level to return.
-     * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3656
-     */
-    function getstackinfos(level) {
-        return {
-            func = "",
-            line = 0,
-            locals = {},
-            src = ""
-        };
-    }
 }
 
 // -------------------------------------------------------------------------------------
@@ -1196,14 +975,14 @@ class Thread {
  */
 class Weakref {
     /**
-     * Returns the object the weak reference is pointing at, or `null` if the object was destroyed.
+     * 取回弱引用指向的对象，已回收时得到 null。
      * @returns {*}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3732
      */
     function ref() {}
 
     /**
-     * Returns a weak reference to the object.
+     * 取得指向当前值的弱引用。
      *
      * Weak references allow objects to be used without influencing their lifetime.
      *
@@ -1214,7 +993,7 @@ class Weakref {
     function weakref() {}
 
     /**
-     * Returns a string representation of the weakref.
+     * 将当前值转换为字符串。
      * @returns {string}
      * @version Squirrel_3.0.7 http://www.squirrel-lang.org/doc/squirrel3.html#d0e3732
      */
