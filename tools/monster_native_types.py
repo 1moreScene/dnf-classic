@@ -120,6 +120,7 @@ def source(report):
         ('island_gab', 'CNGoblinIslandGab', (0x4, 0x84B720), '84F93A 检查 CNGoblinIslandGab，84B720 处理发给同队的第七号通知。'),
         ('sharedo', 'CNGoblinSharedo', (0x6F0, 0x84E770), '84EE10 在第 2 帧之后交给 84E770 投射 30058，84EED0 另管冰盾周期。'),
         ('goblin_goblin', 'CNGoblinGoblin', None, '849F60 为哥布林及其派生类写入各 AI 模式的移动速度增量。'),
+        ('goblin_suicide', 'CNGoblinGoblin', (0x4, 0x848CF0), '848CF0 直接消费通知 15、14。849060 的伊凡另有自己的覆盖。'),
         ('krazy_ivan', 'CNGoblinKrazyIvan', (0x4, 0x849060), '849060 接收自爆通知，848E21 创建爆炸物，848E6C 经 +67C 自行销毁。'),
         ('gero', 'CNGoblinGero', (0x238, 0x847710), '84831C 赋初值，CNPrag 的构造器另覆盖投掷物。'),
         ('alex', 'CNHunterAlex', (0x194, 0x81D3F0), '81D3F0 的跳跃和落地。'),
@@ -139,6 +140,7 @@ def source(report):
         ('golem_alert', 0x274, 0x7F93F0, '7F9459 在父受击回调之后检查生命和同伴条件。'),
         ('dogri_alert', 0x274, 0x7FA580, '7FA595 直接调用 7F93F0，继承石巨人操纵师的通知。'),
         ('hide_monster_name', 0x578, 0x5FABD0, '503F6F 读取 +578，返回零时不画通用姓名和精英属性。'),
+        ('spider_jump', 0x6B8, 0x7F14D0, '7F14D0 以状态六提交移动，幼蜘蛛的 501C80 不进入此分支。'),
         ('lotus_name', 0x574, 0x81E780, '81E780 调用通用姓名入口之前按朝向平移。'),
     ):
         indices = [int(i) for i, row in report['monsters'].items()
@@ -151,6 +153,16 @@ def source(report):
     out += ['/// 7E85CF 的起身分支取决于工厂实参，同一虚表也可能从站立开始。',
             '#[rustfmt::skip]', 'pub(crate) fn ghoul_rise(index: u16) -> bool {',
             '    matches!(index, ' + ' | '.join(map(str, rising)) + ')', '}', '']
+    # 同一父类可能保留或覆盖 +60C。按最终入口归组，禁止按编号段推断。
+    groups = {}
+    for index, row in report['monsters'].items():
+        address = struct.unpack_from('<I', raw, offset(int(row['vtable'], 16) + 0x60c))[0]
+        groups.setdefault(address, []).append(int(index))
+    out += ['/// 501820 调用的 +60C 原生模式入口。仅用于分派，运行时不读取原映像。',
+            '#[rustfmt::skip]', 'pub(crate) fn ai_mode_callback(index: u16) -> u32 {', '    match index {']
+    for address, members in sorted(groups.items()):
+        out.append('        ' + ' | '.join(map(str, sorted(members))) + f' => 0x{address:X},')
+    out += ['        _ => 0,', '    }', '}', '']
     return '\n'.join(out)
 
 
