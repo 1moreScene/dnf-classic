@@ -135,8 +135,10 @@ def build(package):
                         existing.add(name)
                     else:
                         source.seek(entry['offset'])
-                        digest = hashlib.sha256(source.read(entry['bytes'])).hexdigest() if name in owners else None
+                        digest = hashlib.sha256(source.read(entry['bytes'])).hexdigest() if name in owners or name.startswith("sprite/character/priest/equipment/weapon/") else None
                         owners[name].append((path, index, digest))
+    from priest_weapon_resources import order_sources
+    order_sources(client, owners)
     groups = collections.defaultdict(list)
     for name in sorted(needed.keys() - existing):
         if owners[name]:

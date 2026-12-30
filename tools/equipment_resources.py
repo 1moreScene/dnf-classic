@@ -37,6 +37,8 @@ def build_equipment():
                     source.seek(item['offset'])
                     digest = hashlib.sha256(source.read(item['bytes'])).hexdigest()
                     owners[name].append((path,index,digest))
+    from priest_weapon_resources import order_sources
+    order_sources(load_sources()['client'], owners)
     groups = collections.defaultdict(dict)
     for name in sorted(requested):
         if owners[name]:

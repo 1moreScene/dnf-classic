@@ -15,6 +15,7 @@ use std::{
 type PackageArchive = Archive<fs::File>;
 #[cfg(target_os = "macos")]
 mod image_io;
+mod priest_weapon;
 #[cfg(target_os = "macos")]
 type PackageArchive = image_io::Index;
 const IMAGE_BUDGET: usize = 8 * 1024 * 1024;
@@ -391,6 +392,7 @@ pub struct Assets {
     wide_cutscene: Option<WideCutscene>,
     portraits: Vec<Portrait>,
     animations: BTreeMap<String, Arc<crate::animation::Clip>>,
+    priest_weapon_layers: BTreeMap<u32, Arc<[(i32, String)]>>,
     checked_titles: std::collections::BTreeSet<String>,
     game_animations: BTreeMap<String, Arc<dnf_game::animation::AnimationClip>>,
     armor_resources: Option<Arc<dnf_game::character::action_effects::ArmorResources>>,
@@ -1346,6 +1348,7 @@ impl Assets {
             wide_cutscene: None,
             portraits: Default::default(),
             animations: BTreeMap::new(),
+            priest_weapon_layers: BTreeMap::new(),
             checked_titles: Default::default(),
             game_animations: BTreeMap::new(),
             armor_resources: None,

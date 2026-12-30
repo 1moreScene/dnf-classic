@@ -1,0 +1,97 @@
+{
+  "equipment": 553,
+  "images": 444,
+  "maximum": 192,
+  "candidates": [
+    {
+      "source": "sprite_character_priest_equipment_weapon_axe.NPK",
+      "sha256": "06f74d278b33952e20d825e8b075d96a3110a91086bf58f799ed4b14448d8913",
+      "images": 90,
+      "equipment": 104,
+      "blank": 104,
+      "selected": false,
+      "missing_visible_frames": 45
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_axe1.NPK",
+      "sha256": "a1f1363bc78b5570050f12b3436ec4e749cc65b7b6c43a003fe54c9b926efce6",
+      "images": 90,
+      "equipment": 104,
+      "blank": 0,
+      "selected": true,
+      "missing_visible_frames": 0
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_cross.NPK",
+      "sha256": "9365eebc931f04e3d26b780233f033acee39eaec7f61994f3f22e1bf31c8dc2d",
+      "images": 88,
+      "equipment": 107,
+      "blank": 107,
+      "selected": false,
+      "missing_visible_frames": 44
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_cross1.NPK",
+      "sha256": "dd13ad9aefbfa13a715b2deaa0190559f8aee572eea11f4d8addfbfac15864e6",
+      "images": 88,
+      "equipment": 107,
+      "blank": 0,
+      "selected": true,
+      "missing_visible_frames": 0
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_rosary.NPK",
+      "sha256": "50744ca6a611b0e13cc7e596ef983be7432d8fd99d6b28b155e5898502bf2d40",
+      "images": 86,
+      "equipment": 103,
+      "blank": 103,
+      "selected": false,
+      "missing_visible_frames": 43
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_rosary1.NPK",
+      "sha256": "fc8c29b1a5eb084c50e61378a3fa10b58aa37a0590f38979d1131711d4ad9584",
+      "images": 86,
+      "equipment": 103,
+      "blank": 0,
+      "selected": true,
+      "missing_visible_frames": 0
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_scythe.NPK",
+      "sha256": "2fd1fd11eada0a8ef3b9e4c827386f0eef33e7357bf8745fb4f70a18acb9aade",
+      "images": 86,
+      "equipment": 130,
+      "blank": 130,
+      "selected": false,
+      "missing_visible_frames": 43
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_scythe1.NPK",
+      "sha256": "a2225951036286246b3186602ff625cb750a6e82a2723837beb9407aff41f30f",
+      "images": 86,
+      "equipment": 130,
+      "blank": 0,
+      "selected": true,
+      "missing_visible_frames": 0
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_totem.NPK",
+      "sha256": "8c654b68394b2e79cffcfb2854fbfdf7fc9f716d6eeab3591c55145da1fb9559",
+      "images": 94,
+      "equipment": 109,
+      "blank": 109,
+      "selected": false,
+      "missing_visible_frames": 47
+    },
+    {
+      "source": "sprite_character_priest_equipment_weapon_totem1.NPK",
+      "sha256": "3019229250eb9f7cc8424f2240a8ea2cee77cf31c964f2b212604e69b9b0f21a",
+      "images": 94,
+      "equipment": 109,
+      "blank": 0,
+      "selected": true,
+      "missing_visible_frames": 0
+    }
+  ]
+}

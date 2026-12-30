@@ -35,6 +35,8 @@ def build(client, output, images=None, manifest_name='character-resources.json',
     spec=importlib.util.spec_from_file_location('npk_maintenance',MAINTENANCE_SCRIPT)
     maintenance=importlib.util.module_from_spec(spec)
     spec.loader.exec_module(maintenance)
+    from priest_weapon_resources import order_sources
+    order_sources(client, candidates)
     groups={}
     for name, owners in candidates.items():
         groups.setdefault(owners[-1][0],[]).append(name)
@@ -176,11 +178,13 @@ def main():
     build_defaults(load_sources()['client'], args.output)
     from active_status_resources import build_active_status
     statuses, status_scripts, status_images = build_active_status(load_sources()['client'], args.output, refresh_manifest=args.refresh_manifests)
+    from equipment_weakness_resources import prepare as prepare_weakness
+    weakness, weakness_images = prepare_weakness(load_sources()['client'], args.output)
     from client_language import produce
     language,language_manifest=produce(load_sources()['client'])
     write_exact(args.output/'native/ui-numbered-zh.str',language)
     write_exact(args.output/'character-language.json',(json.dumps(language_manifest,ensure_ascii=False,indent=2)+'\n').encode('utf-8'))
-    print(json.dumps(dict(packages=sum(len(r['packages']) for r in [report,appearance,dialog,effects,actions,account,jobs,statuses]),images=len(IMAGES)+len(images)+4+len(action_images)+len(job_images)+status_images,scripts=len(scripts)+1+len(action_scripts)+len(job_scripts)+status_scripts)))
+    print(json.dumps(dict(packages=sum(len(r['packages']) for r in [report,appearance,dialog,effects,actions,account,jobs,statuses,weakness]),images=len(IMAGES)+len(images)+4+len(action_images)+len(job_images)+status_images+weakness_images,scripts=len(scripts)+1+len(action_scripts)+len(job_scripts)+status_scripts+2)))
 
 
 if __name__=='__main__':

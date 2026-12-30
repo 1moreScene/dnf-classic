@@ -157,6 +157,22 @@ def prepare(client, output):
     hawk(client, output)
     from at_ranger_sonic_resources import prepare as air_raid
     air_raid(client, output)
+    from priest_crusader_blessings import prepare as crusader_blessings
+    crusader_blessings(client, output)
+    from priest_common_resources import prepare as priest_common
+    priest_common(output, True, client)
+    from priest_protection_resources import prepare as priest_protection
+    priest_protection(client, output)
+    from monk_resources import prepare as priest_monk
+    priest_monk(client, output)
+    from priest_crusader_attack_resources import prepare as crusader_attacks
+    crusader_attacks(client, output)
+    from priest_area_resources import prepare as priest_area
+    priest_area(client, output)
+    from priest_awakening_resources import prepare as priest_awakening
+    priest_awakening(client, output)
+    from exorcist_resources import prepare as exorcist
+    exorcist(output, True)
     from at_ranger_resources import prepare as twin_gunblade
     twin_gunblade(client, output)
     from at_ranger_dance_resources import prepare as random_shoot

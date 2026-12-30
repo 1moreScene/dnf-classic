@@ -1022,14 +1022,24 @@ impl CharacterFlow {
         assets.mount("at_mechanic-resources.json")?;
         assets.mount("gunner-ranger-hawk-resources.json")?;
         assets.mount("at_ranger_sonic-resources.json")?;
+        assets.mount("priest_common-resources.json")?;
+        assets.mount("priest_awakening-resources.json")?;
+        // 光之复仇和落雷符使用同一组原落雷图像。
+        assets.mount("passive-special-resources.json")?;
+        assets.mount("priest-protection-resources.json")?;
+        assets.mount("priest_monk-resources.json")?;
+        assets.mount("priest_area-resources.json")?;
         assets.mount("at_ranger-resources.json")?;
         assets.mount("at_ranger_dance-resources.json")?;
         assets.mount("gunner-launcher-resources.json")?;
         assets.mount("at_launcher-resources.json")?;
+        assets.mount("crusader-attacks-resources.json")?;
+        assets.mount("crusader-blessings-resources.json")?;
         assets.mount("fighter-skill-resources.json")?;
         assets.mount("nen-skill-resources.json")?;
         assets.mount("striker-skill-resources.json")?;
         assets.mount("brawler-skill-resources.json")?;
+        assets.mount("exorcist-resources.json")?;
         assets.mount("grappler-resources.json")?;
         assets.mount("grappler-storm-resources.json")?;
         assets.mount("dungeon-noirpera-apc-resources.json")?;
