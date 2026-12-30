@@ -243,7 +243,7 @@ impl Renderer {
         let (slot, pipeline) = if b.sprites_only() {
             (2, &self.sprites)
         } else if let Some(plain) = &self.plain
-            && !b.commands.iter().any(|c| matches!(c[1][0], 4 | 6))
+            && !b.commands.iter().any(|c| matches!(c[1][0], 4 | 6 | 9))
         {
             (1, plain)
         } else {

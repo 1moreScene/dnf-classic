@@ -32,11 +32,24 @@ fn blend(dst:vec3u, rgba:vec4u, mode:u32)->vec3u {
     }
 }
 
+// 每对有符号整数描述一行逆矩阵。算术右移保留负数向下取整的语义。
+fn rotated_uv(base:u32,d:vec2i)->vec2i {
+    let upper=bitcast<vec4i>(vec4u(tiles[base],tiles[base+1u],tiles[base+2u],tiles[base+3u]));
+    let rest=bitcast<vec4i>(vec4u(tiles[base+4u],tiles[base+5u],tiles[base+6u],tiles[base+7u]));
+    let middle=rest>>vec4u(16);
+    let lower=(rest<<vec4u(16))>>vec4u(16);
+    let lo=(lower.xz*d.x+lower.yw*d.y)>>vec2u(16);
+    let carry=(middle.xz*d.x+middle.yw*d.y+lo)>>vec2u(16);
+    return (upper.xz*d.x+upper.yw*d.y+carry)>>vec2u(14);
+}
+
 // 从像素中心逆变换到源纹理。按 ANI 锚点展开时对两侧共用同一张图。
 fn sample_sprite(c:Command,p:vec2i)->vec4u {
     var uv:vec2i;
     if !sprites_only && c.image.x==2u {
         uv=vec2i(vec2u(p-c.origin.xy)%c.transform.xy)-c.origin.zw;
+    } else if !sprites_only && c.image.x>=8u {
+        uv=rotated_uv(c.transform.x,(p-c.origin.xy)*2+vec2i(1))-c.origin.zw;
     } else if c.image.x>=5u {
         let margin=i32(c.style.w>>16u);
         let index=c.transform.xy+vec2u(p-c.bounds.xy+vec2i(margin));
@@ -141,7 +154,7 @@ fn composite(@builtin(global_invocation_id) id:vec3u){
             rgb=blend(rgb,unpack(c.style.x),0u);
         } else if c.image.x==1u {
             rgb=vignette(c,p,rgb);
-        } else if outlines && (c.image.x==4u || c.image.x==6u) {
+        } else if outlines && (c.image.x==4u || c.image.x==6u || c.image.x==9u) {
             // 整数坐标与分轴查表的描边都需要八邻域取样。
             rgb=outline(c,p,rgb);
         } else {

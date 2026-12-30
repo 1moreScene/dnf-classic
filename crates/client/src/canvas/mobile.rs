@@ -35,7 +35,8 @@ impl Canvas {
 
     /// 桌面窗口、预览、测试回放共用 16∶9 视口。真机保留平台设置的物理比例。
     pub fn desktop() -> anyhow::Result<Self> {
-        #[cfg(not(mobile_platform))]
+        // 手机目标上的离屏测试也会在同一线程依次建立桌面和手机画布。
+        #[cfg(any(test, not(mobile_platform)))]
         crate::town::mobile::configure_desktop();
         Self::mobile()
     }

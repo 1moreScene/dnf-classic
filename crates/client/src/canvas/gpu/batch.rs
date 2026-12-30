@@ -55,6 +55,50 @@ fn edges([x, y, w, h]: [i32; 4]) -> [u32; 4] {
     [x, y, x.saturating_add(w), y.saturating_add(h)].map(|v| v as u32)
 }
 
+/// 54A6C0、B96144 的锚点逆变换。每个屏幕像素中心到锚点的两倍距离是整数。
+/// 用 14 + 16 + 16 位小数编码旋转矩阵，在最后一次取整前保留低位，避免旋转到一半时
+/// f32 先抹掉接近纹素边界的小量。每条旋转指令只需八个字，不上传展开后的全图。
+fn rotated_samples(c: &mut Encoded, indices: &mut Vec<u32>, sin: f64, cos: f64) -> bool {
+    // BBC68F 的双向展开另有非线性投影，保留原分支。
+    if (c[4][3] >> 8) & 255 != 0 {
+        return false;
+    }
+    let margin = i64::from(c[4][3] >> 16);
+    let reach = [0, 1].map(|axis| {
+        let origin = i64::from(c[2][axis] as i32);
+        let a = i64::from(c[0][axis] as i32) - margin - origin;
+        let b = i64::from(c[0][axis + 2] as i32) + margin - origin;
+        (a * 2 + 1).abs().max((b * 2 - 1).abs())
+    });
+    // 中、低两位每项最多 32768。为每次乘加后向高位的进位留一个单位。
+    if reach[0] + reach[1] > i64::from(i32::MAX) / 32769 {
+        return false;
+    }
+    let [x, y] = [0, 1].map(|axis| 2. * f64::from(f32::from_bits(c[3][axis])));
+    let mut hi = [0i64; 4];
+    let mut packed = [0u32; 4];
+    for (i, value) in [cos / x, sin / x, -sin / y, cos / y].into_iter().enumerate() {
+        if !value.is_finite() || value.abs() * (1 << 14) as f64 >= f64::from(i32::MAX) {
+            return false;
+        }
+        let v = (value * (1u64 << 46) as f64).round() as i64;
+        let middle = (v + (1 << 15)) >> 16;
+        hi[i] = (middle + (1 << 15)) >> 16;
+        packed[i] = ((middle as u32) << 16) | (v as u16 as u32);
+    }
+    for row in hi.chunks_exact(2) {
+        let limit = (row[0].abs() + 1) * reach[0] + (row[1].abs() + 1) * reach[1];
+        if limit > i64::from(i32::MAX) {
+            return false;
+        }
+    }
+    c[1][0] += 5;
+    c[3] = [indices.len() as u32, 0, 0, 0];
+    indices.extend(hi.map(|v| v as u32));
+    indices.extend(packed);
+    true
+}
+
 impl Batch {
     /// 分轴查表已包含缩放与展开。其余贴图只允许原尺寸平移或镜像，调色仍按四通道取整。
     pub(super) fn sprites_only(&self) -> bool {
@@ -73,7 +117,16 @@ impl Batch {
     fn axes(&mut self) {
         self.axes.clear();
         for c in &mut self.commands {
-            if c[1][0] == 7 || c[1][0] < 3 || f32::from_bits(c[3][2]) != 0. {
+            if !matches!(c[1][0], 3 | 4) {
+                continue;
+            }
+            let angle = -f64::from(f32::from_bits(c[3][2]));
+            if angle != 0. {
+                let (sin, cos) = angle.sin_cos();
+                if !rotated_samples(c, &mut self.indices, sin, cos) {
+                    c[3][2] = (sin as f32).to_bits();
+                    c[3][3] = (cos as f32).to_bits();
+                }
                 continue;
             }
             let flip = (c[4][3] >> 8) & 255;
@@ -182,9 +235,8 @@ impl Batch {
                     offset[1].saturating_add(s.trim[1]),
                 ]
                 .map(|v| v as u32);
-                let (sin, cos) = (-f64::from(style.rotation)).sin_cos();
-                data[3] =
-                    [style.scale[0], style.scale[1], sin as f32, cos as f32].map(f32::to_bits);
+                // 在块索引登记完毕后统一编码缩放、旋转，保留原始角度直到 f64 矩阵生成。
+                data[3] = [style.scale[0], style.scale[1], style.rotation, 0.].map(f32::to_bits);
                 let tint = match style.effect {
                     5 => Some(style.effect_rgb.unwrap_or_default()),
                     2 | 3 => style.effect_rgb,
@@ -463,4 +515,63 @@ fn clipped_sampling_tables() {
     assert_eq!(batch.commands[3][3][0], 3 * 20);
     assert_eq!(batch.commands[3][3][1], 3 * 20 + 19);
     assert_eq!(batch.indices.len(), 3 * 20 + 19 + 24);
+}
+
+/// 旋转矩阵接在变化块索引之后。比较半圈、负倍率、非整数角和描边外一圈的所有像素中心。
+#[test]
+fn rotated_sample_boundaries() {
+    assert_eq!(std::mem::size_of::<Encoded>(), 6 * 16);
+    for (position, scale, angle, outline) in [
+        ([856, 289], [0.9_f32, 0.35999998], 3.141593_f32, 0u32),
+        ([294, 340], [-1., 1.], 0.5743048, 1),
+        ([511, 39], [1.23, -0.88], -1.2357, 2),
+    ] {
+        let mut batch = Batch::default();
+        let mut command = [[0; 4]; 6];
+        command[0] = [640, 0, 854, 480];
+        command[1][0] = if outline != 0 { 4 } else { 3 };
+        command[2] = [position[0], position[1], 0, 0];
+        command[3] = [scale[0], scale[1], angle, 0.].map(f32::to_bits);
+        command[4][3] = outline << 16;
+        batch.indices.extend([1, 2, 3]);
+        batch.commands.push(command);
+        batch.axes();
+        assert_eq!(batch.command_bytes().len(), 96);
+        assert!(!batch.sprites_only());
+        assert_eq!(batch.commands[0][1][0], command[1][0] + 5);
+        assert_eq!(batch.commands[0][3][0], 3);
+        assert_eq!(&batch.indices[..3], &[1, 2, 3]);
+        assert_eq!(batch.indices.len(), 3 + 8);
+        let data = &batch.indices[3..];
+        let (sin, cos) = (-f64::from(angle)).sin_cos();
+        let border = outline as i32;
+        for y in -border..480 + border {
+            for x in 640 - border..854 + border {
+                let dx = 2 * (x - position[0] as i32) + 1;
+                let dy = 2 * (y - position[1] as i32) + 1;
+                let a = f64::from(dx) * 0.5;
+                let b = f64::from(dy) * 0.5;
+                let expected = [a * cos + b * sin, -a * sin + b * cos];
+                for (axis, v) in expected.into_iter().enumerate() {
+                    let i = axis * 2;
+                    let lo = (i32::from(data[i + 4] as i16) * dx
+                        + i32::from(data[i + 5] as i16) * dy)
+                        >> 16;
+                    let carry = (((data[i + 4] as i32) >> 16) * dx
+                        + ((data[i + 5] as i32) >> 16) * dy
+                        + lo)
+                        >> 16;
+                    let coord = (data[i] as i32 * dx + data[i + 1] as i32 * dy + carry) >> 14;
+                    assert_eq!(coord, (v / f64::from(scale[axis])).floor() as i32);
+                }
+            }
+        }
+        // 展开轴与超出有符号乘加范围的极端锚点不允许绕回首个可见纹素。
+        for (flag, origin) in [(1 << 8, position[0]), (0, i32::MAX as u32)] {
+            command[2][0] = origin;
+            command[4][3] = flag;
+            assert!(!rotated_samples(&mut command, &mut batch.indices, sin, cos));
+            assert_eq!(batch.indices.len(), 3 + 8);
+        }
+    }
 }

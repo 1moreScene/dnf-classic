@@ -15,7 +15,7 @@ thread_local! {
 pub(crate) fn active() -> bool { ACTIVE.get() }
 
 /// 480 行换算到 16∶9 时向上取整，最终按窗口物理像素等比例呈现。
-#[cfg(not(mobile_platform))]
+#[cfg(any(test, not(mobile_platform)))]
 pub(crate) fn configure_desktop() {
     ACTIVE.set(true);
     configure(16,9);

@@ -276,6 +276,10 @@ impl GameUi {
         }
         if !result {
             scene.items.reserved = self.reserved_mail_item(assets)?;
+            // 移动端在地图和操作栏之间画原插图，左右翻转时都给技能环、攻击键和摇杆留出前景。
+            if scene.touch_controls && let Some(battle) = dungeon {
+                battle.draw_skill_cutscene(scene, assets)?;
+            }
         }
         scene.hud_layout.first = scene.states.len();
         #[cfg(not(mobile_platform))]
@@ -320,7 +324,7 @@ impl GameUi {
         }
         // 常驻场景面板在快捷栏上方，聊天、可移动窗口和模态对话框继续按原次序接收输入。
         resident(scene, assets, font)?;
-        if let Some(battle) = dungeon {
+        if !scene.touch_controls && let Some(battle) = dungeon {
             battle.draw_skill_cutscene(scene, assets)?;
         }
         self.chatting.build(scene, assets, font)?;
