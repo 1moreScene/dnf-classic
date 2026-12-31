@@ -1631,6 +1631,7 @@ mod tests {
     mod wave_area;
     mod fighter_suplex;
     mod priest_physical;
+    mod smasher_dash_test;
     mod exorcist;
     mod monk_apparition;
     mod exorcist_mastery;

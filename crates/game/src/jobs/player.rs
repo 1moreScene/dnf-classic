@@ -3912,7 +3912,7 @@ impl PlayerCharacter {
             }
         }
         let Some(smasher) = &mut self.smasher else { return Ok(()) };
-        smasher.leave_room();
+        smasher.leave_room(&mut self.runtime);
         let state = GetState(&self.runtime.action);
         if super::priest::physical::handles(state)
             || state == super::priest::smasher::state()
@@ -4595,7 +4595,7 @@ impl PlayerCharacter {
     }
     /// 只在抓取中按组合身份查询本帧活动表，不把不可再次抓取的状态九视为已离场。
     pub(crate) fn check_grab_target(&mut self, scene:&[crate::action::Candidate]) {
-        if let Some(s)=&mut self.smasher {s.retain_target(scene);}
+        if let Some(s)=&mut self.smasher {s.retain_target(&mut self.runtime,scene);}
         if let Some(mage)=&mut self.mage {mage.battle.retain_targets(scene);}
         if let Some(f)=&mut self.fighter {
             f.suplex.holds.prune(scene);

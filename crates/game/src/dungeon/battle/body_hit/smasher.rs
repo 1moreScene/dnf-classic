@@ -2,6 +2,7 @@
 use crate::global::object::{IsMyControlObject, getJob};
 use super::*;
 use crate::jobs::priest::smasher::Body;
+use crate::global::network::GetObjectId;
 use dnf_protocol::peer::{HitPacket, ObjectMessage};
 
 impl Monster {
@@ -27,6 +28,45 @@ impl Monster {
 }
 
 impl Battle {
+    /// 76DDBB 取已确认对象的当前主体。怪物、玩家和 APC 都只提供高度和动作实例。
+    fn prepare_dash<'a>(
+        player: &mut PlayerCharacter,
+        monsters: &'a mut [Monster],
+        mut actors: impl Iterator<Item = &'a mut PlayerCharacter>,
+    ) -> Result<()> {
+        player.prepare_smasher_dash(|id| {
+            if let Some(m) = monsters.iter_mut().find(|m| GetObjectId(m.identity()) == id) {
+                return (m.hp > 0 && !m.acknowledged).then_some((m.hit_height(), &mut m.animation));
+            }
+            let t = &mut actors.find(|a| a.runtime.network_identity.map(GetObjectId) == Some(id))?.runtime;
+            if t.hp.dead {
+                return None;
+            }
+            Some((t.height, t.resources.motions.current_mut()?))
+        })
+    }
+
+    /// 角色完成状态切换后、首个目标判交前取帧，避免受体排列顺序影响冲刺。
+    pub fn prepare_smasher_dashes<'a>(
+        &'a mut self,
+        players: impl Iterator<Item = &'a mut PlayerCharacter>,
+    ) -> Result<()> {
+        let apcs = self.apcs.iter_mut().filter(|a| !a.acknowledged && !a.unsummoning());
+        let mut actors = players.chain(apcs.map(|a| &mut a.player)).collect::<Vec<_>>();
+        for i in 0..actors.len() {
+            let (front, tail) = actors.split_at_mut(i);
+            let (source, back) = tail.split_first_mut().unwrap();
+            let others = front.iter_mut().chain(back.iter_mut()).map(|p| &mut **p);
+            Self::prepare_dash(source, &mut self.monsters, others)?;
+        }
+        Ok(())
+    }
+
+    /// 独立战斗更新和接收席同步只需查找怪物，双人抓取另有配对同步入口。
+    pub(in crate::dungeon::battle) fn prepare_smasher_monster(&mut self, player: &mut PlayerCharacter) -> Result<()> {
+        Self::prepare_dash(player, &mut self.monsters, std::iter::empty())
+    }
+
     /// 75DB6E、75DCA9 在受体控制席确认释放。跨席时由本机对象表分配 UID，避免占用施放席的编号。
     pub fn resolve_smasher(
         &mut self,
@@ -35,6 +75,7 @@ impl Battle {
         online: bool,
         now: i32,
     ) -> Result<()> {
+        self.prepare_smasher_monster(player)?;
         let Some(target) = player.smasher_target() else {
             return Ok(());
         };

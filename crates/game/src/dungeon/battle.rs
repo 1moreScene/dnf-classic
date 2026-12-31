@@ -1981,6 +1981,7 @@ impl Battle {
         mut objects: Option<&mut ObjectWorld>,
     ) -> Result<Vec<(MapMonster, u16)>> {
         self.consumed_objects.clear();
+        self.prepare_smasher_monster(player)?;
         if self.tower.is_some() {
             for p in std::iter::once(&*player).chain(others.iter().copied()) {
                 self.register_tower_player(p);

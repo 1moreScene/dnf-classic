@@ -152,6 +152,24 @@ impl Smasher {
 }
 
 impl PlayerCharacter {
+    /// 场景只在进入冲刺且尚未取帧时需要借用全体活动角色。
+    pub fn needs_smasher_dash_boxes(&self) -> bool {
+        self.smasher.as_ref().and_then(|s| s.dash_target(&self.runtime)).is_some()
+    }
+
+    /// 76DD79 对已确认的组合编号只取一次当前主体，未进入冲刺的角色无需扫描场景。
+    pub(crate) fn prepare_smasher_dash<'a>(
+        &mut self,
+        find: impl FnOnce(u32) -> Option<(i32, &'a mut crate::animation::CNRDAnimation)>,
+    ) -> Result<()> {
+        if let Some(s) = &mut self.smasher
+            && let Some(id) = s.dash_target(&self.runtime)
+        {
+            s.install_dash_boxes(&mut self.runtime, find(id))?;
+        }
+        Ok(())
+    }
+
     /// 7680BE 的冲刺可以打中旁边其他目标，不接受手中受体的普通判交。
     pub fn smasher_dashing(&self) -> bool {
         GetState(&self.runtime.action) == state()

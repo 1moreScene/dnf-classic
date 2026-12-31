@@ -1125,6 +1125,15 @@ impl DungeonScene {
             member.view.advance_career(player, now)?;
             player.advance_particles(&assets.pvf)?;
         }
+        // 虎袭冲刺只在换段后取一次受体帧，须早于场景物件、玩家、APC 和怪物判交。
+        if active.player.needs_smasher_dash_boxes()
+            || self.others.iter().any(|m| m.active.player.needs_smasher_dash_boxes())
+            || self.combat.battle.apcs.iter().any(|a| a.player.needs_smasher_dash_boxes())
+        {
+            let players = std::iter::once(&mut active.player)
+                .chain(self.others.iter_mut().map(|m| &mut m.active.player));
+            self.combat.battle.prepare_smasher_dashes(players)?;
+        }
         self.apply_object_actions(active, &assets.pvf, now)?;
         self.attack_map_objects(active, now)?;
         self.release_map_contents(assets,now)?;

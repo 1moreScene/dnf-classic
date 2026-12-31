@@ -106,6 +106,12 @@ struct BodyInstance {
     path: String,
     animation: CNRDAnimation,
 }
+/// 临时替换只占用指定主体的一帧。动作已经切换时仍能准确撤销，保留其它帧和装备变化。
+pub(crate) struct AttackBoxOverride {
+    motion: BodyMotion,
+    frame: usize,
+    original: Vec<[i32; 6]>,
+}
 /// 每个角色分别持有实例，原声明可共享；切换主体选择本身不重置被选中的时间轴。
 #[derive(Debug)]
 pub struct CharacterMotionPlayer {
@@ -448,19 +454,51 @@ impl CharacterMotionPlayer {
             .and_then(|key| self.bodies.get(&key).map(|body| body.path.as_str()))
     }
     /// 当前实例可变借用只用于原公共时间轴消费者。
-    fn current_mut(&mut self) -> Option<&mut CNRDAnimation> {
+    pub(crate) fn current_mut(&mut self) -> Option<&mut CNRDAnimation> {
         self.selected
             .and_then(|key| self.bodies.get_mut(&key).map(|body| &mut body.animation))
     }
     /// 706D40 按动作实例重建指定帧的攻击框，不改变原 ANI 或角色其他动作。
     pub(crate) fn replace_attack_boxes(&mut self, start: usize, frames: &[Vec<[i32; 6]>]) -> Result<()> {
         let clock = self.current_mut().context("missing attack motion")?;
+        Self::write_attack_boxes(clock, start, frames).context("attack frames outside motion")
+    }
+
+    /// 76DDD6…76DE9D 将受体当前帧受击框按局部偏移复制到主体。朝向在公共判交时处理。
+    pub(crate) fn copy_damage_boxes(
+        &mut self,
+        frame: usize,
+        damage: &[[i32; 6]],
+        offset: [i32; 3],
+    ) -> Result<AttackBoxOverride> {
+        let (motion, clock) = self.getCurrentAnimation().context("missing attack motion")?;
+        let source = clock.source_clip().frames.get(frame).context("missing attack frame")?;
+        let original = source.attack_boxes.clone();
+        let mut boxes = damage.to_vec();
+        for bounds in &mut boxes {
+            for (origin, delta) in bounds.iter_mut().zip(offset) {
+                *origin = origin.checked_add(delta).context("attack box offset overflow")?;
+            }
+        }
+        self.replace_attack_boxes(frame, &[boxes])?;
+        Ok(AttackBoxOverride { motion, frame, original })
+    }
+
+    /// 主体被卸载或换成帧数更少的动作时，原临时帧已不存在。
+    pub(crate) fn restore_attack_boxes(&mut self, saved: AttackBoxOverride) {
+        if let Some(body) = self.bodies.get_mut(&saved.motion) {
+            Self::write_attack_boxes(&mut body.animation, saved.frame, &[saved.original]);
+        }
+    }
+
+    /// 安装与撤销共用未缩放的帧表，避免重复应用当前尺寸。
+    fn write_attack_boxes(clock: &mut CNRDAnimation, start: usize, frames: &[Vec<[i32; 6]>]) -> Option<()> {
         // ADDC40 已经缩放过的动作必须从原始框重建，避免换向时把受击框再缩放一次。
         let source = clock.source_clip();
         let range = start..start.saturating_add(frames.len());
-        let current = source.frames.get(range.clone()).context("attack frames outside motion")?;
+        let current = source.frames.get(range.clone())?;
         if current.iter().zip(frames).all(|(frame, boxes)| &frame.attack_boxes == boxes) {
-            return Ok(());
+            return Some(());
         }
         let mut clip = (**source).clone();
         for (frame, boxes) in clip.frames[range].iter_mut().zip(frames) {
@@ -471,7 +509,7 @@ impl CharacterMotionPlayer {
             }
         }
         clock.replace_instance_clip(Arc::new(clip));
-        Ok(())
+        Some(())
     }
     /// 843F07、8440C7 在受体当前 ANI 上撤销或恢复阴影。
     pub(crate) fn set_shadow(&mut self, visible: bool) {

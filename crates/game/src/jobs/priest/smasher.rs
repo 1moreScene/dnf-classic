@@ -15,7 +15,7 @@ use crate::{
         },
         actions::CommonCommandMatches,
         grab::Grab,
-        motion_player::AttackSelection,
+        motion_player::{AttackBoxOverride, AttackSelection},
         movement::{MovementAxisParameters, MovementDirection},
         movement_control::MovementAxisControl,
         runtime::{CharacterRuntime, DefenseEvent},
@@ -47,9 +47,21 @@ enum Phase {
     Throw,
 }
 
+/// 76DD81、76DD91 缺少受体或动作时直接跳过赋值，不能在后续轮次补取另一帧。
+#[derive(Default)]
+enum DashFrame {
+    #[default]
+    Inactive,
+    Pending,
+    Installed(AttackBoxOverride),
+}
+
 // 76DF4E、76DF5E 依次读取冲刺时长和含起手在内的命中轮数。
 const DASH_DURATION: usize = 2;
 const DASH_HITS: usize = 3;
+// 76DD66、76DDCC 取同一动作的第零帧，76E184 抛出时从下一帧开始。
+const DASH_MOTION: usize = 9;
+const DASH_FRAME: usize = 0;
 
 pub(crate) struct Smasher {
     attacks: [u32; 3],
@@ -61,6 +73,7 @@ pub(crate) struct Smasher {
     data: [i32; 9],
     thrown: Option<body::Throw>,
     hit_timer: IntervalTimer,
+    dash_frame: DashFrame,
     release: Option<bool>,
 }
 impl Smasher {
@@ -90,6 +103,7 @@ impl Smasher {
             data: [0; 9],
             thrown: None,
             hit_timer: IntervalTimer::new(0, 0, false, false),
+            dash_frame: DashFrame::Inactive,
             release: None,
         })
     }
@@ -121,6 +135,37 @@ impl Smasher {
                 && matches!(self.phase, Phase::Catch | Phase::Dash)
                 && !r.hp.dead
         })
+    }
+
+    /// 76DD79 只在冲刺首次取得已确认的受体时复制一次。第二轮仅刷新命中历史。
+    fn dash_target(&self, r: &CharacterRuntime) -> Option<u32> {
+        self.target(r).filter(|_| matches!(self.dash_frame, DashFrame::Pending))
+    }
+
+    /// 48F4A0 未选帧时先推进当前实例，已有帧时不改变受体的时钟。
+    fn install_dash_boxes(
+        &mut self,
+        r: &mut CharacterRuntime,
+        target: Option<(i32, &mut crate::animation::CNRDAnimation)>,
+    ) -> Result<()> {
+        let Some((height, animation)) = target else {
+            self.dash_frame = DashFrame::Inactive;
+            return Ok(());
+        };
+        let frame = animation.GetCurrentFrame(r.resources.now_ms)?;
+        let offset = self.offset(r, height);
+        let boxes = frame.map_or(&[][..], |f| f.damage_boxes.as_slice());
+        self.dash_frame = DashFrame::Installed(
+            r.resources.motions.copy_damage_boxes(DASH_FRAME, boxes, offset)?,
+        );
+        Ok(())
+    }
+
+    /// 退出冲刺或失去受体时撤下临时框，复用动作九时不携带上一次抓取的形状。
+    fn clear_dash_boxes(&mut self, r: &mut CharacterRuntime) {
+        if let DashFrame::Installed(saved) = std::mem::take(&mut self.dash_frame) {
+            r.resources.motions.restore_attack_boxes(saved);
+        }
     }
 
     /// 5E1C90 的偏移随施放朝向翻转，纵深和身高来自受体本帧。
@@ -155,6 +200,7 @@ impl Smasher {
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         if GetState(&r.action) == state() && next != state() {
+            self.clear_dash_boxes(r);
             // 76B758 只在已进入抛出段后发 0 号保护消息，期限在退出时读取。
             if self.phase == Phase::Throw {
                 let duration = crate::global::skill::GetIntData(GetSkill(&r.skills, SMASHER).context("missing smasher")?, 4, Some(modifier));
@@ -170,7 +216,7 @@ impl Smasher {
     }
 
     /// 77A190、77A1AC 在活动对象注销时清 +347C，不抢占当前动作。离线对打传入自己的临时编号。
-    pub(crate) fn retain_target(&mut self, scene: &[crate::action::Candidate]) {
+    pub(crate) fn retain_target(&mut self, r: &mut CharacterRuntime, scene: &[crate::action::Candidate]) {
         let Some(key) = self
             .target
             .or_else(|| self.held.map(|g| g.target))
@@ -179,6 +225,7 @@ impl Smasher {
             return;
         };
         if key >> 16 != 0 && crate::global::object::GetObjectByObjectId(scene, key).is_none() {
+            self.clear_dash_boxes(r);
             self.target = None;
             self.held = None;
             self.release = None;
@@ -187,7 +234,8 @@ impl Smasher {
     }
 
     /// 已注销的受体不能在下一房间按复用的编号被再度绑定。
-    pub(crate) fn leave_room(&mut self) {
+    pub(crate) fn leave_room(&mut self, r: &mut CharacterRuntime) {
+        self.clear_dash_boxes(r);
         self.target = None;
         self.held = None;
         self.release = None;
@@ -295,13 +343,15 @@ impl Smasher {
                 res.play("SMASHER_CATCH");
             }
             Phase::Dash => {
-                basic::begin_motion(r, 9, self.attacks[1])?;
+                basic::begin_motion(r, DASH_MOTION, self.attacks[1])?;
+                self.dash_frame = DashFrame::Pending;
                 basic::set_skill_damage(&mut r.resources.motions.attack, level[3], level[2])?;
                 self.begin_dash_hits(r)?;
                 r.resources.play("SMASHER");
             }
             Phase::Throw => {
-                basic::begin_motion(r, 9, self.attacks[2])?;
+                self.clear_dash_boxes(r);
+                basic::begin_motion(r, DASH_MOTION, self.attacks[2])?;
                 let attack = &mut r.resources.motions.attack;
                 basic::set_skill_damage(attack, level[1], level[0])?;
                 if bonus {
@@ -480,9 +530,14 @@ impl Smasher {
             self.target = None;
             self.release = None;
             self.thrown = None;
+            self.clear_dash_boxes(r);
             return Ok(None);
         }
         if self.release != Some(false) && GetState(&t.action) == CharacterState::Down {
+            if self.dash_target(r) == Some(id) {
+                let target = t.resources.motions.current_mut().map(|a| (t.height, a));
+                self.install_dash_boxes(r, target)?;
+            }
             Grab::follow(r, t, self.offset(r, t.height))?;
         }
         if let Some(thrown) = self.release.take() {
