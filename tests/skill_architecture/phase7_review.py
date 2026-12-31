@@ -26,9 +26,19 @@ def rust(file):
 
 @cache
 def body(anchor):
-    """只查实际函数体。对两个同名的召唤光环函数指定公开给场景的那个。"""
+    """只查实际函数体或明确指向的光环回调表。召唤光环选择公开给场景的实现。"""
     file, name = anchor.split('#')
     text = rust(file)
+    if name == 'SKILL_AURAS':
+        # 只读本表的初始化表达式，不能把前面的牵引回调或下方角色方法当作登记。
+        table, = re.finditer(r'\bconst\s+SKILL_AURAS\s*:\s*&\[SkillAura\]\s*=\s*&\[', text)
+        start = table.end()
+        depth = 1
+        for b in re.finditer(r'[\[\]]', text[start:]):
+            depth += 1 if b[0] == '[' else -1
+            if not depth:
+                return text[start:start+b.start()]
+        raise ValueError(anchor)
     if '::' in name:
         receiver, name = name.split('::')
         start = re.search(r'impl HitReceiveEnvironment for ' + re.escape(receiver) + r"<[^>]+>\s*\{", text)
@@ -92,8 +102,24 @@ def calls():
           'receive_grenade_moving(', 'returnOk(None)', 'Ok(Some(accepted))')
     order(obj + 'publish_from', 'bind_g_manager(', 'publish_g_shot(', 'publish_wall_piece(',
           'bind_emp_publication(', 'publish_baekho_request(')
-    order(player + 'advance_skill_auras', 'gunner_actions.advance_auras(', 'priest_actions.advance_auras(',
-          'strongest.scan(', 's.advance_auras(')
+    state = 'crates/game/src/jobs/player/state.rs#'
+    order(state + 'receive_state', 'self.prepare_entry(', 'self.commit_entry(')
+    order(state + 'commit_entry', 'self.priest_actions.entering_death(', 'self.receive_state_entry(',
+          'self.sacrifice_soul(')
+    order(state + 'receive_state_entry', 'self.leave_cast(', 'onEndState_Gunner(')
+    order(state + 'leave_cast', 'self.gunner_actions.leave_state(', 'self.priest_actions.leave_attack(')
+    fields = 'crates/game/src/jobs/player/fields.rs#'
+    order('crates/client/src/dungeon/equipment.rs#update_auras',
+          'self.combat.battle.needs_aura_targets(', 'self.combat.battle.object_aura_changes(')
+    order('crates/game/src/dungeon/battle/equipment.rs#needs_aura_targets',
+          'self.has_monster_auras()', 'p.runtime.on_field()', '.any(PlayerCharacter::has_auras)',
+          'a.player.has_auras(')
+    order(fields + 'needs_aura_target_kinds', 'self.needs_field_target_kinds(')
+    order(fields + 'has_auras', 'SKILL_AURAS.iter().any(|source|(source.needs_targets)(self))')
+    order(fields + 'advance_skill_auras', 'forsourceinSKILL_AURAS{(source.advance)(')
+    order(fields + 'SKILL_AURAS', 'p.gunner_actions.active_radar(', 'p.gunner_actions.advance_auras(',
+          'p.priest_actions.has_faith(', 'p.priest_actions.advance_auras(',
+          'PlayerCharacter::charging_strongest', 'f.strongest.scan(', 's.has_dark_aura(', 's.advance_auras(')
     order(player + 'body_hit_callback', 'onAttack_Priest(', 'onAttack_Fighter(')
     assert body('crates/game/src/jobs/player/state.rs#receive_state_entry').count('.buff_caster(') == 2
     for func in ['enter','exit']:

@@ -45,10 +45,15 @@ def hard_attack(data):
         path = rows[key]['当前入口'].split('#')[0]
         assert path == rows[key]['当前消费点'].split('#')[0]
         code = ''.join((SRC / path).read_text().split())
-        assert 'constCHARGE:i32=6;' in code and 'constARGUMENTS:[i32;2]=[0,0];' in code
+        assert 'constARGUMENTS:[i32;2]=[0,0];' in code
+    identifiers = ''.join((SRC / 'jobs/constants/swordman.rs').read_text().split())
+    assert 'constHARD_ATTACK:i32=5;' in identifiers and 'constHARD_ATTACK_CHARGE:i32=6;' in identifiers
+    for key in ('5', '6'):
+        source = SRC / rows[key]['当前入口'].split('#')[0]
+        assert 'usecrate::jobs::constants::swordman::{HARD_ATTACKasSKILL,HARD_ATTACK_CHARGEasCHARGE};' in ''.join(source.read_text().split())
     charged = body('6', '当前入口', 'request_charged_hard_attack')
-    assert 'GetSkillLevel(input.skills,6)>0' in charged
-    assert 'self.request_held_skill(input,queue,5,State::HardAttack,&[1,0])?' in charged
+    assert 'GetSkillLevel(input.skills,CHARGE)>0' in charged
+    assert 'self.request_held_skill(input,queue,SKILL,State::HardAttack,&[1,0])?' in charged
     # 噬灵鬼斩沿用鬼斩的发动组。入队失败不能替换当前动作的键组。
     _, lines = position('swordman/techniques/input', 'request_held_skill')
     held = ''.join(word for _, text in lines for word in text.split())

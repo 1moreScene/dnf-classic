@@ -29,16 +29,21 @@ def manifest(root, patterns):
     return {str(p.relative_to(root)): digest(p) for glob in patterns for p in sorted(root.glob(glob)) if p.is_file()}
 
 
-def original(root):
-    """使用第六阶段的原始模块登记，临时目录只引用同一份外部测试和资源。"""
+def archive_sources(root, revision, files, links):
+    """只在临时目录导出指定版本。测试输入和游戏资源指向同一份文件。"""
     with tempfile.TemporaryFile() as archive:
-        subprocess.run(['git', 'archive', REVISION, 'crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
-                        'config', 'tools/wide_audit/source.rs'],
-                       cwd=ROOT, stdout=archive, check=True)
+        subprocess.run(['git', 'archive', revision, *files], cwd=ROOT, stdout=archive, check=True)
         archive.seek(0)
         subprocess.run(['tar', '-xf', '-'], cwd=root, stdin=archive, check=True)
-    for name in ('dnf-client', 'tests', 'raw-exe', 'docs'):
+    for name in links:
         (root / name).symlink_to(ROOT / name, target_is_directory=True)
+
+
+def original(root):
+    """使用第六阶段的原始模块登记，临时目录只引用同一份外部测试和资源。"""
+    archive_sources(root, REVISION,
+                    ('crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'config', 'tools/wide_audit/source.rs'),
+                    ('dnf-client', 'tests', 'raw-exe', 'docs'))
     for module, backend in [('client/src/action_effects_test.rs', 'client'),
                             ('game/src/dungeon/battle/peer.rs', 'game')]:
         source = (root / 'crates' / module).read_text()
@@ -81,7 +86,10 @@ def capture(root, dest, network):
     for crate in ['game', 'client']:
         log = execute(root, dest, crate, [*cargo('test'), '-p', 'dnf-'+crate, '--lib', '--',
                                         '--test-threads=1', 'skills_test::'], SKILL_TRACE_DIR=str(traces))
-        assert log.count('_replay ... ok') == len(suites) and '0 failed' in log
+        # 枪手连射另有独立回放，不占 input.json。按输入清单逐一核对产出，保留漏跑检查。
+        passed = re.findall(r'^test (\S+_replay) \.\.\. ok$', log, re.M)
+        suites_run = [name for name in passed if not name.endswith('::gunner_test::phase6_gunner_volley_replay')]
+        assert len(suites_run) == len(suites) and '0 failed' in log, (crate, suites_run)
         binary = re.search(r'Running unittests .*? \((.+)\)', log)[1]
         identity[crate] = digest(root / binary)
     assert sorted(expected) == sorted(p.stem for p in traces.glob('*.json'))
