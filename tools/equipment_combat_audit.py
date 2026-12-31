@@ -73,16 +73,16 @@ def followup_sources(game, callbacks, followup):
         ('character/equipment_effects.rs', (10142,)),
         ('character/active_status.rs', (22076,)),
         ('character/runtime.rs', (20138,)),
-        ('jobs/mage/warp.rs', (33636,)),
-        ('jobs/player.rs', (33061,)),
+        ('jobs/mage/common/warp/mod.rs', (33636,)),
+        ('character/equipment_effects/damage.rs', (33061,)),
         ('dungeon/battle/equipment.rs', (14897,22110,24119)),
     ]:
         code = (game / path).read_text()
         for number in ids:
             assert re.search(rf'\b{number}\b', code), number
             result[number] = path
-    assert 'specific.chaser()' in (game / 'jobs/mage/battle_mage/chaser.rs').read_text()
-    result[10472] = 'jobs/mage/battle_mage/chaser.rs'
+    assert 'specific.chaser()' in (game / 'jobs/mage/battle_mage/chaser/mod.rs').read_text()
+    result[10472] = 'jobs/mage/battle_mage/chaser/mod.rs'
     assert '27055' in (game.parents[1] / 'client/src/dungeon/equipment/native.rs').read_text()
     result[27055] = 'client/src/dungeon/equipment/native.rs'
     result[24060] = 'EQU 出血由 2D、0E 执行一次'

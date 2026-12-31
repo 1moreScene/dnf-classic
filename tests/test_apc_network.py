@@ -160,7 +160,7 @@ def followups(mode):
     """共用角色回放中已经逐项断言的前置条件和用技顺序，包含原 KEY 反例。"""
     import ast
     import re
-    src = (ROOT/'crates/game/src/dungeon/battle/apc/audit.rs').read_text()
+    src = (ROOT/'crates/game/src/dungeon/battle/apc/audit_test.rs').read_text()
     actors = {r['id']:r for r in json.loads((ROOT/f'artifacts/apc-modes/mode{mode}.json').read_text())}
     for manual, label in enumerate(('cases','manual_cases')):
         block = src.split(f'let {label}:')[-1].split('    ];')[0]

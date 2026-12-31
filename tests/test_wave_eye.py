@@ -187,7 +187,7 @@ class WaveEye(unittest.TestCase):
         self.assertRegex(ptl, rb'\[straight line\].*?\s+\[move variable 1\]\s+180\s+180')
         attack = pvf.read('passiveobject/character/swordman/attackinfo/reflectguardbead.atk')
         self.assertRegex(attack, rb'\[hit info\]\s+`\[blow\]`\s+`\[no blood\]`\s+100\s+1.5')
-        test = (ROOT / 'crates/game/src/dungeon/battle/peer/tests/reflect_guard.rs').read_text('utf8')
+        test = (ROOT / 'crates/game/src/dungeon/battle/peer/tests/reflect_guard_test.rs').read_text('utf8')
         offsets = ast.literal_eval(re.search(r'let offsets = (\[.+\]);', test)[1])
         m = OriginalParticle()
         for left in (0, 1):

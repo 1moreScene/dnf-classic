@@ -83,7 +83,7 @@ class AtLauncherGrenade(unittest.TestCase):
                     self.assertIn(layer, {item["path"] for item in shared["scripts"]})
                     for ref in parse(pvf.read(layer))["image_paths"]:
                         self.assertIn("sprite/" + ref["text"].lower(), entries(ghost))
-                for entry in ("action_test.rs", "dungeon/combat.rs"):
+                for entry in ("diagnostics/action.rs", "dungeon/combat.rs"):
                     self.assertIn('"ghost-resources.json"', (ROOT / "crates/client/src" / entry).read_text())
                 scripts = set(at["scripts"])
                 self.assertIn("passiveobject/character/gunner/particle/atstingersub.ptl", scripts)

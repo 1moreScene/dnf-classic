@@ -36,8 +36,7 @@ def declarations(pvf):
                   'passiveobject/character/priest/animation/baekhothundersend.ani'))
     # 直接登记的原生附层、粒子和声音尚未列在 CHR 中，不扫描其他职业或测试数据。
     src = ROOT / 'crates/game/src'
-    modules = [src / 'jobs/priest/exorcist', src / 'jobs/priest/exorcist_mastery',
-               src / 'passive_object/exorcist_field', src / 'jobs/priest/exorcist_magic',
+    modules = [src / 'jobs/priest/exorcist', src / 'passive_object/exorcist_field',
                src / 'passive_object/exorcist_magic', src / 'passive_object/exorcist_weapon']
     spells, sounds = magic(pvf)
     paths.update(spells)
@@ -47,11 +46,12 @@ def declarations(pvf):
                      WIND_THROW AUPPER_SWING_2 STAR_ATK PR_STAR_THROW PR_STAR_THROW_FULL PR_STAR_ATK
                      STAR_THROW_MON""".split())
     for module in modules:
-        for file in (module.with_suffix('.rs'), *sorted(module.rglob('*.rs'))):
-            if file.name == 'tests.rs' or 'tests' in file.parts:
+        root = module / 'mod.rs' if (module / 'mod.rs').is_file() else module.with_suffix('.rs')
+        for file in sorted({root, *module.rglob('*.rs')}):
+            if file.name.endswith('_test.rs') or 'tests' in file.parts:
                 continue
-            body = file.read_text('utf8').split('#[cfg(test)]')[0]
-            # include_str! 等工程路径不属于原音效，保留测试函数之后的正式代码。
+            body = file.read_text('utf8')
+            # include_str! 等工程路径不属于原音效，保留测试模块声明之后的正式代码。
             body = re.sub(r'env!\(\s*"[A-Z][A-Z0-9_]+"\s*\)', '', body)
             for name in re.findall(r'"([^"\n]+)"', body):
                 path = name.lower()

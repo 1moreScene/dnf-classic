@@ -90,10 +90,10 @@ def check_callers():
         ("combat/character_hit.rs", ("callback.attack_modifier_phase", "object.contact_modifiers")),
         ("dungeon/battle/hit.rs", ("callback.attack_modifier_phase", ".contact_modifiers")),
         ("character/skill_availability.rs", ("self.flushCommandEnable",)),
-        ("jobs/player.rs", (".GetAttackCancelStartFrame",)),
-        ("jobs/priest/monk/basic_attack.rs", (".GetAttackCancelStartFrameSize",)),
-        ("jobs/gunner/slide.rs", (".GetDashAttackSlideStopFrame",)),
-        ("jobs/gunner/launcher_satellite.rs", ("r.AddAimPointMark",)),
+        ("jobs/player/update.rs", (".GetAttackCancelStartFrame",)),
+        ("jobs/priest/monk/basic_attack/mod.rs", (".GetAttackCancelStartFrameSize",)),
+        ("jobs/gunner/common/slide/mod.rs", (".GetDashAttackSlideStopFrame",)),
+        ("jobs/gunner/launcher/satellite/mod.rs", ("r.AddAimPointMark",)),
         ("character/target_cursor.rs", ("mark.step", "mark.attach")),
     ):
         code = re.sub(r"//[^\n]*", "", (game / file).read_text())

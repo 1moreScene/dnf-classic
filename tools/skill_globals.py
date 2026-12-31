@@ -5,6 +5,8 @@ import csv
 import re
 from pathlib import Path
 
+import skill_sources as rust
+
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / "docs/skill-architecture"
 TABLE = DOC / "0627-rust.tsv"
@@ -20,7 +22,7 @@ EXPORTED = {
 }
 FUNCTION = re.compile(r"^pub(?:\(crate\))? (?:const )?fn (\w+)(?:<[^>]+>)?\(")
 COMMENT = re.compile(r"^/// (A\d+)\s")
-TEST = re.compile(r"(?:^|/)(?:tests?|\w+_tests?)(?:/|\.rs$)")
+SCOPES = ("业务", "内部", "工具", "测试")
 
 
 def rows():
@@ -40,7 +42,7 @@ def definitions(items):
     exports = {}
     for crate in ("client", "game"):
         for path in sorted((ROOT / f"crates/{crate}/src/global").glob("*.rs")):
-            if path.stem in ("tests", "mod"):
+            if path.stem in ("tests", "mod") or path.stem.endswith("_test"):
                 continue
             for name in re.findall(r"^pub(?:\(crate\))? use [\w:]+::(\w+);", path.read_text(), re.M):
                 exports[name] = path
@@ -81,33 +83,19 @@ def consumers(found):
     sources = {file: (ROOT/file).read_text().splitlines() for file in {path for path, _ in found.values()}}
     methods = {name for name, (file, line) in found.items()
                if re.search(r"\(\s*&(?:mut\s+)?self\b", " ".join(sources[file][line-1:line+1]))}
-    for folder in ("game/src", "client/src", "server/src", "game/examples", "client/examples"):
-        for path in sorted((ROOT / "crates" / folder).rglob("*.rs")):
-            file = path.relative_to(ROOT).as_posix()
-            is_test = TEST.search(file)
-            test_indent = None
-            for n, line in enumerate(path.read_text().splitlines(), 1):
-                code = line.partition("//")[0].rstrip()
-                if not code:
-                    continue
-                if code.lstrip().startswith(("#[cfg(test)]", "#[test]")):
-                    test_indent = len(code) - len(code.lstrip())
-                if test_indent is not None and (code == " " * test_indent + "}" or
-                     (len(code) - len(code.lstrip()) == test_indent and code.endswith(";"))):
-                    test_indent = None
-                for token in pattern.finditer(code):
+    index = rust.sources(ROOT, ("game", "client", "server"), examples=True)
+    for path, unit in sorted(index.items()):
+        file = path.relative_to(ROOT).as_posix()
+        for scope, start, code in unit.parts():
+            kind = "内部" if scope == "业务" and "/global/" in file else scope
+            for n, line in enumerate(code.splitlines(), start):
+                for token in pattern.finditer(line):
                     # 实例 .SetPause 与对象全局 SetPause 分属不同登记。保留模块限定的自由函数。
-                    prefix = code[:token.start()].rstrip()
+                    prefix = line[:token.start()].rstrip()
                     # 0..GetLevelData(...) 末尾的双点属于范围运算。
                     receiver = prefix.endswith(".") and not prefix.endswith("..")
                     if (receiver and token[1] not in methods) or re.search(r"\bfn$", prefix):
                         continue
-                    if is_test or test_indent is not None or "/examples/" in file:
-                        kind = "测试"
-                    elif "/global/" in file:
-                        kind = "内部"
-                    else:
-                        kind = "业务"
                     calls[token[1]][kind].append((file, n))
     return calls
 
@@ -126,7 +114,7 @@ def export_calls(target, items, found, calls, modules):
             continue
         file, line = found[name]
         module = modules.get(name, Path(file).stem)
-        for kind in ("业务", "内部", "测试"):
+        for kind in SCOPES:
             ordinal = collections.Counter()
             for source, number in calls[name][kind]:
                 ordinal[source, number] += 1
@@ -172,7 +160,7 @@ def render(items, found, calls):
         usage = calls[name]
         if name in found:
             file, line = found[name]
-            status = next((k for k in ("业务", "内部", "测试") if usage[k]), "仅定义")
+            status = next((k for k in SCOPES if usage[k]), "仅定义")
             if key in notes and status != notes[key][0]:
                 raise ValueError(f"{key} 的实际调用范围为{status}，请复查第二轮说明")
             link = anchor(file, line, Path(file).stem)
@@ -185,7 +173,7 @@ def render(items, found, calls):
             link, sample = "—", row["Rust复用边界"].replace("|", "\\|")
             if key in notes:
                 status, sample = notes[key]
-                if status in ("业务", "内部", "测试"):
+                if status in SCOPES:
                     raise ValueError(f"{key} 已封装的全局入口缺失")
         counts[status] += 1
         groups[row["能力域"]].append(
@@ -196,8 +184,8 @@ def render(items, found, calls):
         "[原始登记、签名与 60 版证据](0627-rust.tsv) · [第二轮逐项核对](globals-review.md) · [模块说明与验证](README.md#全局函数迁移)", "",
         "下表由 `tools/skill_globals.py` 生成。每个编号只归到一类。", "",
         f"共 {len(items)} 条登记，{len(found)} 个同名 Rust 入口。"
-        + "、".join(f"{k} {counts[k]}" for k in ("业务", "内部", "测试", "仅定义", "后期", "无调用", "缺证", "未接入", "待核实", "脚本适配") if counts[k]) + "。", "",
-        "业务、内部、测试依次表示在业务源码、公共模块内、测试或示例中检出的直接调用。"
+        + "、".join(f"{k} {counts[k]}" for k in (*SCOPES, "仅定义", "后期", "无调用", "缺证", "未接入", "待核实", "脚本适配") if counts[k]) + "。", "",
+        "业务、内部、工具、测试依次表示在业务源码、公共模块、诊断命令与示例、仅测试目标中检出的直接调用。"
         "调用点按源码文本定位，未展开宏或追踪函数指针。仅定义表示未检出调用。"
         "原对照列保留迁移时的证据分类。具体参数和支持范围见定义旁的注释。"
         "后期、无调用和缺证均未注册同名实现，分别对应后期系统、本版没有对应原调用和证据尚不足。点击编号可查原始登记。", "",
@@ -245,9 +233,9 @@ def main():
     if args.calls:
         export_calls(args.calls, items, found, calls, modules)
     print(len(items), len(found), dict(counts))
-    for k in ("内部", "测试", "仅定义"):
+    for k in (*SCOPES[1:], "仅定义"):
         print(k, " ".join(n for n in found if not calls[n]["业务"] and
-                     next((c for c in ("内部", "测试") if calls[n][c]), "仅定义") == k))
+                     next((c for c in SCOPES[1:] if calls[n][c]), "仅定义") == k))
 
 
 if __name__ == "__main__":

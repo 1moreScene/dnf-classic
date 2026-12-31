@@ -10,6 +10,7 @@ import re
 from skill_capabilities import DOC, ROOT, TABLE, expected_name, require
 from skill_member_adapters import review_adapters
 from skill_member_callbacks import callback_review
+import skill_sources as rust
 
 REGISTRATION = ROOT / "artifacts/squirrel60/registration/0627.tsv"
 SIGNATURE = "db691f94e9e4bc92267a77de0852bc00a6217c0bc544db4839d62ee50c8530d0"
@@ -27,18 +28,18 @@ BATCH = {
 BATCH_OF = {f"A{i}": k for k, ids in BATCH.items() for i in ids}
 # 登记号对应实际业务链。未确认独立入口时只写可证的既有行为。
 REVIEW = {
-    2: ("局部", "jobs/gunner/ordnance.rs", "consume", "另用 GetIntData", "71818A 准备段只扣一枚，归零才走职业冷却，S5 或 S7 决定下次时刻。未证实任意数量参数。"),
+    2: ("局部", "jobs/gunner/common/ordnance/mod.rs", "consume", "另用 GetIntData", "71818A 准备段只扣一枚，归零才走职业冷却，S5 或 S7 决定下次时刻。未证实任意数量参数。"),
     3: ("未定位", "", "", "区别 A12", "70C641 以 S0 覆盖余量，不证明增加及布尔分支。C4 数量与期限独立。"),
-    4: ("已接入", "jobs/gunner/ordnance.rs", "decreaseLoadCount", "无", "71818A 手雷正常投掷扣一发，末发由动作启动冷却。708BC0 男女 C4 在 throw 换动作时扣一枚，末枚仍可附着。没有推断批扣和布尔参数。"),
-    5: ("已接入", "jobs/player.rs", "isCooling", "区别技能冷却", "70376C 空仓不等，703792 以有符号角色时差比较。按键和动作同用该门，到期可投。"),
-    6: ("已接入", "jobs/gunner/ordnance.rs", "setStartCool", "共用 GetObjectTime", "地投 S5、空投 S7，71A908 首次落地只在 S11 为正时覆盖该槽。期限按 i32 回绕。"),
-    7: ("已接入", "jobs/gunner/ordnance.rs", "getEndCoolTime", "共用 DrawSkillCustomUIOnlyRemainCount", "551420 与 704FC0 取同槽期限，图标提交当前减期限。"),
+    4: ("已接入", "jobs/gunner/common/ordnance/mod.rs", "decreaseLoadCount", "无", "71818A 手雷正常投掷扣一发，末发由动作启动冷却。708BC0 男女 C4 在 throw 换动作时扣一枚，末枚仍可附着。没有推断批扣和布尔参数。"),
+    5: ("已接入", "jobs/gunner/shortcut.rs", "isCooling", "区别技能冷却", "70376C 空仓不等，703792 以有符号角色时差比较。按键和动作同用该门，到期可投。"),
+    6: ("已接入", "jobs/gunner/common/ordnance/mod.rs", "setStartCool", "共用 GetObjectTime", "地投 S5、空投 S7，71A908 首次落地只在 S11 为正时覆盖该槽。期限按 i32 回绕。"),
+    7: ("已接入", "jobs/gunner/common/ordnance/mod.rs", "getEndCoolTime", "共用 DrawSkillCustomUIOnlyRemainCount", "551420 与 704FC0 取同槽期限，图标提交当前减期限。"),
     8: ("未定位", "", "", "区别 A7", "当前与下一次时差用作图标高亮，尚未定位脚本所指的已用或剩余时间。"),
-    9: ("沿用", "jobs/gunner/ordnance.rs", "DrawSkillCustomUIOnlyRemainCount", "同名保留 Incon 拼写", "704FC0 三个槽按 0、4、2 提交图标，过滤空槽后只压缩显示位置。不在实例重复存放静态编号。"),
-    10: ("已接入", "jobs/player.rs", "getRemainLoadNumber", "无", "728FD0 手雷按 56 至 58 分槽，空仓与有弹决定装填消耗，空投还需本跳剩余量。男女 C4 的 stock、throw、onProc_C4Remote 和 gauge 读取同一装配余量，S1 期限单独判断。"),
-    12: ("局部", "jobs/gunner/ordnance.rs", "reload", "共用 GetIntData", "70C641 只在正常退回站立时替换余量。交由已有技能槽持有，打断落雷并启动冷却。未推定四参通用管理器。"),
-    13: ("已接入", "jobs/player.rs", "getSkillLoad", "区别 GetSkill", "6FDB30 按技能号查库存，错误编号不借用其他槽。技能静态数据和 C4 物件仍独立。"),
-    14: ("局部", "jobs/gunner/ordnance.rs", "reset_grenades", "无", "7012EB 至 7013D8 换房保留装填，死亡或整场离开清仓。区分这两条路径，不实现未知无参复位。"),
+    9: ("沿用", "jobs/gunner/common/ordnance/mod.rs", "DrawSkillCustomUIOnlyRemainCount", "同名保留 Incon 拼写", "704FC0 三个槽按 0、4、2 提交图标，过滤空槽后只压缩显示位置。不在实例重复存放静态编号。"),
+    10: ("已接入", "jobs/gunner/shortcut.rs", "getRemainLoadNumber", "无", "728FD0 手雷按 56 至 58 分槽，空仓与有弹决定装填消耗，空投还需本跳剩余量。男女 C4 的 stock、throw、onProc_C4Remote 和 gauge 读取同一装配余量，S1 期限单独判断。"),
+    12: ("局部", "jobs/gunner/common/ordnance/mod.rs", "reload", "共用 GetIntData", "70C641 只在正常退回站立时替换余量。交由已有技能槽持有，打断落雷并启动冷却。未推定四参通用管理器。"),
+    13: ("已接入", "jobs/gunner/shortcut.rs", "getSkillLoad", "区别 GetSkill", "6FDB30 按技能号查库存，错误编号不借用其他槽。技能静态数据和 C4 物件仍独立。"),
+    14: ("局部", "jobs/gunner/common/ordnance/mod.rs", "reset_grenades", "无", "7012EB 至 7013D8 换房保留装填，死亡或整场离开清仓。区分这两条路径，不实现未知无参复位。"),
     16: ("已接入", "action/appendage.rs", "getValidTime", "无", "578EAD 同一挂接起点和期限用于能力变化、牵引、地狱治疗。零不自动到期，疾病最后一帧另有伤害结算。"),
     17: ("构造期", "action/appendage.rs", "AppendageInfo::new", "无", "5B017D 写入期限，现有 ACT 只在挂接创建时装入。临时改变持续时间的重计规则未定位。"),
     24: ("局部", "", "", "区别 A270", "AD5DC3 取帧 +24，随后 AD8140 使用实例当前缓存 +90。渲染帧效果和游戏逻辑帧已分离，未找到需读 KeyFrame 指针的消费者。"),
@@ -51,18 +52,18 @@ REVIEW = {
     32: ("已接入", "character/regeneration.rs", "timer.Suspend", "A1059 完全暂停", "BC3DC0 重复挂起保留原值，恢复经 BC3E40。角色部分停顿仍累计恢复时钟。"),
     33: ("已接入", "timer.rs", "IsSuspend", "A1059", "BC3B80 读取独立挂起标志。未启动时也可挂起，此后 Start 写初始经过量。"),
     34: ("已接入", "character/regeneration.rs", "timer.Get", "A1159，区别 A1335", "BC3B90 未启动或禁用返回零，挂起返回冻结值，运行时有符号回绕。恢复用 +80，通知仍用 +20。"),
-    36: ("已接入", "jobs/priest/physical.rs", "timer.setParameter", "无", "B2FA40 原顺序重配四项，保留起点与触发次数。构造与重配分开。"),
+    36: ("已接入", "jobs/priest/common/physical/mod.rs", "timer.setParameter", "无", "B2FA40 原顺序重配四项，保留起点与触发次数。构造与重配分开。"),
     37: ("已接入", "interval_timer.rs", "setEventTerm", "无", "B2FA49 更新间隔。生效基准仍是原上次触发时刻。"),
     38: ("已接入", "interval_timer.rs", "setEventOnStart", "无", "B2FA57 只影响下次 start，运行中不提前触发。"),
     39: ("已接入", "interval_timer.rs", "setEventMaxCount", "无", "B2FA4E、70EF3E 不清次数，负一无限，零次不触发。"),
     40: ("已接入", "interval_timer.rs", "setRelaxedCheck", "无", "B2FA54 更新 +8，不改变本次基准。60 真值按本次时刻建立下一轮。"),
-    41: ("沿用", "jobs/priest/physical.rs", "timer.reset", "无", "只重置启动位和触发次数。"),
-    42: ("已接入", "jobs/priest/physical.rs", "timer.resetInstant", "无", "B2FA70 显式建立基准，首发标志决定是否提前一个周期，同时清次数。"),
-    43: ("已接入", "jobs/gunner/ranger_awakening.rs", "timer.isOnEvent", "无", "B2FAA0 使用传入时钟，每次检查至多触发一次。调用者决定计数消费。"),
+    41: ("沿用", "jobs/priest/common/physical/mod.rs", "timer.reset", "无", "只重置启动位和触发次数。"),
+    42: ("已接入", "jobs/priest/common/physical/mod.rs", "timer.resetInstant", "无", "B2FA70 显式建立基准，首发标志决定是否提前一个周期，同时清次数。"),
+    43: ("已接入", "jobs/gunner/ranger/awakening/mod.rs", "timer.isOnEvent", "无", "B2FAA0 使用传入时钟，每次检查至多触发一次。调用者决定计数消费。"),
     44: ("已接入", "interval_timer.rs", "getEventTerm", "无", "B2FADE 读取原间隔，零间隔也保留。"),
-    45: ("已接入", "jobs/priest/physical.rs", "timer.getEventMaxCount", "无", "B2FACE 保留负一无限。调用者终段比较与 isEnd 并非总是同义。"),
+    45: ("已接入", "jobs/priest/common/physical/mod.rs", "timer.getEventMaxCount", "无", "B2FACE 保留负一无限。调用者终段比较与 isEnd 并非总是同义。"),
     46: ("已接入", "interval_timer.rs", "isRelaxedCheck", "无", "B2FAE7 迟帧更新基准时，真用检查时刻，假用原计划点。"),
-    47: ("已接入", "jobs/gunner/at_ranger_dance.rs", "timer.isEnd", "无", "次数比较保留负一无限。只替换判据一致的两个动作。"),
+    47: ("已接入", "jobs/gunner/ranger/dance/mod.rs", "timer.isEnd", "无", "次数比较保留负一无限。只替换判据一致的两个动作。"),
     48: ("已接入", "passive_object/sword_rain.rs", "getLastEventTime", "无", "B2FADB 剑雨读取最后基准，初始未启用返回空，不混用对象当前时钟。"),
     49: ("已接入", "interval_timer.rs", "getNextEventTime", "无", "签名以 Option 区分未启动。仅在启动后取计划时刻，保留回绕。"),
     50: ("已接入", "interval_timer.rs", "isEnable", "无", "表示已建立基准，含零上限，不代表仍能触发。"),
@@ -77,9 +78,9 @@ REVIEW = {
     60: ("局部", "global/object.rs", "o.dead", "A1211 查找观察 dead", "筛选在场物件同时排除死亡对象，未证明原有效位等于死亡位取反。"),
     61: ("已接入", "global/animation.rs", "player.getCurrentAnimation", "A1012", "角色按主体动作键借用唯一实例。空选择保持空值，未将 +11C 的 ACT 委托混入角色。"),
     62: ("已接入", "passive_object/eruption.rs", "getCustomAnimation", "区别 A297", "4088B0 与 64786A 查声明表第二项的时钟，和绘制层号无关。当前按声明下标和同一实例持有的剪辑定位，附层重排不改变槽位。"),
-    63: ("局部", "jobs/gunner/heavy.rs", "removeLayerAnimation", "区别 A275", "4A7C50 从对象维护的附层移除实例。已有角色缓存解除实例，基础对象 +108 与动画 +134 的列表寿命未证明相同。"),
+    63: ("局部", "jobs/gunner/launcher/heavy/mod.rs", "removeLayerAnimation", "区别 A275", "4A7C50 从对象维护的附层移除实例。已有角色缓存解除实例，基础对象 +108 与动画 +134 的列表寿命未证明相同。"),
     64: ("局部", "global/animation.rs", "player.set_rotation", "A1050", "4A5EC0 先读对象 +1A8，关闭时使用原初值。现有角色只改当前实例旋转，未补永久对象槽。"),
-    65: ("沿用", "jobs/swordman/techniques/asura.rs", "GetObjectHeight", "A1051 角色", "取已缓存身高，非 Z 值或碰撞盒高度。"),
+    65: ("沿用", "jobs/swordman/asura/marks/mod.rs", "GetObjectHeight", "A1051 角色", "取已缓存身高，非 Z 值或碰撞盒高度。"),
     66: ("已接入", "character/motion_player.rs", "setObjectHeight", "A1051 读取", "4086F0 直接写 +15C。7560A5、755F0B 使高度失效后，当前角色按 4CBDCB 至 4CBE42 的待机路径从预先测得的首帧重取身高与半宽。未推定任意复合 ACT 的测量。"),
     67: ("局部", "global/animation.rs", "object.set_map_layer", "A1219", "4083A0 取对象的层记录。WorldAnimation 已用具名地图层，未推定任意对象的层重排和越界处理。"),
     68: ("局部", "character/runtime_resources.rs", "self.play", "区别 A82、A83", "4A5F60 到 BEA100 按位置及组提交。已处理角色标签，后四个整数和混音器参数映射未全部证实。"),
@@ -132,15 +133,15 @@ REVIEW = {
     119: ("未定位", "", "", "区别 IntervalTimer", "编号、间隔、次数和布尔分支缺同版消费者，不能以一次性延迟或重复计时器替代。"),
     120: ("未定位", "", "", "区别 A121", "相同命令多次入队，未证实停止指定编号后保留哪些同号项。"),
     121: ("局部", "", "", "无", "房间销毁时的 drain_all 还要交付清理回调，未证实原脚本清空是否执行它们。"),
-    122: ("已接入", "jobs/fighter/throw/brawler_grab.rs", "setEnableDamageBox", "区别 A123", "43E4A0 和 7A7030 写受击门。ACT、角色防御事件、抓取与复活沿用同一实例，RESET 不写。暂停和悬挂保护另查。"),
+    122: ("已接入", "jobs/fighter/brawler/grab/mod.rs", "setEnableDamageBox", "区别 A123", "43E4A0 和 7A7030 写受击门。ACT、角色防御事件、抓取与复活沿用同一实例，RESET 不写。暂停和悬挂保护另查。"),
     123: ("已接入", "passive_object.rs", "setEnableAttackBox", "区别 A122", "43E480 写攻击门，ACT、雷和子弹控制不改受击门、命中历史或存活。角色连招也分开切换两个开关，部分职业仍直接赋值。"),
-    124: ("局部", "jobs/at_gunner/at_launcher.rs", "GetPassiveObjectByState", "A1211 和 A1223", "75BA10 筛选派生类型、状态和直接所有者。现有按拥有者和模板过滤后查状态，未覆盖全场遍历次序及脚本两个整数的所有组合。"),
-    125: ("局部", "jobs/fighter/nen_aura.rs", "GetPassiveObject", "A1223", "念气环按直接所有者及模板数存活实例，未核对脚本整数是否为同一模板域。"),
+    124: ("局部", "jobs/at_gunner/launcher/ancient_trigger/mod.rs", "GetPassiveObjectByState", "A1211 和 A1223", "75BA10 筛选派生类型、状态和直接所有者。现有按拥有者和模板过滤后查状态，未覆盖全场遍历次序及脚本两个整数的所有组合。"),
+    125: ("局部", "jobs/fighter/nen_master/aura/mod.rs", "GetPassiveObject", "A1223", "念气环按直接所有者及模板数存活实例，未核对脚本整数是否为同一模板域。"),
     126: ("未定位", "", "", "区别 A125", "随机选择的来源、区间以及是否消耗战斗随机流未证实，不自行抽签。"),
     129: ("未定位", "", "", "无", "点在地图内、点在足迹内和对象占位不同，缺具体测试对象及边界约定。"),
     130: ("局部", "dungeon/battle/hit.rs", "has_damage_box", "区别 A1078", "4F91C0、7A6FB0 的框与受击类别只是门之一。攻击者相关防御、保护与回包仍由接触路径判断。"),
     131: ("局部", "", "", "区别 A132", "4F8D30 需类型 21h 且取粒子信息，不能由被动物件类型、攻击是否远程或有飞行轨迹直接推断。"),
-    132: ("已接入", "jobs/swordman/techniques/guard.rs", "isMeleeAttack", "共用 A96", "43E3D0 基础槽查询实际攻击者类型。冰墙 69FDC0 和自动格挡 785135 共用，未把属性来源或距离作为近战条件。"),
+    132: ("已接入", "jobs/swordman/common/guard/mod.rs", "isMeleeAttack", "共用 A96", "43E3D0 基础槽查询实际攻击者类型。冰墙 69FDC0 和自动格挡 785135 共用，未把属性来源或距离作为近战条件。"),
     133: ("测试覆盖", "", "", "无", "43E450 设置 +480 已进入队列。command_probe、pvp_protection_probe 和独立测试验证关闭门不丢未确认请求。无常规运行时写入者。"),
     134: ("已接入", "character/active_status/action.rs", "getSendState", "区别 A1010", "43E460 读取 +484，已发未确认也可见。当前动作和未发请求是两种独立查询。"),
     135: ("局部", "", "", "区别 A315、A316", "5114E7 到 43E3A0 读碰撞模板 +1D8，未证实与被动对象创建参数 +874 始终相同。网络对象号也另存。"),
@@ -151,7 +152,7 @@ REVIEW = {
     141: ("缺对应入口", "", "", "区别 A140", "单整参的隐含轴、方向或距离未证实，不能将缺参补零后调用双坐标版本。"),
     142: ("已接入", "global/object.rs", "action.getState", "A1010", "第二次 getState 登记单独保留。4BAB60 比较当前值，实际角色入口与 A139 相同。"),
     143: ("未定位", "", "", "无", "移动和落地粒子输入方式不同，未定位脚本整数对应材质还是动作类型。"),
-    144: ("沿用", "jobs/swordman/techniques/vane.rs", "GetCustomAni", "A1014", "4E4A80 与 4BF5E0 取角色额外动作。现有返回角色自有动作键，未借基础对象 +F4 表。"),
+    144: ("沿用", "jobs/swordman/common/vane/mod.rs", "GetCustomAni", "A1014", "4E4A80 与 4BF5E0 取角色额外动作。现有返回角色自有动作键，未借基础对象 +F4 表。"),
     145: ("未定位", "", "", "区别 A144", "当前动作键含动作类别和索引，未证实复合层、临时替换情况下只比较整数。保留 Cutom 原拼写。"),
     146: ("未定位", "", "", "无", "按脚本名称取附加实例缺同版命名空间和引用期限，不能以 ACT 来源号代替。"),
     147: ("未定位", "", "", "区别 A146", "缺按名称检查的原生分支，不把角色拥有任意活动附加当作指定脚本存在。"),
@@ -180,7 +181,7 @@ REVIEW = {
     170: ("沿用", "combat/target_kind.rs", "is_common_champion", "无", "只判普通精英，含 APC。"),
     171: ("沿用", "combat/target_kind.rs", "is_champion", "无", "两档精英的并集。怪物本体属性装填另查。"),
     172: ("未定位", "", "", "无", "观战、无敌、穿透、死亡各有独立规则，未定位幽灵模式统一位。"),
-    173: ("局部", "jobs/priest/smasher.rs", "GetStateTimer", "同 A597、区别 A1335", "虎袭冲刺读取状态已过时间。A173 的返回受体未作独立计时器指针暴露。"),
+    173: ("局部", "jobs/priest/common/smasher/mod.rs", "GetStateTimer", "同 A597、区别 A1335", "虎袭冲刺读取状态已过时间。A173 的返回受体未作独立计时器指针暴露。"),
     175: ("已接入", "dungeon/battle/control.rs", "control.setMaster", "无", "换主推迟复查，仅变化时清警戒与方向并重启同步，06 发送仍在场景层。"),
     176: ("未定位", "", "", "区别 A382", "怪物路径控制已有目标选择和通行测试，未定位该脚本移动请求的路点寿命、结束条件及控制权切换。"),
     178: ("角色借用", "character/skill_control.rs", "match_skill", "A1314 登记，A1144 匹配", "运行时传同一个检查器，无裸指针重绑。"),
@@ -195,19 +196,19 @@ REVIEW = {
     187: ("角色持有", "character/runtime.rs", "install_levels", "A1096 以所属角色取表", "不跨角色回退，不在管理器缓存自引用。"),
     189: ("未定位", "", "", "区别 A231", "已知状态 10 有专属阶段，不能作为任意职业的技能子状态。未新增共享整数。"),
     190: ("已接入", "character/skill_availability.rs", "setSkillCommandEnable", "A1146 由 A251 调用", "按编号查实例，必需项缺失报错，可选项缺失跳过。"),
-    191: ("局部", "jobs/priest/will_driver.rs", "setCarryWeapon", "区别 A232", "75E2C9、75E202 武器层卸下和还原。当前第九槽保留 ANI 与层索引，不推导任意装备层开关。"),
+    191: ("局部", "jobs/priest/monk/will_driver/mod.rs", "setCarryWeapon", "区别 A232", "75E2C9、75E202 武器层卸下和还原。当前第九槽保留 ANI 与层索引，不推导任意装备层开关。"),
     192: ("已接入", "character/runtime.rs", "cast.getThrowIndex", "无", "7A8030 保存本次状态 10 的编号，普通施法是技能，物品放置或投掷另行解释。空状态沿用调用方原缺省值。"),
     193: ("已接入", "character/runtime.rs", "cast.getThrowState", "无", "7A8040 准备、出手和选目标各有分支，保留当前已进入的枚举。未知阶段不提交。"),
-    194: ("已接入", "jobs/player/fighter_projectiles.rs", "getThrowChargeTime", "区别 GetCastTime", "4E8B49 已换算的准备时长，负一保留手动控制，控制端负责切阶段。"),
-    195: ("已接入", "jobs/priest/monk/apparition.rs", "getThrowShootTime", "无", "4E8B64 出手时长独立，不能按选目标的阶段号索引时长数组。"),
+    194: ("已接入", "jobs/fighter/nen_master/attack/mod.rs", "getThrowChargeTime", "区别 GetCastTime", "4E8B49 已换算的准备时长，负一保留手动控制，控制端负责切阶段。"),
+    195: ("已接入", "jobs/priest/monk/apparition/mod.rs", "getThrowShootTime", "无", "4E8B64 出手时长独立，不能按选目标的阶段号索引时长数组。"),
     196: ("已接入", "character/skill_use.rs", "startCantUseSkillWarning", "无", "4DB130 跳过 AI 和已启动的失败反馈，下一次更新才计算偏移。"),
     197: ("未定位", "", "", "无", "对话、系统提示和战斗消息没有同一脚本受体的检测条件。"),
     198: ("局部", "", "", "无", "已进入房间、允许战斗与正在动作不同，未证实脚本战斗门的起止时间。"),
     199: ("已接入", "actor_view.rs", "getWeaponSubType", "无", "4DCBD0 从角色当前武器枚举读取原生码。装备加成的同名旧查询仍有独立语义。"),
     200: ("已接入", "jobs/gunner/spitfire/c4/mod.rs", "isDownSkillLastKey", "区别输入匹配", "B47150 取本次发动键组，空组为假，按当前绑定和快捷键检查全部键，失配不重新扣费或更换指令。"),
-    201: ("沿用", "jobs/gunner/ranger_awakening.rs", "repeat.reset", "A1335 角色时钟", "清队列并记起点，重复阶段不重置。"),
-    202: ("沿用", "jobs/gunner/ranger_awakening.rs", "repeat.press", "A1335 角色时钟", "实际按下和重新匹配才入队。"),
-    203: ("沿用", "jobs/gunner/ranger_awakening.rs", "repeat.rate", "A1335 角色时钟", "严格移除一秒之前的记录，动作倍率由消费者处理。"),
+    201: ("沿用", "jobs/gunner/ranger/awakening/mod.rs", "repeat.reset", "A1335 角色时钟", "清队列并记起点，重复阶段不重置。"),
+    202: ("沿用", "jobs/gunner/ranger/awakening/mod.rs", "repeat.press", "A1335 角色时钟", "实际按下和重新匹配才入队。"),
+    203: ("沿用", "jobs/gunner/ranger/awakening/mod.rs", "repeat.rate", "A1335 角色时钟", "严格移除一秒之前的记录，动作倍率由消费者处理。"),
     204: ("未定位", "", "", "区别 A106", "未证实当前指针覆盖物与角色可拾取物相同，未引入全局悬停物。"),
     205: ("未定位", "", "", "区别 A204", "拾取涉及所有权、状态和服务端回执，缺原角色过程的切入阶段。保留现有动作流程。"),
     206: ("局部", "dungeon/battle.rs", "combat_team", "区别 A136", "43E3E0 写本体队伍，不是修改最终敌我关系或覆盖决斗组。沿用实际阵营持有者。"),
@@ -221,8 +222,8 @@ REVIEW = {
     214: ("未定位", "", "", "无", "物品栈和装备是角色上下文的一部分，返回一个可写的全局管理器缺依据。"),
     215: ("局部", "character/skill_availability.rs", "GetSkill", "A1096 查现有表", "空位延迟创建由装表阶段另行处理，区别 A184 按槽读取。"),
     216: ("局部", "character/runtime.rs", "install_levels", "A1314 指令登记", "只核实学习通知按需装入，未提供任意空位脚本建实例。"),
-    217: ("沿用", "jobs/player.rs", "skills.recalculate_levels", "A1049 读生效等级", "重算学习、装备、被动和临时等级。没有把技能槽号用作技能号。"),
-    218: ("局部", "jobs/player.rs", "recalculate_levels", "无", "4E3E10 先查当前等级再分派职业。既有装备刷新和被动重算分阶段执行，不能把只重算等级当作完整刷新。"),
+    217: ("沿用", "jobs/player/skill_install.rs", "skills.recalculate_levels", "A1049 读生效等级", "重算学习、装备、被动和临时等级。没有把技能槽号用作技能号。"),
+    218: ("局部", "jobs/player/skill_install.rs", "recalculate_levels", "无", "4E3E10 先查当前等级再分派职业。既有装备刷新和被动重算分阶段执行，不能把只重算等级当作完整刷新。"),
     219: ("角色分派", "character/runtime.rs", "availability.refresh", "区别 A1167", "按状态分派职业开启表。没有把 A240 判作同一签名单项查询。"),
     220: ("未定位", "", "", "无", "地图限制和决斗规则的来源各异，未定位仅禁止主动技能的场景谓词。"),
     221: ("未定位", "", "", "区别 A222", "元素精通按职业表改实例消耗倍率，未证实任意脚本写入的合并和复位顺序。"),
@@ -236,13 +237,13 @@ REVIEW = {
     229: ("未定位", "", "", "区别 A230", "出手帧的运行时覆盖和 ANI 声音或对象事件不是同一份信息。"),
     230: ("未定位", "", "", "无", "未证实投掷动画号的动作表范围，未将它假定为角色额外动作号。"),
     231: ("未定位", "", "", "区别 A189", "通用技能子状态的来源、缺值和重置时机未证实，保留现有职业枚举。"),
-    232: ("已接入", "jobs/priest/will_driver.rs", "setCarryWeapon", "无", "75E0D2 放置前确认持械，个人属性和场地光环分别处理。放置、恢复和整场清理共用唯一动作状态，换房只清输入和层。"),
+    232: ("已接入", "jobs/priest/monk/will_driver/mod.rs", "setCarryWeapon", "无", "75E0D2 放置前确认持械，个人属性和场地光环分别处理。放置、恢复和整场清理共用唯一动作状态，换房只清输入和层。"),
     233: ("已接入", "actor_view.rs", "isCarryWeapon", "无", "75A92A 持械时才显示武器。75BE84 的技能生效检测和可用性快照读反值，AI、动作与外观不再分别维护。"),
     234: ("未定位", "", "", "无", "普攻加成可能与武器、被动和当前攻击副本相关，未证实该整数语义和重复调用顺序。"),
     235: ("局部", "jobs/priest/monk/mod.rs", "GetSkillLevel", "区别导师上限", "7579A0、774FCC 将生效等级与静态门槛比较。职业各条件不同，未将其解释为学习时超上限。"),
-    236: ("已接入", "jobs/fighter/striker_status.rs", "endSkillCoolTime", "区别 A1247", "4DB590 控制者才执行 561F10 及关联锁定。负一通知由接收端直达技能表，训练场归零单独处理。"),
+    236: ("已接入", "jobs/fighter/striker/status/mod.rs", "endSkillCoolTime", "区别 A1247", "4DB590 控制者才执行 561F10 及关联锁定。负一通知由接收端直达技能表，训练场归零单独处理。"),
     237: ("未定位", "", "", "区别 A248", "临时技能等级调整已有来源与还原路径，未定位三参附加的来源、等级和寿命约定。"),
-    238: ("已接入", "jobs/mage/elementalist.rs", "isSkillClassType", "无", "72DA60 和 72DAA2 比较 +70，6D9240 念气分支与元素精通共用实例分类。缺列不借技能面板的默认分类。"),
+    238: ("已接入", "jobs/mage/elementalist/skills/mod.rs", "isSkillClassType", "无", "72DA60 和 72DAA2 比较 +70，6D9240 念气分支与元素精通共用实例分类。缺列不借技能面板的默认分类。"),
     240: ("角色分派", "character/runtime.rs", "refresh", "区别 A1167 全体允许", "当前状态与职业取消阶段决定，未证实技能独立查询。"),
     241: ("已接入", "character/player_skill_environment.rs", "isInCoolTime", "区别 A1247 开场", "负一恒冷却，其他时长比较绝对结束时间。"),
     242: ("已接入", "skill/commands.rs", "setSealActiveFunction", "无", "只在 [seal enable] 允许时改变功能位。"),
@@ -257,11 +258,11 @@ REVIEW = {
     251: ("已接入", "character/skill_availability.rs", "setCommandEnable", "A1146 写实际记录", "状态允许位与封印合取，保留锁存。"),
     254: ("已接入", "global/animation.rs", "clock.GetFrameStartTime", "A1040", "AD6F00 累加目标帧之前的延迟，乘百与除速分别截断。负索引归零，超过末尾取全段。"),
     255: ("已接入", "dungeon/battle/grab.rs", "GetCurrentFrame", "区别 A1044", "48F4A0 仅未选帧时调用 ADABE0。夹持和区域命中需要该行为。只读 current_frame 查询保持无副作用。"),
-    256: ("局部", "jobs/gunner/launcher_laser.rs", "AddLayerAnimation", "A1312", "武器层由 ADE670 回卷并继承速度，列表顺序和所有权分别在角色缓存及附层列表处理。未确认任意布尔组合。"),
+    256: ("局部", "jobs/gunner/launcher/laser/mod.rs", "AddLayerAnimation", "A1312", "武器层由 ADE670 回卷并继承速度，列表顺序和所有权分别在角色缓存及附层列表处理。未确认任意布尔组合。"),
     257: ("已接入", "global/animation.rs", "clock.GetCurrentFrameIndex", "A1044，区别 A1015", "实例索引未选时空，动作快照为负一。此读取不执行 Proc。"),
     258: ("局部", "global/animation.rs", "scaled_duration_ms", "A1038", "60 AD8630、AD8720 覆盖整段声明和折速时长。0627 10866F0 的真分支从当前帧开始，不能解释成是否折速。"),
     259: ("缺对应入口", "", "", "区别 A1038、A1040", "0627 1085750 累加含终帧区间。AD6F00 的前缀及 AD8630 的整段循环均不能直接替代，未证实相同受体和越界约定。"),
-    260: ("已接入", "jobs/gunner/ranger_hawk.rs", "setImageRate", "无", "AD7B20 同步帧图像横纵系数，当前实现把倍率保存在实例供所有帧绘制读取，负横轴保留，命中框不变。"),
+    260: ("已接入", "jobs/gunner/ranger/hawk/mod.rs", "setImageRate", "无", "AD7B20 同步帧图像横纵系数，当前实现把倍率保存在实例供所有帧绘制读取，负横轴保留，命中框不变。"),
     261: ("局部", "animation.rs", "resizeAbsolute", "无", "ADDC40 按当前与目标值调整框。动作在原始数据上等比重算，未证实非等比的所有框舍入。"),
     262: ("已接入", "global/animation.rs", "clock.SetPause", "A1061，区别 A1059", "ADAF80 先推进后变暂停，恢复时保留循环与时钟。对象停顿另走状态层。"),
     263: ("已接入", "global/animation.rs", "clock.IsPause", "A1062", "只查询动画实例暂停标志。对象部分停顿与完全停顿不混入。"),
@@ -276,7 +277,7 @@ REVIEW = {
     272: ("缺对应入口", "", "", "区别 A261", "按原始图像倍率不必改框，不能以等比动作调整替代。"),
     273: ("缺对应入口", "", "", "无", "屏幕裁剪无每实例持续区间和子层继承信息，未接入渲染器的通用裁剪栈。"),
     274: ("未定位", "", "", "无", "共享片段不拥有游戏对象，活动实例的属主种类和有效期未证实。"),
-    275: ("已接入", "jobs/gunner/heavy.rs", "removeLayerAnimation", "区别 A1056", "6FD8D0 → ADB0B0 以节点 +10 实例匹配。角色缓存只解除该实例，保留时钟和同号邻层。销毁由拥有者负责。"),
+    275: ("已接入", "jobs/gunner/launcher/heavy/mod.rs", "removeLayerAnimation", "区别 A1056", "6FD8D0 → ADB0B0 以节点 +10 实例匹配。角色缓存只解除该实例，保留时钟和同号邻层。销毁由拥有者负责。"),
     276: ("已接入", "passive_object/kalla.rs", "removeLayerAnimation", "区别 A1056", "ADB150 和 4B4441 比较节点 +8 的有符号层号，连续同号全移除。拥有型附层保留其余顺序。不是数组下标。"),
     277: ("局部", "", "", "区别 A278", "ADAB10 证实局部循环递减和重新装入，未证实带布尔的外部强制写入语义。"),
     278: ("已接入", "animation.rs", "getRangeLoopCount", "无", "ADAB10 局部循环读剩余次数，保留未装入负一，不与整段循环布尔合并。"),
@@ -399,8 +400,8 @@ REVIEW = {
     520: ("未定位", "", "", "区别 A521", "同版已有 HP 上限属性修正，未定位专用 CNHpMaxUp 类、重复挂接与当前 HP 换算规则。"),
     521: ("未定位", "", "", "区别 A520", "无字符串到 CNHpMaxUp 实例映射。当前上限数值不足以返回专用附加实例。"),
     522: ("未定位", "", "", "区别 A1332", "5B9FF0 配置残影参数。角色持有实例未证明可按字符串返回同一对象。"),
-    523: ("局部", "jobs/at_gunner/at_ranger.rs", "SetParameterOcularSpectrum", "A1332", "663070 创建帧快照，取样和绘制使用独立时钟，未证实按脚本键新建、复用和附加的条件。"),
-    526: ("已接入", "jobs/player.rs", "endCreateSpectrum", "A1332 配置", "5BA0E0 写入 +F5，5BA5A3 跳过取样。5BA120 同时检查停止位和存活样本数。停采不销毁旧帧，角色切换、散打、女漫游和蒂亚娜共用。"),
+    523: ("局部", "jobs/at_gunner/ranger/dual_blade/mod.rs", "SetParameterOcularSpectrum", "A1332", "663070 创建帧快照，取样和绘制使用独立时钟，未证实按脚本键新建、复用和附加的条件。"),
+    526: ("已接入", "jobs/player/state.rs", "endCreateSpectrum", "A1332 配置", "5BA0E0 写入 +F5，5BA5A3 跳过取样。5BA120 同时检查停止位和存活样本数。停采不销毁旧帧，角色切换、散打、女漫游和蒂亚娜共用。"),
     528: ("局部", "input.rs", "self.defer_button", "区别 A547", "12907CC 为左键事件码，现有入口按消息传 down，未保留独立事件码槽。"),
     529: ("局部", "window.rs", "right_mouse", "区别 A551", "12907D0 为右键按下和释放事件。按消息派发，不能把右键捕获当事件码读取。"),
     530: ("沿用", "input.rs", "self.hit_record_at", "区别 A581", "12907C4 为逻辑指针 X。已从当前坐标命中，控件自身 X 不是指针 X。"),
@@ -465,14 +466,14 @@ REVIEW = {
     591: ("沿用", "global/network.rs", "GetGroup", "同 A1117，经 A1239 组合", "+40 取网络域。协议和场景以域、实例组成的一对标识查找，首项不能借 +B4 类型标志替代。"),
     592: ("未定位", "", "", "参照 A1118、区别 A591", "同一双标识第二项确实参与网络查找，尚未定位脚本取值函数及空对象返回，不能用被动对象资源号替代。"),
     593: ("沿用", "character/active_status/action.rs", "getSendState", "共用 A134", "返回待发或已发待确认状态；无请求用 Option，未推断 VM 空值。"),
-    595: ("沿用", "jobs/mage/melee.rs", "SetCurrentAttacknBackForce", "A1097", "ATK 击退力由等级列写入。对象实际位移由受击方结算。"),
+    595: ("沿用", "jobs/mage/common/melee/mod.rs", "SetCurrentAttacknBackForce", "A1097", "ATK 击退力由等级列写入。对象实际位移由受击方结算。"),
     596: ("沿用", "jobs/basic.rs", "SetCurrentAttacknUpForce", "A1098", "浮空力字段不等于受体按重量换算后的起跳速度。"),
     597: ("已接入", "character/casting.rs", "GetStateTimer", "同 A173、区别 A1335", "4ED45F、BC3B90 取状态起点以来的毫秒差，按对象当前时间回绕计算，命中停顿只移动一次起点。APC 另传场景时钟的比较仍按原值。"),
     598: ("已接入", "character/action_entry.rs", "ResetStateTimer", "同 A597", "BC3C70、BC3BF0 重新起算。动作入口保持 reset_state_timer 条件，施法恢复分支使用同一实现，没有新增独立计时器。"),
     599: ("沿用", "character/action_effects.rs", "CreateParticleCreater", "A1074", "图形资源按 PTL 路径读取，动作实例有独立发射器。原生创建步骤分开表达，不将资源引用当成实例时钟。"),
     600: ("沿用", "particle_scene.rs", "SetCNRDObjectParticlePos", "A1067、A478", "450D40 取已选实例重写三轴中心，不重置累计量和已发射粒子。"),
     601: ("沿用", "global/particle.rs", "emitter.Restart", "A1069、A477", "456910 重新起算并保存当前中心，实例时钟与模板分离。这里没有额外时间参数。"),
-    602: ("局部", "jobs/gunner/ammo/spitfire.rs", "AddParticleObject", "A1068", "动作已登记发射器。+5C 还负责按当次时钟取样，不能把登记本身视作一次发射。"),
+    602: ("局部", "jobs/gunner/spitfire/bullet/mod.rs", "AddParticleObject", "A1068", "动作已登记发射器。+5C 还负责按当次时钟取样，不能把登记本身视作一次发射。"),
     603: ("局部", "particle_scene.rs", "CreateParticle", "A1076", "复用现有图形实例的取样、创建与提交，未证明脚本按所传发射器是否还要绑定跟随。"),
     605: ("局部", "passive_object/mage/dark.rs", "getLayerAnimation", "相关 A297", "已知按优先级查询附层的规则。物件列表有消费者，角色当前主体的 +134 子层表未完整映射。"),
     606: ("局部", "passive_object/mage/dark.rs", "getLayerAnimation", "区别 A605", "显式传入动画后才在该实例的层表比较优先级。现有独立节点查询不能替代所有 CNRDAnimation 的子表。"),
@@ -480,7 +481,7 @@ REVIEW = {
     608: ("未定位", "", "", "区别 A609", "按层记录绘制投影的遮罩、相对位置及绘制通道未定位。"),
     609: ("未定位", "", "", "区别 A608", "当前动画帧的投影与普通帧绘制不同。ANI 阴影字段只证明资源属性。"),
     610: ("未定位", "", "", "区别 A608", "未证实开关作用于整个角色、当前动作还是其单层缓存。"),
-    611: ("沿用", "jobs/player.rs", "GetSkillLevel", "A1049", "按编号读生效等级，缺失为零。学习等级由学习与洗点路径独立读取。"),
+    611: ("沿用", "jobs/swordman/callbacks.rs", "GetSkillLevel", "A1049", "按编号读生效等级，缺失为零。学习等级由学习与洗点路径独立读取。"),
     612: ("局部", "global/skill.rs", "skill.level_data", "A1096、A1047", "显式技能号、列号和等级。只核实实际数据读取，未加入脚本重载。"),
     613: ("局部", "skill.rs", "GetLevelData", "A1047、A1049", "两参路径缺省技能等级由实际技能提供，保留穿戴和临时修正。"),
     614: ("缺对应入口", "", "", "区别 A1047 和 A163", "0627 BA9DE7 与 BA9E0F 读取 +36B0，同版 42AC40 也读此字段，再按技能实例读等级。60 的 +22B4 仅证实装备等消费者，未找到同版单列隐式求值入口，保留显式技能与等级。"),
@@ -501,18 +502,18 @@ REVIEW = {
     629: ("沿用", "jobs/basic.rs", "set_directions", "共用 A149", "二维方向先经 7A7DD0 和 4C8DE0，再处理输入方向及单轴。不是朝向赋值。"),
     630: ("已接入", "character/action_entry.rs", "SetZAccel", "区别 A632", "4C9380 以显式值或重力模式选择加速度，受控制席写入门限制，重新请求纵轴剩余时间。未改纵向初速。"),
     631: ("已接入", "character/action_entry.rs", "StopMove", "共用 A626、A628、A629", "4E9202 开始依次清两轴、重置倍率、停方向。拾取共用该顺序。坐姿在其间另设纵速，保留分步操作。"),
-    632: ("已接入", "jobs/gunner/ordnance.rs", "ZStop", "共用 A630、SetZVelocity", "空投手雷等五处先设显式零重力再走控制端的零纵速。无控制门的直接赋值及另给初速的技能保留原路径。"),
+    632: ("已接入", "jobs/gunner/common/ordnance/mod.rs", "ZStop", "共用 A630、SetZVelocity", "空投手雷等五处先设显式零重力再走控制端的零纵速。无控制门的直接赋值及另给初速的技能保留原路径。"),
     633: ("局部", "global/animation.rs", "setCurrentAnimation", "A1089", "已定位额外动作按号选择。后期整数是否覆盖基础和其他动作表未证实。"),
     634: ("未定位", "", "", "区别 A633", "已知实例有动作类型和组号，未证实整数在换装、变身及覆盖后按哪个表比较。"),
     635: ("局部", "jobs/player.rs", "CreateAnimation", "A1119", "从已解析的原生动画片段创建独立时钟，路径和缓存由资源端持有。未搬入 VM 寿命。"),
     636: ("局部", "jobs/common.rs", "CreatePooledObject", "A1120", "场景复用独立动画时钟和对象生命周期。布尔参数的持有约定及转交后脚本引用未定位。"),
     637: ("沿用", "dungeon/battle/act.rs", "AddObject", "A1122", "已完成构造的实例交给所在场景。物件、场景效果的持有者分别登记，不复制进角色技能列表。"),
     638: ("沿用", "character/runtime.rs", "SetCurrentPos", "A1033", "+8C 依次写三轴。显式受体由调用者解析并借用同一个运动控制器。"),
-    639: ("沿用", "jobs/priest/crusader/attacks.rs", "int", "区别 A1048", "从 priest.sd 文档按 jdg x offset 字符串读取整数，白虎等读取各自的键。沿用 SD 解析器，不把它当作 SKL 静态列。"),
+    639: ("沿用", "jobs/priest/crusader/attacks/mod.rs", "int", "区别 A1048", "从 priest.sd 文档按 jdg x offset 字符串读取整数，白虎等读取各自的键。沿用 SD 解析器，不把它当作 SKL 静态列。"),
     640: ("沿用", "passive_object.rs", "GetDistancePos", "A1021", "按调用方传入的朝向在横向起点增减距离，和两点间距离无关。"),
     641: ("沿用", "global/object.rs", "axis_position", "A1018、A1019、A1020", "+94 的轴号由三个公共位置查询给出。角色、物件保留各自位置来源，未导出非法轴号读取。"),
     642: ("局部", "dungeon/battle.rs", "combat_team", "同 A136", "43E3F0 为基础队伍字段。战斗消费者可再叠加控制或决斗组，未把最终敌我判断当作唯一原始值。"),
-    643: ("沿用", "jobs/gunner/mechanic/robots.rs", "GetDelaySum", "A1012 取当前主体，A1038 取时长", "当前动作查不到时沿调用方空值处理，不自动切换到任意独立 ANI。"),
+    643: ("沿用", "jobs/gunner/mechanic/robots/mod.rs", "GetDelaySum", "A1012 取当前主体，A1038 取时长", "当前动作查不到时沿调用方空值处理，不自动切换到任意独立 ANI。"),
     644: ("未定位", "", "", "区别 A645", "未证实宠物指令的声音对象和加载路径，不能把普通技能的提示声音复用为此标签。"),
     645: ("构造期", "character/skill_use.rs", "signal_mp_or_item_failure", "关联 A196", "+688 在 MP 不足时读取职业提示。角色声音配置按职业装入，未见运行期重写标签的业务路径。"),
     646: ("构造期", "character/skill_use.rs", "signal_cool_time_failure", "关联 A196", "+68C 冷却拒绝调用独立提示，保留与 MP 不足、背包不足的分支和去重时机。"),
@@ -526,10 +527,10 @@ REVIEW = {
     654: ("局部", "character/charge.rs", "match_skill", "区别 A200", "56B360 取技能输入结果同时填入实际发动键组，保留指令末组与快捷键绑定。A654 的整数返回不能由布尔匹配结果推定。"),
     655: ("局部", "character/skill_control.rs", "usage.try_use_skill", "无", "使用有扣费和提交副作用。不同职业覆盖、选项及后期受体不合并。"),
     656: ("局部", "global/state.rs", "addSetStatePacket", "A1011、A1307", "显式向量、优先级和控制权由具体调用方传入，未推定隐含参数。"),
-    657: ("沿用", "jobs/gunner/spitfire_squad/black_rose.rs", "GetDelaySum", "A1038", "显式传入在场层时钟，使用当前速度的整段时长。"),
+    657: ("沿用", "jobs/gunner/spitfire/squad/black_rose.rs", "GetDelaySum", "A1038", "显式传入在场层时钟，使用当前速度的整段时长。"),
     658: ("沿用", "global/animation.rs", "clock.GetCurrentFrameIndex", "A1044", "显式实例未选帧保持空值，区别角色快照。"),
     659: ("沿用", "jobs/basic.rs", "GetCurrentFrameIndex", "A1015", "无显式动画时读取角色当前主体快照。快照缺帧为负一。"),
-    660: ("局部", "jobs/fighter/brawler_strikes/target.rs", "frame_elapsed_ms", "区别 A1039", "4D9A80 时钟与帧起点的差用于当前帧经过量。未确认独立原生差值函数。"),
+    660: ("局部", "jobs/fighter/brawler/strikes/target.rs", "frame_elapsed_ms", "区别 A1039", "4D9A80 时钟与帧起点的差用于当前帧经过量。未确认独立原生差值函数。"),
     661: ("沿用", "jobs/player.rs", "setSpeedRate", "共用 A286", "传入独立动画的实时换速，保留原进度，区别 A617 角色速率更新。"),
     662: ("沿用", "dungeon/battle/grab.rs", "SetAnimationCurrentTimeByFrame", "A1046", "按帧计算时刻后再按调用方需求推进，区别 A1045 直接选帧。"),
     663: ("沿用", "jobs/player.rs", "IsEnd", "A1071", "查实例结束位后另查 detach_on_finish，结束不必然撤下。"),
@@ -537,21 +538,21 @@ REVIEW = {
     665: ("缺对应字段", "", "", "区别 A664", "AD9D7D、ADA80A 清的是可变标志缓存，不应改共享 ANI 帧声明或清空所有过帧事件。"),
     666: ("沿用", "jobs/player.rs", "Rewind", "A1346", "缓存附层按角色当前时钟重启，未将同帧重新绘制当作重启。"),
     667: ("沿用", "character/runtime_resources.rs", "GetCustomAni", "A1014", "+3B0 按自定义动作序号取 Extra 主体。缺失资源返回空，读取不重启或替换当前动画。"),
-    668: ("沿用", "jobs/gunner/mechanic/robots.rs", "GetCurrentAnimation", "A1012", "借用当前角色主时钟，未生成脚本代理或第二份进度。"),
-    669: ("沿用", "jobs/mage/storm.rs", "GetUniformVelocity", "A1035", "先将起止值转单精度，进度、时长沿用原单位，调用方决定整数输出的截断时机。"),
+    668: ("沿用", "jobs/gunner/mechanic/robots/mod.rs", "GetCurrentAnimation", "A1012", "借用当前角色主时钟，未生成脚本代理或第二份进度。"),
+    669: ("沿用", "jobs/mage/elementalist/storm/mod.rs", "GetUniformVelocity", "A1035", "先将起止值转单精度，进度、时长沿用原单位，调用方决定整数输出的截断时机。"),
     670: ("未定位", "", "", "区别 A1036", "当前已有地图与碰撞体参与的可达点搜索，三整数和标量返回的坐标轴及失败约定未证实。"),
-    671: ("沿用", "jobs/at_gunner/at_mechanic_gseries.rs", "GetAccel", "A1037", "第五项决定加减速采样方向，实际作用是插值，不是直接写物理加速度。"),
+    671: ("沿用", "jobs/at_gunner/mechanic/g0/mod.rs", "GetAccel", "A1037", "第五项决定加减速采样方向，实际作用是插值，不是直接写物理加速度。"),
     674: ("沿用", "character/casting.rs", "IsMyControlObject", "A1026", "4A8E70 已解析的控制权参与施法推进，原角色层直接使用既有大写全局入口。"),
     675: ("局部", "character/runtime.rs", "FindLastMovablePos", "A1036", "按轴搜索受地图和场景物件限制。不能把五参数调用强行映射成固定方向和步长。"),
     676: ("未定位", "", "", "区别 A1126、A1127", "五参无返回的直线搜索未找到保存终点的实例字段。不能以通用就近移动的返回值代用。"),
     677: ("沿用", "global/animation.rs", "clock.GetFrameStartTime", "A1040", "显式动画和帧号依 A254 两次截断，区别当前播放时间。"),
     678: ("沿用", "global/animation.rs", "clock.elapsed_time", "A1039", "实例已过时长考虑停顿，区别 A660 帧内时间。"),
-    685: ("局部", "jobs/at_gunner/at_launcher.rs", "SendCreatePassiveObjectPacket", "A1063、区别 A1343", "+2CC 经控制端创建。现有入口区分定点与运动包，方向保持原规则，未从五整数推断全部运动字段。"),
+    685: ("局部", "jobs/at_gunner/launcher/ancient_trigger/mod.rs", "SendCreatePassiveObjectPacket", "A1063、区别 A1343", "+2CC 经控制端创建。现有入口区分定点与运动包，方向保持原规则，未从五整数推断全部运动字段。"),
     686: ("沿用", "character/damage.rs", "GetOppositeDirection", "A1017", "按既有方向枚举反向，保留停步语义。"),
     687: ("未定位", "", "", "区别 A1130", "闪屏计时已有实现，未定位五整数对应的颜色顺序、混合模式和返回实例所有权。"),
     688: ("未定位", "", "", "区别 A988", "数量相同无法确定 RGB 通道排列、输入截断和高位约定。"),
     689: ("局部", "passive_object.rs", "SetMyShake", "A1125", "已有振幅与持续时间的本地镜头。单参数的等级到振幅、持续时间映射未定位。"),
-    690: ("沿用", "jobs/fighter/strongest.rs", "SetShake", "A1124", "对象位置、振幅和时长进入所在场景的震动队列，命中框与坐标不变。"),
+    690: ("沿用", "jobs/fighter/striker/strongest/mod.rs", "SetShake", "A1124", "对象位置、振幅和时长进入所在场景的震动队列，命中框与坐标不变。"),
     691: ("未定位", "", "", "区别 A471、A692", "Cover 与 Bottom 分别登记。缺少覆盖层次、混色及释放顺序依据。"),
     692: ("未定位", "", "", "区别 A691", "尚未确认底层闪屏相对地图、角色和受击特效的绘制顺序。"),
     693: ("沿用", "character/movement_control.rs", "input_direction", "区别 A1016", "水平与竖直轴来自按键历史与混乱处理，不以朝向替代。"),
@@ -568,22 +569,22 @@ REVIEW = {
     704: ("未定位", "", "", "区别 A496", "原名 CreateAppenage 无参数。缺少实例具体类型和归属，不创建空的 IRDAppendage。"),
     705: ("局部", "action/appendage.rs", "remaining", "同 A348", "+68 读取的是存活位。已有 ACT 期限和受体容器筛选，不能作为任意失效标志的返回。"),
     706: ("局部", "action/appendage.rs", "expired", "同 A347", "+64 在到期时清位，当前统一管理器清除超时项。手动重新设有效的规则未定位。"),
-    707: ("沿用", "jobs/priest/exorcist_mastery.rs", "SetCustomDamageType", "A1022", "76209B 读取状态经过时间，等于阈值仍有效，超过阈值只撤本段设置的霸体。装备来源独立。"),
-    708: ("局部", "jobs/gunner/launcher_satellite.rs", "AddAimPointMark", "共用 4F0D40", "60 实参为起点两轴、两轴速度与半径，限本机控制。四参脚本签名没有证明哪一项可省略。"),
-    709: ("构造期", "jobs/gunner/launcher_bomb.rs", "AddAimPointMark", "区别 A708", "4F0DBE 仅对照创建时 AddAimPointMark 按 [x, y] 初始化两个 MotionAxis，移动后保留亚像素。未证实脚本再次定位现有准星时的速度和边界处理。"),
-    710: ("沿用", "jobs/gunner/launcher_bomb.rs", "aim_point", "与 A711 一起读取", "4E48A0 一次取两轴。卫星、量子爆弹和天雷优先取 APC 存活目标，其次为有效准星，最后用调用方坐标。X 与 Y 同源。"),
-    711: ("沿用", "jobs/mage/storm.rs", "aim_point", "与 A710 一起读取", "取同一次选择的 Y，未二次读取或提前撤销准星。已有明确 APC 分支且不允许回退本机准星的技能保留原路径。"),
-    712: ("已接入", "jobs/gunner/launcher_bomb.rs", "RemoveAimPointMark", "与 A710、A711 分离", "4E47E0、882280 立即停止选点，消失动作仍由后帧推进，重复请求不再重启。中断与取完坐标都可撤销。"),
+    707: ("沿用", "jobs/priest/exorcist/mastery/mod.rs", "SetCustomDamageType", "A1022", "76209B 读取状态经过时间，等于阈值仍有效，超过阈值只撤本段设置的霸体。装备来源独立。"),
+    708: ("局部", "jobs/gunner/launcher/satellite/mod.rs", "AddAimPointMark", "共用 4F0D40", "60 实参为起点两轴、两轴速度与半径，限本机控制。四参脚本签名没有证明哪一项可省略。"),
+    709: ("构造期", "jobs/gunner/launcher/bomb/mod.rs", "AddAimPointMark", "区别 A708", "4F0DBE 仅对照创建时 AddAimPointMark 按 [x, y] 初始化两个 MotionAxis，移动后保留亚像素。未证实脚本再次定位现有准星时的速度和边界处理。"),
+    710: ("沿用", "jobs/gunner/launcher/bomb/mod.rs", "aim_point", "与 A711 一起读取", "4E48A0 一次取两轴。卫星、量子爆弹和天雷优先取 APC 存活目标，其次为有效准星，最后用调用方坐标。X 与 Y 同源。"),
+    711: ("沿用", "jobs/mage/elementalist/storm/mod.rs", "aim_point", "与 A710 一起读取", "取同一次选择的 Y，未二次读取或提前撤销准星。已有明确 APC 分支且不允许回退本机准星的技能保留原路径。"),
+    712: ("已接入", "jobs/gunner/launcher/bomb/mod.rs", "RemoveAimPointMark", "与 A710、A711 分离", "4E47E0、882280 立即停止选点，消失动作仍由后帧推进，重复请求不再重启。中断与取完坐标都可撤销。"),
     713: ("未定位", "", "", "区别 A708", "Attract 独立登记，不能用普通移动准星推断吸引目标和半径控制。"),
     714: ("未定位", "", "", "区别 A709", "未定位吸引准星的坐标空间和重新定位时的目标归属。"),
     715: ("未定位", "", "", "区别 A710", "吸引分支的 X 未证明与普通准星共用目标优先级。"),
     716: ("未定位", "", "", "区别 A711", "吸引分支的 Y 及默认坐标可能受目标状态影响，未证实取点对象。"),
     717: ("未定位", "", "", "区别 A712", "吸引准星撤销是否也要解除吸附目标及附加效果未定位。"),
     718: ("未定位", "", "", "区别 A713", "缺少四整数对作用范围、速度或目标筛选规则的同版读写链。"),
-    720: ("局部", "jobs/priest/smasher.rs", "self.target", "同 A803", "虎袭确认后按目标身份读取并在注销时释放。未推广到任意职业抓取对象。"),
-    721: ("局部", "jobs/at_gunner/at_launcher.rs", "GetPassiveObjectByState", "A1211、A1223", "75BA10 筛选状态和直接来源。现有技能在已选物件上检查状态，全场 +90 的次序与派生类型查找未统一。"),
+    720: ("局部", "jobs/priest/common/smasher/mod.rs", "self.target", "同 A803", "虎袭确认后按目标身份读取并在注销时释放。未推广到任意职业抓取对象。"),
+    721: ("局部", "jobs/at_gunner/launcher/ancient_trigger/mod.rs", "GetPassiveObjectByState", "A1211、A1223", "75BA10 筛选状态和直接来源。现有技能在已选物件上检查状态，全场 +90 的次序与派生类型查找未统一。"),
     722: ("局部", "jobs/swordman/common/upper_slash/mod.rs", "set_super_armor", "A1022", "+2FC 设置当前动作霸体，保留原伤害和硬直分支。整数是否对应附加类别或时限未定位。"),
-    723: ("局部", "jobs/priest/exorcist_mastery.rs", "clear_armor", "A1022", "上挑和驱魔按动作撤回自身覆盖，5BBA50 装备解除独立处理。未证实任意指定整数的移除范围。"),
+    723: ("局部", "jobs/priest/exorcist/mastery/mod.rs", "clear_armor", "A1022", "上挑和驱魔按动作撤回自身覆盖，5BBA50 装备解除独立处理。未证实任意指定整数的移除范围。"),
     724: ("未定位", "", "", "区别 A771", "未证实开始横向滚动时的原点、锁定对象与时钟选择。"),
     725: ("未定位", "", "", "区别 A724", "横向停止的单个参数是否影响插值回正未定位。"),
     726: ("未定位", "", "", "区别 A724、A725", "四参滚动不等同于指定三轴镜头目标，不能套用三参数设置。"),
@@ -610,9 +611,9 @@ REVIEW = {
     747: ("沿用", "character/lifecycle.rs", "GetJumpUpStartFrame", "A1162", "与 A154 使用同一职业的起跳起帧。"),
     748: ("沿用", "character/lifecycle.rs", "GetJumpDownStartFrame", "A1163", "与 A155 共用下落起帧。"),
     749: ("沿用", "character/action_entry.rs", "GetJumpLandStartFrame", "A1164", "与 A156 共用落地起帧，调用者另判断空中动作末帧。"),
-    750: ("已接入", "jobs/priest/monk/basic_attack.rs", "GetAttackCancelStartFrameSize", "共用 A751", "77EA80 统计的是可衔接窗口数。蓝拳最后一击段号等于该数仍可进入。"),
-    751: ("已接入", "jobs/player.rs", "GetAttackCancelStartFrame", "共用 A750", "781950 先确定武器、职业、变身和普攻分支的切片，负段号和末段不提供下一次起帧。"),
-    752: ("已接入", "jobs/gunner/slide.rs", "GetDashAttackSlideStopFrame", "时间交 GetFrameStartTime", "7A7ED0 只取当前职业或变身装入的帧号。公共入口、滑铲和圣职者按各自动画速度求时长。"),
+    750: ("已接入", "jobs/priest/monk/basic_attack/mod.rs", "GetAttackCancelStartFrameSize", "共用 A751", "77EA80 统计的是可衔接窗口数。蓝拳最后一击段号等于该数仍可进入。"),
+    751: ("已接入", "jobs/player/update.rs", "GetAttackCancelStartFrame", "共用 A750", "781950 先确定武器、职业、变身和普攻分支的切片，负段号和末段不提供下一次起帧。"),
+    752: ("已接入", "jobs/gunner/common/slide/mod.rs", "GetDashAttackSlideStopFrame", "时间交 GetFrameStartTime", "7A7ED0 只取当前职业或变身装入的帧号。公共入口、滑铲和圣职者按各自动画速度求时长。"),
     753: ("未定位", "", "", "区别 A754", "普通攻击已有两套水平参数，未证实此写入对应松键还是前进组以及覆盖期限。"),
     754: ("未定位", "", "", "区别 A753", "加速度必须与速度取同组，未知脚本更新是否立即作用于当前运动。"),
     755: ("未定位", "", "", "区别 A753", "Fast 未证实等同前进输入，未强行绑定 attack_forward_motion。"),
@@ -622,7 +623,7 @@ REVIEW = {
     759: ("沿用", "jobs/basic.rs", "set_common_cancel", "区别 A1167", "职业取消许可仍受阶段与输入窗口影响，不能以全部指令开关替代。"),
     760: ("未定位", "", "", "区别 A1186", "两个整数未定位技能等级、列与伤害加成的来源，不能混用固定值和百分比入口。"),
     761: ("未定位", "", "", "区别 A760、A1095", "缺少攻击倍率和技能值的合并公式、舍入时点和读取对象，未预先叠加。"),
-    762: ("沿用", "jobs/player.rs", "process_back_step", "无", "7A8050 三种允许状态仅为后跳判定的一层，保留控制、停顿和指令门。"),
+    762: ("沿用", "jobs/player/update.rs", "process_back_step", "无", "7A8050 三种允许状态仅为后跳判定的一层，保留控制、停顿和指令门。"),
     763: ("沿用", "dungeon/battle/summoner_support.rs", "IsMyCharacter", "A1326", "5B6005 比较本机角色身份，区分由本机控制的 APC、召唤物或远端角色。"),
     764: ("未定位", "", "", "区别 A765", "未找到技能号到被动倍率的动态追加表以及同号多次追加的叠加规则。"),
     765: ("未定位", "", "", "区别 A764", "单整数撤销的范围与来源不明，不能清空现有职业修正链。"),
@@ -640,13 +641,13 @@ REVIEW = {
     777: ("构造期", "character/lifecycle.rs", "GetJumpUpStartFrame", "A1162 读取", "78423D 只证明构造期装入起跳起帧，未见运行时独立改写。按职业声明取值。"),
     778: ("构造期", "character/lifecycle.rs", "GetJumpDownStartFrame", "A1163 读取", "784243 只证明构造期装入下落起帧。未另设可写副本。"),
     779: ("构造期", "character/action_entry.rs", "GetJumpLandStartFrame", "A1164 读取", "78424D 只证明构造期装入落地起帧。未据此提供任意运行时写入。"),
-    780: ("构造期", "jobs/swordman.rs", "GetAttackCancelStartFrame", "共用 A750、A751", "784284 至 7842E8 依次追加 5、4。当前普通连段表仅在初始化写入，借用固定切片，不为追加两个常量建立可变容器。"),
-    781: ("局部", "jobs/gunner/launcher_laser.rs", "AddLayerAnimation", "A1312", "保留角色动作附层在切换时解除。状态键和两个整数在通用脚本重载的含义未完全定位。"),
+    780: ("构造期", "jobs/swordman/mod.rs", "GetAttackCancelStartFrame", "共用 A750、A751", "784284 至 7842E8 依次追加 5、4。当前普通连段表仅在初始化写入，借用固定切片，不为追加两个常量建立可变容器。"),
+    781: ("局部", "jobs/gunner/launcher/laser/mod.rs", "AddLayerAnimation", "A1312", "保留角色动作附层在切换时解除。状态键和两个整数在通用脚本重载的含义未完全定位。"),
     782: ("未定位", "", "", "区别 A781", "未证实覆盖自定义命中特效文件的路径解析、命中选择和复原时机，不能据字符串补画。"),
-    783: ("局部", "jobs/gunner/ordnance.rs", "reload", "同 A12", "70C641 正常装填完成时读取静态列并更新对应库存，打断另走冷却。脚本四参的一般映射未证实。"),
+    783: ("局部", "jobs/gunner/common/ordnance/mod.rs", "reload", "同 A12", "70C641 正常装填完成时读取静态列并更新对应库存，打断另走冷却。脚本四参的一般映射未证实。"),
     784: ("未定位", "", "", "区别 A14", "未定位单技能移除的生命周期，不能把死亡或离场重置整仓当单项撤销。"),
-    785: ("沿用", "jobs/player.rs", "getSkillLoad", "同 A13", "728FD0 以技能编号取手雷库存。复用既有小写入口，保留脚本大写登记。"),
-    786: ("局部", "jobs/player.rs", "start_cool_time", "区别 A1247 开场冷却", "4DB550、5635D0 以等级和可选覆盖计算冷却。现有通知处理保留各职业已有覆盖，未添加默认脚本参数。"),
+    785: ("沿用", "jobs/gunner/shortcut.rs", "getSkillLoad", "同 A13", "728FD0 以技能编号取手雷库存。复用既有小写入口，保留脚本大写登记。"),
+    786: ("局部", "jobs/player/notifications.rs", "start_cool_time", "区别 A1247 开场冷却", "4DB550、5635D0 以等级和可选覆盖计算冷却。现有通知处理保留各职业已有覆盖，未添加默认脚本参数。"),
     787: ("局部", "character/casting.rs", "AddSetStatePacketActiveObject", "A1011", "状态 10 准备到期由控制席排队出手，接收席按通知推进。未确认可指定任意角色的两个参数。"),
     788: ("未定位", "", "", "区别 A68", "行走循环依赖地面材质和动作入口。未证实无参调用重播、切换或停止的条件。"),
     789: ("未定位", "", "", "区别 A729", "当前跑步入口、运动和输入逐帧处理由不同阶段执行，未定位此无参调用涵盖的阶段。"),
@@ -654,12 +655,12 @@ REVIEW = {
     791: ("未定位", "", "", "区别 A790", "单个技能路径的解析与缓存键没有原生对应，不能机械使用全局 ANI 目录。"),
     792: ("未定位", "", "", "区别 A770", "基础攻击可受基本指令、职业强制和动作限制，未定位专有总开关及其生命周期。"),
     793: ("未定位", "", "", "区别 A792、A1146", "写入基本攻击总开关的副作用未证实，不能覆盖按键组和状态允许表。"),
-    803: ("沿用", "jobs/priest/smasher.rs", "self.target", "无", "仅限虎袭。跟随先核实抓取阶段和目标身份，注销时清空。"),
+    803: ("沿用", "jobs/priest/common/smasher/mod.rs", "self.target", "无", "仅限虎袭。跟随先核实抓取阶段和目标身份，注销时清空。"),
     804: ("沿用", "jobs/player.rs", "s.contact", "无", "抓取接触传入组合标识，确认后记录。不能推广到其它职业。"),
-    805: ("已接入", "jobs/priest/smasher.rs", "self.hit_timer.isOnEvent", "同 A36、A43", "76DF76 至 76DF88 配置并启动 +345C。7624B2 取状态时钟，7624C4 检查后重置命中并重新排除被抓者。60 实例由 Smasher 持有，未暴露可任意改写的脚本指针。"),
-    806: ("沿用", "jobs/priest/smasher.rs", "self.phase", "无", "Phase 区分尝试、确认、冲刺和抛出，只有确认或冲刺可跟随。"),
+    805: ("已接入", "jobs/priest/common/smasher/mod.rs", "self.hit_timer.isOnEvent", "同 A36、A43", "76DF76 至 76DF88 配置并启动 +345C。7624B2 取状态时钟，7624C4 检查后重置命中并重新排除被抓者。60 实例由 Smasher 持有，未暴露可任意改写的脚本指针。"),
+    806: ("沿用", "jobs/priest/common/smasher/mod.rs", "self.phase", "无", "Phase 区分尝试、确认、冲刺和抛出，只有确认或冲刺可跟随。"),
     807: ("未定位", "", "", "区别 A742", "圣职者小写 getJumpAttackAni 未定位派生改写。基础动作表存在跳攻资源，不能证明专有对象的返回和缺省规则。"),
-    808: ("沿用", "jobs/priest/smasher.rs", "self.data[DASH_DURATION]", "A1048", "开始时读取静态列，冲刺期限和按键提前抛出各有判断。"),
+    808: ("沿用", "jobs/priest/common/smasher/mod.rs", "self.data[DASH_DURATION]", "A1048", "开始时读取静态列，冲刺期限和按键提前抛出各有判断。"),
     833: ("后期职业", "", "", "A1047 只提供等级列", "与 A612 同目标，名称大小写和受体不同，60 未确认复仇者。"),
     834: ("后期职业", "", "", "区别 A1047", "与 A614 同目标，不补造两参版本或当前技能。"),
     835: ("后期职业", "", "", "A1048 只提供静态列", "与 A615 同目标，显式技能号并不证明 60 存在该职业。"),
@@ -786,28 +787,29 @@ def ancestry(name, classes):
         path.append(name)
 
 
-def call_sites():
-    """仅取业务源码中唯一函数定义的直接调用候选，跳过测试目录、注释及内嵌测试。"""
+def call_sites(index):
+    """按可从业务入口到达的区间收集声明与调用。多个同名实现不推定受体。"""
     definitions, calls = Counter(), {}
-    for file in sorted((ROOT/"crates").glob("*/src/**/*.rs")):
-        if any("test" in part for part in file.relative_to(ROOT).parts):
-            continue
-        code = re.split(r"#\[cfg\(test\)\]\s*mod\s+\w+\s*\{", file.read_text(), maxsplit=1)[0]
-        for line in code.splitlines():
-            line = line.partition("//")[0]
-            definitions.update(re.findall(r"\bfn\s+(\w+)", line))
-            for name in re.findall(r"(?:\.|::)(\w+)\s*\(", line):
-                calls.setdefault(name, str(file.relative_to(ROOT)))
+    for file, unit in sorted(index.items()):
+        code = unit.business()
+        definitions.update(re.findall(r"\bfn\s+(\w+)", code))
+        for name in re.findall(r"(?:\.|::)(\w+)\s*\(", code):
+            calls.setdefault(name, str(file.relative_to(ROOT)))
     return {name: place for name, place in calls.items() if definitions[name] == 1}
 
 
-def reviewed(i):
+def reviewed(i, index=None):
     """复查人工指定的源文件与实际调用，声明或注释本身不能满足调用检查。"""
     state, source, name, related, gap = REVIEW[i]
     if source:
         package = "client" if source in ("assets.rs", "actor_view.rs", "window.rs", "cursor.rs", "controls.rs", "input.rs", "control_windows.rs", "scene.rs", "town.rs", "active_character.rs", "dungeon/training.rs", "game_ui/quickslot.rs") else "game"
         source = f"crates/{package}/src/{source}"
-        code = re.sub(r"//[^\n]*", "", (ROOT/source).read_text())
+        if index is None:
+            # 单项复核要重新读取当前调用，整表生成由同一份模块索引提供。
+            code = rust.mask((ROOT / source).read_text())
+        else:
+            require(ROOT / source in index, (i, source, "缺少模块挂接"))
+            code = index[ROOT / source].business()
         if i in (60, 806, 808):
             require(name in code, (i, source, name))
         else:
@@ -820,7 +822,8 @@ def build():
     rows, classes, globals_ = inventory()
     for key, review in review_adapters(rows).items():
         REVIEW.setdefault(key, review)
-    sites = call_sites()
+    index = rust.sources(ROOT)
+    sites = call_sites(index)
     methods, peers, duplicates = defaultdict(list), defaultdict(list), defaultdict(list)
     for r in rows:
         require(r["参考API名"] == expected_name(r["0627原名"]), r["编号"])
@@ -878,7 +881,7 @@ def build():
             state = "类索引"
         status = (state, "", ("同名待辨 "+" ".join(related) if related else ""), gap)
         if int(entry[1:]) in REVIEW:
-            status = reviewed(int(entry[1:]))
+            status = reviewed(int(entry[1:]), index)
         fields.update(zip(("迁移状态", "已核业务调用", "全局登记关系", "范围及缺口"), status))
         records.append(fields)
     return records, classes, methods
@@ -991,7 +994,7 @@ INTRO = """# 核心类与成员方法迁移清单
 - A572、A573、A581 至 A584 只处理 State 的可见、启用与布局坐标。取消输入、模态范围和视窗归属仍由 Scene 处理。坐标不使用世界对象的 A1018 和 A1019。
 - CNTimer 复用[恢复时钟](../resources/character-regeneration.md)和 4DB130 失败反馈。用 [.venv/bin/python -B tests/skill_architecture/timer_evidence.py](../../tests/skill_architecture/timer_evidence.py) 复跑 [66 条原版计时样本](timer-samples.json)，原计时逻辑只替换外部时钟。
 - 动画的 Proc 共用回拨检查与切帧，动作端收集进入帧，纯表现端不附加动作事件。IntervalTimer 首次检查才建基准，迟到时每次至多推进一个周期。原版 B2FA40、B2FA60、B2FA70、B2FAA0 的 [96 组操作](../pvf-script/evidence/interval-timer.json)与切帧测试独立复查。
-- A805 使用[虎袭的事件计时器](../../crates/game/src/jobs/priest/smasher.rs)。[76DF43 至 76DF88](../pvf-script/priest-physical.md#虎袭与身体碰撞)先排除被抓者，再以 S2 除 S3 的整数商设置间隔，后续次数上限为 S3 减一。7624C4 以当前状态时间检查一次，迟帧也不会重复清空命中历史。
+- A805 使用[虎袭的事件计时器](../../crates/game/src/jobs/priest/common/smasher/mod.rs)。[76DF43 至 76DF88](../pvf-script/priest-physical.md#虎袭与身体碰撞)先排除被抓者，再以 S2 除 S3 的整数商设置间隔，后续次数上限为 S3 减一。7624C4 以当前状态时间检查一次，迟帧也不会重复清空命中历史。
 - ObjectFlags 只借用调用现场的掩码值。伤害、方向、暴击和敌我保留本体与属性来源的选择。MapScene 的地面反投影复用既有滚动率、镜头及宽屏偏移。A101、A107 的统一登记次序尚未落实。
 - HitHistory 持有普通命中和重复时钟，CollisionHitHistories 先解析攻击者最终归属。AttackInfo 的替换只用于 85852B，装备追加和 ATK 声明仍按原有顺序装填。A1101 与 A1206 接入两个不同的命中字段。
 - HpState 区分当前值和死亡位。Master 管理换主复查和控制状态，Monster 管理同步重置与发布。PassiveObject 分别提供接收状态、直接父对象。职业的取消表及连按频率使用原有消费者。

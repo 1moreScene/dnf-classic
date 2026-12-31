@@ -162,7 +162,7 @@ class Swordman(unittest.TestCase):
         self.assertEqual(evidence['virtual']['0x650'], '0x780ed0')
         self.assertEqual(evidence['hitback_end'], 0x7885e9)
         # 比对全部武器、取剑顺序、主体下标、图层数量及深度，含未启用的 -1。
-        src = (ROOT/'crates/game/src/jobs/swordman/techniques/hundred.rs').read_text('utf8')
+        src = (ROOT/'crates/game/src/jobs/swordman/weapon_master/hundred/mod.rs').read_text('utf8')
         for name, address in [('WEAPONS', '0xdea130'), ('ORDER', '0xdea190'), ('MOTION', '0xdea1f0'),
                               ('COUNT', '0xdea208'), ('DEPTH', '0xdea220')]:
             with self.subTest(table=name):

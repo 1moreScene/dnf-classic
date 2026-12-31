@@ -5,6 +5,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+import tempfile
 import unittest
 
 from unicorn import UC_HOOK_CODE
@@ -239,7 +240,11 @@ class RandomShoot(unittest.TestCase):
 
     def test_rust(self):
         """实际运行所有对应测试，空匹配视为失败，宽屏帧和分段记录在独立目录。"""
-        base = ROOT / 'artifacts/at_ranger_dance'
+        # Canvas::save 拒绝覆盖旧图。每次复跑保留各自的宽屏帧，避免读到上次的报告。
+        output = ROOT / 'artifacts/at_ranger_dance'
+        output.mkdir(parents=True, exist_ok=True)
+        base = Path(tempfile.mkdtemp(prefix='replay-', dir=output))
+        print(base)
         env = dict(os.environ, RUST_MIN_STACK='16777216', DNF_AT_GUNNER_FRAMES=str(base / 'job5'),
                    DNF_GUNNER_FRAMES=str(base / 'job2'))
         paths = os.environ.get('DNF_AT_RANGER_DANCE_TEST_BINS', '')

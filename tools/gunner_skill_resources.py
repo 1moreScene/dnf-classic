@@ -24,11 +24,13 @@ def dependencies(pvf):
                   'character/gunner/effect/animation/musketdust/musketdustsmall4.ani',
                   'character/gunner/effect/animation/musketdust/musketdustlarge.ani'))
     sources = ROOT / 'crates/game/src'
-    for folder, names in [('jobs/gunner', ('punisher', 'heavy', 'ammo', 'ordnance', 'ordnance/spitfire', 'shooting')),
-                          ('passive_object', ('heavy', 'silver', 'grenade'))]:
-        for name in names:
-            code = (sources / folder / (name + '.rs')).read_text('utf8')
-            paths.update(re.findall(r'"((?:passiveobject|character)/[a-z0-9_./]+\.(?:ani|ptl))"', code))
+    skills = ('common/punisher', 'launcher/heavy', 'common/ammo', 'common/ordnance',
+              'spitfire/grenade', 'common/shooting')
+    files = [sources / 'jobs/gunner' / skill / 'mod.rs' for skill in skills]
+    files.extend(sources / 'passive_object' / (name + '.rs') for name in ('heavy', 'silver', 'grenade'))
+    for file in files:
+        code = file.read_text('utf8')
+        paths.update(re.findall(r'"((?:passiveobject|character)/[a-z0-9_./]+\.(?:ani|ptl))"', code))
     # 705710 以装备对应的三条 PTL 获取弹体。银弹附层仍然绘制原武器的弹体。
     paths.update(name.decode('ascii').lower() for name in
                  re.findall(rb'`([^`]+\.ptl)`', pvf.read('etc/gunnerdefaultguninfo.etc'), re.I))

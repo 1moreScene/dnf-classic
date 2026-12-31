@@ -22,7 +22,7 @@ SOURCES=[
     'crates/game/src/character/action_entry.rs','crates/game/src/character/skill_use.rs',
     'crates/game/src/combat/character_damage.rs','crates/game/src/combat/stuck_defense.rs',
     'crates/game/src/combat/damage_motion.rs','crates/game/src/jobs/swordman/runtime.rs',
-    'crates/client/src/hit_test.rs','crates/client/src/game_ui/status.rs',
+    'crates/client/src/diagnostics/hit.rs','crates/client/src/game_ui/status.rs',
     'crates/client/src/game_ui/mod.rs','crates/client/src/game_ui/item_inventory.rs',
     'crates/client/src/characters.rs','crates/client/src/town.rs','crates/server/src/player_store.rs',
     'crates/pvf/src/character.rs',
@@ -67,7 +67,7 @@ def matrix(tags,personal,speed_differences):
         '[hit recovery]':('普通受击硬直恢复；PVP 受击累计修正尚无活动对象连接',[21],['character/damage.rs','combat/damage_motion.rs']),
         '[jump power]':('普通跳跃浮空初速度',[],['character/action_entry.rs','physics.rs']),
         '[weight]':('跳跃/受击浮空初速度；不是背包当前负重',[],['character/action_entry.rs','character/damage.rs','physics.rs']),
-        '[stuck resistance]':('仅普通无追加 HitTest 命中分派；完整 STUCK/PVP 累计模块未接活动对象',[17],['crates/client/src/hit_test.rs','combat/stuck_defense.rs','combat/damage_motion.rs']),
+        '[stuck resistance]':('仅普通无追加 HitTest 命中分派；完整 STUCK/PVP 累计模块未接活动对象',[17],['crates/client/src/diagnostics/hit.rs','combat/stuck_defense.rs','combat/damage_motion.rs']),
     }
     for tag in tags:
         if tag in common:

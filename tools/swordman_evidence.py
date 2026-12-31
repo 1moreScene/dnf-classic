@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import struct
 
@@ -100,11 +102,8 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def build():
+def skill_index(path):
     """按剑魂的转职下标 1 和第一次觉醒列过滤，排除通用技能与其他职业的同号觉醒。"""
-    raw, _, _, offset = load_pe(ROOT / 'raw-exe/DNF.exe')
-    assert sha(raw) == EXE_HASH
-    path = ROOT / 'dnf-client/Script.pvf'
     pvf = Archive.open(path)
     strings = (path.parent/'Strings/skill.txt').read_bytes().decode('gbk')
     names = dict(line.split('>', 1) for line in strings.splitlines() if '>' in line)
@@ -139,13 +138,26 @@ def build():
             growth=growth, limit=limit, limits=first, second_limits=second,
             fitness=values('skill fitness growtype'), requires=values('pre required skill'),
             steal=values('steel learning skill'))
+    return dict(version=pvf.version, skills=skills, base=base, shared=shared, steal=steal)
+
+
+def build(original=None):
+    """显式指定原包时保留原始 PVF 指纹，同时逐项核对运行包的技能表和脚本摘要。"""
+    raw, _, _, offset = load_pe(ROOT / 'raw-exe/DNF.exe')
+    assert sha(raw) == EXE_HASH
+    runtime = ROOT / 'dnf-client/Script.pvf'
+    path = Path(original or os.environ.get('CITRIS_TEST_PVF') or runtime)
+    index = skill_index(path)
+    if not runtime.samefile(path):
+        installed = skill_index(runtime)
+        for key, data in index.items():
+            assert installed[key] == data, f'剑魂 {key} 与原包不一致'
 
     def word(va):
         """读回本版虚表和分派表中的四字节项。"""
         return struct.unpack_from('<I', raw, offset(va))[0]
 
-    return dict(exe_sha256=EXE_HASH, version=pvf.version, pvf_sha256=sha(path.read_bytes()),
-                skills=skills, base=base, shared=shared, steal=steal, overdrive=word(0xfe8958),
+    return dict(exe_sha256=EXE_HASH, **index, pvf_sha256=sha(path.read_bytes()), overdrive=word(0xfe8958),
                 tables={hex(start): [word(start + n*4) for n in range(count)]
                         for start, count in [(0xdea100, 8), (0xdea130, 24), (0xdea190, 24),
                                              (0xdea1f0, 6), (0xdea208, 6), (0xdea220, 24),
