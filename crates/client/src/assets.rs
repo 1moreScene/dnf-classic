@@ -407,8 +407,8 @@ pub struct Assets {
     pub(crate) item_icon_decorations: BTreeMap<u32, crate::game_ui::item_info::IconDecoration>,
     avatar_missing: std::collections::BTreeSet<String>,
     avatar_images: Option<BTreeMap<String, (PathBuf, String)>>,
-    // 正文淘汰后仍保留装扮包已占用的虚拟路径。
-    loaded_avatar_images: std::collections::BTreeSet<String>,
+    // 正文淘汰后仍按已读摘要判定装备图与后挂载的场景图能否共用。
+    loaded_avatar_images: BTreeMap<String, [u8; 32]>,
     localized_tables: std::cell::RefCell<BTreeMap<u32, BTreeMap<String, String>>>,
     /// 同一套 PVF 的转职与觉醒名称不会随帧改变，战场轮换显示时避免反复解析 CHR。
     job_titles: std::cell::RefCell<BTreeMap<(u8, u8, u8), String>>,
@@ -1038,8 +1038,9 @@ impl Assets {
             .and_then(|images| images.get(path))
         {
             let raw = Archive::open(file)?.read(path)?;
+            let digest = Sha256::digest(&raw);
             ensure!(
-                format!("{:x}", Sha256::digest(&raw)) == *hash,
+                format!("{digest:x}") == *hash,
                 "avatar IMG SHA256 mismatch: {path}"
             );
             self.images.insert(
@@ -1050,7 +1051,7 @@ impl Assets {
                     deferred: BTreeMap::new(),
                 },
             );
-            self.loaded_avatar_images.insert(path.to_owned());
+            self.loaded_avatar_images.insert(path.to_owned(), digest.into());
         }
         Ok(())
     }
@@ -1219,9 +1220,11 @@ impl Assets {
             return Ok(());
         }
         for (name, location) in &additions {
-            let compatible = self.image_sources.get(name).map_or_else(
-                || !self.images.contains_key(name) && !self.loaded_avatar_images.contains(name),
-                |existing| existing.sha256 == location.sha256,
+            let existing = self.image_sources.get(name).map(|source| &source.sha256)
+                .or_else(|| self.loaded_avatar_images.get(name));
+            let compatible = existing.map_or_else(
+                || !self.images.contains_key(name),
+                |hash| *hash == location.sha256,
             );
             ensure!(compatible, "ambiguous mounted IMG {name}");
         }

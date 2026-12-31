@@ -27,21 +27,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#BinDir}\dnf-client.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
-; 仅收录运行资源，不带开发机的键位、账号配置、锁文件和异常回归包。
-Source: "..\..\dnf-client\*.json"; DestDir: "{app}\dnf-client"; Flags: ignoreversion
-Source: "..\..\dnf-client\audio.xml"; DestDir: "{app}\dnf-client"; Flags: ignoreversion
-Source: "..\..\dnf-client\Script.pvf"; DestDir: "{app}\dnf-client"; Flags: ignoreversion
-Source: "..\..\dnf-client\ChannelScript.pvf"; DestDir: "{app}\dnf-client"; Flags: ignoreversion
-Source: "..\..\dnf-client\native\*.str"; DestDir: "{app}\dnf-client\native"; Flags: ignoreversion
-Source: "..\..\dnf-client\native\*.json"; DestDir: "{app}\dnf-client\native"; Flags: ignoreversion
-Source: "..\..\dnf-client\Strings\*.txt"; DestDir: "{app}\dnf-client\Strings"; Flags: ignoreversion
-Source: "..\..\dnf-client\Fonts\*.ttf"; DestDir: "{app}\dnf-client\Fonts"; Flags: ignoreversion
-Source: "..\..\dnf-client\Fonts\*.ttc"; DestDir: "{app}\dnf-client\Fonts"; Flags: ignoreversion
-Source: "..\..\dnf-client\Fonts\*.otf"; DestDir: "{app}\dnf-client\Fonts"; Flags: ignoreversion
-Source: "..\..\dnf-client\ImagePacks2\*.npk"; DestDir: "{app}\dnf-client\ImagePacks2"; Flags: ignoreversion
-Source: "..\..\dnf-client\SoundPacks\*.npk"; DestDir: "{app}\dnf-client\SoundPacks"; Flags: ignoreversion
-Source: "..\..\dnf-client\Music\*.ogg"; DestDir: "{app}\dnf-client\Music"; Flags: ignoreversion nocompression
-Source: "..\..\dnf-client\Video\ClassChange*.avi"; DestDir: "{app}\dnf-client\Video"; Flags: ignoreversion nocompression
+; 只读取本次构建的资源暂存目录。音乐和视频单独写入，避免重复压缩。
+Source: "{#AssetDir}\*"; DestDir: "{app}\dnf-client"; Excludes: "*.ogg,*.avi"; Flags: ignoreversion recursesubdirs
+Source: "{#AssetDir}\Music\*.ogg"; DestDir: "{app}\dnf-client\Music"; Flags: ignoreversion nocompression
+Source: "{#AssetDir}\Video\ClassChange*.avi"; DestDir: "{app}\dnf-client\Video"; Flags: ignoreversion nocompression
 
 [Icons]
 Name: "{group}\DNF Classic"; Filename: "{app}\dnf-client.exe"; WorkingDir: "{app}"; Check: not VerifyPackage

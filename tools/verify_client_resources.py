@@ -9,12 +9,14 @@ import sys
 import xml.etree.ElementTree as ET
 
 from version_manifest import DEFAULT_MANIFEST, ROOT, sha256
+from client_images import CLIENT, baseline, check_owners, rust_images, verify_images
 
 sys.path.insert(0, str(ROOT / "tests"))
 
 # 旧安装目录可以逐个生成这些副本的补充图包，最终校验仍要求全部存在。
 MAGE_IMAGES = ('mage', 'elementalist', 'summoner', 'battle-mage', 'witch')
 DUNGEON_IMAGE_SUPPLEMENTS = ('dungeon-fortress', 'dungeon-charnak', 'dungeon-antberr', 'dungeon-gbl',
+                              'dungeon-object-layers',
                               *MAGE_IMAGES)
 # 这些清单在选角、战斗和界面入口直接加载。独立校验，不改变旧地图生成器的去重范围。
 SKILL_GROUPS = ('priest_common', 'priest_awakening', 'crusader-blessings', 'priest-protection', 'priest_monk', 'crusader-attacks', 'priest_area', 'exorcist', 'gunner-skill', 'gunner-spitfire', 'at_spitfire', 'gunner-launcher', 'at_launcher', 'gunner-ranger-shot', 'at_ranger_dance', 'gunner_ranger_rapid', 'gunner-ranger-awakening', 'gunner-mechanic', 'at_mechanic', 'gunner-ranger-hawk', 'at_ranger_sonic', 'at_ranger', 'fighter-skill', 'nen-skill', 'striker-skill', 'grappler', 'brawler-skill')
@@ -82,15 +84,28 @@ def report_monster_gaps(gaps):
             print(f'  {owner} → {kind} 缺少 {value}')
 
 
-def check_dungeon_dependencies(root, manifests, audio, errors):
+def check_dungeon_dependencies(root, manifests, audio, errors, *, packaged=None):
     """从安装版 PVF 重新追踪地图音频和怪物动作，避免清单与抽取器同时漏项。"""
     from audit_death_actions import placements
     from reference_ani import parse
     from reference_pvf import Archive
 
     pvf = Archive.open(root / 'Script.pvf')
+    # 共用已打开的 PVF 展开怪物死亡图集编号。下面的进图依赖仍只接受进图时挂载的组。
+    if packaged is not None:
+        for name, sites in rust_images(pvf).items():
+            if name not in packaged:
+                errors.append(f'{min(sites)} 未打包 IMG {name}')
     mounted = {row['path'].lower().replace('\\', '/') for data in manifests.values()
                for package in data['packages'] for row in package['entries']}
+    if packaged is not None:
+        # 入口 MAP 遍历不包含 APC KEY、销毁回调和临时换装。按当前 PVF 复核实际取图链。
+        from battle_object_resources import dependencies
+        required, sources = dependencies(pvf)
+        for path in sorted(required - mounted):
+            errors.append(f'地图与战斗物件缺少 IMG {path}')
+        if sources != manifests['dungeon-object-layers'].get('scripts'):
+            errors.append('物件引用脚本已变更，请核对后运行 tools/battle_object_resources.py')
     scripts = manifests['dungeon-entry']['scripts']
     tags = {name for data in audio for name in data['tags']}
     absent = {name for data in audio for name in data.get('missing_roots', ())}
@@ -283,6 +298,11 @@ def verify(root, *, windows=False):
 
     required = {'town-disguise-resources.json', 'town-disguise-audio.json', 'ui-font.json', 'monster-hit-audio.json', 'dungeon-entry-audio.json', 'dungeon-entry-resources.json',
                 'Script.pvf', 'ChannelScript.pvf', 'native/ui-numbered-override.str'}
+    # 清单与它的所有 NPK 一起漏拷时，枚举安装目录找不到这组依赖。
+    image_table = baseline()
+    check_owners(image_table)
+    required.update(row.owner for row in image_table if row.mode != '内嵌')
+    image_packages = {row.package for row in image_table if row.mode != '内嵌'}
     required.update(f'{name}-resources.json' for name in DUNGEON_IMAGES)
     required.update(f'{name}-resources.json' for name in EXTRA_IMAGES)
     required.update(('class-change-video-resources.json', 'class-change-videos.json', 'class-change-video-audio.json'))
@@ -317,14 +337,20 @@ def verify(root, *, windows=False):
         path = root / name
         if not path.is_file():
             errors.append(f'{owner} 缺少 {name}')
-        elif sha256(path) != digest:
+        elif name not in image_packages and sha256(path) != digest:
             errors.append(f'{owner} 摘要不一致 {name}')
     check_audio(root, audio, errors)
-    if not errors:
-        report_monster_gaps(check_dungeon_dependencies(root, images, audio, errors))
     if errors:
         raise ValueError('\n'.join(errors))
-    print(f'已核验 {len(expected)} 份客户端素材')
+    # 图包的整包摘要、目录和逐条正文用相同的文件快照检查。
+    rows = verify_images(root, embedded=root == CLIENT.resolve(), expected=image_table)
+    packaged = {row.path for row in rows if row.mode != '内嵌'}
+    report_monster_gaps(check_dungeon_dependencies(root, images, audio, errors, packaged=packaged))
+    if errors:
+        raise ValueError('\n'.join(errors))
+    print(f'已核验 {len(expected)} 份客户端素材，{len(image_packages)} 个图包，'
+          f'{len(packaged)} 个 IMG 路径')
+    return image_packages
 
 
 if __name__ == '__main__':

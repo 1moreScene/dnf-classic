@@ -92,6 +92,8 @@ python -X utf8 tools/package_windows.py
 
 安装下文的 Python 开发依赖后运行 `python tools/verify_client_resources.py`。除核对图片包、音效包、音乐和字体的文件摘要外，还会从本机 Script.pvf 的地图重新查怪物、投掷物附层和声音。发布工具也会执行这项检查。
 
+查找某张图由哪个场景挂载、需要迁移哪个 NPK，请搜索[客户端 IMG 总表](docs/resources/client-img.tsv)。发行前和暂存后都核对这份表。[首轮 1,092 个候选的逐项判定](docs/resources/client-img-review.tsv)列出各自的脚本、Rust 调用位置和采用依据。旧目录缺少 `dungeon-object-layers-resources.json` 时，可从本机 Citris-60 运行 `python tools/battle_object_resources.py` 重建清单与图包。检查解包目录、核对来源和更新总表的方法见[客户端 IMG 审查记录](docs/resources/client-img.md)。
+
 如果迁移的旧版资源已有地下城入口清单，但缺少罗特斯音效或下列副本增量包，先配置本机 Citris-60，按顺序补齐。各组会复用已经打包的图像和声音。
 
 ```text

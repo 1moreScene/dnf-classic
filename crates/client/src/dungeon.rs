@@ -15,6 +15,8 @@ pub mod live_benchmark;
 #[cfg(test)]
 mod breakable_test;
 #[cfg(test)]
+mod object_images_test;
+#[cfg(test)]
 mod temple_map_test;
 #[cfg(test)]
 mod jungle_map_test;
@@ -311,17 +313,37 @@ pub(crate) fn pathgate_object(
     })
 }
 
-const MAP_RESOURCES: &[&str] = &[
+// 决斗场直接装入 MAP，不能依赖本次会话曾进过地下城。物件和职业动画会跨包取图。
+const SHARED_MAP_RESOURCES: &[&str] = &[
     "dungeon-resources.json",
     "minimap-resources.json",
-    "dungeon-minimap-resources.json",
     "dungeon-maps-resources.json",
-    "dungeon-room-edges-resources.json",
-    // MAP 的静态物件与怪物动作共用图集，建场景早于 RoomCombat 装载。
-    "dungeon-monster-objects-resources.json",
-    "dungeon-entry-resources.json",
-    "counted-gauge-resources.json",
+    "dungeon-breakable-resources.json",
+    "dungeon-mechanism-resources.json",
+    "dungeon-vehicle-resources.json",
+    "dungeon-tombstone-resources.json",
+    "dungeon-fairy-text.json",
+    "dungeon-sealed-resources.json",
+    // 元素黑洞持续层和女机械 G-0 导弹落地层复用死亡动作图集。
+    "dungeon-death-actions-resources.json",
+    // 精灵的发光装备、斩击、碎冰、破片与怪物及地图物件共用。
     "dungeon-event-resources.json",
+    "dungeon-underfoot-resources.json",
+    "dungeon-gbl-resources.json",
+    "dungeon-special-rooms-resources.json",
+    // 静态物件与怪物动作共用图集，建场景早于 RoomCombat 装载。
+    "dungeon-monster-objects-resources.json",
+    // 地图工厂、销毁派生物、临时装备及附层在创建场景和战斗对象时均可能取图。
+    "dungeon-object-layers-resources.json",
+    "dungeon-monster-sources-resources.json",
+    "dungeon-starfish-resources.json",
+    "dungeon-devices-resources.json",
+];
+
+const MAP_RESOURCES: &[&str] = &[
+    "dungeon-minimap-resources.json",
+    "dungeon-room-edges-resources.json",
+    "dungeon-entry-resources.json",
     "dungeon-noirpera-apc-resources.json",
     "mage-resources.json",
     "elementalist-resources.json",
@@ -330,26 +352,15 @@ const MAP_RESOURCES: &[&str] = &[
     "summoner-resources.json",
     // 水属性献祭的 6BC673 使用鬼剑士冰刃的三个公共 PTL，直接复用其 IMG。
     "asurawave-resources.json",
-    "dungeon-breakable-resources.json",
-    "dungeon-death-actions-resources.json",
-    "dungeon-mechanism-resources.json",
-    "dungeon-monster-sources-resources.json",
-    "dungeon-starfish-resources.json",
-    "dungeon-devices-resources.json",
     "dungeon-screaming-cave-resources.json",
-    "dungeon-underfoot-resources.json",
     "dungeon-fortress-resources.json",
     "dungeon-charnak-resources.json",
     "dungeon-antberr-resources.json",
-    "dungeon-gbl-resources.json",
-    "dungeon-sealed-resources.json",
-    "dungeon-special-rooms-resources.json",
-    "dungeon-vehicle-resources.json",
-    "dungeon-tombstone-resources.json",
-    "dungeon-fairy-text.json",
 ];
 
 const BATTLE_RESOURCES: &[&str] = &[
+    // +6AC 的余次、斗志等表盘由所有战斗场景绘制，与队中是否有魔道学者无关。
+    "counted-gauge-resources.json",
     "active-status-resources.json",
     "weakness-resources.json",
     "appendage-resources.json",
@@ -371,7 +382,7 @@ const BATTLE_RESOURCES: &[&str] = &[
 impl MapScene {
     /// 地下城及独立练习地图共用战斗场景的资源清单。
     fn mount_dungeon(assets: &mut Assets) -> Result<()> {
-        for &name in MAP_RESOURCES {
+        for &name in SHARED_MAP_RESOURCES.iter().chain(MAP_RESOURCES) {
             assets.mount(name)?;
         }
         Ok(())

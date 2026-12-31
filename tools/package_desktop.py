@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 
 from package_windows import ROOT, TARGET, VERSION, digest, verify_session
+from client_images import verify_images
 from verify_client_resources import verify as verify_resources
 
 OUTPUT = ROOT / "artifacts/release" / VERSION
@@ -23,8 +24,11 @@ PATTERNS = ["*.json", "Script.pvf", "ChannelScript.pvf", "audio.xml", "native/*.
 
 def stage_resources(dest, windows):
     """只复制游戏资源，排除本机字体路径、账号、锁、回归素材与旧包。"""
-    verify_resources(RESOURCES, windows=windows)
+    packages = verify_resources(RESOURCES, windows=windows)
     paths = {p for pattern in PATTERNS for p in RESOURCES.glob(pattern)}
+    # IMG 必须有可挂载的清单。不要把旧版残留的图包随新版本分发。
+    paths = {p for p in paths if p.parent.name != "ImagePacks2" or
+             p.relative_to(RESOURCES).as_posix() in packages}
     dialog = RESOURCES / "npc-dialog-font.json"
     if windows:
         profile = json.loads(dialog.read_bytes())
@@ -34,13 +38,6 @@ def stage_resources(dest, windows):
         paths.add(font)
     else:
         paths.discard(dialog)
-    manifests = [json.loads(p.read_bytes()) for p in paths if p.suffix == ".json"]
-    packages = {Path(entry["output"]).name for data in manifests if isinstance(data, dict)
-                for entry in data.get("packages", []) if "output" in entry}
-    entries = (p.name for p in (RESOURCES / "ImagePacks2").glob("dungeon_entry_*.npk"))
-    for name in ("dungeon_breakable_v3.npk", "dungeon_sealed.npk", *entries):
-        if name not in packages:
-            paths.discard(RESOURCES / "ImagePacks2" / name)
     for src in sorted(paths):
         destfile = dest / src.relative_to(RESOURCES)
         destfile.parent.mkdir(parents=True, exist_ok=True)
@@ -52,6 +49,8 @@ def stage_resources(dest, windows):
         else:
             shutil.copyfile(src, destfile)
         destfile.chmod(0o644)
+    # 从实际暂存目录重新打开 NPK，避免白名单、平台文件名或复制过程丢失整组 IMG。
+    verify_images(dest)
 
 
 def verify_files(source, installed):

@@ -304,32 +304,21 @@ impl DungeonScene {
         duration: u32,
         now: i32,
     ) -> Result<Self> {
-        for bundle in [
-            "dungeon-resources.json",
-            "minimap-resources.json",
-            "dungeon-maps-resources.json",
-            "dungeon-breakable-resources.json",
-            "dungeon-mechanism-resources.json",
-            "dungeon-vehicle-resources.json",
-            "dungeon-tombstone-resources.json",
-            "dungeon-fairy-text.json",
+        for bundle in SHARED_MAP_RESOURCES.iter().copied().chain([
             "dungeon-pvp-resources.json",
             "dungeon-pvp-objects-resources.json",
-            // MagicOnCharge.img 同时用于法师的地面蓄力，首次直接进入决斗场也要挂载。
-            "dungeon-sealed-resources.json",
             "pvp-ui-resources.json",
             "pvp-match-resources.json",
             "pvp-bar-resources.json",
             "pvp-90cn-resources.json",
-        ] {
+        ]) {
             assets.mount(bundle)?;
         }
         // 直接进入决斗场也要能解析战斗法师的 IMG。复用已打包的炫纹、流星闪影击和公共特效。
         if characters.values().any(|c| c.job==3 && c.grow_type()==3) {
             for bundle in [
                 "battle-mage-resources.json", "mage-resources.json", "skill-quickslot-resources.json",
-                "dungeon-noirpera-apc-resources.json", "dungeon-monster-objects-resources.json",
-                "dungeon-event-resources.json", "equipment-effect-resources.json",
+                "dungeon-noirpera-apc-resources.json", "equipment-effect-resources.json",
                 "hundredsword-resources.json", "illusion-resources.json",
             ] {
                 assets.mount(bundle)?;
@@ -339,10 +328,9 @@ impl DungeonScene {
         if characters.values().any(|c| c.job==3 && c.grow_type()==4) {
             for bundle in [
                 "witch-resources.json", "mage-resources.json", "elementalist-resources.json",
-                "common-skill-resources.json", "counted-gauge-resources.json",
-                "dungeon-noirpera-apc-resources.json", "dungeon-event-resources.json",
+                "common-skill-resources.json", "dungeon-noirpera-apc-resources.json",
                 "dungeon-monster-actions-resources.json", "dungeon-monster-equipment-resources.json",
-                "dungeon-monster-objects-resources.json", "dungeon-monsters-resources.json",
+                "dungeon-monsters-resources.json",
             ] {
                 assets.mount(bundle)?;
             }

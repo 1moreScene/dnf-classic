@@ -7,7 +7,7 @@ use dnf_game::character::movement::MovementDirection;
 impl DungeonScene {
     /// 后台预读与实际装载共用相同的战斗清单，新增图集只在原装载处登记。
     pub(crate) fn training_manifests(assets: &Assets) -> [Vec<&'static str>; 2] {
-        let map = assets.missing_manifests(&[MAP_RESOURCES]);
+        let map = assets.missing_manifests(&[SHARED_MAP_RESOURCES, MAP_RESOURCES]);
         let mut battle = assets.missing_manifests(&[
             BATTLE_RESOURCES,
             combat::COMBAT_RESOURCES,

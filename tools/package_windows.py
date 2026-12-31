@@ -27,10 +27,16 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def stage_windows_resources(folder):
+    """共用桌面资源暂存规则，延迟导入以便桌面脚本复用本模块的构建常量。"""
+    from package_desktop import stage_resources
+    assets = folder.resolve() / "dnf-client"
+    stage_resources(assets, True)
+    return assets
+
+
 def build(folder, compiler):
     """静态链接运行库，两端共用发布配置，安装程序只打包客户端。"""
-    from verify_client_resources import verify as verify_resources
-    verify_resources(ROOT / "dnf-client", windows=True)
     if not compiler:
         roots = [Path(os.environ["LOCALAPPDATA"]) / "Programs", Path(os.environ["ProgramFiles"])]
         if "ProgramFiles(x86)" in os.environ:
@@ -39,6 +45,7 @@ def build(folder, compiler):
         compiler = next((path for path in paths if path.is_file()), None)
     if not compiler:
         raise SystemExit("请用 --iscc 指定 Inno Setup 7 的 ISCC.exe")
+    assets = stage_windows_resources(folder)
     env = dict(os.environ, RUSTFLAGS="-C target-feature=+crt-static")
     subprocess.run(["cargo", "build", "--locked", "--release", "--target", TARGET,
                     "--target-dir", ROOT / "target", "-p", "dnf-client", "-p", "dnf-server",
@@ -47,7 +54,9 @@ def build(folder, compiler):
     shutil.copyfile(binaries / SERVER, folder / SERVER)
     print("正在编译安装包。", flush=True)
     subprocess.run([compiler, "/Q", f"/O{folder}", f"/DBinDir={binaries}",
-                    f"/DAppVersion={VERSION}", ROOT / "tools/windows/client.iss"], check=True)
+                    f"/DAssetDir={assets}", f"/DAppVersion={VERSION}",
+                    ROOT / "tools/windows/client.iss"], check=True)
+    return assets
 
 
 @contextmanager
@@ -76,10 +85,13 @@ def serve(exe, cwd, env, database):
             process.wait(timeout=10)
 
 
-def verify(folder):
+def verify(folder, *, assets=None):
     """验证单文件启动、PVF 全量读取、安装内容、跨目录 TLS、注册、入城和重启读档。"""
     with tempfile.TemporaryDirectory(prefix="dnf-release-") as work:
         root = Path(work)
+        # --verify-only 重新暂存，避免复用旧包，也不能让当前工作目录成为资源后备位置。
+        if assets is None:
+            assets = stage_windows_resources(root / "expected")
         app = root / "客户端 安装"
         server = root / "服务端" / SERVER
         server.parent.mkdir()
@@ -87,10 +99,8 @@ def verify(folder):
         print("正在临时安装并核对发布文件。", flush=True)
         subprocess.run([folder / INSTALLER, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
                         "/VERIFYPACKAGE=1", f"/DIR={app}"], cwd=root, check=True, timeout=300)
-        source = ROOT / "dnf-client"
-        expected = {p.relative_to(ROOT): p for p in source.rglob("*") if p.is_file()
-                    and "regression" not in p.relative_to(source).parts
-                    and p.suffix.lower() not in {".cfg", ".lock", ".keyset"}}
+        expected = {Path("dnf-client") / p.relative_to(assets): p
+                    for p in assets.rglob("*") if p.is_file()}
         installed = {p.relative_to(app) for p in app.rglob("*") if p.is_file()}
         diff = installed ^ (expected.keys() | {Path("LICENSE"), Path("dnf-client.exe")})
         if diff:
@@ -178,8 +188,8 @@ def main():
     OUTPUT.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUTPUT.parent) as work:
         stage = Path(work)
-        build(stage, args.iscc)
-        verify(stage)
+        assets = build(stage, args.iscc)
+        verify(stage, assets=assets)
         hashes = "".join(f"{digest(stage / name)}  {name}\n" for name in (INSTALLER, SERVER))
         (stage / "SHA256SUMS.txt").write_text(hashes, "ascii")
         for name in (INSTALLER, SERVER, "SHA256SUMS.txt"):
