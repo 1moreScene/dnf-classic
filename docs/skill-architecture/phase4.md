@@ -45,12 +45,12 @@
 
 | 所属定义 | 发送与接收 | 四字节实际消费者 |
 |---|---|---|
-| [launcher_cannon::ID](../../crates/game/src/jobs/gunner/shooting/launcher_cannon.rs) | take_cannon_release → receive_cannon_release | 发射时刻，检查武器动作、拔枪时长和是否已松键 |
-| [spitfire_napalm::NAPALM](../../crates/game/src/jobs/gunner/shooting/spitfire_napalm.rs) | take_napalm_release → receive_napalm_release | 男女弹药各自的蓄力释放时刻，已释放不得重复 |
-| [ranger_awakening::DESPERADO](../../crates/game/src/jobs/gunner/ranger_awakening.rs) | take_desperado_speed → receive_desperado_speed | 单精度倍率，核对阶段与有限值 |
+| [launcher_cannon::ID](../../crates/game/src/jobs/gunner/launcher/cannon/mod.rs) | take_cannon_release → receive_cannon_release | 发射时刻，检查武器动作、拔枪时长和是否已松键 |
+| [spitfire_napalm::NAPALM](../../crates/game/src/jobs/gunner/spitfire/napalm/mod.rs) | take_napalm_release → receive_napalm_release | 男女弹药各自的蓄力释放时刻，已释放不得重复 |
+| [ranger_awakening::DESPERADO](../../crates/game/src/jobs/gunner/ranger/awakening/mod.rs) | take_desperado_speed → receive_desperado_speed | 单精度倍率，核对阶段与有限值 |
 | [monk::MACHINE_GUN_JAB](../../crates/game/src/jobs/priest/monk/input.rs) | take_machine_jab → receive_machine_jab | 蓝拳刺拳猛击第一段的单精度频率，与枪手尼尔狙击同号 |
-| [broom::BLACK_MANTLE](../../crates/game/src/jobs/mage/witch/broom.rs) | take_broom_effects → receive_mantle | 暗影斗篷的目标双标识，交给扫把原捕获检查 |
-| [striker_combo::BEAT](../../crates/game/src/jobs/fighter/striker_combo/peer.rs) | take_random_kick → receive_random_kick | 两个 WORD 分别为速度和次数，按技能列核界 |
+| [broom::BLACK_MANTLE](../../crates/game/src/jobs/mage/witch/broom/mod.rs) | take_broom_effects → receive_mantle | 暗影斗篷的目标双标识，交给扫把原捕获检查 |
+| [striker_combo::BEAT](../../crates/game/src/jobs/fighter/striker/combo/peer.rs) | take_random_kick → receive_random_kick | 两个 WORD 分别为速度和次数，按技能列核界 |
 | [teana::TEANA](../../crates/game/src/jobs/mage/battle_mage/teana/combat.rs) | take_teana_effects → receive_bellatrix_swing | 挥击的目标双标识，要求变身与对应动作 |
 
 门控也使用同一批定义。枪手 28 的两个开火技能从 shooting 引出原有标识，54 和 98 从 launcher_satellite::LASER、at_spitfire::EMP 判断当前实例。在场分支用 robots::RX78、AMMUNITION、GRENADE_SKILLS、机械指令、空投、战术技能和 G 系列的自身定义。RX78 的技能号与斗志之歌的机器人模板号分开。魔法师空中输入读取 GetSkill 和 isSealFunction，IsCommandEnable 代表当前状态的允许位，不能代替指令封印。
@@ -61,7 +61,7 @@ B48、B110 的技能变更与 B112、B155、B162 的创建、物件参数分别�
 
 本机改前双端复现过这样的失败。发送方先后进入 28 和 8，观察席两次收包间隔多出一帧，用观察席的读条剩余量复算会拒绝控制席的合法 15h。即使 1Ah 和 15h 在同一个聚合包里也会发生。原版报文未携带前两个状态之间的实际间隔。
 
-项目的[发射与接收](../../crates/game/src/jobs/gunner/shooting/spitfire_napalm.rs)共用 ChargeTime::resolve、修正后的技能列及 matches_creation。先验原包。仅三项插值字段不符时，按本次总读条、武器拔枪时间和已收到的松手时刻求允许区间，三个 WORD 必须由同一个毫秒值同时给出。其余列、PTL、职业、席位、身份和重复检查保持原约束。已播放枪口光时只保存这一次发射的校验资料，收到物件后取走。上述区间验证属于项目的接收约束。未证实 60 原件会做相同的反向校验，也不能从量化后的三个 WORD 唯一还原发射端时钟。
+项目的[发射与接收](../../crates/game/src/jobs/gunner/spitfire/napalm/mod.rs)共用 ChargeTime::resolve、修正后的技能列及 matches_creation。先验原包。仅三项插值字段不符时，按本次总读条、武器拔枪时间和已收到的松手时刻求允许区间，三个 WORD 必须由同一个毫秒值同时给出。其余列、PTL、职业、席位、身份和重复检查保持原约束。已播放枪口光时只保存这一次发射的校验资料，收到物件后取走。上述区间验证属于项目的接收约束。未证实 60 原件会做相同的反向校验，也不能从量化后的三个 WORD 唯一还原发射端时钟。
 
 ## 清单怎样验收
 

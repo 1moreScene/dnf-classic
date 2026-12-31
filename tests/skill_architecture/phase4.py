@@ -82,11 +82,13 @@ def verify_callback_links(rows):
     """从生产职责反查原 B 号，再校验拼写与消费。相同名称不能自行增加登记号。"""
     jobs = ROOT / 'crates/game/src/jobs'
     for file, ids in (
-        ('fighter/callbacks.rs', (51, 97, 105, 107, 130, 134)),
-        ('gunner/callbacks.rs', (48, 110, 122, 130, 134)),
+        ('fighter/callbacks.rs', (51, 97, 105, 107, 122, 130, 134)),
+        ('gunner/callbacks.rs', (48, 51, 110, 122, 130, 134)),
+        ('priest/callbacks.rs', (122, 130, 134)),
         ('mage/callbacks.rs', (48, 51, 110, 130, 134)),
         ('swordman/callbacks.rs', (51, 122, 130)),
         ('priest/monk/objects.rs', (105,)),
+        ('priest/exorcist/mastery/mod.rs', (105,)),
     ):
         path = jobs / file
         linked = set()
@@ -117,30 +119,36 @@ def verify_calls():
     obj = game / 'passive_object.rs'
     lifecycle = game / 'passive_object/lifecycle.rs'
     for path, name, calls in (
-        (player, 'load_job_in_mode', ['gunner::Actions::load']),
-        (player, 'body_hit_callback', ['s.onAttack_Monk', 'self.dance_contact',
+        (jobs / 'player/load.rs', 'load_job_in_mode', ['gunner::Actions::load']),
+        (player, 'body_hit_callback', ['self.priest_actions.onAttack_Priest', 'self.dance_contact',
                                        'f.onBeforeAttack_Fighter', 'f.onAttack_Fighter']),
-        (player, 'receive_hit_appendages', ['self.crisis_hit', 'brawler::on_hit', 'barrier_hit']),
+        (player, 'receive_hit_appendages', ['self.crisis_hit', 'f.blood.on_hit', 'barrier_hit']),
         (jobs / 'fighter/callbacks.rs', 'onBeforeAttack_Fighter', ['self.striker.before', 'spike_contact_damage']),
         (jobs / 'fighter/callbacks.rs', 'onAttack_Fighter', ['adjust_distance', 'crash_contact', 'self.striker.contact']),
+        (jobs / 'priest/exorcist/mastery/mod.rs', 'onAttack_Priest',
+         ['s.onAttack_Monk', 'self.exorcist_mastery.priest_weapon_hit', 'self.exorcist_mastery.expect_priest_damage']),
         (jobs / 'priest/monk/objects.rs', 'onAttack_Monk', ['sidewind_contact', 'body_hit', 'hurricane_roll_hit', 'pursuit']),
-        (player, 'receive_state', ['self.gunner_actions.validate_state', 'self.runtime.suspend_hit_pause_for_state',
+        (jobs / 'player/state.rs', 'receive_state', ['self.gunner_actions.validate_state', 'self.runtime.suspend_hit_pause_for_state',
                                    'self.receive_state_entry']),
-        (player, 'receive_state_entry', ['s.onEndState_Casting', 's.onEndState_Swordman', 'self.gunner_actions.onEndState_Gunner',
-                                        'self.gunner_actions.onSetState_Gunner', 'fighter.onSetState_Fighter',
-                                        'mage.onSetState_Casting']),
-        (player, 'finish_state', ['fighter.onAfterSetState_Fighter']),
-        (player, 'update', ['self.gunner_actions.onProc_Gunner', 's.onProc_Swordman',
+        (jobs / 'player/state.rs', 'receive_state_entry', ['s.onEndState_Casting', 's.onEndState_Swordman', 'self.gunner_actions.onEndState_Gunner',
+                                        'fighter.onSetState_Throw', 'self.gunner_actions.onSetState_Gunner', 'fighter.onSetState_Fighter',
+                                        'mage.onSetState_Mage']),
+        (jobs / 'mage/common/native/mod.rs', 'onSetState_Mage', ['self.onSetState_Casting']),
+        (jobs / 'player/state.rs', 'finish_state', ['fighter.onAfterSetState_Fighter']),
+        (jobs / 'player/update.rs', 'update', ['self.gunner_actions.onProc_Gunner', 'self.priest_actions.onProc_Priest', 's.onProc_Swordman',
                             'self.gunner_actions.process', 'mage.onProc_Mage', 'fighter.onProc_Fighter']),
-        (player, 'leave_room_objects', ['mage.onEndMap_Mage', 'f.onEndMap_Fighter', 's.onEndMap_Swordman']),
+        (jobs / 'player/room.rs', 'leave_room_objects', ['mage.onEndMap_Mage', 'f.onEndMap_Fighter', 'self.gunner_actions.onEndMap_Gunner', 's.onEndMap_Swordman']),
         (jobs / 'gunner/callbacks.rs', 'validate_state', ['GetSkillLevel']),
         (jobs / 'swordman/callbacks.rs', 'onEndState_Swordman', ['letprevious=GetState', 'GetSkillLevel', 'ifstate!=GetState']),
-        (ROOT / 'crates/client/src/dungeon/party.rs', 'receive_inner', ['dispatch_character_effect']),
-        (player, 'receive_skill_effect', ['self.onChangeSkillEffect_Gunner', 'self.onChangeSkillEffect_Mage']),
+        (ROOT / 'crates/client/src/dungeon/party.rs', 'receive_inner', ['self.combat.battle.receive_remote_skill_effect']),
+        (ROOT / 'crates/game/src/dungeon/battle/peer/skill_effect.rs', 'receive_remote_skill_effect',
+         ['dispatch_profession_effect', 'player.receive_object_effect', 'self.receive_apc_object_effect',
+          'dispatch_target_effect', 'dispatch_character_effect']),
+        (jobs / 'player/notifications.rs', 'receive_skill_effect', ['self.gunner_actions.onChangeSkillEffect_Gunner', 'mage.onChangeSkillEffect_Mage']),
         (jobs / 'gunner/spitfire/mod.rs', 'receive_c4_effect', ['t.c4.onChangeSkillEffect_C4Remote']),
-        (jobs / 'gunner/shooting/spitfire_napalm.rs', 'receive_napalm',
-         ['g.fire_napalm', 'expected.accepts', '.skill_motion']),
-        (jobs / 'gunner/shooting/spitfire_napalm.rs', 'fire_napalm',
+        (jobs / 'gunner/spitfire/napalm/mod.rs', 'receive_napalm',
+         ['self.fire_napalm', 'expected.accepts', '.skill_motion']),
+        (jobs / 'gunner/spitfire/napalm/mod.rs', 'fire_napalm',
          ['.packet', 'launch.accepts', '.seek_frame', 'self.revolver_flash', 'world.skill_motion']),
         (obj, 'update_on_map', ['self.advance_action_events']),
         (obj, 'advance_with_source', ['self.retire_objects']),
@@ -154,8 +162,14 @@ def verify_calls():
         (game / 'combat/hit_receive.rs', 'receive_hit', ['HitCallback::dispatch', 'environment.target_is_active',
                                                         'environment.character_hit_effects', 'environment.character_hit_finished']),
     ):
-        start, = api.definitions(path)[name]
         lines = path.read_text().splitlines()
+        if name == 'receive_napalm':
+            # 角色只选枪手，真正的分段、校验与消费在 Gunner 同名方法。
+            outer, start = api.definitions(path)[name]
+            prefix = ''.join(lines[outer-1:lines.index('    }', outer)])
+            api.require(prefix.count('g.receive_napalm(') == 1 and 'self.gunner.as_mut()' in prefix, name)
+        else:
+            start, = api.definitions(path)[name]
         indent = re.match(r'\s*', lines[start-1])[0]
         end = lines.index(indent+'}', start)
         body = ''.join(line.partition('//')[0] for line in lines[start-1:end])
@@ -172,31 +186,56 @@ def verify_effects():
     """核对角色四字节路径只借用职业技能标识。实际有效性仍由职业的原接收方法判定。"""
     jobs = ROOT / 'crates/game/src/jobs'
     code = (jobs / 'player/skill_effect.rs').read_text()
-    api.require(not re.search(r'^\s*\d+\s*=>', code, re.M), '角色分派重复登记了技能编号')
+    # 附加区字节数允许按协议定宽匹配，技能编号仍须由职业常量选择。
+    widths = re.findall(r'match data\.len\(\) \{(.*?)^    \}', code, re.M | re.S)
+    api.require(len(widths) == 1 and re.findall(r'^        (\d+)\s*=>', widths[0], re.M) == ['10', '6'], '回复与吸收宽度')
+    checked = code.replace(widths[0], re.sub(r'^        (?:10|6)\s*=>', '', widths[0], flags=re.M))
+    api.require(not re.search(r'^\s*\d+\s*=>', checked, re.M), '角色分派重复登记了技能编号')
     for key, handler, sender, symbol in (
-        ('gunner::LAUNCHER_CANNON', 'receive_cannon_release', 'gunner/shooting/launcher_cannon', 'ID'),
-        ('gunner::NAPALM', 'receive_napalm_release', 'gunner/shooting/spitfire_napalm', 'NAPALM'),
-        ('gunner::ranger_awakening::DESPERADO', 'receive_desperado_speed', 'gunner/ranger_awakening', 'DESPERADO'),
+        ('gunner::LAUNCHER_CANNON', 'receive_cannon_release', 'gunner/launcher/cannon/mod', 'ID'),
+        ('gunner::NAPALM', 'receive_napalm_release', 'gunner/spitfire/napalm/mod', 'NAPALM'),
+        ('gunner::ranger_awakening::DESPERADO', 'receive_desperado_speed', 'gunner/ranger/awakening/mod', 'DESPERADO'),
         ('monk::MACHINE_GUN_JAB', 'receive_machine_jab', 'priest/monk/input', 'MACHINE_GUN_JAB'),
         ('broom::BLACK_MANTLE', 'receive_mantle', 'mage/witch/broom/dark', 'BLACK_MANTLE'),
-        ('striker_combo::BEAT', 'receive_random_kick', 'fighter/striker_combo/beat', 'BEAT'),
+        ('striker_combo::BEAT', 'receive_random_kick', 'fighter/striker/beat/mod', 'BEAT'),
         ('teana::TEANA', 'receive_bellatrix_swing', 'mage/battle_mage/teana/combat', 'TEANA'),
     ):
         api.require(code.count(handler) == 1 and re.search(re.escape(key)+r' => [^\n]*'+handler, code), key)
         source = (jobs / (sender+'.rs')).read_text()
         production = re.sub(r'//[^\n]*', '', source)
         api.require(re.search(r'(?:skill:\s*|notify\(r,\s*)'+symbol+r' as u8', production), sender)
-        target = {'receive_random_kick': 'fighter/striker_combo/peer',
-                  'receive_mantle': 'player'}.get(handler, sender)
+        target = {'receive_random_kick': 'fighter/striker/combo/peer',
+                  'receive_mantle': 'player/notifications'}.get(handler, sender)
         path = jobs / (target+'.rs')
-        start, = api.definitions(path)[handler]
         lines = path.read_text().splitlines()
+        # 角色只借出所需字段。先验外层唯一交付，再在实际消费方法验证技能号、载荷与身份。
+        consumers = {
+            'receive_cannon_release': 'receive_cannon_release',
+            'receive_desperado_speed': 'receive_desperado_speed',
+            'receive_napalm_release': 'receive_napalm_release',
+            'receive_machine_jab': 'onChangeSkillEffect_MachineGunJab',
+            'receive_random_kick': 'onChangeSkillEffect_RandomKick',
+        }
+        consumer = consumers.get(handler)
+        positions = api.definitions(path)[handler]
+        if consumer:
+            if consumer == handler:
+                outer, start = positions
+            else:
+                outer, = positions
+                start, = api.definitions(path)[consumer]
+            prefix = ''.join(lines[outer-1:lines.index('    }', outer)])
+            api.require('SkillEffectPacket<4>' in prefix and prefix.count('.'+consumer+'(') == 1, handler)
+        else:
+            start, = positions
         end = lines.index('    }', start)
         body = ''.join(lines[start-1:end])
         api.require('SkillEffectPacket<4>' in body, handler)
+        if consumer:
+            api.require('IsMyControlObject(' in body and 'network_identity' in body, handler)
         if handler == 'receive_mantle':
             api.require('mage.broom.receive(' in body, handler)
-            body = (jobs / 'mage/witch/broom.rs').read_text()
+            body = (jobs / 'mage/witch/broom/mod.rs').read_text()
             api.require('(BLACK_MANTLE, [a, b, c, d])' in body, handler)
         else:
             api.require(re.search(r'\.skill\)?\s*!=\s*'+symbol+r'\b', body), handler)

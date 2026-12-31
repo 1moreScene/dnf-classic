@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
 import skill_capabilities
 import skill_globals
+from skill_sources import mask
 
 
 def branch(lines, start, end, marker):
@@ -24,9 +25,12 @@ def main():
     found, _ = skill_globals.definitions(items)
     calls = skill_globals.consumers(found)
     source = ROOT / 'crates/game/src'
-    for file in ('jobs/basic.rs', 'jobs/melee.rs', 'jobs/player.rs'):
-        for line in (source/file).read_text().splitlines():
-            if re.search(r'HardAttack|SingleKick|FastKnee|Windmill|AirRaid|HARD_ATTACK|SINGLE_KICK|FAST_KNEE', line.partition('//')[0]):
+    files = ['jobs/basic.rs', 'jobs/melee.rs', 'jobs/player.rs']
+    files.extend(path.relative_to(source) for path in sorted((source / 'jobs/player').rglob('*.rs'))
+                 if not path.name.endswith('_test.rs'))
+    for file in files:
+        for line in mask((source/file).read_text()).splitlines():
+            if re.search(r'HardAttack|SingleKick|FastKnee|Windmill|AirRaid|HARD_ATTACK|SINGLE_KICK|FAST_KNEE', line):
                 raise ValueError(f'{file} 仍直接分派职业动作 {line}')
 
     # 每个分支只检查它负责的字段。共享请求、动作安装和指令更新在真正写入的地方核查。
@@ -42,16 +46,16 @@ def main():
         ('jobs/gunner/common/fast_knee/mod.rs', 'onSetState_FastKnee', 'A1010 A1332 A1047 A1172 A1206'),
         ('jobs/gunner/common/fast_knee/mod.rs', 'frame_commands', 'A1010 A1026'),
         ('jobs/gunner/common/mod.rs', 'apply_triple_clutch', 'A1096 A1047'),
-        ('jobs/gunner/at_ranger_sonic.rs', 'contact', 'A1026 A1010 A1049'),
-        ('jobs/gunner/at_ranger_sonic.rs', 'enter', 'A1096 A1048 A1094 A1016 A1166 A1084'),
-        ('jobs/gunner/shooting.rs', 'enter', 'A1096 A1048'),
+        ('jobs/gunner/ranger/sonic/mod.rs', 'contact', 'A1026 A1010 A1049'),
+        ('jobs/gunner/ranger/sonic/mod.rs', 'enter', 'A1096 A1048 A1094 A1016 A1166 A1084'),
+        ('jobs/gunner/common/shooting/mod.rs', 'enter', 'A1096 A1048'),
         ('character/motion_player.rs', 'seek_frame', 'A1046'),
-        ('jobs/gunner/shooting.rs', 'install_shot', 'A1096 A1100 A1098 A1097 A1047 A1095 A1094'),
+        ('jobs/gunner/common/shooting/mod.rs', 'install_shot', 'A1096 A1100 A1098 A1097 A1047 A1095 A1094'),
         ('jobs/basic.rs', 'multiply_skill_damage', 'A1086 A1185 A1083'),
         ('skill/commands.rs', 'sync_command_state', 'A1146'),
         ('character/skill_availability.rs', 'set_basic_enabled', 'A1146'),
         ('jobs/player.rs', 'start', 'A1346 A1043 A1071'),
-        ('jobs/player.rs', 'update', 'A1010 A1012 A1071 A1026 A1011'),
+        ('jobs/player/update.rs', 'update', 'A1010 A1012 A1071 A1026 A1011'),
     ]
     for file, symbol, keys in checks:
         path = source/file
@@ -70,7 +74,7 @@ def main():
                 raise ValueError('未找到近战结束检查')
         if symbol == 'install_shot':
             start, end = branch(lines, start, end, r'else if skill\s*==\s*Some\(LIFT_SHOT\)')
-        if symbol == 'enter' and file.endswith('/shooting.rs'):
+        if symbol == 'enter' and file.endswith('/shooting/mod.rs'):
             start, end = branch(lines, start, end, r'\+ if skill\s*==\s*Some\(LIFT_SHOT\)')
         if symbol in ('install_shot', 'onSetState_FastKnee'):
             if not any('apply_triple_clutch(' in line.partition('//')[0] for line in lines[start-1:end]):

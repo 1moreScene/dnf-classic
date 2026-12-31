@@ -4,6 +4,7 @@ import re
 import sys
 
 from phase4 import ROOT, api
+from skill_sources import mask
 
 SRC = ROOT / 'crates/game/src/jobs'
 UPPER = 'swordman/common/upper_slash/mod'
@@ -14,24 +15,30 @@ TACTICAL = 'gunner/spitfire/mod'
 ACTIONS = 'gunner/callbacks'
 
 
-def position(file, function):
-    """调用点只取指定文件与函数的生产代码行，排除声明和行尾注释。"""
+def position(file, function, *, owner=None):
+    """按文件及可选的 impl 定位生产实现。空受体限定模块函数，排除同名转发。"""
     path = SRC / (file + '.rs')
-    start, = api.definitions(path)[function]
-    lines = path.read_text().splitlines()
+    lines = mask(path.read_text()).splitlines()
+    candidates = api.definitions(path)[function]
+    if owner == '':
+        candidates = [n for n in candidates if not lines[n - 1][0].isspace()]
+    elif owner:
+        blocks = [(n, lines.index('}', n)) for n, line in enumerate(lines) if line == f'impl {owner} {{']
+        candidates = [n for n in candidates if any(a < n - 1 < b for a, b in blocks)]
+    start, = candidates
     indent = re.match(r'\s*', lines[start - 1])[0]
     stop = lines.index(indent + '}', start)
     return (f'{path.relative_to(ROOT)}:{start}#{function}',
-            [(n + 1, lines[n].partition('//')[0]) for n in range(start, stop)])
+            [(n + 1, lines[n]) for n in range(start, stop)])
 
 
 def calls(rows):
     """从 0627 原名和动态后缀反查每个动作，限定实际分派所在函数。"""
     for name, source, inputs, enter, tick, leave in (
-        ('UpperSlash', UPPER, ('swordman', 'process'), ('swordman/attack', 'enter_common'),
+        ('UpperSlash', UPPER, ('swordman/mod', 'process'), ('swordman/attack', 'enter_common'),
          ('swordman/attack', 'advance_attack'), ('swordman/attack', 'leave_attack')),
         ('GaebolgPunch', PUNCH, (ACTIONS, 'process'), (ACTIONS, 'onSetState_Gunner'),
-         (ACTIONS, 'onProc_Gunner'), ('gunner/mechanic/awakening', 'transition')),
+         (ACTIONS, 'onProc_Gunner'), ('gunner/mechanic/awakening/mod', 'transition')),
         ('C4Remote', C4, (TACTICAL, 'process'), (TACTICAL, 'enter'),
          (TACTICAL, 'advance'), (TACTICAL, 'transition')),
     ):

@@ -31,10 +31,10 @@
 
 ## 上挑　鬼剑士 46
 
-- [职业输入](../../crates/game/src/jobs/swordman.rs)收回攻击子状态、武器和血之狂暴的组合解释。角色通过 CharacterJob 使用 A148、A751 与 B10、B11 所对应的攻击下标和取消帧。职业续段、普通鬼斩、上挑保持原先的尝试次序。复用同一次攻击键采样。78FF63…790063 只有地面许可且不在上挑子状态时才匹配。匹配后再构造参数并走 `request_matched_skill`，保留强制上挑 48 的许可。
+- [职业输入](../../crates/game/src/jobs/swordman/mod.rs)收回攻击子状态、武器和血之狂暴的组合解释。角色通过 CharacterJob 使用 A148、A751 与 B10、B11 所对应的攻击下标和取消帧。职业续段、普通鬼斩、上挑保持原先的尝试次序。复用同一次攻击键采样。78FF63…790063 只有地面许可且不在上挑子状态时才匹配。匹配后再构造参数并走 `request_matched_skill`，保留强制上挑 48 的许可。
 - [动作入口](../../crates/game/src/jobs/swordman/attack.rs)收到 28 和 `[2,46]`，执行普通攻击 8，确认仍用 28。普通攻击、里鬼和上挑分开记录。78FE6E、79ADDC 的短剑追加与 05h 重放共用精通静态列 2 和技能 27 的判定，取消及双刀接触由职业内的实际子状态决定。
 - [UpperSlashState](../../crates/game/src/jobs/swordman/common/upper_slash/mod.rs)沿用 79D14A…79D2AE，安装实际 ATK 时使用 A1090，读取 A1095、A1094、A1047，按 A1098、A1097 写浮空和击退。7878B2…787962 仍按武器缩放两层，帧 2 解霸体，首次达到帧 3 添加第一层。A1022 对应伤害类型切换。离开与同号重入均清旧层，命中停顿不回拨新动作。
-- [新增用例](../../crates/game/src/jobs/swordman/techniques/upper_slash_test.rs)核对五种武器、错误确认号、原声音、停顿、重入和返回普攻。改前对空参数同号重入会报错，此时已清旧附层，职业子状态暂留。测试区分该既有行为与撤旧动作前预检的盖波加。原件探针另测六种武器输入、各等级、修正、越帧、提前中止与异常除数。参见[鬼剑士](../pvf-script/swordman.md)和[武器精通](../pvf-script/mastery-actions.md)。
+- [新增用例](../../crates/game/src/jobs/swordman/common/upper_slash/action_test.rs)核对五种武器、错误确认号、原声音、停顿、重入和返回普攻。改前对空参数同号重入会报错，此时已清旧附层，职业子状态暂留。测试区分该既有行为与撤旧动作前预检的盖波加。原件探针另测六种武器输入、各等级、修正、越帧、提前中止与异常除数。参见[鬼剑士](../pvf-script/swordman.md)和[武器精通](../pvf-script/mastery-actions.md)。
 
 ## 盖波加之拳　男枪手 67
 

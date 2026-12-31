@@ -43,7 +43,7 @@
 - A572、A573、A581 至 A584 只处理 State 的可见、启用与布局坐标。取消输入、模态范围和视窗归属仍由 Scene 处理。坐标不使用世界对象的 A1018 和 A1019。
 - CNTimer 复用[恢复时钟](../resources/character-regeneration.md)和 4DB130 失败反馈。用 [.venv/bin/python -B tests/skill_architecture/timer_evidence.py](../../tests/skill_architecture/timer_evidence.py) 复跑 [66 条原版计时样本](timer-samples.json)，原计时逻辑只替换外部时钟。
 - 动画的 Proc 共用回拨检查与切帧，动作端收集进入帧，纯表现端不附加动作事件。IntervalTimer 首次检查才建基准，迟到时每次至多推进一个周期。原版 B2FA40、B2FA60、B2FA70、B2FAA0 的 [96 组操作](../pvf-script/evidence/interval-timer.json)与切帧测试独立复查。
-- A805 使用[虎袭的事件计时器](../../crates/game/src/jobs/priest/smasher.rs)。[76DF43 至 76DF88](../pvf-script/priest-physical.md#虎袭与身体碰撞)先排除被抓者，再以 S2 除 S3 的整数商设置间隔，后续次数上限为 S3 减一。7624C4 以当前状态时间检查一次，迟帧也不会重复清空命中历史。
+- A805 使用[虎袭的事件计时器](../../crates/game/src/jobs/priest/common/smasher/mod.rs)。[76DF43 至 76DF88](../pvf-script/priest-physical.md#虎袭与身体碰撞)先排除被抓者，再以 S2 除 S3 的整数商设置间隔，后续次数上限为 S3 减一。7624C4 以当前状态时间检查一次，迟帧也不会重复清空命中历史。
 - ObjectFlags 只借用调用现场的掩码值。伤害、方向、暴击和敌我保留本体与属性来源的选择。MapScene 的地面反投影复用既有滚动率、镜头及宽屏偏移。A101、A107 的统一登记次序尚未落实。
 - HitHistory 持有普通命中和重复时钟，CollisionHitHistories 先解析攻击者最终归属。AttackInfo 的替换只用于 85852B，装备追加和 ATK 声明仍按原有顺序装填。A1101 与 A1206 接入两个不同的命中字段。
 - HpState 区分当前值和死亡位。Master 管理换主复查和控制状态，Monster 管理同步重置与发布。PassiveObject 分别提供接收状态、直接父对象。职业的取消表及连按频率使用原有消费者。
@@ -109,7 +109,7 @@
 | [A379](index.html#A379) | CNImagePackEx | — | 1 | 脚本容器、物品与界面 | Sprite、sprite_image、sprite |
 | [A381](index.html#A381) | CNRDMap | — | 1 | 对象与管理器 | CNRDMap、DungeonScene |
 | [A383](index.html#A383) | CNRDStage | — | 3 | 对象与管理器 | Room、DungeonEntry、DungeonLayout |
-| [A387](index.html#A387) | IRDAICharacter | IRDCharacter | 7 | 角色、怪物与被动对象 | Apc、from_summon、identity |
+| [A387](index.html#A387) | IRDAICharacter | IRDCharacter | 7 | 角色、怪物与被动对象 | Apc、from_summon_in_mode、identity |
 | [A395](index.html#A395) | AttackInfoPacket | — | 0 | 碰撞与攻击 | AttackInfo、HitPacket |
 | [A412](index.html#A412) | stBinaryData | — | 11 | 脚本容器、物品与界面 | Reader、take、StationaryObjectPacket |
 | [A424](index.html#A424) | CSQCommonVarlist | — | 42 | 脚本容器、物品与界面 | 待定位 |
@@ -170,18 +170,18 @@
 
 | 登记 | 成员 | 判定 | 业务调用或复核入口 | 全局关系 | 范围及缺口 |
 |---|---|---|---|---|---|
-| [A2](index.html#A2) | `CNSkillLoad.use` | 局部 | game/src/jobs/gunner/ordnance.rs → consume | 另用 GetIntData | 71818A 准备段只扣一枚，归零才走职业冷却，S5 或 S7 决定下次时刻。未证实任意数量参数。 |
+| [A2](index.html#A2) | `CNSkillLoad.use` | 局部 | game/src/jobs/gunner/common/ordnance/mod.rs → consume | 另用 GetIntData | 71818A 准备段只扣一枚，归零才走职业冷却，S5 或 S7 决定下次时刻。未证实任意数量参数。 |
 | [A3](index.html#A3) | `CNSkillLoad.increaseLoadCount` | 未定位 | — | 区别 A12 | 70C641 以 S0 覆盖余量，不证明增加及布尔分支。C4 数量与期限独立。 |
-| [A4](index.html#A4) | `CNSkillLoad.decreaseLoadCount` | 已接入 | game/src/jobs/gunner/ordnance.rs → decreaseLoadCount | 无 | 71818A 手雷正常投掷扣一发，末发由动作启动冷却。708BC0 男女 C4 在 throw 换动作时扣一枚，末枚仍可附着。没有推断批扣和布尔参数。 |
-| [A5](index.html#A5) | `CNSkillLoad.isCooling` | 已接入 | game/src/jobs/player.rs → isCooling | 区别技能冷却 | 70376C 空仓不等，703792 以有符号角色时差比较。按键和动作同用该门，到期可投。 |
-| [A6](index.html#A6) | `CNSkillLoad.setStartCool` | 已接入 | game/src/jobs/gunner/ordnance.rs → setStartCool | 共用 GetObjectTime | 地投 S5、空投 S7，71A908 首次落地只在 S11 为正时覆盖该槽。期限按 i32 回绕。 |
-| [A7](index.html#A7) | `CNSkillLoad.getEndCoolTime` | 已接入 | game/src/jobs/gunner/ordnance.rs → getEndCoolTime | 共用 DrawSkillCustomUIOnlyRemainCount | 551420 与 704FC0 取同槽期限，图标提交当前减期限。 |
+| [A4](index.html#A4) | `CNSkillLoad.decreaseLoadCount` | 已接入 | game/src/jobs/gunner/common/ordnance/mod.rs → decreaseLoadCount | 无 | 71818A 手雷正常投掷扣一发，末发由动作启动冷却。708BC0 男女 C4 在 throw 换动作时扣一枚，末枚仍可附着。没有推断批扣和布尔参数。 |
+| [A5](index.html#A5) | `CNSkillLoad.isCooling` | 已接入 | game/src/jobs/gunner/shortcut.rs → isCooling | 区别技能冷却 | 70376C 空仓不等，703792 以有符号角色时差比较。按键和动作同用该门，到期可投。 |
+| [A6](index.html#A6) | `CNSkillLoad.setStartCool` | 已接入 | game/src/jobs/gunner/common/ordnance/mod.rs → setStartCool | 共用 GetObjectTime | 地投 S5、空投 S7，71A908 首次落地只在 S11 为正时覆盖该槽。期限按 i32 回绕。 |
+| [A7](index.html#A7) | `CNSkillLoad.getEndCoolTime` | 已接入 | game/src/jobs/gunner/common/ordnance/mod.rs → getEndCoolTime | 共用 DrawSkillCustomUIOnlyRemainCount | 551420 与 704FC0 取同槽期限，图标提交当前减期限。 |
 | [A8](index.html#A8) | `CNSkillLoad.getCurrentCoolTime` | 未定位 | — | 区别 A7 | 当前与下一次时差用作图标高亮，尚未定位脚本所指的已用或剩余时间。 |
-| [A9](index.html#A9) | `CNSkillLoad.getInconIndex` | 沿用 | game/src/jobs/gunner/ordnance.rs → DrawSkillCustomUIOnlyRemainCount | 同名保留 Incon 拼写 | 704FC0 三个槽按 0、4、2 提交图标，过滤空槽后只压缩显示位置。不在实例重复存放静态编号。 |
-| [A10](index.html#A10) | `CNSkillLoad.getRemainLoadNumber` | 已接入 | game/src/jobs/player.rs → getRemainLoadNumber | 无 | 728FD0 手雷按 56 至 58 分槽，空仓与有弹决定装填消耗，空投还需本跳剩余量。男女 C4 的 stock、throw、onProc_C4Remote 和 gauge 读取同一装配余量，S1 期限单独判断。 |
-| [A12](index.html#A12) | `CNSkillLoadManager.addSkillLoad` | 局部 | game/src/jobs/gunner/ordnance.rs → reload | 共用 GetIntData | 70C641 只在正常退回站立时替换余量。交由已有技能槽持有，打断落雷并启动冷却。未推定四参通用管理器。 |
-| [A13](index.html#A13) | `CNSkillLoadManager.getSkillLoad` | 已接入 | game/src/jobs/player.rs → getSkillLoad | 区别 GetSkill | 6FDB30 按技能号查库存，错误编号不借用其他槽。技能静态数据和 C4 物件仍独立。 |
-| [A14](index.html#A14) | `CNSkillLoadManager.reset` | 局部 | game/src/jobs/gunner/ordnance.rs → reset_grenades | 无 | 7012EB 至 7013D8 换房保留装填，死亡或整场离开清仓。区分这两条路径，不实现未知无参复位。 |
+| [A9](index.html#A9) | `CNSkillLoad.getInconIndex` | 沿用 | game/src/jobs/gunner/common/ordnance/mod.rs → DrawSkillCustomUIOnlyRemainCount | 同名保留 Incon 拼写 | 704FC0 三个槽按 0、4、2 提交图标，过滤空槽后只压缩显示位置。不在实例重复存放静态编号。 |
+| [A10](index.html#A10) | `CNSkillLoad.getRemainLoadNumber` | 已接入 | game/src/jobs/gunner/shortcut.rs → getRemainLoadNumber | 无 | 728FD0 手雷按 56 至 58 分槽，空仓与有弹决定装填消耗，空投还需本跳剩余量。男女 C4 的 stock、throw、onProc_C4Remote 和 gauge 读取同一装配余量，S1 期限单独判断。 |
+| [A12](index.html#A12) | `CNSkillLoadManager.addSkillLoad` | 局部 | game/src/jobs/gunner/common/ordnance/mod.rs → reload | 共用 GetIntData | 70C641 只在正常退回站立时替换余量。交由已有技能槽持有，打断落雷并启动冷却。未推定四参通用管理器。 |
+| [A13](index.html#A13) | `CNSkillLoadManager.getSkillLoad` | 已接入 | game/src/jobs/gunner/shortcut.rs → getSkillLoad | 区别 GetSkill | 6FDB30 按技能号查库存，错误编号不借用其他槽。技能静态数据和 C4 物件仍独立。 |
+| [A14](index.html#A14) | `CNSkillLoadManager.reset` | 局部 | game/src/jobs/gunner/common/ordnance/mod.rs → reset_grenades | 无 | 7012EB 至 7013D8 换房保留装填，死亡或整场离开清仓。区分这两条路径，不实现未知无参复位。 |
 | [A16](index.html#A16) | `AppendageInfo.getValidTime` | 已接入 | game/src/action/appendage.rs → getValidTime | 无 | 578EAD 同一挂接起点和期限用于能力变化、牵引、地狱治疗。零不自动到期，疾病最后一帧另有伤害结算。 |
 | [A17](index.html#A17) | `AppendageInfo.setValidTime` | 构造期 | game/src/action/appendage.rs → AppendageInfo::new | 无 | 5B017D 写入期限，现有 ACT 只在挂接创建时装入。临时改变持续时间的重计规则未定位。 |
 | [A24](index.html#A24) | `KeyFrame.GetGraphicEffect` | 局部 | — | 区别 A270 | AD5DC3 取帧 +24，随后 AD8140 使用实例当前缓存 +90。渲染帧效果和游戏逻辑帧已分离，未找到需读 KeyFrame 指针的消费者。 |
@@ -194,18 +194,18 @@
 | [A32](index.html#A32) | `CNTimer.Suspend` | 已接入 | game/src/character/regeneration.rs → timer.Suspend | A1059 完全暂停 | BC3DC0 重复挂起保留原值，恢复经 BC3E40。角色部分停顿仍累计恢复时钟。 |
 | [A33](index.html#A33) | `CNTimer.IsSuspend` | 已接入 | game/src/timer.rs → IsSuspend | A1059 | BC3B80 读取独立挂起标志。未启动时也可挂起，此后 Start 写初始经过量。 |
 | [A34](index.html#A34) | `CNTimer.Get` | 已接入 | game/src/character/regeneration.rs → timer.Get | A1159，区别 A1335 | BC3B90 未启动或禁用返回零，挂起返回冻结值，运行时有符号回绕。恢复用 +80，通知仍用 +20。 |
-| [A36](index.html#A36) | `EventTimer.setParameter` | 已接入 | game/src/jobs/priest/physical.rs → timer.setParameter | 无 | B2FA40 原顺序重配四项，保留起点与触发次数。构造与重配分开。 |
+| [A36](index.html#A36) | `EventTimer.setParameter` | 已接入 | game/src/jobs/priest/common/physical/mod.rs → timer.setParameter | 无 | B2FA40 原顺序重配四项，保留起点与触发次数。构造与重配分开。 |
 | [A37](index.html#A37) | `EventTimer.setEventTerm` | 已接入 | game/src/interval_timer.rs → setEventTerm | 无 | B2FA49 更新间隔。生效基准仍是原上次触发时刻。 |
 | [A38](index.html#A38) | `EventTimer.setEventOnStart` | 已接入 | game/src/interval_timer.rs → setEventOnStart | 无 | B2FA57 只影响下次 start，运行中不提前触发。 |
 | [A39](index.html#A39) | `EventTimer.setEventMaxCount` | 已接入 | game/src/interval_timer.rs → setEventMaxCount | 无 | B2FA4E、70EF3E 不清次数，负一无限，零次不触发。 |
 | [A40](index.html#A40) | `EventTimer.setRelaxedCheck` | 已接入 | game/src/interval_timer.rs → setRelaxedCheck | 无 | B2FA54 更新 +8，不改变本次基准。60 真值按本次时刻建立下一轮。 |
-| [A41](index.html#A41) | `EventTimer.reset` | 沿用 | game/src/jobs/priest/physical.rs → timer.reset | 无 | 只重置启动位和触发次数。 |
-| [A42](index.html#A42) | `EventTimer.resetInstant` | 已接入 | game/src/jobs/priest/physical.rs → timer.resetInstant | 无 | B2FA70 显式建立基准，首发标志决定是否提前一个周期，同时清次数。 |
-| [A43](index.html#A43) | `EventTimer.isOnEvent` | 已接入 | game/src/jobs/gunner/ranger_awakening.rs → timer.isOnEvent | 无 | B2FAA0 使用传入时钟，每次检查至多触发一次。调用者决定计数消费。 |
+| [A41](index.html#A41) | `EventTimer.reset` | 沿用 | game/src/jobs/priest/common/physical/mod.rs → timer.reset | 无 | 只重置启动位和触发次数。 |
+| [A42](index.html#A42) | `EventTimer.resetInstant` | 已接入 | game/src/jobs/priest/common/physical/mod.rs → timer.resetInstant | 无 | B2FA70 显式建立基准，首发标志决定是否提前一个周期，同时清次数。 |
+| [A43](index.html#A43) | `EventTimer.isOnEvent` | 已接入 | game/src/jobs/gunner/ranger/awakening/mod.rs → timer.isOnEvent | 无 | B2FAA0 使用传入时钟，每次检查至多触发一次。调用者决定计数消费。 |
 | [A44](index.html#A44) | `EventTimer.getEventTerm` | 已接入 | game/src/interval_timer.rs → getEventTerm | 无 | B2FADE 读取原间隔，零间隔也保留。 |
-| [A45](index.html#A45) | `EventTimer.getEventMaxCount` | 已接入 | game/src/jobs/priest/physical.rs → timer.getEventMaxCount | 无 | B2FACE 保留负一无限。调用者终段比较与 isEnd 并非总是同义。 |
+| [A45](index.html#A45) | `EventTimer.getEventMaxCount` | 已接入 | game/src/jobs/priest/common/physical/mod.rs → timer.getEventMaxCount | 无 | B2FACE 保留负一无限。调用者终段比较与 isEnd 并非总是同义。 |
 | [A46](index.html#A46) | `EventTimer.isRelaxedCheck` | 已接入 | game/src/interval_timer.rs → isRelaxedCheck | 无 | B2FAE7 迟帧更新基准时，真用检查时刻，假用原计划点。 |
-| [A47](index.html#A47) | `EventTimer.isEnd` | 已接入 | game/src/jobs/gunner/at_ranger_dance.rs → timer.isEnd | 无 | 次数比较保留负一无限。只替换判据一致的两个动作。 |
+| [A47](index.html#A47) | `EventTimer.isEnd` | 已接入 | game/src/jobs/gunner/ranger/dance/mod.rs → timer.isEnd | 无 | 次数比较保留负一无限。只替换判据一致的两个动作。 |
 | [A48](index.html#A48) | `EventTimer.getLastEventTime` | 已接入 | game/src/passive_object/sword_rain.rs → getLastEventTime | 无 | B2FADB 剑雨读取最后基准，初始未启用返回空，不混用对象当前时钟。 |
 | [A49](index.html#A49) | `EventTimer.getNextEventTime` | 已接入 | game/src/interval_timer.rs → getNextEventTime | 无 | 签名以 Option 区分未启动。仅在启动后取计划时刻，保留回绕。 |
 | [A50](index.html#A50) | `EventTimer.isEnable` | 已接入 | game/src/interval_timer.rs → isEnable | 无 | 表示已建立基准，含零上限，不代表仍能触发。 |
@@ -220,9 +220,9 @@
 | [A60](index.html#A60) | `CNRDObject.isValid` | 局部 | game/src/global/object.rs → o.dead | A1211 查找观察 dead | 筛选在场物件同时排除死亡对象，未证明原有效位等于死亡位取反。 |
 | [A61](index.html#A61) | `CNRDObject.getCurrentAnimation` | 已接入 | game/src/global/animation.rs → player.getCurrentAnimation | A1012 | 角色按主体动作键借用唯一实例。空选择保持空值，未将 +11C 的 ACT 委托混入角色。 |
 | [A62](index.html#A62) | `CNRDObject.getCustomAnimation` | 已接入 | game/src/passive_object/eruption.rs → getCustomAnimation | 区别 A297 | 4088B0 与 64786A 查声明表第二项的时钟，和绘制层号无关。当前按声明下标和同一实例持有的剪辑定位，附层重排不改变槽位。 |
-| [A63](index.html#A63) | `CNRDObject.removeLayerAnimation` | 局部 | game/src/jobs/gunner/heavy.rs → removeLayerAnimation | 区别 A275 | 4A7C50 从对象维护的附层移除实例。已有角色缓存解除实例，基础对象 +108 与动画 +134 的列表寿命未证明相同。 |
+| [A63](index.html#A63) | `CNRDObject.removeLayerAnimation` | 局部 | game/src/jobs/gunner/launcher/heavy/mod.rs → removeLayerAnimation | 区别 A275 | 4A7C50 从对象维护的附层移除实例。已有角色缓存解除实例，基础对象 +108 与动画 +134 的列表寿命未证明相同。 |
 | [A64](index.html#A64) | `CNRDObject.setCustomRotate` | 局部 | game/src/global/animation.rs → player.set_rotation | A1050 | 4A5EC0 先读对象 +1A8，关闭时使用原初值。现有角色只改当前实例旋转，未补永久对象槽。 |
-| [A65](index.html#A65) | `CNRDObject.getObjectHeight` | 沿用 | game/src/jobs/swordman/techniques/asura.rs → GetObjectHeight | A1051 角色 | 取已缓存身高，非 Z 值或碰撞盒高度。 |
+| [A65](index.html#A65) | `CNRDObject.getObjectHeight` | 沿用 | game/src/jobs/swordman/asura/marks/mod.rs → GetObjectHeight | A1051 角色 | 取已缓存身高，非 Z 值或碰撞盒高度。 |
 | [A66](index.html#A66) | `CNRDObject.setObjectHeight` | 已接入 | game/src/character/motion_player.rs → setObjectHeight | A1051 读取 | 4086F0 直接写 +15C。7560A5、755F0B 使高度失效后，当前角色按 4CBDCB 至 4CBE42 的待机路径从预先测得的首帧重取身高与半宽。未推定任意复合 ACT 的测量。 |
 | [A67](index.html#A67) | `CNRDObject.setDrawLayer` | 局部 | game/src/global/animation.rs → object.set_map_layer | A1219 | 4083A0 取对象的层记录。WorldAnimation 已用具名地图层，未推定任意对象的层重排和越界处理。 |
 | [A68](index.html#A68) | `CNRDObject.playSound` | 局部 | game/src/character/runtime_resources.rs → self.play | 区别 A82、A83 | 4A5F60 到 BEA100 按位置及组提交。已处理角色标签，后四个整数和混音器参数映射未全部证实。 |
@@ -275,17 +275,17 @@
 | [A119](index.html#A119) | `IRDCollisionObject.setTimeEvent` | 未定位 | — | 区别 IntervalTimer | 编号、间隔、次数和布尔分支缺同版消费者，不能以一次性延迟或重复计时器替代。 |
 | [A120](index.html#A120) | `IRDCollisionObject.stopTimeEvent` | 未定位 | — | 区别 A121 | 相同命令多次入队，未证实停止指定编号后保留哪些同号项。 |
 | [A121](index.html#A121) | `IRDCollisionObject.removeAllTimeEvent` | 局部 | — | 无 | 房间销毁时的 drain_all 还要交付清理回调，未证实原脚本清空是否执行它们。 |
-| [A122](index.html#A122) | `IRDCollisionObject.setEnableDamageBox` | 已接入 | game/src/jobs/fighter/throw/brawler_grab.rs → setEnableDamageBox | 区别 A123 | 43E4A0 和 7A7030 写受击门。ACT、角色防御事件、抓取与复活沿用同一实例，RESET 不写。暂停和悬挂保护另查。 |
+| [A122](index.html#A122) | `IRDCollisionObject.setEnableDamageBox` | 已接入 | game/src/jobs/fighter/brawler/grab/mod.rs → setEnableDamageBox | 区别 A123 | 43E4A0 和 7A7030 写受击门。ACT、角色防御事件、抓取与复活沿用同一实例，RESET 不写。暂停和悬挂保护另查。 |
 | [A123](index.html#A123) | `IRDCollisionObject.setEnableAttackBox` | 已接入 | game/src/passive_object.rs → setEnableAttackBox | 区别 A122 | 43E480 写攻击门，ACT、雷和子弹控制不改受击门、命中历史或存活。角色连招也分开切换两个开关，部分职业仍直接赋值。 |
-| [A124](index.html#A124) | `IRDCollisionObject.getMyPassiveObject` | 局部 | game/src/jobs/at_gunner/at_launcher.rs → GetPassiveObjectByState | A1211 和 A1223 | 75BA10 筛选派生类型、状态和直接所有者。现有按拥有者和模板过滤后查状态，未覆盖全场遍历次序及脚本两个整数的所有组合。 |
-| [A125](index.html#A125) | `IRDCollisionObject.getMyPassiveObjectCount` | 局部 | game/src/jobs/fighter/nen_aura.rs → GetPassiveObject | A1223 | 念气环按直接所有者及模板数存活实例，未核对脚本整数是否为同一模板域。 |
+| [A124](index.html#A124) | `IRDCollisionObject.getMyPassiveObject` | 局部 | game/src/jobs/at_gunner/launcher/ancient_trigger/mod.rs → GetPassiveObjectByState | A1211 和 A1223 | 75BA10 筛选派生类型、状态和直接所有者。现有按拥有者和模板过滤后查状态，未覆盖全场遍历次序及脚本两个整数的所有组合。 |
+| [A125](index.html#A125) | `IRDCollisionObject.getMyPassiveObjectCount` | 局部 | game/src/jobs/fighter/nen_master/aura/mod.rs → GetPassiveObject | A1223 | 念气环按直接所有者及模板数存活实例，未核对脚本整数是否为同一模板域。 |
 | [A126](index.html#A126) | `IRDCollisionObject.getMyPassiveObjectRandom` | 未定位 | — | 区别 A125 | 随机选择的来源、区间以及是否消耗战斗随机流未证实，不自行抽签。 |
 | [A127](index.html#A127) | `IRDCollisionObject.getVar` | 脚本适配 | — | 无对应 VM 入口 | 无参取默认表，字符串取命名表。对象和附加各自持有强类型状态，未建立 VM 表。 |
 | [A128](index.html#A128) | `IRDCollisionObject.getVar` | 脚本适配 | — | 无对应 VM 入口 | 无参取默认表，字符串取命名表。对象和附加各自持有强类型状态，未建立 VM 表。 |
 | [A129](index.html#A129) | `IRDCollisionObject.isOverPos` | 未定位 | — | 无 | 点在地图内、点在足迹内和对象占位不同，缺具体测试对象及边界约定。 |
 | [A130](index.html#A130) | `IRDCollisionObject.isInDamagableState` | 局部 | game/src/dungeon/battle/hit.rs → has_damage_box | 区别 A1078 | 4F91C0、7A6FB0 的框与受击类别只是门之一。攻击者相关防御、保护与回包仍由接触路径判断。 |
 | [A131](index.html#A131) | `IRDCollisionObject.isMissileObject` | 局部 | — | 区别 A132 | 4F8D30 需类型 21h 且取粒子信息，不能由被动物件类型、攻击是否远程或有飞行轨迹直接推断。 |
-| [A132](index.html#A132) | `IRDCollisionObject.isMeleeAttack` | 已接入 | game/src/jobs/swordman/techniques/guard.rs → isMeleeAttack | 共用 A96 | 43E3D0 基础槽查询实际攻击者类型。冰墙 69FDC0 和自动格挡 785135 共用，未把属性来源或距离作为近战条件。 |
+| [A132](index.html#A132) | `IRDCollisionObject.isMeleeAttack` | 已接入 | game/src/jobs/swordman/common/guard/mod.rs → isMeleeAttack | 共用 A96 | 43E3D0 基础槽查询实际攻击者类型。冰墙 69FDC0 和自动格挡 785135 共用，未把属性来源或距离作为近战条件。 |
 | [A133](index.html#A133) | `IRDCollisionObject.setEnableChangeState` | 测试覆盖 | — | 无 | 43E450 设置 +480 已进入队列。command_probe、pvp_protection_probe 和独立测试验证关闭门不丢未确认请求。无常规运行时写入者。 |
 | [A134](index.html#A134) | `IRDCollisionObject.getSendState` | 已接入 | game/src/character/active_status/action.rs → getSendState | 区别 A1010 | 43E460 读取 +484，已发未确认也可见。当前动作和未发请求是两种独立查询。 |
 | [A135](index.html#A135) | `IRDCollisionObject.getCollisionObjectIndex` | 局部 | — | 区别 A315、A316 | 5114E7 到 43E3A0 读碰撞模板 +1D8，未证实与被动对象创建参数 +874 始终相同。网络对象号也另存。 |
@@ -296,7 +296,7 @@
 | [A141](index.html#A141) | `IRDActiveObject.isMovablePos` | 缺对应入口 | — | 区别 A140 | 单整参的隐含轴、方向或距离未证实，不能将缺参补零后调用双坐标版本。 |
 | [A142](index.html#A142) | `IRDActiveObject.getState` | 已接入 | game/src/global/object.rs → action.getState | A1010 | 第二次 getState 登记单独保留。4BAB60 比较当前值，实际角色入口与 A139 相同。 |
 | [A143](index.html#A143) | `IRDActiveObject.getDustParticleType` | 未定位 | — | 无 | 移动和落地粒子输入方式不同，未定位脚本整数对应材质还是动作类型。 |
-| [A144](index.html#A144) | `IRDActiveObject.getCustomAni` | 沿用 | game/src/jobs/swordman/techniques/vane.rs → GetCustomAni | A1014 | 4E4A80 与 4BF5E0 取角色额外动作。现有返回角色自有动作键，未借基础对象 +F4 表。 |
+| [A144](index.html#A144) | `IRDActiveObject.getCustomAni` | 沿用 | game/src/jobs/swordman/common/vane/mod.rs → GetCustomAni | A1014 | 4E4A80 与 4BF5E0 取角色额外动作。现有返回角色自有动作键，未借基础对象 +F4 表。 |
 | [A145](index.html#A145) | `IRDActiveObject.isCurrentCutomAniIndex` | 未定位 | — | 区别 A144 | 当前动作键含动作类别和索引，未证实复合层、临时替换情况下只比较整数。保留 Cutom 原拼写。 |
 | [A146](index.html#A146) | `IRDActiveObject.GetSquirrelAppendage` | 未定位 | — | 无 | 按脚本名称取附加实例缺同版命名空间和引用期限，不能以 ACT 来源号代替。 |
 | [A147](index.html#A147) | `IRDActiveObject.IsSquirrelAppendage` | 未定位 | — | 区别 A146 | 缺按名称检查的原生分支，不把角色拥有任意活动附加当作指定脚本存在。 |
@@ -325,7 +325,7 @@
 | [A170](index.html#A170) | `IRDActiveObject.isCommonChampion` | 沿用 | game/src/combat/target_kind.rs → is_common_champion | 无 | 只判普通精英，含 APC。 |
 | [A171](index.html#A171) | `IRDActiveObject.isChampion` | 沿用 | game/src/combat/target_kind.rs → is_champion | 无 | 两档精英的并集。怪物本体属性装填另查。 |
 | [A172](index.html#A172) | `IRDActiveObject.isGhostMode` | 未定位 | — | 无 | 观战、无敌、穿透、死亡各有独立规则，未定位幽灵模式统一位。 |
-| [A173](index.html#A173) | `IRDActiveObject.getStateTimer` | 局部 | game/src/jobs/priest/smasher.rs → GetStateTimer | 同 A597、区别 A1335 | 虎袭冲刺读取状态已过时间。A173 的返回受体未作独立计时器指针暴露。 |
+| [A173](index.html#A173) | `IRDActiveObject.getStateTimer` | 局部 | game/src/jobs/priest/common/smasher/mod.rs → GetStateTimer | 同 A597、区别 A1335 | 虎袭冲刺读取状态已过时间。A173 的返回受体未作独立计时器指针暴露。 |
 | [A175](index.html#A175) | `IRDMonster.setMaster` | 已接入 | game/src/dungeon/battle/control.rs → control.setMaster | 无 | 换主推迟复查，仅变化时清警戒与方向并重启同步，06 发送仍在场景层。 |
 | [A176](index.html#A176) | `IRDMonster.changeAI_MoveSpecificPos_WithAStar` | 未定位 | — | 区别 A382 | 怪物路径控制已有目标选择和通行测试，未定位该脚本移动请求的路点寿命、结束条件及控制权切换。 |
 | [A178](index.html#A178) | `CNRDSkillManager.setCommandChecker` | 角色借用 | game/src/character/skill_control.rs → match_skill | A1314 登记，A1144 匹配 | 运行时传同一个检查器，无裸指针重绑。 |
@@ -340,19 +340,19 @@
 | [A187](index.html#A187) | `CNRDSkillManager.setParent` | 角色持有 | game/src/character/runtime.rs → install_levels | A1096 以所属角色取表 | 不跨角色回退，不在管理器缓存自引用。 |
 | [A189](index.html#A189) | `IRDCharacter.setSkillSubState` | 未定位 | — | 区别 A231 | 已知状态 10 有专属阶段，不能作为任意职业的技能子状态。未新增共享整数。 |
 | [A190](index.html#A190) | `IRDCharacter.setSkillCommandEnable` | 已接入 | game/src/character/skill_availability.rs → setSkillCommandEnable | A1146 由 A251 调用 | 按编号查实例，必需项缺失报错，可选项缺失跳过。 |
-| [A191](index.html#A191) | `IRDCharacter.setShowEquipmentLayer` | 局部 | game/src/jobs/priest/will_driver.rs → setCarryWeapon | 区别 A232 | 75E2C9、75E202 武器层卸下和还原。当前第九槽保留 ANI 与层索引，不推导任意装备层开关。 |
+| [A191](index.html#A191) | `IRDCharacter.setShowEquipmentLayer` | 局部 | game/src/jobs/priest/monk/will_driver/mod.rs → setCarryWeapon | 区别 A232 | 75E2C9、75E202 武器层卸下和还原。当前第九槽保留 ANI 与层索引，不推导任意装备层开关。 |
 | [A192](index.html#A192) | `IRDCharacter.getThrowIndex` | 已接入 | game/src/character/runtime.rs → cast.getThrowIndex | 无 | 7A8030 保存本次状态 10 的编号，普通施法是技能，物品放置或投掷另行解释。空状态沿用调用方原缺省值。 |
 | [A193](index.html#A193) | `IRDCharacter.getThrowState` | 已接入 | game/src/character/runtime.rs → cast.getThrowState | 无 | 7A8040 准备、出手和选目标各有分支，保留当前已进入的枚举。未知阶段不提交。 |
-| [A194](index.html#A194) | `IRDCharacter.getThrowChargeTime` | 已接入 | game/src/jobs/player/fighter_projectiles.rs → getThrowChargeTime | 区别 GetCastTime | 4E8B49 已换算的准备时长，负一保留手动控制，控制端负责切阶段。 |
-| [A195](index.html#A195) | `IRDCharacter.getThrowShootTime` | 已接入 | game/src/jobs/priest/monk/apparition.rs → getThrowShootTime | 无 | 4E8B64 出手时长独立，不能按选目标的阶段号索引时长数组。 |
+| [A194](index.html#A194) | `IRDCharacter.getThrowChargeTime` | 已接入 | game/src/jobs/fighter/nen_master/attack/mod.rs → getThrowChargeTime | 区别 GetCastTime | 4E8B49 已换算的准备时长，负一保留手动控制，控制端负责切阶段。 |
+| [A195](index.html#A195) | `IRDCharacter.getThrowShootTime` | 已接入 | game/src/jobs/priest/monk/apparition/mod.rs → getThrowShootTime | 无 | 4E8B64 出手时长独立，不能按选目标的阶段号索引时长数组。 |
 | [A196](index.html#A196) | `IRDCharacter.startCantUseSkillWarning` | 已接入 | game/src/character/skill_use.rs → startCantUseSkillWarning | 无 | 4DB130 跳过 AI 和已启动的失败反馈，下一次更新才计算偏移。 |
 | [A197](index.html#A197) | `IRDCharacter.isMessage` | 未定位 | — | 无 | 对话、系统提示和战斗消息没有同一脚本受体的检测条件。 |
 | [A198](index.html#A198) | `IRDCharacter.isInBattle` | 局部 | — | 无 | 已进入房间、允许战斗与正在动作不同，未证实脚本战斗门的起止时间。 |
 | [A199](index.html#A199) | `IRDCharacter.getWeaponSubType` | 已接入 | client/src/actor_view.rs → getWeaponSubType | 无 | 4DCBD0 从角色当前武器枚举读取原生码。装备加成的同名旧查询仍有独立语义。 |
 | [A200](index.html#A200) | `IRDCharacter.isDownSkillLastKey` | 已接入 | game/src/jobs/gunner/spitfire/c4/mod.rs → isDownSkillLastKey | 区别输入匹配 | B47150 取本次发动键组，空组为假，按当前绑定和快捷键检查全部键，失配不重新扣费或更换指令。 |
-| [A201](index.html#A201) | `IRDCharacter.startRapidInput` | 沿用 | game/src/jobs/gunner/ranger_awakening.rs → repeat.reset | A1335 角色时钟 | 清队列并记起点，重复阶段不重置。 |
-| [A202](index.html#A202) | `IRDCharacter.addRapidInput` | 沿用 | game/src/jobs/gunner/ranger_awakening.rs → repeat.press | A1335 角色时钟 | 实际按下和重新匹配才入队。 |
-| [A203](index.html#A203) | `IRDCharacter.getRapidInputFrequency` | 沿用 | game/src/jobs/gunner/ranger_awakening.rs → repeat.rate | A1335 角色时钟 | 严格移除一秒之前的记录，动作倍率由消费者处理。 |
+| [A201](index.html#A201) | `IRDCharacter.startRapidInput` | 沿用 | game/src/jobs/gunner/ranger/awakening/mod.rs → repeat.reset | A1335 角色时钟 | 清队列并记起点，重复阶段不重置。 |
+| [A202](index.html#A202) | `IRDCharacter.addRapidInput` | 沿用 | game/src/jobs/gunner/ranger/awakening/mod.rs → repeat.press | A1335 角色时钟 | 实际按下和重新匹配才入队。 |
+| [A203](index.html#A203) | `IRDCharacter.getRapidInputFrequency` | 沿用 | game/src/jobs/gunner/ranger/awakening/mod.rs → repeat.rate | A1335 角色时钟 | 严格移除一秒之前的记录，动作倍率由消费者处理。 |
 | [A204](index.html#A204) | `IRDCharacter.getOverItemObject` | 未定位 | — | 区别 A106 | 未证实当前指针覆盖物与角色可拾取物相同，未引入全局悬停物。 |
 | [A205](index.html#A205) | `IRDCharacter.procGetItem` | 未定位 | — | 区别 A204 | 拾取涉及所有权、状态和服务端回执，缺原角色过程的切入阶段。保留现有动作流程。 |
 | [A206](index.html#A206) | `IRDCharacter.setTeam` | 局部 | game/src/dungeon/battle.rs → combat_team | 区别 A136 | 43E3E0 写本体队伍，不是修改最终敌我关系或覆盖决斗组。沿用实际阵营持有者。 |
@@ -366,8 +366,8 @@
 | [A214](index.html#A214) | `IRDCharacter.getItemManager` | 未定位 | — | 无 | 物品栈和装备是角色上下文的一部分，返回一个可写的全局管理器缺依据。 |
 | [A215](index.html#A215) | `IRDCharacter.getSkill` | 局部 | game/src/character/skill_availability.rs → GetSkill | A1096 查现有表 | 空位延迟创建由装表阶段另行处理，区别 A184 按槽读取。 |
 | [A216](index.html#A216) | `IRDCharacter.addSkill` | 局部 | game/src/character/runtime.rs → install_levels | A1314 指令登记 | 只核实学习通知按需装入，未提供任意空位脚本建实例。 |
-| [A217](index.html#A217) | `IRDCharacter.flushSkillParameter` | 沿用 | game/src/jobs/player.rs → skills.recalculate_levels | A1049 读生效等级 | 重算学习、装备、被动和临时等级。没有把技能槽号用作技能号。 |
-| [A218](index.html#A218) | `IRDCharacter.flushPassiveSkills` | 局部 | game/src/jobs/player.rs → recalculate_levels | 无 | 4E3E10 先查当前等级再分派职业。既有装备刷新和被动重算分阶段执行，不能把只重算等级当作完整刷新。 |
+| [A217](index.html#A217) | `IRDCharacter.flushSkillParameter` | 沿用 | game/src/jobs/player/skill_install.rs → skills.recalculate_levels | A1049 读生效等级 | 重算学习、装备、被动和临时等级。没有把技能槽号用作技能号。 |
+| [A218](index.html#A218) | `IRDCharacter.flushPassiveSkills` | 局部 | game/src/jobs/player/skill_install.rs → recalculate_levels | 无 | 4E3E10 先查当前等级再分派职业。既有装备刷新和被动重算分阶段执行，不能把只重算等级当作完整刷新。 |
 | [A219](index.html#A219) | `IRDCharacter.isExcutableState` | 角色分派 | game/src/character/runtime.rs → availability.refresh | 区别 A1167 | 按状态分派职业开启表。没有把 A240 判作同一签名单项查询。 |
 | [A220](index.html#A220) | `IRDCharacter.isInActiveSkillBlockedMap` | 未定位 | — | 无 | 地图限制和决斗规则的来源各异，未定位仅禁止主动技能的场景谓词。 |
 | [A221](index.html#A221) | `IRDCharacter.setSkillMpRate` | 未定位 | — | 区别 A222 | 元素精通按职业表改实例消耗倍率，未证实任意脚本写入的合并和复位顺序。 |
@@ -381,13 +381,13 @@
 | [A229](index.html#A229) | `IRDCharacter.setThrowObjectFrameIndex` | 未定位 | — | 区别 A230 | 出手帧的运行时覆盖和 ANI 声音或对象事件不是同一份信息。 |
 | [A230](index.html#A230) | `IRDCharacter.setThrowObjectAnimationIndex` | 未定位 | — | 无 | 未证实投掷动画号的动作表范围，未将它假定为角色额外动作号。 |
 | [A231](index.html#A231) | `IRDCharacter.getSkillSubState` | 未定位 | — | 区别 A189 | 通用技能子状态的来源、缺值和重置时机未证实，保留现有职业枚举。 |
-| [A232](index.html#A232) | `IRDCharacter.setCarryWeapon` | 已接入 | game/src/jobs/priest/will_driver.rs → setCarryWeapon | 无 | 75E0D2 放置前确认持械，个人属性和场地光环分别处理。放置、恢复和整场清理共用唯一动作状态，换房只清输入和层。 |
+| [A232](index.html#A232) | `IRDCharacter.setCarryWeapon` | 已接入 | game/src/jobs/priest/monk/will_driver/mod.rs → setCarryWeapon | 无 | 75E0D2 放置前确认持械，个人属性和场地光环分别处理。放置、恢复和整场清理共用唯一动作状态，换房只清输入和层。 |
 | [A233](index.html#A233) | `IRDCharacter.isCarryWeapon` | 已接入 | client/src/actor_view.rs → isCarryWeapon | 无 | 75A92A 持械时才显示武器。75BE84 的技能生效检测和可用性快照读反值，AI、动作与外观不再分别维护。 |
 | [A234](index.html#A234) | `IRDCharacter.applyBasicAttackUp` | 未定位 | — | 无 | 普攻加成可能与武器、被动和当前攻击副本相关，未证实该整数语义和重复调用顺序。 |
 | [A235](index.html#A235) | `IRDCharacter.isOverSkillLevel` | 局部 | game/src/jobs/priest/monk/mod.rs → GetSkillLevel | 区别导师上限 | 7579A0、774FCC 将生效等级与静态门槛比较。职业各条件不同，未将其解释为学习时超上限。 |
-| [A236](index.html#A236) | `IRDCharacter.endSkillCoolTime` | 已接入 | game/src/jobs/fighter/striker_status.rs → endSkillCoolTime | 区别 A1247 | 4DB590 控制者才执行 561F10 及关联锁定。负一通知由接收端直达技能表，训练场归零单独处理。 |
+| [A236](index.html#A236) | `IRDCharacter.endSkillCoolTime` | 已接入 | game/src/jobs/fighter/striker/status/mod.rs → endSkillCoolTime | 区别 A1247 | 4DB590 控制者才执行 561F10 及关联锁定。负一通知由接收端直达技能表，训练场归零单独处理。 |
 | [A237](index.html#A237) | `IRDCharacter.addSkillLevelAppendage` | 未定位 | — | 区别 A248 | 临时技能等级调整已有来源与还原路径，未定位三参附加的来源、等级和寿命约定。 |
-| [A238](index.html#A238) | `IRDCharacter.isSkillClassType` | 已接入 | game/src/jobs/mage/elementalist.rs → isSkillClassType | 无 | 72DA60 和 72DAA2 比较 +70，6D9240 念气分支与元素精通共用实例分类。缺列不借技能面板的默认分类。 |
+| [A238](index.html#A238) | `IRDCharacter.isSkillClassType` | 已接入 | game/src/jobs/mage/elementalist/skills/mod.rs → isSkillClassType | 无 | 72DA60 和 72DAA2 比较 +70，6D9240 念气分支与元素精通共用实例分类。缺列不借技能面板的默认分类。 |
 | [A240](index.html#A240) | `CNRDSkill.isExcutableState` | 角色分派 | game/src/character/runtime.rs → refresh | 区别 A1167 全体允许 | 当前状态与职业取消阶段决定，未证实技能独立查询。 |
 | [A241](index.html#A241) | `CNRDSkill.isInCoolTime` | 已接入 | game/src/character/player_skill_environment.rs → isInCoolTime | 区别 A1247 开场 | 负一恒冷却，其他时长比较绝对结束时间。 |
 | [A242](index.html#A242) | `CNRDSkill.setSealActiveFunction` | 已接入 | game/src/skill/commands.rs → setSealActiveFunction | 无 | 只在 [seal enable] 允许时改变功能位。 |
@@ -402,11 +402,11 @@
 | [A251](index.html#A251) | `CNRDSkill.setCommandEnable` | 已接入 | game/src/character/skill_availability.rs → setCommandEnable | A1146 写实际记录 | 状态允许位与封印合取，保留锁存。 |
 | [A254](index.html#A254) | `CNRDAnimation.GetFrameStartTime` | 已接入 | game/src/global/animation.rs → clock.GetFrameStartTime | A1040 | AD6F00 累加目标帧之前的延迟，乘百与除速分别截断。负索引归零，超过末尾取全段。 |
 | [A255](index.html#A255) | `CNRDAnimation.GetCurrentFrame` | 已接入 | game/src/dungeon/battle/grab.rs → GetCurrentFrame | 区别 A1044 | 48F4A0 仅未选帧时调用 ADABE0。夹持和区域命中需要该行为。只读 current_frame 查询保持无副作用。 |
-| [A256](index.html#A256) | `CNRDAnimation.addLayerAnimation` | 局部 | game/src/jobs/gunner/launcher_laser.rs → AddLayerAnimation | A1312 | 武器层由 ADE670 回卷并继承速度，列表顺序和所有权分别在角色缓存及附层列表处理。未确认任意布尔组合。 |
+| [A256](index.html#A256) | `CNRDAnimation.addLayerAnimation` | 局部 | game/src/jobs/gunner/launcher/laser/mod.rs → AddLayerAnimation | A1312 | 武器层由 ADE670 回卷并继承速度，列表顺序和所有权分别在角色缓存及附层列表处理。未确认任意布尔组合。 |
 | [A257](index.html#A257) | `CNRDAnimation.GetCurrentFrameIndex` | 已接入 | game/src/global/animation.rs → clock.GetCurrentFrameIndex | A1044，区别 A1015 | 实例索引未选时空，动作快照为负一。此读取不执行 Proc。 |
 | [A258](index.html#A258) | `CNRDAnimation.getDelaySum` | 局部 | game/src/global/animation.rs → scaled_duration_ms | A1038 | 60 AD8630、AD8720 覆盖整段声明和折速时长。0627 10866F0 的真分支从当前帧开始，不能解释成是否折速。 |
 | [A259](index.html#A259) | `CNRDAnimation.getDelaySum` | 缺对应入口 | — | 区别 A1038、A1040 | 0627 1085750 累加含终帧区间。AD6F00 的前缀及 AD8630 的整段循环均不能直接替代，未证实相同受体和越界约定。 |
-| [A260](index.html#A260) | `CNRDAnimation.setImageRate` | 已接入 | game/src/jobs/gunner/ranger_hawk.rs → setImageRate | 无 | AD7B20 同步帧图像横纵系数，当前实现把倍率保存在实例供所有帧绘制读取，负横轴保留，命中框不变。 |
+| [A260](index.html#A260) | `CNRDAnimation.setImageRate` | 已接入 | game/src/jobs/gunner/ranger/hawk/mod.rs → setImageRate | 无 | AD7B20 同步帧图像横纵系数，当前实现把倍率保存在实例供所有帧绘制读取，负横轴保留，命中框不变。 |
 | [A261](index.html#A261) | `CNRDAnimation.resizeAbsolute` | 局部 | game/src/animation.rs → resizeAbsolute | 无 | ADDC40 按当前与目标值调整框。动作在原始数据上等比重算，未证实非等比的所有框舍入。 |
 | [A262](index.html#A262) | `CNRDAnimation.SetPause` | 已接入 | game/src/global/animation.rs → clock.SetPause | A1061，区别 A1059 | ADAF80 先推进后变暂停，恢复时保留循环与时钟。对象停顿另走状态层。 |
 | [A263](index.html#A263) | `CNRDAnimation.IsPause` | 已接入 | game/src/global/animation.rs → clock.IsPause | A1062 | 只查询动画实例暂停标志。对象部分停顿与完全停顿不混入。 |
@@ -421,7 +421,7 @@
 | [A272](index.html#A272) | `CNRDAnimation.setImageRateFromOriginal` | 缺对应入口 | — | 区别 A261 | 按原始图像倍率不必改框，不能以等比动作调整替代。 |
 | [A273](index.html#A273) | `CNRDAnimation.setCustomClipArea` | 缺对应入口 | — | 无 | 屏幕裁剪无每实例持续区间和子层继承信息，未接入渲染器的通用裁剪栈。 |
 | [A274](index.html#A274) | `CNRDAnimation.getAnimationOwner` | 未定位 | — | 无 | 共享片段不拥有游戏对象，活动实例的属主种类和有效期未证实。 |
-| [A275](index.html#A275) | `CNRDAnimation.removeLayerAnimation` | 已接入 | game/src/jobs/gunner/heavy.rs → removeLayerAnimation | 区别 A1056 | 6FD8D0 → ADB0B0 以节点 +10 实例匹配。角色缓存只解除该实例，保留时钟和同号邻层。销毁由拥有者负责。 |
+| [A275](index.html#A275) | `CNRDAnimation.removeLayerAnimation` | 已接入 | game/src/jobs/gunner/launcher/heavy/mod.rs → removeLayerAnimation | 区别 A1056 | 6FD8D0 → ADB0B0 以节点 +10 实例匹配。角色缓存只解除该实例，保留时钟和同号邻层。销毁由拥有者负责。 |
 | [A276](index.html#A276) | `CNRDAnimation.removeLayerAnimation` | 已接入 | game/src/passive_object/kalla.rs → removeLayerAnimation | 区别 A1056 | ADB150 和 4B4441 比较节点 +8 的有符号层号，连续同号全移除。拥有型附层保留其余顺序。不是数组下标。 |
 | [A277](index.html#A277) | `CNRDAnimation.setRangeLoopCount` | 局部 | — | 区别 A278 | ADAB10 证实局部循环递减和重新装入，未证实带布尔的外部强制写入语义。 |
 | [A278](index.html#A278) | `CNRDAnimation.getRangeLoopCount` | 已接入 | game/src/animation.rs → getRangeLoopCount | 无 | ADAB10 局部循环读剩余次数，保留未装入负一，不与整段循环布尔合并。 |
@@ -597,8 +597,8 @@
 | [A520](index.html#A520) | `CNSquirrelAppendage.AddHpMaxUp` | 未定位 | — | 区别 A521 | 同版已有 HP 上限属性修正，未定位专用 CNHpMaxUp 类、重复挂接与当前 HP 换算规则。 |
 | [A521](index.html#A521) | `CNSquirrelAppendage.getHpMaxUp` | 未定位 | — | 区别 A520 | 无字符串到 CNHpMaxUp 实例映射。当前上限数值不足以返回专用附加实例。 |
 | [A522](index.html#A522) | `CNSquirrelAppendage.GetOcularSpectrum` | 未定位 | — | 区别 A1332 | 5B9FF0 配置残影参数。角色持有实例未证明可按字符串返回同一对象。 |
-| [A523](index.html#A523) | `CNSquirrelAppendage.AddOcularSpectrum` | 局部 | game/src/jobs/at_gunner/at_ranger.rs → SetParameterOcularSpectrum | A1332 | 663070 创建帧快照，取样和绘制使用独立时钟，未证实按脚本键新建、复用和附加的条件。 |
-| [A526](index.html#A526) | `CNOcularSpectrum.endCreateSpectrum` | 已接入 | game/src/jobs/player.rs → endCreateSpectrum | A1332 配置 | 5BA0E0 写入 +F5，5BA5A3 跳过取样。5BA120 同时检查停止位和存活样本数。停采不销毁旧帧，角色切换、散打、女漫游和蒂亚娜共用。 |
+| [A523](index.html#A523) | `CNSquirrelAppendage.AddOcularSpectrum` | 局部 | game/src/jobs/at_gunner/ranger/dual_blade/mod.rs → SetParameterOcularSpectrum | A1332 | 663070 创建帧快照，取样和绘制使用独立时钟，未证实按脚本键新建、复用和附加的条件。 |
+| [A526](index.html#A526) | `CNOcularSpectrum.endCreateSpectrum` | 已接入 | game/src/jobs/player/state.rs → endCreateSpectrum | A1332 配置 | 5BA0E0 写入 +F5，5BA5A3 跳过取样。5BA120 同时检查停止位和存活样本数。停采不销毁旧帧，角色切换、散打、女漫游和蒂亚娜共用。 |
 | [A528](index.html#A528) | `IMouse.GetLButton` | 局部 | client/src/input.rs → self.defer_button | 区别 A547 | 12907CC 为左键事件码，现有入口按消息传 down，未保留独立事件码槽。 |
 | [A529](index.html#A529) | `IMouse.GetRButton` | 局部 | client/src/window.rs → right_mouse | 区别 A551 | 12907D0 为右键按下和释放事件。按消息派发，不能把右键捕获当事件码读取。 |
 | [A530](index.html#A530) | `IMouse.GetXPos` | 沿用 | client/src/input.rs → self.hit_record_at | 区别 A581 | 12907C4 为逻辑指针 X。已从当前坐标命中，控件自身 X 不是指针 X。 |
@@ -664,14 +664,14 @@
 | [A592](index.html#A592) | `IRDSQRCharacter.GetColObjId` | 未定位 | — | 参照 A1118、区别 A591 | 同一双标识第二项确实参与网络查找，尚未定位脚本取值函数及空对象返回，不能用被动对象资源号替代。 |
 | [A593](index.html#A593) | `IRDSQRCharacter.GetSendState` | 沿用 | game/src/character/active_status/action.rs → getSendState | 共用 A134 | 返回待发或已发待确认状态；无请求用 Option，未推断 VM 空值。 |
 | [A594](index.html#A594) | `IRDSQRCharacter.GetVectorData` | 脚本适配 | — | 无对应 VM 入口 | 脚本整数向量与已复制的状态参数分离，未证实跨次调用共用的临时表。 |
-| [A595](index.html#A595) | `IRDSQRCharacter.SetCurrentAttackBackForce` | 沿用 | game/src/jobs/mage/melee.rs → SetCurrentAttacknBackForce | A1097 | ATK 击退力由等级列写入。对象实际位移由受击方结算。 |
+| [A595](index.html#A595) | `IRDSQRCharacter.SetCurrentAttackBackForce` | 沿用 | game/src/jobs/mage/common/melee/mod.rs → SetCurrentAttacknBackForce | A1097 | ATK 击退力由等级列写入。对象实际位移由受击方结算。 |
 | [A596](index.html#A596) | `IRDSQRCharacter.SetCurrentAttackUpForce` | 沿用 | game/src/jobs/basic.rs → SetCurrentAttacknUpForce | A1098 | 浮空力字段不等于受体按重量换算后的起跳速度。 |
 | [A597](index.html#A597) | `IRDSQRCharacter.GetStateTimer` | 已接入 | game/src/character/casting.rs → GetStateTimer | 同 A173、区别 A1335 | 4ED45F、BC3B90 取状态起点以来的毫秒差，按对象当前时间回绕计算，命中停顿只移动一次起点。APC 另传场景时钟的比较仍按原值。 |
 | [A598](index.html#A598) | `IRDSQRCharacter.ResetStateTimer` | 已接入 | game/src/character/action_entry.rs → ResetStateTimer | 同 A597 | BC3C70、BC3BF0 重新起算。动作入口保持 reset_state_timer 条件，施法恢复分支使用同一实现，没有新增独立计时器。 |
 | [A599](index.html#A599) | `IRDSQRCharacter.CreateParticleObject` | 沿用 | game/src/character/action_effects.rs → CreateParticleCreater | A1074 | 图形资源按 PTL 路径读取，动作实例有独立发射器。原生创建步骤分开表达，不将资源引用当成实例时钟。 |
 | [A600](index.html#A600) | `IRDSQRCharacter.SetParticleSetPos` | 沿用 | game/src/particle_scene.rs → SetCNRDObjectParticlePos | A1067、A478 | 450D40 取已选实例重写三轴中心，不重置累计量和已发射粒子。 |
 | [A601](index.html#A601) | `IRDSQRCharacter.SetParticleRestart` | 沿用 | game/src/global/particle.rs → emitter.Restart | A1069、A477 | 456910 重新起算并保存当前中心，实例时钟与模板分离。这里没有额外时间参数。 |
-| [A602](index.html#A602) | `IRDSQRCharacter.SetParticleAddObject` | 局部 | game/src/jobs/gunner/ammo/spitfire.rs → AddParticleObject | A1068 | 动作已登记发射器。+5C 还负责按当次时钟取样，不能把登记本身视作一次发射。 |
+| [A602](index.html#A602) | `IRDSQRCharacter.SetParticleAddObject` | 局部 | game/src/jobs/gunner/spitfire/bullet/mod.rs → AddParticleObject | A1068 | 动作已登记发射器。+5C 还负责按当次时钟取样，不能把登记本身视作一次发射。 |
 | [A603](index.html#A603) | `IRDSQRCharacter.CreateAddObjectParticle` | 局部 | game/src/particle_scene.rs → CreateParticle | A1076 | 复用现有图形实例的取样、创建与提交，未证明脚本按所传发射器是否还要绑定跟随。 |
 | [A604](index.html#A604) | `IRDSQRCharacter.SafeDelete` | 脚本适配 | — | 无对应 VM 入口 | 脚本裸指针释放不等于移除已发射粒子，所有者离场由持有容器处理。 |
 | [A605](index.html#A605) | `IRDSQRCharacter.GetLayerCurrentAnimation` | 局部 | game/src/passive_object/mage/dark.rs → getLayerAnimation | 相关 A297 | 已知按优先级查询附层的规则。物件列表有消费者，角色当前主体的 +134 子层表未完整映射。 |
@@ -680,7 +680,7 @@
 | [A608](index.html#A608) | `IRDSQRCharacter.DrawShadowLayerAnimationInfo` | 未定位 | — | 区别 A609 | 按层记录绘制投影的遮罩、相对位置及绘制通道未定位。 |
 | [A609](index.html#A609) | `IRDSQRCharacter.DrawCurrentAnimationFrameShadow` | 未定位 | — | 区别 A608 | 当前动画帧的投影与普通帧绘制不同。ANI 阴影字段只证明资源属性。 |
 | [A610](index.html#A610) | `IRDSQRCharacter.SetDrawLayerShadow` | 未定位 | — | 区别 A608 | 未证实开关作用于整个角色、当前动作还是其单层缓存。 |
-| [A611](index.html#A611) | `IRDSQRCharacter.GetSkillLevel` | 沿用 | game/src/jobs/player.rs → GetSkillLevel | A1049 | 按编号读生效等级，缺失为零。学习等级由学习与洗点路径独立读取。 |
+| [A611](index.html#A611) | `IRDSQRCharacter.GetSkillLevel` | 沿用 | game/src/jobs/swordman/callbacks.rs → GetSkillLevel | A1049 | 按编号读生效等级，缺失为零。学习等级由学习与洗点路径独立读取。 |
 | [A612](index.html#A612) | `IRDSQRCharacter.GetLevelData` | 局部 | game/src/global/skill.rs → skill.level_data | A1096、A1047 | 显式技能号、列号和等级。只核实实际数据读取，未加入脚本重载。 |
 | [A613](index.html#A613) | `IRDSQRCharacter.GetLevelData` | 局部 | game/src/skill.rs → GetLevelData | A1047、A1049 | 两参路径缺省技能等级由实际技能提供，保留穿戴和临时修正。 |
 | [A614](index.html#A614) | `IRDSQRCharacter.GetLevelData` | 缺对应入口 | — | 区别 A1047 和 A163 | 0627 BA9DE7 与 BA9E0F 读取 +36B0，同版 42AC40 也读此字段，再按技能实例读等级。60 的 +22B4 仅证实装备等消费者，未找到同版单列隐式求值入口，保留显式技能与等级。 |
@@ -701,18 +701,18 @@
 | [A629](index.html#A629) | `IRDSQRCharacter.SetMoveDirection` | 沿用 | game/src/jobs/basic.rs → set_directions | 共用 A149 | 二维方向先经 7A7DD0 和 4C8DE0，再处理输入方向及单轴。不是朝向赋值。 |
 | [A630](index.html#A630) | `IRDSQRCharacter.SetZAccel` | 已接入 | game/src/character/action_entry.rs → SetZAccel | 区别 A632 | 4C9380 以显式值或重力模式选择加速度，受控制席写入门限制，重新请求纵轴剩余时间。未改纵向初速。 |
 | [A631](index.html#A631) | `IRDSQRCharacter.StopMove` | 已接入 | game/src/character/action_entry.rs → StopMove | 共用 A626、A628、A629 | 4E9202 开始依次清两轴、重置倍率、停方向。拾取共用该顺序。坐姿在其间另设纵速，保留分步操作。 |
-| [A632](index.html#A632) | `IRDSQRCharacter.ZStop` | 已接入 | game/src/jobs/gunner/ordnance.rs → ZStop | 共用 A630、SetZVelocity | 空投手雷等五处先设显式零重力再走控制端的零纵速。无控制门的直接赋值及另给初速的技能保留原路径。 |
+| [A632](index.html#A632) | `IRDSQRCharacter.ZStop` | 已接入 | game/src/jobs/gunner/common/ordnance/mod.rs → ZStop | 共用 A630、SetZVelocity | 空投手雷等五处先设显式零重力再走控制端的零纵速。无控制门的直接赋值及另给初速的技能保留原路径。 |
 | [A633](index.html#A633) | `IRDSQRCharacter.SetCurrentAnimation` | 局部 | game/src/global/animation.rs → setCurrentAnimation | A1089 | 已定位额外动作按号选择。后期整数是否覆盖基础和其他动作表未证实。 |
 | [A634](index.html#A634) | `IRDSQRCharacter.IsCurrentAnimationIndex` | 未定位 | — | 区别 A633 | 已知实例有动作类型和组号，未证实整数在换装、变身及覆盖后按哪个表比较。 |
 | [A635](index.html#A635) | `IRDSQRCharacter.CreateCNRDAnimation` | 局部 | game/src/jobs/player.rs → CreateAnimation | A1119 | 从已解析的原生动画片段创建独立时钟，路径和缓存由资源端持有。未搬入 VM 寿命。 |
 | [A636](index.html#A636) | `IRDSQRCharacter.CreateCNRDPooledObject` | 局部 | game/src/jobs/common.rs → CreatePooledObject | A1120 | 场景复用独立动画时钟和对象生命周期。布尔参数的持有约定及转交后脚本引用未定位。 |
 | [A637](index.html#A637) | `IRDSQRCharacter.AddObject` | 沿用 | game/src/dungeon/battle/act.rs → AddObject | A1122 | 已完成构造的实例交给所在场景。物件、场景效果的持有者分别登记，不复制进角色技能列表。 |
 | [A638](index.html#A638) | `IRDSQRCharacter.SetCurrentPos` | 沿用 | game/src/character/runtime.rs → SetCurrentPos | A1033 | +8C 依次写三轴。显式受体由调用者解析并借用同一个运动控制器。 |
-| [A639](index.html#A639) | `IRDSQRCharacter.GetSkillScriptDataInt` | 沿用 | game/src/jobs/priest/crusader/attacks.rs → int | 区别 A1048 | 从 priest.sd 文档按 jdg x offset 字符串读取整数，白虎等读取各自的键。沿用 SD 解析器，不把它当作 SKL 静态列。 |
+| [A639](index.html#A639) | `IRDSQRCharacter.GetSkillScriptDataInt` | 沿用 | game/src/jobs/priest/crusader/attacks/mod.rs → int | 区别 A1048 | 从 priest.sd 文档按 jdg x offset 字符串读取整数，白虎等读取各自的键。沿用 SD 解析器，不把它当作 SKL 静态列。 |
 | [A640](index.html#A640) | `IRDSQRCharacter.GetDistancePos` | 沿用 | game/src/passive_object.rs → GetDistancePos | A1021 | 按调用方传入的朝向在横向起点增减距离，和两点间距离无关。 |
 | [A641](index.html#A641) | `IRDSQRCharacter.GetPos` | 沿用 | game/src/global/object.rs → axis_position | A1018、A1019、A1020 | +94 的轴号由三个公共位置查询给出。角色、物件保留各自位置来源，未导出非法轴号读取。 |
 | [A642](index.html#A642) | `IRDSQRCharacter.GetTeam` | 局部 | game/src/dungeon/battle.rs → combat_team | 同 A136 | 43E3F0 为基础队伍字段。战斗消费者可再叠加控制或决斗组，未把最终敌我判断当作唯一原始值。 |
-| [A643](index.html#A643) | `IRDSQRCharacter.GetDelaySum` | 沿用 | game/src/jobs/gunner/mechanic/robots.rs → GetDelaySum | A1012 取当前主体，A1038 取时长 | 当前动作查不到时沿调用方空值处理，不自动切换到任意独立 ANI。 |
+| [A643](index.html#A643) | `IRDSQRCharacter.GetDelaySum` | 沿用 | game/src/jobs/gunner/mechanic/robots/mod.rs → GetDelaySum | A1012 取当前主体，A1038 取时长 | 当前动作查不到时沿调用方空值处理，不自动切换到任意独立 ANI。 |
 | [A644](index.html#A644) | `IRDSQRCharacter.SetSoundTagCreatureCommand` | 未定位 | — | 区别 A645 | 未证实宠物指令的声音对象和加载路径，不能把普通技能的提示声音复用为此标签。 |
 | [A645](index.html#A645) | `IRDSQRCharacter.SetSoundTagLackMp` | 构造期 | game/src/character/skill_use.rs → signal_mp_or_item_failure | 关联 A196 | +688 在 MP 不足时读取职业提示。角色声音配置按职业装入，未见运行期重写标签的业务路径。 |
 | [A646](index.html#A646) | `IRDSQRCharacter.SetSoundTagCoolTime` | 构造期 | game/src/character/skill_use.rs → signal_cool_time_failure | 关联 A196 | +68C 冷却拒绝调用独立提示，保留与 MP 不足、背包不足的分支和去重时机。 |
@@ -726,10 +726,10 @@
 | [A654](index.html#A654) | `IRDSQRCharacter.IsEnterSkillLastKeyUnits` | 局部 | game/src/character/charge.rs → match_skill | 区别 A200 | 56B360 取技能输入结果同时填入实际发动键组，保留指令末组与快捷键绑定。A654 的整数返回不能由布尔匹配结果推定。 |
 | [A655](index.html#A655) | `IRDSQRCharacter.IsUseSkill` | 局部 | game/src/character/skill_control.rs → usage.try_use_skill | 无 | 使用有扣费和提交副作用。不同职业覆盖、选项及后期受体不合并。 |
 | [A656](index.html#A656) | `IRDSQRCharacter.AddSetStatePacket` | 局部 | game/src/global/state.rs → addSetStatePacket | A1011、A1307 | 显式向量、优先级和控制权由具体调用方传入，未推定隐含参数。 |
-| [A657](index.html#A657) | `IRDSQRCharacter.GetDelaySumAnimation` | 沿用 | game/src/jobs/gunner/spitfire_squad/black_rose.rs → GetDelaySum | A1038 | 显式传入在场层时钟，使用当前速度的整段时长。 |
+| [A657](index.html#A657) | `IRDSQRCharacter.GetDelaySumAnimation` | 沿用 | game/src/jobs/gunner/spitfire/squad/black_rose.rs → GetDelaySum | A1038 | 显式传入在场层时钟，使用当前速度的整段时长。 |
 | [A658](index.html#A658) | `IRDSQRCharacter.GetCurrentFrameIndex` | 沿用 | game/src/global/animation.rs → clock.GetCurrentFrameIndex | A1044 | 显式实例未选帧保持空值，区别角色快照。 |
 | [A659](index.html#A659) | `IRDSQRCharacter.GetCurrentFrameIndex` | 沿用 | game/src/jobs/basic.rs → GetCurrentFrameIndex | A1015 | 无显式动画时读取角色当前主体快照。快照缺帧为负一。 |
-| [A660](index.html#A660) | `IRDSQRCharacter.GetCurrentFrameTime` | 局部 | game/src/jobs/fighter/brawler_strikes/target.rs → frame_elapsed_ms | 区别 A1039 | 4D9A80 时钟与帧起点的差用于当前帧经过量。未确认独立原生差值函数。 |
+| [A660](index.html#A660) | `IRDSQRCharacter.GetCurrentFrameTime` | 局部 | game/src/jobs/fighter/brawler/strikes/target.rs → frame_elapsed_ms | 区别 A1039 | 4D9A80 时钟与帧起点的差用于当前帧经过量。未确认独立原生差值函数。 |
 | [A661](index.html#A661) | `IRDSQRCharacter.SetSpeedRate` | 沿用 | game/src/jobs/player.rs → setSpeedRate | 共用 A286 | 传入独立动画的实时换速，保留原进度，区别 A617 角色速率更新。 |
 | [A662](index.html#A662) | `IRDSQRCharacter.SetCurrentTimeByFrame` | 沿用 | game/src/dungeon/battle/grab.rs → SetAnimationCurrentTimeByFrame | A1046 | 按帧计算时刻后再按调用方需求推进，区别 A1045 直接选帧。 |
 | [A663](index.html#A663) | `IRDSQRCharacter.IsEnd` | 沿用 | game/src/jobs/player.rs → IsEnd | A1071 | 查实例结束位后另查 detach_on_finish，结束不必然撤下。 |
@@ -737,10 +737,10 @@
 | [A665](index.html#A665) | `IRDSQRCharacter.ClearKeyFrameFlag` | 缺对应字段 | — | 区别 A664 | AD9D7D、ADA80A 清的是可变标志缓存，不应改共享 ANI 帧声明或清空所有过帧事件。 |
 | [A666](index.html#A666) | `IRDSQRCharacter.Rewind` | 沿用 | game/src/jobs/player.rs → Rewind | A1346 | 缓存附层按角色当前时钟重启，未将同帧重新绘制当作重启。 |
 | [A667](index.html#A667) | `IRDSQRCharacter.GetCustomAni` | 沿用 | game/src/character/runtime_resources.rs → GetCustomAni | A1014 | +3B0 按自定义动作序号取 Extra 主体。缺失资源返回空，读取不重启或替换当前动画。 |
-| [A668](index.html#A668) | `IRDSQRCharacter.GetCurrentAni` | 沿用 | game/src/jobs/gunner/mechanic/robots.rs → GetCurrentAnimation | A1012 | 借用当前角色主时钟，未生成脚本代理或第二份进度。 |
-| [A669](index.html#A669) | `IRDSQRCharacter.GetUniformVelocity` | 沿用 | game/src/jobs/mage/storm.rs → GetUniformVelocity | A1035 | 先将起止值转单精度，进度、时长沿用原单位，调用方决定整数输出的截断时机。 |
+| [A668](index.html#A668) | `IRDSQRCharacter.GetCurrentAni` | 沿用 | game/src/jobs/gunner/mechanic/robots/mod.rs → GetCurrentAnimation | A1012 | 借用当前角色主时钟，未生成脚本代理或第二份进度。 |
+| [A669](index.html#A669) | `IRDSQRCharacter.GetUniformVelocity` | 沿用 | game/src/jobs/mage/elementalist/storm/mod.rs → GetUniformVelocity | A1035 | 先将起止值转单精度，进度、时长沿用原单位，调用方决定整数输出的截断时机。 |
 | [A670](index.html#A670) | `IRDSQRCharacter.FindLastMovablePos` | 未定位 | — | 区别 A1036 | 当前已有地图与碰撞体参与的可达点搜索，三整数和标量返回的坐标轴及失败约定未证实。 |
-| [A671](index.html#A671) | `IRDSQRCharacter.GetAccel` | 沿用 | game/src/jobs/at_gunner/at_mechanic_gseries.rs → GetAccel | A1037 | 第五项决定加减速采样方向，实际作用是插值，不是直接写物理加速度。 |
+| [A671](index.html#A671) | `IRDSQRCharacter.GetAccel` | 沿用 | game/src/jobs/at_gunner/mechanic/g0/mod.rs → GetAccel | A1037 | 第五项决定加减速采样方向，实际作用是插值，不是直接写物理加速度。 |
 | [A672](index.html#A672) | `IRDSQRCharacter.IntVectClear` | 脚本适配 | — | 无对应 VM 入口 | 脚本整数向量与已复制的状态参数分离，未证实跨次调用共用的临时表。 |
 | [A673](index.html#A673) | `IRDSQRCharacter.IntVectPush` | 脚本适配 | — | 无对应 VM 入口 | 脚本整数向量与已复制的状态参数分离，未证实跨次调用共用的临时表。 |
 | [A674](index.html#A674) | `IRDSQRCharacter.IsMyControlObject` | 沿用 | game/src/character/casting.rs → IsMyControlObject | A1026 | 4A8E70 已解析的控制权参与施法推进，原角色层直接使用既有大写全局入口。 |
@@ -754,12 +754,12 @@
 | [A682](index.html#A682) | `IRDSQRCharacter.WriteWord` | 脚本适配 | — | 无对应 VM 入口 | 6E5E23 至 6E5EBB 写排除数量和身份字，不能统一拓宽至状态参数的双字。 |
 | [A683](index.html#A683) | `IRDSQRCharacter.WriteByte` | 脚本适配 | — | 无对应 VM 入口 | 66BB36 前的锁定数据分次写低字节，不等同于连续布尔。 |
 | [A684](index.html#A684) | `IRDSQRCharacter.WriteDword` | 脚本适配 | — | 无对应 VM 入口 | 1Ah、15h 的双字内容由对象和装备字段确定，不暴露通用任意包构造器。 |
-| [A685](index.html#A685) | `IRDSQRCharacter.SendCreatePassiveObjectPacket` | 局部 | game/src/jobs/at_gunner/at_launcher.rs → SendCreatePassiveObjectPacket | A1063、区别 A1343 | +2CC 经控制端创建。现有入口区分定点与运动包，方向保持原规则，未从五整数推断全部运动字段。 |
+| [A685](index.html#A685) | `IRDSQRCharacter.SendCreatePassiveObjectPacket` | 局部 | game/src/jobs/at_gunner/launcher/ancient_trigger/mod.rs → SendCreatePassiveObjectPacket | A1063、区别 A1343 | +2CC 经控制端创建。现有入口区分定点与运动包，方向保持原规则，未从五整数推断全部运动字段。 |
 | [A686](index.html#A686) | `IRDSQRCharacter.GetOppositeDirection` | 沿用 | game/src/character/damage.rs → GetOppositeDirection | A1017 | 按既有方向枚举反向，保留停步语义。 |
 | [A687](index.html#A687) | `IRDSQRCharacter.CreateFlash` | 未定位 | — | 区别 A1130 | 闪屏计时已有实现，未定位五整数对应的颜色顺序、混合模式和返回实例所有权。 |
 | [A688](index.html#A688) | `IRDSQRCharacter.GetRGB` | 未定位 | — | 区别 A988 | 数量相同无法确定 RGB 通道排列、输入截断和高位约定。 |
 | [A689](index.html#A689) | `IRDSQRCharacter.ShakeScreen` | 局部 | game/src/passive_object.rs → SetMyShake | A1125 | 已有振幅与持续时间的本地镜头。单参数的等级到振幅、持续时间映射未定位。 |
-| [A690](index.html#A690) | `IRDSQRCharacter.SetShake` | 沿用 | game/src/jobs/fighter/strongest.rs → SetShake | A1124 | 对象位置、振幅和时长进入所在场景的震动队列，命中框与坐标不变。 |
+| [A690](index.html#A690) | `IRDSQRCharacter.SetShake` | 沿用 | game/src/jobs/fighter/striker/strongest/mod.rs → SetShake | A1124 | 对象位置、振幅和时长进入所在场景的震动队列，命中框与坐标不变。 |
 | [A691](index.html#A691) | `IRDSQRCharacter.CoverCreateFlash` | 未定位 | — | 区别 A471、A692 | Cover 与 Bottom 分别登记。缺少覆盖层次、混色及释放顺序依据。 |
 | [A692](index.html#A692) | `IRDSQRCharacter.BottomCreateFlash` | 未定位 | — | 区别 A691 | 尚未确认底层闪屏相对地图、角色和受击特效的绘制顺序。 |
 | [A693](index.html#A693) | `IRDSQRCharacter.GetInputDirection` | 沿用 | game/src/character/movement_control.rs → input_direction | 区别 A1016 | 水平与竖直轴来自按键历史与混乱处理，不以朝向替代。 |
@@ -776,12 +776,12 @@
 | [A704](index.html#A704) | `IRDSQRCharacter.CreateAppenage` | 未定位 | — | 区别 A496 | 原名 CreateAppenage 无参数。缺少实例具体类型和归属，不创建空的 IRDAppendage。 |
 | [A705](index.html#A705) | `IRDSQRCharacter.IsAppendageValid` | 局部 | game/src/action/appendage.rs → remaining | 同 A348 | +68 读取的是存活位。已有 ACT 期限和受体容器筛选，不能作为任意失效标志的返回。 |
 | [A706](index.html#A706) | `IRDSQRCharacter.SetAppendageValid` | 局部 | game/src/action/appendage.rs → expired | 同 A347 | +64 在到期时清位，当前统一管理器清除超时项。手动重新设有效的规则未定位。 |
-| [A707](index.html#A707) | `IRDSQRCharacter.SetSuperArmorUntilTime` | 沿用 | game/src/jobs/priest/exorcist_mastery.rs → SetCustomDamageType | A1022 | 76209B 读取状态经过时间，等于阈值仍有效，超过阈值只撤本段设置的霸体。装备来源独立。 |
-| [A708](index.html#A708) | `IRDSQRCharacter.AddAimPointMark` | 局部 | game/src/jobs/gunner/launcher_satellite.rs → AddAimPointMark | 共用 4F0D40 | 60 实参为起点两轴、两轴速度与半径，限本机控制。四参脚本签名没有证明哪一项可省略。 |
-| [A709](index.html#A709) | `IRDSQRCharacter.SetAimPointMarkPosition` | 构造期 | game/src/jobs/gunner/launcher_bomb.rs → AddAimPointMark | 区别 A708 | 4F0DBE 仅对照创建时 AddAimPointMark 按 [x, y] 初始化两个 MotionAxis，移动后保留亚像素。未证实脚本再次定位现有准星时的速度和边界处理。 |
-| [A710](index.html#A710) | `IRDSQRCharacter.GetAimPosX` | 沿用 | game/src/jobs/gunner/launcher_bomb.rs → aim_point | 与 A711 一起读取 | 4E48A0 一次取两轴。卫星、量子爆弹和天雷优先取 APC 存活目标，其次为有效准星，最后用调用方坐标。X 与 Y 同源。 |
-| [A711](index.html#A711) | `IRDSQRCharacter.GetAimPosY` | 沿用 | game/src/jobs/mage/storm.rs → aim_point | 与 A710 一起读取 | 取同一次选择的 Y，未二次读取或提前撤销准星。已有明确 APC 分支且不允许回退本机准星的技能保留原路径。 |
-| [A712](index.html#A712) | `IRDSQRCharacter.RemoveAimPointMark` | 已接入 | game/src/jobs/gunner/launcher_bomb.rs → RemoveAimPointMark | 与 A710、A711 分离 | 4E47E0、882280 立即停止选点，消失动作仍由后帧推进，重复请求不再重启。中断与取完坐标都可撤销。 |
+| [A707](index.html#A707) | `IRDSQRCharacter.SetSuperArmorUntilTime` | 沿用 | game/src/jobs/priest/exorcist/mastery/mod.rs → SetCustomDamageType | A1022 | 76209B 读取状态经过时间，等于阈值仍有效，超过阈值只撤本段设置的霸体。装备来源独立。 |
+| [A708](index.html#A708) | `IRDSQRCharacter.AddAimPointMark` | 局部 | game/src/jobs/gunner/launcher/satellite/mod.rs → AddAimPointMark | 共用 4F0D40 | 60 实参为起点两轴、两轴速度与半径，限本机控制。四参脚本签名没有证明哪一项可省略。 |
+| [A709](index.html#A709) | `IRDSQRCharacter.SetAimPointMarkPosition` | 构造期 | game/src/jobs/gunner/launcher/bomb/mod.rs → AddAimPointMark | 区别 A708 | 4F0DBE 仅对照创建时 AddAimPointMark 按 [x, y] 初始化两个 MotionAxis，移动后保留亚像素。未证实脚本再次定位现有准星时的速度和边界处理。 |
+| [A710](index.html#A710) | `IRDSQRCharacter.GetAimPosX` | 沿用 | game/src/jobs/gunner/launcher/bomb/mod.rs → aim_point | 与 A711 一起读取 | 4E48A0 一次取两轴。卫星、量子爆弹和天雷优先取 APC 存活目标，其次为有效准星，最后用调用方坐标。X 与 Y 同源。 |
+| [A711](index.html#A711) | `IRDSQRCharacter.GetAimPosY` | 沿用 | game/src/jobs/mage/elementalist/storm/mod.rs → aim_point | 与 A710 一起读取 | 取同一次选择的 Y，未二次读取或提前撤销准星。已有明确 APC 分支且不允许回退本机准星的技能保留原路径。 |
+| [A712](index.html#A712) | `IRDSQRCharacter.RemoveAimPointMark` | 已接入 | game/src/jobs/gunner/launcher/bomb/mod.rs → RemoveAimPointMark | 与 A710、A711 分离 | 4E47E0、882280 立即停止选点，消失动作仍由后帧推进，重复请求不再重启。中断与取完坐标都可撤销。 |
 | [A713](index.html#A713) | `IRDSQRCharacter.AddAttractAimPointMark` | 未定位 | — | 区别 A708 | Attract 独立登记，不能用普通移动准星推断吸引目标和半径控制。 |
 | [A714](index.html#A714) | `IRDSQRCharacter.SetAttractAimPointMarkPosition` | 未定位 | — | 区别 A709 | 未定位吸引准星的坐标空间和重新定位时的目标归属。 |
 | [A715](index.html#A715) | `IRDSQRCharacter.GetAttractAimPosX` | 未定位 | — | 区别 A710 | 吸引分支的 X 未证明与普通准星共用目标优先级。 |
@@ -789,10 +789,10 @@
 | [A717](index.html#A717) | `IRDSQRCharacter.RemoveAttractAimPointMark` | 未定位 | — | 区别 A712 | 吸引准星撤销是否也要解除吸附目标及附加效果未定位。 |
 | [A718](index.html#A718) | `IRDSQRCharacter.SetAttractAimInfo` | 未定位 | — | 区别 A713 | 缺少四整数对作用范围、速度或目标筛选规则的同版读写链。 |
 | [A719](index.html#A719) | `IRDSQRCharacter.GetActiveObject` | 脚本适配 | — | 无对应 VM 入口 | 脚本按整数取活动对象未定位该整数的身份域，不能以网络编号或列表位置替代。 |
-| [A720](index.html#A720) | `IRDSQRCharacter.GetGrabActiveObject` | 局部 | game/src/jobs/priest/smasher.rs → self.target | 同 A803 | 虎袭确认后按目标身份读取并在注销时释放。未推广到任意职业抓取对象。 |
-| [A721](index.html#A721) | `IRDSQRCharacter.GetPassiveObject` | 局部 | game/src/jobs/at_gunner/at_launcher.rs → GetPassiveObjectByState | A1211、A1223 | 75BA10 筛选状态和直接来源。现有技能在已选物件上检查状态，全场 +90 的次序与派生类型查找未统一。 |
+| [A720](index.html#A720) | `IRDSQRCharacter.GetGrabActiveObject` | 局部 | game/src/jobs/priest/common/smasher/mod.rs → self.target | 同 A803 | 虎袭确认后按目标身份读取并在注销时释放。未推广到任意职业抓取对象。 |
+| [A721](index.html#A721) | `IRDSQRCharacter.GetPassiveObject` | 局部 | game/src/jobs/at_gunner/launcher/ancient_trigger/mod.rs → GetPassiveObjectByState | A1211、A1223 | 75BA10 筛选状态和直接来源。现有技能在已选物件上检查状态，全场 +90 的次序与派生类型查找未统一。 |
 | [A722](index.html#A722) | `IRDSQRCharacter.SetSuperArmor` | 局部 | game/src/jobs/swordman/common/upper_slash/mod.rs → set_super_armor | A1022 | +2FC 设置当前动作霸体，保留原伤害和硬直分支。整数是否对应附加类别或时限未定位。 |
-| [A723](index.html#A723) | `IRDSQRCharacter.RemoveSuperArmor` | 局部 | game/src/jobs/priest/exorcist_mastery.rs → clear_armor | A1022 | 上挑和驱魔按动作撤回自身覆盖，5BBA50 装备解除独立处理。未证实任意指定整数的移除范围。 |
+| [A723](index.html#A723) | `IRDSQRCharacter.RemoveSuperArmor` | 局部 | game/src/jobs/priest/exorcist/mastery/mod.rs → clear_armor | A1022 | 上挑和驱魔按动作撤回自身覆盖，5BBA50 装备解除独立处理。未证实任意指定整数的移除范围。 |
 | [A724](index.html#A724) | `IRDSQRCharacter.SetXScrollStart` | 未定位 | — | 区别 A771 | 未证实开始横向滚动时的原点、锁定对象与时钟选择。 |
 | [A725](index.html#A725) | `IRDSQRCharacter.SetXScrollStop` | 未定位 | — | 区别 A724 | 横向停止的单个参数是否影响插值回正未定位。 |
 | [A726](index.html#A726) | `IRDSQRCharacter.SetXScroll` | 未定位 | — | 区别 A724、A725 | 四参滚动不等同于指定三轴镜头目标，不能套用三参数设置。 |
@@ -819,9 +819,9 @@
 | [A747](index.html#A747) | `IRDSQRCharacter.GetJumpUpStartFrame` | 沿用 | game/src/character/lifecycle.rs → GetJumpUpStartFrame | A1162 | 与 A154 使用同一职业的起跳起帧。 |
 | [A748](index.html#A748) | `IRDSQRCharacter.GetJumpDownStartFrame` | 沿用 | game/src/character/lifecycle.rs → GetJumpDownStartFrame | A1163 | 与 A155 共用下落起帧。 |
 | [A749](index.html#A749) | `IRDSQRCharacter.GetJumpLandStartFrame` | 沿用 | game/src/character/action_entry.rs → GetJumpLandStartFrame | A1164 | 与 A156 共用落地起帧，调用者另判断空中动作末帧。 |
-| [A750](index.html#A750) | `IRDSQRCharacter.GetAttackCancelStartFrameSize` | 已接入 | game/src/jobs/priest/monk/basic_attack.rs → GetAttackCancelStartFrameSize | 共用 A751 | 77EA80 统计的是可衔接窗口数。蓝拳最后一击段号等于该数仍可进入。 |
-| [A751](index.html#A751) | `IRDSQRCharacter.GetAttackCancelStartFrame` | 已接入 | game/src/jobs/player.rs → GetAttackCancelStartFrame | 共用 A750 | 781950 先确定武器、职业、变身和普攻分支的切片，负段号和末段不提供下一次起帧。 |
-| [A752](index.html#A752) | `IRDSQRCharacter.GetDashAttackSlideStopFrame` | 已接入 | game/src/jobs/gunner/slide.rs → GetDashAttackSlideStopFrame | 时间交 GetFrameStartTime | 7A7ED0 只取当前职业或变身装入的帧号。公共入口、滑铲和圣职者按各自动画速度求时长。 |
+| [A750](index.html#A750) | `IRDSQRCharacter.GetAttackCancelStartFrameSize` | 已接入 | game/src/jobs/priest/monk/basic_attack/mod.rs → GetAttackCancelStartFrameSize | 共用 A751 | 77EA80 统计的是可衔接窗口数。蓝拳最后一击段号等于该数仍可进入。 |
+| [A751](index.html#A751) | `IRDSQRCharacter.GetAttackCancelStartFrame` | 已接入 | game/src/jobs/player/update.rs → GetAttackCancelStartFrame | 共用 A750 | 781950 先确定武器、职业、变身和普攻分支的切片，负段号和末段不提供下一次起帧。 |
+| [A752](index.html#A752) | `IRDSQRCharacter.GetDashAttackSlideStopFrame` | 已接入 | game/src/jobs/gunner/common/slide/mod.rs → GetDashAttackSlideStopFrame | 时间交 GetFrameStartTime | 7A7ED0 只取当前职业或变身装入的帧号。公共入口、滑铲和圣职者按各自动画速度求时长。 |
 | [A753](index.html#A753) | `IRDSQRCharacter.setAttackXVelocity` | 未定位 | — | 区别 A754 | 普通攻击已有两套水平参数，未证实此写入对应松键还是前进组以及覆盖期限。 |
 | [A754](index.html#A754) | `IRDSQRCharacter.setAttackXAccel` | 未定位 | — | 区别 A753 | 加速度必须与速度取同组，未知脚本更新是否立即作用于当前运动。 |
 | [A755](index.html#A755) | `IRDSQRCharacter.setAttackXVelocityFast` | 未定位 | — | 区别 A753 | Fast 未证实等同前进输入，未强行绑定 attack_forward_motion。 |
@@ -831,7 +831,7 @@
 | [A759](index.html#A759) | `IRDSQRCharacter.SetEnableCancelSkill` | 沿用 | game/src/jobs/basic.rs → set_common_cancel | 区别 A1167 | 职业取消许可仍受阶段与输入窗口影响，不能以全部指令开关替代。 |
 | [A760](index.html#A760) | `IRDSQRCharacter.GetSkillPower` | 未定位 | — | 区别 A1186 | 两个整数未定位技能等级、列与伤害加成的来源，不能混用固定值和百分比入口。 |
 | [A761](index.html#A761) | `IRDSQRCharacter.GetSkillPowerWithAttackBonusRate` | 未定位 | — | 区别 A760、A1095 | 缺少攻击倍率和技能值的合并公式、舍入时点和读取对象，未预先叠加。 |
-| [A762](index.html#A762) | `IRDSQRCharacter.IsEnableBackStepState` | 沿用 | game/src/jobs/player.rs → process_back_step | 无 | 7A8050 三种允许状态仅为后跳判定的一层，保留控制、停顿和指令门。 |
+| [A762](index.html#A762) | `IRDSQRCharacter.IsEnableBackStepState` | 沿用 | game/src/jobs/player/update.rs → process_back_step | 无 | 7A8050 三种允许状态仅为后跳判定的一层，保留控制、停顿和指令门。 |
 | [A763](index.html#A763) | `IRDSQRCharacter.IsMyCharacter` | 沿用 | game/src/dungeon/battle/summoner_support.rs → IsMyCharacter | A1326 | 5B6005 比较本机角色身份，区分由本机控制的 APC、召唤物或远端角色。 |
 | [A764](index.html#A764) | `IRDSQRCharacter.AddPassiveSkillAttackBonusRate` | 未定位 | — | 区别 A765 | 未找到技能号到被动倍率的动态追加表以及同号多次追加的叠加规则。 |
 | [A765](index.html#A765) | `IRDSQRCharacter.RemovePassiveSkillAttackBonusRate` | 未定位 | — | 区别 A764 | 单整数撤销的范围与来源不明，不能清空现有职业修正链。 |
@@ -849,13 +849,13 @@
 | [A777](index.html#A777) | `IRDSQRCharacter.JumpUpStartFrame` | 构造期 | game/src/character/lifecycle.rs → GetJumpUpStartFrame | A1162 读取 | 78423D 只证明构造期装入起跳起帧，未见运行时独立改写。按职业声明取值。 |
 | [A778](index.html#A778) | `IRDSQRCharacter.JumpDownStartFrame` | 构造期 | game/src/character/lifecycle.rs → GetJumpDownStartFrame | A1163 读取 | 784243 只证明构造期装入下落起帧。未另设可写副本。 |
 | [A779](index.html#A779) | `IRDSQRCharacter.JumpLandStartFrame` | 构造期 | game/src/character/action_entry.rs → GetJumpLandStartFrame | A1164 读取 | 78424D 只证明构造期装入落地起帧。未据此提供任意运行时写入。 |
-| [A780](index.html#A780) | `IRDSQRCharacter.AddAttackCancelStartFrame` | 构造期 | game/src/jobs/swordman.rs → GetAttackCancelStartFrame | 共用 A750、A751 | 784284 至 7842E8 依次追加 5、4。当前普通连段表仅在初始化写入，借用固定切片，不为追加两个常量建立可变容器。 |
-| [A781](index.html#A781) | `IRDSQRCharacter.AddStateLayerAnimation` | 局部 | game/src/jobs/gunner/launcher_laser.rs → AddLayerAnimation | A1312 | 保留角色动作附层在切换时解除。状态键和两个整数在通用脚本重载的含义未完全定位。 |
+| [A780](index.html#A780) | `IRDSQRCharacter.AddAttackCancelStartFrame` | 构造期 | game/src/jobs/swordman/mod.rs → GetAttackCancelStartFrame | 共用 A750、A751 | 784284 至 7842E8 依次追加 5、4。当前普通连段表仅在初始化写入，借用固定切片，不为追加两个常量建立可变容器。 |
+| [A781](index.html#A781) | `IRDSQRCharacter.AddStateLayerAnimation` | 局部 | game/src/jobs/gunner/launcher/laser/mod.rs → AddLayerAnimation | A1312 | 保留角色动作附层在切换时解除。状态键和两个整数在通用脚本重载的含义未完全定位。 |
 | [A782](index.html#A782) | `IRDSQRCharacter.setCustomHitEffectFileName` | 未定位 | — | 区别 A781 | 未证实覆盖自定义命中特效文件的路径解析、命中选择和复原时机，不能据字符串补画。 |
-| [A783](index.html#A783) | `IRDSQRCharacter.AddSkillLoad` | 局部 | game/src/jobs/gunner/ordnance.rs → reload | 同 A12 | 70C641 正常装填完成时读取静态列并更新对应库存，打断另走冷却。脚本四参的一般映射未证实。 |
+| [A783](index.html#A783) | `IRDSQRCharacter.AddSkillLoad` | 局部 | game/src/jobs/gunner/common/ordnance/mod.rs → reload | 同 A12 | 70C641 正常装填完成时读取静态列并更新对应库存，打断另走冷却。脚本四参的一般映射未证实。 |
 | [A784](index.html#A784) | `IRDSQRCharacter.RemoveSkillLoad` | 未定位 | — | 区别 A14 | 未定位单技能移除的生命周期，不能把死亡或离场重置整仓当单项撤销。 |
-| [A785](index.html#A785) | `IRDSQRCharacter.GetSkillLoad` | 沿用 | game/src/jobs/player.rs → getSkillLoad | 同 A13 | 728FD0 以技能编号取手雷库存。复用既有小写入口，保留脚本大写登记。 |
-| [A786](index.html#A786) | `IRDSQRCharacter.startSkillCoolTime` | 局部 | game/src/jobs/player.rs → start_cool_time | 区别 A1247 开场冷却 | 4DB550、5635D0 以等级和可选覆盖计算冷却。现有通知处理保留各职业已有覆盖，未添加默认脚本参数。 |
+| [A785](index.html#A785) | `IRDSQRCharacter.GetSkillLoad` | 沿用 | game/src/jobs/gunner/shortcut.rs → getSkillLoad | 同 A13 | 728FD0 以技能编号取手雷库存。复用既有小写入口，保留脚本大写登记。 |
+| [A786](index.html#A786) | `IRDSQRCharacter.startSkillCoolTime` | 局部 | game/src/jobs/player/notifications.rs → start_cool_time | 区别 A1247 开场冷却 | 4DB550、5635D0 以等级和可选覆盖计算冷却。现有通知处理保留各职业已有覆盖，未添加默认脚本参数。 |
 | [A787](index.html#A787) | `IRDSQRCharacter.ChangeThrowState` | 局部 | game/src/character/casting.rs → AddSetStatePacketActiveObject | A1011 | 状态 10 准备到期由控制席排队出手，接收席按通知推进。未确认可指定任意角色的两个参数。 |
 | [A788](index.html#A788) | `IRDSQRCharacter.PlayMoveSound` | 未定位 | — | 区别 A68 | 行走循环依赖地面材质和动作入口。未证实无参调用重播、切换或停止的条件。 |
 | [A789](index.html#A789) | `IRDSQRCharacter.ProcDash` | 未定位 | — | 区别 A729 | 当前跑步入口、运动和输入逐帧处理由不同阶段执行，未定位此无参调用涵盖的阶段。 |
@@ -870,12 +870,12 @@
 | [A798](index.html#A798) | `IRDSQRCharacter.pushPassiveObj` | 脚本适配 | — | 无对应 VM 入口 | 脚本文件、状态、被动对象和附加的注册需脚本宿主。60 原生业务按类别直接分派。 |
 | [A799](index.html#A799) | `IRDSQRCharacter.getStaticVar` | 脚本适配 | — | 无对应 VM 入口 | 脚本静态表的作用域与角色技能实例不同，不引入进程级可变状态。 |
 | [A800](index.html#A800) | `IRDSQRCharacter.pushAppendage` | 脚本适配 | — | 无对应 VM 入口 | 脚本文件、状态、被动对象和附加的注册需脚本宿主。60 原生业务按类别直接分派。 |
-| [A803](index.html#A803) | `CNPriest.getGrabActiveObject` | 沿用 | game/src/jobs/priest/smasher.rs → self.target | 无 | 仅限虎袭。跟随先核实抓取阶段和目标身份，注销时清空。 |
+| [A803](index.html#A803) | `CNPriest.getGrabActiveObject` | 沿用 | game/src/jobs/priest/common/smasher/mod.rs → self.target | 无 | 仅限虎袭。跟随先核实抓取阶段和目标身份，注销时清空。 |
 | [A804](index.html#A804) | `CNPriest.setGrabActiveObject` | 沿用 | game/src/jobs/player.rs → s.contact | 无 | 抓取接触传入组合标识，确认后记录。不能推广到其它职业。 |
-| [A805](index.html#A805) | `CNPriest.getSmasherEventTimer` | 已接入 | game/src/jobs/priest/smasher.rs → self.hit_timer.isOnEvent | 同 A36、A43 | 76DF76 至 76DF88 配置并启动 +345C。7624B2 取状态时钟，7624C4 检查后重置命中并重新排除被抓者。60 实例由 Smasher 持有，未暴露可任意改写的脚本指针。 |
-| [A806](index.html#A806) | `CNPriest.getSmasherState` | 沿用 | game/src/jobs/priest/smasher.rs → self.phase | 无 | Phase 区分尝试、确认、冲刺和抛出，只有确认或冲刺可跟随。 |
+| [A805](index.html#A805) | `CNPriest.getSmasherEventTimer` | 已接入 | game/src/jobs/priest/common/smasher/mod.rs → self.hit_timer.isOnEvent | 同 A36、A43 | 76DF76 至 76DF88 配置并启动 +345C。7624B2 取状态时钟，7624C4 检查后重置命中并重新排除被抓者。60 实例由 Smasher 持有，未暴露可任意改写的脚本指针。 |
+| [A806](index.html#A806) | `CNPriest.getSmasherState` | 沿用 | game/src/jobs/priest/common/smasher/mod.rs → self.phase | 无 | Phase 区分尝试、确认、冲刺和抛出，只有确认或冲刺可跟随。 |
 | [A807](index.html#A807) | `CNPriest.getJumpAttackAni` | 未定位 | — | 区别 A742 | 圣职者小写 getJumpAttackAni 未定位派生改写。基础动作表存在跳攻资源，不能证明专有对象的返回和缺省规则。 |
-| [A808](index.html#A808) | `CNPriest.getSmasherDashTime` | 沿用 | game/src/jobs/priest/smasher.rs → self.data[DASH_DURATION] | A1048 | 开始时读取静态列，冲刺期限和按键提前抛出各有判断。 |
+| [A808](index.html#A808) | `CNPriest.getSmasherDashTime` | 沿用 | game/src/jobs/priest/common/smasher/mod.rs → self.data[DASH_DURATION] | A1048 | 开始时读取静态列，冲刺期限和按键提前抛出各有判断。 |
 | [A810](index.html#A810) | `CNAvenger.isGrabable` | 后期职业 | — | 不推定全局等价 | 0627 与 A589 同目标同签名。60 未证实此职业受体。 |
 | [A811](index.html#A811) | `CNAvenger.isHoldable` | 后期职业 | — | 不推定全局等价 | 0627 与 A590 同目标同签名。60 未证实此职业受体。 |
 | [A812](index.html#A812) | `CNAvenger.getColObjGroup` | 后期职业 | — | 不推定全局等价 | 0627 与 A591 同目标同签名。60 未证实此职业受体。 |

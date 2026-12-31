@@ -13,7 +13,7 @@ import tempfile
 SUITE = Path(__file__).resolve().parent
 ROOT = SUITE.parents[1]
 OUTPUT = ROOT / 'artifacts/skill-architecture'
-REVISION = '9349a4cdc556b3012057fe5e0f0dda323dafd7fa'
+REVISION = '0ce793440105ef5e708a6dcb8b7fb8d3135782bc'
 sys.path.insert(0, str(SUITE / 'drivers'))
 import compare
 
@@ -30,22 +30,20 @@ def manifest(root, patterns):
 
 
 def original(root):
-    """只在独立临时目录登记两个单元测试模块，不改动旧版任何业务函数。"""
+    """使用第六阶段的原始模块登记，临时目录只引用同一份外部测试和资源。"""
     with tempfile.TemporaryFile() as archive:
         subprocess.run(['git', 'archive', REVISION, 'crates', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
-                        'config/sp_table.etc', 'config/rank_system.etc', 'tools/wide_audit/source.rs'],
+                        'config', 'tools/wide_audit/source.rs'],
                        cwd=ROOT, stdout=archive, check=True)
         archive.seek(0)
         subprocess.run(['tar', '-xf', '-'], cwd=root, stdin=archive, check=True)
     for name in ('dnf-client', 'tests', 'raw-exe', 'docs'):
         (root / name).symlink_to(ROOT / name, target_is_directory=True)
-    for module, anchor, backend in [('client/src/action_effects_test.rs', 'mod invincible_test;', 'client'),
-                                    ('game/src/dungeon/battle/peer.rs', '    mod mechanic_awakening;', 'game')]:
-        path = root / 'crates' / module
-        source = path.read_text()
-        assert source.count(anchor) == 1
-        target = SUITE / 'skills' / f'{backend}_test.rs'
-        path.write_text(source.replace(anchor, anchor+f'\n#[path="{target}"]\nmod skills_test;'))
+    for module, backend in [('client/src/action_effects_test.rs', 'client'),
+                            ('game/src/dungeon/battle/peer.rs', 'game')]:
+        source = (root / 'crates' / module).read_text()
+        assert source.count('mod skills_test;') == 1
+        assert f'tests/skill_architecture/skills/{backend}_test.rs' in source
 
 
 def execute(root, dest, name, command, **variables):
