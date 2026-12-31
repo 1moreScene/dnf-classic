@@ -1,6 +1,6 @@
 # 客户端 IMG 总表与发布检查
 
-[client-img.tsv](client-img.tsv) 按 IMG 虚拟路径排序。查图时可直接搜索文件名。每行列出加载方式、清单或内嵌源码、NPK 相对路径及 **IMG 正文** SHA-256。同名图在不同场景有多个提供者时保留多行，便于查明首次进入某个场景要带哪份清单。总表随 Git 保存，实际图包仍按 [资源迁移说明](../../README.md#换电脑开发) 准备。
+[client-img.tsv](client-img.tsv) 按 IMG 虚拟路径排序。查图时可直接搜索文件名。每行列出加载方式、清单或内嵌源码、NPK 相对路径及 **IMG 正文** SHA-256。同名图在不同场景有多个提供者时保留多行，便于查明首次进入某个场景要带哪份清单。总表随 Git 保存，实际图包按[全量资源重建说明](rebuild.md)从原版生成。开发目录中的历史包另列在[资源总表](rebuild/resources.tsv)中。
 
 首轮的 1,092 个路径逐项列在 [IMG 引用审查表](client-img-review.tsv)。表中保留未采用的声明、实际调用者和原包索引，可按结论筛选。发布所需的全部图集仍以统一总表为准。
 
@@ -10,14 +10,15 @@
 
 | 任务 | 命令 |
 | --- | --- |
-| 检查迁移后的资源、脚本依赖及 Rust 引用 | `python tools/verify_client_resources.py` |
+| 从原版一次重建包括宽屏 PVF 在内的所有资源 | `python tools/rebuild_resources.py --client /path/to/Citris-60` |
+| 检查重建后的资源、脚本依赖及 Rust 引用 | `python tools/verify_client_resources.py` |
 | 单独核对图包及编译时内嵌的宽屏补图 | `python tools/client_images.py` |
 | 检查实际解包目录里的外部图包 | `python tools/client_images.py --installed /path/to/dnf-client` |
 | 从本机 Citris-60、项目 PVF 和源码重查引用 | `python tools/audit_client_images.py` |
 | 从本机 Citris-60 重建本轮物件图包及 JSON | `python tools/battle_object_resources.py` |
 | 按需重封图包、更新对应 JSON 后重新生成总表 | `python tools/client_images.py --write` |
 
-生成总表后检查 Git 差异，再运行完整校验。迁移不完整时先补齐缺少的资源和 JSON。常规校验不会写回总表。构建检查读取项目中的固定 EXE 和总表，无需访问原客户端。完整来源比对使用 `config/sources.local.json` 或 `CITRIS_CLIENT`。
+生成总表后检查 Git 差异，同步更新[重建配方与验收基线](rebuild.md#维护配方)，再运行完整校验。迁移不完整时先补齐缺少的资源和 JSON。常规校验不会写回总表。构建检查读取项目中的固定 EXE 和总表，无需访问原客户端。完整来源比对使用 `config/sources.local.json` 或 `CITRIS_CLIENT`。
 
 来源比对会在 `artifacts/img-audit/` 生成三份文件。
 

@@ -27,7 +27,7 @@ cargo build --workspace --locked
 
 工具重复执行只接受相同正文，已有输出变化时停止，不覆盖本地修改。它也不会覆盖已修改的 PVF。来源素材和服务端目录均保持只读。
 
-换电脑时只需从 Git 获取项目文件、迁移整个 `dnf-client/`，并用 `python tools/configure_sources.py --client 本机Citris-60目录` 登记该电脑已安装的原客户端。重打包脚本默认位于仓库的 `.agents/skills/dnf-npk-maintenance/scripts/npk_maintenance.py`，无需迁移个人 skill。已有素材无需重新生成；源目录枚举顺序可能因电脑而异，迁移已有资源清单及对应新包能保留此前明确选定的 IMG 版本。
+换电脑后按[全量资源重建说明](rebuild.md)从原始 Citris-60 恢复资源。仓库的 NPK 维护工具按配方指定的来源文件和原包条目序号选图，保留同名 IMG 的版本和顺序，不依赖文件系统枚举次序。
 
 `Popup.img` 和 `Popup02.img` 在来源的两个 NPK 中同名异文；`WindowCommon.img` 同名但正文一致。EXE `0x00B81D70` 按文件系统枚举逐包加载，既有目录证据证明后插入同名条目覆盖先前记录。本次记录本机来源目录的实际枚举快照，选择快照中的后插入版本；不把它称为所有系统上固定的文件名排序。新包已经消除同名歧义，运行时遇到任何重复挂载路径明确失败。全部候选与选取来源见 [ui-assets.json](ui-assets.json)。
 

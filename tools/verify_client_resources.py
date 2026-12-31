@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 
 from version_manifest import DEFAULT_MANIFEST, ROOT, sha256
 from client_images import CLIENT, baseline, check_owners, rust_images, verify_images
+from resource_inventory import FONT_NAMES
 
 sys.path.insert(0, str(ROOT / "tests"))
 
@@ -278,9 +279,11 @@ def check_dungeon_dependencies(root, manifests, audio, errors, *, packaged=None)
     return gaps
 
 
-def verify(root, *, windows=False):
+def verify(root, *, windows=False, embedded=None, missing_fonts=frozenset()):
     """按安装目录内的相对路径校验，不访问旧电脑路径或原版来源。"""
     root = root.resolve()
+    if not missing_fonts <= FONT_NAMES.keys():
+        raise ValueError('只允许重建时报告两份外部字体缺失')
     expected = {}
     audio = []
     images = {}
@@ -335,6 +338,8 @@ def verify(root, *, windows=False):
                 register(file.name, data[key])
     for name, (digest, owner) in sorted(expected.items()):
         path = root / name
+        if name in missing_fonts and FONT_NAMES[name] == owner and not path.exists():
+            continue
         if not path.is_file():
             errors.append(f'{owner} 缺少 {name}')
         elif name not in image_packages and sha256(path) != digest:
@@ -343,12 +348,13 @@ def verify(root, *, windows=False):
     if errors:
         raise ValueError('\n'.join(errors))
     # 图包的整包摘要、目录和逐条正文用相同的文件快照检查。
-    rows = verify_images(root, embedded=root == CLIENT.resolve(), expected=image_table)
+    rows = verify_images(root, embedded=root == CLIENT.resolve() if embedded is None else embedded,
+                         expected=image_table)
     packaged = {row.path for row in rows if row.mode != '内嵌'}
     report_monster_gaps(check_dungeon_dependencies(root, images, audio, errors, packaged=packaged))
     if errors:
         raise ValueError('\n'.join(errors))
-    print(f'已核验 {len(expected)} 份客户端素材，{len(image_packages)} 个图包，'
+    print(f'已核验 {len(expected.keys() - missing_fonts)} 份客户端素材，{len(image_packages)} 个图包，'
           f'{len(packaged)} 个 IMG 路径')
     return image_packages
 

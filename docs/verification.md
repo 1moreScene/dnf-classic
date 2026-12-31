@@ -62,7 +62,9 @@ Python 通过 `PrintWindow` 只捕获指定项目窗口客户区，不操作鼠�
 
 ## 换电脑开发所需文件
 
-`python tools/verify_portability.py` 通过。验证在新建临时目录中复制项目文件和整个 `dnf-client`，不复制原 `config/*.local.json`、`artifacts`、个人 Codex skill 或旧原包备份，再使用 `tools/configure_sources.py` 登记已安装的原客户端。83 项项目测试全部通过、无跳过；仓库内维护 skill 的 9 项测试通过；不传 `--maintenance` 的素材重建成功，产出 14 个 UI、120 个控件所需的 8 个 NPK、16 个 IMG。临时副本已清理，报告和日志为本机 `artifacts/portability.json`、`artifacts/portability.log`。
+当前按[全量重建与逐文件比对](resources/rebuild.md)验收。Git 隔离克隆只带 37 个项目资源，1,767 份重建文件的路径、大小和 SHA-256 均与现有目录一致。新版本 `tools/verify_portability.py` 在运行其他开发测试前也会先从原始客户端重建。
+
+以下是旧版迁移验证记录。当时 `python tools/verify_portability.py` 通过。验证在新建临时目录中复制项目文件和整个 `dnf-client`，不复制原 `config/*.local.json`、`artifacts`、个人 Codex skill 或旧原包备份，再使用 `tools/configure_sources.py` 登记已安装的原客户端。83 项项目测试全部通过、无跳过；仓库内维护 skill 的 9 项测试通过；不传 `--maintenance` 的素材重建成功，产出 14 个 UI、120 个控件所需的 8 个 NPK、16 个 IMG。临时副本已清理，报告和日志为本机 `artifacts/portability.json`、`artifacts/portability.log`。
 
 此检查复用已编译的程序和两个公共示例，验证迁移后的数据、脚本及路径依赖，不称为在另一台物理电脑或其他操作系统上重新构建通过。Rust 格式、Clippy 和 workspace 构建另由 NPK 专项执行；来源版本的严格快照差异仍独立保留，不用迁移测试通过替代原始快照完全一致。
 

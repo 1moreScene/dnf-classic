@@ -60,5 +60,5 @@ def assemble(folder: Path, key: bytes, catalog: dict, sections: list) -> bytes:
                 bodies.extend(data)
     if not kept:
         raise ValueError("NPK 选择不得为空")
-    packed, _ = npk._assemble(memoryview(bodies), key, kept, first_opaque, kept)
+    packed, _ = npk._assemble(bodies, key, kept, first_opaque, kept)
     return packed

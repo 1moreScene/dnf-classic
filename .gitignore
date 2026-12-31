@@ -1,5 +1,11 @@
 /target/
 /.venv/
+.rebuild-*/
+# 字体只从原始客户端和本机读取，其他输出目录也不收录字体文件。
+*.[tT][tT][fF]
+*.[tT][tT][cC]
+*.[oO][tT][fF]
+*.[oO][tT][cC]
 /config/sources.local.json
 /config/npk-maintenance.local.json
 /artifacts/

@@ -23,7 +23,7 @@
 
 ## 项目中文词条覆盖表
 
-[ui-numbered-override.str](../../dnf-client/native/ui-numbered-override.str) 使用 UTF-8。Git 只跟踪这份项目覆盖表。换电脑时将原版资源合并到 `dnf-client/`，保留从 Git 检出的覆盖表。修改后重新启动客户端即可，无需重新打包或编译。
+[ui-numbered-override.str](../../dnf-client/native/ui-numbered-override.str) 使用 UTF-8。Git 跟踪这份项目覆盖表。换电脑时[全量重建](rebuild.md)会核验并保留它。修改后重新启动客户端即可，无需重新打包或编译。
 
 [Assets](../../crates/client/src/assets.rs) 先从 `ui-numbered.str` 安装 CP949 原表。中文客户端再加载 GBK 的 `ui-numbered-zh.str`，最后由 [CStringManager](../../crates/client/src/strings.rs) 安装项目覆盖表。前两份保持来源字节和独立的 SHA-256 校验。原文检查工具和只读取原版 UI 的入口仍可直接检查来源资源。
 

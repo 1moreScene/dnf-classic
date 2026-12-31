@@ -28,7 +28,7 @@ Windows 上构建鸿蒙 ARM64 客户端可执行 `.\build-hap.cmd`。首次构�
 
 服主将安装器生成的 `/opt/dnf-classic/client/connection.json` 放到新版客户端的 `dnf-client/native/` 后打包。玩家直接启动 `dnf-client.exe`，无需安装证书。
 
-需要 Rust/Cargo 与 Python 3.11 或更新版本。本次使用 Rust 1.97.1、Cargo 1.97.1、Python 3.13.17 验证，Rust 最低支持版本未单独验证。用 `python tools/configure_sources.py --client 本机Citris-60目录` 登记原客户端安装位置。当前使用的参考服务端文件已按原版本清单逐字节保存在 `references/Citris60-Server`，默认无需另装服务端；完整服务端调研仍须取得完整来源。也可通过 `--server` 指定另一份参考目录。运行时与验证工具只读来源，NPK 素材维护通过仓库内独立 skill 执行并单独记录版本，不将整个来源 NPK 复制进项目。
+需要 Rust/Cargo 与 Python 3.11 或更新版本。本次使用 Rust 1.97.1、Cargo 1.97.1、Python 3.13.17 验证，Rust 最低支持版本未单独验证。首次克隆先按[换电脑开发](#换电脑开发)重建资源，工具会自动登记原客户端安装位置。单独更换来源可运行 `python tools/configure_sources.py --client 本机Citris-60目录`。当前使用的参考服务端文件已按原版本清单逐字节保存在 `references/Citris60-Server`，默认无需另装服务端；完整服务端调研仍须取得完整来源。也可通过 `--server` 指定另一份参考目录。运行时与验证工具只读来源，NPK 素材维护通过仓库内独立 skill 执行并单独记录版本，不将整个来源 NPK 复制进项目。
 
 ```text
 cargo build --workspace --locked
@@ -86,70 +86,43 @@ python -X utf8 tools/package_windows.py
 
 ## 换电脑开发
 
-源码、固定 EXE、正式证据、参考文件和维护工具随 Git 仓库保存。每台电脑自行安装同版本原客户端，**额外只需备份和迁移整个 `dnf-client/`**；`artifacts/`、`target/`、`.venv/`、个人 Codex skill 目录和旧的本机配置均无需迁移。
+克隆仓库并准备原始 **Citris-60 1.1.0**，在仓库根目录使用 Python 3.11 或更高版本运行以下命令。路径也可以指向解压后含 `Citris-60` 的上级目录。
 
-克隆仓库会带上 [中文编号词条覆盖表](dnf-client/native/ui-numbered-override.str)。这是 `dnf-client/` 中由 Git 跟踪的文件。迁移其余资源时请合并目录，保留仓库中的覆盖表。项目文案修改只编辑这份 UTF-8 文件，提交后随代码同步。两份原始 STR 仍按来源校验。[词条格式和验证方法](docs/resources/message-dialog.md#项目中文词条覆盖表)
+```text
+python tools/rebuild_resources.py --client "E:/Games/Citris-60"
+```
 
-安装下文的 Python 开发依赖后运行 `python tools/verify_client_resources.py`。除核对图片包、音效包、音乐和字体的文件摘要外，还会从本机 Script.pvf 的地图重新查怪物、投掷物附层和声音。发布工具也会执行这项检查。
+首次运行会按需创建 `.venv`，用 pip 安装[重建依赖](requirements-resources.txt)。工具从原版重封图包和音频包，重放宽屏 PVF 修订，生成本地清单并逐文件校验。默认写入 `dnf-client/`，没有来源配置时自动登记。不需要迁移旧资源目录、编译产物、个人 skill 或本机配置。已有不同内容的资源会保留并报错，可加 `--output artifacts/rebuilt-client` 重建到新目录。
+
+**字体不入 Git。** 四份原版字体随原客户端恢复。宋体 `SimSun.ttc` 和 Windows 对话字体 `MSungPRC-Xbold.otf` 按 SHA-256 在本机查找，可追加 `--font-dir "E:/Fonts"`。缺少时仍会完成其余资源并列出缺项，退出码为 2。补齐后重跑同一命令即可。运行和发布限制见[全量资源重建与比对](docs/resources/rebuild.md)。
+
+[资源总表](docs/resources/rebuild/resources.tsv)逐文件列出来源、大小和 SHA-256。[中文编号词条覆盖表](dnf-client/native/ui-numbered-override.str)、宽屏补图、触控图和已有决斗场素材由 Git 保存。原始 STR 另从固定 EXE 和原版 DLL 生成。[词条格式和验证方法](docs/resources/message-dialog.md#项目中文词条覆盖表)
 
 查找某张图由哪个场景挂载、需要迁移哪个 NPK，请搜索[客户端 IMG 总表](docs/resources/client-img.tsv)。发行前和暂存后都核对这份表。[首轮 1,092 个候选的逐项判定](docs/resources/client-img-review.tsv)列出各自的脚本、Rust 调用位置和采用依据。旧目录缺少 `dungeon-object-layers-resources.json` 时，可从本机 Citris-60 运行 `python tools/battle_object_resources.py` 重建清单与图包。检查解包目录、核对来源和更新总表的方法见[客户端 IMG 审查记录](docs/resources/client-img.md)。
 
-如果迁移的旧版资源已有地下城入口清单，但缺少罗特斯音效或下列副本增量包，先配置本机 Citris-60，按顺序补齐。各组会复用已经打包的图像和声音。
+### 继续编译和开发
 
-```text
-python tools/spine_lotus_resources.py
-python tools/audit_fortress.py --pack
-python tools/audit_antberr.py --pack
-python tools/audit_gbl.py --pack
-python tools/audit_charnak.py --pack
-```
+全量重建已包含各组增量素材。需要单独复核地下城资源时，可用 `python tools/dungeon_entry_resources.py --check`。需要验证客户端真实挂载与脚本依赖时，运行 `python tools/verify_client_resources.py`。
 
-已有基础角色、怪物和诺伊佩拉 APC 素材的旧目录，还需补齐职业技能清单及怪物原生动作的声音。公共脚本会生成神枪手、格斗家及其转职和次数显示所需的增量包。魔法师各组依次复用已挂载的素材。保留仓库自带的决斗场清单与 `ImagePacks2/pvp_90cn.npk`。
+安装 Rust/Cargo，继续使用已生成的虚拟环境。若重建复用了全局 Python，可先运行 `python -m venv .venv` 创建开发环境。
 
-```text
-python tools/common_skill_resources.py
-python tools/mage_resources.py
-python tools/elementalist_resources.py
-python tools/battle_mage_resources.py
-python tools/summoner_resources.py
-python tools/witch_resources.py
-python tools/audio_resources.py --monster-hits
-```
-
-再重建[地下城任务地图、怪物和声音](docs/resources/dungeon-entry.md#任务开放的地下城资源)。`--check` 会在临时空目录里重新生成同一批增量文件并比对。完成后重新编译并重启客户端和服务端。
-
-```text
-python tools/dungeon_entry_resources.py
-python tools/dungeon_entry_resources.py --check
-python tools/verify_client_resources.py
-```
-
-这些命令依赖已生成的基础资源清单。换电脑时仍需迁移完整的 `dnf-client/`，单独克隆 Git 仓库无法取得未跟踪的资源。
-
-合并资源后，安装 Rust/Cargo 和 Python，再执行：
-
-```text
-python -m venv .venv
-```
-
-Windows 示例（替换原客户端路径）：
+Windows 示例：
 
 ```text
 .venv/Scripts/python -m pip install -r requirements-dev.txt
-.venv/Scripts/python tools/configure_sources.py --client "E:/Games/Citris-60"
 cargo build --workspace --all-targets --locked
 cargo run -p dnf-client -- --ui ui/simpleid/simpleidmylimitpopup.ui
 cargo run -p dnf-client --example all_controls -- --interactive
 cargo run -p dnf-client --example native_tabs -- --interactive
 ```
 
-Linux/macOS 将 Python 路径换为 `.venv/bin/python`。本机配置中的相对目录以项目根目录为基准；`CITRIS_CLIENT` 和 `CITRIS_SERVER` 可临时覆盖配置，不写入 Git。迁移后无需重新打包已有素材，也不会覆盖已编辑的 PVF。
+Linux/macOS 将 Python 路径换为 `.venv/bin/python`。本机配置中的相对目录以项目根目录为基准；`CITRIS_CLIENT` 和 `CITRIS_SERVER` 可临时覆盖配置，不写入 Git。资源重建不覆盖已编辑的 PVF。
 
 `dnf-client/regression/congcong.npk` 是只含原始异常 IMG 的按需重打包回归素材，不由游戏运行时挂载。[固定清单](docs/resources/npk-regression.json)记录原包、原 IMG 与新包的哈希，测试仍要求原异常在第 38 帧失败。它取代测试对旧电脑原包备份绝对路径的依赖。若未迁移该文件，可从原始安装包执行 `python tools/npk_regression.py` 重建；已维护的来源须用 `--source` 明确指定原始包。
 
-维护 skill 位于 [.agents/skills/dnf-npk-maintenance](.agents/skills/dnf-npk-maintenance/SKILL.md)，打包工具默认直接使用其中的脚本。`python tools/verify_portability.py` 会在独立临时目录复制项目和素材、重新登记本机安装路径，再执行全量 Python 测试、维护工具测试和素材重建；不复制旧配置或历史 `artifacts`。该检查复用已编译程序，构建由上面的 Cargo 命令独立验证。
+维护 skill 位于 [.agents/skills/dnf-npk-maintenance](.agents/skills/dnf-npk-maintenance/SKILL.md)，打包工具默认直接使用其中的脚本。`python tools/verify_portability.py` 会在临时目录仅带入项目和 Git 跟踪的素材，从原版重建并与工作区逐文件比较，随后执行全量 Python 测试和维护工具测试。该检查复用已编译程序，构建由上面的 Cargo 命令独立验证。
 
-NPK / IMG 单独运行 `.venv\Scripts\python -X utf8 tools/verify_npk_img.py`，核对全部 NPK 正文、IMG 帧字段及派生偏移，并用独立 Python 解压逐包分类样本。工具区分原始安装与已有维护记录的版本；两种版本均须逐包匹配已记录哈希和对应诊断，未知改动仍失败。本机 `congcong.img` 已按用户确认从源包移除；按需重打包的原始异常素材仍用于精确重现其边界错误，运行时不添加兼容规则。接口、命令及验证范围见 [Rust NPK / IMG 读取器](docs/resources/npk-img-rust.md)，素材修改见[版本记录](docs/versions/npk-maintenance.md)。
+NPK / IMG 单独运行 `.venv\Scripts\python -X utf8 tools/verify_npk_img.py`，核对全部 NPK 正文、IMG 帧字段及派生偏移，并用独立 Python 解压逐包分类样本。工具区分原始安装与已有维护记录的版本；两种版本均须逐包匹配已记录哈希和对应诊断，未知改动仍失败。已有维护版本曾移除 `congcong.img`。全量重建使用含该条目的原版安装，单独生成回归包复现其边界错误，运行时不添加兼容规则。接口、命令及验证范围见 [Rust NPK / IMG 读取器](docs/resources/npk-img-rust.md)，素材修改见[版本记录](docs/versions/npk-maintenance.md)。
 
 IMG 压缩编号 1 已依据[本地 EXE 专项证据](docs/resources/img-compression-1.md)实现短头、正文坐标和原始像素读取；当前素材无此编号样本，另用受限指令解释和构造数据验证，保留纹理输入路径的限制。
 
@@ -188,7 +161,7 @@ cargo run -p dnf-client -- --ui ui/simpleid/simpleidmylimitpopup.ui
 
 打包工具从本机配置来源复制完整 `Script.pvf`、4 份原 TTF，并通过本地 NPK 维护技能将 15 个所需 IMG 重打包成 8 个新 NPK，放到 `dnf-client`。不导出 PVF 条目镜像。运行时直接读取可编辑的 PVF；写入按同一容器格式重建，输出新文件。
 
-用户已授权额外使用本机 Windows 宋体。`configure_ui_font.py` 核对字体内部家族名，将字体副本保存为 `dnf-client/Fonts/SimSun.ttc`，另写 `ui-font.json` 记录来源和 SHA-256；不修改原客户端资源清单。中文使用宋体 12 物理像素（96 DPI 下对应 9 磅）；ASCII 英文、数字和半角标点按字符范围优先使用原包 Dotum 的 11 像素点阵，其余缺字也可查找原包 Dotum。全部关闭抗锯齿。已有旧字体配置时显式执行 `python tools/configure_ui_font.py --update-profile` 更新范围配置，字体正文不会被覆盖。迁移整个 `dnf-client/` 后无需重新执行字体配置，运行时不访问系统字体。其他平台首次配置可显式传入已授权的 `--source /path/to/simsun.ttc`。
+用户已授权额外使用本机 Windows 宋体。`configure_ui_font.py` 核对字体内部家族名，将字体副本保存为 `dnf-client/Fonts/SimSun.ttc`，另写 `ui-font.json` 记录来源和 SHA-256；不修改原客户端资源清单。中文使用宋体 12 物理像素（96 DPI 下对应 9 磅）；ASCII 英文、数字和半角标点按字符范围优先使用原包 Dotum 的 11 像素点阵，其余缺字也可查找原包 Dotum。全部关闭抗锯齿。已有旧字体配置时显式执行 `python tools/configure_ui_font.py --update-profile` 更新范围配置，字体正文不会被覆盖。全量重建匹配宋体后无需再配置，桌面界面读取项目中的字体副本。其他平台首次配置可显式传入已授权的 `--source /path/to/simsun.ttc`。
 
 当前十五种 PVF 工厂记录都有具名参数、绘制和输入接口，来源 14 个 UI、120 个控件全部解析并绘制。单选组、下拉框、列表、编辑和 UI 动画经过 Python 回放验证；原生 Tab / TabGroup 另有代码创建封装。**十五种工厂不是全部原生控件**，CNFrame、CNMenu、CNTextBox、CNWindow、CNMultiLineEdit、CNButtonList 等仍待独立完整封装。接口和验收边界见 [UI 控件用法](docs/resources/ui-controls.md)、[原生控件清单](docs/resources/ui-native-controls.md)、[UI 格式](docs/pvf-script/ui.md) 和 [字体证据](docs/resources/ui-fonts.md)。
 
@@ -269,7 +242,7 @@ Remove-Item Env:DNF_TEST_GPU, Env:DNF_RENDERER
 
 F5 的「DNF：服务端」和「DNF：客户端 + 服务端」都启用 `--console`。在 VS Code 底部选择「终端」，切到打印了 `listening` 的服务端终端。输入 `help` 查看命令。角色进入城镇后可输入 `exp 角色名 10000`。调试控制台不会将输入发送到服务端。
 
-五项游戏配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。迁移时仍需保留完整 `dnf-client/`。
+五项游戏配置通过 VS Code 内置的 `node-terminal` 启动终端命令，在“运行和调试”面板选择后按 F5 即可构建并运行 Rust 程序；不依赖 C/C++ 扩展，也不提供 Rust 断点调试。构建默认使用 `target/debug`，不启用验证用 `probe` 功能，资源与默认数据库均相对于项目根目录读取。新克隆需先[重建资源](#换电脑开发)。
 
 Windows 的 F5 客户端入口在构建后，经 `tools/start_dnf.py` 将 EXE 和已有 PDB 复制到本次独占的 `artifacts/client-launch/` 子目录运行，退出后清理该副本。这样可同时打开多个客户端，已有窗口不会锁住 `target/debug/dnf-client.exe` 而阻止下次构建。独立客户端命令为 `python -X utf8 tools/start_dnf.py --client-only`；附加参数放在 `--` 后，例如 `--client-only -- --action-test --job 0`。直接执行 `cargo run` 仍会运行构建目录中的 EXE；已有此类窗口时，首次改用 F5 前需先关闭它们。
 
