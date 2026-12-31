@@ -199,7 +199,7 @@ fn priest_area_release_and_peer() -> Result<()> {
             }
             if id == HAND {
                 let l4 = s.level_data(4, s.level, Some(m));
-                let elapsed = obj.animation.as_ref().unwrap().frame_time_ms(5);
+                let elapsed = obj.animation.as_ref().unwrap().GetFrameStartTime(5);
                 for p in [&mut local, &mut remote] {
                     let x = p.runtime.position();
                     let w = &mut p.objects;
@@ -252,7 +252,7 @@ fn priest_area_weapon_and_pvp() -> Result<()> {
             for kind in (0..5).chain([empty.weapon_index()?]) {
                 p.change_weapon(&a, &doc, kind)?;
                 for unarmed in [false, true] {
-                    p.runtime.skill_effects.priest_13 = unarmed;
+                    p.runtime.resources.motions.setCarryWeapon(!unarmed);
                     prepare(&mut p, id)?;
                     cast(&mut p, vec![1])?;
                     let o = p
@@ -339,7 +339,7 @@ fn priest_area_after_will_driver() -> Result<()> {
                     break;
                 }
             }
-            assert!(p.runtime.skill_effects.priest_13, "插地失败 {kind}");
+            assert!(!p.runtime.resources.motions.isCarryWeapon(), "插地失败 {kind}");
             let s = &p.runtime.skills.skills[&id];
             assert!(s.enabled_for_state, "插地后允许技能 {id}");
             let mp = s.mp_cost(-1, Some(&mut p.skill_environment.owner()))?;

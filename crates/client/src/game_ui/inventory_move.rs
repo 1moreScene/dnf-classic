@@ -1,4 +1,6 @@
 //! 975400、974D40 的普通装备穿脱和物品换位；快捷栏仍是主背包实体槽。
+use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow};
+use dnf_game::global::skill::GetSkill;
 use super::{GameUi, WindowKind, item_info::ItemAddress};
 use crate::{
     assets::Assets,
@@ -110,7 +112,7 @@ impl GameUi {
         if self.inventory.inlay.is_some() {
             return Ok(self.emblem_events(assets, scene, events, modal)?.map(InventoryCommand::Move));
         }
-        let confirmed = self.manager.find(WindowKind::Popup(40)).is_some();
+        let confirmed = IsPopupWindowOpened(&self.manager, 40);
         let command =
             self.inventory_command(assets, scene, events, quick_use, dungeon.is_none(), now)?;
         if let Some(InventoryCommand::Use(cell)) = &command {
@@ -288,7 +290,7 @@ impl GameUi {
         )
         .is_err()
             || !inventory::meets_equip_requirements(equipment, item.durability, |index| {
-                Ok(skills.skills.get(&index).map(|skill| skill.levels().level))
+                Ok(GetSkill(skills, index).map(|skill| skill.levels().level))
             })?
         {
             return Ok(false);
@@ -307,8 +309,7 @@ impl GameUi {
                 == "[sealing]"
         {
             self.inventory.seal_remove = Some(bag);
-            self.manager
-                .open(WindowKind::Popup(40), scene.pointer.unwrap_or([320, 240]))?;
+            OpenPopupWindow(&mut self.manager, 40, scene.pointer.unwrap_or([320, 240]))?;
             return Ok(false);
         }
         Ok(true)
@@ -738,7 +739,7 @@ impl GameUi {
                 self.chatting
                     .system_notice(23, assets.strings.getStr(0x1a0)?.to_owned());
                 scene.audio.play("ALERT_1");
-            } else if (stk.disguise.is_some() || stk.cera_voucher.is_some() || stk.projectile.is_some() || stk.recovery.is_some() || stk.consumable.is_some() || stk.booster.is_some() || stk.lottery_window().is_some()
+            } else if (stk.disguise.is_some() || stk.cera_voucher.is_some() || stk.projectile.is_some() || dnf_game::global::status::IsItemRecover(stk) || stk.consumable.is_some() || stk.booster.is_some() || stk.lottery_window().is_some()
                 || dnf_protocol::chat::Megaphone::from_item(cell.id, cell.slot).is_some()
                 || inventory::permanent_item(cell.id, stk)
                 || cell.id == dnf_protocol::avatar::AVATAR_DRILL

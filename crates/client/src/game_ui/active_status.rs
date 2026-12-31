@@ -1,4 +1,5 @@
 //! A41B46、A422E0 与 A4F9B0 使用本机操控角色，和目标头顶的状态特效各自计时。
+use dnf_game::global::animation::{CreateAnimation, ProcAnimation};
 mod change;
 mod touch;
 use crate::{assets::Assets, layout, scene::Scene, town::MapScene};
@@ -44,7 +45,7 @@ pub(crate) struct ActiveStatusHud {
     icons: RefCell<Vec<ChangeStatusIconInfo>>,
 }
 
-struct ChangeStatusIconInfo {
+pub(crate) struct ChangeStatusIconInfo {
     kind: Option<ActiveStatus>,
     frame: i32,
     transition: Option<IconTransition>,
@@ -364,7 +365,7 @@ impl ActiveStatusHud {
                 *end = end.wrapping_sub(500);
                 *end
             });
-            let transition = Some(ChangeStatusIconInfo::transition(true, now, icons.len()));
+            let transition = Some(ChangeStatusIconInfo::transition(true, now, crate::global::window::getMyBuffInfoCount(&icons)));
             icons.push(ChangeStatusIconInfo {
                 kind,
                 frame,
@@ -425,7 +426,7 @@ impl ActiveStatusHud {
             scene.hud_layout.status = [first, scene.states.len()];
             // 动画过渡期间也提前留出最终图标宽度，避免通知按钮来回跳动。
             scene.hud_layout.status_right =
-                Icon::LEFT + Icon::STEP * (icons.len() as i32).min(Icon::COLUMNS);
+                Icon::LEFT + Icon::STEP * (crate::global::window::getMyBuffInfoCount(&icons) as i32).min(Icon::COLUMNS);
         }
         Ok(())
     }
@@ -543,7 +544,7 @@ impl ActiveStatusHud {
                 "common/etc/animation/shake1.ani",
                 "common/etc/animation/shake2.ani",
             ] {
-                layers.push((path, CNRDAnimation::new(assets.game_animation(path)?, now)?));
+                layers.push((path, CreateAnimation(assets.game_animation(path)?, now)?));
             }
             *shake = Some(Shake {
                 position: Shake::anchor([x, y], world.screen_view()),
@@ -552,7 +553,7 @@ impl ActiveStatusHud {
         }
         if let Some(shake) = shake.as_mut() {
             for (layer, (path, clock)) in shake.layers.iter_mut().enumerate() {
-                clock.advance(now)?;
+                ProcAnimation(clock, now)?;
                 let id = scene.add_control(
                     Control::new(
                         format!("hud:shake:{layer}"),

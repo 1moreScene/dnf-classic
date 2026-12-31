@@ -1,4 +1,5 @@
 //! 4C0150 的 ATK 异常及 6BE920 指定目标的即时攻击。复用 13 的六次回调和 14 的控制端结算。
+use crate::global::attack::GetCurrentAttackeDamageAct;
 use super::*;
 use crate::character::{
     active_status::{ActiveStatus, ActiveStatusSource, StatusAttack},
@@ -38,7 +39,7 @@ impl Monster {
         let wake = self
             .statuses
             .as_ref()
-            .is_some_and(|s| s.wakes_on_attack(self.damage_phase(), attack.damage_reaction));
+            .is_some_and(|s| s.wakes_on_attack(self.damage_phase(), GetCurrentAttackeDamageAct(attack)));
         if !thaw
             && !wake
             && !attack
@@ -217,11 +218,13 @@ impl Battle {
         let packet=if let Some(hit)=received {
             if hit.attacker!=p.identity ||hit.target!=p.target ||(hit.contact_x_bits,hit.contact_remaining)!=quantize_hit_contact(bounds){return Ok(None);}
             hit
-        }else{
-            let attack=o.attack.as_ref().context("missing native immediate ATK")?;
-            let chance=m.stuck_chance(attack,o.direction(m.position()[0]),0,p.owner.unwrap_or(p.identity),false,0.,now);
-            let stuck=StuckAttackValues::roll(chance,||player.runtime.damage.random_value());
-            hit::contact_packet(player,p.identity,p.target,bounds,stuck)
+        } else {
+            let attack = o.attack.as_ref().context("missing native immediate ATK")?;
+            crate::global::network::SendHitObjectPacketByAttackInfo(
+                &mut player.runtime.damage, p.identity, p.target, bounds, attack,
+                |info| m.stuck_chance(info, o.direction(m.position()[0]), 0,
+                    p.owner.unwrap_or(p.identity), false, 0., now),
+            )
         };
         let controller=m.master()==Some(local);
         Ok(m.receive_device(player,&mut o,&packet,controller,now,&self.rules,&mut self.effects)?.then_some(packet))
@@ -413,7 +416,9 @@ impl Battle {
             packet
         } else if m.hp == 0 {
             // 已经命中的致死攻击没有第二次闪避判定，仍用 13 的种子计算完整显示值。
-            hit::contact_packet(player, p.identity, p.target, bounds, false)
+            crate::global::network::SendHitObjectPacketWithNoStuck(
+                player, p.identity, p.target, bounds,
+            )
         } else {
             // 6BEA9D..6BEAA7 的两个开关均为一。远端已经在 13 中给出抽取结果。
             let r = &mut player.runtime;
@@ -422,11 +427,11 @@ impl Battle {
             } else {
                 0.
             };
-            let chance = m.stuck_chance(
-                &attack, direction, 0, p.owner.unwrap_or(p.identity), false, modifier, r.resources.now_ms,
-            );
-            let stuck = StuckAttackValues::roll(chance, || r.damage.random_value());
-            hit::contact_packet(player, p.identity, p.target, bounds, stuck)
+            crate::global::network::SendHitObjectPacketByAttackInfo(
+                &mut r.damage, p.identity, p.target, bounds, &attack,
+                |info| m.stuck_chance(info, direction, 0, p.owner.unwrap_or(p.identity),
+                    false, modifier, r.resources.now_ms),
+            )
         };
         let scoring = own.then(|| m.scoring_hit(&attack, direction));
         let accepted = m.receive_immediate(

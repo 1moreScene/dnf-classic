@@ -1,4 +1,7 @@
 //! 22269 的 +80 动画实例、+104/+108 附层和 +5C 图形粒子。ETC 0 主动画归攻击对象管理。
+use crate::global::animation::{
+    GetAnimationFrameIndex, GetDelaySum, GetFrameStartTime, IsEnd, SetfRotateAngle,
+};
 use crate::{
     interval_timer::IntervalTimer,
     particle_scene::{GraphicSource, MotionEmitter},
@@ -51,9 +54,9 @@ impl Default for State {
     /// 668FA2、6689F0 的三个图形计时器。发射次数和间隔由调用者另读 SKL。
     fn default() -> Self {
         let mut charge = IntervalTimer::new(200, 4, true, true);
-        charge.start(0);
+        charge.resetInstant(0);
         let mut release = IntervalTimer::new(200, 4, true, true);
-        release.start(280);
+        release.resetInstant(280);
         Self {
             finish: false,
             body: false,
@@ -89,10 +92,10 @@ impl Visual {
         Ok(Self {
             clips,
             shells: [
-                GraphicSource::load(pvf, &relative(owner, "Particle/G0GatlingShell1.ptl")?)?,
-                GraphicSource::load(pvf, &relative(owner, "Particle/G0GatlingShell2.ptl")?)?,
+                crate::global::particle::CreateParticleCreater(pvf, &relative(owner, "Particle/G0GatlingShell1.ptl")?)?,
+                crate::global::particle::CreateParticleCreater(pvf, &relative(owner, "Particle/G0GatlingShell2.ptl")?)?,
             ],
-            dust: GraphicSource::load(pvf, "common/commoneffect/particle/dustdownlarge.ptl")?,
+            dust: crate::global::particle::CreateParticleCreater(pvf, "common/commoneffect/particle/dustdownlarge.ptl")?,
         })
     }
 
@@ -136,8 +139,7 @@ impl Visual {
     pub(super) fn appeared(&self, o: &PassiveObject, now: i32) -> bool {
         o.attached.iter().any(|a| {
             self.clips[5].owns(&a.clock)
-                && (a.clock.finished
-                    || now.wrapping_sub(o.motion.spawn.at) >= a.clock.scaled_duration_ms())
+                && (IsEnd(&a.clock) || now.wrapping_sub(o.motion.spawn.at) >= GetDelaySum(&a.clock))
         })
     }
 
@@ -157,7 +159,7 @@ impl Visual {
                 [0, -110],
                 true,
             )?;
-            a.clock.rotation = f64::from(degrees).to_radians() as f32;
+            SetfRotateAngle(&mut a.clock, crate::global::math::ToRadian(f64::from(degrees)) as f32);
             a.clock.sample_elapsed(elapsed, now)?;
         }
         Ok(())
@@ -196,8 +198,7 @@ impl Visual {
             .iter()
             .zip([[x - sign * 35, y, z + 86], [x + sign * 70, y, z + 114]])
         {
-            o.motion_emitters
-                .push(MotionEmitter::new(src, point, 1., now));
+            crate::global::particle::AddParticleObject(MotionEmitter::new(src, point, 1., now), &mut o.motion_emitters);
         }
         o.play_motion_sound(10000, "G0_GUN_LOOP");
         Ok(())
@@ -232,15 +233,14 @@ impl Visual {
             a.clock.sample_elapsed(remainder, now)?;
             slot.deadline = slot.deadline.wrapping_add(slot.period);
         }
-        if state.dust.check(fire) {
+        if state.dust.isOnEvent(fire) {
             let sign = if o.motion.right { 1 } else { -1 };
             let point = [
                 x + sign * (200 + random(o, now, 280)),
                 y + random(o, now, 160) - 80,
                 0,
             ];
-            o.motion_emitters
-                .push(MotionEmitter::new(&self.dust, point, 1., now));
+            crate::global::particle::AddParticleObject(MotionEmitter::new(&self.dust, point, 1., now), &mut o.motion_emitters);
         }
         Ok(())
     }
@@ -280,7 +280,7 @@ impl Visual {
         state: &mut State,
     ) -> Result<()> {
         for (release, timer) in [(false, &mut state.charge), (true, &mut state.release)] {
-            if !timer.check(fire) {
+            if !timer.isOnEvent(fire) {
                 continue;
             }
             let idx = (timer.count() - 1) as usize;
@@ -334,8 +334,8 @@ impl Visual {
         if !state.finish
             && o.attached.iter().any(|a| {
                 self.clips[5].owns(&a.clock)
-                    && (a.clock.frame.is_some_and(|n| n >= 28)
-                        || frame.age >= a.clock.frame_time_ms(28))
+                    && (GetAnimationFrameIndex(&a.clock).is_some_and(|n| n >= 28)
+                        || frame.age >= GetFrameStartTime(&a.clock, 28))
             })
         {
             self.finish(o, now)?;
@@ -411,7 +411,7 @@ mod tests {
             let mut o = fixture(&pvf, 22269, right)?;
             let mut state = State::default();
             art.start(&mut o, 0)?;
-            let at = o.attached[0].clock.frame_time_ms(28);
+            let at = o.attached[0].clock.GetFrameStartTime(28);
             let end = o.attached[0].clock.scaled_duration_ms();
             assert_eq!(o.attached.len(), 5);
             assert!(!art.appeared(&o, end - 1));

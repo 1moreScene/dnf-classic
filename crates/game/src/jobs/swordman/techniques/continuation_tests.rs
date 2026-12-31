@@ -120,10 +120,10 @@ fn replay(a: &Archive, kind: SwordmanWeapon, id: i32, mode: &str, count: usize) 
         p.apply_local_notifications()?;
         if !stages.is_empty() && p.runtime.action.state != action {
             assert_eq!(p.runtime.action.state, Action::Standing);
-            assert!(p.runtime.skills.skills[&id].is_in_cool_time(now));
+            assert!(p.runtime.skills.skills[&id].isInCoolTime(now));
             break;
         }
-        assert!(!p.runtime.skills.skills[&id].is_in_cool_time(now));
+        assert!(!p.runtime.skills.skills[&id].isInCoolTime(now));
     }
     assert_eq!(
         stages.len(),

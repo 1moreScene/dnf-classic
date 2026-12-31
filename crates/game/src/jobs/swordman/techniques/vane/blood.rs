@@ -1,4 +1,6 @@
 //! 785647、796170、78AB89。嗜魂之手与裂波斩共用抓取身份、目标绑定和受击通知。
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 
 const ID: i32 = 31;
@@ -22,7 +24,7 @@ impl SwordmanGrab {
     fn hand(&self, r: &CharacterRuntime) -> [i32; 3] {
         let [x, y, z] = r.position();
         [
-            x + if r.resources.facing == Direction::Right {
+            x + if GetDirection(&r.resources) == Direction::Right {
                 43
             } else {
                 -43
@@ -66,7 +68,7 @@ impl Techniques {
         r.action.current_attack_skill = ID;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([1, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([1, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         basic::finish_motion(
             r,
@@ -86,8 +88,10 @@ impl Techniques {
                 modifier,
             };
             self.grab.rest = v.fixed(ID, 0);
-            r.resources.motions.attack.damage =
-                power(&mut v, r.common_skills.active(76), 0, false) as f32;
+            SetCurrentAttackPower(
+                &mut r.resources.motions.attack,
+                power(&mut v, r.common_skills.active(76), 0, false) as f32,
+            );
             self.attach(&r.resources, fx, "grabblastblood", 1, [43, -90])?;
             r.resources.play("BLOODR_GET");
         }
@@ -101,15 +105,15 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::BloodLust)
+        if GetState(&r.action).job::<State>() != Some(State::BloodLust)
             || self.grab.previous.is_none()
             || self.grab.release.is_some()
-            || r.movement.pause_kind == PauseKind::Full
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
         {
             return Ok(());
         }
         let now = r.resources.now_ms;
-        let elapsed = now.wrapping_sub(r.resources.state_started_ms);
+        let elapsed = r.resources.GetStateTimer();
         let [x, y, z] = self.grab.hand(r);
         if !self.grab.struck {
             if elapsed >= 100 {
@@ -127,11 +131,11 @@ impl Techniques {
             modifier,
         };
         let bleeding = self.grab.bleeding;
-        if r.controlling {
+        if IsMyControlObject(r) {
             let index = if bleeding { 20049 } else { 20017 };
             let parameter = power(&mut v, r.common_skills.active(76), 1, bleeding);
             let position = [x, y + 1, z];
-            let right = r.resources.facing == Direction::Right;
+            let right = GetDirection(&r.resources) == Direction::Right;
             let data = self.grab.target_bytes()?;
             let id = world.create_at_level(
                 self.objects[&index].clone(),
@@ -170,11 +174,7 @@ impl Techniques {
             ID,
             now,
             v.level(ID, if bleeding { 5 } else { 2 }),
-            vec![dnf_pvf::equipment::ChangeStatus {
-                kind: 0,
-                percent: false,
-                value: v.level(ID, 3) as f32,
-            }],
+            vec![crate::global::status::CreateChangeStatus(0, false, v.level(ID, 3) as f32)],
             true,
         );
         self.grab.release = Some(now);
@@ -199,9 +199,9 @@ impl Techniques {
         };
         let bleeding = p.index == 20049;
         let [x, y, z] = self.grab.hand(r);
-        if r.controlling
+        if IsMyControlObject(r)
             || self.grab.received
-            || r.action.state.job::<State>() != Some(State::BloodLust)
+            || GetState(&r.action).job::<State>() != Some(State::BloodLust)
             || self.grab.previous.is_none()
             || v.rank(ID) <= 0
             || p.owner != r.network_identity
@@ -212,7 +212,7 @@ impl Techniques {
                 .iter()
                 .any(|o| o.local_identity() == p.identity)
             || !p.direction.horizontal()
-            || p.direction.initial_right() != (r.resources.facing == Direction::Right)
+            || p.direction.initial_right() != (GetDirection(&r.resources) == Direction::Right)
             || p.position.map(i32::from) != [x, y + 1, z]
             || self.grab.target_bytes().ok() != Some(p.data)
             || p.parameter != power(&mut v, r.common_skills.active(76), 1, bleeding)

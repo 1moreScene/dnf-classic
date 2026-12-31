@@ -142,7 +142,7 @@ fn monster_down_catalog() -> Result<()> {
                     }
                     DamagePhase::Recovery => {
                         let duration = m.animation.clip.duration_ms()
-                            - m.animation.frame_time_ms(frames.recovery_start);
+                            - m.animation.GetFrameStartTime(frames.recovery_start);
                         recovery = Some((now, duration));
                         frames.recovery_start
                     }

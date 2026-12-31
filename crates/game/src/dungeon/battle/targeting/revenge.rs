@@ -1,4 +1,5 @@
 //! 5069B0 的同队目标通知。原包携带受令者、受令者控制席与攻击归属，无发令者对象号。
+use crate::global::object::{IsBoss, IsInCategory};
 use super::*;
 use crate::passive_object::native_rtti;
 use dnf_protocol::peer::MonsterMessagePacket;
@@ -100,11 +101,11 @@ impl Friendship {
     /// 7B1537 的次虚表 +C 依次对应 7B1350、7B1320、7B12F0，408580 取公共平面距离。
     fn accepts(self, source: &Monster, receiver: &Monster) -> bool {
         let family = match self.family {
-            Family::Tau => receiver.display().categories.contains(&22),
+            Family::Tau => IsInCategory(&receiver.display().categories, 22),
             Family::StarFish => native_rtti::starfish(receiver.info.monster_index),
             Family::Zealot => native_rtti::zealot_friendship(receiver.info.monster_index),
         };
-        family && object_distance(source.position(), receiver.position()) <= self.range.radius
+        family && crate::global::motion::GetDistanceObject(source.position(), receiver.position(), false) <= self.range.radius
     }
 }
 
@@ -215,7 +216,7 @@ impl Monster {
         if native_rtti::alert_before_hit(self.info.monster_index) {
             self.roll_alert(&mut roll);
         }
-        if crate::combat::is_boss(self.info.monster_type) {
+        if IsBoss(self.info.monster_type) {
             self.roll_alert(&mut roll);
             // 7F9B90 的第二次抽样与仇恨通知无关。
             if self.info.monster_index==40 && roll()%100<5 && let Some(d)=&mut self.doll_master {d.pending_fields+=1;}
@@ -248,9 +249,9 @@ impl Monster {
 
     /// 503CF9 和 50B31D 顺序检查类别，近战优先，未声明这两类时保持原模式。
     fn combat_mode(&mut self, now: i32) -> Result<()> {
-        if self.display().categories.contains(&11) {
+        if IsInCategory(&self.display().categories, 11) {
             self.change_native_ai_mode(9, now)?;
-        } else if self.display().categories.contains(&12) {
+        } else if IsInCategory(&self.display().categories, 12) {
             self.change_native_ai_mode(10, now)?;
         }
         Ok(())
@@ -266,7 +267,7 @@ impl Monster {
     ) -> Result<()> {
         if let Some(x) = x
             && roll % 100 < 50
-            && !self.display().categories.contains(&12)
+            && !IsInCategory(&self.display().categories, 12)
         {
             let half = f64::from(self.sight.unwrap_or(0)) * 0.5;
             self.native_ai_mode.crossing_x = crate::numeric::truncate_i32(
@@ -396,7 +397,7 @@ impl Battle {
                 _ => None,
             };
             let change = current.is_some()
-                && !m.display().categories.contains(&25)
+                && !IsInCategory(&m.display().categories, 25)
                 && target.visible_to(m)
                 && old != target.key();
             let x = if change {
@@ -478,7 +479,7 @@ impl Battle {
             if source.acknowledged || requests.is_empty() {
                 continue;
             }
-            let boss = crate::combat::is_boss(source.info.monster_type);
+            let boss = IsBoss(source.info.monster_type);
             let mut receivers = self
                 .monsters
                 .iter()
@@ -487,7 +488,7 @@ impl Battle {
                     if i == j
                         || m.acknowledged
                         || source.team() != m.team()
-                        || crate::combat::is_boss(m.info.monster_type)
+                        || IsBoss(m.info.monster_type)
                     {
                         return None;
                     }
@@ -528,8 +529,8 @@ impl Battle {
                         if count >= r.limit {
                             break;
                         }
-                        if !receiver.display().categories.contains(&21)
-                            || object_distance(source.position(), receiver.position()) > r.radius
+                        if !IsInCategory(&receiver.display().categories, 21)
+                            || crate::global::motion::GetDistanceObject(source.position(), receiver.position(), false) > r.radius
                         {
                             continue;
                         }

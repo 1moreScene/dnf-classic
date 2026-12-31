@@ -1,4 +1,5 @@
 //! 开发版手动验证。只读观察真实 13 的分派和待发状态，不介入技能判断。
+use dnf_game::global::animation::GetAnimationFrameIndex;
 use anyhow::{Result, ensure};
 use dnf_game::jobs::player::PlayerCharacter;
 use dnf_protocol::{nudp::RESEND_MS, peer::HitPacket};
@@ -77,7 +78,10 @@ pub(crate) fn contact(actor: &PlayerCharacter, packet: &HitPacket) -> Option<Con
     Some(Contact {
         delay,
         skill: r.action.current_attack_skill,
-        frame: r.resources.current_motion().and_then(|(_, a)| a.frame),
+        frame: r
+            .resources
+            .current_motion()
+            .and_then(|(_, a)| GetAnimationFrameIndex(a)),
         already_pending: requested(actor, packet),
     })
 }

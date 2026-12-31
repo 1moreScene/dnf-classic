@@ -1,4 +1,5 @@
 //! 7FF7C0、8501D0。派生攻击仍走通用投掷、静止创建、预警及控制席位的对象编号。
+use crate::global::animation::{GetAnimationFrameIndex, GetDelaySum, IsEnd};
 use super::*;
 use crate::passive_object::ObjectDefinition;
 
@@ -298,7 +299,7 @@ impl Monster {
         self.native.aim = subject.enemies().next().map(|t| (
             t.key,
             crate::passive_object::projectile_direction(me.position, t.position) as i16,
-            control::distance(me.position, t.position),
+            crate::global::motion::GetDistanceObject(me.position, t.position, false),
         ));
         if self.native.aim.is_none()
             && let Some(slot) = self.data.attack_slot(0)
@@ -327,7 +328,7 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(());
         };
-        let Some(frame) = self.animation.frame else {
+        let Some(frame) = GetAnimationFrameIndex(&self.animation) else {
             return Ok(());
         };
         let slot = self.data.skills[i].index;
@@ -520,7 +521,7 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(());
         };
-        let frame = self.animation.frame.unwrap_or_default();
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or_default();
         let id = self.info.monster_index;
         let slot = self.data.skills[i].index;
         let [x, y, z] = self.position();
@@ -568,7 +569,7 @@ impl Monster {
             // 83EC8F 的控制权检查只包围 4FA3A0，震屏与声音各端独立执行。
             (_, 0) if native_rtti::tau_beast(id) && n == 0 && frame == 4 => (30022, 0, 1),
             (_, 2) if native_rtti::titan(self.info.monster_index) && n == 0 && frame == 11 => (48043, 0, 1),
-            (50004, 4) if n == 0 && self.animation.finished => (30043, 0, 1),
+            (50004, 4) if n == 0 && IsEnd(&self.animation) => (30043, 0, 1),
             (3001, 2) if n < 4 && frame == 2 + n => (30068, 10, n + 1),
             (3001, 3) if n == 0 => (30068, 10, 3),
             (50073, 4) if n == 0 && frame >= 2 => (30401, 0, 1),
@@ -644,7 +645,8 @@ pub(super) fn effects(pvf: &Archive, id: u16) -> Result<Vec<(String, Arc<Animati
 impl Monster {
     /// 845C96、845E15，两次独立的 51F090 以绝对位置登记，斧影反向绘制。
     pub(super) fn derived_effects(&mut self, player: &mut PlayerCharacter, now: i32) -> Result<()> {
-        let (State::Attack(i), Some(frame)) = (self.state, self.animation.frame) else {
+        let (State::Attack(i), Some(frame)) = (self.state, GetAnimationFrameIndex(&self.animation))
+        else {
             return Ok(());
         };
         let slot = self.data.skills[i].index;
@@ -655,7 +657,7 @@ impl Monster {
                     self.native.sounds.push("TAU_GROUND_HIT");
                     [2, 500]
                 }
-                (2, 1) => [5, self.animation.scaled_duration_ms()],
+                (2, 1) => [5, GetDelaySum(&self.animation)],
                 _ => return Ok(()),
             };
             self.native.fired = true;
@@ -734,7 +736,7 @@ impl Battle {
             if center.is_none() {
                 if !native_rtti::soul_eter(source.info.monster_index)
                     || source.attack_motion.emitted > 0
-                    || !source.animation.frame.is_some_and(|n| n >= 8)
+                    || !GetAnimationFrameIndex(&source.animation).is_some_and(|n| n >= 8)
                 {
                     continue;
                 }
@@ -758,7 +760,7 @@ impl Battle {
                 }
             }
             let in_range =
-                |point| center.is_none_or(|pos| control::distance(pos, point) <= 600 / 2);
+                |point| center.is_none_or(|pos| crate::global::motion::GetDistanceObject(pos, point, false) <= 600 / 2);
             if source.enemy_of_character(player, player.runtime.combat_team())
                 && !player.runtime.hp.dead
                 && in_range(player.runtime.position())

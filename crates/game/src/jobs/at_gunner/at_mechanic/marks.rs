@@ -1,4 +1,6 @@
 //! CNG0LockOnMark（DD56A4）。控制方的计数和 1Ah 收到的标记分开，后者只提供目标与视觉。
+use crate::global::animation::IsEnd;
+use crate::global::object::{GetState, IsMyControlObject};
 use crate::{
     character::{runtime::CharacterRuntime, state::CharacterState},
     interval_timer::IntervalTimer,
@@ -120,7 +122,7 @@ impl Marks {
         count: u8,
         limit: u8,
     ) -> Result<()> {
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         ensure!(count > 0 && count <= limit, "invalid G-0 lock count");
@@ -142,7 +144,7 @@ impl Marks {
     pub(crate) fn targets(&self) -> impl Iterator<Item = (Identity, u8)> + '_ {
         self.active
             .iter()
-            .map(|m| (m.target, m.timer.limit() as u8))
+            .map(|m| (m.target, m.timer.getEventMaxCount() as u8))
     }
 
     /// 5D3950 释放全部组。换房时旧房间尚未交给 NUDP 的通知也不能带入下一房间。
@@ -162,7 +164,7 @@ impl Marks {
             return Ok(());
         }
         if r.hp.dead
-            || (r.action.state != CharacterState::for_job(GunnerState::G0)
+            || (GetState(&r.action) != CharacterState::for_job(GunnerState::G0)
                 && !world
                     .instances
                     .iter()
@@ -202,7 +204,7 @@ impl CNG0LockOnMark {
             .iter()
             .rev()
             .flat_map(|a| a.layers.iter().rev())
-            .find(|l| !l.animation.finished)
+            .find(|l| !IsEnd(&l.animation))
             .map_or(GraphicObject::Network(self.target), |l| {
                 GraphicObject::Animation(l.registration)
             });
@@ -251,7 +253,7 @@ impl CNG0LockOnMark {
         full: &[EffectClip; 3],
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.timer.check(now) {
+        if self.timer.isOnEvent(now) {
             self.appearing.push(Appearance {
                 layers: self.group(appear, now, point)?,
                 triggered: false,
@@ -261,7 +263,7 @@ impl CNG0LockOnMark {
         let mut complete = false;
         for (index, group) in self.appearing.iter_mut().enumerate() {
             Self::advance_group(&mut group.layers, r, point)?;
-            if !group.triggered && group.layers[0].animation.finished {
+            if !group.triggered && IsEnd(&group.layers[0].animation) {
                 group.triggered = true;
                 refresh = true;
                 complete |= index + 1 == usize::from(self.limit);
@@ -273,10 +275,10 @@ impl CNG0LockOnMark {
         if complete {
             self.full = self.group(full, now, point)?;
             // 5D389D 先画普通层再画满锁定层。对相同纵深，插到上一组末尾。
-            self.full[0].reference = Some(GraphicReference {
+            crate::global::animation::AddObjectTarget(&mut self.full[0], Some(GraphicReference {
                 object: GraphicObject::Animation(self.normal[2].registration),
                 before: false,
-            });
+            }));
         }
         Self::advance_group(&mut self.normal, r, point)?;
         Self::advance_group(&mut self.full, r, point)
@@ -287,7 +289,7 @@ impl CNG0LockOnMark {
         self.appearing
             .iter()
             .flat_map(|a| &a.layers)
-            .filter(|a| !a.animation.finished)
+            .filter(|a| !IsEnd(&a.animation))
             .chain(&self.normal)
             .chain(&self.full)
     }
@@ -296,7 +298,7 @@ impl CNG0LockOnMark {
 impl PlayerCharacter {
     /// 4F8E50 的可靠外层复用 SkillEffectPacket，单人同样清出本帧已在本地挂接的通知。
     pub(crate) fn take_g0_marks(&mut self) -> Vec<Notice> {
-        self.at_mechanic
+        self.gunner_actions.at_mechanic
             .as_mut()
             .map(|m| std::mem::take(&mut m.marks.outgoing))
             .unwrap_or_default()
@@ -305,10 +307,10 @@ impl PlayerCharacter {
     /// 708CAE…708D79 只按收到的身份查找活动对象，旁观席没有准星搜索和伤害入口。
     pub fn receive_g0_mark(&mut self, packet: Notice) -> bool {
         if packet.skill != 96
-            || self.runtime.controlling
+            || IsMyControlObject(&self.runtime)
             || self.runtime.hp.dead
             || self.runtime.network_identity != Some(packet.identity)
-            || (self.runtime.action.state != CharacterState::for_job(GunnerState::G0)
+            || (GetState(&self.runtime.action) != CharacterState::for_job(GunnerState::G0)
                 && !self
                     .objects
                     .instances
@@ -322,14 +324,14 @@ impl PlayerCharacter {
         if kind > 1 || anchor(&self.objects, target).is_none() {
             return false;
         }
-        self.at_mechanic
+        self.gunner_actions.at_mechanic
             .as_mut()
             .is_some_and(|m| m.marks.attach(target, kind != 0, count, limit))
     }
 
     /// 5D3520 把标记交给当前地图的目标前景绘制批次，随角色注销，不另占攻击物件号。
     pub fn g0_mark_layers(&self) -> impl Iterator<Item = &WorldAnimation> {
-        self.at_mechanic
+        self.gunner_actions.at_mechanic
             .iter()
             .flat_map(|m| &m.marks.active)
             .flat_map(CNG0LockOnMark::layers)
@@ -337,13 +339,13 @@ impl PlayerCharacter {
 
     /// 5D34A0 只在 Mark3 播放时使用其当前插值透明度，颜色投影由通用 AD7F30 绘制器完成。
     pub fn g0_mark_flashes(&self) -> impl Iterator<Item = (Identity, &WorldAnimation)> {
-        self.at_mechanic
+        self.gunner_actions.at_mechanic
             .iter()
             .flat_map(|m| &m.marks.active)
             .filter_map(|mark| {
                 mark.normal
                     .get(2)
-                    .filter(|l| !l.animation.finished)
+                    .filter(|l| !IsEnd(&l.animation))
                     .map(|l| (mark.target, l))
             })
     }

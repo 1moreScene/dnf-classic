@@ -1,4 +1,5 @@
 //! 普通地下城 54F0A0 的过门判定。每次更新只消费 54F994 跳转表的一个分支。
+use dnf_game::global::object::IsBoss;
 use super::{Assets, Direction, MoveMap, RoomCombat, Scene};
 use crate::{dungeon::gauge::COMBO, layout::image};
 use anyhow::Result;
@@ -99,13 +100,13 @@ impl RoomCombat {
         if !self.battle.open()
             || self.cleared
             || self.battle.monsters.iter().any(|m| {
-                m.is_map_monster() && m.hostile && dnf_game::combat::is_boss(m.info.monster_type)
+                m.is_map_monster() && m.hostile && IsBoss(m.info.monster_type)
             })
             || self
                 .battle
                 .apcs
                 .iter()
-                .any(|a| a.hostile() && dnf_game::combat::is_boss(a.info.monster_type))
+                .any(|a| a.hostile() && IsBoss(a.info.monster_type))
         {
             self.passage = Passage::default();
             return None;

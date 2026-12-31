@@ -1,4 +1,7 @@
 //! 猛毒之血。5CC510 抽签和发射，93B820 发送实际运动块，652580 从归属角色取得攻击参数。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::{
     action::Key,
@@ -39,10 +42,10 @@ impl Blood {
     /// 5CC734 改次数，5CC75B 起改 X、Y 的首末速度，Z 仍来自 PTL。
     fn template(&self, s: &CNRDSkill) -> ParticleDocument {
         let mut d = (*self.particle).clone();
-        d.max_count = s.static_data(1, None);
-        let speed = s.static_data(2, None);
-        d.axes[0].first = [speed; 2];
-        d.axes[1].first = [truncate_i32(f64::from(speed) * f64::from(0.65_f32)); 2];
+        d.max_count = GetIntData(s, 1, None);
+        let speed = GetIntData(s, 2, None);
+        crate::global::particle::SetSpeedToMoveParticle(&mut d, 0, speed);
+        crate::global::particle::SetSpeedToMoveParticle(&mut d, 1, truncate_i32(f64::from(speed) * f64::from(0.65_f32)));
         d
     }
 }
@@ -60,16 +63,16 @@ fn point(r: &CharacterRuntime) -> [i32; 3] {
 /// 5CC545..5CC60F 取实际碰撞源。没有判定 STUCK 的分支，出血加在阈值一侧。
 pub(in crate::jobs) fn on_hit(p: &mut PlayerCharacter, attack: &AttackInfo) -> Result<()> {
     let r = &mut p.runtime;
-    if !r.controlling || !attack.can_counter_attack() {
+    if !IsMyControlObject(r) || !attack.can_counter_attack() {
         return Ok(());
     }
-    let Some(s) = r.skills.skills.get(&65).filter(|s| s.level > 0) else {
+    let Some(s) = GetSkill(&r.skills, 65).filter(|s| s.level > 0) else {
         return Ok(());
     };
     let Some(f) = &p.fighter else { return Ok(()) };
-    let threshold = s.level_data(0, s.level, None)
-        + if r.has_active_status(ActiveStatus::Bleeding) {
-            s.static_data(4, None)
+    let threshold = GetLevelData(s, 0, s.level, None)
+        + if IsValidActiveStatus(r, ActiveStatus::Bleeding) {
+            GetIntData(s, 4, None)
         } else {
             0
         };
@@ -77,7 +80,7 @@ pub(in crate::jobs) fn on_hit(p: &mut PlayerCharacter, attack: &AttackInfo) -> R
         return Ok(());
     }
     let doc = f.blood.template(s);
-    let right = r.resources.facing == MovementDirection::Right;
+    let right = GetDirection(&r.resources) == MovementDirection::Right;
     let now = r.resources.now_ms;
     let origin = Emitter::origin(&doc, point(r), right);
     let spawns =
@@ -118,7 +121,7 @@ pub(in crate::jobs) fn receive_blood(
     packets: Vec<Packet>,
 ) -> Result<bool> {
     let r = &p.runtime;
-    let Some(s) = r.skills.skills.get(&65).filter(|s| s.level > 0) else {
+    let Some(s) = GetSkill(&r.skills, 65).filter(|s| s.level > 0) else {
         return Ok(false);
     };
     let Some(f) = &p.fighter else {
@@ -128,7 +131,7 @@ pub(in crate::jobs) fn receive_blood(
         return Ok(false);
     };
     let doc = f.blood.template(s);
-    if r.controlling
+    if IsMyControlObject(r)
         || packets.is_empty()
         || packets.len() > doc.max_count.max(0) as usize
         || !p
@@ -174,9 +177,9 @@ fn install(
     let r = &p.runtime;
     let s = &r.skills.skills[&65];
     let m = &mut p.skill_environment.modifier;
-    let delay = s.static_data(3, Some(m));
+    let delay = GetIntData(s, 3, Some(m));
     let [probability, level, duration, damage] =
-        [1, 2, 3, 4].map(|i| s.level_data(i, s.level, Some(m)));
+        [1, 2, 3, 4].map(|i| GetLevelData(s, i, s.level, Some(m)));
     let definition = &p
         .fighter
         .as_ref()
@@ -204,22 +207,25 @@ fn install(
             .animation
             .as_mut()
             .context("missing PoisonMasteryBlood animation")?;
-        Arc::make_mut(&mut a.clip)
+        crate::global::animation::SetFrameDelayTime(Arc::make_mut(&mut a.clip)
             .frames
             .get_mut(2)
-            .context("missing PoisonMasteryBlood frame")?
-            .delay_ms = delay;
+            .context("missing PoisonMasteryBlood frame")?, delay);
         let atk = obj
             .attack
             .as_mut()
             .context("missing PoisonMasteryBlood ATK")?;
-        atk.active_status[0] = AttackActiveStatus {
-            status: ActiveStatus::Poison as i32,
-            probability: probability as f32,
-            level: truncate_i32(f64::from(level) * f64::from(0.1f32)),
-            duration,
-            parameters: vec![damage],
-        };
+        crate::global::attack::SetChangeStatusIntoAttackInfoWithEtc(
+            atk,
+            0,
+            AttackActiveStatus {
+                status: ActiveStatus::Poison as i32,
+                probability: probability as f32,
+                level: truncate_i32(f64::from(level) * f64::from(0.1f32)),
+                duration,
+                parameters: vec![damage],
+            },
+        );
     }
     Ok(())
 }

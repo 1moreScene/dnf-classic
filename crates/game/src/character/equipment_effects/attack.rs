@@ -1,4 +1,6 @@
 //! 4BBD4B、4BEB34 的装备虚函数先处理派生类，再由 58E3F0 分派普通条件。
+use crate::global::object::{GetDirection, getJob};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 pub(crate) mod native;
 mod quick_slots;
 use super::*;
@@ -49,24 +51,16 @@ impl Class {
     /// 591F30 创建两条 CNChangeStatus，5A404A 和 5A4086 提供耗材和时限。
     fn timed_status(self) -> Option<&'static TimedStatus> {
         match self {
-            Self::SoulChaser => Some(&TimedStatus {
+            Self::SoulChaser => Some(const { &TimedStatus {
                 material: 3187,
                 amount: 1,
                 duration: 60_000,
                 interval: 1_000,
                 changes: &[
-                    ChangeStatus {
-                        kind: 4,
-                        percent: true,
-                        value: 20.,
-                    },
-                    ChangeStatus {
-                        kind: 31,
-                        percent: true,
-                        value: 20.,
-                    },
+                    crate::global::status::CreateChangeStatus(4, true, 20.),
+                    crate::global::status::CreateChangeStatus(31, true, 20.),
                 ],
-            }),
+            } }),
             _ => None,
         }
     }
@@ -428,11 +422,11 @@ impl AttackInstances {
                 // 狂乱之核按说明单人取基础值，每多一人再加一份。原整数已是速度的千分值。
                 let value = (*base + *step * count.saturating_sub(1) as i32) as f32;
                 for kind in [12, 10] {
-                    changes.push(ChangeStatus {
+                    changes.push(crate::global::status::CreateChangeStatus(
                         kind,
-                        percent: *operation == 1,
+                        *operation == 1,
                         value,
-                    });
+                    ));
                 }
             }
         }
@@ -454,7 +448,7 @@ impl AttackInstances {
         id: Option<i32>,
         received: Option<SummonCircleData>,
     ) -> Option<(summon::SummonRequest, SummonOptions)> {
-        if player.skill_environment.job != 3
+        if getJob(&player.skill_environment) != 3
             || !self
                 .instances
                 .iter()
@@ -464,24 +458,24 @@ impl AttackInstances {
         }
         let r = &player.runtime;
         let owner = r.network_identity?;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let modifier = &mut player.skill_environment.modifier;
         for skill_id in SUMMON_SKILLS {
             if id.is_some_and(|n| n != skill_id) {
                 continue;
             }
-            let Some(s) = r.skills.skills.get(&skill_id).filter(|s| s.level > 0) else {
+            let Some(s) = GetSkill(&r.skills, skill_id).filter(|s| s.level > 0) else {
                 continue;
             };
-            let index = u16::try_from(s.static_data(2, Some(modifier))).ok()?;
-            let level = u8::try_from(s.level_data(0, s.level, Some(modifier))).ok()?;
+            let index = u16::try_from(GetIntData(s, 2, Some(modifier))).ok()?;
+            let level = u8::try_from(GetLevelData(s, 0, s.level, Some(modifier))).ok()?;
             let options = SummonOptions {
                 flags: [
-                    u8::from(s.static_data(6, Some(modifier)) == 1),
+                    u8::from(GetIntData(s, 6, Some(modifier)) == 1),
                     2,
                     s.level.try_into().ok()?,
                 ],
-                duration: s.level_data(3, s.level, Some(modifier)),
+                duration: GetLevelData(s, 3, s.level, Some(modifier)),
             };
             if received.is_some_and(|v| {
                 v != SummonCircleData {
@@ -493,9 +487,9 @@ impl AttackInstances {
             }) {
                 continue;
             }
-            let dx = match s.static_data(0, Some(modifier)) {
+            let dx = match GetIntData(s, 0, Some(modifier)) {
                 0 | 1 => 100,
-                2 => s.static_data(5, Some(modifier)),
+                2 => GetIntData(s, 5, Some(modifier)),
                 _ => continue,
             };
             let [x, y, _] = r.position();

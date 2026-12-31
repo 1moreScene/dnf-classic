@@ -1,4 +1,5 @@
 //! 606C30 / 606D10 / 606E00。陨石、爆炸和火焰精灵生成器均为独立的原生对象。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use super::*;
 use dnf_protocol::peer::{StationaryObjectPacket, SummonPacket};
 
@@ -115,7 +116,7 @@ impl PassiveObject {
         if self
             .animation
             .as_ref()
-            .and_then(|a| a.frame)
+            .and_then(|a| GetAnimationFrameIndex(a))
             .is_some_and(|f| f > 0)
         {
             self.destroy()?;
@@ -179,7 +180,7 @@ impl PassiveObject {
                         n += 1;
                     }
                 }
-                if controls && self.animation.as_ref().is_some_and(|a| a.finished) {
+                if controls && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                     state.children.push((generator.clone(), [x, y, z], 0));
                     self.destroy()?;
                 }

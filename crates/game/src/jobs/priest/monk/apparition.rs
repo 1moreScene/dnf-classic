@@ -1,4 +1,13 @@
 //! 幻影化身、双重幻影与天谴飓风。角色施法、延时绘制和被动对象分开计时。
+use crate::global::animation::{
+    GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetCustomAni,
+    GetFrameStartTime, ProcAnimation, SetAnimationFrameIndex,
+};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::super::PriestState;
 use crate::{
     animation::CNRDAnimation,
@@ -7,7 +16,7 @@ use crate::{
         StateRequestQueue,
         action_effects::Afterimage,
         action_entry::{
-            ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState,
+            ActionEntryEnvironment, ActionEntryRequest, CommonActionState,
         },
         actions::CommonActionControl,
         casting::Casting,
@@ -131,7 +140,7 @@ fn packet(
     parameter: i32,
     offset: i32,
 ) -> StationaryObjectPacket<0> {
-    let right = r.resources.facing == MovementDirection::Right;
+    let right = GetDirection(&r.resources) == MovementDirection::Right;
     let mut pos = r.position();
     pos[0] += if right { offset } else { -offset };
     StationaryObjectPacket {
@@ -209,7 +218,7 @@ impl Apparition {
                 pursuit: PursuitSource::load(a, &sd, SHADOW)?,
                 body: EffectClip::load(a, BODY)?,
                 end: EffectClip::load(a, "character/priest/effect/animation/shadowboxer/end.ani")?,
-                particles: GraphicSource::load(
+                particles: crate::global::particle::CreateParticleCreater(
                     a,
                     "character/priest/effect/particle/shadowboxer.ptl",
                 )?,
@@ -256,40 +265,34 @@ impl Apparition {
         if e.state == state() {
             ensure!(e.arguments.is_empty(), "invalid hurricane arguments");
             let wind = self.wind.as_mut().context("missing hurricane resources")?;
-            let s = r
-                .skills
-                .skills
-                .get(&STORM)
+            let s = GetSkill(&r.skills, STORM)
                 .filter(|s| s.level > 0)
                 .context("unlearned hurricane")?;
-            let rate = s.attack_percent(0, Some(&mut env.modifier));
+            let rate = GetAttackBonusRate(s, 0, Some(&mut env.modifier));
             basic::begin_motion(r, 22, wind.attack)?;
             r.action.current_attack_skill = STORM;
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             r.movement
-                .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+                .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
             basic::directions(r, [MovementDirection::Stopped; 2])?;
-            r.resources.motions.attack.damage_bonus = rate.wrapping_sub(100);
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, rate.wrapping_sub(100));
             wind.sounded = false;
             wind.emitted = false;
             r.resources.play("PR_HURRICANE");
             basic::finish_motion(r, e)
         } else {
             let shadow = self.shadow.as_mut().context("missing shadow resources")?;
-            let s = r
-                .skills
-                .skills
-                .get(&BOXER)
+            let s = GetSkill(&r.skills, BOXER)
                 .filter(|s| s.level > 0)
                 .context("unlearned shadow boxer")?;
             ensure!(
-                r.skill_effects.priest_13
+                !r.resources.motions.isCarryWeapon()
                     && (e.arguments == [1]
                         || e.arguments
                             == Casting::arguments(
                                 BOXER,
                                 s.casting_time(env),
-                                s.static_data(1, Some(env)),
+                                crate::global::skill::GetIntData(s, 1, Some(env)),
                                 3
                             )),
                 "invalid shadow cast"
@@ -334,15 +337,15 @@ impl Apparition {
         if let Some(s) = &mut self.shadow {
             s.advance(r, fx, w, scene)?;
         }
-        if r.action.state != state() || r.movement.pause_kind == PauseKind::Full {
+        if GetState(&r.action) != state() || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let Some(frame) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
         let wind = self.wind.as_mut().context("missing hurricane")?;
-        if frame.frame >= wind.frame && !wind.sounded {
-            if r.controlling && !wind.emitted {
+        if GetCurrentFrameIndex(&frame) >= wind.frame && !wind.sounded {
+            if IsMyControlObject(r) && !wind.emitted {
                 let (damage, bytes) = Wind::data(r, &mut env.modifier)?;
                 let p = packet(r, HURRICANE, damage, wind.offset);
                 wind.spawn(w, p, bytes, r.resources.now_ms, true)?;
@@ -350,9 +353,8 @@ impl Apparition {
             r.resources.play("GC_03");
             wind.sounded = true;
         }
-        if frame.finished && r.controlling {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if frame.finished && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -370,8 +372,8 @@ impl Apparition {
             return Ok(());
         };
         let Some(active) = &s.live else { return Ok(()) };
-        let atk = &r.resources.motions.attack;
-        if !r.skill_effects.priest_13 || !r.common_skills.active(BOXER) || !atk.has_damage() {
+        let atk = crate::global::attack::GetCurrentAttackInfo(&r.resources.motions);
+        if r.resources.motions.isCarryWeapon() || !r.common_skills.active(BOXER) || !atk.has_damage() {
             return Ok(());
         }
         let hit = ShadowHit {
@@ -444,7 +446,7 @@ impl Apparition {
         data: &[u8],
         now: i32,
     ) -> Result<bool> {
-        if r.controlling || p.owner.is_none() || p.owner != r.network_identity {
+        if IsMyControlObject(r) || p.owner.is_none() || p.owner != r.network_identity {
             return Ok(false);
         }
         match p.index {
@@ -452,7 +454,7 @@ impl Apparition {
                 let Some(wind) = &mut self.wind else {
                     return Ok(false);
                 };
-                if wind.emitted || r.action.state != state() || !p.direction.horizontal() {
+                if wind.emitted || GetState(&r.action) != state() || !p.direction.horizontal() {
                     return Ok(false);
                 }
                 let (damage, bytes) = Wind::data(r, m)?;
@@ -491,7 +493,7 @@ impl Apparition {
 
     /// 76BAB5…76BAF3 的卸层在打断时同样执行，不需要等动画自然播放完。
     pub(in crate::jobs) fn detach_cast(&self, r: &CharacterRuntime, fx: &mut PlayerEffects) {
-        if r.action.state == CharacterState::Casting
+        if GetState(&r.action) == CharacterState::Casting
             && r.casting
                 .is_some_and(|c| c.skill == BOXER && c.item_style == 0)
             && let Some(s) = &self.shadow
@@ -519,8 +521,8 @@ impl Apparition {
             extra.pending.clear();
         }
         fx.shadow_boxers.clear();
-        r.action.state == state()
-            || (r.action.state == CharacterState::Casting
+        GetState(&r.action) == state()
+            || (GetState(&r.action) == CharacterState::Casting
                 && r.casting
                     .is_some_and(|c| c.skill == BOXER && c.item_style == 0))
     }
@@ -537,19 +539,16 @@ impl Apparition {
 impl Wind {
     /// 76340E…7634B1。技能 37 的等级列分别用于本体、物件攻击值和物件寿命。
     fn data(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<(i32, Vec<u8>)> {
-        let s = r
-            .skills
-            .skills
-            .get(&STORM)
+        let s = GetSkill(&r.skills, STORM)
             .filter(|s| s.level > 0)
             .context("missing hurricane skill")?;
         let mut data = Vec::with_capacity(13);
         for i in 0..4 {
-            data.extend((s.static_data(i, Some(m)) as u16).to_le_bytes());
+            data.extend((GetIntData(s, i, Some(m)) as u16).to_le_bytes());
         }
-        data.push(u8::from(s.static_data(4, Some(m)) == 1));
-        data.extend(s.level_data(2, s.level, Some(m)).to_le_bytes());
-        Ok((s.fixed_damage(1, Some(m)), data))
+        data.push(u8::from(GetIntData(s, 4, Some(m)) == 1));
+        data.extend(GetLevelData(s, 2, s.level, Some(m)).to_le_bytes());
+        Ok((GetPower(s, 1, Some(m)), data))
     }
 
     /// 4FA8F0 共用定点创建与收发，子对象持有独立的运动和粒子时钟。
@@ -561,8 +560,8 @@ impl Wind {
         now: i32,
         controlling: bool,
     ) -> Result<()> {
-        w.spawn_skill_stationary_with(
-            self.definition.clone(),
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            w,             self.definition.clone(),
             p,
             data,
             now,
@@ -583,29 +582,25 @@ impl Shadow {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         let s = &r.skills.skills[&BOXER];
-        let percent = s.attack_percent(2, Some(m));
-        let fixed = s
-            .fixed_damage(1, Some(m))
+        let percent = GetAttackBonusRate(s, 2, Some(m));
+        let fixed = GetPower(s, 1, Some(m))
             .wrapping_mul(100)
             .checked_div(percent)
             .context("invalid shadow percent")?;
-        let count = s.static_data(0, Some(m));
-        let extra = r.skills.skills.get(&DOUBLE).filter(|v| v.level > 0);
+        let count = GetIntData(s, 0, Some(m));
+        let extra = GetSkill(&r.skills, DOUBLE).filter(|v| v.level > 0);
         let mut strikes = Vec::new();
         for _ in 0..count {
             strikes.push((fixed, percent.wrapping_sub(100) as i16));
         }
         if let Some(other) = extra {
-            let rate = other
-                .level_data(1, other.level, Some(m))
-                .wrapping_mul(percent)
-                / 100;
-            for _ in 0..other.level_data(0, other.level, Some(m)) {
+            let rate = GetLevelData(other, 1, other.level, Some(m)).wrapping_mul(percent) / 100;
+            for _ in 0..GetLevelData(other, 0, other.level, Some(m)) {
                 strikes.push((fixed, rate.wrapping_sub(100) as i16));
             }
         }
-        let react = s.static_data(3, Some(m)) == 1;
-        let duration = s.level_data(0, s.level, Some(m));
+        let react = GetIntData(s, 3, Some(m)) == 1;
+        let duration = GetLevelData(s, 0, s.level, Some(m));
         let now = r.resources.now_ms;
         ensure!(duration > 0 && !strikes.is_empty(), "invalid shadow effect");
         r.common_skills
@@ -614,14 +609,14 @@ impl Shadow {
         r.resources
             .outputs
             .push(ActionOutput::StatusLoop("S_BOXER_LOOP".into(), 10));
-        let motion = r
-            .resources
-            .motions
-            .body_motion(ActionMotion::Extra, 3)
-            .context("missing shadow boxer split")?;
+        let motion = GetCustomAni(&r.resources.motions, 3).context("missing shadow boxer split")?;
         let clock = r.resources.motions.snapshot_frame(motion, 0, now)?;
         self.live = Some(CNShadowBoxer {
-            opening: Some((motion, clock, r.resources.facing == MovementDirection::Left)),
+            opening: Some((
+                motion,
+                clock,
+                GetDirection(&r.resources) == MovementDirection::Left,
+            )),
             start: now,
             duration,
             strikes,
@@ -631,10 +626,10 @@ impl Shadow {
             body: self.body.start(now)?,
         });
         for (clip, dy) in self.release.iter().zip([10, -10]) {
-            let mut image = clip.independent(
+            let mut image = clip.CreateDrawOnlyObject(
                 now,
                 r.position(),
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
             )?;
             image.depth_offset = dy;
             w.effects.push(image);
@@ -663,7 +658,7 @@ impl Shadow {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        if r.hp.dead || !r.skill_effects.priest_13 {
+        if r.hp.dead || r.resources.motions.isCarryWeapon() {
             self.stop(r, fx);
             return Ok(());
         }
@@ -672,7 +667,7 @@ impl Shadow {
             for (frame, _) in fx.shadow_boxers.drain(..) {
                 let [x, y, z] = frame.position;
                 w.effects
-                    .push(self.end.independent(now, [x, y + 1, z], !frame.mirrored)?);
+                    .push(self.end.CreateDrawOnlyObject(now, [x, y + 1, z], !frame.mirrored)?);
                 // 5E18E1 的结束动画纵深加一，5E192E 的 PTL 高度另加三十。
                 scene.emit_at_position(&self.particles, [x, y, z + 30], !frame.mirrored, now);
             }
@@ -701,13 +696,13 @@ impl CNShadowBoxer {
         };
         let Some(cast) = r
             .casting
-            .filter(|v| r.action.state == CharacterState::Casting && v.skill == BOXER)
+            .filter(|v| GetState(&r.action) == CharacterState::Casting && v.skill == BOXER)
         else {
             return false;
         };
         let now = r.resources.now_ms;
-        let elapsed = now.wrapping_sub(r.resources.state_started_ms);
-        let duration = cast.release_ms();
+        let elapsed = r.resources.GetStateTimer();
+        let duration = cast.getThrowShootTime();
         let (rise, fall) = (duration.wrapping_mul(3) / 10, duration.wrapping_mul(7) / 10);
         let drift = |from: i32, to: i32| {
             if elapsed <= rise {
@@ -719,7 +714,7 @@ impl CNShadowBoxer {
             }
         };
         let [mut x, y, _] = r.position();
-        x += if r.resources.facing == MovementDirection::Left {
+        x += if GetDirection(&r.resources) == MovementDirection::Left {
             -drift(10, -100)
         } else {
             drift(10, -100)
@@ -755,27 +750,27 @@ impl CNShadowBoxer {
         delay: u16,
         quality: usize,
     ) -> Result<()> {
-        let Some((motion, ani)) = r.resources.motions.current() else {
+        let Some((motion, ani)) = GetCurrentAnimation(&r.resources.motions) else {
             return Ok(());
         };
-        let Some(frame) = ani.frame else {
+        let Some(frame) = GetAnimationFrameIndex(ani) else {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        self.body.advance(now)?;
+        ProcAnimation(&mut self.body, now)?;
         if self.split(r, fx, quality) {
             return Ok(());
         }
         self.opening = None;
-        let mirrored = r.resources.facing == MovementDirection::Left;
+        let mirrored = GetDirection(&r.resources) == MovementDirection::Left;
         if self.frames.back().is_none_or(|s| {
             s.motion != motion
-                || s.clock.frame != Some(frame)
+                || GetAnimationFrameIndex(&s.clock) != Some(frame)
                 || s.mirrored != mirrored
                 || now.wrapping_sub(s.start) >= 200
         }) {
             let mut clock = ani.clone();
-            clock.set_frame(frame)?;
+            SetAnimationFrameIndex(&mut clock, frame)?;
             self.frames.push_back(Afterimage {
                 motion,
                 clock,
@@ -814,12 +809,7 @@ impl CNShadowBoxer {
             let age = now.wrapping_sub(a.start) - back;
             let duration = end.wrapping_sub(a.start);
             let position = std::array::from_fn(|j| {
-                crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    a.position[j] as f32,
-                    to[j] as f32,
-                    age,
-                    duration,
-                ))
+                GetUniformVelocity(a.position[j] as f32, to[j] as f32, age, duration)
             });
             let alpha = alpha(quality, i);
             let image = Afterimage {
@@ -872,7 +862,7 @@ impl PursuitSource {
             target: at,
             attack: r.resources.motions.attack.clone(),
         };
-        if r.controlling {
+        if IsMyControlObject(r) {
             self.spawn(w, p, pending, r.resources.now_ms, true)?;
         } else {
             self.pending.push_back(pending);
@@ -889,8 +879,8 @@ impl PursuitSource {
         now: i32,
         local: bool,
     ) -> Result<()> {
-        w.spawn_skill_stationary_with(
-            self.hit.clone(),
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            w,             self.hit.clone(),
             p,
             pending.hit.bytes(),
             now,
@@ -946,7 +936,7 @@ impl PlayerCharacter {
 
     /// 75A62C…75A6A1。准备阶段看 start_02 的第五帧，出手沿角色 ANI 到第四帧淡出。
     pub fn shadow_boxer_overlay(&self) -> Option<(i16, [u8; 4])> {
-        if self.runtime.action.state != CharacterState::Casting {
+        if GetState(&self.runtime.action) != CharacterState::Casting {
             return None;
         }
         let c = self
@@ -956,18 +946,18 @@ impl PlayerCharacter {
         let s = self.priest_apparition.as_ref()?.shadow.as_ref()?;
         let alpha = match c.phase {
             CastingPhase::Preparing
-                if self.effects.animations[s.base + 1].animation.frame? >= 5 =>
+                if GetAnimationFrameIndex(&self.effects.animations[s.base + 1].animation)? >= 5 =>
             {
                 255
             }
             CastingPhase::Casting => {
-                let (_, clock) = self.runtime.resources.motions.current()?;
-                crate::numeric::truncate_i32(crate::random::interpolate_range(
+                let (_, clock) = GetCurrentAnimation(&self.runtime.resources.motions)?;
+                GetUniformVelocity(
                     255.,
                     0.,
                     clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()),
-                    clock.frame_time_ms(4),
-                )) as u8
+                    GetFrameStartTime(clock, 4),
+                ) as u8
             }
             _ => return None,
         };

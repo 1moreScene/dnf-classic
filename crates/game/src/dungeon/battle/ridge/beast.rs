@@ -1,4 +1,6 @@
 //! 865335、863980 的 CNAuraChangeStatusMasterBeastMaster，21 的参数一选择第二个附加动作。
+use crate::global::animation::IsEnd;
+use crate::global::object::IsInCategory;
 use super::*;
 use crate::character::{equipment_effects::AuraActor, native_aura::CNAuraChangeStatusMaster};
 use crate::particle_scene::{GraphicSource, ParticleScene};
@@ -43,16 +45,16 @@ impl Definition {
                 .into_iter()
                 .zip(slots)
                 .map(|(kind, slot)| {
-                    Ok(ChangeStatus {
+                    Ok(crate::global::status::CreateChangeStatus(
                         kind,
-                        percent: true,
-                        value: row.integer(slot)? as f32,
-                    })
+                        true,
+                        row.integer(slot)? as f32,
+                    ))
                 })
                 .collect::<Result<Vec<_>>>()
         };
         let particle = |name: &str| {
-            GraphicSource::load(
+            crate::global::particle::CreateParticleCreater(
                 pvf,
                 &format!("monster/bantu/bmlanimation/beastaura/{name}.ptl"),
             )
@@ -106,7 +108,7 @@ impl Monster {
                     .unwrap()
                     .aura
                     .crystal
-                    .following(now, p, [0; 3], self.right)?,
+                    .AddDrawOnlyAniFromParent(now, p, [0; 3], self.right)?,
             );
         }
         Ok(())
@@ -156,7 +158,7 @@ impl Monster {
                     .chain(party.after.iter())
                     .filter(|m| {
                         m.active()
-                            && m.display().categories.contains(&1)
+                            && IsInCategory(&m.display().categories, 1)
                             && !m.has_source_change(source, &def.changes, now)
                     })
                     .map(|m| AuraActor {
@@ -173,7 +175,7 @@ impl Monster {
                 });
             }
         }
-        if cast && party.controller && self.animation.finished {
+        if cast && party.controller && IsEnd(&self.animation) {
             self.switch(State::Waiting, now)?;
         }
         Ok(())

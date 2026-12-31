@@ -1,7 +1,11 @@
 //! CNPriest 的驱魔师被动。斗志进度、有效附加与网络通知各自有独立的生命周期。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::SetCustomDamageType;
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject, getJob};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::jobs::{common::CountedGauge, player::PlayerCharacter};
 use dnf_protocol::peer::SkillEffectPacket;
-use dnf_pvf::equipment::ChangeStatus;
 
 const AURA: i32 = 89;
 const FULL: i32 = 100; // 757133、7573C4 的表盘上限，不是技能等级列。
@@ -18,7 +22,7 @@ pub(crate) struct FightingAura {
 impl PlayerCharacter {
     /// 761C51 在原公共更新后读取对象受击覆盖或 ANI 当前帧。无敌不产生斗志。
     pub(crate) fn advance_fighting_aura(&mut self) {
-        if self.skill_environment.job != 4 {
+        if getJob(&self.skill_environment) != 4 {
             return;
         }
         let r = &mut self.runtime;
@@ -28,7 +32,7 @@ impl PlayerCharacter {
         let elapsed = now
             .wrapping_sub(meter.last.replace(now).unwrap_or(now))
             .max(0);
-        let Some(skill) = r.skills.skills.get(&AURA).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, AURA).filter(|s| s.level > 0) else {
             return;
         };
         if meter.activated {
@@ -37,7 +41,8 @@ impl PlayerCharacter {
             return;
         }
         let armor = r.resources.motions.damage_type() == 1;
-        let rate = skill.static_data(
+        let rate = GetIntData(
+            skill,
             i32::from(!armor),
             Some(&mut self.skill_environment.modifier),
         );
@@ -49,7 +54,7 @@ impl PlayerCharacter {
             (value - change).max(0.)
         };
         meter.progress = accumulated as f32;
-        if armor && accumulated >= f64::from(FULL) && r.controlling && !r.hp.dead {
+        if armor && accumulated >= f64::from(FULL) && IsMyControlObject(r) && !r.hp.dead {
             let identity = r.network_identity;
             if self.attach_fighting_aura() {
                 self.runtime.common_skills.fighting_aura.notice =
@@ -65,7 +70,7 @@ impl PlayerCharacter {
     /// 7617F4…76192A 使用本角色当前有效等级。两个能力共用一个不可驱散的 4B 类附加。
     fn attach_fighting_aura(&mut self) -> bool {
         let r = &mut self.runtime;
-        let Some(skill) = r.skills.skills.get(&AURA).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, AURA).filter(|s| s.level > 0) else {
             return false;
         };
         let now = r.resources.now_ms;
@@ -75,13 +80,13 @@ impl PlayerCharacter {
         let modifier = &mut self.skill_environment.modifier;
         let changes = [0, 1]
             .into_iter()
-            .map(|kind| ChangeStatus {
+            .map(|kind| crate::global::status::CreateChangeStatus(
                 kind,
-                percent: false,
-                value: skill.level_data(kind, skill.level, Some(modifier)) as f32,
-            })
+                false,
+                GetLevelData(skill, kind, skill.level, Some(modifier)) as f32,
+            ))
             .collect();
-        let duration = skill.static_data(2, Some(modifier));
+        let duration = GetIntData(skill, 2, Some(modifier));
         r.common_skills
             .timed_projection(AURA, now, duration, changes)
             .register_skill(0x4b);
@@ -98,8 +103,8 @@ impl PlayerCharacter {
 
     /// 945D8B 分派到原角色。观察端不以自己的斗志计时替代控制端判断。
     pub fn receive_fighting_aura(&mut self, p: SkillEffectPacket<0>) -> bool {
-        self.skill_environment.job == 4
-            && !self.runtime.controlling
+        getJob(&self.skill_environment) == 4
+            && !IsMyControlObject(&self.runtime)
             && !self.runtime.hp.dead
             && p.skill == AURA as u8
             && Some(p.identity) == self.runtime.network_identity
@@ -109,13 +114,11 @@ impl PlayerCharacter {
     /// 75737D…7573D8 经 +6AC 提交红色表盘，亮框时钟来自有效附加。
     pub(in crate::jobs) fn fighting_aura_gauge(&self) -> Option<CountedGauge> {
         let r = &self.runtime;
-        if self.skill_environment.job != 4
-            || !r.skills.skills.get(&AURA).is_some_and(|s| s.level > 0)
-        {
+        if getJob(&self.skill_environment) != 4 || GetSkillLevel(&r.skills, AURA) <= 0 {
             return None;
         }
         Some(CountedGauge {
-            slot: i32::from(r.skills.skills.get(&87).is_some_and(|s| s.level > 0)),
+            slot: i32::from(GetSkillLevel(&r.skills, 87) > 0),
             icon: 0x1a,
             elapsed: FULL - r.common_skills.fighting_aura.progress as i32,
             duration: FULL,
@@ -150,14 +153,14 @@ const FORCE: i32 = 67;
 /// 76C74C 先查意念驱动离手，再查驱魔震慑的有效等级。
 pub(in crate::jobs) fn force_active(r: &CharacterRuntime) -> bool {
     r.common_skills.priest_attack_skill.is_none()
-        && !r.skill_effects.priest_13
-        && r.skills.skills.get(&FORCE).is_some_and(|s| s.level > 0)
+        && r.resources.motions.isCarryWeapon()
+        && GetSkillLevel(&r.skills, FORCE) > 0
 }
 
 /// 7579E0、75B674 选择三段攻击和两个续段窗口。移步改为到帧时执行。
 pub(in crate::jobs) fn force_table() -> ActionTable {
     ActionTable {
-        combo: &[7, 6],
+        combo: crate::jobs::basic::AttackCancelFrames(&[7, 6]),
         release: [0; 2],
         forward: [0; 2],
         ..super::TABLE
@@ -215,7 +218,7 @@ impl Masteries {
         self.leave(r)?;
         if request.state != CharacterState::NormalAttack {
             r.common_skills.priest_attack_skill = None;
-        } else if r.action.state != CharacterState::NormalAttack {
+        } else if GetState(&r.action) != CharacterState::NormalAttack {
             r.common_skills.priest_attack_skill =
                 request.arguments.get(1).copied().filter(|&v| v != -1);
         }
@@ -258,22 +261,22 @@ impl Masteries {
             r.resources.play("PR_WEAPONATK_FIN");
         }
         let skill = &r.skills.skills[&FORCE];
-        let base = skill.static_data(i as i32 + 1, Some(m));
+        let base = GetIntData(skill, i as i32 + 1, Some(m));
         let speed = r.resources.attributes.attack_speed;
         ensure!(speed > 0, "驱魔震慑攻速无效");
         let limit = base.wrapping_mul(1000) / speed;
         self.armor_until = (limit != 0).then_some(limit);
-        basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+        basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
         Ok(true)
     }
 
     /// 761F8F…7620EA 先移步再查时限。控制端独自写轴，观察端也保留原动作音效与受击类别。
     pub(in crate::jobs) fn update(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         let Some(i) = self.stage else { return Ok(()) };
-        if r.action.state != CharacterState::NormalAttack {
+        if GetState(&r.action) != CharacterState::NormalAttack {
             return self.leave(r);
         }
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -281,19 +284,19 @@ impl Masteries {
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|v| v.frame >= [3, 2, 2][i])
+                .is_some_and(|v| GetCurrentFrameIndex(&v) >= [3, 2, 2][i])
         {
             self.stepped = true;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let input = r.resources.input_directions[0];
                 let (speed, acceleration) = if input == MovementDirection::Stopped {
                     (100, -300)
-                } else if input == r.resources.facing {
+                } else if input == GetDirection(&r.resources) {
                     (270, -900)
                 } else {
                     (0, 0)
                 };
-                r.movement.set_axis_parameters(
+                r.movement.SetStaticMoveInfo(
                     0,
                     MovementAxisControl {
                         parameters: MovementAxisParameters {
@@ -311,7 +314,7 @@ impl Masteries {
         }
         if let Some(limit) = self.armor_until {
             if crate::character::charge::ChargeTime::elapsed(&r.resources) <= limit {
-                r.resources.motions.set_damage_type_override(Some(1), now)?;
+                SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                 self.armored = true;
             } else {
                 self.clear_armor(r)?;
@@ -325,9 +328,7 @@ impl Masteries {
         self.armor_until = None;
         if std::mem::take(&mut self.armored) && r.resources.motions.object_damage_type() == Some(1)
         {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
         Ok(())
     }
@@ -362,25 +363,25 @@ impl PlayerCharacter {
     fn weapon_mastery_data(&mut self, id: i32, target: [u16; 2]) -> (i32, Vec<u8>) {
         let s = &self.runtime.skills.skills[&id];
         let m = &mut self.skill_environment.modifier;
-        let key = (u32::from(target[0]) << 16) | u32::from(target[1]);
+        let key = crate::global::network::GetObjectId(target);
         let mut data = key.to_le_bytes().to_vec();
         if id == 82 {
-            data.extend((s.level_data(3, s.level, Some(m)) as u16).to_le_bytes());
+            data.extend((GetLevelData(s, 3, s.level, Some(m)) as u16).to_le_bytes());
             for i in [4, 5] {
-                data.extend(s.level_data(i, s.level, Some(m)).to_le_bytes());
+                data.extend(GetLevelData(s, i, s.level, Some(m)).to_le_bytes());
             }
         } else {
-            data.extend((s.attack_percent(3, Some(m)).wrapping_sub(100) as i16).to_le_bytes());
+            data.extend((GetAttackBonusRate(s, 3, Some(m)).wrapping_sub(100) as i16).to_le_bytes());
         }
-        (s.level_data(0, s.level, Some(m)), data)
+        (GetLevelData(s, 0, s.level, Some(m)), data)
     }
 
     /// 对方控制目标时 13h、14h 分开到达，保存原接触框以核对回执，不依赖穿戴的装备事件。
     pub(in crate::jobs) fn expect_priest_damage(&mut self, target: [u16; 2], point: CollisionBox) {
         let r = &self.runtime;
-        if r.controlling
+        if IsMyControlObject(r)
             && self.weapon_mastery_skill(SCYTHE).is_some()
-            && r.skills.skills.get(&82).is_some_and(|s| s.level > 0)
+            && GetSkillLevel(&r.skills, 82) > 0
             && r.resources.motions.attack.weapon_damage_apply
             && r.resources.motions.attack.hit_attack_type == 1
         {
@@ -429,14 +430,19 @@ impl PlayerCharacter {
             return Ok(());
         };
         let r = &mut self.runtime;
-        let attack = &r.resources.motions.attack;
-        if !r.controlling || !attack.weapon_damage_apply || attack.hit_attack_type != 1 {
+        let attack = crate::global::attack::GetCurrentAttackInfo(&r.resources.motions);
+        if !IsMyControlObject(r) || !attack.weapon_damage_apply || attack.hit_attack_type != 1 {
             return Ok(());
         }
-        let Some(skill) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             return Ok(());
         };
-        let chance = skill.level_data(2, skill.level, Some(&mut self.skill_environment.modifier));
+        let chance = GetLevelData(
+            skill,
+            2,
+            skill.level,
+            Some(&mut self.skill_environment.modifier),
+        );
         if (r.damage.random_value() % 1000) as i32 >= chance {
             return Ok(());
         }
@@ -447,7 +453,8 @@ impl PlayerCharacter {
             identity: [u16::MAX; 2],
             index,
             parameter,
-            direction: (r.hit_direction_at(position[0]).opposite() == MovementDirection::Right)
+            direction: (GetOppositeDirection(r.hit_direction_at(position[0]))
+                == MovementDirection::Right)
                 .into(),
             position: bounds.center().map(|x| x as i16),
             data: [],
@@ -476,11 +483,11 @@ impl PlayerCharacter {
             return Ok(false);
         };
         let r = &self.runtime;
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner.is_none()
             || p.owner != r.network_identity
             || !p.direction.horizontal()
-            || !r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, id) <= 0
             || !matches!((p.index, N), (SCYTHE, 14) | (AXE, 6))
         {
             return Ok(false);
@@ -527,12 +534,12 @@ impl PlayerCharacter {
         let m = &mut self.exorcist_mastery;
         if m.stage == Some(2)
             && !m.struck
-            && r.action.state == CharacterState::NormalAttack
-            && r.movement.pause_kind != PauseKind::Full
+            && GetState(&r.action) == CharacterState::NormalAttack
+            && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|v| v.frame >= 3)
+                .is_some_and(|v| GetCurrentFrameIndex(&v) >= 3)
         {
             m.struck = true;
             let full = self.exorcist.as_ref().is_some_and(|x| x.normal_full());
@@ -544,7 +551,7 @@ impl PlayerCharacter {
             self.objects.outputs.push((
                 0,
                 r.position(),
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
                 crate::action::Command::Shake(shake),
             ));
             r.resources.play(sound);
@@ -559,10 +566,10 @@ impl PlayerCharacter {
         categories: &[usize],
     ) {
         let r = &self.runtime;
-        if self.skill_environment.job != 4 {
+        if getJob(&self.skill_environment) != 4 {
             return;
         }
-        let (id, column, base) = match r.action.state {
+        let (id, column, base) = match GetState(&r.action) {
             CharacterState::NormalAttack if r.common_skills.priest_attack_skill.is_some() => return,
             CharacterState::NormalAttack
             | CharacterState::DashAttack
@@ -572,13 +579,13 @@ impl PlayerCharacter {
             }
             _ => return,
         };
-        let Some(skill) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             return;
         };
         if !crate::combat::target_kind::is_undead_devil_or_spirit(categories) {
             return;
         }
-        let value = skill.static_data(column, Some(&mut &self.skill_environment.modifier));
+        let value = GetIntData(skill, column, Some(&mut &self.skill_environment.modifier));
         let rate = (base + f64::from(value) * f64::from(0.01_f32)) as f32;
         attack.damage_rate_percent *= rate;
     }

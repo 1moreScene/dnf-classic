@@ -1,4 +1,6 @@
 //! 首次加载时的角色资料、起始点和通道附加通行表。
+use crate::global::animation::CurrentAnimationProc;
+use crate::global::object::{GetMap, GetMapIndex, IsMyControlObject};
 use super::{Direction, Room};
 use crate::{
     random::SeededRandom,
@@ -84,7 +86,7 @@ impl crate::jobs::player::PlayerCharacter {
         }
         self.runtime.resources.surface = room.movement_surface();
         self.place_in_scene(room.start.map_random_seed, now, point)?;
-        self.objects.place_followers(&room.collision);
+        self.objects.place_followers(GetMap(room));
         Ok(())
     }
 
@@ -97,7 +99,7 @@ impl crate::jobs::player::PlayerCharacter {
         self.refresh_object_source()?;
         self.objects.install_scene(
             owner,
-            !self.runtime.controlling,
+            !IsMyControlObject(&self.runtime),
             std::sync::Arc::from([]),
         );
         for (axis, coordinate) in self
@@ -109,7 +111,7 @@ impl crate::jobs::player::PlayerCharacter {
         {
             axis.position = coordinate as f32;
         }
-        self.runtime.resources.motions.advance(now)?;
+        CurrentAnimationProc(&mut self.runtime.resources.motions, now)?;
         Ok(())
     }
 }
@@ -136,7 +138,7 @@ impl Room {
     pub fn movement_surface(&self) -> crate::character::character_entry::MovementSurface {
         crate::character::character_entry::MovementSurface {
             dungeon_index: i32::from(self.monster_difficulty.dungeon_index.unwrap_or_default()),
-            map_index: i32::from(self.map_index),
+            map_index: i32::from(GetMapIndex(self)),
             shadow_type: self.shadow_type,
         }
     }
@@ -156,7 +158,11 @@ impl Room {
         footprint: [i32; 2],
         start_area: [i32; 4],
     ) -> Result<[i32; 2]> {
-        self.spawn_seeded(u32::from(actor_id) * u32::from(self.map_index),footprint,start_area)
+        self.spawn_seeded(
+            u32::from(actor_id) * u32::from(GetMapIndex(self)),
+            footprint,
+            start_area,
+        )
     }
     /// 48F550 的伪随机序列也接收 132 传入的出生种子。
     pub fn spawn_seeded(&self, seed:u32, footprint:[i32;2],start_area:[i32;4])->Result<[i32;2]>{

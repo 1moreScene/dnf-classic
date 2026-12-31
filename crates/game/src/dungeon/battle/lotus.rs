@@ -1,4 +1,6 @@
 //! 81F94D 落石与增援独立抽取，16h 的落地、控制权和对象号复用公共召唤流程。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::object::IsBoss;
 use super::*;
 use crate::character::active_status::ActiveStatus;
 use crate::character::runtime_resources::ActionOutput;
@@ -369,7 +371,7 @@ impl Monster {
         }
         if self.state == State::Down {
             // 81E720 先执行 507180，再核对死亡标志和类型 3、8，两端都交 548E20。
-            if crate::combat::is_boss(self.info.monster_type) {
+            if IsBoss(self.info.monster_type) {
                 self.objects.outputs.push((
                     0,
                     self.position(),
@@ -435,7 +437,7 @@ impl Monster {
         if self.native.fired || self.attack_motion.extra.is_some() {
             return Ok(());
         }
-        let frame = self.animation.frame.unwrap_or_default();
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or_default();
         match self.data.skills[i].index {
             // 820BAA、820CD6 调用无位置的 4498C0，820C42 则通过对象的 +118。
             0..=7 if frame >= 3 => player
@@ -461,7 +463,7 @@ impl Monster {
                 }
             }
             16 if party.controller
-                && !self.animation.finished
+                && !IsEnd(&self.animation)
                 && frame == 1
                 && self.attack_motion.emitted == 0 =>
             {

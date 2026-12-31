@@ -1,4 +1,6 @@
 //! AF82E6、AF0E87 和 AF1169。动作声明装载公共资源，实际受体保留跨动作时钟。
+use crate::global::animation::{IsEnd, ProcAnimation};
+use crate::global::status::{IsSetActiveStatus, IsValidActiveStatus};
 mod curse;
 use super::*;
 use crate::{
@@ -44,11 +46,11 @@ impl Resources {
                             "common/etc/animation/aura/iceauramaster.ani",
                         )?,
                         particles: [
-                            GraphicSource::load(
+                            crate::global::particle::CreateParticleCreater(
                                 pvf,
                                 "common/etc/particle/aura/iceauraminionsnowflake.ptl",
                             )?,
-                            GraphicSource::load(
+                            crate::global::particle::CreateParticleCreater(
                                 pvf,
                                 "common/etc/particle/aura/iceauraminionsteam.ptl",
                             )?,
@@ -135,8 +137,8 @@ impl Effects {
                 *slot = 1;
                 *clock = clips[1].start(now)?;
             }
-            clock.advance(now)?;
-            if self.hidden.is_none() && clock.finished {
+            ProcAnimation(clock, now)?;
+            if self.hidden.is_none() && IsEnd(clock) {
                 self.transition = None;
             }
         }
@@ -154,7 +156,7 @@ impl Monster {
                 self.act_effects
                     .transition
                     .iter()
-                    .filter(|(_, _, c)| !c.finished)
+                    .filter(|(_, _, c)| !IsEnd(c))
                     .map(|(clips, i, c)| (clips[*i].path, c)),
             )
             .chain(self.zealot_layers())
@@ -221,7 +223,7 @@ impl IceAura {
         hits: &mut Vec<(StatusObjectPacket, ActiveStatusSource)>,
         source: ActiveStatusSource,
     ) -> Result<()> {
-        self.clock.advance(now)?;
+        ProcAnimation(&mut self.clock, now)?;
         if crate::character::equipment_effects::scan_due(&mut self.scan, now, 500) {
             let inside = |(id, pos, _, team, flags): &(_, _, _, u16, _)| {
                 enemy(*id, (*team).into(), *flags) && object_in_range(origin, *pos, self.radius)
@@ -354,9 +356,9 @@ impl Battle {
         } else if let Some(actor) = std::iter::once(player)
             .chain(self.apcs.iter_mut().map(|a| &mut a.player))
             .find(|a| a.runtime.network_identity == Some(target))
-            && !actor.runtime.has_active_status(ActiveStatus::Freeze)
+            && !IsValidActiveStatus(&actor.runtime, ActiveStatus::Freeze)
         {
-            actor.runtime.try_active_status(&slot, source)?;
+            IsSetActiveStatus(&mut actor.runtime, &slot, source)?;
         }
         Ok(())
     }

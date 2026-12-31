@@ -1,4 +1,5 @@
 //! 46C270 的目标集合及怪物状态。目标控制者负责原 0E 和 HP，其他端只回放。
+use crate::global::object::IsInCategory;
 use super::*;
 use crate::attack::AttackActiveStatus;
 use crate::character::{
@@ -45,8 +46,12 @@ impl Battle {
         let frequency=worn[18]==24119;
         if owner.excluded || !(undead||movement||frequency) {return;}
         for m in self.monsters.iter().filter(|m|m.hp>0 && m.active() && m.team()==owner.team) {
-            let mut push=|kind,value|out.push((m.identity(),ChangeStatus{kind,percent:true,value}));
-            if undead && m.display().categories.contains(&7) && object_in_range(owner.position,m.position(),500) {
+            let mut push=|kind,value|out.push((m.identity(),crate::global::status::CreateChangeStatus(
+                kind,
+                true,
+                value,
+            )));
+            if undead && IsInCategory(&m.display().categories, 7) && object_in_range(owner.position,m.position(),500) {
                 for kind in [0,3,1,2,10,11,30] {push(kind,10.);}
             }
             if m.info.monster_index==60030 && object_in_range(owner.position,m.position(),300) {
@@ -200,17 +205,35 @@ impl Battle {
         players: impl Iterator<Item=&'a mut PlayerCharacter>, map: &CNRDMap,
         objects: &[crate::world::PassiveObjectCollision]) {
         use crate::character::pull::{PullActor, translate};
-        let mut participants: Vec<_> = players.chain(self.apcs.iter_mut()
-            .filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &mut a.player)).collect();
-        let indexes: BTreeMap<_, _> = self.monsters.iter().enumerate().map(|(i,m)|(m.identity(), i)).collect();
-        let targets: Vec<_> = actors.iter().map(|&point| {
-            let mob = indexes.get(&point.identity).map(|&i| &self.monsters[i]);
-            PullActor {
-                point,
-                kind: mob.map_or(crate::combat::target_kind::TargetKind::Normal, Monster::target_kind),
-                fixture: mob.is_some_and(|m| m.display().categories.contains(&24)),
-            }
-        }).collect();
+        let mut participants: Vec<_> = players
+            .chain(
+                self.apcs
+                    .iter_mut()
+                    .filter(|a| !a.acknowledged && !a.unsummoning())
+                    .map(|a| &mut a.player),
+            )
+            .collect();
+        let indexes: BTreeMap<_, _> = self
+            .monsters
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.identity(), i))
+            .collect();
+        let targets: Vec<_> = actors
+            .iter()
+            .map(|&point| {
+                let mob = indexes.get(&point.identity).map(|&i| &self.monsters[i]);
+                PullActor {
+                    point,
+                    kind: mob.map_or(
+                        crate::combat::target_kind::TargetKind::Normal,
+                        Monster::target_kind,
+                    ),
+                    fixture: mob
+                        .is_some_and(|m| crate::global::object::IsFixture(&m.display().categories)),
+                }
+            })
+            .collect();
         let mut pulls = Vec::new();
         for src in &mut participants { src.collect_pulls(now, &targets, &mut pulls); }
         for (id, shift) in pulls {
@@ -268,11 +291,11 @@ impl Battle {
                 skills.character(id, &player.runtime);
             }
         }
-        // 6736E0 在拳头出门时比较同队机械改良，力量和智力必须来自同一名队友。
+        // 先取同帧机械改良来源，角色物件与召唤怪物分别选择生效来源。
         let robotics=participants.iter().filter_map(|(p,team)|{
             let bonus=p.robotics(now)?;
             let team=actors.iter().find(|a|Some(a.identity)==p.runtime.network_identity).map_or(*team,|a|a.team);
-            Some((team,bonus,p.ordnance.as_ref()?.mechanic.power.clone(),p.runtime.network_identity))
+            Some((team,bonus,p.gunner_actions.ordnance.as_ref()?.mechanic.power.clone(),p.runtime.network_identity))
         }).collect::<Vec<_>>();
         // 6A4500 的候选表先取快照，再通知同队的每个场地对象。
         let mut nodes=participants.iter().filter(|(p,_)|p.exorcist.is_some()).flat_map(|(p,team)| {
@@ -285,7 +308,7 @@ impl Battle {
             let player=&mut **player;
             if !collected_types && player.needs_aura_target_kinds() {
                 skills.targets.extend(self.monsters.iter().filter(|m|m.active() && !m.acknowledged)
-                    .map(|m|(m.identity(),(m.target_kind(),m.display().categories.contains(&18)))));
+                    .map(|m|(m.identity(),(m.target_kind(),IsInCategory(&m.display().categories, 18)))));
                 collected_types=true;
             }
             let owner = actors.iter().find(|a| Some(a.identity) == player.runtime.network_identity);
@@ -296,20 +319,14 @@ impl Battle {
                     .map(|m|AuraActor {identity:m.identity(),team:m.team(),position:m.position(),excluded:m.hp<=0}),skills);
             }
             let team = owner.map_or(team, |a| a.team);
+            if player.exorcist.is_some(){player.objects.connect_baekho(team,&nodes);}
+            player.apply_object_robotics(team, robotics.iter().map(|(team, values, ..)| (*team, *values)));
             let world = &mut player.objects;
-            if player.exorcist.is_some(){world.connect_baekho(team,&nodes);}
-            if player.mechanic_awakening.is_some() {
-                let bonus=robotics.iter().filter(|(t,..)|*t==team).map(|(_,b,..)|[b[1],b[2]]).max_by_key(|b|b[0]);
-                for o in &mut world.instances {o.gaebolg_robotics(bonus,world.owner_attack);}
-            }
             if let Some(id)=player.runtime.network_identity {
                 world.rune_changes(id, &mut player.runtime.hp.value, || player.runtime.attributes.integer("[hp max]").ok(), &mut result);
             }
             world.scan_object_auras(now, team, actors, skills);
-            {
-                for o in &world.instances{o.c4_changes(actors,&mut result,skills);o.collect_hyunmoo_defense(&mut result,skills);}
-            }
-            world.collect_rasa(&mut result, skills);
+            world.collect_target_changes(actors, &mut result, skills);
             for field in world.driver_auras() {
                 for &id in &field.members {
                     skills.register(id, &field.aura.change, None);
@@ -328,7 +345,11 @@ impl Battle {
                 monster.set_robotics(*source,*values,power,now);
                 // 729040 的移动以千分比计，最大生命以百分比计，力量和智力为加算。
                 for (kind,value) in [(13,hp),(0,strength),(1,intelligence),(11,speed)] {
-                    result.push((monster.identity(),ChangeStatus{kind,value:*value as f32,percent:kind==13}));
+                    result.push((monster.identity(),crate::global::status::CreateChangeStatus(
+                        kind,
+                        kind==13,
+                        *value as f32,
+                    )));
                 }
             } else {monster.robotics=None;}
             monster.advance_native_appendages(now, actors, &mut result);
@@ -413,7 +434,7 @@ impl Battle {
                 continue;
             }
             let pos = m.position();
-            let distance = object_distance(origin, pos);
+            let distance = crate::global::motion::GetDistanceObject(origin, pos, false);
             if distance >= radius && (radius > 0 || kind != "all enemy") {
                 continue;
             }
@@ -727,7 +748,11 @@ impl Monster {
     /// 5AD4F0 的物理、魔法攻击加成共享附加对象，5AD580 的发射器随附加一起卸下。
     pub(super) fn attach_attack_power(&mut self,value:i32,duration:i32,now:i32,graphic:Arc<crate::particle_scene::GraphicSource>) {
         if self.hp<=0 || duration<=0 {return}
-        let changes=[6,7].map(|kind|ChangeStatus{kind,percent:true,value:value as f32});
+        let changes=[6,7].map(|kind|crate::global::status::CreateChangeStatus(
+            kind,
+            true,
+            value as f32,
+        ));
         self.attach_stat_group(changes.into(),duration,now,true,None);
         self.changes.last_mut().unwrap().particle=Some(Box::new((graphic,None)));
     }

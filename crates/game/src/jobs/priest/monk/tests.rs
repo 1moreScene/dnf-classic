@@ -43,7 +43,7 @@ fn actor(a: &Archive, kind: usize, mastery: u8, remote: bool) -> Result<PlayerCh
 }
 /// 与武器物件落地使用同一允许表刷新入口。
 fn placed(p: &mut PlayerCharacter, flag: bool) -> Result<()> {
-    p.runtime.skill_effects.priest_13 = flag;
+    p.runtime.resources.motions.setCarryWeapon(!flag);
     p.runtime.refresh_availability(&CNPriest)
 }
 /// 原样接收请求，经同一验证和动作设置，不预先伪造当前职业状态。
@@ -192,13 +192,13 @@ fn jab_peer_and_repeat() -> Result<()> {
     enter(&mut p, 78, 0)?;
     assert!(enter(&mut p, 78, 2).is_err());
     assert!(p.receive_machine_jab(message.clone())?);
-    let limit = p.monk.as_ref().unwrap().jab.attacks.limit();
+    let limit = p.monk.as_ref().unwrap().jab.attacks.getEventMaxCount();
     assert!(limit > 0);
-    p.monk.as_mut().unwrap().jab.attacks.start(0);
-    assert!(p.monk.as_mut().unwrap().jab.attacks.check(1000));
+    p.monk.as_mut().unwrap().jab.attacks.resetInstant(0);
+    assert!(p.monk.as_mut().unwrap().jab.attacks.isOnEvent(1000));
     assert!(p.receive_machine_jab(message.clone())?);
     assert_eq!(p.monk.as_ref().unwrap().jab.attacks.count(), 1);
-    assert_eq!(p.monk.as_ref().unwrap().jab.attacks.limit(), limit);
+    assert_eq!(p.monk.as_ref().unwrap().jab.attacks.getEventMaxCount(), limit);
     assert!(p.take_machine_jab().is_none());
     message.identity[1] += 1;
     assert!(!p.receive_machine_jab(message.clone())?);
@@ -671,7 +671,7 @@ fn armor_and_parry() -> Result<()> {
             assert_eq!(p.runtime.resources.motions.damage_type(), 1);
         }
         let (limit, points) = p.runtime.skill_effects.quick_parry.unwrap();
-        let (_, body) = p.runtime.resources.motions.current().unwrap();
+        let (_, body) = p.runtime.resources.motions.getCurrentAnimation().unwrap();
         let elapsed = body.frame_start_ms.wrapping_add(body.frame_elapsed_ms());
         let applied = p.runtime.stuck_defense(false)?;
         p.runtime.skill_effects.quick_parry = None;
@@ -870,7 +870,7 @@ fn technical_reenter() -> Result<()> {
             }
             if n > 0 {
                 p.clear_object_effects()?;
-                assert!(!p.runtime.skill_effects.priest_13);
+                assert!(p.runtime.resources.motions.isCarryWeapon());
                 assert!(!p.runtime.common_skills.linked_changes.contains_key(&13));
             }
             let changes = p.runtime.common_skills.changes().cloned().collect();
@@ -995,11 +995,7 @@ fn drake_slow(a: &Archive) -> Result<(i32, dnf_pvf::equipment::ChangeStatus)> {
     let data = &def.document.int_data;
     Ok((
         data[1],
-        dnf_pvf::equipment::ChangeStatus {
-            kind: 11,
-            percent: false,
-            value: data[0] as f32,
-        },
+        crate::global::status::CreateChangeStatus(11, false, data[0] as f32),
     ))
 }
 

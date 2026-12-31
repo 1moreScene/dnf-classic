@@ -1,4 +1,6 @@
 //! 514015 和 514233 装入的抓取和瞬移。原攻击编号与主体动画的下标分别保存。
+use crate::global::animation::IsEnd;
+use crate::global::object::{GetDirection, GetXPos};
 use super::*;
 use crate::character::grab::{HoldShake, Suspension};
 use crate::passive_object::EffectClip;
@@ -203,13 +205,16 @@ impl Monster {
                 continue;
             }
             let point = r.position();
-            let target = (point, r.resources.facing == MovementDirection::Right);
+            let target = (
+                point,
+                GetDirection(&r.resources) == MovementDirection::Right,
+            );
             if style == 2 {
                 if caster.is_some() && caster == r.network_identity {
                     return Some(target);
                 }
             } else {
-                let distance = object_distance(origin, point);
+                let distance = crate::global::motion::GetDistanceObject(origin, point, false);
                 if distance > far {
                     far = distance;
                     selected = Some(target);
@@ -247,7 +252,7 @@ impl Monster {
             }
             return Ok(true);
         }
-        if !self.animation.finished {
+        if !IsEnd(&self.animation) {
             return Ok(false);
         }
         s.warp = Some(now);
@@ -375,7 +380,7 @@ impl Monster {
         let hold = Suspension {
             origin: [x, y, z],
             position: [x, y, z],
-            facing: r.resources.facing,
+            facing: GetDirection(&r.resources),
             impulse: Some([200, 200]),
             shakeable: true,
             protect_target: false,
@@ -466,11 +471,7 @@ impl Monster {
             .filter(|_| apply)
             .into_iter()
             .flat_map(|rates| [10, 11].into_iter().zip(rates))
-            .map(|(kind, v)| dnf_pvf::equipment::ChangeStatus {
-                kind,
-                percent: false,
-                value: v as f32,
-            })
+            .map(|(kind, v)| crate::global::status::CreateChangeStatus(kind, false, v as f32))
             .collect();
         player.runtime.appendages.set_native_change(source, rows);
     }
@@ -545,14 +546,14 @@ impl Monster {
                     self.right,
                     &body.damage_boxes,
                     v.runtime.position(),
-                    v.runtime.resources.facing == MovementDirection::Right,
+                    GetDirection(&v.runtime.resources) == MovementDirection::Right,
                 )
             {
                 b.struck = true;
                 if party.controller {self.champion_actor_hit(player,&mut [],party.others,party.summons,target)?;}
                 if local {self.hold_strike(player, party, rules, effects, attack, bounds)?;}
             }
-            if !self.animation.finished {
+            if !IsEnd(&self.animation) {
                 return Ok(true);
             }
             let b = self.hold_warp.as_mut().unwrap().binding.as_mut().unwrap();
@@ -613,7 +614,7 @@ impl Monster {
             hit_direction: attack.hit_direction,
             attacker_flags: MONSTER,
             attacker_x: self.position()[0],
-            target_x: player.runtime.position()[0],
+            target_x: GetXPos(&player.runtime),
             attacker_facing: facing(self.right),
             attacker_horizontal_motion: 0,
         }

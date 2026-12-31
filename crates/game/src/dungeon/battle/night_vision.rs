@@ -34,7 +34,7 @@ impl Monster {
                 && let Some(speed) = self.motion_speed(self.state)
             {
                 // 主体已推进到 now。按 ADE170 换算步行进度，定位经过的旧帧不重复触发事件。
-                self.animation.change_speed(speed, now)?;
+                self.animation.setSpeedRate(speed, now)?;
             }
         }
         let Some(target) = switch else { return Ok(()) };

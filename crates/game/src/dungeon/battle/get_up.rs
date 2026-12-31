@@ -1,4 +1,5 @@
 //! 50F1C5 的 +5F4 和派生类 +238 各有创建点，资格取本实例的 +2268。
+use crate::global::object::IsBoss;
 use super::*;
 use crate::passive_object::ObjectDefinition;
 use dnf_protocol::peer::{MonsterMessagePacket, StationaryObjectPacket};
@@ -70,7 +71,7 @@ impl Route {
 /// 按原工厂预载可能创建的对象。未登记坐起动作的骑士仍有 4 → 0。
 pub(super) fn definition(pvf: &Archive, index: u16, role: u8) -> Result<Option<Definition>> {
     let route = factory::route(index);
-    let boss = crate::combat::is_boss(role);
+    let boss = IsBoss(role);
     if route == Route::None || (!boss && matches!(route, Route::Boss | Route::Platany)) {
         return Ok(None);
     }
@@ -228,7 +229,7 @@ impl Monster {
         if matches!(route, Route::MetaCow | Route::Heart) {
             self.emit_get_up(p, def.clone(), 0, player, party, now)?;
         }
-        if (route == Route::CosmoFiend || crate::combat::is_boss(self.info.monster_type))
+        if (route == Route::CosmoFiend || IsBoss(self.info.monster_type))
             && player.runtime.damage.random_value() % 100 < 30
         {
             self.emit_get_up(p, def.clone(), 0, player, party, now)?;

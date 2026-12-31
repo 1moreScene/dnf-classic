@@ -221,7 +221,7 @@ fn screaming_cave_third() -> Result<()> {
         for m in &battle.monsters {
             for o in &m.objects.instances {
                 if o.fairy().is_some() {
-                    assert!(o.locally_controlled() && o.attack_enabled && o.attack.is_some());
+                    assert!(o.isMyControlObject() && o.attack_enabled && o.attack.is_some());
                 }
                 effects.insert((m.info.monster_index, o.definition.index));
             }
@@ -1241,7 +1241,7 @@ fn screaming_cave_damage_sound_peer() -> Result<()> {
             absolute_damage: 1,
             ..Default::default()
         }));
-        let packet = hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             &mut source, [0x111, 11], target,
             crate::collision::CollisionBox::from_bounds([x, y, z, 5, 3, 21]), stuck,
         );

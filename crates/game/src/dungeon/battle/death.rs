@@ -1,4 +1,6 @@
 //! 50F483 怪物死亡入口和 50E761 的独立计时。结算、实体和纯显示对象各自完成生命周期。
+use crate::global::attack::GetCurrentAttackeDamageAct;
+use crate::global::object::{IsBoss, IsMyControlObject};
 use super::*;
 use crate::random::{SeededRandom, interpolate_range};
 
@@ -68,7 +70,7 @@ impl Death {
 
     /// 4BE55D…4BE5D1 由 ATK 决定直接死亡参数，方向仍沿用实际碰撞源的 +338。
     pub(super) fn hit(&mut self, attack: &AttackInfo, direction: MovementDirection) {
-        if attack.damage_reaction != 0 {
+        if GetCurrentAttackeDamageAct(attack) != 0 {
             self.action = if attack.push_aside >= 150 || attack.knuck_back == 1 {
                 if direction == MovementDirection::Left {
                     4
@@ -97,14 +99,14 @@ impl Death {
 impl Battle {
     /// 51F313 → 504B7A…504CDD。在登记新怪时检查生命，不依赖控制权分配和 127 清场时序。
     pub(super) fn check_spawn_after_boss(&self, monster: &mut Monster) -> Result<()> {
-        if !self.boss_room || monster.team() == 0 || crate::combat::is_boss(monster.info.monster_type) {
+        if !self.boss_room || monster.team() == 0 || IsBoss(monster.info.monster_type) {
             return Ok(());
         }
         // +400 查死亡标志。领主仍在淡出或等待频道 38 时已经不再保护新怪。
         if self.monsters.iter().any(|m| {
-            crate::combat::is_boss(m.info.monster_type) && m.hp > 0 && m.death.is_none() && !m.acknowledged
+            IsBoss(m.info.monster_type) && m.hp > 0 && m.death.is_none() && !m.acknowledged
         }) || self.apcs.iter().any(|a| {
-            crate::combat::is_boss(a.info.monster_type) && !a.player.runtime.hp.dead && !a.acknowledged
+            IsBoss(a.info.monster_type) && !a.player.runtime.hp.dead && !a.acknowledged
         }) {
             return Ok(());
         }
@@ -178,11 +180,15 @@ impl Battle {
     fn sweep(&mut self, cause: Sweep) -> Result<()> {
         let local = self.roster.local;
         for a in &mut self.apcs {
-            if !a.hostile() || !a.player.runtime.controlling || a.acknowledged || a.player.runtime.hp.dead {
+            if !a.hostile()
+                || !IsMyControlObject(&a.player.runtime)
+                || a.acknowledged
+                || a.player.runtime.hp.dead
+            {
                 continue;
             }
             let killer = match cause {
-                Sweep::Script if !crate::combat::is_boss(a.info.monster_type) => u16::MAX,
+                Sweep::Script if !IsBoss(a.info.monster_type) => u16::MAX,
                 #[cfg(debug_assertions)]
                 Sweep::Gm if a.summoned.is_some() || a.info.is_box_monster != 0 => local,
                 _ => continue,
@@ -253,7 +259,7 @@ impl Monster {
 
     /// 当前普通 MAP 的领主判断与房间生成、频道登记共用类型三。
     pub fn map_boss(&self) -> bool {
-        self.is_map_monster() && self.hostile && crate::combat::is_boss(self.info.monster_type)
+        self.is_map_monster() && self.hostile && IsBoss(self.info.monster_type)
     }
 
     /// 4C3EB0 在死亡开始时发起检查，不等 50E979 淡出结束。
@@ -350,9 +356,9 @@ impl DeathScene {
     /// 普通显示分支的三份 PTL 及一次性闪光共用 PVF。复用原 PTL 的重力、落地与生存期。
     pub fn load(pvf: &Archive) -> Result<Self> {
         Ok(Self {
-            piece: GraphicSource::load(pvf, "monster/common/particle/monsterdiepiece.ptl")?,
-            blood: GraphicSource::load(pvf, "monster/common/particle/monsterdieblood.ptl")?,
-            smoke: GraphicSource::load(pvf, SMOKE)?,
+            piece: crate::global::particle::CreateParticleCreater(pvf, "monster/common/particle/monsterdiepiece.ptl")?,
+            blood: crate::global::particle::CreateParticleCreater(pvf, "monster/common/particle/monsterdieblood.ptl")?,
+            smoke: crate::global::particle::CreateParticleCreater(pvf, SMOKE)?,
             flash: Arc::new(AnimationClip::from_animation(&Animation::parse(
                 &pvf.read(FLASH)?,
             )?)?),
@@ -392,7 +398,7 @@ impl DeathScene {
                 5 => (800, 0, 10),
                 _ => anyhow::bail!("unknown monster death action"),
             };
-            d.axes[2].first = [speed; 2];
+            crate::global::particle::SetSpeedToMoveParticle(d, 2, speed);
             d.rotation[1] = tilt;
             d.angle = [angle; 2];
             piece.replace_images(

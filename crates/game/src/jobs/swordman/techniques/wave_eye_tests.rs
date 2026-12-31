@@ -60,6 +60,7 @@ fn wave_eye_shortcuts() -> Result<()> {
         let mut objects = BTreeMap::new();
         let mut count = 0;
         let mut eyes = 0;
+        let mut removals = Vec::new();
         for now in (10..=12100).step_by(10) {
             let b = &mut p.skill_environment.bindings;
             for (n, key) in b.shortcuts.iter().enumerate().take(5) {
@@ -173,8 +174,10 @@ fn wave_eye_shortcuts() -> Result<()> {
                 }
                 eyes = eyes.max(o.wave_eye_layers().count());
             }
+            removals.extend(deliver_removals(&mut p, &mut peer)?);
             assert!(peer.objects.eye_claws.is_empty());
         }
+        assert_eq!(removals.len(), objects.values().sum::<usize>());
         assert_eq!(count, 7);
         for index in [89, 90, 94, 95, 96] {
             assert!(motions.contains(&index), "missing {index} {motions:?}");

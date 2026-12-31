@@ -1,4 +1,5 @@
 //! 973C30、989800。主线目录、事件与进行中的任务各自使用原版的格子布局。
+use crate::global::window::SetEnableControl;
 use super::*;
 use crate::game_ui::quest::quest_name_color;
 use dnf_pvf::ui::{Control, Parameters, parameters::Button};
@@ -202,7 +203,7 @@ impl View<'_> {
             max.try_into()?,
             start,
         )?;
-        self.scene.set_disabled(self.scene.find(&key)?, max == 0)?;
+        SetEnableControl(self.scene, self.scene.find(&key)?, !(max == 0))?;
         Ok(start)
     }
 
@@ -256,7 +257,7 @@ impl View<'_> {
                 )?,
                 self.assets,
             )?;
-            self.scene.set_disabled(button, disabled)?;
+            SetEnableControl(self.scene, button, !(disabled))?;
         }
         layout::text(
             self.scene,

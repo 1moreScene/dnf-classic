@@ -1,4 +1,6 @@
 //! 610710 的 CNHallucinationFlower、CNEntangleVineTrigger、CNMineTrap 共用场地与派生对象登记。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use Breakable::*;
 use super::super::map_child::Child;
@@ -266,7 +268,7 @@ impl PassiveObject {
             return Ok(());
         }
         if self.stage.mechanism.cycle == 3 {
-            if self.animation.as_ref().is_some_and(|a| a.finished) {
+            if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                 self.device_state(2, vec![], now)?;
             }
         } else {
@@ -296,7 +298,7 @@ impl PassiveObject {
     /// 627C60 每超过 300 毫秒扫描一次。+1A0 返回 OBJ 的两个完整宽度值，此处判断中心距离。
     fn advance_vine(&mut self, now: i32, targets: &[Target], out: &mut Vec<Child>) -> Result<()> {
         let state = self.stage.mechanism.cycle;
-        if !self.remote && self.animation.as_ref().is_some_and(|a| a.finished) {
+        if !self.remote && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
             match state {
                 2 => self.device_state(3, vec![], now)?,
                 3 if !self.stage.mechanism.occupied => self.device_state(4, vec![], now)?,
@@ -370,7 +372,7 @@ impl PassiveObject {
                     && self
                         .attached
                         .first()
-                        .is_some_and(|a| a.clock.frame == Some(5))
+                        .is_some_and(|a| GetAnimationFrameIndex(&a.clock) == Some(5))
                 {
                     self.stage.device.active = true;
                     out.push(self.plant_child(
@@ -387,7 +389,7 @@ impl PassiveObject {
                     self.device_state(2, vec![], now)?;
                 }
             }
-            4 if self.animation.as_ref().is_some_and(|a| a.finished) => {
+            4 if self.animation.as_ref().is_some_and(|a| IsEnd(a)) => {
                 self.plant_state(2, now)?;
             }
             5 if self.attached.is_empty() => {
@@ -450,12 +452,11 @@ impl PassiveObject {
             EntangleVineTrigger => Some((40006, d[1])),
             MineTrap => Some((
                 d[4].try_into().ok()?,
-                crate::numeric::truncate_i32(crate::random::interpolate_range(
+                GetUniformVelocity(
                     d[5] as f32,
                     d[6] as f32,
                     self.stage.mechanism.amount - 1,
-                    98,
-                )),
+                    98),
             )),
             _ => None,
         }

@@ -1,4 +1,5 @@
 //! 4DEF10 的本机穿戴检查和 45C950 的逐部位抽样。33h 回执前不改动实例耐久。
+use crate::global::object::IsMyControlObject;
 use super::EquipmentBonuses;
 use crate::{
     attack::AttackInfo, character::runtime::CharacterRuntime,
@@ -147,7 +148,7 @@ impl CharacterRuntime {
         kind: WeaponEffectType,
         percent: Option<i32>,
     ) {
-        if self.controlling && !self.hp.dead {
+        if IsMyControlObject(self) && !self.hp.dead {
             let base = self.resources.statuses.wear.skill_rate(value, kind);
             self.request_wear(9, percent.map_or(base, |v| v.wrapping_mul(base) / 100));
         }
@@ -160,7 +161,7 @@ impl CharacterRuntime {
         response: DefenseResponse,
         stuck: bool,
     ) {
-        if !self.controlling
+        if !IsMyControlObject(self)
             || self.hp.dead
             || stuck
             || !attack.can_combo()

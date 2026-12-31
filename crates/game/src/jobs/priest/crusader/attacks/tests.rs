@@ -235,7 +235,7 @@ fn crusader_attack_weapon_table() -> Result<()> {
             for kind in (0..5).chain([empty.weapon_index()?]) {
                 p.change_weapon(&a, &doc, kind)?;
                 for unarmed in [false, true] {
-                    p.runtime.skill_effects.priest_13 = unarmed;
+                    p.runtime.resources.motions.setCarryWeapon(!unarmed);
                     p.runtime
                         .refresh_availability(&crate::jobs::priest::CNPriest)?;
                     let s = &p.runtime.skills.skills[&id];
@@ -337,7 +337,7 @@ fn crusader_attack_cancel() -> Result<()> {
             p.install_skills(&a, &[[43, 5], [44, 1]])?;
         }
         p.runtime.skill_input.entries[0] = Some(43);
-        p.runtime.skill_effects.priest_13 = placed;
+        p.runtime.resources.motions.setCarryWeapon(!placed);
         let mut d = BindingInputContext::default();
         let x = p.skill_environment.bindings.keys[&5].key;
         d.primary.set_key(x, true);

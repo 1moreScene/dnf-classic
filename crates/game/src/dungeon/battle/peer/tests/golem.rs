@@ -305,7 +305,7 @@ fn tower_golem_bronze() -> Result<()> {
                 .context("missing 30009")?;
             assert!(peer.receive_native_throw(11, &p, &room.collision, now)?);
             let target = local.runtime.network_identity.unwrap();
-            let mut hit = hit::contact_packet(
+            let mut hit = crate::global::network::SendHitObjectPacket(
                 &mut local,
                 o.peer_id.unwrap(),
                 target,

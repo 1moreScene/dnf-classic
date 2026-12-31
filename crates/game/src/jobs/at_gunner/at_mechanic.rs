@@ -1,4 +1,7 @@
 //! 726BF6…7271D0。锁定在角色控制席执行，改装和旧机体的回收仍由 G 系公共对象负责。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetIntData;
+use crate::global::state::AddSetStatePacketActiveObject;
 mod marks;
 #[cfg(test)]
 mod tests;
@@ -103,9 +106,9 @@ impl Cursor {
         age: i32,
     ) -> Result<Self> {
         let skill = &r.skills.skills[&G0];
-        let mut s = |i| skill.static_data(i, Some(m));
+        let mut s = |i| GetIntData(skill, i, Some(m));
         let [x, y, _] = r.position();
-        let sign = if r.resources.facing == Direction::Right {
+        let sign = if GetDirection(&r.resources) == Direction::Right {
             1
         } else {
             -1
@@ -303,7 +306,7 @@ impl AtMechanic {
                 basic::begin_extra(r, 63, None)?;
                 CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
                 basic::directions(r, [Direction::Stopped; 2])?;
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [0; 2],
                     [1000; 2],
                     [1.; 2],
@@ -326,9 +329,9 @@ impl AtMechanic {
                     });
                 }
                 self.timeout =
-                    r.skills.skills[&G0].static_data(0, Some(&mut env.modifier)) + G0_ASSEMBLE_MS;
+                    GetIntData(&r.skills.skills[&G0], 0, Some(&mut env.modifier)) + G0_ASSEMBLE_MS;
                 self.stage = Stage::Preparing;
-                self.waiting = !r.controlling;
+                self.waiting = !IsMyControlObject(r);
             }
             _ => anyhow::bail!("invalid G0 state sequence"),
         }
@@ -374,10 +377,10 @@ impl AtMechanic {
         map: Option<&CNRDMap>,
     ) -> Result<()> {
         self.marks.advance(r, w, fx)?;
-        if !r.controlling
+        if !IsMyControlObject(r)
             || r.hp.dead
-            || r.action.state != state()
-            || r.movement.pause_kind == PauseKind::Full
+            || GetState(&r.action) != state()
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
         {
             return Ok(());
         }
@@ -392,12 +395,12 @@ impl AtMechanic {
                     .motion_snapshot()
                     .is_some_and(|s| s.finished) =>
             {
-                r.queue.request(state(), vec![1], 0, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 0, true);
             }
             Stage::Preparing if age >= G0_ASSEMBLE_MS => {
                 let cursor = Cursor::new(r, m, map, age)?;
                 for clip in &self.cursor {
-                    w.effects.push(clip.independent(
+                    w.effects.push(clip.CreateDrawOnlyObject(
                         now,
                         [cursor.point[0] as i32, cursor.point[1] as i32, 0],
                         true,
@@ -436,11 +439,16 @@ impl AtMechanic {
                 self.weapon.spawn(r, w, data, &self.locks, None, now)?;
                 self.detach(fx, w);
                 r.resources.play("FG_G0_CHANGE");
-                self.stage = Stage::Recover(age + r.skills.skills[&G0].static_data(10, Some(m)));
+                self.stage = Stage::Recover(age + GetIntData(&r.skills.skills[&G0], 10, Some(m)));
             }
             Stage::Recover(deadline) if age >= *deadline => {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             _ => {}
         }
@@ -456,13 +464,13 @@ impl AtMechanic {
         p: StationaryObjectPacket<N>,
         now: i32,
     ) -> Result<bool> {
-        if r.controlling || p.owner.is_none() || p.owner != r.network_identity {
+        if IsMyControlObject(r) || p.owner.is_none() || p.owner != r.network_identity {
             return Ok(false);
         }
         if p.index != 22269 {
             return self.weapon.receive_child(w, p, now);
         }
-        if !self.waiting || r.action.state != state() || r.hp.dead {
+        if !self.waiting || GetState(&r.action) != state() || r.hp.dead {
             return Ok(false);
         }
         let data = Payload::read(r, m)?;
@@ -485,14 +493,14 @@ impl AtMechanic {
 impl PlayerCharacter {
     /// 66B7D0 由施法控制席请求本帧可见主体的图边，未施放时不读取额外图像。
     pub fn needs_aim_bounds(&self) -> bool {
-        self.runtime.controlling && self.at_mechanic.as_ref().is_some_and(|a| a.aiming())
+        IsMyControlObject(&self.runtime) && self.gunner_actions.at_mechanic.as_ref().is_some_and(|a| a.aiming())
     }
     /// 只在锁定期间读取敌对玩家的外形。角色没有 MOB 的地狱怪物和稀有标记。
     pub(crate) fn g0_player_targets<'a>(
         &mut self,
         enemies: impl Iterator<Item = &'a CharacterRuntime>,
     ) {
-        let Some(a) = self.at_mechanic.as_mut().filter(|a| a.aiming()) else {
+        let Some(a) = self.gunner_actions.at_mechanic.as_mut().filter(|a| a.aiming()) else {
             return;
         };
         a.targets.clear();
@@ -515,7 +523,7 @@ impl Target {
         Some(Self {
             id: r.network_identity?,
             position: r.position(),
-            right: r.resources.facing == Direction::Right,
+            right: GetDirection(&r.resources) == Direction::Right,
             bounds,
             special: Self::special(kind, &[]),
             priority: r.hp.value,

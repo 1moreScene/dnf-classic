@@ -1,4 +1,9 @@
 //! 759F78、75A1EF、769625 的三条潜龙分支。只从 1Ah 或后续 05h 参数决定释放强度。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCustomDamageType};
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::physical::mix;
 use super::*;
 use crate::{character::input::LogicalKey, passive_object::ObjectDefinition};
@@ -66,7 +71,7 @@ impl Dragon {
             50 => 10,
             _ => anyhow::bail!("invalid charge skill"),
         };
-        self.limit = r.skills.skills[&66].static_data(col, Some(&mut env.modifier));
+        self.limit = GetIntData(&r.skills.skills[&66], col, Some(&mut env.modifier));
         ChargeTime::fixed(self.limit)?;
         self.source = id;
         self.result = None;
@@ -79,9 +84,11 @@ impl Dragon {
     /// 761128 仅满蓄普攻和巨旋风使用角色覆盖，空斩打按自身 CHR 帧处理。
     fn armor(&mut self, r: &mut CharacterRuntime, on: bool) -> Result<()> {
         if self.armor != on {
-            r.resources
-                .motions
-                .set_damage_type_override(on.then_some(1), r.resources.now_ms)?;
+            SetCustomDamageType(
+                &mut r.resources.motions,
+                on.then_some(1),
+                r.resources.now_ms,
+            )?;
             self.armor = on;
         }
         Ok(())
@@ -94,11 +101,11 @@ impl Dragon {
         env: &mut PlayerSkillEnvironment,
         down: bool,
     ) -> Option<i32> {
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return None;
         }
         let elapsed = self.elapsed(r);
-        let grace = r.skills.skills[&66].static_data(15, Some(&mut env.modifier));
+        let grace = GetIntData(&r.skills.skills[&66], 15, Some(&mut env.modifier));
         if elapsed >= self.limit && !self.full {
             self.full = true;
             r.resources.play("JAM_GET_02");
@@ -124,10 +131,10 @@ impl Exorcist {
         pct: i32,
     ) -> Result<bool> {
         let valid = match id {
-            1 => r.action.state == state(State::AntiairUpper),
+            1 => GetState(&r.action) == state(State::AntiairUpper),
             66 => {
-                r.action.state == CharacterState::NormalAttack
-                    && r.action.attack_index == 2
+                GetState(&r.action) == CharacterState::NormalAttack
+                    && r.action.getAttackIndex() == 2
                     && super::super::exorcist_mastery::force_active(r)
             }
             _ => false,
@@ -143,15 +150,15 @@ impl Exorcist {
         }
         let now = r.resources.now_ms;
         let s = &r.skills.skills[&66];
-        let bonus = s.static_data(if id == 1 { 5 } else { 1 }, Some(&mut env.modifier));
+        let bonus = GetIntData(s, if id == 1 { 5 } else { 1 }, Some(&mut env.modifier));
         let motions = &mut r.resources.motions;
         motions.seek_frame(if id == 1 { 2 } else { 1 }, now)?;
         motions.set_paused(false, now)?;
         let attack = &mut motions.attack;
         attack.damage_bonus =
-            (100 + attack.damage_bonus) * mix(100, 100 + bonus, pct, 100) / 100 - 100;
+            (100 + GetCurrentAttackBonusRate(attack)) * mix(100, 100 + bonus, pct, 100) / 100 - 100;
         if id == 1 {
-            attack.lift_up += mix(0, s.static_data(6, Some(&mut env.modifier)), pct, 100);
+            attack.lift_up += mix(0, GetIntData(s, 6, Some(&mut env.modifier)), pct, 100);
         } else if pct == 100 {
             self.dragon.armor(r, true)?;
         }
@@ -171,10 +178,10 @@ impl Exorcist {
         if !learned(r, 66) {
             return Ok(());
         }
-        let id = if r.action.state == state(State::AntiairUpper) {
+        let id = if GetState(&r.action) == state(State::AntiairUpper) {
             1
-        } else if r.action.state == CharacterState::NormalAttack
-            && r.action.attack_index == 2
+        } else if GetState(&r.action) == CharacterState::NormalAttack
+            && r.action.getAttackIndex() == 2
             && super::super::exorcist_mastery::force_active(r)
         {
             66
@@ -190,18 +197,18 @@ impl Exorcist {
         let frame = i32::from(id == 1);
         if let Some(pct) = self.dragon.result {
             if pct == 100 {
-                if body.frame >= 3 && self.dragon.fired == 0 {
+                if GetCurrentFrameIndex(&body) >= 3 && self.dragon.fired == 0 {
                     self.dragon.fired = 1;
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         self.wave(r, env, w, if id == 1 { 24017 } else { 24016 }, weapon)?;
                     }
                     if id == 1 {
                         r.resources.play("AUPPER_SWING_2");
                     }
                 }
-                if id == 1 && body.frame >= 5 && self.dragon.fired == 1 {
+                if id == 1 && GetCurrentFrameIndex(&body) >= 5 && self.dragon.fired == 1 {
                     self.dragon.fired = 2;
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         self.wave(r, env, w, 24018, weapon)?;
                     }
                 }
@@ -209,7 +216,7 @@ impl Exorcist {
             return Ok(());
         }
         if self.dragon.start.is_none() {
-            if body.frame <= frame {
+            if GetCurrentFrameIndex(&body) <= frame {
                 return Ok(());
             }
             let now = r.resources.now_ms;
@@ -221,7 +228,7 @@ impl Exorcist {
         let down = if id == 66 {
             held.contains(&(LogicalKey::Attack as i32))
         } else {
-            self.keys.held_by(&env.bindings, held, &r.resources)
+            self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources)
         };
         if let Some(pct) = self.dragon.release(r, env, down)
             && self.resolve_charge(r, env, id, pct)?
@@ -260,13 +267,15 @@ impl Exorcist {
                 }
                 let m = &mut env.modifier;
                 let add = if charged {
-                    r.skills.skills[&66].static_data(11, Some(m))
+                    GetIntData(&r.skills.skills[&66], 11, Some(m))
                 } else {
                     0
                 };
-                let raw = r.skills.skills[&50].attack_percent(0, Some(m));
-                r.resources.motions.attack.damage_bonus =
-                    raw * mix(100, 100 + add, self.time, 100) / 100 - 100;
+                let raw = GetAttackBonusRate(&r.skills.skills[&50], 0, Some(m));
+                SetCurrentAttackBonusRate(
+                    &mut r.resources.motions.attack,
+                    raw * mix(100, 100 + add, self.time, 100) / 100 - 100,
+                );
                 r.resources.play(if self.phase == 2 {
                     "WIND_SPIN"
                 } else {
@@ -288,13 +297,13 @@ impl Exorcist {
         frame: i32,
         finished: bool,
     ) -> Result<()> {
-        let down = self.keys.held_by(&env.bindings, held, &r.resources);
+        let down = self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources);
         if self.phase == 3 && frame >= 3 && !self.emitted {
             self.emitted = true;
             self.projectile(r, env, w)?;
             r.resources.play("WIND_THROW");
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let next = match self.phase {
@@ -317,7 +326,7 @@ impl Exorcist {
             }
             _ => return Ok(()),
         };
-        r.queue.request(r.action.state, next, 0, true, false);
+        AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), next, 0, true);
         Ok(())
     }
 
@@ -328,7 +337,7 @@ impl Exorcist {
         next: CharacterState,
     ) -> Result<()> {
         if self.dragon.source != 0
-            && (r.action.state != state(State::ThrowWeapon) || next != r.action.state)
+            && (GetState(&r.action) != state(State::ThrowWeapon) || next != GetState(&r.action))
         {
             if self.dragon.start.is_some() && self.dragon.result.is_none() {
                 r.resources.motions.set_paused(false, r.resources.now_ms)?;

@@ -1,9 +1,11 @@
 //! CNRobotEz8 与 CNRobotExS 的时钟、附层和炮弹。爆炸交由 rx78 的共有 15h/17h 路径。
+use crate::global::animation::{GetAnifRotateAngle, GetFrameStartTime, IsEnd, SetfRotateAngle};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::{
     jobs::gunner::mechanic::robots::Model,
     particle_scene::GraphicSource,
-    passive_object::{AimCone, AimTarget, EffectClip, aim},
+    passive_object::{AimCone, AimTarget, EffectClip},
 };
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, passive_network};
 
@@ -71,7 +73,7 @@ impl Viper {
         Ok(Self {
             shot: Projectile::load(a, 22016, "monster/gunner/robot/particle/exs_bullet.ptl")?,
             flash: EffectClip::load(a, "monster/gunner/robot/exs_ani/shoot.ani")?,
-            debris: GraphicSource::load(a, "monster/gunner/robot/particle/exs_robotboom.ptl")?,
+            debris: crate::global::particle::CreateParticleCreater(a, "monster/gunner/robot/particle/exs_robotboom.ptl")?,
         })
     }
 }
@@ -193,7 +195,7 @@ impl Monster {
                 let timer = clock.burst.get_or_insert_with(|| {
                     crate::interval_timer::IntervalTimer::new(interval, burst, false, true)
                 });
-                if !timer.check(now) {
+                if !timer.isOnEvent(now) {
                     return Ok(());
                 }
                 let viper = viper.context("missing Ex-S shot")?;
@@ -203,8 +205,7 @@ impl Monster {
                     .live_target(player, party, apcs)
                     .map_or(0., |(_, target)| {
                         // E2DE4C + D8 → 4A6130，按两脚底的高度差和 X 轴绝对距离取俯仰。
-                        let angle = (f64::from(target[2] - z)
-                            .atan2(f64::from((target[0] - x).abs()))
+                        let angle = (crate::global::math::Atan2(f64::from(target[2] - z), f64::from((target[0] - x).abs()))
                             * f64::from(f32::from_bits(0x42654ca3)))
                             as f32;
                         if angle < 45. { 0. } else { angle.min(80.) }
@@ -212,7 +213,7 @@ impl Monster {
                 let elevation = pitch_deg as i32;
                 for (part, offset) in &mut self.attached {
                     if *offset == [0, -49] {
-                        part.clock.rotation = pitch_deg.to_radians();
+                        SetfRotateAngle(&mut part.clock, crate::global::math::ToRadian(pitch_deg));
                     }
                 }
                 let point = viper_muzzle([x, y, z], self.right, elevation);
@@ -244,7 +245,7 @@ impl Monster {
                             .filter_map(|a| AimTarget::character(&a.player.runtime)),
                     )
                     .collect::<Vec<_>>();
-                let (_, [yaw, pitch]) = aim(
+                let (_, [yaw, pitch]) = crate::global::projectile::FindShootingTarget(
                     &targets,
                     &AimCone {
                         origin: point,
@@ -277,8 +278,8 @@ impl Monster {
                     .context("missing Viper shot")?;
                 o.configure_viper(bullet, doc_angle(yaw, pitch + elevation), now)?;
                 self.native.sounds.push("G_MACHINEGUNA");
-                let mut flash = viper.flash.independent(now, point, self.right)?;
-                flash.animation.rotation = pitch_deg.to_radians();
+                let mut flash = viper.flash.CreateDrawOnlyObject(now, point, self.right)?;
+                SetfRotateAngle(&mut flash.animation, crate::global::math::ToRadian(pitch_deg));
                 self.objects.effects.push(flash);
                 // 7CAB7D 数量用尽返回待机，7CA3F7 以最后一发时刻加 S2。
                 if burst != -1 && timer.count() >= burst {
@@ -369,11 +370,11 @@ impl Battle {
         if shot.movement(p.motion.position, m.right, shot.initial_yaw()?)? != p.motion {
             return Ok(false);
         }
-        let mut flash = v.flash.independent(now, [px, py + 1, pz], m.right)?;
-        flash.animation.rotation = (elevation as f32).to_radians();
+        let mut flash = v.flash.CreateDrawOnlyObject(now, [px, py + 1, pz], m.right)?;
+        SetfRotateAngle(&mut flash.animation, crate::global::math::ToRadian(elevation as f32));
         for (part, offset) in &mut m.attached {
             if *offset == [0, -49] {
-                part.clock.rotation = flash.animation.rotation;
+                SetfRotateAngle(&mut part.clock, GetAnifRotateAngle(&flash.animation));
             }
         }
         let attack = m.attack_values();
@@ -425,12 +426,7 @@ pub(super) enum GroundOrder {
 impl GroundOrder {
     /// 7CB980 两席根据同一对起点和落点计算高度，包括原版的整数截断。
     fn leap_height(distance: i32) -> i32 {
-        crate::numeric::truncate_i32(crate::random::interpolate_range(
-            30.,
-            150.,
-            distance.abs(),
-            320,
-        ))
+        GetUniformVelocity(30., 150., distance.abs(), 320)
     }
 
     /// 7CC101 用 27 S0 缩放 +230 的现值，普通引爆不改移动倍率。
@@ -452,9 +448,8 @@ impl GroundOrder {
         controller: bool,
     ) -> Result<bool> {
         use crate::{
-            character::equipment_effects::planar_distance,
             numeric::truncate_i32,
-            random::{interpolate_curve, interpolate_range},
+            random::interpolate_curve,
         };
         Ok(match self {
             Self::Now => true,
@@ -463,7 +458,7 @@ impl GroundOrder {
                 rate,
             } => {
                 let to = [x, y, 0];
-                if controller && planar_distance(m.position(), to) > 30 {
+                if controller && crate::global::motion::GetDistanceObject(m.position(), to, true) > 30 {
                     let [px, py, _] = m.position();
                     let step = m.native_ai_mode.destination_step([px, py]);
                     m.move_to(
@@ -476,14 +471,14 @@ impl GroundOrder {
                         now,
                     )?;
                 }
-                planar_distance(m.position(), to) <= 30
+                crate::global::motion::GetDistanceObject(m.position(), to, true) <= 30
             }
             Self::Leap {
                 point: [x, y],
                 origin: [ox, oy, _],
                 start,
             } => {
-                let [a, b, c] = [1, 2, 3].map(|i| m.animation.frame_time_ms(i));
+                let [a, b, c] = [1, 2, 3].map(|i| GetFrameStartTime(&m.animation, i));
                 let elapsed = now.wrapping_sub(start);
                 if elapsed >= a && elapsed < c {
                     let height = Self::leap_height(x - ox);
@@ -492,8 +487,7 @@ impl GroundOrder {
                     } else {
                         interpolate_curve(height as f32, 0., elapsed - b, c - b, false)
                     };
-                    let delta =
-                        |v| truncate_i32(interpolate_range(0., v as f32, elapsed - a, c - a));
+                    let delta = |v| GetUniformVelocity(0., v as f32, elapsed - a, c - a);
                     m.set_attack_position([
                         ox + delta(x - ox),
                         oy + delta(y - oy),
@@ -502,7 +496,7 @@ impl GroundOrder {
                 } else if elapsed >= c {
                     m.set_attack_position([x, y, 0]);
                 }
-                m.animation.finished
+                IsEnd(&m.animation)
             }
         })
     }

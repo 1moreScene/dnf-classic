@@ -1,4 +1,5 @@
 //! 608FA0 → 6D55A0、6D5870。CNMantis 的双侧起点、三层动画和突进都属于同一个判交对象。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
 use super::*;
 
 pub(super) struct Mantis {
@@ -88,19 +89,19 @@ impl PassiveObject {
                 }
             }
             let body = self.animation.as_mut().context("missing CNMantis motion")?;
-            body.restart(now)?;
-            body.advance(now)?;
+            Rewind(body, now)?;
+            ProcAnimation(body, now)?;
             for layer in &m.layers {
                 self.attached.push(layer.start(now, 0.)?);
             }
             self.class_emitted = true;
         }
         let body = self.animation.as_ref().context("missing CNMantis motion")?;
-        if body.frame.is_some_and(|f| f >= m.frame) {
+        if GetAnimationFrameIndex(body).is_some_and(|f| f >= m.frame) {
             // 6D5710 只有低位为 1 的一侧登记一次扬尘，扬尘朝向与主体相反。
             if positive && !self.field_fired {
                 let [x, y, z] = self.position();
-                effects.push(m.dust.independent(now, [x, y - m.offset[1], z], !right)?);
+                effects.push(m.dust.CreateDrawOnlyObject(now, [x, y - m.offset[1], z], !right)?);
                 self.field_fired = true;
             }
             self.motion.velocity = [(sign * m.speed) as f32, 0., 0.];
@@ -110,7 +111,7 @@ impl PassiveObject {
         }
         let [x, y, _] = self.position();
         if self.native_controls()
-            && (!self.can_move_to([x, y, 0], map, bodies, &mut None) || body.finished)
+            && (!self.can_move_to([x, y, 0], map, bodies, &mut None) || IsEnd(body))
         {
             self.destroy()?;
         }

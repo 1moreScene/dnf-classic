@@ -1,0 +1,10 @@
+[
+  {"name": "at_fast_knee_5_shortcut", "stage": "Action", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 5, "step": 20, "end": 1400, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240]], "weapon": 1},
+  {"name": "at_fast_knee_5_command", "stage": "Action", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 5, "step": 20, "end": 1400, "keys": [["ArrowDown", 20, 60], ["ArrowRight", 80, 120], ["KeyZ", 140, 180]], "weapon": 1},
+  {"name": "at_fast_knee_5_interrupt", "stage": "Action", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 5, "step": 20, "end": 600, "keys": [["KeyA", 40, 80]], "left": true, "events": [[80, "Stop"]], "weapon": 1},
+  {"name": "at_fast_knee_5_room", "stage": "Room", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 1, "step": 20, "end": 1400, "keys": [["KeyA", 40, 80]], "left": true, "weapon": 1},
+  {"name": "at_fast_knee_5_screen_right", "stage": "Screen", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 5, "step": 40, "end": 1400, "keys": [["KeyA", 40, 80]], "weapon": 1},
+  {"name": "at_fast_knee_5_screen_left", "stage": "Screen", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 5, "step": 40, "end": 1400, "keys": [["KeyA", 40, 80]], "left": true, "weapon": 1},
+  {"name": "at_fast_knee_5_screen_interrupt", "stage": "Screen", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 5, "step": 40, "end": 600, "keys": [["KeyA", 40, 80]], "events": [[80, "Stop"]], "weapon": 1},
+  {"name": "at_fast_knee_5_target", "stage": "Character", "job": 5, "growth": 1, "skill": "FastKnee", "rank": 5, "step": 40, "end": 1400, "keys": [["KeyA", 40, 80]], "weapon": 1}
+]

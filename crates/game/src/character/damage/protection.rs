@@ -1,4 +1,6 @@
 //! 944BED 的伤害回报、4C93E0 的重力修正与 4C8C10 的倒地保护。
+use crate::global::object::{GetObjectTime, GetState, GetZPos, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{CharacterRuntime, CharacterState, DamagePhase, GravityMode, Result, truncate_i32};
 use crate::character::action_entry::CommonActionState;
 use dnf_protocol::peer::{HitPacket, HpDamagePacket};
@@ -85,8 +87,12 @@ impl CharacterRuntime {
 
     /// 9 包含抓取和异常固定姿态。即使贴地也不能作为站立首击，状态 4 的各阶段同理。
     fn standing_target(&self) -> bool {
-        self.regeneration_scene.pvp_elapsed_ms.is_some() && !self.hp.dead
-            && matches!(self.action.state, CharacterState::Standing | CharacterState::Knockback)
+        self.regeneration_scene.pvp_elapsed_ms.is_some()
+            && !self.hp.dead
+            && matches!(
+                GetState(&self.action),
+                CharacterState::Standing | CharacterState::Knockback
+            )
             && !self.airborne_for_hit()
     }
 
@@ -117,17 +123,17 @@ impl CharacterRuntime {
             return Ok(());
         }
         chain.damage = chain.damage.saturating_add(packet.applied);
-        if self.controlling
+        if IsMyControlObject(self)
             && self.pending_request().is_some_and(|r| r.state == CharacterState::Knockback)
             && self.pvp_standing_protection_progress()? >= 1.
         {
             // 4CCB9C 已有的触地恢复参数，沿用受击优先级及 05h 提交，不借用本击的浮空力。
-            self.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut self.queue,
                 CharacterState::Damage,
                 self.damage.landing_arguments(DamagePhase::Motion),
                 3,
                 self.controlling,
-                false,
             );
         }
         Ok(())
@@ -149,13 +155,13 @@ impl CharacterRuntime {
 
     /// 4BE68C、4C95F2。+210 对玩家读 +1F0，存在正高度约束时不能单凭 Z 判定浮空。
     pub(in crate::character) fn airborne_for_hit(&self) -> bool {
-        self.floating_height <= 0 && self.position()[2] > 0
+        self.floating_height <= 0 && GetZPos(self) > 0
     }
 
     /// 4C95D0。状态 4、9 在贴地时仍累计，其他状态另查对象高度约束与世界 Z。
     fn tracks_gravity_damage(&self) -> bool {
         matches!(
-            self.action.state,
+            GetState(&self.action),
             CharacterState::Damage | CharacterState::Down
         ) || self.airborne_for_hit()
     }
@@ -193,7 +199,10 @@ impl CharacterRuntime {
     /// 944A37、944BED。两端只消费 14h 的第二个整数，受击状态请求和 HP 同步不重复累计。
     pub fn record_damage_report(&mut self, packet: HpDamagePacket) -> Result<()> {
         // 944B43 普通角色从同一 14 确认受体。地图 APC 的入口在 Battle::receive_damage。
-        if !self.controlling && self.network_identity == Some(packet.target) && self.desperado_victim.is_some() {
+        if !IsMyControlObject(self)
+            && self.network_identity == Some(packet.target)
+            && self.desperado_victim.is_some()
+        {
             self.confirm_desperado_actor(packet.attacker);
         }
         self.observe_protection_hit(&packet);
@@ -215,7 +224,7 @@ impl CharacterRuntime {
                 && maximum > 0
                 && percent(self.action.down_damage_total, maximum) > DOWN_LIMIT
             {
-                self.action.damage_state_started_ms = self.elapsed_ms();
+                self.action.damage_state_started_ms = GetObjectTime(self);
             }
         }
         self.damage.reports.push(packet);
@@ -225,7 +234,7 @@ impl CharacterRuntime {
     /// 4CC82C、4CCAC5、4CCC0E。越线只记首次时间，空中仍须等落地。
     pub(super) fn down_recovery_due(&self) -> bool {
         let start = self.action.damage_state_started_ms;
-        self.action.damage_state_marked && start != -1 && self.elapsed_ms() >= start
+        self.action.damage_state_marked && start != -1 && GetObjectTime(self) >= start
     }
 
     /// 4CC007。用当前最大 HP 重算，两次命中之间的属性变化也会影响重力。
@@ -257,7 +266,7 @@ impl CharacterRuntime {
             let mode = self.action.gravity_mode;
             if matches!(mode, GravityMode::Fixed | GravityMode::WeightAdjusted) {
                 self.action
-                    .set_gravity(mode, 0, &mut self.physics, &mut self.resources)?;
+                    .SetZAccel(mode, 0, &mut self.physics, &mut self.resources)?;
             }
         }
         Ok(())

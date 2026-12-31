@@ -1,4 +1,6 @@
 //! 73E7DB → 696510 → 695890 → 697560 → 696FD0。石块和爆炸的直接创建者分别是炉体和石块。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetPower, GetSkill};
 use super::*;
 use crate::{
     interval_timer::IntervalTimer,
@@ -29,7 +31,7 @@ impl Control {
     /// 74CDE5 方向与频率每 500 毫秒采样一次，发射使用炉体自己的计时器。
     pub(super) fn reset(&mut self, now: i32) {
         let mut refresh = IntervalTimer::new(500, -1, true, false);
-        refresh.start(now);
+        refresh.resetInstant(now);
         *self = Self {
             refresh: Some(refresh),
             ..Self::default()
@@ -136,7 +138,7 @@ impl Devices {
         id: u32,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.furnace.refresh.as_mut().is_some_and(|t| t.check(now)) {
+        if self.furnace.refresh.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             let rate = self.repeat.rate(now) as f32;
             let data =
                 control::furnace_data(r, m, rate, r.resources.input_directions.map(|x| x as u8));
@@ -152,7 +154,7 @@ impl Devices {
             self.furnace_speed(r, w, &data, Some(id))?;
         }
         let skill = &r.skills.skills[&106];
-        if !self.furnace.volley.as_mut().is_some_and(|t| t.check(now)) {
+        if !self.furnace.volley.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             return Ok(());
         }
         let at = w
@@ -161,7 +163,7 @@ impl Devices {
             .find(|o| o.id == id)
             .context("furnace missing")?
             .position();
-        let failed = skill.fixed_damage(4, Some(m)) as u16;
+        let failed = GetPower(skill, 4, Some(m)) as u16;
         for point in LANDINGS {
             let data = stone(
                 &mut || r.damage.random_value(),
@@ -191,10 +193,7 @@ impl Devices {
         seq: u8,
         jump: bool,
     ) -> Result<(i32, Vec<u8>)> {
-        let s = r
-            .skills
-            .skills
-            .get(&106)
+        let s = GetSkill(&r.skills, 106)
             .filter(|s| s.level > 0)
             .context("missing furnace")?;
         let (damage, size) = match index {
@@ -204,11 +203,11 @@ impl Devices {
             23061 => (5, 13),
             _ => anyhow::bail!("invalid furnace explosion"),
         };
-        let mut data = (s.static_data(size, Some(m)) as u16).to_le_bytes().to_vec();
+        let mut data = (GetIntData(s, size, Some(m)) as u16).to_le_bytes().to_vec();
         if matches!(index, 23059 | 23060) {
             data.push(seq);
         }
-        Ok((s.fixed_damage(damage, Some(m)), data))
+        Ok((GetPower(s, damage, Some(m)), data))
     }
 
     /// 696510 的炉体自爆和 696FD0 的石块爆炸使用不同的攻击列。
@@ -327,7 +326,7 @@ impl Devices {
         p: StationaryObjectPacket<N>,
         seat: u8,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner.is_none()
             || p.owner == Some(p.identity)
             || p.identity[0] != passive_network(seat)
@@ -364,7 +363,7 @@ impl Devices {
             }
             if grade == 0
                 && p.data[1..3]
-                    != (r.skills.skills[&106].fixed_damage(4, Some(m)) as u16).to_le_bytes()
+                    != (GetPower(&r.skills.skills[&106], 4, Some(m)) as u16).to_le_bytes()
             {
                 return Ok(false);
             }

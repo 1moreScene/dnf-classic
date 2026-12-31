@@ -200,7 +200,7 @@ fn at_ranger_shared_buff_swap() -> Result<()> {
         assert!(flash.animation.speed_percent > 0.);
         let hs = &p.runtime.skills.skills[&5];
         let expected =
-            p.gunner.as_ref().unwrap().columns()[8] + power + hs.level_data(3, hs.level, None);
+            p.gunner.as_ref().unwrap().columns()[8] + power + crate::global::skill::GetLevelData(hs, 3, hs.level, None);
         assert_eq!(original, Some(expected));
         for kind in [0, 1, 2, 3, 4, 0] {
             p.change_weapon(&a, &chr, kind)?;

@@ -1,5 +1,14 @@
 //! CNGunner 共用状态 24。男枪 9 乱射、女枪 9 枪舞共用姿势与发射时钟。
 //! 722219…72242F 提交 [姿势，累计动作时间，连按次数每秒乘千]。70EABD…70F0FA 接收。
+use crate::global::animation::{
+    CurrentAnimationProc, GetCurrentFrameIndex, ProcAnimation, Rewind,
+    SetAnimationCurrentTimeByFrame, SetfRotateAngle,
+};
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackBonusRate};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{Gunner, GunnerState};
 use crate::{
     attack::AttackActiveStatus,
@@ -25,10 +34,8 @@ use crate::{
         basic,
         player::{EffectAnimation, PlayerEffects},
     },
-    numeric::truncate_i32,
     particle::Emitter,
     passive_object::{EffectClip, GraphicObject, GraphicReference, ObjectWorld, PassiveObject},
-    random::interpolate_range,
     skill::SkillModifierChain,
 };
 use anyhow::{Context, Result, ensure};
@@ -234,14 +241,14 @@ impl RandomShoot {
         !r.hp.dead
             && (0..4).contains(&pose)
             && if self.active() {
-                r.action.state == req.state && time >= self.offset && rate >= 0
+                GetState(&r.action) == req.state && time >= self.offset && rate >= 0
             } else {
                 matches!(
-                    r.action.state,
+                    GetState(&r.action),
                     CharacterState::Standing | CharacterState::Running
                 ) && time == 0
                     && rate == 100
-                    && r.skills.skills.get(&ID).is_some_and(|s| s.level > 0)
+                    && GetSkillLevel(&r.skills, ID) > 0
             }
     }
 
@@ -269,7 +276,13 @@ impl RandomShoot {
         let state = CharacterState::for_job(GunnerState::RandomShoot);
         if matches!(c.state, CharacterState::Standing | CharacterState::Running) {
             if input.match_skill(ID)?.is_some() && input.use_skill(ID, SkillUseOptions::STANDARD)? {
-                return Ok(q.request(state, vec![(random() % 4) as i32, 0, 100], 1, true, false));
+                return Ok(AddSetStatePacketActiveObject(
+                    q,
+                    state,
+                    vec![(random() % 4) as i32, 0, 100],
+                    1,
+                    true,
+                ));
             }
             return Ok(false);
         }
@@ -283,13 +296,14 @@ impl RandomShoot {
             self.repeat.press(elapsed);
         }
         let mut requested = false;
-        if commands.jump || (timer.limit() != -1 && timer.count() >= timer.limit()) {
-            requested = q.request(CharacterState::Standing, vec![], 0, true, false);
+        if commands.jump || timer.isEnd() {
+            requested = AddSetStatePacketActiveObject(q, CharacterState::Standing, vec![], 0, true);
         }
         if c.animation_frame >= self.motion.last[pose] {
             let index = (random() % 3) as usize;
             let next = if index >= pose { index + 1 } else { index };
-            requested |= q.request(
+            requested |= AddSetStatePacketActiveObject(
+                q,
                 state,
                 vec![
                     next as i32,
@@ -298,7 +312,6 @@ impl RandomShoot {
                 ],
                 0,
                 true,
-                false,
             );
         }
         Ok(requested)
@@ -326,13 +339,13 @@ impl RandomShoot {
         let frame = first + i32::from(self.pose == Some(pose));
         let now = r.resources.now_ms;
         let weapon = r.resources.gunner_weapon.context("missing gun type")?;
-        let skill = r.skills.skills.get(&ID).context("missing RandomShoot")?;
-        let max = skill.static_data(1, Some(m)).wrapping_mul(1000);
-        let mix = |a: i32, b: i32| truncate_i32(interpolate_range(a as f32, b as f32, freq, max));
-        let speed = mix(100, skill.static_data(2, Some(m)));
+        let skill = GetSkill(&r.skills, ID).context("missing RandomShoot")?;
+        let max = GetIntData(skill, 1, Some(m)).wrapping_mul(1000);
+        let mix = |a: i32, b: i32| GetUniformVelocity(a as f32, b as f32, freq, max);
+        let speed = mix(100, GetIntData(skill, 2, Some(m)));
         let limit = mix(
-            skill.level_data(1, skill.level, Some(m)),
-            skill.level_data(2, skill.level, Some(m)),
+            GetLevelData(skill, 1, skill.level, Some(m)),
+            GetLevelData(skill, 2, skill.level, Some(m)),
         );
         let rate = r
             .resources
@@ -344,9 +357,9 @@ impl RandomShoot {
         let fresh = self.pose.is_none();
         if fresh {
             self.received.clear();
-            self.repeat.reset(r.elapsed_ms());
+            self.repeat.reset(GetObjectTime(r));
             self.timer = Some(IntervalTimer::new(
-                skill.static_data(0, Some(m)),
+                GetIntData(skill, 0, Some(m)),
                 limit,
                 false,
                 true,
@@ -369,7 +382,7 @@ impl RandomShoot {
             self.timer
                 .as_mut()
                 .context("missing RandomShoot timer")?
-                .set_limit(limit);
+                .setEventMaxCount(limit);
             if self.pose != Some(pose) {
                 r.resources.play("R_QUICK_MOTION");
             }
@@ -381,7 +394,7 @@ impl RandomShoot {
         self.offset = time;
         self.flashed = false;
         basic::begin_extra(r, 15, self.attack)?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0; 2],
             [1000, rate],
             [1.; 2],
@@ -395,9 +408,12 @@ impl RandomShoot {
         if self.attack.is_some() {
             let skill = &r.skills.skills[&ID];
             let attack = &mut r.resources.motions.attack;
-            attack.damage_bonus = skill.attack_percent(3, Some(m)).wrapping_sub(100);
+            SetCurrentAttackBonusRate(
+                attack,
+                GetAttackBonusRate(skill, 3, Some(m)).wrapping_sub(100),
+            );
             if let Some(status) = attack.active_status.iter_mut().find(|v| v.status == 18) {
-                let mut level = |column| skill.level_data(column, skill.level, Some(m));
+                let mut level = |column| GetLevelData(skill, column, skill.level, Some(m));
                 *status = AttackActiveStatus {
                     status: ActiveStatus::Bleeding as i32,
                     probability: level(4) as f32 * 0.1,
@@ -409,7 +425,7 @@ impl RandomShoot {
         }
         basic::finish_motion(r, entry)?;
         r.resources.motions.seek_frame(frame, now)?;
-        r.resources.motions.advance(now)?;
+        CurrentAnimationProc(&mut r.resources.motions, now)?;
         for layer in &mut e.animations[self.slots.clone()] {
             if fresh {
                 layer.attached = quality != 0 || !matches!(layer.layer, 1 | 2);
@@ -417,10 +433,10 @@ impl RandomShoot {
             if !layer.attached {
                 continue;
             }
-            layer.animation.restart(now)?;
+            Rewind(&mut layer.animation, now)?;
             layer.animation.set_speed(r.resources.animation_percent)?;
-            layer.animation.seek_to_frame(frame, now)?;
-            layer.animation.advance(now)?;
+            SetAnimationCurrentTimeByFrame(&mut layer.animation, frame, now)?;
+            ProcAnimation(&mut layer.animation, now)?;
         }
         Ok(())
     }
@@ -447,7 +463,7 @@ impl RandomShoot {
     /// 71CFB8…71D1C2 相对玩家的绘制顺序与相对出枪方向分开读取。
     fn flashes(&self, r: &CharacterRuntime, w: &mut ObjectWorld, pose: usize) -> Result<()> {
         let [x, y, z] = r.position();
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         for i in pose * 2..pose * 2 + 2 {
             let [dx, dy, dz] = self.motion.offsets[i];
             let reference = r.network_identity.map(|id| GraphicReference {
@@ -460,7 +476,7 @@ impl RandomShoot {
                 right ^ self.motion.reverse[i],
                 reference,
             )?;
-            f.animation.rotation = self.motion.angle[i];
+            SetfRotateAngle(&mut f.animation, self.motion.angle[i]);
             w.effects.push(f);
         }
         Ok(())
@@ -481,8 +497,8 @@ impl RandomShoot {
 
     /// 71CF34 的随机原点沿用同一张 SKL 的宽、深、高；不能改用人物自身的碰撞足迹。
     fn emission_range(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<[i32; 3]> {
-        let skill = r.skills.skills.get(&ID).context("missing RandomShoot skill")?;
-        let range = [4, 5, 6].map(|i| skill.static_data(i, Some(m)));
+        let skill = GetSkill(&r.skills, ID).context("missing RandomShoot skill")?;
+        let range = [4, 5, 6].map(|i| GetIntData(skill, i, Some(m)));
         ensure!(range.iter().all(|v| *v > 0), "invalid RandomShoot range");
         Ok(range)
     }
@@ -520,7 +536,7 @@ impl RandomShoot {
         p: PassiveObjectPacket,
     ) -> Result<()> {
         let id = p.identity;
-        let limit = self.timer.as_ref().context("missing RandomShoot")?.limit();
+        let limit = self.timer.as_ref().context("missing RandomShoot")?.getEventMaxCount();
         ensure!(
             !r.controlling
                 && !r.hp.dead
@@ -545,7 +561,10 @@ impl RandomShoot {
         quality: usize,
     ) -> Result<()> {
         let Some(pose) = self.pose else { return Ok(()) };
-        if !self.handles(r.action.state) || r.hp.dead || r.movement.pause_kind == PauseKind::Full {
+        if !self.handles(GetState(&r.action))
+            || r.hp.dead
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
+        {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -554,7 +573,7 @@ impl RandomShoot {
             .timer
             .as_mut()
             .context("missing RandomShoot timer")?
-            .check(age)
+            .isOnEvent(age)
         {
             let [width, depth, height] = Self::emission_range(r, m)?;
             let [x, y, _] = r.position();
@@ -564,7 +583,7 @@ impl RandomShoot {
                 y + draw(depth) - depth / 2,
                 draw(height),
             ];
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let start = w.instances.len();
                 let source = &gun.emitters[0];
                 source.emit(
@@ -591,7 +610,7 @@ impl RandomShoot {
                     w.effects.push(dust.referenced(
                         now,
                         [point[0], point[1], 100],
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                         reference,
                     )?);
                 }
@@ -602,7 +621,7 @@ impl RandomShoot {
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|b| b.frame >= self.motion.first[pose] + 2)
+                .is_some_and(|b| GetCurrentFrameIndex(&b) >= self.motion.first[pose] + 2)
         {
             self.flashes(r, w, pose)?;
             self.flashed = true;
@@ -618,11 +637,10 @@ pub(super) fn install_bullet(
     m: &mut SkillModifierChain,
     female: bool,
 ) -> Result<()> {
-    let skill = r.skills.skills.get(&ID).context("missing RandomShoot")?;
-    attack.damage_bonus = attack
-        .damage_bonus
-        .wrapping_add(skill.attack_percent(0, Some(m)).wrapping_sub(100));
-    attack.human_damage_rate = skill.static_data(3, Some(m)) as f32;
+    let skill = GetSkill(&r.skills, ID).context("missing RandomShoot")?;
+    attack.damage_bonus = GetCurrentAttackBonusRate(attack)
+        .wrapping_add(GetAttackBonusRate(skill, 0, Some(m)).wrapping_sub(100));
+    attack.human_damage_rate = GetIntData(skill, 3, Some(m)) as f32;
     if female {
         attack.lift_up = r.resources.motions.attack.lift_up / 2;
         attack.push_aside = r.resources.motions.attack.push_aside;

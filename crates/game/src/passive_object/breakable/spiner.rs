@@ -1,4 +1,5 @@
 //! CNSpiner 的 +288 碰撞回调、运动块和状态顺序。
+use crate::global::object::GetZPos;
 use super::*;
 use crate::world::CNRDMap;
 use dnf_protocol::peer::{MAP_OBJECT_NETWORK, SetParticlePacket};
@@ -39,7 +40,7 @@ impl PassiveObject {
     ) -> Result<bool> {
         let mut doc = self.particle.clone().context("missing spiner path")?;
         let path = Arc::make_mut(&mut doc);
-        path.axes[0].first = [speed; 2];
+        crate::global::particle::SetSpeedToMoveParticle(path, 0, speed);
         path.rotation[0] = angle;
         let motion = moving::movement(path, pos, true)?;
         let bytes = motion.raw_block();
@@ -122,7 +123,7 @@ impl ObjectWorld {
         if !map.contains_x(pos[0])
             || pos[1] < 0
             || i64::from(pos[1]) >= map.rows() as i64 * 12
-            || pos[2] != o.position()[2]
+            || pos[2] != GetZPos(o)
             || !o.can_move_to(pos, Some(map), &self.bodies, &mut None)
         {
             return Ok(false);

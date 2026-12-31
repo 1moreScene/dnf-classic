@@ -1,4 +1,5 @@
 //! CNRDUdpModule 发送时保留本机消费，接收端按 51CC50 的完整身份分派。职业只产生动作与对象。
+use crate::global::object::{GetState, IsMyControlObject};
 use crate::{
     character::{
         StateRequest, movement::MovementDirection, player_skill_environment::PlayerSkillOutput,
@@ -10,6 +11,16 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::{nudp::PeerMessage, peer::*};
+
+/// A1242 对应 4F8E50 的空附加区。按原身份登记到调用方的待发槽，公共提交点统一编码。
+#[allow(non_snake_case)]
+pub(crate) fn SendChangeSkillEffectPacket(
+    source: Option<[u16; 2]>,
+    skill: u8,
+    pending: &mut Option<SkillEffectPacket<0>>,
+) {
+    *pending = source.map(|identity| SkillEffectPacket { identity, skill, data: [] });
+}
 
 /// 4FA3A0 立即创建，+2A0 的站立请求后提交。跨帧时仅对当前批次之前、同一创建者的退出恢复原顺序。
 fn owner_returns_to_standing(out: &[PeerMessage], owner: Option<[u16; 2]>) -> bool {
@@ -151,14 +162,13 @@ impl ObjectWorld {
                         if matches!(p.index,22254|24009|24010|24011|24019|24020|24033) {precedes_exit |= owner_returns_to_standing(&out[..first],p.owner);}
                         // 6E0D24、6E3895、6E3FA9 的创建先于该角色随后提交的退出或阶段切换。
                         // 719A1D 的 22278 由进入施法 [1] 创建，必须保留该次 05h 在母弹及 22279 之前。
-                        if matches!(p.index,21013|21018|21028|22228|22237|22253|24030){
+                        if matches!(p.index,21013|21018|21028|dnf_protocol::peer::GAEBOLG_PUNCH|22237|22253|24030){
                             precedes_exit |= out[..first].last().filter(|msg|msg.opcode==SET_STATE)
                                 .and_then(|msg|SetStatePacket::decode_body(&msg.body).ok())
                                 .is_some_and(|s|Some([s.network_id,s.object_id])==p.owner);
                         }
                         p.identity=id;
-                        if let Some(target)=o.c4_secondary(){p.message_with_secondary_and_data(target,&data)}
-                        else{p.message_with_additional_data(&data)}
+                        o.additional_creation_message(&p, &data)
                     }
                     StationaryCreation::SunBurst(mut p,owner) => { p.identity=id; p.message_with_secondary(owner) }
                     StationaryCreation::Vane(mut p, owner) => {
@@ -223,7 +233,7 @@ impl ObjectWorld {
                     burst.clear();
                     continue;
                 }
-                out.push(PeerMessage{kind:2,opcode:CREATE_PASSIVE_OBJECT,body:p.encode_particle()?});
+                out.push(crate::global::projectile::SendCreatePassiveObjectPacketParticleInfo(&p)?);
             }
             if let Some(p)=&mut o.creation {p.identity[1]=uid;}
             if let Some(p) = o.take_creation(passive_network(seat)) {
@@ -352,7 +362,7 @@ impl ObjectWorld {
             ObjectMessage::State(p) if self.instances.iter().any(|o|o.peer_id==Some(id)
                 && (o.accepts_gunhawk_state(p.state,&p.arguments) || o.g_actor() && p.state!=1 || o.accepts_black_rose(p.state,&p.arguments) || o.accepts_chaser_state(p.state,&p.arguments) || o.accepts_enhanced_state(p.state,&p.arguments) || o.accepts_energy_burst(p.state,&p.arguments)
                     || o.accepts_typhoon_finish(p.state,&p.arguments)
-                    || o.c4_target().is_some() && p.state==3 && matches!(p.arguments.as_slice(),[delay] if *delay>=0)
+                    || o.accepts_c4_state(p.state, &p.arguments)
                     || o.accepts_dragon_turn(p.state,&p.arguments)))=>{
                 self.receive_object_state(&p,now)?;
             }
@@ -385,7 +395,7 @@ impl PlayerCharacter {
         let r = &self.runtime;
         if r.regeneration_scene.pvp_elapsed_ms.is_some()
             && matches!(
-                r.action.state,
+                GetState(&r.action),
                 CharacterState::Damage | CharacterState::Down | CharacterState::Knockback
             )
         {
@@ -419,14 +429,14 @@ impl PlayerCharacter {
             if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         }
         if let Some(p)=self.take_nen_effect() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
-        if let Some(p)=self.take_c4_effect() && let Some(queue)=out.as_deref_mut(){queue.push(p);}
+        if let Some(p)=self.take_tactical_effect() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         for p in self.take_venom_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p);}}
         if let Some(p)=self.take_cannon_release() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.take_napalm_release() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.take_desperado_speed() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.take_machine_jab() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         if let Some(p)=self.take_random_kick() && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
-        if let Some(p)=self.ordnance.as_mut().and_then(|o|o.mechanic.release.take())
+        if let Some(p)=self.gunner_actions.ordnance.as_mut().and_then(|o|o.mechanic.release.take())
             && let Some(queue)=out.as_deref_mut(){queue.push(p.message());}
         for message in self.take_exorcist_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(message);}}
         for p in self.take_mage_effects(){if let Some(queue)=out.as_deref_mut(){queue.push(p.message());}}
@@ -447,7 +457,7 @@ impl PlayerCharacter {
         {
             queue.push(p.message());
         }
-        if let Some(p)=self.ranger_rapid.as_mut().and_then(|s|s.notification.take())
+        if let Some(p)=self.gunner_actions.ranger_rapid.as_mut().and_then(|s|s.notification.take())
             && let Some(queue)=out.as_deref_mut(){ queue.push(p.message()); }
         if let Some(p) = self.take_fighting_aura()
             && let Some(queue) = out.as_deref_mut()
@@ -487,7 +497,7 @@ impl PlayerCharacter {
                 PlayerSkillOutput::CoolTimeFailure => self.runtime.resources.cool_time_failure(),
                 PlayerSkillOutput::ResourceFailure => self.runtime.resources.resource_failure(),
                 PlayerSkillOutput::Mp(p) => {
-                    // 4BED1B 发送后，4BED6A 在同次请求中已由 MpState::request 写入控制者。
+                    // 4BED1B 发送后，4BED6A 在同次请求中已由 MpState::sendSetMpPacket 写入控制者。
                     // 不能在帧尾重放旧的 0D，945C63 只给非控制者写入之后 19 携带的剩余 MP。
                     if let Some(queue) = out.as_deref_mut() {
                         queue.push(ObjectMessage::Mp(p).message()?);
@@ -510,7 +520,7 @@ impl PlayerCharacter {
         // 764BB8、76A3CA 的帧事件先于 76A3D8 请求的站立。进入新状态生成的名单仍在 05 后发送。
         let pending = self.take_blessing_packets();
         if let Some(queue) = out.as_deref_mut() { queue.extend(pending); }
-        if let Some(request) = self.runtime.pending_request().cloned() {
+        let request = self.runtime.queue.flushSetStatePacket(|request| {
             if let Some(queue) = out.as_deref_mut() {
                 let [network_id, object_id] = self.runtime.network_identity.context("missing state owner")?;
                 // 4FA610 在原动作内同步发射。这里尚未调用新状态入口，踏射等在入口生成的弹仍排在 05h 后。
@@ -538,7 +548,9 @@ impl PlayerCharacter {
                     .message()?,
                 );
             }
-            self.runtime.queue.mark_sent();
+            Ok(())
+        })?;
+        if let Some(request) = request {
             self.receive_state(&request)?;
         }
         // 707800 在 05 的拔枪入口取本轮追加序号，先于主弹和附加攻击发布。
@@ -601,7 +613,7 @@ impl PlayerCharacter {
     /// 投掷物在房间推进前就可能收到控制席的落地状态。物理采样使用收件时刻，角色动作仍用自己的时钟。
     pub(crate) fn receive_controlled_at(&mut self,packet:ObjectMessage,seat:u8,map:&CNRDMap,
         motion:&mut Option<MotionPacket>, owner:[u16;2], received_at:i32)->Result<bool>{
-        if self.runtime.controlling {
+        if IsMyControlObject(&self.runtime) {
             return Ok(false);
         }
         // 房间已经核对 sender 是此角色的控制席。跨席命中物件的网络域属于分配者。

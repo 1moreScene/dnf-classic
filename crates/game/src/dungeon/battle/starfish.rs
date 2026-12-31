@@ -1,4 +1,5 @@
 //! CNStarFish 及其派生类。分裂标志、吞噬目标与墨汁时钟属于实例，不随攻击重置。
+use crate::global::status::{IsSetActiveStatus, IsValidActiveStatus, ReleaseActiveStatus};
 mod devourer;
 mod king;
 use super::*;
@@ -57,9 +58,9 @@ impl Monster {
             let mut slot = blind.parameters(&r.resources.statuses.table, 15, r.queue.object_flags);
             slot.probability = 100.;
             slot.level = source.level + 15;
-            r.try_active_status(&slot, source)?;
-        } else if r.has_active_status(blind) {
-            r.remove_active_status(blind, true)?;
+            IsSetActiveStatus(r, &slot, source)?;
+        } else if IsValidActiveStatus(r, blind) {
+            ReleaseActiveStatus(r, blind, true)?;
         }
         Ok(())
     }

@@ -1,4 +1,6 @@
 //! CNBodyHit 追加区与抛出者、被抛对象分开的归属。身体和撞墙共用同一状态 4 的实例。
+use crate::global::attack::AddHitObject;
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
     action::Key,
@@ -83,7 +85,7 @@ impl PassiveObject {
         weight: i32,
     ) -> Result<()> {
         self.body_target = Some(target);
-        self.history.objects.insert(key);
+        AddHitObject(&mut self.history, key);
         let factor = 1. + (weight - 100000).max(0) as f32 * 5. * 0.000001;
         self.attack.as_mut().context("missing BodyHit ATK")?.damage = damage as f32 * factor;
         Ok(())
@@ -252,7 +254,7 @@ impl Battle {
         if player.palm_loaded() {
             self.sync_palm_hits(player,actor,online,now)?;
         }
-        if player.runtime.controlling {
+        if IsMyControlObject(&player.runtime) {
             for m in &mut self.monsters {
                 if m.body_flight()
                     .is_some_and(|f| f.source.actor == actor && f.identity.is_none())

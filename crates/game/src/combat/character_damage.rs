@@ -195,7 +195,7 @@ impl DefenderDamageProperties {
         );
         let mut elemental_resistance = [0; 4];
         for (index, value) in elemental_resistance.iter_mut().enumerate() {
-            if attack.is_none_or(|a| a.elemental_properties.contains(&(index as i32))) {
+            if attack.is_none_or(|a| a.isValidElement(index as i32)) {
                 *value = attributes.integer(dnf_pvf::character::ATTRIBUTE_TAGS[6 + index])?;
             }
         }

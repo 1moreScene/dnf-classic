@@ -147,9 +147,9 @@ fn fighter_striker_strongest_original() -> Result<()> {
             );
             for (i, mut timer) in kick.visual.timers.clone().into_iter().enumerate() {
                 let interval = sample["periods"][i].as_i64().unwrap() as i32;
-                assert!(timer.check(0));
-                assert!(!timer.check(interval - 1));
-                assert!(timer.check(interval));
+                assert!(timer.isOnEvent(0));
+                assert!(!timer.isOnEvent(interval - 1));
+                assert!(timer.isOnEvent(interval));
             }
         }
         enter(&mut p, 2)?;
@@ -335,7 +335,7 @@ fn fighter_striker_strongest_input() -> Result<()> {
             "command={command} {:?}",
             p.runtime.action.state
         );
-        assert!(p.runtime.skills.skills[&SKILL].is_in_cool_time(200));
+        assert!(p.runtime.skills.skills[&SKILL].isInCoolTime(200));
         let after = p.usage.mp.value;
         assert!(after < before);
         let payment = p
@@ -590,7 +590,7 @@ fn fighter_striker_strongest_interrupted() -> Result<()> {
             p.runtime.pause_for_hit(100)?;
             p.update(1050, &Default::default(), None)?;
             assert_eq!(ChargeTime::elapsed(&p.runtime.resources), before);
-            assert!(p.runtime.resources.current_motion().unwrap().1.is_paused());
+            assert!(p.runtime.resources.current_motion().unwrap().1.IsPause());
             assert!(p.charging_strongest());
             if dead {
                 p.runtime.hp.dead = true;
@@ -656,7 +656,7 @@ fn fighter_striker_strongest_impact() -> Result<()> {
             .current_motion()
             .unwrap()
             .1
-            .frame_time_ms(3);
+            .GetFrameStartTime(3);
         p.update(hit, &Default::default(), None)?;
         let mut packet = kick_contact(&p, &target, true)?;
         let x = f32::from_bits(packet.contact_x_bits);

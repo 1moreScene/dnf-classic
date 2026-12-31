@@ -1,4 +1,5 @@
 //! 608480 / D98ECC，CNNugolBall 的飞行、落地和爆炸使用同一个对象身份。
+use crate::global::object::GetZPos;
 use super::*;
 
 pub(super) struct Resources {
@@ -25,7 +26,7 @@ impl Resources {
         Ok(Self {
             layers: [layer(0, -100)?, layer(1, 0)?, layer(2, 1)?],
             explosion,
-            trail: crate::particle_scene::GraphicSource::load(
+            trail: crate::global::particle::CreateParticleCreater(
                 pvf,
                 "passiveobject/monster/nugol/animation/bug-growl-ball1.ptl",
             )?,
@@ -78,7 +79,7 @@ impl PassiveObject {
             return Ok(false);
         }
         match self.received_state {
-            Some(2) if self.position()[2] <= 0 => self.burst_nugol_ball(now)?,
+            Some(2) if GetZPos(self) <= 0 => self.burst_nugol_ball(now)?,
             Some(3) if finished => self.destroy()?,
             _ => {}
         }

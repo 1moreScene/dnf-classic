@@ -1,8 +1,14 @@
 //! 781ED0、78E647、796E08。无双波的吸附由范围模块驱动，出手段只消费参数里的权重。
+use crate::global::animation::{
+    GetCurrentFrameIndex, IsEnd, ProcAnimation, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetSkill, GetSkillLevel};
 use super::*;
 use crate::{
     character::{
-        equipment_effects::{AuraActor, object_distance, scan_due},
+        equipment_effects::{AuraActor, scan_due},
         pull::{PullActor, PullField},
     },
     combat::target_kind::TargetKind,
@@ -12,7 +18,6 @@ use crate::{
     },
     passive_object::StationaryCreation,
 };
-use dnf_pvf::equipment::ChangeStatus;
 
 const SKILL: i32 = 62;
 const FLOOR: &str = "standalonewave/floor";
@@ -39,9 +44,9 @@ pub(super) fn ready(
 ) -> bool {
     common.active(DOT_AREA)
         // 7819CA 先用 +670 取 53 的当前等级，再遍历已持有的附加对象。
-        && skills.skills.get(&53).is_some_and(|s| s.level > 0)
-        && skills.skills.get(&SKILL).is_some_and(|s| {
-            s.level > 0 && common.mind_flash_count() >= s.static_data(14, Some(modifier))
+        && GetSkillLevel(skills, 53) > 0
+        && GetSkill(skills, SKILL).is_some_and(|s| {
+            s.level > 0 && common.mind_flash_count() >= GetIntData(s, 14, Some(modifier))
         })
 }
 
@@ -53,7 +58,7 @@ fn total_weight(owner: AuraActor, actors: &[PullActor], values: &mut Values<'_>)
         .filter(|a| {
             !a.point.excluded
                 && a.point.team != owner.team
-                && object_distance(owner.position, a.point.position) <= radius
+                && crate::global::motion::GetDistanceObject(owner.position, a.point.position, false) <= radius
         })
         .map(|a| match a.kind {
             TargetKind::Normal => 1,
@@ -83,7 +88,7 @@ fn shock(weight: i32, v: &mut Values<'_>) -> Option<(i32, [u8; 2])> {
 fn origin(r: &CharacterRuntime) -> [i32; 3] {
     let [x, y, z] = r.position();
     [
-        x + if r.resources.facing == Direction::Right {
+        x + if GetDirection(&r.resources) == Direction::Right {
             30
         } else {
             -30
@@ -131,17 +136,17 @@ impl Techniques {
         context: &mut SwordmanInputState,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if !r.controlling || !self.loaded.contains(&SKILL) {
+        if !IsMyControlObject(r) || !self.loaded.contains(&SKILL) {
             return Ok(());
         }
         let open = !r.hp.dead && ready(&r.common_skills, &r.skills, modifier);
         context.skill_62_ready = open;
-        let available = match r.action.state {
+        let available = match GetState(&r.action) {
             Action::Standing | Action::Running | Action::Knockback => open,
             state => state.job::<State>() == Some(State::StandAloneWave) && self.phase == 0,
         };
         if let Some(skill) = r.skills.skills.get_mut(&SKILL) {
-            skill.set_enabled_for_state(available, &mut r.checker)?;
+            skill.setCommandEnable(available, &mut r.checker)?;
         }
         Ok(())
     }
@@ -155,7 +160,7 @@ impl Techniques {
         kind: SwordmanWeapon,
         request: &StateRequest,
     ) -> Result<()> {
-        let same = r.action.state == request.state;
+        let same = GetState(&r.action) == request.state;
         ensure!(
             self.loaded.contains(&SKILL)
                 && !r.hp.dead
@@ -163,7 +168,9 @@ impl Techniques {
             "unavailable stand alone wave"
         );
         let (phase, weight) = match request.arguments.as_slice() {
-            [0] if !same && (!r.controlling || ready(&r.common_skills, &r.skills, modifier)) => {
+            [0] if !same
+                && (!IsMyControlObject(r) || ready(&r.common_skills, &r.skills, modifier)) =>
+            {
                 (0, 0)
             }
             &[1, weight] if same && self.phase == 0 && weight >= 0 => (1, weight),
@@ -181,7 +188,7 @@ impl Techniques {
             self.stand_alone = StandAloneWave {
                 sizes: self.stand_alone.sizes,
                 minimum: v.fixed(SKILL, 0),
-                pull: Some(PullField::new(
+                pull: Some(crate::global::motion::AttractToMe(
                     v.fixed(SKILL, 10) / 2,
                     [v.fixed(SKILL, 11), v.fixed(SKILL, 12)],
                     v.fixed(SKILL, 13),
@@ -194,11 +201,7 @@ impl Techniques {
                 SKILL,
                 r.resources.now_ms,
                 i32::MAX,
-                vec![ChangeStatus {
-                    kind: 5,
-                    percent: false,
-                    value: v.level(SKILL, 3) as f32,
-                }],
+                vec![crate::global::status::CreateChangeStatus(5, false, v.level(SKILL, 3) as f32)],
             );
             (20, None, [0; 2])
         } else {
@@ -216,10 +219,10 @@ impl Techniques {
         r.action.current_attack_skill = SKILL;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates(rates, [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo(rates, [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         if let Some(damage) = bonus {
-            r.resources.motions.attack.damage_bonus = damage;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, damage);
         }
         basic::finish_motion(
             r,
@@ -235,8 +238,7 @@ impl Techniques {
             res.play("SM_MUSSANG_START");
             self.attach(res, fx, FLOOR, 1, [0; 2])?;
             let width = f64::from(diameter) * f64::from(f32::from_bits(0x3b340b41));
-            fx.animations[self.layers[FLOOR]].animation.image_rate =
-                Some([width as f32, (width * f64::from(0.86f32)) as f32]);
+            fx.animations[self.layers[FLOOR]].animation.setImageRate([width as f32, (width * f64::from(0.86f32)) as f32]);
         } else if weight == 0 {
             let layer = "standalonewave/slash1";
             self.attach(res, fx, layer, 1, [0, -105])?;
@@ -245,7 +247,7 @@ impl Techniques {
                 ShortSword => 0.8,
                 _ => 0.9,
             };
-            fx.animations[self.layers[layer]].animation.image_rate = Some([scale; 2]);
+            fx.animations[self.layers[layer]].animation.setImageRate([scale; 2]);
             res.play("SM_MUSSANG_WEAK");
         } else {
             for (layer, n) in [
@@ -269,7 +271,7 @@ impl Techniques {
     /// 77E8A0 蓄势期间不增加地下城被击计数，仍然走受击及伤害流程。
     pub(crate) fn charging_stand_alone(&self, r: &CharacterRuntime) -> bool {
         !r.hp.dead
-            && r.action.state.job::<State>() == Some(State::StandAloneWave)
+            && GetState(&r.action).job::<State>() == Some(State::StandAloneWave)
             && self.phase == 0
     }
 
@@ -304,7 +306,7 @@ impl Techniques {
         objects: &mut ObjectWorld,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::StandAloneWave) || r.hp.dead {
+        if GetState(&r.action).job::<State>() != Some(State::StandAloneWave) || r.hp.dead {
             return Ok(());
         }
         let mut v = Values {
@@ -327,22 +329,24 @@ impl Techniques {
                 }
                 if count > 0 {
                     let [init, add] = self.stand_alone.sizes;
-                    fx.animations[self.layers[EYE]].animation.image_rate =
-                        Some([init + add * (count - 1) as f32; 2]);
+                    fx.animations[self.layers[EYE]].animation.setImageRate([init + add * (count - 1) as f32; 2]);
                 }
                 self.stand_alone.eye_count = count;
             }
             if self.stand_alone.eye_count > 0 {
                 let eye = &mut fx.animations[self.layers[EYE]];
-                eye.animation.advance(now)?;
-                if eye.animation.finished {
-                    eye.animation.seek_to_frame(2, now)?;
-                    eye.animation.advance(now)?;
+                ProcAnimation(&mut eye.animation, now)?;
+                if IsEnd(&eye.animation) {
+                    SetAnimationCurrentTimeByFrame(&mut eye.animation, 2, now)?;
+                    ProcAnimation(&mut eye.animation, now)?;
                     eye.attached = true;
                 }
             }
         } else if !self.stand_alone.swung
-            && res.motions.motion_snapshot().is_some_and(|m| m.frame >= 1)
+            && res
+                .motions
+                .motion_snapshot()
+                .is_some_and(|m| GetCurrentFrameIndex(&m) >= 1)
         {
             self.stand_alone.swung = true;
             res.play(&res.weapon_sound(0));
@@ -354,7 +358,7 @@ impl Techniques {
             if r.controlling && weight > 0 {
                 let (parameter, data) =
                     shock(weight, &mut v).context("stand alone wave overflow")?;
-                let right = res.facing == Direction::Right;
+                let right = GetDirection(res) == Direction::Right;
                 let position = origin(r);
                 let id = objects.create_at_level(
                     self.objects[&20027].clone(),
@@ -399,14 +403,14 @@ impl Techniques {
         now: i32,
     ) -> Result<bool> {
         let p = StationaryObjectPacket::<2>::decode_body(body)?;
-        if r.controlling
+        if IsMyControlObject(r)
             || self.stand_alone.emitted
             || self.phase != 1
-            || r.action.state.job::<State>() != Some(State::StandAloneWave)
+            || GetState(&r.action).job::<State>() != Some(State::StandAloneWave)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
-            || p.direction != ObjectDirection::from(r.resources.facing == Direction::Right)
+            || p.direction != ObjectDirection::from(GetDirection(&r.resources) == Direction::Right)
             || p.position.map(i32::from) != origin(r)
             || objects
                 .instances

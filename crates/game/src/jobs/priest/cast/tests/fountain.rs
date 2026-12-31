@@ -85,7 +85,7 @@ fn priest_common_fountain_interrupted() -> Result<()> {
         assert!(!p.runtime.has_party_effect());
         assert!(p.skill_environment.inventory.take_request().is_none());
         assert!(!p.usage.use_counts.contains_key(&21));
-        assert!(!p.runtime.skills.skills[&21].is_in_cool_time(p.runtime.resources.now_ms));
+        assert!(!p.runtime.skills.skills[&21].isInCoolTime(p.runtime.resources.now_ms));
     }
     Ok(())
 }
@@ -170,7 +170,7 @@ fn priest_common_fountain_switches() -> Result<()> {
             auto_count
         );
         assert_eq!(
-            p.runtime.skills.skills[&21].is_in_cool_time(10),
+            p.runtime.skills.skills[&21].isInCoolTime(10),
             auto_cd != 0
         );
         p.change_weapon(&a, &doc, 4)?;
@@ -227,7 +227,7 @@ fn priest_common_fountain_remote() -> Result<()> {
         let state = request(vec![1, i32::from(OTHER[1])]);
         p.receive_state(&state)?;
         assert_eq!(p.usage.use_counts[&21], 1);
-        assert!(!p.runtime.skills.skills[&21].is_in_cool_time(now));
+        assert!(!p.runtime.skills.skills[&21].isInCoolTime(now));
         assert!(p.runtime.fountain_aura().is_none());
         let delivery = p.take_party_delivery(now);
         assert_eq!(delivery.is_some(), !left);
@@ -304,7 +304,7 @@ fn priest_common_fountain_target_lost() -> Result<()> {
         if before {
             assert!(p.runtime.personal_cast().is_some());
             assert!(!p.runtime.has_party_effect());
-            assert!(!p.runtime.skills.skills[&21].is_in_cool_time(now));
+            assert!(!p.runtime.skills.skills[&21].isInCoolTime(now));
             assert!(!p.usage.use_counts.contains_key(&21));
             continue;
         }

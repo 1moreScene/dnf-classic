@@ -1,4 +1,6 @@
 //! 6E5EFB…6E61C8 背摔落地后的雷霆背摔。冲击波和落雷分别提交 15h，后者保留直接接触。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetLevelData, GetPower, GetSkill, GetSkillLevel};
 use super::*;
 use crate::{
     character::player_skill_environment::PlayerSkillEnvironment, combat::mp::MpState,
@@ -16,9 +18,9 @@ fn parameters(
 ) -> (i32, [f32; 4]) {
     let s = &r.skills.skills[&SKILL];
     let mut values =
-        std::array::from_fn(|i| s.level_data(i as i32 + 1, s.level, Some(modifier)) as f32);
+        std::array::from_fn(|i| GetLevelData(s, i as i32 + 1, s.level, Some(modifier)) as f32);
     values[0] *= 0.1;
-    let fixed = s.fixed_damage(0, Some(modifier));
+    let fixed = GetPower(s, 0, Some(modifier));
     (
         super::super::nen_aura::spiral_bonus(world, r, modifier, SKILL, fixed),
         values,
@@ -52,7 +54,7 @@ impl Suplex {
         contact: &CNTemporaryHitData,
         values: [f32; 4],
     ) -> Result<()> {
-        let binding = (!r.controlling).then_some((p.identity[0], Some(p.identity[1])));
+        let binding = (!IsMyControlObject(r)).then_some((p.identity[0], Some(p.identity[1])));
         let id = world.stationary_with_binding(
             ObjectSpawn {
                 definition: self.thunder.clone(),
@@ -69,7 +71,7 @@ impl Suplex {
             .iter_mut()
             .find(|o| o.id == id)
             .context("missing CNThunderBolt")?;
-        o.bind_initial_contact(contact, r.controlling);
+        o.bind_initial_contact(contact, IsMyControlObject(r));
         let slot = &mut o
             .attack
             .as_mut()
@@ -79,7 +81,7 @@ impl Suplex {
         slot.level = values[1] as i32;
         slot.duration = values[2] as i32;
         slot.parameters = vec![values[3] as i32];
-        if r.controlling && p.owner.is_some() {
+        if IsMyControlObject(r) && p.owner.is_some() {
             o.stationary_creation = Some(Box::new(StationaryCreation::Additional(
                 StationaryObjectPacket {
                     owner: p.owner,
@@ -107,11 +109,11 @@ impl Suplex {
         key: u32,
         right: bool,
     ) -> Result<()> {
-        let Some(s) = r.skills.skills.get(&SKILL).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, SKILL).filter(|s| s.level > 0) else {
             return Ok(());
         };
         if self.thunder_issued
-            || !r.controlling
+            || !IsMyControlObject(r)
             || mp.value < s.mp_cost(-1, Some(&mut env.owner()))?
         {
             return Ok(());
@@ -132,7 +134,7 @@ impl Suplex {
         };
         self.spawn_thunder(r, world, p, &contact, values)?;
         let cost = s.mp_cost(-1, Some(&mut env.owner()))?;
-        mp.request(mp.value - cost, true, env)?;
+        mp.sendSetMpPacket(mp.value - cost, true, env)?;
         Ok(())
     }
 
@@ -154,11 +156,11 @@ impl Suplex {
             return Ok(false);
         };
         if self.thunder_issued
-            || r.controlling
+            || IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
-            || !r.skills.skills.get(&SKILL).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, SKILL) <= 0
             || !p.direction.horizontal()
             || p.direction.initial_right() != (facing == MovementDirection::Right)
         {

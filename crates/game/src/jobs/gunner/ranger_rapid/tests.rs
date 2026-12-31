@@ -104,8 +104,8 @@ fn gunner_ranger_rapid_walk_peer() -> Result<()> {
         assert_eq!(req.arguments, [WALK]);
         assert_eq!(req.state.job::<GunnerState>(), Some(GunnerState::WalkShoot));
         for v in [&p, &q] {
-            assert!(v.runtime.skill_effects.check(job.into(), WALK));
-            assert!(!v.runtime.skill_effects.check(job.into(), DESPERADO));
+            assert!(v.runtime.skill_effects.check_attached_effect(job.into(), WALK));
+            assert!(!v.runtime.skill_effects.check_attached_effect(job.into(), DESPERADO));
         }
         let mut shots = 0;
         let mut directions = Vec::new();
@@ -147,8 +147,8 @@ fn gunner_ranger_rapid_walk_peer() -> Result<()> {
         assert_ne!(directions[0], directions[1]);
         for v in [&p, &q] {
             assert_eq!(v.runtime.action.state, CharacterState::Standing);
-            assert!(v.runtime.skills.skills[&WALK].is_in_cool_time(v.runtime.resources.now_ms));
-            assert!(!v.runtime.skill_effects.check(job.into(), WALK));
+            assert!(v.runtime.skills.skills[&WALK].isInCoolTime(v.runtime.resources.now_ms));
+            assert!(!v.runtime.skill_effects.check_attached_effect(job.into(), WALK));
             assert!(
                 !v.effects
                     .animations
@@ -378,7 +378,7 @@ fn gunner_ranger_rapid_interrupt() -> Result<()> {
             sent: true,
         })?;
         for v in [&mut p, &mut q] {
-            assert!(!v.ranger_rapid.as_ref().unwrap().active());
+            assert!(!v.gunner_actions.ranger_rapid.as_ref().unwrap().active());
             v.update(500, &Default::default(), None)?;
             assert!(v.objects.instances.is_empty());
             assert!(

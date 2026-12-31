@@ -1,4 +1,7 @@
 //! 526460 绘制分派。主体暂停不应停止独立 ANI、PTL 的时钟。
+use crate::global::animation::{
+    AnimationSetPause, CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation,
+};
 use super::{
     ActiveStatus::{self, *},
     ActiveStatuses,
@@ -134,7 +137,7 @@ impl Visuals {
     /// 52416B 暂停指定槽的独立 ANI。
     pub(super) fn pause(&mut self, kind: ActiveStatus, paused: bool, now: i32) -> Result<()> {
         for layer in self.layers.iter_mut().filter(|l| l.owner == Some(kind)) {
-            layer.animation.set_paused(paused, now)?;
+            AnimationSetPause(&mut layer.animation, paused, now)?;
         }
         Ok(())
     }
@@ -188,7 +191,7 @@ impl ActiveStatuses {
         }
         for layer in &mut self.visuals.layers {
             if layer.owner.is_none() && layer.attachment_layer.is_some() {
-                layer.animation.change_speed(speed, now)?;
+                layer.animation.setSpeedRate(speed, now)?;
             }
         }
         Ok(())
@@ -260,7 +263,7 @@ impl ActiveStatuses {
                 let mut animation = clip.start(at)?;
                 animation.image_position_offset[1] = -height;
                 animation.ignore_parent_direction = true;
-                animation.change_speed(speed, at)?;
+                animation.setSpeedRate(speed, at)?;
                 v.layers.push(StatusLayer {
                     path: clip.path.into(),
                     owner: None,
@@ -281,7 +284,7 @@ impl ActiveStatuses {
             let folder = if common { "status_effect/" } else { "" };
             if name.ends_with(".ptl") {
                 let path = format!("{root}/particle/{folder}{name}");
-                let source = GraphicSource::load(a, &path)?;
+                let source = crate::global::particle::CreateParticleCreater(a, &path)?;
                 v.streams.push(Stream {
                     owner,
                     source,
@@ -302,7 +305,7 @@ impl ActiveStatuses {
             } else {
                 let path = format!("{root}/animation/{folder}{name}.ani");
                 let clip = AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
-                let mut animation = CNRDAnimation::new(Arc::new(clip), at)?;
+                let mut animation = CreateAnimation(Arc::new(clip), at)?;
                 // 523E60 为三个冰层写入相同的比例，529175 将它保留给脱离角色的碎冰。
                 if owner == Some(Freeze) || name == "freezedie" {
                     animation.image_rate = v.freeze_rate;
@@ -344,18 +347,18 @@ impl ActiveStatuses {
                 });
         }
         for layer in &mut v.layers {
-            layer.animation.advance(now)?;
+            ProcAnimation(&mut layer.animation, now)?;
         }
         // 525D79 冰层保留前后两面，第三层结束即停止绘制。
         v.layers.retain(|l| {
-            !l.animation.finished || (l.owner == Some(Freeze) && !l.path.ends_with("/freeze3.ani"))
+            !IsEnd(&l.animation) || (l.owner == Some(Freeze) && !l.path.ends_with("/freeze3.ani"))
         });
         // 527217..527256 按石化 ANI 当前帧逐步抬高发射原点。
         let stone_z = v
             .layers
             .iter()
             .find(|l| l.owner == Some(Stone))
-            .and_then(|l| l.animation.frame)
+            .and_then(|l| GetAnimationFrameIndex(&l.animation))
             .unwrap_or_default() as i32
             * 10;
         let mut i = 0;

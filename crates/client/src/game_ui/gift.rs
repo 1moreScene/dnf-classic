@@ -1,4 +1,5 @@
 //! A14545、A14618 的赠送礼物和 9A93A0 的 CNRDItemPresentConfirmWindow。
+use crate::global::window::OpenPopupWindow;
 use super::{
     GameUi, IRDWindow, WindowKind, item_info::ItemAddress,
     stack_number::CNRDStackNumberSet,
@@ -148,7 +149,7 @@ impl GameUi {
             .is_some_and(|i| i.id == a.id && count > 0 && count <= i.additional)
             && self.data.item_lock(a.space, a.slot).is_none()
         {
-            self.manager.open(WindowKind::Popup(41), point)?;
+            OpenPopupWindow(&mut self.manager, 41, point)?;
             self.gift.pending = Some(Gift {
                 npc,
                 space: a.space,

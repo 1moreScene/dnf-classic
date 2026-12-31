@@ -1,6 +1,7 @@
 //! 职业机制接口；公共角色只消费职业提供的帧与连段，不按职业编号内联分支。
 pub mod at_gunner;
 mod basic;
+pub(crate) use basic::BasicJob;
 mod camera;
 pub mod common;
 pub mod fighter;
@@ -30,6 +31,21 @@ pub struct JumpFrames {
     pub start: i32,
     pub fall: i32,
     pub landing: i32,
+}
+#[allow(non_snake_case)]
+impl JumpFrames {
+    /// 7A6AC0 取当前职业动作的起跳起帧。
+    pub(crate) fn getJumpUpStartFrame(self) -> i32 {
+        self.start
+    }
+    /// 7A6AD0 取当前职业动作的下落起帧。
+    pub(crate) fn getJumpDownStartFrame(self) -> i32 {
+        self.fall
+    }
+    /// 7A6AE0 取当前职业动作的落地起帧。
+    pub(crate) fn getJumpLandStartFrame(self) -> i32 {
+        self.landing
+    }
 }
 pub trait CharacterJob {
     /// 每个职业必须声明专属状态枚举，禁止把职业状态编号写入公共分派。

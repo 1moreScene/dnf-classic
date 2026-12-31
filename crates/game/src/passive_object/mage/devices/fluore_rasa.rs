@@ -1,4 +1,5 @@
 //! 693890 选敌与 5D7720 命中分属不同控制席。附着以后，接触点随目标移动。
+use crate::global::animation::{IsEnd, ProcAnimation, SetAnimationCurrentTimeByFrame};
 use super::*;
 use crate::{combat::hit_history::HitHistory, interval_timer::IntervalTimer};
 use dnf_protocol::{nudp::PeerMessage, peer::SkillTargetPacket};
@@ -21,7 +22,7 @@ impl ObjectWorld {
         let Some(i) = self
             .instances
             .iter()
-            .position(|o| !o.dead && o.fluore_circle() && o.locally_controlled())
+            .position(|o| !o.dead && o.fluore_circle() && o.isMyControlObject())
         else {
             return Ok(());
         };
@@ -30,7 +31,7 @@ impl ObjectWorld {
         let Some(s) = o.mage_device.as_mut() else {
             return Ok(());
         };
-        if s.phase != 3 || !s.scan.as_mut().is_some_and(|t| t.check(now)) {
+        if s.phase != 3 || !s.scan.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             return Ok(());
         }
         let (radius, height) = (s.radius, s.height);
@@ -116,7 +117,7 @@ impl PassiveObject {
         };
         for &id in targets {
             let mut t = IntervalTimer::new(s.interval[0], -1, false, true);
-            t.start(now.wrapping_add(first));
+            t.resetInstant(now.wrapping_add(first));
             s.rasa.insert(id, t);
             s.rasa_bound.insert(id, now);
         }
@@ -140,7 +141,7 @@ impl PassiveObject {
                     s.rasa_keys.remove(id);
                     return false;
                 }
-                if t.check(now) {
+                if t.isOnEvent(now) {
                     self.history.objects.remove(&key);
                     s.targets.push(*id);
                 }
@@ -172,9 +173,11 @@ impl PassiveObject {
             if s.pending_thunder.is_empty() {
                 for clip in &d.etc[11..=13] {
                     let mut layer = clip.start(now, 0.)?;
-                    layer
-                        .clock
-                        .seek_to_frame((scene.random_value() % 6) as i32, now)?;
+                    SetAnimationCurrentTimeByFrame(
+                        &mut layer.clock,
+                        (scene.random_value() % 6) as i32,
+                        now,
+                    )?;
                     s.pending_thunder.push(layer);
                 }
             }
@@ -182,10 +185,10 @@ impl PassiveObject {
                 let clip = &d.etc[n + 11];
                 let active = self.attached.iter_mut().find(|a| clip.owns(&a.clock));
                 let finished = if let Some(layer) = active.as_ref() {
-                    layer.clock.finished
+                    IsEnd(&layer.clock)
                 } else {
-                    first.clock.advance(now)?;
-                    first.clock.finished
+                    ProcAnimation(&mut first.clock, now)?;
+                    IsEnd(&first.clock)
                 };
                 if !finished {
                     continue;
@@ -226,13 +229,12 @@ impl PassiveObject {
                 s.fire_start[i] = Some(now);
                 let scale = (f64::from(base) + i as f64 * f64::from(0.1_f32)) as f32;
                 for source in &d.fire {
-                    self.motion_emitters
-                        .push(crate::particle_scene::MotionEmitter::new(
+                    crate::global::particle::AddParticleObject(crate::particle_scene::MotionEmitter::new(
                             source,
                             [x + sign * dx, y + dy, z + dz],
                             scale,
                             now,
-                        ));
+                        ), &mut self.motion_emitters);
                 }
             }
             self.motion_emitters
@@ -291,7 +293,7 @@ impl PassiveObject {
             && self.attack_enabled
             && s.rasa.contains_key(&id)
             && (received || s.targets.contains(&id)))
-        .then(|| crate::collision::CollisionBox::from_bounds([x, y, z + height / 2, 0, 0, 0]))
+        .then(|| crate::global::attack::GetActObjectOffsetBoundRect([x, y, z], [0, 0, height / 2]))
     }
 
     /// 5D77A6 不到首击或下一次 S1 的帧不遍历全场。

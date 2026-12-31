@@ -25,9 +25,12 @@ impl CommandFeedback {
     }
     /// 三种原反馈保持同一个世界节点和521B70跟随消费者。
     fn play_clip(clip:&EffectClip,world:&mut ObjectWorld,identity:[u16;2],position:[i32;3],height:i32,floating:i32,offset:[i32;2],now:i32)->Result<()> {
-        let mut effect=clip.following(now,position,[offset[0],offset[1].wrapping_sub(floating),height],true)?;
+        let mut effect=clip.AddDrawOnlyAniFromParent(now,position,[offset[0],offset[1].wrapping_sub(floating),height],true)?;
         // 51F090 的引用对象是来源本体，第六参数零将新图形插到来源之后。
-        effect.reference=Some(GraphicReference{object:GraphicObject::Network(identity),before:false});
+        crate::global::animation::AddObjectTarget(&mut effect, Some(GraphicReference {
+            object: GraphicObject::Network(identity),
+            before: false,
+        }));
         world.effects.push(effect);
         Ok(())
     }

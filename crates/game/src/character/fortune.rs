@@ -1,4 +1,6 @@
 //! 5924D0、593650：世界坐标上的硬币先独立播放，角色的定时附着在结束时间之后结算一次。
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{equipment_effects::EquipmentEffects, grab::Grab, state::CharacterState};
 use crate::{jobs::player::PlayerCharacter, numeric::truncate_i32, passive_object::EffectClip};
 use anyhow::Result;
@@ -84,7 +86,7 @@ impl EquipmentEffects {
         now: i32,
     ) -> Result<()> {
         let r = &mut player.runtime;
-        if r.controlling {
+        if IsMyControlObject(r) {
             let amount = truncate_i32(f64::from(r.attributes.integer("[hp max]")?) * loss);
             r.request_hp(r.hp.value.wrapping_sub(amount), true)?;
         }
@@ -96,17 +98,17 @@ impl EquipmentEffects {
             None,
             now,
         )?;
-        if r.controlling && Grab::eligible(r) {
-            let (state, args) = if r.airborne_for_hit() || r.action.state == CharacterState::Damage
-            {
-                (CharacterState::Damage, vec![4, 0, 1, 200, 200])
-            } else {
-                (
-                    CharacterState::Knockback,
-                    vec![4, 100, (r.damage.random_value() % 2) as i32],
-                )
-            };
-            r.queue.request(state, args, 3, r.controlling, false);
+        if IsMyControlObject(r) && Grab::eligible(r) {
+            let (state, args) =
+                if r.airborne_for_hit() || GetState(&r.action) == CharacterState::Damage {
+                    (CharacterState::Damage, vec![4, 0, 1, 200, 200])
+                } else {
+                    (
+                        CharacterState::Knockback,
+                        vec![4, 100, (r.damage.random_value() % 2) as i32],
+                    )
+                };
+            AddSetStatePacketActiveObject(&mut r.queue, state, args, 3, r.controlling);
         }
         r.resources.play("THUNDER_STRIKE");
         Ok(())

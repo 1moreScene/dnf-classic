@@ -1,4 +1,7 @@
 //! 610710 登记的场地机关。生成者保留 MAP 行号，子物件使用控制席位的实例号。
+use crate::global::motion::IsMovablePosCollisionObject;
+use crate::global::object::{GetXPos, GetZPos, IsMyControlObject};
+use crate::global::status::{IsSetActiveStatus, IsValidActiveStatus};
 use super::*;
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, WarningData};
 
@@ -178,7 +181,7 @@ impl PassiveObject {
         if self.kind() != Some(Breakable::WindShaker) {
             return Ok(false);
         }
-        let side = usize::from((x >= self.position()[0]) == self.motion.right);
+        let side = usize::from((x >= GetXPos(self)) == self.motion.right);
         let hp = &mut self.stage.field.gems[side];
         if *hp <= 0 || amount <= 0 {
             return Ok(true);
@@ -186,7 +189,7 @@ impl PassiveObject {
         *hp = hp.saturating_sub(amount);
         if *hp <= 0 {
             let layer = 4 - side as i32;
-            self.attached.retain(|a| a.layer != layer);
+            AttachedAnimation::removeLayerAnimation(&mut self.attached, layer);
             self.attach_slots(now, &[(4 + side, layer)])?;
             if let Some(p) = &self.definition.document.destroy_particle {
                 self.outputs.push((
@@ -585,14 +588,13 @@ impl FieldContact {
 
     /// 631850 给角色同一份 CNSlowAndLowJump，6319E4 以 6Fh 挂接，离池时随接触记录撤销。
     pub fn status_changes(&self) -> &'static [dnf_pvf::equipment::ChangeStatus] {
-        use dnf_pvf::equipment::ChangeStatus;
         if self.swamp.is_none() {
             return &[];
         }
-        &[
-            ChangeStatus { kind: 11, percent: true, value: -40. },
-            ChangeStatus { kind: 8, percent: true, value: -40. },
-        ]
+        const { &[
+            crate::global::status::CreateChangeStatus(11, true, -40.),
+            crate::global::status::CreateChangeStatus(8, true, -40.),
+        ] }
     }
 
     /// 631850 先写移动与跳跃两项百分比，只有 211 类型再各乘 0.5。
@@ -657,17 +659,18 @@ impl FieldContact {
         }
         changes.extend(self.swamp_changes(false));
         if let Some((id, status, level)) =
-            self.swamp_request(walking, actor.controlling, actor.position()[2], now)
+            self.swamp_request(walking, IsMyControlObject(actor), GetZPos(actor), now)
         {
             let kind = ActiveStatus::from_id(status)?;
-            if !actor.has_active_status(kind) {
+            if !IsValidActiveStatus(actor, kind) {
                 let mut slot = kind.parameters(
                     &actor.resources.statuses.table,
                     level,
                     actor.queue.object_flags,
                 );
                 slot.probability = 100.;
-                actor.try_active_status(
+                IsSetActiveStatus(
+                    actor,
                     &slot,
                     ActiveStatusSource {
                         identity: Some(id),
@@ -690,7 +693,7 @@ impl FieldContact {
         };
         self.winds
             .retain(|source, _| fans().any(|o| o.local_identity() == *source));
-        if actor.controlling {
+        if IsMyControlObject(actor) {
             for fan in fans() {
                 let last = self.winds.entry(fan.local_identity()).or_insert(now);
                 let d = &fan.definition.document.int_data;
@@ -701,7 +704,7 @@ impl FieldContact {
                 let mut foot = actor.collision_footprint();
                 foot.position[0] += if fan.motion.right { dx } else { -dx };
                 foot.position[1] += dy;
-                if map.can_place_character(&foot, actor.floating_height, &[]) {
+                if IsMovablePosCollisionObject(map, &foot, actor.floating_height, &[]) {
                     actor.physics.axes[0].position = foot.position[0] as f32;
                     actor.physics.axes[1].position = foot.position[1] as f32;
                 }

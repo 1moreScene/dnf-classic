@@ -1,4 +1,5 @@
 //! 确定性离屏输入回放；所有命令调用公开控件接口，不控制桌面或实际剪贴板。
+use crate::global::window::{SetEnableControl, SetVisibleControl};
 use crate::{
     assets::Assets,
     canvas::Canvas,
@@ -108,8 +109,8 @@ pub fn execute(
                 let id = target(scene, event)?;
                 let value = event["value"].as_bool().context("event value missing")?;
                 match string(event, "type")? {
-                    "disabled" => scene.set_disabled(id, value)?,
-                    "visible" => scene.set_visible(id, value)?,
+                    "disabled" => SetEnableControl(scene, id, !(value))?,
+                    "visible" => SetVisibleControl(scene, id, value)?,
                     _ => scene.set_checked(id, value)?,
                 }
             }

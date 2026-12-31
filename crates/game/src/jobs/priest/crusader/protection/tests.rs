@@ -203,7 +203,7 @@ fn priest_protection_shield_flip_frames() -> Result<()> {
             .animation;
         let mut clock = original.clone();
         for n in 0..8 {
-            clock.set_frame(n)?;
+            clock.setCurrentFrame(n)?;
             assert_eq!(clock.current_flip_type(), (n < 3).then_some(3));
         }
         clock.restart(1000)?;
@@ -352,8 +352,8 @@ fn priest_protection_weapons_and_equalization() -> Result<()> {
         p.change_weapon(&a, &doc, kind)?;
         t.change_weapon(&a, &doc, kind)?;
         for placed in [false, true] {
-            p.runtime.skill_effects.priest_13 = placed;
-            t.runtime.skill_effects.priest_13 = placed;
+            p.runtime.resources.motions.setCarryWeapon(!placed);
+            t.runtime.resources.motions.setCarryWeapon(!placed);
             snapshot.clone().apply(&mut t.runtime, 0)?;
             assert_eq!(
                 t.runtime

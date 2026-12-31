@@ -1,4 +1,5 @@
 //! 组织 578430 的对象扫描、5E5090 的进入和 5E4C90 的离开通知。
+use crate::global::status::IsValidActiveStatus;
 mod source;
 pub(crate) use source::{SourceAuraGroup,SourceAuraGroups};
 use super::*;
@@ -105,7 +106,8 @@ impl AuraChanges {
     pub(crate) fn source(&mut self, r: &CharacterRuntime, mode: i32) {
         self.owner = r.network_identity;
         self.mode = mode;
-        self.confused = r.has_active_status(crate::character::active_status::ActiveStatus::Confuse);
+        self.confused =
+            IsValidActiveStatus(r, crate::character::active_status::ActiveStatus::Confuse);
     }
 
     /// 4FB700 的附加修改入口在卡赞、普戾蒙、恐惧光环的附加表上均为 5F0CD0 空实现。
@@ -528,27 +530,14 @@ pub(crate) fn scan_due(last: &mut Option<i32>, now: i32, interval: i32) -> bool 
 
 /// 408580、4A6CE0 的对象距离。AFF6DE 与范围扫描都调用对象虚表 +8，第二参数为零。
 pub fn object_distance(from: [i32; 3], to: [i32; 3]) -> i32 {
-    truncate_i32(f64::from(distance_squared(from, to, false)).sqrt())
-}
-
-/// 408580 的末参为一时 4A6CEA 取 D16E78 的 1.0，不使用场景纵深倍率。
-pub(crate) fn planar_distance(from:[i32;3], to:[i32;3])->i32 {
-    truncate_i32(f64::from(distance_squared(from,to,true)).sqrt())
+    crate::global::motion::GetDistanceObject(from, to, false)
 }
 
 /// 原距离向零截断后才比较上限，等价于平方小于下一整数的平方。保留 32 位回绕。
 pub fn object_in_range(from: [i32; 3], to: [i32; 3], radius: i32) -> bool {
-    let square = distance_squared(from, to, false);
+    let square = crate::global::motion::distance_squared(from, to, false);
     // 负平方的平方根是 NaN，经 C5C294 取低 32 位为 0。因此非负半径也包含该分支。
     radius >= 0 && i64::from(square) < (i64::from(radius) + 1).pow(2)
-}
-
-/// 4A6CE0 先修正纵轴，Z 高度由各技能单独判断。
-fn distance_squared(from: [i32; 3], to: [i32; 3], planar:bool) -> i32 {
-    let x = to[0].wrapping_sub(from[0]);
-    let dy=to[1].wrapping_sub(from[1]);
-    let y = if planar {dy} else {truncate_i32(f64::from(dy) / (29. * f64::from(0.01f32)))};
-    x.wrapping_mul(x).wrapping_add(y.wrapping_mul(y))
 }
 
 /// 5B5FC0 按能力选择图标，A562F0 的物品分支直接传入帧号。
@@ -794,7 +783,11 @@ impl StatusProjection {
             for (kinds, value, percent) in [(0..=3, base, false), (42..=45, element, false), (10..=12, speed, true)] {
                 if value != 0 {
                     for kind in kinds {
-                        apply_status(a, &ChangeStatus { kind, percent, value: value as f32 })?;
+                        apply_status(a, &crate::global::status::CreateChangeStatus(
+                            kind,
+                            percent,
+                            value as f32,
+                        ))?;
                     }
                 }
             }

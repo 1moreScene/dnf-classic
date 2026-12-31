@@ -1,4 +1,5 @@
 //! 项目城镇自助领取窗。目录来自当前客户端的 EQU/STK，正式库存只接收频道通知。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory, window};
 use super::stack_number::{CNRDStackNumberSet, StackAction};
 use crate::{
@@ -301,7 +302,7 @@ impl ItemClaim {
                     assets,
                 )?;
                 scene.set_items(combo, items)?;
-                scene.set_disabled(combo, options.is_empty())?;
+                SetEnableControl(scene, combo, !(options.is_empty()))?;
                 offset += width + 3;
             }
         }
@@ -457,7 +458,7 @@ impl ItemClaim {
                 ],
                 12,
             )?;
-            scene.set_disabled(button, !scene.state(list)?.items[row].enabled)?;
+            SetEnableControl(scene, button, !(!scene.state(list)?.items[row].enabled))?;
         }
         layout::vertical_scroll(
             scene,

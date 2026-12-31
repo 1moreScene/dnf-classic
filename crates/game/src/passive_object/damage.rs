@@ -1,4 +1,5 @@
 //! 4AC520、4AC370、4AA9E0 和 4A9ED0。受击事件与耐久状态的收发是两条独立路径。
+use crate::global::object::GetYPos;
 use super::*;
 
 use crate::combat::damage_number::DamageNumber;
@@ -196,7 +197,7 @@ impl PassiveObject {
                 owner,
                 display: DamageNumber {
                     value: amount,
-                    position: [x, self.position()[1].wrapping_add(1), z],
+                    position: [x, GetYPos(self).wrapping_add(1), z],
                     flags: if previous < hp { 4 } else { 0 },
                 },
             });

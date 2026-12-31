@@ -1,4 +1,6 @@
 //! 圣职者的构造参数、职业状态与初始技能。
+use crate::global::animation::{GetCurrentAnimation, GetFrameStartTime};
+use crate::global::object::GetState;
 use super::{
     JumpFrames,
     basic::{ActionTable, Launch, initial_job},
@@ -54,7 +56,7 @@ pub(super) const TABLE: ActionTable = ActionTable {
         fall: 3,
         landing: 9,
     },
-    combo: &[1, 3, 6],
+    combo: crate::jobs::basic::AttackCancelFrames(&[1, 3, 6]),
     dash: 6,
     death: "PR_DIE",
     // 75D8B6 起的职业构造字段。
@@ -150,15 +152,11 @@ pub(super) fn swing(
         return Ok(false);
     }
     let scale = [0.84, 0.74, 0.85, 0.89, 0.86][weapon.index()];
-    let (_, body) = r
-        .resources
-        .motions
-        .current()
-        .context("missing antiair upper")?;
+    let (_, body) = GetCurrentAnimation(&r.resources.motions).context("missing antiair upper")?;
     let elapsed = body
         .frame_start_ms
         .wrapping_add(body.frame_elapsed_ms())
-        .wrapping_sub(body.frame_time_ms(3));
+        .wrapping_sub(GetFrameStartTime(body, 3));
     effects.attach(r, scale, elapsed.max(0))?;
     Ok(true)
 }
@@ -166,8 +164,8 @@ pub(super) fn swing(
 /// 774D48..774EED 的初始 +3350=0 分支。末击首帧的 PR_4ATK0 由主体 ANI 提交。
 pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
     let res = &mut r.resources;
-    match r.action.state {
-        CharacterState::NormalAttack => match r.action.attack_index {
+    match GetState(&r.action) {
+        CharacterState::NormalAttack => match r.action.getAttackIndex() {
             0 => {
                 res.play("R_PR_ATK_01");
                 res.play("R_PUNCH12");

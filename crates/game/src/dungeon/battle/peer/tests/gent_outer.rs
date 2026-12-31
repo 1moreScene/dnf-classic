@@ -628,8 +628,14 @@ fn antberr_gent_outer_self_hit() -> Result<()> {
             origin: pos.map(|n| n as f32),
             size: [1.; 3],
         };
-        let packet = hit::contact_packet(&mut p, [net, 101], root, bounds, false);
-        let body = hit::contact_packet(&mut p, root, root, bounds, false);
+        let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+            &mut p,
+            [net, 101],
+            root,
+            bounds,
+        );
+        let body =
+            crate::global::network::SendHitObjectPacketWithNoStuck(&mut p, root, root, bounds);
         assert!(!b.monster_hit(&mut p, 11, &body, 0)?);
         assert!(!b.monster_hit(&mut p, 22, &packet, 0)?);
         b.resolve_projectiles(0, 1, &mut p, 0, true)?;

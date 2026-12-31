@@ -1,4 +1,6 @@
 //! 4BA9B0 → 4BF9E0 → 4C4000 → CNRDActiveStatus。每个活动对象持有独立的十八个槽。
+use crate::global::object::IsMyControlObject;
+use crate::global::status::{IsValidActiveStatus, ReleaseActiveStatus, sendSetActiveStatusPacket};
 mod action;
 mod damage;
 mod effects;
@@ -98,7 +100,7 @@ impl CNRDActiveStatus {
     pub fn index_of(&self, parent: Option<[u16; 2]>) -> usize {
         self.instances
             .iter()
-            .position(|s| s.source.parent.or(s.source.identity) == parent)
+            .position(|s| s.source.parent.or(crate::global::status::GetAppendageAttacker(s)) == parent)
             .unwrap_or(self.instances.len())
     }
     /// 4C6A20 的槽暂停查询。
@@ -309,7 +311,7 @@ impl ActiveStatuses {
         let mut kinds=Vec::new();
         while mask!=0 {
             let slot=&self.slots[mask.trailing_zeros() as usize];
-            if slot.instances.first().is_some_and(|entry|entry.source.parent.or(entry.source.identity)==Some(owner)) {
+            if slot.instances.first().is_some_and(|entry|entry.source.parent.or(crate::global::status::GetAppendageAttacker(entry))==Some(owner)) {
                 if let Ok(kind)=ActiveStatus::from_id(mask.trailing_zeros() as i32) {kinds.push(kind);}
             }
             mask&=mask-1;
@@ -554,7 +556,7 @@ impl CharacterRuntime {
         duration: Option<i32>,
         source: ActiveStatusSource,
     ) -> Result<bool> {
-        if !self.controlling || self.hp.dead {
+        if !IsMyControlObject(self) || self.hp.dead {
             return Ok(false);
         }
         let Some(slot) = self.resources.statuses.registered_status(
@@ -577,7 +579,7 @@ impl CharacterRuntime {
         slot: &AttackActiveStatus,
         source: ActiveStatusSource,
     ) -> Result<bool> {
-        if !self.controlling || self.hp.dead || slot.status == 18 || slot.level <= 0 {
+        if !IsMyControlObject(self) || self.hp.dead || slot.status == 18 || slot.level <= 0 {
             return Ok(false);
         }
         let kind = ActiveStatus::from_id(slot.status)?;
@@ -590,7 +592,7 @@ impl CharacterRuntime {
         if chance * 100. <= (self.damage.random_value() % 10000) as f64 {
             return Ok(false);
         }
-        self.request_active_status(slot, source)
+        sendSetActiveStatusPacket(self, slot, source)
     }
     /// +428 先应用控制端对象，再输出 0E。脚本整数保留全宽，短整数只在报文边界截取。
     pub fn request_active_status(
@@ -599,7 +601,7 @@ impl CharacterRuntime {
         source: ActiveStatusSource,
     ) -> Result<bool> {
         // 6C12F0 的等级零解除在死亡离场仍走4BF9E0；+42C拒绝新异常不应截走原0E解除通知。
-        if !self.controlling || self.hp.dead && slot.level>0 && slot.duration>0 {
+        if !IsMyControlObject(self) || self.hp.dead && slot.level > 0 && slot.duration > 0 {
             return Ok(false);
         }
         let target = self
@@ -747,7 +749,7 @@ impl CharacterRuntime {
             if level > 0
                 && duration > 0
                 && matches!(kind, WeaponBreak | ArmorBreak)
-                && self.controlling
+                && IsMyControlObject(self)
                 && self.queue.object_flags & 0x111 == 0x111
             {
                 self.request_status_wear(kind, parameters[0]);
@@ -759,8 +761,8 @@ impl CharacterRuntime {
     /// 4BAA90 对所有仍生效的状态逐槽执行结束，控制端需要同步时走原请求。
     pub fn clear_active_statuses(&mut self, notify: bool) -> Result<()> {
         for kind in ActiveStatus::ALL {
-            if self.has_active_status(kind) {
-                self.remove_active_status(kind, notify)?;
+            if IsValidActiveStatus(self, kind) {
+                ReleaseActiveStatus(self, kind, notify)?;
             }
         }
         Ok(())
@@ -768,7 +770,8 @@ impl CharacterRuntime {
     /// 单槽解除与原等级零的请求完全共用结束入口。
     pub fn remove_active_status(&mut self, kind: ActiveStatus, notify: bool) -> Result<bool> {
         if notify {
-            self.request_active_status(
+            sendSetActiveStatusPacket(
+                self,
                 &AttackActiveStatus {
                     status: kind as i32,
                     ..Default::default()
@@ -782,7 +785,7 @@ impl CharacterRuntime {
     /// 原 525F40 改写属性后经 +36C 统一刷新，动作由 +2A0 请求和接收入口负责。
     fn refresh_active_statuses(&mut self) -> Result<()> {
         self.refresh_base_attributes()?;
-        self.movement.direction_request_blocked = self.has_active_status(ActiveStatus::Hold);
+        self.movement.direction_request_blocked = IsValidActiveStatus(self, ActiveStatus::Hold);
         Ok(())
     }
 }

@@ -140,7 +140,7 @@ fn gunner_switch_napalm_and_photon() -> Result<()> {
                     );
                     assert!(actor.can_change_equipment(9));
                     assert!(actor.runtime.skill_effects.shooting_cast.is_none());
-                    assert_eq!(actor.weapon_sub_type(), kind.1 as i32);
+                    assert_eq!(actor.getWeaponSubType(), kind.1 as i32);
                 }
             }
         }

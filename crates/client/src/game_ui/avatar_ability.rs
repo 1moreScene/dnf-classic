@@ -1,4 +1,5 @@
 //! 130 号装扮属性设置窗口，单件领取沿用原下拉项编号和属性文字。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory, window};
 use crate::{
     assets::Assets,
@@ -309,7 +310,7 @@ impl GameUi {
                 scene.set_items(combo, w.choices.clone())?;
             }
             scene.set_text(combo, &prompt, font)?;
-            scene.set_disabled(combo, !enabled)?;
+            SetEnableControl(scene, combo, !(!enabled))?;
         }
         let accept = layout::numbered_button(
             scene,
@@ -320,7 +321,11 @@ impl GameUi {
             [x + 89, y + 368],
             12,
         )?;
-        scene.set_disabled(accept, !w.choices.is_empty() && w.selection.is_none())?;
+        SetEnableControl(
+            scene,
+            accept,
+            !(!w.choices.is_empty() && w.selection.is_none()),
+        )?;
         layout::numbered_button(
             scene,
             assets,

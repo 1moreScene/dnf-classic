@@ -1,4 +1,7 @@
 //! CNSpirit 829110…82A1D3：具体属性对应的四种创建载荷。接收者用技能表复算。
+use crate::global::attack::{SetAddWeaponDamage, SetCurrentAttackBonusRate};
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetPower, GetSkill, GetSkillLevel};
 use super::*;
 use dnf_protocol::peer::{StationaryObjectPacket, WarningData, passive_network};
 
@@ -16,12 +19,12 @@ pub(crate) struct Sacrifice {
 
 /// 8295D3、829AC1、829235、829EC5。所有窄字段保留原始宽度，异常等级按浮点传输。
 fn payload(r: &CharacterRuntime, id: i32, m: &mut SkillModifierChain) -> Option<(i32, Vec<u8>)> {
-    let s = r.skills.skills.get(&id).filter(|s| s.level > 0)?;
+    let s = GetSkill(&r.skills, id).filter(|s| s.level > 0)?;
     // 829F23 保存直接来源转成的角色。雷沃斯的 L1 和 L2…L5 共用它，
     // 829EE4 的 L0 索敌距离在构造预警前单独读取，仍不带所有者。
     let use_caster = id == 54;
-    let bonus = s.attack_percent(1, if use_caster { Some(m) } else { None }) - 100;
-    let mut level = |col| s.level_data(col, s.level, if use_caster { Some(m) } else { None });
+    let bonus = GetAttackBonusRate(s, 1, if use_caster { Some(m) } else { None }) - 100;
+    let mut level = |col| GetLevelData(s, col, s.level, if use_caster { Some(m) } else { None });
     let mut b = Vec::new();
     match id {
         51 | 53 => {
@@ -58,11 +61,10 @@ fn mark_attack(
     on_hit: bool,
     m: &mut SkillModifierChain,
 ) -> Option<(i32, i16)> {
-    let skill = r.skills.skills.get(&50).filter(|s| s.level > 0)?;
+    let skill = GetSkill(&r.skills, 50).filter(|s| s.level > 0)?;
     let col = i32::from(on_hit);
-    let percent = skill.attack_percent(2 + col, Some(m));
-    let fixed = skill
-        .fixed_damage(6 + col, Some(m))
+    let percent = GetAttackBonusRate(skill, 2 + col, Some(m));
+    let fixed = GetPower(skill, 6 + col, Some(m))
         .wrapping_mul(100)
         .checked_div(percent)?;
     Some((fixed, percent.wrapping_sub(100) as i16))
@@ -166,7 +168,7 @@ impl PlayerCharacter {
                         .context("missing Naias sacrifice PTL")?
                         .clone();
                     doc.rotation[0] = rotation;
-                    doc.life = Some(s.level_data(0, s.level, None));
+                    doc.life = Some(GetLevelData(s, 0, s.level, None));
                     let p = PassiveObjectPacket {
                         owner: owner.unwrap_or([u16::MAX, 0]),
                         identity: [u16::MAX, 0],
@@ -214,7 +216,7 @@ impl PlayerCharacter {
         contact: Option<crate::collision::CollisionBox>,
         now: i32,
     ) -> Result<()> {
-        if !self.runtime.controlling {
+        if !IsMyControlObject(&self.runtime) {
             return Ok(());
         }
         let Some(mark) = self.take_mark_contact(target, position, contact, now) else {
@@ -244,7 +246,7 @@ impl PlayerCharacter {
     /// 5D9BC6 先检查时钟，5D9BDB 再过滤受体控制权。旁观端也必须推进，以便下一帧接管。
     pub fn advance_mark_timer(&mut self, now: i32) {
         if let Some(mark) = self.mage.as_mut().and_then(|m| m.support.mark.as_mut()) {
-            mark.timer.check(now);
+            mark.timer.isOnEvent(now);
         }
     }
 
@@ -279,7 +281,7 @@ impl PlayerCharacter {
             }
             hit
         } else {
-            if !mark.timer.check(now) {
+            if !mark.timer.isOnEvent(now) {
                 return None;
             }
             crate::collision::CollisionBox {
@@ -385,8 +387,8 @@ impl MarkContact {
     /// 6BE9D0 追加字段写入本次攻击副本，未覆盖的部分仍沿用原 ATK。
     pub fn configure(&self, attack: &mut crate::attack::AttackInfo) {
         let b = &self.0.data;
-        attack.weapon_damage_apply = b[18] != 0;
-        attack.damage_bonus = i32::from(i16::from_le_bytes([b[19], b[20]]));
+        SetAddWeaponDamage(attack, b[18] != 0);
+        SetCurrentAttackBonusRate(attack, i32::from(i16::from_le_bytes([b[19], b[20]])));
         attack.damage_rate_percent = f32::from_le_bytes([b[21], b[22], b[23], b[24]]);
     }
 
@@ -447,7 +449,7 @@ impl Support {
         let Some(t) = self.templates.get(&id) else {
             return Ok(false);
         };
-        let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             return Ok(false);
         };
         let mut doc = t.particle.as_deref().context("missing summon PTL")?.clone();
@@ -455,7 +457,7 @@ impl Support {
             if p.parameter != 0 || !p.data.is_empty() {
                 return Ok(false);
             }
-            doc.life = Some(s.level_data(5, s.level, Some(m)));
+            doc.life = Some(GetLevelData(s, 5, s.level, Some(m)));
         } else {
             let angle = i32::from(p.motion.rotation[0]);
             if !(0..360).contains(&angle)
@@ -467,7 +469,7 @@ impl Support {
                 return Ok(false);
             }
             doc.rotation[0] = angle;
-            doc.life = Some(s.level_data(0, s.level, None));
+            doc.life = Some(GetLevelData(s, 0, s.level, None));
         }
         if moving::movement(&doc, p.motion.position, p.motion.right)? != p.motion {
             return Ok(false);
@@ -521,7 +523,7 @@ impl Support {
                 return Ok(false);
             }
         } else {
-            if !r.skills.skills.get(&49).is_some_and(|s| s.level > 0) {
+            if GetSkillLevel(&r.skills, 49) <= 0 {
                 return Ok(false);
             }
             let Some((value, bytes)) = payload(r, id, m) else {

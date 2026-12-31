@@ -1,10 +1,11 @@
 //! 46D227..46D318 读取三种增益，复用已有的受击覆盖、防御响应和跟随动画。
+use crate::global::animation::{CreateAnimation, ProcAnimation};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState};
 use super::super::{movement::MovementDirection, state::CharacterState};
 use crate::{
-    animation::{AnimationClip, CNRDAnimation},
+    animation::AnimationClip,
     jobs::player::{FollowingEffect, PlayerCharacter},
-    numeric::truncate_i32,
-    random::interpolate_range,
 };
 use anyhow::Result;
 use dnf_pvf::{Archive, ani::Animation};
@@ -12,9 +13,9 @@ use dnf_pvf::{Archive, ani::Animation};
 pub const CAMOUFLAGE: &str = "common/commoneffect/animation/camouflage.ani";
 pub const DECAMOUFLAGE: &str = "common/commoneffect/animation/decamouflage.ani";
 /// 4BEDCE..4BEE71 的角色、怪物共同透明度消费者，同队和自身保留至少一百二十八。
-pub(crate) fn camouflage_alpha(start:i32,now:i32,ally:bool)->u8 {
-    let value=truncate_i32(interpolate_range(255.,0.,now.wrapping_sub(start),1000)) as u8;
-    if ally{value.max(128)}else{value}
+pub(crate) fn camouflage_alpha(start: i32, now: i32, ally: bool) -> u8 {
+    let value = GetUniformVelocity(255., 0., now.wrapping_sub(start), 1000) as u8;
+    if ally { value.max(128) } else { value }
 }
 /// 4BE267 的消息 1 同时用于装备和技能。4BE277 以 FF000000 覆盖颜色 64FFFFFF。
 pub(crate) const PROTECTION_ALPHA: u8 = 0x64;
@@ -105,24 +106,33 @@ impl EquipmentBuffs {
         player.flush_super_armor()?;
         player.advance_super_armor_at(now)?;
         // 6D8D50 与 472AE0 复用 +520。毒雾退出时不能清除仍有效的装备计时。
-        let c=&mut player.runtime.common_skills;
-        if player.runtime.hp.dead || c.camouflage_until.is_some_and(|end|now.wrapping_sub(end)>=0) {c.camouflage_until=None;}
-        let mist=(c.camouflage_until.is_some() || player.mist_hidden()) && matches!(player.runtime.action.state,CharacterState::Standing|CharacterState::Jump|CharacterState::Running);
+        let c = &mut player.runtime.common_skills;
+        if player.runtime.hp.dead
+            || c.camouflage_until
+                .is_some_and(|end| now.wrapping_sub(end) >= 0)
+        {
+            c.camouflage_until = None;
+        }
+        let mist = (c.camouflage_until.is_some() || player.mist_hidden())
+            && matches!(
+                GetState(&player.runtime.action),
+                CharacterState::Standing | CharacterState::Jump | CharacterState::Running
+            );
         let r = &mut player.runtime;
-        let path = self.advance_camouflage(now, r.action.state, r.throw_hidden||mist);
+        let path = self.advance_camouflage(now, GetState(&r.action), r.throw_hidden || mist);
         r.defense.protected = self.protected();
         player.effects.camouflaged = self.visible_since.is_some();
         player.effects.equipment_alpha = self.alpha(now, true);
         if let Some(path) = path {
             let clip = AnimationClip::from_animation(&Animation::parse(&pvf.read(path)?)?)?;
-            let mut animation = CNRDAnimation::new(clip.into(), now)?;
-            animation.advance(now)?;
+            let mut animation = CreateAnimation(clip.into(), now)?;
+            ProcAnimation(&mut animation, now)?;
             player.effects.following.push(FollowingEffect {
                 path: path.to_owned(),
                 animation,
                 variation: [0; 2],
                 offset: [0; 3],
-                mirrored: r.resources.facing == MovementDirection::Left,
+                mirrored: GetDirection(&r.resources) == MovementDirection::Left,
             });
         }
         Ok(())

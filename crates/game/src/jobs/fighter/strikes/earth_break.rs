@@ -1,10 +1,17 @@
 //! 6F3E9F、6E475A 的跃进与两次 4FA8F0。命中、附层、翻转和结束沿用 CNEarthBreak。
+use crate::global::animation::GetFrameStartTime;
+use crate::global::motion::{FindLastMovablePos, GetUniformVelocity};
+use crate::global::object::{GetDirection, GetState, GetZPos, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     action::{Command, Key},
     numeric::truncate_i32,
     passive_object::{ObjectDefinition, ObjectSpawn, StationaryCreation},
-    random::{interpolate_curve, interpolate_range},
+    random::interpolate_curve,
 };
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, passive_network};
 use std::sync::Arc;
@@ -59,30 +66,27 @@ impl EarthBreak {
         req: ActionEntryRequest,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&EARTH)
+        let s = GetSkill(&r.skills, EARTH)
             .filter(|s| s.level > 0)
             .context("unlearned EarthBreak")?;
         self.distance = [
-            s.static_data(0, Some(m)),
+            GetIntData(s, 0, Some(m)),
             match vertical {
-                2 => -s.static_data(2, Some(m)),
-                3 => s.static_data(2, Some(m)),
+                2 => -GetIntData(s, 2, Some(m)),
+                3 => GetIntData(s, 2, Some(m)),
                 _ => 0,
             },
-            s.static_data(1, Some(m)),
+            GetIntData(s, 1, Some(m)),
         ];
         self.start = r.position();
-        self.recovery = s.level_data(4, s.level, Some(m));
+        self.recovery = GetLevelData(s, 4, s.level, Some(m));
         self.landed = false;
         self.received = [false; 2];
         self.peer_position = None;
         basic::begin_extra(r, 66, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, req)?;
         r.resources.play("FT_JUMP");
         Ok(())
@@ -90,22 +94,19 @@ impl EarthBreak {
 
     /// 6E4907..6E4A49 的附加区。内圈的 FLOAT 是减一百的百分数，外圈写固定伤害。
     fn data(r: &CharacterRuntime, m: &mut SkillModifierChain, index: usize) -> Result<[u8; 9]> {
-        let s = r
-            .skills
-            .skills
-            .get(&EARTH)
+        let s = GetSkill(&r.skills, EARTH)
             .filter(|s| s.level > 0)
             .context("EarthBreak not learned")?;
         let mut data = [0; 9];
         let amount = if index == 0 {
             data[0] = 1;
-            s.attack_percent(0, Some(m)).wrapping_sub(100)
+            GetAttackBonusRate(s, 0, Some(m)).wrapping_sub(100)
         } else {
-            s.fixed_damage(1, Some(m))
+            GetPower(s, 1, Some(m))
         };
         data[1..5].copy_from_slice(&(amount as f32).to_le_bytes());
-        data[5..7].copy_from_slice(&(s.level_data(2, s.level, Some(m)) as u16).to_le_bytes());
-        data[7..9].copy_from_slice(&(s.level_data(3, s.level, Some(m)) as u16).to_le_bytes());
+        data[5..7].copy_from_slice(&(GetLevelData(s, 2, s.level, Some(m)) as u16).to_le_bytes());
+        data[7..9].copy_from_slice(&(GetLevelData(s, 3, s.level, Some(m)) as u16).to_le_bytes());
         Ok(data)
     }
 
@@ -160,23 +161,19 @@ impl EarthBreak {
         let duration =
             truncate_i32(f64::from(body.clip.duration_ms()) / f64::from(body.speed_percent) * 100.);
         if !self.landed {
-            let [begin, apex, end] = [1, 2, 4].map(|i| body.frame_time_ms(i));
-            let right = r.resources.facing == Direction::Right;
+            let [begin, apex, end] = [1, 2, 4].map(|i| GetFrameStartTime(body, i));
+            let right = GetDirection(&r.resources) == Direction::Right;
             let sign = if right { 1 } else { -1 };
             if t < begin {
                 return Ok(());
             }
             if t < end {
                 for axis in 0..2 {
-                    let d = truncate_i32(interpolate_range(
-                        0.,
-                        self.distance[axis] as f32,
-                        t - begin,
-                        end - begin,
-                    ));
+                    let d =
+                        GetUniformVelocity(0., self.distance[axis] as f32, t - begin, end - begin);
                     let goal = self.start[axis].wrapping_add(if axis == 0 { d * sign } else { d });
                     r.physics.axes[axis].position =
-                        r.reachable_axis(axis, goal, map, objects) as f32;
+                        FindLastMovablePos(r, axis, goal, map, objects) as f32;
                 }
                 let height = self.distance[2] as f32;
                 let z = if t < apex {
@@ -191,7 +188,7 @@ impl EarthBreak {
             r.resources.play("FT_KMKANG");
             r.resources.play("FLAMES_EXPLOSION");
             r.physics.axes[2].position = 0.;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let [x, y, _] = r.position();
                 for (slot, index) in OBJECTS.into_iter().enumerate() {
                     if !w.permits_creation(r.network_identity.map(Key::Character), index.into()) {
@@ -209,15 +206,14 @@ impl EarthBreak {
                     self.spawn(r, w, slot, packet, false)?;
                 }
             }
-            if let Some(shake) = r.skills.skills.get(&EARTH).and_then(|s| s.shake_screen(-1)) {
+            if let Some(shake) = GetSkill(&r.skills, EARTH).and_then(|s| s.shake_screen(-1)) {
                 w.outputs
                     .push((0, r.position(), right, Command::Shake(shake)));
             }
             fx.attach_melee_range(r, 1., [0; 2], self.layer..self.layer + 1)?;
         }
-        if r.controlling && t >= duration.wrapping_add(self.recovery) {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if IsMyControlObject(r) && t >= duration.wrapping_add(self.recovery) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -226,11 +222,12 @@ impl EarthBreak {
 impl Strikes {
     /// 05 在该帧的 04 之前抵达。6E477B 第一帧开始插值前，起点应取控制席的地面位置。
     pub(in crate::jobs) fn sync_earth_origin(&mut self, r: &CharacterRuntime) {
-        if r.action.state.job::<State>() == Some(State::EarthBreak)
+        if GetState(&r.action).job::<State>() == Some(State::EarthBreak)
             && !self.earth.landed && self.earth.peer_position.is_none()
-            && r.position()[2] == 0
+            && GetZPos(r) == 0
             && let Some((_, body)) = r.resources.current_motion()
-            && body.frame_start_ms.wrapping_add(body.frame_elapsed_ms()) < body.frame_time_ms(1)
+            && body.frame_start_ms.wrapping_add(body.frame_elapsed_ms())
+                < GetFrameStartTime(body, 1)
         {
             self.earth.start = r.position();
         }
@@ -252,9 +249,9 @@ impl Strikes {
         let Some(owner) = r.network_identity else {
             return Ok(false);
         };
-        let right = r.resources.facing == Direction::Right;
-        if r.controlling
-            || r.action.state.job::<State>() != Some(State::EarthBreak)
+        let right = GetDirection(&r.resources) == Direction::Right;
+        if IsMyControlObject(r)
+            || GetState(&r.action).job::<State>() != Some(State::EarthBreak)
             || p.owner != Some(owner)
             || p.parameter != 0
             || p.identity[0] != passive_network(seat)
@@ -269,7 +266,7 @@ impl Strikes {
                 .iter()
                 .any(|o| o.network_identity() == Some(p.identity))
             || !w.permits_creation(Some(Key::Character(owner)), p.index.into())
-            || !r.skills.skills.get(&EARTH).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, EARTH) <= 0
             || p.data != EarthBreak::data(r, m, slot)?
         {
             return Ok(false);

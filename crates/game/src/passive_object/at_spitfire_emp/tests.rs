@@ -289,10 +289,10 @@ fn at_spitfire_emp_hit_and_optional_timer() -> Result<()> {
     assert!(!effect.right);
     o.apply_creation_data(&40000u16.to_le_bytes())?;
     let timer = o.additional.emp_timer.as_mut().unwrap();
-    assert!(!timer.check(0));
-    assert!(!timer.check(39999));
-    assert!(timer.check(40000));
-    assert!(!timer.check(40001));
+    assert!(!timer.isOnEvent(0));
+    assert!(!timer.isOnEvent(39999));
+    assert!(timer.isOnEvent(40000));
+    assert!(!timer.isOnEvent(40001));
     Ok(())
 }
 

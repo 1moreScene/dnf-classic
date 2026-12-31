@@ -33,9 +33,21 @@ fn noirpera_apc_fluorescent_parameters()->Result<()> {
             assert_eq!(object.attached.len(),1);assert_eq!(object.attached[0].layer,1);
             assert_eq!(object.attached[0].scale,object.body_scale());
             let original=attack.damage_reaction;
-            object.contact_human_armor(false,true);assert_eq!(object.attack.as_ref().unwrap().damage_reaction,original);
-            object.contact_human_armor(true,true);assert_eq!(object.attack.as_ref().unwrap().damage_reaction,0);
-            object.contact_human_armor(true,false);assert_eq!(object.attack.as_ref().unwrap().damage_reaction,original);
+            use crate::combat::{
+                hit_receive::AttackModifierPhase::{Before, After},
+                target_kind::{HitTarget, ObjectFlags},
+            };
+            // 保留原始三项断言，并验证同样的前后回调可用于怪物和角色，均不读取飓风的破招参数。
+            for (target, expected) in [
+                (HitTarget::Monster(&[]), original),
+                (HitTarget::Monster(&[18]), 0),
+                (HitTarget::Character(ObjectFlags::CHARACTER), 0),
+            ] {
+                object.contact_modifiers(Before, target, |_| panic!("不应查询破招"));
+                assert_eq!(object.attack.as_ref().unwrap().damage_reaction, expected);
+                object.contact_modifiers(After, target, |_| panic!("不应查询破招"));
+                assert_eq!(object.attack.as_ref().unwrap().damage_reaction, original);
+            }
         }
     }
     Ok(())

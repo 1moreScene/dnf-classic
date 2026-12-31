@@ -1,4 +1,6 @@
 //! CNSummonMonsterWithEffect 的前景绘制、出场粒子及声音。交付和计时只读取战斗层。
+use dnf_game::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
+use dnf_game::global::motion::GetUniformVelocity;
 use super::{Assets, Layer, MapScene, Result, Scene, ensure};
 use crate::{audio::SceneAudio, town::mobile::HEIGHT};
 use dnf_game::{
@@ -8,9 +10,7 @@ use dnf_game::{
         equipment_effects::summon::{Summon, Summons},
     },
     jobs::player::PlayerCharacter,
-    numeric::truncate_i32,
     particle_scene::GraphicSource,
-    random::interpolate_range,
 };
 use dnf_pvf::{
     Archive,
@@ -126,7 +126,7 @@ pub(super) fn draw_door(
     let view = scene.screen_view();
     let mut draw = |layer: usize, at: [i32; 2], clip: Option<[i32; 4]>| -> Result<()> {
         let (path, clock) = &summon.circle[layer];
-        if clock.finished {
+        if IsEnd(clock) {
             return Ok(());
         }
         let id = scene.add_control(
@@ -147,17 +147,16 @@ pub(super) fn draw_door(
     };
     let main = &summon.circle[0].1;
     draw(0, [x, y], None)?;
-    if !summon.in_battle && main.frame.is_some_and(|frame| frame >= 12) {
+    if !summon.in_battle && GetAnimationFrameIndex(main).is_some_and(|frame| frame >= 12) {
         let sign = if summon.right { 1 } else { -1 };
-        let start = main.frame_time_ms(12);
+        let start = GetFrameStartTime(main, 12);
         let elapsed = main.frame_start_ms + main.frame_elapsed_ms() - start;
-        let duration = main.frame_time_ms(14) - start;
-        let current = truncate_i32(interpolate_range(
+        let duration = GetFrameStartTime(main, 14) - start;
+        let current = GetUniformVelocity(
             (x - sign * 35) as f32,
             (x + sign * 100) as f32,
             elapsed,
-            duration,
-        ));
+            duration);
         // 549050 按屏幕矩形裁剪。Scene::set_clip 取相对原点，右边界随实际宽屏变化。
         let (left, right) = if summon.right {
             (x - 10, view.left + view.width)

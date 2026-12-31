@@ -1,4 +1,5 @@
 //! 博肯的公会登记与管理。会长、成员权限最终由频道校验。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, mail::editor};
 use crate::{
     assets::Assets,
@@ -1051,10 +1052,10 @@ impl GameUi {
                     [x + 140, y + dy],
                     12,
                 )?;
-                scene.set_disabled(button, w.pending)?;
+                SetEnableControl(scene, button, !(w.pending))?;
             }
             super::window::popup_buttons(scene, assets, font, rect, &[("guild:create", 21400)])?;
-            scene.set_disabled(scene.find("guild:create")?, w.pending)?;
+            SetEnableControl(scene, scene.find("guild:create")?, !(w.pending))?;
             scene.register_window(scene.id(scene.modal_start)?, 0, rect, [0; 4], true)?;
             scene.focus = Some(scene.find(if w.address_focus {
                 "guild:address"

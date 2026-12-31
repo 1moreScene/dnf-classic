@@ -1,4 +1,11 @@
 //! 7910B3、79B393 和 787290。剑的位置和依次取剑的下标是两张独立的表。
+use crate::global::animation::{
+    CreateAnimation, GetAniFrameNumber, GetAnimationFrameIndex, GetCustomAni,
+    GetFrameStartTime, IsEnd, ProcAnimation, SetCustomRotate, SetfRotateAngle,
+};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 use crate::character::action_effects::{CNDrawTail, FlashScreen};
 use crate::{
@@ -102,7 +109,7 @@ pub(super) struct HundredSword {
 
 /// 43F720 把整数端点按单精度传入公共插值。
 fn interpolate(a: i32, b: i32, t: i32, total: i32) -> i32 {
-    truncate_i32(interpolate_range(a as f32, b as f32, t, total))
+    GetUniformVelocity(a as f32, b as f32, t, total)
 }
 impl HundredSword {
     /// 7911C3 最后一把剑结束才回到起点。
@@ -122,7 +129,7 @@ impl HundredSword {
             [0, 250]
         };
         let angle = ((id as i32 * 15 + 7 + arc) % 360) as f64;
-        let angle = angle.to_radians();
+        let angle = crate::global::math::ToRadian(angle);
         let (sin, cos) = angle.sin_cos();
         let dx = truncate_i32(f64::from(cos as f32) * f64::from(radius));
         let dy =
@@ -173,9 +180,9 @@ impl HundredSword {
         angle: f32,
     ) -> Result<()> {
         let source = &fx.animations[source];
-        let mut animation = CNRDAnimation::new(source.animation.clip.clone(), now)?;
-        animation.advance(now)?;
-        animation.rotation = angle;
+        let mut animation = CreateAnimation(source.animation.clip.clone(), now)?;
+        ProcAnimation(&mut animation, now)?;
+        SetfRotateAngle(&mut animation, angle);
         fx.stationary.push(StationaryEffect {
             behind_body: false,
             slot: None,
@@ -199,14 +206,11 @@ impl HundredSword {
         let now = r.resources.now_ms;
         let from = r.position();
         let kind = WEAPONS[ORDER[self.taken - 1]];
-        let motion = r
-            .resources
-            .motions
-            .body_motion(ActionMotion::Extra, 81 + MOTION[kind])
+        let motion = GetCustomAni(&r.resources.motions, 81 + MOTION[kind])
             .context("missing slash motion")?;
         let mut clock = r.resources.motions.snapshot_frame(motion, 0, now)?;
-        clock.rotation = self.rotation;
-        let mirrored = r.resources.facing == Direction::Left;
+        SetfRotateAngle(&mut clock, self.rotation);
+        let mirrored = GetDirection(&r.resources) == Direction::Left;
         let mut attached = vec![];
         for i in 0..COUNT[kind] {
             let name = format!(
@@ -234,7 +238,7 @@ impl HundredSword {
         let mut center = self.center;
         center[2] = 75;
         // 792A39..792AFA 在剑阵中心仍可见时提交 cover 层闪光。
-        fx.flashes.push(FlashScreen {
+        crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
             origin: center,
             start: now,
             spans: [50, 0, 50],
@@ -330,7 +334,7 @@ impl HundredSword {
         }
         let distance = f64::from(2 * elapsed + 150);
         for (tail, (dx, dz, angle)) in fx.tails.iter_mut().zip(RAYS) {
-            let (sin, cos) = f64::from(angle).to_radians().sin_cos();
+            let (sin, cos) = crate::global::math::ToRadian(f64::from(angle)).sin_cos();
             tail.advance([
                 x + sign * truncate_i32(f64::from(dx) + distance * cos),
                 y,
@@ -353,8 +357,8 @@ impl HundredSword {
             while i < fx.stationary.len() {
                 let layer = &mut fx.stationary[i];
                 let id = layer.slot;
-                layer.animation.advance(now)?;
-                if layer.animation.finished && id.is_none()
+                ProcAnimation(&mut layer.animation, now)?;
+                if IsEnd(&layer.animation) && id.is_none()
                     || id.is_some_and(|id| ORDER[..self.taken].contains(&id))
                 {
                     fx.stationary.remove(i);
@@ -429,11 +433,11 @@ impl HundredSword {
                 let mut clip = source.animation.clip.clone();
                 if *name == "light2" {
                     // 64475B 动作槽一的首帧延迟取施放者准备动作第 4 至 11 帧的实际间隔。
-                    Arc::make_mut(&mut clip).frames[0].delay_ms = self.light_time;
+                    crate::global::animation::SetFrameDelayTime(&mut Arc::make_mut(&mut clip).frames[0], self.light_time);
                 }
-                let mut animation = CNRDAnimation::new(clip, self.created[id])?;
-                animation.advance(now)?;
-                if !animation.finished {
+                let mut animation = CreateAnimation(clip, self.created[id])?;
+                ProcAnimation(&mut animation, now)?;
+                if !IsEnd(&animation) {
                     fx.stationary.push(StationaryEffect {
                         behind_body: false,
                         slot: Some(id),
@@ -498,11 +502,11 @@ impl Techniques {
                     ..Default::default()
                 };
                 basic::begin_extra(r, 75, None)?;
-                r.resources.facing = if h.right {
+                crate::global::motion::SetCurrentDirection(if h.right {
                     Direction::Right
                 } else {
                     Direction::Left
-                };
+                }, &r.movement, &mut r.resources.facing);
             }
             Move => {
                 ensure!(
@@ -538,21 +542,18 @@ impl Techniques {
                     h.slash(r, fx, &self.layers, p)?;
                 }
                 // 79B898 先把 Y-Z 投影到屏幕，再算 atan2。X 已由面朝方向镜像。
-                h.rotation = (((p[1] - p[2]) - (next[1] - next[2])) as f64)
-                    .atan2((next[0] - p[0]).abs() as f64) as f32;
+                h.rotation = crate::global::math::Atan2(((p[1] - p[2]) - (next[1] - next[2])) as f64, (next[0] - p[0]).abs() as f64) as f32;
                 let kind = WEAPONS[ORDER[step]];
                 weapon = Some(kind);
                 basic::begin_extra(r, 76 + MOTION[kind], None)?;
-                r.action
-                    .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
-                r.physics.set_velocity(2, 0.)?;
+                r.action.ZStop(&mut r.physics, &mut r.resources)?;
                 p[1] -= 1;
                 place(r, p);
-                r.resources.facing = if p[0] < next[0] {
+                crate::global::motion::SetCurrentDirection(if p[0] < next[0] {
                     Direction::Right
                 } else {
                     Direction::Left
-                };
+                }, &r.movement, &mut r.resources.facing);
                 h.taken += 1;
             }
             Finish => {
@@ -567,21 +568,21 @@ impl Techniques {
                 h.slash(r, fx, &self.layers, dest)?;
                 let damage = v.damage(SKILL, 2);
                 basic::begin_motion(r, 86, self.attacks[&62])?;
-                r.resources.motions.attack.damage = damage as f32;
+                SetCurrentAttackPower(&mut r.resources.motions.attack, damage as f32);
                 r.action
-                    .set_gravity(GravityMode::Fixed, 0, &mut r.physics, &mut r.resources)?;
+                    .SetZAccel(GravityMode::Fixed, 0, &mut r.physics, &mut r.resources)?;
                 place(r, [h.start[0], h.start[1], 0]);
-                r.resources.facing = if h.right {
+                crate::global::motion::SetCurrentDirection(if h.right {
                     Direction::Right
                 } else {
                     Direction::Left
-                };
+                }, &r.movement, &mut r.resources.facing);
             }
             _ => unreachable!(),
         }
         r.action.current_attack_skill = SKILL;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [if state == Ready { 3 } else { 0 }; 2],
             [1000, rate],
             [1.; 2],
@@ -608,18 +609,18 @@ impl Techniques {
                 .resources
                 .current_motion()
                 .context("missing finish motion")?;
-            let rise = body.frame_time_ms(2);
-            fx.flashes.push(FlashScreen {
+            let rise = GetFrameStartTime(body, 2);
+            crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
                 origin: center,
                 start: now,
-                spans: [rise, 0, body.frame_time_ms(i32::MAX) - rise],
+                spans: [rise, 0, GetFrameStartTime(body, i32::MAX) - rise],
                 rgba: [0, 0, 0, 128],
                 effect: 0,
                 layer: Layer::Bottom,
             });
         }
         if let Some(kind) = weapon {
-            r.resources.motions.set_rotation(rotation);
+            SetCustomRotate(&mut r.resources.motions, rotation);
             for i in 0..COUNT[kind] {
                 let name = format!(
                     "hundredsword/weaponready{}{}",
@@ -631,7 +632,7 @@ impl Techniques {
                 e.variation = Some([i as u32, 0]);
                 Self::play(&r.resources, e, DEPTH[kind][i], [0; 2])?;
                 // play 会重建 ANI 实例，必须在重播之后再与主体同步旋转。
-                e.animation.rotation = rotation;
+                SetfRotateAngle(&mut e.animation, rotation);
             }
         }
         Ok(())
@@ -647,7 +648,7 @@ impl Techniques {
         world: &mut ObjectWorld,
     ) -> Result<()> {
         let h = &mut self.hundred;
-        let state = r.action.state.job::<State>();
+        let state = GetState(&r.action).job::<State>();
         if !h.active && fx.tails.is_empty() {
             return Ok(());
         }
@@ -655,7 +656,7 @@ impl Techniques {
         let frame = r
             .resources
             .current_motion()
-            .and_then(|(_, m)| m.frame)
+            .and_then(|(_, m)| GetAnimationFrameIndex(m))
             .unwrap_or(0);
         let end = state == Some(Finish) && frame >= 2;
         let interrupted = r.hp.dead || !state.is_some_and(handles);
@@ -666,7 +667,8 @@ impl Techniques {
                 .resources
                 .current_motion()
                 .context("missing finish motion")?;
-            let elapsed = body.frame_start_ms + body.frame_elapsed_ms() - body.frame_time_ms(2);
+            let elapsed =
+                body.frame_start_ms + body.frame_elapsed_ms() - GetFrameStartTime(body, 2);
             h.finish_tails(&self.layers, fx, r.position(), elapsed);
         }
         if !h.active {
@@ -691,7 +693,7 @@ impl Techniques {
                     h.right,
                     now,
                 ));
-                fx.flashes.push(FlashScreen {
+                crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
                     origin: h.center,
                     start: now,
                     spans: [90, 0, 50],
@@ -735,7 +737,7 @@ impl Techniques {
                         r.resources.play("W_SPIRITS_FLASH");
                         r.resources.play("W_WEAPON_MOVING");
                     }
-                    _ if r.controlling => {
+                    _ if IsMyControlObject(r) => {
                         let mut v = Values {
                             skills: &r.skills,
                             modifier,
@@ -791,22 +793,20 @@ impl Techniques {
                 } else {
                     (11, 16, 0., 250., 360)
                 };
-                h.light_time = m.frame_time_ms(11) - m.frame_time_ms(4);
-                let begin = m.frame_time_ms(first);
+                h.light_time = GetFrameStartTime(m, 11) - GetFrameStartTime(m, 4);
+                let begin = GetFrameStartTime(m, first);
                 let time = m.frame_start_ms + m.frame_elapsed_ms() - begin;
-                let total = m.frame_time_ms(last) - begin;
+                let total = GetFrameStartTime(m, last) - begin;
                 h.spread = [
                     interpolate(angle, angle + 360, time, total),
-                    truncate_i32(crate::random::interpolate_curve(
-                        from, to, time, total, false,
-                    )),
+                    GetAccel(from, to, time, total, false),
                 ];
             }
             if frame >= 22 {
                 let m = r.resources.current_motion().unwrap().1;
-                let begin = m.frame_time_ms(22);
+                let begin = GetFrameStartTime(m, 22);
                 let dt = m.frame_start_ms + m.frame_elapsed_ms() - begin;
-                let total = m.frame_time_ms(m.clip.frames.len() as i32) - begin;
+                let total = GetFrameStartTime(m, GetAniFrameNumber(m) as i32) - begin;
                 let mut dest = h.point(0, now)?;
                 dest[2] -= 50;
                 pos = std::array::from_fn(|i| interpolate(h.start[i], dest[i], dt, total));
@@ -863,7 +863,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || !h.active
             || p.owner != Some(owner)
             || p.identity[0] != passive_network(seat)

@@ -1,4 +1,7 @@
 //! 600230 → D7D114。CNExtruder 的出生、蓄力、牵引、发射与爆炸共用一个身份。
+use crate::global::animation::SetAnimationCurrentTimeByFrame;
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::skill::GetSkill;
 use super::*;
 use crate::{
     character::{
@@ -48,7 +51,7 @@ impl Definition {
                 &a.read(&relative(owner, "Particle/Extruder.ptl")?)?,
             )?,
             velocity: sd.int("etd exp velocity")?,
-            plume: GraphicSource::load(a, &relative(owner, "Particle/ExtruderStone.ptl")?)?,
+            plume: crate::global::particle::CreateParticleCreater(a, &relative(owner, "Particle/ExtruderStone.ptl")?)?,
             start: [ani!("startcharge"), ani!("startfullcharge")],
             stone: [ani!("stone1"), ani!("stone2")],
         }))
@@ -80,7 +83,7 @@ impl State {
         let [radius, height, vx, vy] = [r.u16()?, r.u16()?, r.u16()?, r.u16()?].map(i32::from);
         Ok(Box::new(Self {
             size,
-            field: PullField::new(radius, [vx, vy], height),
+            field: crate::global::motion::AttractToMe(radius, [vx, vy], height),
             targets: BTreeMap::new(),
             started: 0,
             quality: 0,
@@ -128,7 +131,7 @@ impl PassiveObject {
             12 | 13 => clock.set_flip_type(3),
             17 | 18 => clock.set_flip_type(1),
             6..=9 => {
-                clock.seek_to_frame((self.random.next_value() % 8) as i32, now)?;
+                SetAnimationCurrentTimeByFrame(clock, (self.random.next_value() % 8) as i32, now)?;
             }
             _ => {}
         }
@@ -181,7 +184,7 @@ impl PassiveObject {
             return Ok(());
         }
         s.full = true;
-        self.attached.retain(|l| l.layer != 5);
+        AttachedAnimation::removeLayerAnimation(&mut self.attached, 5);
         if s.quality == 2 {
             self.extruder_layer(d, 10, 7, now)?;
             self.extruder_layer(d, 11, 8, now)?;
@@ -243,12 +246,12 @@ impl PassiveObject {
                     .scale_boxes(size as f32 * 0.01);
                 if full == 1 {
                     self.full_extruder(&d, now)?;
-                    self.motion_emitters.push(MotionEmitter::new(
+                    crate::global::particle::AddParticleObject(MotionEmitter::new(
                         &d.plume,
                         stone_point(pos, right),
                         1.,
                         now,
-                    ));
+                    ), &mut self.motion_emitters);
                 } else {
                     self.additional.extruder.as_mut().unwrap().full = false;
                 }
@@ -258,7 +261,7 @@ impl PassiveObject {
                 self.attack_enabled = false;
                 self.motion_emitters.clear();
                 let mut attack = d.attack.clone();
-                attack.damage = s.damage as f32;
+                SetCurrentAttackPower(&mut attack, s.damage as f32);
                 attack.stuck += s.aim;
                 self.attack = Some(attack);
                 self.history.reset_for_attack();
@@ -328,7 +331,10 @@ impl PassiveObject {
             origin: self.position(), start: now, spans: [0, 0, 100],
             rgba: [255, 255, 255, 70], effect: 2, layer: dnf_pvf::town::Layer::Cover,
         });
-        if let Some(shake) = source.and_then(|src| src.skills.skills.get(&71)).and_then(|s|s.shake_screen(-1)) {
+        if let Some(shake) = source
+            .and_then(|src| GetSkill(src.skills, 71))
+            .and_then(|s| s.shake_screen(-1))
+        {
             self.outputs.push((
                 self.id,
                 self.position(),
@@ -364,9 +370,9 @@ impl PassiveObject {
             return Ok(());
         }
         let scale = s.size(phase.into(), t, self.level);
-        self.animation.as_mut().unwrap().image_rate = Some([scale; 2]);
+        self.animation.as_mut().unwrap().setImageRate([scale; 2]);
         for layer in self.attached.iter_mut().filter(|v| v.layer <= 4) {
-            layer.clock.image_rate = Some([scale; 2]);
+            layer.clock.setImageRate([scale; 2]);
         }
         s.targets.retain(|id, _| {
             self.scene
@@ -377,7 +383,7 @@ impl PassiveObject {
             2 => {
                 let full = t >= self.level && !s.full;
                 if s.quality > 0 && (!s.launched || full) {
-                    let mut a = d.start[usize::from(full)].independent(now, pos, right)?;
+                    let mut a = d.start[usize::from(full)].CreateDrawOnlyObject(now, pos, right)?;
                     a.animation.set_flip_type(3);
                     effects.push(a);
                 }
@@ -396,7 +402,7 @@ impl PassiveObject {
                 if s.full {
                     let mut at = stone_point(pos, right);
                     for emitter in &mut self.motion_emitters {
-                        emitter.point = at;
+                        crate::global::particle::SetCNRDObjectParticlePos(emitter, at);
                     }
                     if s.quality > 0
                         && if right {
@@ -410,7 +416,7 @@ impl PassiveObject {
                         at[2] = 0;
                         effects.push(
                             d.stone[(self.random.next_value() % 2) as usize]
-                                .independent(now, at, right)?,
+                                .CreateDrawOnlyObject(now, at, right)?,
                         );
                         s.next_x += [120, 80, 40][s.quality] * if right { 1 } else { -1 };
                     }

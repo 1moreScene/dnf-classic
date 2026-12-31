@@ -1,4 +1,6 @@
 //! 6E8105、6E89DC、6EA64E 调用同一静止物件入口，附加数据由构造类解释。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetPower};
 use super::*;
 
 impl BrawlerGrab {
@@ -11,21 +13,24 @@ impl BrawlerGrab {
     ) -> (i32, i32) {
         let ride = &r.skills.skills[&RIDE];
         let crazy = &r.skills.skills[&CRAZY];
-        let base = ride.attack_percent(0, Some(m));
-        let bonus = crazy.attack_percent(0, Some(m));
+        let base = GetAttackBonusRate(ride, 0, Some(m));
+        let bonus = GetAttackBonusRate(crazy, 0, Some(m));
         let raw = crate::numeric::truncate_i32(
             f64::from(base) * (1.0 + f64::from(bonus) * f64::from(0.01_f32)) - 100.,
         );
-        let extra = crazy.attack_percent(3, Some(m));
+        let extra = GetAttackBonusRate(crazy, 3, Some(m));
         let count = self.run.count;
         if last {
-            (raw, 100 + crazy.attack_percent(5, Some(m)) + extra * count)
+            (
+                raw,
+                100 + GetAttackBonusRate(crazy, 5, Some(m)) + extra * count,
+            )
         } else {
-            let scale = ride.attack_percent(2, Some(m));
+            let scale = GetAttackBonusRate(ride, 2, Some(m));
             (
                 enhanced(raw, extra, count),
                 scale
-                    + (scale as u16 as i32) * crazy.attack_percent(1, Some(m)) / 100
+                    + (scale as u16 as i32) * GetAttackBonusRate(crazy, 1, Some(m)) / 100
                     + extra * count,
             )
         }
@@ -42,10 +47,10 @@ impl BrawlerGrab {
         let key = self.run.selected.map(identity);
         if index == 21014 {
             let s = &r.skills.skills[&GRIP];
-            let scale = s.attack_percent(2, Some(m));
+            let scale = GetAttackBonusRate(s, 2, Some(m));
             let bonus = enhanced(
-                s.attack_percent(1, Some(m)),
-                s.attack_percent(3, Some(m)),
+                GetAttackBonusRate(s, 1, Some(m)),
+                GetAttackBonusRate(s, 3, Some(m)),
                 self.run.count,
             ) - 100;
             let mut bytes = Vec::with_capacity(37);
@@ -58,7 +63,7 @@ impl BrawlerGrab {
                 let [x, y, z] = pos;
                 let hit = CNTemporaryHitData {
                     target,
-                    contact: CollisionBox::from_bounds([x, y, z, 0, 0, 0]),
+                    contact: crate::global::attack::GetBoundRect(x, y, z),
                     reaction: false,
                 };
                 bytes.extend(hit.encode());
@@ -67,13 +72,13 @@ impl BrawlerGrab {
             return (0, bytes);
         }
         let (amount, scale) = if index == 21024 {
-            (r.skills.skills[&RIDE].fixed_damage(1, Some(m)), 100)
+            (GetPower(&r.skills.skills[&RIDE], 1, Some(m)), 100)
         } else {
             let (power, scale) = self.crazy_power(r, m, index == 21025);
             let amount = if index == 21025 {
                 power
             } else {
-                power * r.skills.skills[&CRAZY].static_data(2, Some(m)) / 100
+                power * GetIntData(&r.skills.skills[&CRAZY], 2, Some(m)) / 100
             };
             (amount, scale)
         };
@@ -101,7 +106,7 @@ impl BrawlerGrab {
             .find(|def| def.index == u32::from(p.index))
             .context("missing fighter grab object")?
             .clone();
-        let binding = (!r.controlling).then_some((p.identity[0], Some(p.identity[1])));
+        let binding = (!IsMyControlObject(r)).then_some((p.identity[0], Some(p.identity[1])));
         let id = w.stationary_with_binding(
             ObjectSpawn {
                 definition,
@@ -118,8 +123,8 @@ impl BrawlerGrab {
             .iter_mut()
             .find(|o| o.id == id)
             .context("fighter grab object disappeared")?;
-        obj.apply_creator_data(&bytes, r.controlling)?;
-        if r.controlling && p.owner.is_some() {
+        obj.apply_creator_data(&bytes, IsMyControlObject(r))?;
+        if IsMyControlObject(r) && p.owner.is_some() {
             obj.stationary_creation = Some(Box::new(StationaryCreation::Additional(p, bytes)));
         }
         Ok(())
@@ -150,7 +155,7 @@ impl BrawlerGrab {
                 identity: [u16::MAX; 2],
                 index,
                 parameter,
-                direction: (r.resources.facing == MovementDirection::Right).into(),
+                direction: (GetDirection(&r.resources) == MovementDirection::Right).into(),
                 position: pos.map(|v| v as i16),
                 data: [],
             },
@@ -177,12 +182,13 @@ impl BrawlerGrab {
         w: &mut ObjectWorld,
         p: StationaryObjectPacket<N>,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
             || !p.direction.horizontal()
-            || p.direction.initial_right() != (r.resources.facing == MovementDirection::Right)
+            || p.direction.initial_right()
+                != (GetDirection(&r.resources) == MovementDirection::Right)
         {
             return Ok(false);
         }

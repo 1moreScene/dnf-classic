@@ -214,7 +214,8 @@ fn delayed_contact_rapid_lightning() -> Result<()> {
     let mut copy = make(false)?;
     let mut controller = actor(pvf, 22, [100, 180, 0])?;
     let bounds = CollisionBox::from_bounds([330, 180, 25, 20, 10, 10]);
-    let first = super::super::super::hit::contact_packet(&mut p, owner, target, bounds, false);
+    let first =
+        crate::global::network::SendHitObjectPacketWithNoStuck(&mut p, owner, target, bounds);
     for (battle, player, controls) in [(&mut local, &mut p, false), (&mut remote, &mut copy, true)]
     {
         let m = &mut battle.monsters[0];

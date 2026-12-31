@@ -5,7 +5,6 @@ use crate::{
     character::{active_status::ActiveStatus, native_aura::CNAuraChangeStatusMaster},
     passive_object::EffectClip,
 };
-use dnf_pvf::equipment::ChangeStatus;
 
 pub(super) struct Parameters {
     pub basis: i32,
@@ -120,11 +119,11 @@ impl Monster {
                     [11, 10]
                         .into_iter()
                         .zip(p.speed)
-                        .map(|(kind, value)| ChangeStatus {
+                        .map(|(kind, value)| crate::global::status::CreateChangeStatus(
                             kind,
-                            percent: true,
-                            value: value as f32,
-                        })
+                            true,
+                            value as f32,
+                        ))
                         .collect(),
                 ));
                 self.native.sounds.push("WAVE_CREATE");

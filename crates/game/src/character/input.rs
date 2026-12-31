@@ -1,4 +1,5 @@
 //! 原 4E8140 建立的公共角色指令，独立于职业技能和平台键盘接口。
+use crate::global::status::IsValidActiveStatus;
 use crate::command::{CNCommandChecker, KeyCommand, STKeyCommandUnit};
 use crate::input::{BindingInputContext, KeyBinding};
 use serde::Serialize;
@@ -8,7 +9,7 @@ impl super::runtime::CharacterRuntime {
     /// 挣脱期间只接收公共指令，睡眠中快捷栏也不应提示可以施放。
     pub fn accepts_shortcuts(&self) -> bool {
         !self.resources.statuses.accepts_shake()
-            && !self.has_active_status(super::active_status::ActiveStatus::Sleep)
+            && !IsValidActiveStatus(self, super::active_status::ActiveStatus::Sleep)
     }
 }
 
@@ -194,7 +195,8 @@ fn single_key(key: LogicalKey, interval_ms: i32, repetitions: usize) -> KeyComma
 
 impl CharacterCommandBindings {
     /// 原 4E8140：按攻击、跳跃、右奔跑、左奔跑、BUFF、技能顺序注册，保留同复杂度优先顺序。
-    pub fn register(checker: &mut CNCommandChecker) -> Self {
+    #[allow(non_snake_case)]
+    pub fn initCommandChecker(checker: &mut CNCommandChecker) -> Self {
         let attack = checker.register(single_key(LogicalKey::Attack, 300, 1));
         let jump = checker.register(single_key(LogicalKey::Jump, 300, 1));
         let dash = [

@@ -1,4 +1,5 @@
 //! 5100F0 的精英元素和 +26F0 属性序列。仅在建怪时推进房间种子，不依赖帧率和控制权。
+use crate::global::attack::GetAttackType;
 use super::{Doc, Monster, State, native_rtti};
 use crate::random::next_15_bits;
 
@@ -158,7 +159,7 @@ impl MonsterDisplay {
         {
             for clip in [&mut motion.clip, &mut motion.body_clip] {
                 if let Some(last) = Arc::make_mut(clip).frames.last_mut() {
-                    last.delay_ms = 0;
+                    crate::global::animation::SetFrameDelayTime(last, 0);
                 }
             }
         }
@@ -177,8 +178,8 @@ impl MonsterDisplay {
         if self.properties.is_empty() {
             return false;
         }
-        (attack.attack_type == 1 && self.option(0))
-            || (attack.attack_type == 0 && self.option(1))
+        (GetAttackType(attack) == 1 && self.option(0))
+            || (GetAttackType(attack) == 0 && self.option(1))
             || attack.elemental_properties.iter().any(|&e| match e {
                 0..=3 => self.option([4, 5, 7, 6][e as usize]),
                 _ => false,

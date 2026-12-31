@@ -145,7 +145,10 @@ class RegenerationTests(unittest.TestCase):
             for notification in value['packets']:
                 self.assertEqual(notification['packet']['identity'],[65535,32768])
                 self.assertEqual(len(notification['body']),8)
-        self.assertEqual(data['local']['mp']['value'],104)
+        # 4BED6A 立即写入后，控制端不在帧尾重放旧通知。
+        self.assertEqual(data['local']['immediate'],104)
+        self.assertEqual(data['local']['pending'],[104])
+        self.assertEqual(data['local']['mp']['value'],0)
         self.assertEqual(data['local']['outputs'],0)
         self.assertTrue(data['invalid']['malformed'])
         self.assertTrue(data['invalid']['mismatched'])

@@ -1,4 +1,5 @@
 //! 5F1EF0 → D5B494。无头骷髅的头骨保留同一对象号，受击和撞墙只替换 PTL。
+use crate::global::object::GetZPos;
 use super::*;
 use dnf_protocol::peer::SetParticlePacket;
 
@@ -27,7 +28,7 @@ impl PassiveObject {
             for axis in &mut doc.axes[..2] {
                 axis.kind = "[straight line]".into();
             }
-            doc.axes[0].first = [600; 2];
+            crate::global::particle::SetSpeedToMoveParticle(&mut doc, 0, 600);
             doc.gravity = 1000;
             doc.rotation[1] = angle;
             doc.landing = "[stop]".into();
@@ -84,7 +85,7 @@ impl PassiveObject {
         bodies: &[MovementBody],
     ) -> Option<[i32; 2]> {
         let [x, y, _] = self.position();
-        crate::world::CNRDMap::find_position([x, y], 100, |a, b| {
+        crate::global::motion::SimpleMoveToNearMovablePos([x, y], 100, |a, b| {
             self.can_move_to([a, b, 0], Some(map), bodies, &mut None)
         })
     }
@@ -96,7 +97,7 @@ impl PassiveObject {
         bodies: &[MovementBody],
         now: i32,
     ) -> Result<()> {
-        let z = self.position()[2];
+        let z = GetZPos(self);
         let Some([x, y]) = self.rebound_origin(map, bodies) else {
             return Ok(());
         };

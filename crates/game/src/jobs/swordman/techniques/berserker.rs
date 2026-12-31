@@ -1,12 +1,14 @@
 //! 791A07、5C84E0、783D30。按当前生命和周围异常状态重建被动能力。
+use crate::global::animation::Rewind;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject, getJob};
+use crate::global::skill::{GetCastTime, GetSkillLevel};
 use super::*;
 use crate::{
-    character::{active_status::ActiveStatus, equipment_effects::object_distance},
+    character::active_status::ActiveStatus,
     jobs::player::PlayerCharacter,
     numeric::truncate_i32,
     random::interpolate_range,
 };
-use dnf_pvf::equipment::ChangeStatus;
 
 /// 5C8521 先将百分数写回单精度，再把阈值差放大一千倍截断。
 fn low_health(hp: i32, max: i32, threshold: i32) -> Option<(i32, i32)> {
@@ -26,9 +28,9 @@ impl PlayerCharacter {
     /// 78449E 初始化 200 毫秒计时器。仅到期的持有者需要调用方提供本帧的异常对象。
     pub fn status_scan_due(&self, now: i32) -> Option<ActiveStatus> {
         let r = &self.runtime;
-        (self.skill_environment.job == 0
+        (getJob(&self.skill_environment) == 0
             && !r.hp.dead
-            && r.skills.skills.get(&90).is_some_and(|s| s.level > 0)
+            && GetSkillLevel(&r.skills, 90) > 0
             && r.common_skills
                 .status_scan
                 .is_none_or(|(at, _)| now.wrapping_sub(at) >= 200))
@@ -37,7 +39,7 @@ impl PlayerCharacter {
 
     /// 783E17 检查活动对象、地面距离和出血槽，不按阵营过滤。缓存数量，换装时重读等级列。
     pub fn refresh_scene_passives(&mut self, now: i32, affected: &[[i32; 3]]) -> Result<()> {
-        if self.skill_environment.job != 0 {
+        if getJob(&self.skill_environment) != 0 {
             return Ok(());
         }
         let due = self.status_scan_due(now).is_some();
@@ -56,17 +58,13 @@ impl PlayerCharacter {
             let limit = v.fixed(90, 1).max(0) as usize;
             let count = affected
                 .iter()
-                .filter(|&&point| object_distance(position, point) <= radius)
+                .filter(|&&point| crate::global::motion::GetDistanceObject(position, point, false) <= radius)
                 .take(limit)
                 .count();
             c.status_scan = Some((now, count));
         }
         let mut add = |kind, value| {
-            c.passive.push(ChangeStatus {
-                kind,
-                value,
-                percent: false,
-            })
+            c.passive.push(crate::global::status::CreateChangeStatus(kind, false, value))
         };
         if let Some((_, n)) = c.status_scan.filter(|(_, n)| *n > 0) {
             add(0, (n as i32 * v.level(90, 1)) as f32);
@@ -131,7 +129,7 @@ fn blood_args(id: i32, v: &mut Values<'_>) -> [i32; 8] {
     if id == 24 {
         return [0, 0, id, v.level(id, 1), v.fixed(id, 3), 1, 3, 3];
     }
-    let prepare = v.skills.skills[&id].casting_time(v.modifier);
+    let prepare = GetCastTime(&v.skills.skills[&id], v.modifier);
     let motion = i32::from(id == 34);
     [0, 0, id, prepare, v.fixed(id, motion), motion, 4, 4]
 }
@@ -227,7 +225,7 @@ impl Techniques {
         if id == 76 {
             ensure!(!r.common_skills.active(id), "duplicate frenzy");
         }
-        if start && r.controlling {
+        if start && IsMyControlObject(r) {
             if id == 34 {
                 ensure!(can_recover(r, modifier)?, "invalid hp threshold");
             } else if id == 76 {
@@ -252,16 +250,12 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let change = |kind, value| ChangeStatus {
-            kind,
-            percent: false,
-            value,
-        };
+        let change = |kind, value| crate::global::status::CreateChangeStatus(kind, false, value);
         if cast.phase == CastingPhase::Preparing {
             if id == 24 {
                 r.resources.play("SM_BLOOD_CAST");
                 self.blast = BloodBlast {
-                    pending: r.controlling,
+                    pending: IsMyControlObject(r),
                     received: 0,
                     origin: r.position(),
                 };
@@ -277,7 +271,7 @@ impl Techniques {
             self.hell.start(&mut r.common_skills, now, &mut v)?;
             // 5C64CA..5C64E2 在蓄血状态建立时重置两个施法实例，时钟不依赖首次绘制。
             for name in ["hellbenter/cast1", "hellbenter/cast2"] {
-                fx.animations[self.layers[name]].animation.restart(now)?;
+                Rewind(&mut fx.animations[self.layers[name]].animation, now)?;
             }
         } else if id == 34 {
             for name in ["pinchhpregen1", "pinchhpregen2"] {
@@ -404,7 +398,7 @@ impl Techniques {
             let id = world.create_at_level(
                 self.objects[&index].clone(),
                 pos.map(|v| v as f32),
-                r.resources.facing == Direction::Right,
+                GetDirection(&r.resources) == Direction::Right,
                 now,
                 parameter,
             )?;
@@ -447,12 +441,12 @@ impl Techniques {
         now: i32,
     ) -> Result<bool> {
         let p = StationaryObjectPacket::<0>::decode_with_secondary(body, [u16::MAX, 0])?;
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || !p.direction.horizontal()
-            || r.action.state != Action::Casting
+            || GetState(&r.action) != Action::Casting
             || !self.loaded.contains(&24)
             || !r.casting.is_some_and(|c| {
                 c.skill == 24 && c.phase == crate::character::state::CastingPhase::Preparing

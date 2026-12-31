@@ -1,4 +1,12 @@
 //! 70FC46、72266C 的蓄电、CNGunnerLaser 的生命期及 7066B0 的重火器后坐。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, IsEnd};
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackBonusRate};
+use crate::global::motion::{GetOppositeDirection, GetUniformVelocity};
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{GunnerState, launcher};
 use crate::{
     action::{Command, Key},
@@ -19,7 +27,6 @@ use crate::{
     },
     numeric::truncate_i32,
     passive_object::{EffectClip, ObjectDefinition, ObjectSpawn, ObjectWorld, StationaryCreation},
-    random::interpolate_range,
     skill::SkillModifierChain,
 };
 use anyhow::{Context, Result, ensure};
@@ -106,10 +113,7 @@ impl Layers {
         let entry = &mut e.animations[self.slots.as_ref().unwrap().start + i];
         let mut clock = self.clips[i].start(now)?;
         if weapon {
-            let body = &r
-                .resources
-                .motions
-                .current()
+            let body = &GetCurrentAnimation(&r.resources.motions)
                 .context("missing SubWeapon motion")?
                 .1
                 .clip;
@@ -118,11 +122,10 @@ impl Layers {
             clock.replace_instance_clip(Arc::new(clip));
         }
         // 4BBDEC 的 +104 末参为一。ADE6F1…ADE6FA 也把当前主体速度写入穿戴附层。
-        clock.change_speed(r.resources.animation_percent, now)?;
         if weapon {
-            // 706391、7063B7 通过 ADE670 挂到主体。6FD8ED 换阶段前才解除。
-            clock.detach_on_finish = false;
-            clock.seek_elapsed(0, now)?;
+            crate::global::animation::AddLayerAnimation(&mut clock, r.resources.animation_percent, now)?;
+        } else {
+            clock.setSpeedRate(r.resources.animation_percent, now)?;
         }
         entry.layer = order;
         entry.offset = offset;
@@ -187,7 +190,7 @@ pub(super) fn handles(entry: &ActionEntryRequest) -> bool {
 /// 710001、710015 的创建坐标按本次朝向反转横向距离。
 fn muzzle(r: &CharacterRuntime, dx: i32, dz: i32) -> ([i32; 3], bool) {
     let [x, y, z] = r.position();
-    let right = r.resources.facing == MovementDirection::Right;
+    let right = GetDirection(&r.resources) == MovementDirection::Right;
     ([x + if right { dx } else { -dx }, y, z + dz], right)
 }
 /// 70F368 将移动轴归零，所有武器层取当前主体安装后的倍率。
@@ -199,7 +202,7 @@ fn motion(
     source: i32,
 ) -> Result<()> {
     basic::begin_extra(r, body, None)?;
-    r.movement.set_rates(
+    r.movement.SetStaticSpeedInfo(
         [source; 2],
         [1000, rate],
         [1.; 2],
@@ -292,7 +295,7 @@ impl Laser {
     /// 只有学习了蓄电激光炮才开放长按进度。
     pub(super) fn hold(&self, r: &CharacterRuntime, id: i32) -> Option<SkillHold> {
         if id == 71 { return Some(self.extruder.hold(r)); }
-        (id == LASER && r.skills.skills.get(&CHARGE).is_some_and(|s| s.level > 0)).then(|| {
+        (id == LASER && GetSkillLevel(&r.skills, CHARGE) > 0).then(|| {
             if self.stage == Stage::Draw {
                 SkillHold::active(self.elapsed(&r.resources), self.limit)
             } else {
@@ -320,12 +323,12 @@ impl Laser {
         if self.limit > 0 {
             args.push(self.elapsed(res));
         }
-        Ok(queue.request(
+        Ok(AddSetStatePacketActiveObject(
+            queue,
             CharacterState::for_job(GunnerState::SubWeapon),
             args,
             0,
             true,
-            false,
         ))
     }
     /// 70BFB5…70C047 在打断和离场时撤销循环声及挂接，发射前打断不产生物件。
@@ -338,7 +341,12 @@ impl Laser {
     ) -> Result<()> {
         if self.extruder.active() { return self.extruder.leave(next,e,w); }
         if self.stage == Stage::Firing && self.limit > 0 && self.released >= self.limit {
-            w.outputs.push((0, r.position(), r.resources.facing == MovementDirection::Right, Command::Shake([0,0])));
+            w.outputs.push((
+                0,
+                r.position(),
+                GetDirection(&r.resources) == MovementDirection::Right,
+                Command::Shake([0, 0]),
+            ));
         }
         if self.stage == Stage::Idle {
             return Ok(());
@@ -386,10 +394,7 @@ impl Laser {
             return self.extruder.enter(r,entry,m,e,w);
         }
         let id = entry.arguments[0];
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned heavy weapon")?;
         if entry.state.job::<GunnerState>() == Some(GunnerState::SubWeaponRecoil) {
@@ -397,8 +402,8 @@ impl Laser {
         }
         match entry.arguments.as_slice() {
             [LASER, 0] => {
-                self.limit = if let Some(c) = r.skills.skills.get(&CHARGE).filter(|s| s.level > 0) {
-                    let limit = c.level_data(0, c.level, Some(m));
+                self.limit = if let Some(c) = GetSkill(&r.skills, CHARGE).filter(|s| s.level > 0) {
+                    let limit = GetLevelData(c, 0, c.level, Some(m));
                     ChargeTime::fixed(limit)?;
                     limit
                 } else {
@@ -406,13 +411,10 @@ impl Laser {
                 };
                 self.start = None;
                 self.glow = 0;
-                let draw = s.static_data(0, Some(m));
+                let draw = GetIntData(s, 0, Some(m));
                 ensure!(draw > 0, "invalid laser draw time");
                 basic::begin_extra(r, 19, None)?;
-                let duration = r
-                    .resources
-                    .motions
-                    .current()
+                let duration = GetCurrentAnimation(&r.resources.motions)
                     .context("missing SubWeapon draw")?
                     .1
                     .clip
@@ -422,7 +424,7 @@ impl Laser {
                     draw,
                     r.resources.attributes.jump_attack_speed,
                 );
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [0; 2],
                     [1000, rate],
                     [1.; 2],
@@ -448,12 +450,17 @@ impl Laser {
                 self.stage = Stage::Firing;
                 self.layers.weapon_for_job(r, e, 2, self.female)?;
                 r.resources.play(if self.female { "FG_LSHOT_SHOT" } else { "R_GN_LASER_SHOT" });
-                if r.controlling {
+                if IsMyControlObject(r) {
                     if w.permits_creation(r.network_identity.map(Key::Character), BEAM.into()) {
                         self.spawn(r, m, w, None)?;
                     } else {
-                        r.queue
-                            .request(CharacterState::Standing, vec![], 0, true, false);
+                        AddSetStatePacketActiveObject(
+                            &mut r.queue,
+                            CharacterState::Standing,
+                            vec![],
+                            0,
+                            true,
+                        );
                     }
                 }
             }
@@ -483,12 +490,12 @@ impl Laser {
                 self.layers.weapon_for_job(r, e, 4, self.female)?;
             }
             self.layers.attach_effect(r, e, 15, if self.female { 1 } else { -1 }, [0; 2], false)?;
-            let speed = truncate_i32(interpolate_range(100., 400., self.released, self.limit));
+            let speed = GetUniformVelocity(100., 400., self.released, self.limit);
             if speed > 150 {
                 let (position, right) = muzzle(r, 130, 0);
                 w.effects.push(
                     self.turn
-                        .independent(r.resources.now_ms, position, !right)?,
+                        .CreateDrawOnlyObject(r.resources.now_ms, position, !right)?,
                 );
             }
             speed
@@ -496,7 +503,7 @@ impl Laser {
             self.layers.weapon_for_job(r, e, 6, self.female)?;
             250
         };
-        let back = r.resources.facing.opposite();
+        let back = GetOppositeDirection(GetDirection(&r.resources));
         basic::decelerate_axis(r, 0, speed, 0, -500)?;
         basic::directions(r, [back, MovementDirection::Stopped])?;
         let [x, y, _] = r.position();
@@ -521,18 +528,18 @@ impl Laser {
         let pos = peer.map_or(origin, |p| p.position.map(i32::from));
         let now = r.resources.now_ms;
         let s = &r.skills.skills[&LASER];
-        let c = r.skills.skills.get(&CHARGE).filter(|s| s.level > 0);
+        let c = GetSkill(&r.skills, CHARGE).filter(|s| s.level > 0);
         let limit = c
-            .map(|s| s.level_data(0, s.level, Some(m)))
+            .map(|s| GetLevelData(s, 0, s.level, Some(m)))
             .unwrap_or_default();
         ensure!(
             c.is_none() || limit > 0,
             "invalid LaserRifleCharge duration"
         );
         let full = limit > 0 && self.released >= limit;
-        let mut range = s.static_data(1, Some(m));
+        let mut range = GetIntData(s, 1, Some(m));
         if let Some(c) = c.filter(|_| full) {
-            range += c.static_data(0, Some(m));
+            range += GetIntData(c, 0, Some(m));
         }
         ensure!(range > 0, "invalid LaserRifle range");
         let id = w.stationary_with_binding(
@@ -553,19 +560,20 @@ impl Laser {
             .context("missing CNGunnerLaser")?;
         o.start_gunner_laser(range, full, now)?;
         let atk = o.attack.as_mut().context("missing LaserRifle ATK")?;
-        let percent = s.attack_percent(1, Some(m));
-        basic::set_skill_damage(atk, percent, s.fixed_damage(0, Some(m)))?;
+        let percent = GetAttackBonusRate(s, 1, Some(m));
+        basic::set_skill_damage(atk, percent, GetPower(s, 0, Some(m)))?;
         let rate = launcher::attack_rate(r, m, LASER);
-        atk.damage_bonus = launcher::bonus(rate, percent);
+        SetCurrentAttackBonusRate(atk, launcher::bonus(rate, percent));
         // 67A9C2…67A9EF 归一化固定攻击先乘完整的浮点返回值，最后存单精度。
         atk.damage = (f64::from(atk.damage) * rate) as f32;
         if let Some(c) = c {
-            let bonus = (f64::from(c.level_data(1, c.level, Some(m)))
+            let bonus = (f64::from(GetLevelData(c, 1, c.level, Some(m)))
                 * f64::from(0.01f32)
                 * f64::from(self.released)
                 / f64::from(limit)) as f32;
-            atk.damage_bonus =
-                truncate_i32((1. + f64::from(bonus)) * f64::from(atk.damage_bonus + 100) - 100.);
+            atk.damage_bonus = truncate_i32(
+                (1. + f64::from(bonus)) * f64::from(GetCurrentAttackBonusRate(atk) + 100) - 100.,
+            );
         }
         if full && r.has_weapon_effect(0x7def) {
             atk.damage *= 1.2;
@@ -603,9 +611,9 @@ impl Laser {
         seat: u8,
     ) -> Result<bool> {
         if p.index == 22237 {return self.extruder.receive(r,m,w,p,seat);}
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         if N != 0
-            || r.controlling
+            || IsMyControlObject(r)
             || self.stage != Stage::Firing
             || self.object.is_some()
             || p.index != BEAM
@@ -643,7 +651,7 @@ impl Laser {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         // 522D60 在停顿期间不积分，4A8B75 仍会读取已经停止的水平轴。
-        if self.stage != Stage::Recoil && r.movement.pause_kind == crate::character::state::PauseKind::Full {
+        if self.stage != Stage::Recoil && crate::global::state::GetPauseType(&r.movement) == crate::character::state::PauseKind::Full {
             return Ok(());
         }
         if self.extruder.active() {return self.extruder.advance(r,m,e,w);}
@@ -656,7 +664,7 @@ impl Laser {
                     .motion_snapshot()
                     .context("missing LaserRifle action")?;
                 let (frame, order) = if self.female { (4, 3000) } else { (3, 1000) };
-                if self.limit > 0 && body.frame >= frame && self.glow == 0 {
+                if self.limit > 0 && GetCurrentFrameIndex(&body) >= frame && self.glow == 0 {
                     self.layers.attach_effect(r, e, 8, order, [0; 2], false)?;
                     r.resources
                         .outputs
@@ -677,30 +685,30 @@ impl Laser {
                     self.glow = 2;
                 }
                 let first = self.layers.slots.as_ref().unwrap().start;
-                if self.glow == 2 && e.animations[first + 9].animation.finished {
+                if self.glow == 2 && IsEnd(&e.animations[first + 9].animation) {
                     for i in [9, 10] {
                         e.animations[first + i].attached = false;
                     }
                     self.layers.attach(r, e, 13, 2, [0; 2], false)?;
                     self.glow = 3;
                 }
-                if self.glow == 3 && e.animations[first + 11].animation.finished {
+                if self.glow == 3 && IsEnd(&e.animations[first + 11].animation) {
                     self.layers.attach_effect(r, e, 14, 4, [0; 2], false)?;
                     self.glow = 4;
                 }
             }
             Stage::Firing
-                if r.controlling
+                if IsMyControlObject(r)
                     && self
                         .object
-                        .is_some_and(|id| !w.instances.iter().any(|o| o.id == id && !o.dead)) =>
+                        .is_some_and(|id| !crate::global::object::IsExistObject(w, id)) =>
             {
-                r.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::for_job(GunnerState::SubWeaponRecoil),
                     vec![LASER, 1, self.released],
                     0,
                     true,
-                    false,
                 );
             }
             // 71DB75 调 +E8 → 4A69C0，按公共水平运动方向的停止值收招。
@@ -708,8 +716,13 @@ impl Laser {
                 if crate::character::ground_motion::ground_directions(&r.physics)[0]
                     == MovementDirection::Stopped =>
             {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    r.controlling,
+                );
             }
             _ => {}
         }

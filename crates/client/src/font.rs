@@ -67,7 +67,7 @@ impl Glyph {
                 image
                     .data
                     .iter()
-                    .map(|&alpha| [255, 255, 255, alpha])
+                    .map(|&alpha| crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes())
                     .collect()
             };
             crate::assets::Sprite {

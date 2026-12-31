@@ -1,4 +1,14 @@
 //! 75E8B9、75F672 的接触确认及 5E32F0、5E2F50 的受体位置。每个受体独立持有状态九的原点。
+use crate::global::animation::{
+    GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
+    SetfRotateAngle,
+};
+use crate::global::attack::{
+    SetCurrentAttackBonusRate, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
+};
+use crate::global::object::{GetDirection, GetState, GetYPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::physical::{LAYERS, mix};
 use super::*;
 use crate::{
@@ -110,28 +120,28 @@ fn home_run_reach(weapon: PriestWeapon) -> [i32; 3] {
 impl Exorcist {
     /// 无双击的抓取先检查霸体和防御，再交同一受体处理。
     pub(crate) fn atomic(&self, r: &CharacterRuntime) -> bool {
-        r.action.state == state(State::AtomicSmash) && self.skill == 88
+        GetState(&r.action) == state(State::AtomicSmash) && self.skill == 88
     }
     /// 状态 35 只接受首个受体。状态 49 在第十三帧换末击，之后不再抓取。
     pub(crate) fn probing(&self, r: &CharacterRuntime) -> bool {
         self.skill == 41
             && self.phase == 0
             && self.grab.pending.is_none()
-            && r.action.state == state(State::HomeRun)
+            && GetState(&r.action) == state(State::HomeRun)
             || self.atomic(r)
                 && !self.emitted
                 && r.resources
                     .motions
                     .motion_snapshot()
-                    .is_some_and(|m| m.frame <= 12)
+                    .is_some_and(|m| GetCurrentFrameIndex(&m) <= 12)
     }
     /// 75E932 使用域号和序号合成的整数和动画经过时间确认；75F713 每个受体只发一次 1A。
     pub(crate) fn contact(&mut self, r: &mut CharacterRuntime, id: [u16; 2]) {
         if !self.probing(r) {
             return;
         }
-        let key = u32::from(id[0]) << 16 | u32::from(id[1]);
-        if !r.controlling {
+        let key = crate::global::network::GetObjectId(id);
+        if !IsMyControlObject(r) {
             // 远端 13 已经通过防御与可抓取复查。先保存身份，只有 05 或 1A 确认后才开始跟随。
             self.grab.contacts.insert(key);
             return;
@@ -140,18 +150,23 @@ impl Exorcist {
             if self.grab.bind_atomic(key, r) {
                 self.notice(r, 88, key.to_le_bytes());
             }
-        } else if let Some((_, ani)) = r.resources.motions.current() {
-            let time = ani.frame_time_ms(ani.frame.unwrap_or(0) as i32) + ani.frame_elapsed_ms();
-            if r.queue
-                .request(r.action.state, vec![1, key as i32, time], 4, true, false)
-            {
+        } else if let Some((_, ani)) = GetCurrentAnimation(&r.resources.motions) {
+            let time = GetFrameStartTime(ani, GetAnimationFrameIndex(ani).unwrap_or(0) as i32)
+                + ani.frame_elapsed_ms();
+            if AddSetStatePacketActiveObject(
+                &mut r.queue,
+                GetState(&r.action),
+                vec![1, key as i32, time],
+                4,
+                true,
+            ) {
                 self.grab.pending = Some(key);
             }
         }
     }
     /// 只有场景已校验同一施法者、原接触和目标身份，才允许后续 05 携带该目标。
     pub(crate) fn bind_peer(&mut self, r: &CharacterRuntime, key: u32) -> bool {
-        if self.skill != 41 || !self.probing(r) || r.controlling {
+        if self.skill != 41 || !self.probing(r) || IsMyControlObject(r) {
             return false;
         }
         self.grab.pending = Some(key);
@@ -182,16 +197,16 @@ impl Exorcist {
     /// 5E1EF5、5E1FAF 和 5E201F 的三种身高校准分开处理，位置翻转只在外层进行一次。
     fn offset(&self, r: &CharacterRuntime, key: u32, origin: [i32; 3], height: i32) -> [i32; 3] {
         let [x, y, z] = r.position();
-        let sign = if r.resources.facing == MovementDirection::Right {
+        let sign = if GetDirection(&r.resources) == MovementDirection::Right {
             1
         } else {
             -1
         };
         let start = [(origin[0] - x) * sign, origin[1] - y, origin[2] - z];
-        let Some((_, ani)) = r.resources.motions.current() else {
+        let Some((_, ani)) = GetCurrentAnimation(&r.resources.motions) else {
             return start;
         };
-        let frame = ani.frame.unwrap_or(0) as i32;
+        let frame = GetAnimationFrameIndex(ani).unwrap_or(0) as i32;
         if self.atomic(r) {
             let Some(&[jx, jy, rise, fall, top]) = self.grab.jitter.get(&key) else {
                 return start;
@@ -204,9 +219,9 @@ impl Exorcist {
                 6 => [-20, 33],
                 7 => [103, 10],
                 8..=14 => {
-                    let time =
-                        ani.frame_time_ms(frame) + ani.frame_elapsed_ms() - ani.frame_time_ms(8);
-                    let span = ani.frame_time_ms(15) - ani.frame_time_ms(8);
+                    let time = GetFrameStartTime(ani, frame) + ani.frame_elapsed_ms()
+                        - GetFrameStartTime(ani, 8);
+                    let span = GetFrameStartTime(ani, 15) - GetFrameStartTime(ani, 8);
                     let low = (100 - height / 2).max(0) + rise;
                     let high = (200 - height / 2).max(50) + fall;
                     let peak = low.max(high) + top;
@@ -258,7 +273,7 @@ impl Exorcist {
         let [x, y, z] = r.position();
         let [dx, dy, dz] = self.offset(r, key, origin, height);
         Some([
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 dx
             } else {
                 -dx
@@ -275,7 +290,7 @@ impl Exorcist {
         let dx = 145 + self.grab.jitter.get(&key)?[0];
         let [x, y, z] = r.position();
         Some([
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 dx
             } else {
                 -dx
@@ -311,7 +326,7 @@ impl Exorcist {
         key: u32,
         _y: i32,
     ) -> Option<CollisionBox> {
-        if !r.controlling || self.grab.strike != Some(key) {
+        if !IsMyControlObject(r) || self.grab.strike != Some(key) {
             return None;
         }
         self.grab.strike = None;
@@ -324,7 +339,7 @@ impl Exorcist {
         };
         Some(CollisionBox {
             origin: [
-                (x + if r.resources.facing == MovementDirection::Right {
+                (x + if GetDirection(&r.resources) == MovementDirection::Right {
                     dx
                 } else {
                     -dx
@@ -348,21 +363,21 @@ impl Exorcist {
         if self.holds(key) && !r.hp.dead && !target.runtime.hp.dead {
             Grab::maintain(&mut g, target, key, out.as_deref_mut())?;
             if let Some(grab) = g
-                && (!target.runtime.controlling
-                    || target.runtime.action.state == CharacterState::Down)
+                && (!IsMyControlObject(&target.runtime)
+                    || GetState(&target.runtime.action) == CharacterState::Down)
             {
-                if target.runtime.action.state == CharacterState::Down {
+                if GetState(&target.runtime.action) == CharacterState::Down {
                     let offset = self.offset(r, key, grab.origin, target.runtime.height);
                     Grab::follow(r, &mut target.runtime, offset)?;
                 }
                 self.grab.actors.insert(key, grab);
-                return Ok(self.direct(r, key, target.runtime.position()[1]));
+                return Ok(self.direct(r, key, GetYPos(&target.runtime)));
             }
         }
         self.grab.targets.remove(&key);
         if let Some(grab) = g {
             if !target.runtime.hp.dead
-                && target.runtime.action.state == CharacterState::Down
+                && GetState(&target.runtime.action) == CharacterState::Down
                 && self.landing(r, key).is_some()
             {
                 let offset = self.offset(r, key, grab.origin, target.runtime.height);
@@ -370,11 +385,11 @@ impl Exorcist {
             }
             let [_, push, lift] = self.grab.speed.unwrap_or_default();
             grab.release(map, r, &mut target.runtime, push, lift)?;
-            if target.runtime.controlling {
+            if IsMyControlObject(&target.runtime) {
                 target.apply_state_notification(out)?;
             }
         }
-        Ok(self.direct(r, key, target.runtime.position()[1]))
+        Ok(self.direct(r, key, GetYPos(&target.runtime)))
     }
     /// 76F0F7…76F453。从试探切到捕获时保留动作进度，最终攻击按 S0 与 L1…L6 插值。
     pub(super) fn home_run(
@@ -405,7 +420,7 @@ impl Exorcist {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         r.movement
-            .set_rates([2, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         let s = &r.skills.skills[&41];
         let m = &mut env.modifier;
         let weapon_sound = r.resources.weapon_sound(1);
@@ -415,24 +430,27 @@ impl Exorcist {
             1 => {
                 self.grab.pending = Some(args[1] as u32);
                 self.grab.targets.insert(args[1] as u32);
-                self.grab.limit = s.static_data(0, Some(m));
+                self.grab.limit = GetIntData(s, 0, Some(m));
                 // 76F343 为捕获后的攻击重新安装当前武器命中声。
                 a.hit_wav = weapon_sound;
-                a.damage_bonus = s.attack_percent(0, Some(m)) - 100;
+                SetCurrentAttackBonusRate(a, GetAttackBonusRate(s, 0, Some(m)) - 100);
             }
             _ => {
                 let count = args[1];
                 let limit = self.grab.limit;
                 ensure!(count <= limit, "invalid home run charge");
-                a.damage_bonus = mix(
-                    s.attack_percent(1, Some(m)),
-                    s.attack_percent(2, Some(m)),
-                    count,
-                    limit,
-                ) - 100;
-                let mut data = |c| s.level_data(c, s.level, Some(m));
-                a.lift_up = mix(data(3), data(4), count, limit);
-                a.push_aside = mix(data(5), data(6), count, limit);
+                SetCurrentAttackBonusRate(
+                    a,
+                    mix(
+                        GetAttackBonusRate(s, 1, Some(m)),
+                        GetAttackBonusRate(s, 2, Some(m)),
+                        count,
+                        limit,
+                    ) - 100,
+                );
+                let mut data = |c| GetLevelData(s, c, s.level, Some(m));
+                SetCurrentAttacknUpForce(a, mix(data(3), data(4), count, limit));
+                SetCurrentAttacknBackForce(a, mix(data(5), data(6), count, limit));
                 self.grab.speed = Some([0, a.push_aside, a.lift_up]);
                 self.grab.charge = false;
                 self.grab.accepted = count;
@@ -488,15 +506,15 @@ impl Exorcist {
     /// 763931…763ACD 安装世界坐标命中图形。满蓄时再给同一图形追加四个独立旋转的 Hit2 层。
     fn home_impact(&self, r: &CharacterRuntime, w: &mut ObjectWorld) -> Result<()> {
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let [x, y, z] = r.position();
         let [_, dx, dz] = self.grab.reach;
         let [base, extra] = &self.physical.contact;
-        let mut hit = base.place(now, [x + if right { dx } else { -dx }, y, z + dz], right)?;
+        let mut hit = base.CreatePooledObject(now, [x + if right { dx } else { -dx }, y, z + dz], right)?;
         if self.grab.accepted >= self.grab.limit {
             for degrees in [45_f64, 135., 225., 315.] {
                 let mut clock = extra.start(now)?;
-                clock.rotation = degrees.to_radians() as f32;
+                SetfRotateAngle(&mut clock, crate::global::math::ToRadian(degrees) as f32);
                 hit.attached.push(crate::passive_object::AttachedAnimation {
                     offset: [0; 2],
                     scale: 1.,
@@ -537,14 +555,19 @@ impl Exorcist {
                 {
                     self.notice(r, 41, []);
                 }
-                if r.controlling && finished {
-                    r.queue
-                        .request(r.action.state, vec![2, self.grab.accepted], 0, true, false);
+                if IsMyControlObject(r) && finished {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        GetState(&r.action),
+                        vec![2, self.grab.accepted],
+                        0,
+                        true,
+                    );
                 }
             }
             1 if finished => {
                 basic::select_extra_motion(r, 24)?;
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [0, 0],
                     [1000; 2],
                     [1.; 2],
@@ -576,7 +599,7 @@ impl Exorcist {
             }
             _ => {}
         }
-        if finished && r.controlling && self.phase != 1 {
+        if finished && IsMyControlObject(r) && self.phase != 1 {
             stand(r);
         }
         Ok(())

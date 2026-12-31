@@ -1,4 +1,8 @@
 //! 72828B、715DB7。女枪手只负责发动、登炮、输入和退场，炮体由 22270 独立推进。
+use crate::global::motion::{IsMovablePosCollisionObject};
+use crate::global::object::{GetDirection, GetState, GetYPos, IsMyControlObject, getGrowType};
+use crate::global::skill::{GetIntData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     action::Key,
     character::{
@@ -9,7 +13,7 @@ use crate::{
         movement::MovementDirection,
         runtime::CharacterRuntime,
         skill_control::PlayerSkillInput,
-        state::{CharacterState, GravityMode, JumpMode, JumpPhase, PauseKind},
+        state::{CharacterState, JumpMode, JumpPhase, PauseKind},
     },
     jobs::{
         basic,
@@ -58,10 +62,10 @@ impl AncientTrigger {
 
     /// 702C07 的 +3CB8 仅在登炮后重新开放 97 和普通攻击，沿用指令仲裁。
     pub(in crate::jobs) fn prepare(&self, r: &mut CharacterRuntime) -> Result<()> {
-        if r.controlling
+        if IsMyControlObject(r)
             && self.origin.is_some()
-            && r.action.state == state()
-            && r.movement.pause_kind != PauseKind::Full
+            && GetState(&r.action) == state()
+            && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
         {
             use crate::character::skill_availability::BasicCommand;
             r.set_follow_up_commands(SKILL, 0, &[BasicCommand::Attack])?;
@@ -103,14 +107,11 @@ impl AncientTrigger {
 
     /// 715E58…715FD8 在创建瞬间读取四个静态列、三个固定伤害和当前潜能爆发。
     fn parameters(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<Parameters> {
-        let s = r
-            .skills
-            .skills
-            .get(&SKILL)
+        let s = GetSkill(&r.skills, SKILL)
             .filter(|s| s.level > 0)
             .context("missing Ancient Trigger")?;
-        let [duration, count, presses, dragon] = [0, 1, 2, 3].map(|i| s.static_data(i, Some(m)));
-        let damage = [0, 1, 2].map(|i| launcher::power(r, s.fixed_damage(i, Some(m))));
+        let [duration, count, presses, dragon] = [0, 1, 2, 3].map(|i| GetIntData(s, i, Some(m)));
+        let damage = [0, 1, 2].map(|i| launcher::power(r, GetPower(s, i, Some(m))));
         let p = Parameters {
             duration: duration.try_into()?,
             count: count.try_into()?,
@@ -134,12 +135,12 @@ impl AncientTrigger {
         local: bool,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let id = w.spawn_skill_stationary_with(
-            self.definition.clone(),
+        let id = crate::global::projectile::SendCreatePassiveObjectPacket(
+            w,             self.definition.clone(),
             packet,
             data,
             now,
-            r.controlling,
+            IsMyControlObject(r),
             |o, _| {
                 o.start_ancient_trigger(params, now)?;
                 o.ancient_view(local);
@@ -157,24 +158,21 @@ impl AncientTrigger {
         arguments: &[i32],
         w: &ObjectWorld,
     ) -> bool {
-        if r.hp.dead
-            || r.attributes.grow_type != 2
-            || !r.skills.skills.get(&SKILL).is_some_and(|s| s.level > 0)
-        {
+        if r.hp.dead || getGrowType(&r.attributes) != 2 || GetSkillLevel(&r.skills, SKILL) <= 0 {
             return false;
         }
         match arguments {
             [0] => {
                 self.id.is_none()
                     && matches!(
-                        r.action.state,
+                        GetState(&r.action),
                         CharacterState::Standing | CharacterState::Running
                     )
             }
             [1] => {
-                r.action.state == state()
+                GetState(&r.action) == state()
                     && self.origin.is_none()
-                    && self.object(w).is_some_and(|o| o.received_state == Some(4))
+                    && crate::global::object::GetPassiveObjectByState(self.object(w), 4).is_some()
             }
             _ => false,
         }
@@ -201,7 +199,7 @@ impl AncientTrigger {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         r.movement
-            .set_rates([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if ride {
             let o = self.object(w).context("missing mount")?;
             let [x, y, z] = o.position();
@@ -214,18 +212,16 @@ impl AncientTrigger {
             ]) {
                 axis.position = v as f32;
             }
-            r.action
-                .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
-            r.physics.set_velocity(2, 0.)?;
+            r.action.ZStop(&mut r.physics, &mut r.resources)?;
             r.skill_effects.ungrabbable = true;
         } else {
             self.id = None;
-            if r.controlling
+            if IsMyControlObject(r)
                 && w.permits_creation(r.network_identity.map(Key::Character), OBJECT.into())
             {
                 let [x, y, z] = r.position();
                 let pos = [
-                    x + if r.resources.facing == MovementDirection::Right {
+                    x + if GetDirection(&r.resources) == MovementDirection::Right {
                         -50
                     } else {
                         50
@@ -240,7 +236,7 @@ impl AncientTrigger {
                     identity: [u16::MAX; 2],
                     index: OBJECT,
                     parameter: params.damage[0],
-                    direction: (r.resources.facing == MovementDirection::Right).into(),
+                    direction: (GetDirection(&r.resources) == MovementDirection::Right).into(),
                     position: [x.try_into()?, y.try_into()?, z.try_into()?],
                     data: [],
                 };
@@ -260,7 +256,7 @@ impl AncientTrigger {
 
     /// 72842B 快捷栏与手机轮盘仅在炮体仍处于主炮阶段时提供再次输入。
     pub(in crate::jobs) fn firing(&self, w: &ObjectWorld) -> bool {
-        self.origin.is_some() && self.object(w).is_some_and(|o| o.received_state == Some(5))
+        self.origin.is_some() && crate::global::object::GetPassiveObjectByState(self.object(w), 5).is_some()
     }
 
     /// 72835B…7284F1 动作 64 的结束位不能提前替代炮体通知。
@@ -270,7 +266,7 @@ impl AncientTrigger {
         w: &ObjectWorld,
         map: Option<&crate::world::CNRDMap>,
     ) {
-        if r.action.state == state() {
+        if GetState(&r.action) == state() {
             if let Some(o) = self.object(w) {
                 self.last_camera = o.ancient_camera_x(r.resources.now_ms);
             }
@@ -278,24 +274,32 @@ impl AncientTrigger {
                 self.check_exit(r, map);
             }
         }
-        if !r.controlling || r.action.state != state() || r.movement.pause_kind == PauseKind::Full {
+        if !IsMyControlObject(r)
+            || GetState(&r.action) != state()
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
+        {
             return;
         }
         match (self.origin, self.object(w)) {
             (None, Some(o)) if o.received_state == Some(4) => {
-                r.queue.request(state(), vec![1], 0, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 0, true);
             }
             (None, None) if ChargeTime::elapsed(&r.resources) >= 3000 => {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             (Some(_), None) => {
-                r.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::Jump,
                     JumpPhase::Airborne.arguments(JumpMode::Normal, 100),
                     0,
                     true,
-                    false,
                 );
             }
             _ => {}
@@ -313,15 +317,16 @@ impl AncientTrigger {
         if self.release.is_some_and(|(at, _)| at == foot.position) {
             return;
         }
-        self.release =
-            if foot.position[2] >= 0 && map.can_place_character(&foot, r.floating_height, &[]) {
-                None
-            } else {
-                Some((
-                    foot.position,
-                    map.release_position(foot, r.floating_height, origin, 200),
-                ))
-            };
+        self.release = if foot.position[2] >= 0
+            && IsMovablePosCollisionObject(map, &foot, r.floating_height, &[])
+        {
+            None
+        } else {
+            Some((
+                foot.position,
+                crate::global::motion::MoveToNearMovablePos(map, foot, r.floating_height, origin, 200),
+            ))
+        };
     }
 
     /// 6FF8B1 只移动相机，物件、操作者与判交原点保持各自坐标。
@@ -334,7 +339,7 @@ impl AncientTrigger {
             .object(w)
             .and_then(|o| o.ancient_camera_x(r.resources.now_ms))
             .or(self.last_camera)?;
-        Some([x, r.position()[1], 0])
+        Some([x, GetYPos(r), 0])
     }
 
     /// 70CDCE 中断、死亡和换房均撤销绑定，已发出的对象经自身 6 退场。
@@ -366,16 +371,16 @@ impl AncientTrigger {
         seat: u8,
     ) -> Result<bool> {
         let (p, data) = StationaryObjectPacket::decode_stationary_data(body)?;
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
-            || r.action.state != state()
+            || GetState(&r.action) != state()
             || self.id.is_some()
             || p.index != OBJECT
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
-            || p.direction != (r.resources.facing == MovementDirection::Right).into()
+            || p.direction != (GetDirection(&r.resources) == MovementDirection::Right).into()
             || w.instances
                 .iter()
                 .any(|o| o.network_identity() == Some(p.identity))
@@ -393,14 +398,14 @@ impl AncientTrigger {
 impl crate::jobs::player::PlayerCharacter {
     /// 944CEE 物件 22270 的附加区只交给女枪手。
     pub fn receive_ancient_trigger(&mut self, body: &[u8], seat: u8) -> Result<bool> {
-        let Some(gun) = &mut self.at_launcher else {
+        let Some(gun) = &mut self.gunner_actions.at_launcher else {
             return Ok(false);
         };
         gun.receive(&self.runtime, &mut self.objects, body, seat)
     }
     /// 945CFC 先按物件身份匹配；0 负责离场，1 到 3 只更新蓄电。
     pub fn receive_ancient_effect(&mut self, p: SkillEffectPacket<0>) -> Result<bool> {
-        if self.runtime.controlling || p.skill > 3 {
+        if IsMyControlObject(&self.runtime) || p.skill > 3 {
             return Ok(false);
         }
         let Some(o) = self.objects.instances.iter_mut().find(|o| {

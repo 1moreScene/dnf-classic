@@ -111,7 +111,7 @@ fn monk_apparition_udp() -> Result<()> {
             let q = &peer.others[0].active.player;
             mirrored |= p.effects.shadow_boxers.len() == 2 && q.effects.shadow_boxers.len() == 2;
             assert_eq!(
-                p.runtime.skill_effects.priest_13, q.runtime.skill_effects.priest_13,
+                !p.runtime.resources.motions.isCarryWeapon(), !q.runtime.resources.motions.isCarryWeapon(),
                 "{now}"
             );
             assert_eq!(
@@ -203,7 +203,7 @@ fn monk_combo_udp() -> Result<()> {
             }
             let q = &peer.others[0].active.player;
             assert_eq!(
-                p.runtime.skill_effects.priest_13, q.runtime.skill_effects.priest_13,
+                !p.runtime.resources.motions.isCarryWeapon(), !q.runtime.resources.motions.isCarryWeapon(),
                 "{weapon} {now}"
             );
             let state = p.runtime.action.state.native_code();

@@ -5,6 +5,36 @@ use crate::{
     world::{CNRDMap, CollisionFootprint, PassType, PassiveObjectCollision},
 };
 
+impl PassiveObject {
+    /// 65C950、6A9340、5F4A20 依次针对本次目标修正攻击，后置回调从各自快照恢复。
+    /// 仅 HURRICANE 需要读取破招，避免其他物件触发受体的额外查询。
+    pub(crate) fn contact_modifiers(
+        &mut self,
+        phase: crate::combat::hit_receive::AttackModifierPhase,
+        target: crate::combat::target_kind::HitTarget<'_>,
+        counter: impl FnOnce(&AttackInfo) -> bool,
+    ) {
+        use crate::combat::{
+            hit_receive::AttackModifierPhase,
+            target_kind::{HitTarget, ObjectFlags, has_human_armor, is_undead_devil_or_spirit},
+        };
+        const DRAGON_CATEGORY: usize = 10;
+        let before = phase == AttackModifierPhase::Before;
+        let (categories, human) = match target {
+            HitTarget::Monster(categories) => {
+                self.ancient_dragon(crate::global::object::IsInCategory(categories, DRAGON_CATEGORY), before);
+                (Some(categories), has_human_armor(categories))
+            }
+            HitTarget::Character(flags) => (None, flags.isObjectType(ObjectFlags::CHARACTER)),
+        };
+        if self.definition.index == u32::from(priest_monk::HURRICANE) {
+            let bonus = categories.is_some_and(is_undead_devil_or_spirit);
+            self.hurricane_contact(bonus, self.attack.as_ref().is_some_and(counter), before);
+        }
+        self.contact_human_armor(human, before);
+    }
+}
+
 #[derive(Clone)]
 pub struct MovementBody {
     pub key: Key,

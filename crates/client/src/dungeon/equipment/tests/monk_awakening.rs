@@ -126,7 +126,7 @@ fn monk_awakening_udp() -> Result<()> {
                 );
             } else if state == 29 {
                 for actor in [&*p, &*q] {
-                    assert!(actor.runtime.skills.skills[&87].is_in_cool_time(now));
+                    assert!(actor.runtime.skills.skills[&87].isInCoolTime(now));
                 }
                 assert!(q.skill_environment.inventory.take_request().is_none());
                 cancelled = true;

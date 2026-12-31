@@ -1,4 +1,5 @@
 //! CNWaterSpiritHigher、CNLightSpiritHigher 的 +238 保存目标，+194 在控制端向 4FAA40 提交预警。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::interval_timer::IntervalTimer;
 use dnf_protocol::peer::{StationaryObjectPacket, WarningData, passive_network};
@@ -90,7 +91,7 @@ impl Monster {
                 1,
             ) => {
                 let mut clock = IntervalTimer::new(*interval, *offset, true, false);
-                clock.start(0);
+                clock.resetInstant(0);
                 Some(clock)
             }
             _ => return,
@@ -149,7 +150,7 @@ impl Monster {
 
     /// 825527、826212 比较缓存与施放者的两轴，任一轴相等均保留缓存。跳帧不补发多轮闪电。
     pub(super) fn advance_higher_spirit(&mut self, now: i32) {
-        if !self.animation.frame.is_some_and(|frame| frame >= 4) {
+        if !GetAnimationFrameIndex(&self.animation).is_some_and(|frame| frame >= 4) {
             return;
         }
         let limit = self.spirit_limit();
@@ -162,7 +163,7 @@ impl Monster {
             return;
         }
         let last = if let Some(timer) = &mut cast.timer {
-            if !timer.check(now) {
+            if !timer.isOnEvent(now) {
                 return;
             }
             cast.emitted + 1

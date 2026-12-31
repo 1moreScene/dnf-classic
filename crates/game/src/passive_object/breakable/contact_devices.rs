@@ -1,4 +1,6 @@
 //! 接触触发的机关与耐久耗尽分离，动作槽和方向均来自各自的构造器。
+use crate::global::animation::{IsEnd, ProcAnimation};
+use crate::global::object::GetZPos;
 use super::*;
 use Breakable::*;
 
@@ -59,14 +61,14 @@ impl PassiveObject {
     pub fn map_cover(&self) -> Option<(&AttachedAnimation, u8)> {
         let cover = self.stage.cover.as_deref()?;
         let d = &self.definition.document.int_data;
-        let height = self.position()[2].clamp(d[2], d[3]);
+        let height = GetZPos(self).clamp(d[2], d[3]);
         let alpha = crate::random::interpolate_range(d[4] as f32, d[5] as f32, height - d[2], d[3]);
         Some((cover, crate::numeric::truncate_i32(alpha) as u8))
     }
 
     /// 623C50 用物理更新后的整数 Z 限位，换向时保留速度，越界才同时清零两项。
     pub(in crate::passive_object) fn advance_map_cover(&mut self, now: i32) -> Result<()> {
-        let z = self.position()[2];
+        let z = GetZPos(self);
         let d = &self.definition.document.int_data;
         let limit = z.clamp(d[2], d[3]);
         if z != limit {
@@ -75,7 +77,7 @@ impl PassiveObject {
             self.z_acceleration = None;
         }
         if let Some(cover) = &mut self.stage.cover {
-            cover.clock.advance(now)?;
+            ProcAnimation(&mut cover.clock, now)?;
         }
         Ok(())
     }
@@ -244,7 +246,7 @@ impl PassiveObject {
                     && self.inherited_attack.is_none()
                     && self.stage.device.active
                     && !self.stage.mechanism.started
-                    && self.attached.iter().all(|a| a.clock.finished) =>
+                    && self.attached.iter().all(|a| IsEnd(&a.clock)) =>
             {
                 self.pressure_child();
                 self.destroy()?;
@@ -257,7 +259,7 @@ impl PassiveObject {
                     self.attack_enabled = true;
                     self.team = Some(200);
                 }
-                if self.attack_enabled && self.position()[2] == 0 {
+                if self.attack_enabled && GetZPos(self) == 0 {
                     self.destroy()?;
                 }
             }
@@ -265,8 +267,7 @@ impl PassiveObject {
                 if self.stage.mechanism.cycle > 0 && elapsed > self.definition.document.int_data[1]
                 {
                     self.device_state(6, vec![], now)?;
-                } else if self.animation.as_ref().is_some_and(|a| a.finished) && self.stage.hits > 0
-                {
+                } else if self.animation.as_ref().is_some_and(|a| IsEnd(a)) && self.stage.hits > 0 {
                     self.device_state(0, vec![], now)?;
                 }
             }

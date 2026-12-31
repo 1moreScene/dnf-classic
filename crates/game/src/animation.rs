@@ -1,4 +1,5 @@
 //! 原动画时间、帧与碰撞数据消费者；窗口渲染和职业逻辑共同读取当前帧。
+use crate::global::animation::GetAniFrameNumber;
 pub mod bounds;
 use crate::numeric::truncate_i32;
 use anyhow::{Context, Result, ensure};
@@ -76,7 +77,8 @@ impl AnimationClip {
         }
         for frame in &mut self.frames {
             frame.image_rate_x = Some(frame.image_rate_x.unwrap_or(1.) * scale);
-            for bounds in frame.attack_boxes.iter_mut().chain(&mut frame.damage_boxes) {
+            crate::global::animation::SetAttackBoundingBoxSizeRate(&mut frame.attack_boxes, [scale; 3]);
+            for bounds in &mut frame.damage_boxes {
                 for value in bounds {
                     *value = crate::physics::round_coordinate(*value as f32 * scale);
                 }
@@ -208,6 +210,7 @@ pub struct CNRDAnimation {
     /// 受击的物理阶段帧上限。暂停恢复的时间定位也遵守当前上限。
     pub(crate) phase_end: Option<usize>,
 }
+#[allow(non_snake_case)]
 impl CNRDAnimation {
     /// 缩放后的碰撞框属于当前实例，声明匹配仍按原剪辑身份判断。
     pub(crate) fn source_clip(&self) -> &Arc<AnimationClip> {
@@ -223,6 +226,29 @@ impl CNRDAnimation {
         }
     }
 
+    /// A260 AD7B20 实例保存横纵图像倍率，绘制每帧应用。此写入不改命中框或共享素材。
+    pub(crate) fn setImageRate(&mut self, rate: [f32; 2]) {
+        self.image_rate = Some(rate);
+    }
+
+    /// A288 改单实例的帧延迟，先校验帧号再分离共享片段。附层同步仍由调用方决定。
+    pub(crate) fn setFrameDelay(&mut self, index: usize, delay: i32) -> Result<()> {
+        ensure!(index < self.clip.frames.len(), "animation frame out of range");
+        let frame = &mut Arc::make_mut(&mut self.clip).frames[index];
+        crate::global::animation::SetFrameDelayTime(frame, delay);
+        Ok(())
+    }
+
+    /// A278 ADAB10 取当前播放段剩余局部循环次数。负一表示尚未从帧装入。
+    pub fn getRangeLoopCount(&self) -> i32 {
+        self.loop_remaining
+    }
+
+    /// A289 AD7AA0 对单实例设置弧度，子层遍历由持有附层的对象处理。
+    pub(crate) fn setCurrentRotate(&mut self, radians: f32) {
+        self.rotation = radians;
+    }
+
     /// ADDC40 覆盖各帧横纵比例，按新旧比调整攻击框、受击框。始终从原框取整，
     /// 避免逐帧整数舍入吞掉小幅变化。每个动作只在第一次修改时复制剪辑。
     pub(crate) fn set_action_size(&mut self, size: Option<f32>) {
@@ -233,11 +259,16 @@ impl CNRDAnimation {
             }
             return;
         };
+        self.resizeAbsolute(size);
+    }
+
+    /// A261 ADDC40 已核对的等比动作分支。按原始帧的倍率同步缩放攻击框与受击框。
+    fn resizeAbsolute(&mut self, size: f32) {
         if self.image_rate == Some([size; 2]) && self.size_source.is_some() {
             return;
         }
+        self.setImageRate([size; 2]);
         let source = self.size_source.get_or_insert_with(|| self.clip.clone());
-        self.image_rate = Some([size; 2]);
         for (frame, base) in Arc::make_mut(&mut self.clip).frames.iter_mut().zip(&source.frames) {
             let old = base.image_rate_x.unwrap_or(1.);
             if old == 0. {
@@ -272,7 +303,7 @@ impl CNRDAnimation {
         tag
     }
     /// 查询原实例的暂停状态，命中暂停结束后恢复进入暂停前的状态。
-    pub fn is_paused(&self) -> bool {
+    pub fn IsPause(&self) -> bool {
         self.paused
     }
     /// 创建尚未选帧的实例；原首次检查在相对时间零处选择首帧。
@@ -319,12 +350,12 @@ impl CNRDAnimation {
     /// 6CC058 按有符号短整数传速，ADE176…ADE192 只将零改为 1。负延迟不能用于无限循环。
     fn checked_speed(&self, speed: f32) -> Result<f32> {
         ensure!(
-            speed.is_finite() && (speed >= 0. || !self.clip.looping),
+            speed.is_finite() && (speed >= 0. || !self.isLoop()),
             "invalid animation speed"
         );
         Ok(if speed == 0. { 1. } else { speed })
     }
-    /// 设置新实例的初始速度。运行中的速度变化使用 change_speed 保持原时钟与重复数。
+    /// 设置新实例的初始速度。运行中的速度变化使用 setSpeedRate 保持原时钟与重复数。
     pub fn set_speed(&mut self, speed_percent: f32) -> Result<()> {
         ensure!(
             self.frame.is_none() && self.last_ms == self.start_ms,
@@ -334,7 +365,7 @@ impl CNRDAnimation {
         Ok(())
     }
     /// 原 ADE170：差值超过相对容差才改变速度，按旧速/新速换算已缓存时间后重新选择帧。
-    pub fn change_speed(&mut self, speed_percent: f32, now_ms: i32) -> Result<Vec<usize>> {
+    pub fn setSpeedRate(&mut self, speed_percent: f32, now_ms: i32) -> Result<Vec<usize>> {
         let speed_percent = self.checked_speed(speed_percent)?;
         let new = f64::from(speed_percent);
         if (new - f64::from(self.speed_percent)).abs() <= new.abs() * f64::from(f32::EPSILON) {
@@ -344,7 +375,7 @@ impl CNRDAnimation {
             now_ms.wrapping_sub(self.last_ms) >= 0,
             "animation clock moved backwards"
         );
-        let elapsed = self.last_ms.wrapping_sub(self.start_ms).max(0);
+        let elapsed = crate::global::animation::GetCurrentTime(self);
         let elapsed = truncate_i32((f64::from(self.speed_percent) / new) * f64::from(elapsed));
         self.speed_percent = speed_percent;
         let mut entered = self.seek_elapsed(elapsed, now_ms)?;
@@ -361,13 +392,13 @@ impl CNRDAnimation {
         result.map(|_| ())
     }
     /// 原 ADAF80：暂停前检查当前帧；恢复经过 ADB2A0 重建帧选择，保留局部循环计数。
-    pub fn set_paused(&mut self, paused: bool, now_ms: i32) -> Result<Vec<usize>> {
+    pub fn SetPause(&mut self, paused: bool, now_ms: i32) -> Result<Vec<usize>> {
         if paused == self.paused {
             return Ok(Vec::new());
         }
         let mut entered = self.advance(now_ms)?;
         if !paused {
-            let elapsed = now_ms.wrapping_sub(self.start_ms).max(0);
+            let elapsed = self.elapsed_time();
             entered.extend(self.seek_elapsed(elapsed, now_ms)?);
         }
         self.paused = paused;
@@ -389,6 +420,16 @@ impl CNRDAnimation {
         self.speed_percent = speed;
         Ok(())
     }
+    /// A265 ADAB53 循环标志来自当前剪辑，独立于帧段重复次数。
+    fn isLoop(&self) -> bool {
+        self.clip.looping
+    }
+
+    /// A282 ADA33B 先除速度再乘负百分比，按 32 位回绕取反，保留越界的原截断值。
+    fn getDelayBySpeedRate(&self, delay_ms: i32) -> i32 {
+        truncate_i32(f64::from(delay_ms) / f64::from(self.speed_percent) * -100.0).wrapping_neg()
+    }
+
     /// 原 ADA280：进入帧时将延迟按百分比速度截断，首次局部重复数由帧提供。
     fn enter_frame(&mut self, index: usize) {
         if self.frame == Some(index) {
@@ -399,17 +440,14 @@ impl CNRDAnimation {
             self.shadow_override = Some(shadow);
         }
         self.frame_start_ms = self.frame_end_ms;
-        // 原指令先除速度，再乘 -100，最后向零截断并从结束时间中减去。
-        let negative_delay = truncate_i32(
-            f64::from(self.clip.frames[index].delay_ms) / f64::from(self.speed_percent) * -100.0,
-        );
-        self.frame_end_ms = self.frame_end_ms.wrapping_sub(negative_delay);
-        if self.loop_remaining == -1 {
+        let delay = self.getDelayBySpeedRate(self.clip.frames[index].delay_ms);
+        self.frame_end_ms = self.frame_end_ms.wrapping_add(delay);
+        if self.getRangeLoopCount() == -1 {
             self.loop_remaining = self.clip.frames[index].loop_repetitions;
         }
     }
     /// 指定原帧编号；共享攻击框和渲染帧立即切换到同一帧，不重置局部重复数。
-    pub fn set_frame(&mut self, index: usize) -> Result<()> {
+    pub fn setCurrentFrame(&mut self, index: usize) -> Result<()> {
         ensure!(
             index < self.clip.frames.len(),
             "animation frame out of range"
@@ -425,10 +463,10 @@ impl CNRDAnimation {
         if duration < 0 { i32::MAX } else { duration }
     }
     /// 原 AD6F00：累计目标帧之前的原延迟，先把乘 100 的结果截断，再除播放速度并再次截断。
-    pub fn frame_time_ms(&self, index: i32) -> i32 {
+    pub fn GetFrameStartTime(&self, index: i32) -> i32 {
         let count = usize::try_from(index)
             .unwrap_or(0)
-            .min(self.clip.frames.len());
+            .min(GetAniFrameNumber(self));
         let total = self.clip.frames[..count]
             .iter()
             .fold(0_i32, |total, frame| total.wrapping_add(frame.delay_ms));
@@ -451,7 +489,7 @@ impl CNRDAnimation {
             "animation clock moved backwards"
         );
         self.frame = None;
-        self.finished = false;
+        self.setEnd(false);
         self.frame_start_ms = 0;
         self.frame_end_ms = 0;
         self.start_ms = now_ms.wrapping_sub(elapsed_ms);
@@ -468,49 +506,53 @@ impl CNRDAnimation {
     }
     /// 原 4C9620 → AD6F00 → ADB2A0；动作阶段切换通过累计时间定位，不直接改当前帧编号。
     pub fn seek_to_frame(&mut self, index: i32, now_ms: i32) -> Result<Vec<usize>> {
-        self.seek_elapsed(self.frame_time_ms(index), now_ms)
+        self.seek_elapsed(self.GetFrameStartTime(index), now_ms)
     }
     /// 原 ADA970：按绝对时钟选择当前帧，长帧采用原总时长缩减规则。
     pub fn advance(&mut self, now_ms: i32) -> Result<Vec<usize>> {
         let mut entered = Vec::new();
-        self.advance_with(now_ms, |frame| entered.push(frame))?;
+        self.Proc(now_ms, |frame| entered.push(frame))?;
         Ok(entered)
     }
     /// 纯显示 ANI 没有帧指令消费者，仍执行相同循环和时钟检查，省去每次换帧的临时向量。
     pub(crate) fn advance_visual(&mut self, now_ms: i32) -> Result<()> {
-        self.advance_with(now_ms, |_| {})
+        self.Proc(now_ms, |_| {})
     }
-    /// 在实际切帧点按顺序通知消费者。时钟在当前帧内时无需再次遍历所有帧求总时长。
-    fn advance_with(&mut self, now_ms: i32, mut enter: impl FnMut(usize)) -> Result<()> {
+    /// A266 ADABE0 逻辑帧事件与纯表现共用实例时钟，先核对时序再处理停顿。
+    fn Proc(&mut self, now_ms: i32, enter: impl FnMut(usize)) -> Result<()> {
         let delta = now_ms.wrapping_sub(self.last_ms);
         ensure!(delta >= 0, "animation clock moved backwards");
         if self.paused {
             self.start_ms = self.start_ms.wrapping_add(delta);
         }
         self.last_ms = now_ms;
-        if self.paused || self.finished {
+        if self.IsPause() || self.IsEnd() {
             return Ok(());
         }
         // ADAA15 / ADAA36 → ADABA7…ADABCD 保持帧号 −1，不能触发第零帧。
         if self.clip.frames.is_empty() {
-            self.finished = true;
+            self.setEnd(true);
             return Ok(());
         }
-        let elapsed = now_ms.wrapping_sub(self.start_ms).max(0);
+        self.advance_with(self.elapsed_time(), enter)
+    }
+
+    /// ADA970 在实际切帧点按顺序通知消费者。当前帧内不重复计算总时长。
+    fn advance_with(&mut self, elapsed: i32, mut enter: impl FnMut(usize)) -> Result<()> {
         if elapsed < self.frame_end_ms {
             return Ok(());
         }
         let scaled_duration = self.scaled_duration_ms();
         let since_end = elapsed.wrapping_sub(self.frame_end_ms);
         if self.phase_end.is_none() && scaled_duration > 0 && since_end > scaled_duration {
-            if !self.clip.looping && self.loop_remaining == -1 {
+            if !self.isLoop() && self.getRangeLoopCount() == -1 {
                 self.frame_end_ms = elapsed;
-                let last = self.clip.frames.len() - 1;
+                let last = GetAniFrameNumber(self) - 1;
                 if self.frame != Some(last) {
                     self.enter_frame(last);
                     enter(last);
                 }
-                self.finished = true;
+                self.setEnd(true);
                 return Ok(());
             }
             self.frame_end_ms = elapsed - since_end % scaled_duration;
@@ -522,7 +564,7 @@ impl CNRDAnimation {
             }
             let next = if let Some(index) = self.frame {
                 let frame = &self.clip.frames[index];
-                if let Some(target) = frame.loop_target.filter(|_| self.loop_remaining > 0) {
+                if let Some(target) = frame.loop_target.filter(|_| self.getRangeLoopCount() > 0) {
                     // ADA280 对相同帧不复制也不累加延迟，直接耗尽这些没有副作用的重复。
                     if target == index {
                         self.loop_remaining = 0;
@@ -530,12 +572,12 @@ impl CNRDAnimation {
                     }
                     self.loop_remaining -= 1;
                     target
-                } else if index + 1 < self.clip.frames.len() {
+                } else if index + 1 < GetAniFrameNumber(self) {
                     index + 1
-                } else if !self.clip.looping {
-                    self.finished = true;
+                } else if !self.isLoop() {
+                    self.setEnd(true);
                     break;
-                } else if self.clip.frames.len() < 2 {
+                } else if GetAniFrameNumber(self) < 2 {
                     break;
                 } else {
                     0
@@ -581,9 +623,32 @@ impl CNRDAnimation {
         Ok(layer)
     }
 
+    /// A257 ADA9BB 只查询本实例已经选中的帧。未选帧保持空值，不在读取时触发声音或事件。
+    pub fn GetCurrentFrameIndex(&self) -> Option<usize> {
+        self.frame
+    }
+
+    /// A268 ADA9C1 读取结束位，保留最后一帧，允许仍有绘制消费者。
+    pub fn IsEnd(&self) -> bool {
+        self.finished
+    }
+
+    /// A267 ADE024 只改变实例结束位。回卷和重新定位各自负责重建时钟及帧缓存。
+    fn setEnd(&mut self, finished: bool) {
+        self.finished = finished;
+    }
+
+    /// A255 48F4A0 仅在尚未选帧时执行 ADABE0。已有缓存的读取不改变时钟。
+    pub(crate) fn GetCurrentFrame(&mut self, now_ms: i32) -> Result<Option<&AnimationFrame>> {
+        if self.GetCurrentFrameIndex().is_none() {
+            self.Proc(now_ms, |_| {})?;
+        }
+        Ok(self.current_frame())
+    }
+
     /// 当前帧的逻辑信息由动作、命中与绘制共同读取。
     pub fn current_frame(&self) -> Option<&AnimationFrame> {
-        self.frame.map(|index| &self.clip.frames[index])
+        self.GetCurrentFrameIndex().map(|index| &self.clip.frames[index])
     }
     /// 将实例帧内时间换回原 ANI 的毫秒数，绘制与 AD61F0 测量使用相同的攻速和暂停时钟。
     pub fn visual_elapsed_ms(&self, delay: u64) -> u64 {
@@ -594,6 +659,11 @@ impl CNRDAnimation {
             0
         }
     }
+    /// 4D9A80 返回最近一次更新与起点之差，暂停推进已同步修正起点。
+    pub(crate) fn elapsed_time(&self) -> i32 {
+        self.last_ms.wrapping_sub(self.start_ms).max(0)
+    }
+
     /// 返回当前帧的实际经过时间，供同一原时间轴上的图像插值使用。
     pub fn frame_elapsed_ms(&self) -> i32 {
         self.last_ms
@@ -602,3 +672,7 @@ impl CNRDAnimation {
             .max(0)
     }
 }
+
+#[cfg(test)]
+#[path = "animation/members_test.rs"]
+mod members_test;

@@ -459,7 +459,7 @@ fn fighter_projectiles_equipment() -> Result<()> {
             );
             let motions = &p.runtime.resources.motions;
             assert_eq!(
-                motions.current().map(|v| v.0),
+                motions.getCurrentAnimation().map(|v| v.0),
                 motions.body_motion(ActionMotion::ThrowPrepare, motion)
             );
             cast(&mut p, &[1])?;
@@ -469,7 +469,7 @@ fn fighter_projectiles_equipment() -> Result<()> {
             );
             let motions = &p.runtime.resources.motions;
             assert_eq!(
-                motions.current().map(|v| v.0),
+                motions.getCurrentAnimation().map(|v| v.0),
                 motions.body_motion(ActionMotion::ThrowRelease, motion)
             );
             let sounds = p

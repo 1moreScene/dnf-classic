@@ -1,4 +1,6 @@
 //! CNFallenGuardian普通工厂的阶段100、CNSkeleton动作和Magic4原30505生产。
+use crate::global::animation::IsEnd;
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::action::{Candidate, Key, Subject};
 use dnf_protocol::peer::StationaryObjectPacket;
@@ -30,8 +32,8 @@ impl Monster {
         subject
             .enemies()
             .filter(|c| {
-                c.position[0].wrapping_sub(x).wrapping_abs() <= 200
-                    && c.position[1].wrapping_sub(y).wrapping_abs() <= 100
+                crate::global::math::Abs(c.position[0].wrapping_sub(x)) <= 200
+                    && crate::global::math::Abs(c.position[1].wrapping_sub(y)) <= 100
             })
             .filter(|c| {
                 if let Key::Character(id) = c.key {
@@ -41,7 +43,8 @@ impl Monster {
                         .find(|p| p.runtime.network_identity == Some(id))
                         .is_some_and(|p| {
                             !p.effects.camouflaged
-                                && !p.runtime.has_active_status(
+                                && !IsValidActiveStatus(
+                                    &p.runtime,
                                     crate::character::active_status::ActiveStatus::Sleep,
                                 )
                         })
@@ -76,7 +79,7 @@ impl Monster {
         if !self.fallen_guardian()
             || !party.controller
             || self.attack_motion.emitted != 0
-            || !self.animation.finished
+            || !IsEnd(&self.animation)
             || !matches!(self.state,State::Attack(i) if self.data.skills[i].index==4)
         {
             return Ok(());
@@ -129,8 +132,8 @@ impl Battle {
         if p.parameter != 0
             || p.direction != m.right.into()
             || position[2] != 0
-            || position[0].wrapping_sub(here[0]).wrapping_abs() > 200
-            || position[1].wrapping_sub(here[1]).wrapping_abs() > 100
+            || crate::global::math::Abs(position[0].wrapping_sub(here[0])) > 200
+            || crate::global::math::Abs(position[1].wrapping_sub(here[1])) > 100
         {
             return Ok(Some(false));
         }

@@ -1,10 +1,14 @@
 //! 5F7F90 与 681EC0。唯一的 CNSateLaserManager 拥有攻击和寿命，CNSateLaser 仅负责图形。
+use crate::global::animation::{
+    AniLayerListSize, AnimationProc, GetDelaySum, GetFrameStartTime, IsEnd, ProcAnimation,
+    Rewind, getAniLayerListObject,
+};
+use crate::global::attack::SetCurrentAttackPower;
 use super::{
     AttachedAnimation, AttachedClip, EffectClip, ObjectDefinition, PassiveObject, WorldAnimation,
 };
 use crate::{
     action::{Key, Subject},
-    character::equipment_effects::object_distance,
     interval_timer::IntervalTimer,
     particle::{ParticleMotion, Spawn},
     particle_scene::{GraphicSource, MotionEmitter},
@@ -75,14 +79,12 @@ impl Resources {
                 0,
             )
         };
-        let orbit = ParticleDocument::parse_for_playback(
-            &a.read("passiveobject/character/gunner/particle/satelaser.ptl")?,
-        )?;
+        let orbit = crate::global::particle::GetParticleInfo(a, "passiveobject/character/gunner/particle/satelaser.ptl")?;
         ensure!(
             orbit.diagnostics.is_empty() && orbit.changing_term > 0,
             "卫星射线运动参数无效"
         );
-        let mut burn = GraphicSource::load(
+        let mut burn = crate::global::particle::CreateParticleCreater(
             a,
             "passiveobject/character/gunner/particle/satelaserburn.ptl",
         )?;
@@ -160,17 +162,17 @@ fn tiles(
     let height = y - z + origin_y + 35;
     let count = 1 + (height - base - 1).max(0) as usize / step as usize;
     let image = [size * width, size];
-    node.animation.image_rate = Some(image);
+    node.animation.setImageRate(image);
     node.animation.alpha_override = Some(alpha);
     let start = node
         .attached
         .iter()
         .position(|l| l.path == res.tile.path)
-        .unwrap_or(node.attached.len());
+        .unwrap_or(AniLayerListSize(&node.attached));
     node.attached.truncate(start + count);
     for i in 0..count {
-        if node.attached.len() == start + i {
-            let clock = match node.attached.get(start) {
+        if AniLayerListSize(&node.attached) == start + i {
+            let clock = match getAniLayerListObject(&node.attached, start) {
                 Some(first) => first.clock.clone(),
                 None => res.tile.start(now)?,
             };
@@ -185,7 +187,7 @@ fn tiles(
         }
         let tile = &mut node.attached[start + i];
         tile.clock.alpha_override = Some(alpha);
-        tile.clock.image_rate = Some(image);
+        tile.clock.setImageRate(image);
         tile.offset[1] = -base - i as i32 * step;
     }
     Ok(())
@@ -233,7 +235,7 @@ impl CNSateLaserManager {
         now: i32,
     ) -> Result<()> {
         let atk = o.attack.as_mut().context("卫星射线缺少攻击资料")?;
-        atk.damage = p.initial as f32;
+        SetCurrentAttackPower(atk, p.initial as f32);
         atk.stuck -= p.accuracy;
         // 680421、680432 调 522130，控制端发送 04；接收端只安装相同物件的物理基准。
         o.enable_native_physics();
@@ -241,16 +243,16 @@ impl CNSateLaserManager {
         o.attack_enabled = false;
         let ani = o.animation.as_mut().context("卫星射线缺少预警")?;
         let speed = ani.clip.duration_ms() as f32 * 100. / f32::from(p.warning);
-        ani.restart(now)?;
+        Rewind(ani, now)?;
         ani.set_speed(speed)?;
-        ani.advance(now)?;
+        ProcAnimation(ani, now)?;
         let [x, y, z] = o.position();
         let mut warning = res
             .warning
-            .independent(now, [x, y + 1, z + 1], o.motion.right)?;
-        warning.animation.restart(now)?;
+            .CreateDrawOnlyObject(now, [x, y + 1, z + 1], o.motion.right)?;
+        Rewind(&mut warning.animation, now)?;
         warning.animation.set_speed(speed)?;
-        warning.animation.advance(now)?;
+        ProcAnimation(&mut warning.animation, now)?;
         o.scene_effects.push(warning);
         // 初击一次，追踪从首次检查立刻触发，到寿命结束前按 15h 间隔最多触发的次数。
         ensure!(p.interval > 0, "invalid satellite interval");
@@ -290,7 +292,7 @@ impl CNSateLaserManager {
             .filter_map(|c| {
                 let bonus = c.max?.wrapping_mul(self.res.hp_bonus).checked_div(max)?;
                 Some((
-                    object_distance(o.position(), c.position).wrapping_sub(bonus),
+                    crate::global::motion::GetDistanceObject(o.position(), c.position, false).wrapping_sub(bonus),
                     c.key,
                 ))
             })
@@ -305,7 +307,7 @@ impl CNSateLaserManager {
 
     /// 6812A9…681375 的目标周期按方向计时器的触发次数计数，命中周期与之无关。
     fn track(&mut self, o: &mut PassiveObject, now: i32, age: i32, reference: Option<i32>) {
-        if o.native_controls() && age >= self.res.orbit.changing_term && self.direction.check(now) {
+        if o.native_controls() && age >= self.res.orbit.changing_term && self.direction.isOnEvent(now) {
             let position = |key| {
                 o.scene
                     .iter()
@@ -327,12 +329,12 @@ impl CNSateLaserManager {
                 }
             }
         }
-        if self.hit.check(now) {
+        if self.hit.isOnEvent(now) {
             o.history.reset_for_attack();
             if self.hit.count() == 1
                 && let Some(atk) = o.attack.as_mut()
             {
-                atk.damage = self.sustained_damage();
+                SetCurrentAttackPower(atk, self.sustained_damage());
             }
         }
     }
@@ -353,7 +355,7 @@ impl CNSateLaserManager {
         let [x, y, z] = o.position();
         for (n, clip) in self.res.crash.iter().enumerate() {
             let delta = n as i32 + 1;
-            let mut f = clip.independent(now, [x, y + delta, z + delta], o.motion.right)?;
+            let mut f = clip.CreateDrawOnlyObject(now, [x, y + delta, z + delta], o.motion.right)?;
             f.scale = self.res.size[0];
             effects.push(f);
         }
@@ -362,7 +364,7 @@ impl CNSateLaserManager {
             let mut node =
                 self.res
                     .laser
-                    .independent(now, [x, y + count % 3 - 1, z], o.motion.right)?;
+                    .CreateDrawOnlyObject(now, [x, y + count % 3 - 1, z], o.motion.right)?;
             tiles(
                 &mut node,
                 &self.res,
@@ -410,12 +412,12 @@ impl CNSateLaserManager {
                     },
                 );
             }
-            o.motion_emitters.push(MotionEmitter::new(
+            crate::global::particle::AddParticleObject(MotionEmitter::new(
                 &self.res.burn,
                 node.position,
                 self.res.size[0],
                 now,
-            ));
+            ), &mut o.motion_emitters);
         }
         o.add_motion_sound(10000, "SATELLITE_LOOP");
         Ok(())
@@ -454,7 +456,7 @@ impl CNSateLaserManager {
             beam.step_from(&self.res.orbit, now, origin)?;
             node.position = beam.position.map(round_coordinate);
             if let Some(stream) = o.motion_emitters.get_mut(i) {
-                stream.point = node.position;
+                crate::global::particle::SetCNRDObjectParticlePos(stream, node.position);
                 stream.scale = size;
             }
             for layer in node
@@ -462,7 +464,7 @@ impl CNSateLaserManager {
                 .iter_mut()
                 .take_while(|l| l.path != self.res.tile.path)
             {
-                layer.clock.image_rate = Some([size; 2]);
+                layer.clock.setImageRate([size; 2]);
             }
             tiles(node, &self.res, now, size, width, alpha, self.origin_y)?;
         }
@@ -483,8 +485,8 @@ impl CNSateLaserManager {
                 continue;
             }
             // 68101B…68118E 只让首帧播放一次。超过最后一帧时将余量加回第 1 帧起点。
-            let duration = f.animation.scaled_duration_ms();
-            let first = f.animation.frame_time_ms(1);
+            let duration = GetDelaySum(&f.animation);
+            let first = GetFrameStartTime(&f.animation, 1);
             ensure!(duration > first, "卫星射线缺少循环帧");
             let age = now.wrapping_sub(self.crash);
             let elapsed = if age < duration {
@@ -497,11 +499,11 @@ impl CNSateLaserManager {
                 if layer.path == self.res.tile.path {
                     layer.clock.sample_elapsed(elapsed, now)?;
                 } else {
-                    layer.clock.advance_visual(now)?;
+                    AnimationProc(&mut layer.clock, now)?;
                 }
             }
         }
-        let finished = o.animation.as_ref().is_some_and(|a| a.finished);
+        let finished = o.animation.as_ref().is_some_and(|a| IsEnd(a));
         match self.phase {
             2 if finished => return self.impact(o, now, effects),
             3 if finished => self.start_tracking(o, now)?,

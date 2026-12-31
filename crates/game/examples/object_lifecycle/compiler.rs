@@ -294,9 +294,9 @@ fn summon_peers(pvf: &Archive, jump: JumpOut) -> Result<Value> {
             ensure!(right.receive_command(pvf, OWNER, decoded, now)?);
             ensure!(!right.receive_command(pvf, OWNER, decoded, now)?);
             let s = &mut right.0[0];
-            s.waiting.as_mut().unwrap().set_paused(true, now)?;
+            s.waiting.as_mut().unwrap().SetPause(true, now)?;
             ensure!(s.receive_message(pvf, Message::Rise, now)?);
-            ensure!(!s.waiting.as_ref().unwrap().is_paused());
+            ensure!(!s.waiting.as_ref().unwrap().IsPause());
             ensure!(!s.receive_message(pvf, Message::Move([1, 2, 3, 4]), now)?);
             ensure!(!s.receive_message(pvf, Message::Etc([1, 0, 1000]), now)?);
             s.expect_command(OWNER, forged.command);

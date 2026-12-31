@@ -1,4 +1,8 @@
 //! CNPriest 的驱魔输入与角色动作。技能号、职业状态、CHR 动作和 ATK 使用各自的编号表。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex};
+use crate::global::object::{GetCastSpeed, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{PriestState as State, exorcist_magic::ExorcistMagic};
 use crate::{
     character::{
@@ -48,7 +52,7 @@ pub(crate) fn needed(r: &CharacterRuntime) -> bool {
 
 /// +670 在实际施放时检查当前有效等级，装备和等级变化不使用加载时快照。
 fn learned(r: &CharacterRuntime, id: i32) -> bool {
-    r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+    GetSkillLevel(&r.skills, id) > 0
 }
 
 /// +798 的强制配对在 CNPriest 统一处理。这里只增开续按和持武器的普通入口。
@@ -205,7 +209,7 @@ impl Exorcist {
         // 潜龙的普攻末击与空斩打分别走通用和圣职者公共状态，也要经 exit_dragon 解暂停。
         self.dragon.source != 0
             || matches!(
-                r.action.state.job::<State>(),
+                GetState(&r.action).job::<State>(),
                 Some(
                     State::GiantSwing
                         | State::HomeRun
@@ -218,7 +222,7 @@ impl Exorcist {
                         | State::CuttingDarkness
                 )
             )
-            || r.action.state == CharacterState::Casting
+            || GetState(&r.action) == CharacterState::Casting
                 && r.casting.is_some_and(|c| matches!(c.skill, 69 | 70 | 101))
     }
 
@@ -242,7 +246,7 @@ impl Exorcist {
         }
         if id == 100 && learned(r, id) {
             // 7678DB 匹配按键之前先向技能环声明可以长按。释放后的收招和受击中断不能重启蓄力。
-            if r.action.state.job::<State>() == Some(State::CuttingDarkness) {
+            if GetState(&r.action).job::<State>() == Some(State::CuttingDarkness) {
                 return self.magic.hold(r);
             }
             return Some(SkillHold::default());
@@ -272,9 +276,7 @@ impl Exorcist {
         if !basic::ground_skill_allowed(control) {
             return self.repeat_input(control, input, queue, cmd, now);
         }
-        if input.skills.skills.get(&66).is_some_and(|s| s.level > 0)
-            && self.keys.matched(input, 1)?
-        {
+        if GetSkillLevel(input.skills, 66) > 0 && self.keys.matched(input, 1)? {
             return basic::request_matched_skill(input, queue, 1, state(State::AntiairUpper), &[]);
         }
         for (id, job) in [
@@ -385,25 +387,22 @@ impl Exorcist {
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         if phase == 0 {
             let skill = &r.skills.skills[&id];
-            let ms = skill.casting_time(&mut env.modifier);
-            let duration = r
-                .resources
-                .motions
-                .current()
+            let ms = GetCastTime(skill, &mut env.modifier);
+            let duration = GetCurrentAnimation(&r.resources.motions)
                 .context("missing talisman")?
                 .1
                 .clip
                 .duration_ms();
             ensure!(ms > 0 && duration > 0, "invalid talisman clock");
-            r.movement.set_rates(
+            r.movement.SetStaticSpeedInfo(
                 [0, 4],
                 [1000; 2],
                 [1., duration as f32 / ms as f32],
                 &mut r.physics,
                 &mut r.resources,
             )?;
-            self.time = skill.static_data(0, Some(&mut env.modifier)) * 1000
-                / r.resources.attributes.cast_speed.max(1);
+            self.time = GetIntData(skill, 0, Some(&mut env.modifier)) * 1000
+                / GetCastSpeed(&r.resources.attributes).max(1);
             r.common_skills.gauge_ms = Some(duration);
             r.resources
                 .play(["PR_BUDD", "PR_CONTROL", "PR_LIGHTNING"][(id - 38) as usize]);
@@ -439,16 +438,19 @@ impl Exorcist {
     ) -> Result<()> {
         self.magic.update(r, env, fx, w, held)?;
         // 24014 的飞行、停留与销毁由物件自身推进。
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         self.advance_dragon(r, env, w, held, weapon)?;
         let Some(m) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        if r.action.state == state(State::ThrowTalisman) {
+        if GetState(&r.action) == state(State::ThrowTalisman) {
             let id = self.skill;
-            if self.phase == 1 && !self.emitted && m.frame >= if id == 38 { 1 } else { 2 } {
+            if self.phase == 1
+                && !self.emitted
+                && GetCurrentFrameIndex(&m) >= if id == 38 { 1 } else { 2 }
+            {
                 self.emitted = true;
                 if id == 38 {
                     self.magic.nirvana(r, env, w)?;
@@ -457,9 +459,15 @@ impl Exorcist {
                     self.fields.cast(r, env, w, id)?;
                 }
             }
-            if r.controlling && m.finished {
+            if IsMyControlObject(r) && m.finished {
                 if self.phase == 0 {
-                    r.queue.request(r.action.state, vec![id, 1], 1, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        GetState(&r.action),
+                        vec![id, 1],
+                        1,
+                        true,
+                    );
                 } else if id != 38 || ChargeTime::elapsed(&r.resources) >= self.time {
                     stand(r);
                 }
@@ -476,10 +484,10 @@ impl Exorcist {
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if next != r.action.state {
+        if next != GetState(&r.action) {
             self.fields.reset();
         }
-        if r.action.state != next {
+        if GetState(&r.action) != next {
             self.finish_throw(next);
             self.peer.expected.clear();
             self.grab.end_strike();
@@ -496,10 +504,10 @@ impl Exorcist {
             for &slot in self.layers.values() {
                 fx.animations[slot].attached = false;
             }
-            if r.action.state == state(State::ThrowTalisman) {
+            if GetState(&r.action) == state(State::ThrowTalisman) {
                 r.common_skills.gauge_ms = None;
             }
-            if next != r.action.state {
+            if next != GetState(&r.action) {
                 self.grab.exit();
                 self.skill = 0;
                 self.phase = 0;
@@ -511,8 +519,7 @@ impl Exorcist {
 
 /// 原 +2A0 的自然收招，接收端等待动作通知。
 fn stand(r: &mut CharacterRuntime) {
-    r.queue
-        .request(CharacterState::Standing, vec![], 0, true, false);
+    AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
 }
 
 // 771DA8、7721A4、7721EE、772238、772282 的角色附层。

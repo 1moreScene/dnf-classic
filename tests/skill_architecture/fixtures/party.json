@@ -1,0 +1,22 @@
+{
+  "upper_punch": [
+    {"job":0, "growth":1, "skills":[[46,5]], "press":[[400,440]]},
+    {"job":2, "growth":19, "skills":[[67,1],[63,5],[68,1]], "press":[[1000,1040]]}
+  ],
+  "c4": [
+    {"job":2, "growth":20, "skills":[[77,2]], "press":[[400,440],[1800,1840]]},
+    {"job":5, "growth":20, "skills":[[77,2]], "press":[[1000,1040],[2400,3400]]}
+  ],
+  "hard_attack_single_kick": [
+    {"job":0, "growth":0, "skills":[[5,5]], "press":[[400,440]],
+     "action":{"state":20, "arguments":[0,0], "motion":"character/swordman/animation/hardattack.ani"}},
+    {"job":1, "growth":0, "skills":[[46,5]], "press":[[1000,1040]],
+     "action":{"state":48, "arguments":[], "motion":"character/fighter/animation/singlekick.ani"}}
+  ],
+  "fast_knee": [
+    {"job":2, "growth":0, "skills":[[7,5]], "press":[[400,440]],
+     "action":{"state":23, "arguments":[], "motion":"character/gunner/animation/fastknee.ani"}},
+    {"job":5, "growth":0, "skills":[[7,10]], "press":[[1000,1040]],
+     "action":{"state":23, "arguments":[], "motion":"character/gunner/atanimation/fastknee.ani"}}
+  ]
+}

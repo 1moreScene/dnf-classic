@@ -213,7 +213,7 @@ fn main() -> Result<()> {
                     player.apply_before_collisions(Some(&mut out))?;
                 }
                 Step::AfterCollision => player.apply_state_notification(Some(&mut out))?,
-                Step::Requests(enabled) => r.queue.enabled = enabled,
+                Step::Requests(enabled) => r.queue.setEnableChangeState(enabled),
                 Step::Confirm => {
                     confirmed = Some(Grab::can_confirm(&owner.runtime, &mut player, 1)?);
                 }

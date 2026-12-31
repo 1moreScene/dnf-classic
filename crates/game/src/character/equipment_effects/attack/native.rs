@@ -1,4 +1,6 @@
 //! 599544 的装备构造参数和 58E9A0 的事件登记。只在穿戴变化时解析一次。
+use crate::global::object::{GetState, getJob};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -134,11 +136,7 @@ impl Native {
 
 /// 58EF50 的数值和百分比标志相互独立。
 const fn change(kind: i32, percent: bool, value: f32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        percent,
-        value,
-    }
+    crate::global::status::CreateChangeStatus(kind, percent, value)
 }
 
 /// 无耗材事件的属性从登记时的 CNChangeStatus 重建，收包不能指定数值。
@@ -319,7 +317,9 @@ impl AttackInstances {
         for item in &self.instances {
             match item.item {
                 14074 if count > 1 => out.push(change(5, true, (count - 1) as f32 * 10.)),
-                18909 if r.action.state == crate::character::state::CharacterState::Running => {
+                18909
+                    if GetState(&r.action) == crate::character::state::CharacterState::Running =>
+                {
                     out.push(change(11, true, 5.))
                 }
                 24121 if super::super::specific::heavy_weapon(weapon) => {
@@ -454,8 +454,8 @@ impl PlayerCharacter {
             _ => return Ok(id),
         };
         let r = &self.runtime;
-        let own = self.skill_environment.job == 0;
-        let skill = if let Some(s) = r.skills.skills.get(&skill_id).filter(|_| own) {
+        let own = getJob(&self.skill_environment) == 0;
+        let skill = if let Some(s) = GetSkill(&r.skills, skill_id).filter(|_| own) {
             s
         } else {
             self.equipment_skills.lookup(
@@ -473,10 +473,10 @@ impl PlayerCharacter {
             .find(|o| o.id == id)
             .context("missing equipment ghost")?;
         o.install_khazan(
-            skill.static_data(1, Some(modifier)),
-            skill.level_data(0, level, Some(modifier)),
-            skill.level_data(2, level, Some(modifier)),
-            skill.level_data(1, level, Some(modifier)),
+            GetIntData(skill, 1, Some(modifier)),
+            GetLevelData(skill, 0, level, Some(modifier)),
+            GetLevelData(skill, 2, level, Some(modifier)),
+            GetLevelData(skill, 1, level, Some(modifier)),
             &r.attributes,
             modifier.mode,
         )?;

@@ -1,5 +1,5 @@
 //! 502080 的旧式怪物选敌计分。实际属性、极值候选和附加容器由对象消费者提供。
-use crate::{numeric::truncate_i32, random::interpolate_range};
+use crate::global::motion::GetUniformVelocity;
 
 #[derive(Clone, Default)]
 pub struct Targeting {
@@ -123,8 +123,8 @@ fn primary_bonus(source: i32, target: i32, mode: i32) -> i32 {
     let count = source.wrapping_mul(2).wrapping_sub(half);
     let value = target.wrapping_sub(half);
     match mode {
-        1 => truncate_i32(interpolate_range(100., 1., value, count)),
-        2 => truncate_i32(interpolate_range(1., 100., value, count)),
+        1 => GetUniformVelocity(100., 1., value, count),
+        2 => GetUniformVelocity(1., 100., value, count),
         _ => 0,
     }
 }
@@ -134,21 +134,15 @@ impl Targeting {
     pub fn score(&self, input: &TargetingInput) -> i32 {
         let mut score = if input.last_attacker { 100i32 } else { 0 };
         let sight = if input.sight == 0 { 640 } else { input.sight };
-        score = score.wrapping_add(truncate_i32(interpolate_range(
+        score = score.wrapping_add(GetUniformVelocity(
             100.,
             0.,
             input.distance,
-            vision_limit(sight),
-        )));
+            vision_limit(sight)));
         if (!input.right && input.target_x < input.source_x)
             || (input.right && input.target_x > input.source_x)
         {
-            score = score.wrapping_add(truncate_i32(interpolate_range(
-                100.,
-                50.,
-                input.y_distance,
-                300,
-            )));
+            score = score.wrapping_add(GetUniformVelocity(100., 50., input.y_distance, 300));
         }
         score = score.wrapping_add(input.damage_from_target);
         for (i, mode) in self.extrema.iter().copied().enumerate() {
@@ -171,12 +165,11 @@ impl Targeting {
         }
         for i in 0..4 {
             if self.elements[i] {
-                score = score.wrapping_add(truncate_i32(interpolate_range(
+                score = score.wrapping_add(GetUniformVelocity(
                     100.,
                     1.,
                     input.elements[i].clamp(-100, 100),
-                    100,
-                )));
+                    100));
             }
         }
         for i in 0..18 {

@@ -179,7 +179,7 @@ fn compare_boxes(
     index: usize,
 ) -> Result<bool> {
     let m = &actor.player.runtime.resources.motions;
-    let (key, clock) = m.current().context("缺少当前主体")?;
+    let (key, clock) = m.getCurrentAnimation().context("缺少当前主体")?;
     assert_eq!((key.action, key.index), (ActionMotion::Extra, index));
     let Some(n) = clock.frame else {
         return Ok(false);
@@ -383,7 +383,7 @@ fn battle_mage_skill_frames() -> Result<()> {
                 let charging = skill == 68
                     && p.skill_hold(68)
                         .is_some_and(|h| h.active && h.progress >= 1.);
-                let stage = p.runtime.resources.motions.current().and_then(|(k, _)| {
+                let stage = p.runtime.resources.motions.getCurrentAnimation().and_then(|(k, _)| {
                     (k.action == ActionMotion::Extra && (first..=last).contains(&k.index))
                         .then_some(k.index)
                 });
@@ -515,7 +515,7 @@ fn battle_mage_teana_frames() -> Result<()> {
             if label == "after" {
                 assert_eq!(path, plain);
             }
-            let key = m.current().context("变身动作没有时钟")?.0;
+            let key = m.getCurrentAnimation().context("变身动作没有时钟")?.0;
             let layers = m.independent_layers(key);
             assert_eq!(layers.is_some(), independent, "独立主体切换错误 {label}");
             if let Some(layers) = layers {

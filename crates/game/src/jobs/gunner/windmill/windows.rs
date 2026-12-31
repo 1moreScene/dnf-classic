@@ -1,6 +1,12 @@
 //! 技能八仅开放两个原技能三窗口：滑铲命中后的限时窗口，以及倒地恢复末段。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, GetCurrentAnimation, GetFrameStartTime,
+};
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetSkill};
+use crate::global::status::IsValidActiveStatus;
 use super::*;
-use crate::character::{skill_availability::{SkillAvailabilityAccess,SkillAvailabilityContext,BasicCommand},
+use crate::character::{skill_availability::{SkillAvailabilityAccess,BasicCommand},
     state::DamagePhase};
 
 #[derive(Default)]
@@ -28,46 +34,73 @@ impl Windows {
 
     /// 5619D0 和 +2304 同时作用于实际技能命令与普攻命令，保留原命令的锁存历史。
     fn enable(r:&mut CharacterRuntime,enabled:bool)->Result<()> {
-        let mut access=SkillAvailabilityContext {skills:&mut r.skills,entries:&r.skill_input.entries,
-            checker:&mut r.checker,bindings:&mut r.bindings,modifier:None};
+        let mut access = r.availability_access(None);
         access.set_optional_skill_enabled(3,enabled)?;
         access.set_basic_enabled(BasicCommand::Attack,enabled)
     }
 
     /// 70A43D 位于原攻击回调的 STUCK 分支之外；只有控制端滑铲命中且已学八才开放。
-    pub(super) fn hit(&mut self,r:&mut CharacterRuntime,modifier:&mut SkillModifierChain)->Result<()> {
-        if r.controlling && r.action.state==CharacterState::DashAttack
-            && let Some(skill)=r.skills.skills.get(&8).filter(|s|s.level>0) {
-            self.dash=Some(r.resources.now_ms.wrapping_add(skill.static_data(1,Some(modifier))));
-            Self::enable(r,true)?;
+    pub(super) fn hit(
+        &mut self,
+        r: &mut CharacterRuntime,
+        modifier: &mut SkillModifierChain,
+    ) -> Result<()> {
+        if IsMyControlObject(r)
+            && GetState(&r.action) == CharacterState::DashAttack
+            && let Some(skill) = GetSkill(&r.skills, 8).filter(|s| s.level > 0)
+        {
+            self.dash = Some(
+                r.resources
+                    .now_ms
+                    .wrapping_add(GetIntData(skill, 1, Some(modifier))),
+            );
+            Self::enable(r, true)?;
         }
         Ok(())
     }
 
     /// 71773F 在恢复子阶段入口取剩余 ANI 时长减静态零，不按怪物编号或倒地固定毫秒数触发。
-    pub(super) fn enter(&mut self,r:&CharacterRuntime,modifier:&mut SkillModifierChain) {
-        if r.action.state!=CharacterState::DashAttack {self.dash=None;}
-        self.recovery=None;
-        if r.action.state==CharacterState::Damage && r.action.damage_phase==DamagePhase::Recovery
-            && let Some(skill)=r.skills.skills.get(&8).filter(|s|s.level>0)
-            && let Some((_,clock))=r.resources.motions.current() {
-            let frame=clock.frame.map_or(0,|n|n as i32);
-            let remaining=clock.frame_time_ms(clock.clip.frames.len() as i32)
-                .wrapping_sub(clock.frame_time_ms(frame)).wrapping_sub(clock.frame_elapsed_ms());
-            self.recovery=Some(r.resources.now_ms.wrapping_add(remaining)
-                .wrapping_sub(skill.static_data(0,Some(modifier))));
+    pub(super) fn enter(&mut self, r: &CharacterRuntime, modifier: &mut SkillModifierChain) {
+        if GetState(&r.action) != CharacterState::DashAttack {
+            self.dash = None;
+        }
+        self.recovery = None;
+        if GetState(&r.action) == CharacterState::Damage
+            && crate::global::state::GetDownState(&r.action) == DamagePhase::Recovery
+            && let Some(skill) = GetSkill(&r.skills, 8).filter(|s| s.level > 0)
+            && let Some((_, clock)) = GetCurrentAnimation(&r.resources.motions)
+        {
+            let frame = GetAnimationFrameIndex(clock).map_or(0, |n| n as i32);
+            let remaining = GetFrameStartTime(clock, GetAniFrameNumber(clock) as i32)
+                .wrapping_sub(GetFrameStartTime(clock, frame))
+                .wrapping_sub(clock.frame_elapsed_ms());
+            self.recovery = Some(
+                r.resources
+                    .now_ms
+                    .wrapping_add(remaining)
+                    .wrapping_sub(GetIntData(skill, 0, Some(modifier))),
+            );
         }
     }
 
     /// 公共命令取样前更新允许位；死亡、睡眠和眩晕对应 7A6B50 原恢复门。
-    pub(super) fn advance(&mut self,r:&mut CharacterRuntime)->Result<()> {
-        if !r.controlling{return Ok(());}
+    pub(super) fn advance(&mut self, r: &mut CharacterRuntime) -> Result<()> {
+        if !IsMyControlObject(r) {
+            return Ok(());
+        }
         use crate::character::active_status::ActiveStatus;
-        let can_recover=!r.hp.dead && !r.has_active_status(ActiveStatus::Sleep)
-            && !r.has_active_status(ActiveStatus::Stun);
-        let enabled=r.skills.skills.get(&3).is_some_and(|s|s.enabled_for_state);
-        if let Some(enabled)=self.update(r.action.state,r.action.damage_phase,can_recover,enabled,r.resources.now_ms) {
-            Self::enable(r,enabled)?;
+        let can_recover = !r.hp.dead
+            && !IsValidActiveStatus(r, ActiveStatus::Sleep)
+            && !IsValidActiveStatus(r, ActiveStatus::Stun);
+        let enabled = GetSkill(&r.skills, 3).is_some_and(|s| s.IsCommandEnable());
+        if let Some(enabled) = self.update(
+            GetState(&r.action),
+            crate::global::state::GetDownState(&r.action),
+            can_recover,
+            enabled,
+            r.resources.now_ms,
+        ) {
+            Self::enable(r, enabled)?;
         }
         Ok(())
     }

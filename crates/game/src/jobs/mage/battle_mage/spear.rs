@@ -1,4 +1,10 @@
 //! 745021 的煌龙偃月。刺中与未命中在第十一帧分开，独立炫纹只负责显示，爆炸由物件命中。
+use crate::global::animation::{
+    CurrentAnimationProc, GetAnimationFrameIndex, GetCurrentFrameIndex, IsEnd, ProcAnimation,
+};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetObjectTime, GetState, GetXPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData};
 use super::*;
 use crate::character::grab::Grab;
 use std::collections::BTreeMap;
@@ -147,8 +153,8 @@ impl Spear {
         if self.contacts.is_empty() {
             return 0x142;
         }
-        let x = r.position()[0];
-        let sign = if r.resources.facing == MovementDirection::Right {
+        let x = GetXPos(r);
+        let sign = if GetDirection(&r.resources) == MovementDirection::Right {
             1
         } else {
             -1
@@ -160,7 +166,7 @@ impl Spear {
                 let current = at.map_or_else(
                     || {
                         // 在本帧的场景快照尚未建立时，已附着者可从共用位置函数取回当前偏移。
-                        let key = id.map(|[a, b]| u32::from(a) << 16 | u32::from(b));
+                        let key = id.map(crate::global::network::GetObjectId);
                         key.and_then(|k| self.offset(r, k, 0))
                             .map_or(start, |pos| x + sign * pos[0])
                     },
@@ -197,7 +203,10 @@ impl Spear {
         super::super::melee::Melee::stop(r, 2, speed(r, 69, m))?;
         let s = &r.skills.skills[&69];
         if stage == 0 {
-            r.resources.motions.attack.damage_bonus = s.attack_percent(0, Some(m)) - 100;
+            SetCurrentAttackBonusRate(
+                &mut r.resources.motions.attack,
+                GetAttackBonusRate(s, 0, Some(m)) - 100,
+            );
         }
         if stage != 0 {
             e.reset_body_motion = false;
@@ -205,7 +214,7 @@ impl Spear {
         basic::finish_motion(r, e)?;
         if stage != 0 {
             r.resources.motions.seek_frame(11, now)?;
-            r.resources.motions.advance(now)?;
+            CurrentAnimationProc(&mut r.resources.motions, now)?;
         }
         for i in data.layers {
             fx.animations[i].attached = false;
@@ -230,7 +239,7 @@ impl Spear {
             }
             1 => {
                 let x = self.farthest(r, scene);
-                let n = usize::try_from(r.skills.skills[&69].static_data(0, Some(m)))?;
+                let n = usize::try_from(GetIntData(&r.skills.skills[&69], 0, Some(m)))?;
                 ensure!(n > 0, "invalid DragonSpear count");
                 let data = self.data.as_mut().context("missing DragonSpear")?;
                 data.prepare_chasers(fx, n);
@@ -244,10 +253,9 @@ impl Spear {
                     .map(|i| ((i * 360 / n) as u32 + initial) as f64)
                     .collect::<Vec<_>>();
                 for (i, &slots) in data.pairs[..n].iter().enumerate() {
-                    let angle = angles
-                        .remove(r.damage.random_value() as usize % angles.len())
-                        .to_radians();
-                    let delta = [angle.cos() as f32, angle.sin() as f32]
+                    let angle = crate::global::math::ToRadian(angles
+                        .remove(r.damage.random_value() as usize % angles.len()));
+                    let delta = [crate::global::math::Cos(angle) as f32, crate::global::math::Sin(angle) as f32]
                         .map(|v| f64::from(v) * f64::from(data.radius));
                     self.orbs.push(Orb {
                         slots,
@@ -257,8 +265,7 @@ impl Spear {
                     for slot in slots {
                         let l = &mut fx.animations[slot];
                         l.offset = [x, -43];
-                        std::sync::Arc::make_mut(&mut l.animation.clip).frames[5].delay_ms =
-                            data.interval * i as i32;
+                        crate::global::animation::SetFrameDelayTime(&mut std::sync::Arc::make_mut(&mut l.animation.clip).frames[5], data.interval * i as i32);
                         show(r, fx, slot)?;
                     }
                 }
@@ -292,16 +299,16 @@ impl Spear {
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        let t = r.elapsed_ms();
-        let state = r.action.state;
+        let t = GetObjectTime(r);
+        let state = GetState(&r.action);
         match stage {
             0 => {
-                if body.frame >= 7 && !self.sounded {
+                if GetCurrentFrameIndex(&body) >= 7 && !self.sounded {
                     r.resources.play("YELLOWD_ATK");
                     r.resources.play("WZ_YELLOWD_02");
                     self.sounded = true;
                 }
-                if body.frame >= 11 {
+                if GetCurrentFrameIndex(&body) >= 11 {
                     phase(r, state, vec![if self.contacts.is_empty() { 2 } else { 1 }]);
                 }
             }
@@ -310,8 +317,8 @@ impl Spear {
                 for orb in &self.orbs[self.exploded.min(count)..] {
                     for (j, &slot) in orb.slots.iter().enumerate() {
                         let clock = &mut fx.animations[slot].animation;
-                        clock.advance(r.resources.now_ms)?;
-                        if let Some(f @ 0..=6) = clock.frame {
+                        ProcAnimation(clock, r.resources.now_ms)?;
+                        if let Some(f @ 0..=6) = GetAnimationFrameIndex(clock) {
                             let points = &data.positions[j];
                             let d = if f == 0 { orb.half } else { orb.vector };
                             clock.image_position_offset =
@@ -322,10 +329,10 @@ impl Spear {
                     }
                 }
                 if self.launched < count
-                    && fx.animations[self.orbs[self.launched].slots[0]]
-                        .animation
-                        .frame
-                        .is_some_and(|f| f >= 6)
+                    && GetAnimationFrameIndex(
+                        &fx.animations[self.orbs[self.launched].slots[0]].animation,
+                    )
+                    .is_some_and(|f| f >= 6)
                 {
                     self.launched += 1;
                     r.resources.play("YELLOWD_BALLIN");
@@ -338,11 +345,9 @@ impl Spear {
                 } else if if last {
                     t.wrapping_sub(self.last) >= data.final_delay
                 } else {
-                    fx.animations[self.orbs[self.exploded].slots[0]]
-                        .animation
-                        .finished
+                    IsEnd(&fx.animations[self.orbs[self.exploded].slots[0]].animation)
                 } {
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         let mut p = r.position();
                         let mut x = self.distance.context("missing spear distance")?;
                         let z = if last {
@@ -353,7 +358,7 @@ impl Spear {
                         if !last {
                             x += (r.damage.random_value() % 60) as i32 - 30;
                         }
-                        p[0] += if r.resources.facing == MovementDirection::Right {
+                        p[0] += if GetDirection(&r.resources) == MovementDirection::Right {
                             x
                         } else {
                             -x
@@ -375,7 +380,7 @@ impl Spear {
                         w.outputs.push((
                             0,
                             r.position(),
-                            r.resources.facing == MovementDirection::Right,
+                            GetDirection(&r.resources) == MovementDirection::Right,
                             crate::action::Command::Shake(v),
                         ));
                     }
@@ -384,7 +389,7 @@ impl Spear {
                 }
             }
             _ => {
-                if fx.animations[data.layers[7]].animation.finished {
+                if IsEnd(&fx.animations[data.layers[7]].animation) {
                     phase(r, CharacterState::Standing, vec![]);
                 }
             }

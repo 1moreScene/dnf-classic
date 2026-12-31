@@ -124,7 +124,7 @@ fn palace_shield_contact() -> Result<()> {
             attack.weapon_damage_apply = false;
             attack.damage = 0.;
             attack.absolute_damage = 0;
-            let packet = crate::dungeon::battle::hit::contact_packet(
+            let packet = crate::global::network::SendHitObjectPacket(
                 &mut p, [0x111, 11], m.identity(),
                 crate::collision::CollisionBox { origin: pos.map(|v| v as f32), size: [1.; 3] },
                 stuck,
@@ -265,9 +265,9 @@ fn palace_statues() -> Result<()> {
         m.soldier_hit(&mut a, false, 1);
         m.soldier_hit(&mut a, true, 1500);
         assert!(m.advance_knight_wake(2000)?);
-        assert!(m.animation.is_paused());
+        assert!(m.animation.IsPause());
         assert!(m.advance_knight_wake(2001)?);
-        assert!(!m.animation.is_paused());
+        assert!(!m.animation.IsPause());
         let end = 2001 + m.animation.clip.duration_ms();
         assert!(!m.advance_knight_wake(end)?);
         assert!(!m.blocks_status_install());
@@ -329,7 +329,6 @@ fn palace_sius_absorb() -> Result<()> {
 #[test]
 fn palace_dispel_order() -> Result<()> {
     use crate::character::equipment_attack::CNEnchantWeapon;
-    use dnf_pvf::equipment::ChangeStatus;
     let (pvf, _, mut b, _) = pair(2409, 2)?;
     let sius = &mut b.monsters[0];
     let mut p = super::monster_audit::dispel_target(&pvf, 450, 300)?;
@@ -361,11 +360,7 @@ fn palace_dispel_order() -> Result<()> {
             target.enchantments.push(spell());
         }
         target.attach_stat_group(
-            vec![ChangeStatus {
-                kind: 6,
-                percent: true,
-                value: 50.,
-            }],
+            vec![crate::global::status::CreateChangeStatus(6, true, 50.)],
             3000,
             1520,
             true,

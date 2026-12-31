@@ -29,7 +29,7 @@ impl Monster {
         let Some(bones) = &mut self.bones else { return };
         bones.call.contact = Some((attacker, now));
         if projectile && !matches!(self.state, State::Attack(_)) {
-            bones.call.warning |= object_distance(position, origin) > 50;
+            bones.call.warning |= crate::global::motion::GetDistanceObject(position, origin, false) > 50;
             bones.call.counter |=
                 ((draw() % 100) as i32) < self.data.looger.as_ref().unwrap().aura.counter;
         }
@@ -137,7 +137,7 @@ impl Monster {
             let pos = [pos[0], pos[1] + dy, pos[2]];
             self.objects
                 .effects
-                .push(clip.independent(now, pos, self.right)?);
+                .push(clip.CreateDrawOnlyObject(now, pos, self.right)?);
         }
         Ok(())
     }

@@ -1,4 +1,5 @@
 //! 21 邮箱、22 阅读与 115 寄信确认共用同一批邮件和草稿。
+use crate::global::window::SetEnableControl;
 use super::{
     GameUi, IRDWindow, WindowKind,
     item_info::ItemAddress,
@@ -996,13 +997,13 @@ impl GameUi {
                 [x + 59, y + 238],
                 12,
             )?;
-            scene.set_disabled(
+            SetEnableControl(
+                scene,
                 submit,
-                left.is_none()
+                !(left.is_none()
                     || d.to == assets.strings.getStr(6586)?
                     || !outgoing.valid()
-                    || (d.item != 0 && item.is_none()),
-            )?;
+                    || (d.item != 0 && item.is_none())))?;
             layout::numbered_button(
                 scene,
                 assets,

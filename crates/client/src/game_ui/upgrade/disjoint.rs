@@ -1,4 +1,6 @@
 //! 常驻 11 的模式 1。只由 38 的确认启动计时，28 回执与背包通知分别负责展示和库存。
+use crate::global::window::SetEnableControl;
+use dnf_game::global::skill::GetSkill;
 use super::{GameUi, IRDWindow, MACHINE, WindowKind, item_icon, window};
 use crate::game_ui::item_info::ItemAddress;
 use crate::{
@@ -405,12 +407,7 @@ impl GameUi {
             } else {
                 let fields = catalog.item_info(&assets.pvf, item.id)?;
                 // 95239A..952413 读技能生效等级 +31C，比较装备 +1C 的 [grade]。
-                let level = active
-                    .player
-                    .runtime
-                    .skills
-                    .skills
-                    .get(&machine.skill)
+                let level = GetSkill(&active.player.runtime.skills, machine.skill)
                     .map_or(0, |skill| skill.levels().level);
                 if !matches!(space, 0 | 7)
                     || !dnf_game::inventory::destination(catalog, &assets.pvf, item.id)
@@ -627,9 +624,10 @@ impl Machine {
         ] {
             let button =
                 layout::numbered_button(scene, assets, font, key, label, [x + dx, y + 122], 12)?;
-            scene.set_disabled(
+            SetEnableControl(
+                scene,
                 button,
-                working || (key == "disjoint:start" && self.batch && self.targets.is_empty()),
+                !(working || (key == "disjoint:start" && self.batch && self.targets.is_empty())),
             )?;
         }
         if !self.modal() {

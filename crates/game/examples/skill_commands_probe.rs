@@ -57,7 +57,7 @@ fn main() -> Result<()> {
                 let mut skill=CNRDSkill::new(46,*data);skill.enabled_for_state=enabled;skill.command_blocked=blocked;skill.command_advantage=advantage;skill.command_bindings=bindings;
                 let mut trace=Vec::new();
                 for operation in operations {
-                    let matched=match operation {Operation::Block {value}=>{skill.set_command_blocked(value,&mut checker)?;None},Operation::Enable {value}=>{skill.set_enabled_for_state(value,&mut checker)?;None},Operation::Match=>skill.match_commands(&checker)?};
+                    let matched=match operation {Operation::Block {value}=>{skill.set_command_blocked(value,&mut checker)?;None},Operation::Enable {value}=>{skill.setCommandEnable(value,&mut checker)?;None},Operation::Match=>skill.match_commands(&checker)?};
                     trace.push(json!({"matched":matched,"enabled":skill.enabled_for_state,"blocked":skill.command_blocked,"advantage":skill.command_advantage,"commands":checker.commands}));
                 }
                 json!(trace)

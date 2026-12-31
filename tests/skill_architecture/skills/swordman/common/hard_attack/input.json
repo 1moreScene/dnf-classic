@@ -1,0 +1,11 @@
+[
+  {"name": "hard_attack_0_shortcut", "stage": "Action", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 20, "end": 1800, "keys": [["KeyA", 40, 80], ["KeyA", 1320, 1360]], "weapon": 2, "weapon_layers": 27900},
+  {"name": "hard_attack_0_command", "stage": "Action", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 20, "end": 1800, "keys": [["ArrowUp", 20, 80], ["KeyZ", 40, 80]], "weapon": 2, "weapon_layers": 27900},
+  {"name": "hard_attack_0_interrupt", "stage": "Action", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 20, "end": 600, "keys": [["KeyA", 40, 80]], "left": true, "events": [[80, "Stop"]], "weapon": 2, "weapon_layers": 27900},
+  {"name": "hard_attack_0_room", "stage": "Room", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 1, "step": 20, "end": 1800, "keys": [["KeyA", 40, 80]], "left": true, "weapon": 2, "weapon_layers": 27900},
+  {"name": "hard_attack_0_screen_right", "stage": "Screen", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 40, "end": 1800, "keys": [["KeyA", 40, 80]], "weapon": 2},
+  {"name": "hard_attack_0_screen_left", "stage": "Screen", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 40, "end": 1800, "keys": [["KeyA", 40, 80]], "left": true, "weapon": 2},
+  {"name": "hard_attack_0_screen_interrupt", "stage": "Screen", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 40, "end": 600, "keys": [["KeyA", 40, 80]], "events": [[80, "Stop"]], "weapon": 2},
+  {"name": "hard_attack_0_target", "stage": "Character", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 40, "end": 1800, "keys": [["KeyA", 40, 80]], "weapon": 2},
+  {"name": "hard_attack_0_great", "stage": "Action", "job": 0, "growth": 1, "skill": "HardAttack", "rank": 5, "step": 20, "end": 1800, "keys": [["KeyA", 40, 80]], "weapon": 3, "weapon_layers": 27300}
+]

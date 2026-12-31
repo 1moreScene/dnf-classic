@@ -1,11 +1,14 @@
 //! 游戏内窗口公共生命周期、原类型目录和 HUD；业务数据来自原生会话通知。
+use crate::global::window::{GetStateCashShop, IsPopupWindowOpened};
 mod balloon;
 pub(crate) use balloon::MessageBalloon;
 mod active_status;
+pub(crate) use active_status::ChangeStatusIconInfo;
 mod avatar_inventory;
 mod avatar_drill;
 mod catalog;
 mod chatting;
+pub(crate) use chatting::CNRDChatting;
 mod mission_alarm;
 pub(crate) mod emblem;
 mod enchant;
@@ -29,6 +32,7 @@ mod item_claim;
 mod npc;
 pub(crate) mod training;
 mod learning;
+pub(crate) use learning::requestBuySkill;
 mod expert;
 pub(crate) mod quest;
 mod class_change;
@@ -173,9 +177,7 @@ pub struct GameUi {
 impl GameUi {
     /// 只使用原版词条。错误时不预测材料及装备变化。
     pub(crate) fn inventory_notice(&mut self, assets: &Assets, id: i32) -> Result<()> {
-        self.chatting
-            .system_notice(16, assets.strings.getStr(id)?.to_owned());
-        Ok(())
+        crate::global::window::AddMessage(self, assets, 16, id)
     }
 
     /// 按明确功能清单挂载当前消费者素材；Base 和公共控件继续复用既有挂载。
@@ -261,7 +263,7 @@ impl GameUi {
         ));
         // 成绩表和个人结果覆盖其他窗口，底部 HUD 和五个导航按钮仍由同一条路径绘制。
         let result = dungeon.is_some_and(|d| d.pvp_result_room().is_some());
-        if !result && self.cash_open() {
+        if !result && GetStateCashShop(self) {
             scene.items.bind(self, character, status);
             if !self.options.modal() {
                 scene.items.window = Some(self.item_info.clone());
@@ -482,17 +484,17 @@ impl GameUi {
     }
     /// 原 I/M 入口对应常驻物品栏与编号二十七个人信息，输入法编辑由调用方先行拦截。
     pub fn key(&mut self, key: &str) -> Result<bool> {
-        if self.manager.find(WindowKind::Popup(58)).is_some() {
+        if IsPopupWindowOpened(&self.manager, 58) {
             if matches!(key, "Enter" | "Escape") { self.close_class_change()?; }
             return Ok(true);
         }
-        if self.manager.find(WindowKind::Popup(179)).is_some() {
+        if IsPopupWindowOpened(&self.manager, 179) {
             if matches!(key, "Enter" | "Escape") {
                 self.close_tutorial_reward()?;
             }
             return Ok(true);
         }
-        if self.manager.find(WindowKind::Popup(55)).is_some() {
+        if IsPopupWindowOpened(&self.manager, 55) {
             if matches!(key,"Enter"|"Escape") { self.close_quest_reward()?; }
             return Ok(true);
         }
@@ -504,7 +506,7 @@ impl GameUi {
             return Ok(true);
         }
         if self.npc_dialog.is_some() {
-            if self.manager.find(WindowKind::Popup(129)).is_some() {
+            if IsPopupWindowOpened(&self.manager, 129) {
                 if matches!(key, "Escape" | "Enter") {
                     self.answer_tutorial_skip(key == "Enter")?;
                 }
@@ -515,7 +517,7 @@ impl GameUi {
             }
             return Ok(true);
         }
-        if matches!(key, "Escape" | "Enter") && self.manager.find(WindowKind::Popup(48)).is_some() {
+        if matches!(key, "Escape" | "Enter") && IsPopupWindowOpened(&self.manager, 48) {
             self.close_trade_result()?;
             return Ok(true);
         }
@@ -533,7 +535,7 @@ impl GameUi {
             self.close_emblem()?;
             return Ok(true);
         }
-        if self.manager.find(WindowKind::Popup(158)).is_some() {
+        if IsPopupWindowOpened(&self.manager, 158) {
             return Ok(true);
         }
         if self.option_key(key)? {
@@ -641,7 +643,7 @@ impl GameUi {
                 changed = true;
                 continue;
             }
-            changed |= self.chatting.event(event)?;
+            changed |= crate::global::window::GetGlobalChatControl(self).event(event)?;
             if self.storage_open()
                 && matches!(
                     event.kind,
@@ -713,7 +715,7 @@ impl GameUi {
                 } else if event.name.starts_with("enchant:") {
                     changed = true;
                     Some(WindowKind::Popup(
-                        if self.manager.find(WindowKind::Popup(142)).is_some() {
+                        if IsPopupWindowOpened(&self.manager, 142) {
                             142
                         } else {
                             141

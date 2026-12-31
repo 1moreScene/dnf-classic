@@ -1,4 +1,10 @@
 //! 793EF9 的格挡分段、784D5D 的正面判定及 787C00 的反击。
+use crate::combat::target_kind::ObjectFlags;
+use crate::global::attack::GetAttackType;
+use crate::global::motion::{GetOppositeDirection, GetUniformVelocity, GetVelocity};
+use crate::global::object::{GetDirection, GetState, GetXPos, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::skill_use::SkillUseState;
 use crate::jobs::swordman::buff::AUTO_GUARD;
@@ -37,25 +43,25 @@ impl Techniques {
         let Some(seed) = hit.seed else {
             return Ok(false);
         };
-        if !r.controlling
+        if !IsMyControlObject(r)
             || r.network_identity.is_none()
             || r.hp.dead
             || !self.loaded.contains(&7)
-            || hit.direction == r.resources.facing
-            || hit.attacker_flags & 0x11 != 0x11
-            || r.position()[2] != 0
-            || matches!(r.action.state, Action::Damage | Action::Down)
+            || hit.direction == GetDirection(&r.resources)
+            || !ObjectFlags(hit.attacker_flags).isMeleeAttack()
+            || GetZPos(r) != 0
+            || matches!(GetState(&r.action), Action::Damage | Action::Down)
             || !hit.attack.can_combo()
             || r.hit_damage_type() != 0
         {
             return Ok(false);
         }
-        let Some(skill) = r.skills.skills.get(&7).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, 7).filter(|s| s.level > 0) else {
             return Ok(false);
         };
         env.now_ms = r.resources.now_ms;
-        env.controlling = r.controlling;
-        let chance = skill.level_data(0, skill.level, Some(env));
+        env.controlling = IsMyControlObject(r);
+        let chance = GetLevelData(skill, 0, skill.level, Some(env));
         if crate::random::room_random(seed, 0x85b384, 10000) as i32 >= chance.wrapping_mul(100) {
             return Ok(false);
         }
@@ -77,10 +83,10 @@ impl Techniques {
         r: &mut CharacterRuntime,
         attacker: [u16; 2],
     ) -> Result<Option<i32>> {
-        if !r.controlling
+        if !IsMyControlObject(r)
             || r.hp.dead
             || matches!(
-                r.action.state,
+                GetState(&r.action),
                 Action::Knockback | Action::Damage | Action::Dead
             )
         {
@@ -92,12 +98,12 @@ impl Techniques {
         let pair = hit_back_pauses([id, attacker]);
         r.pause_for_hit(pair[0].duration as i32)?;
         r.damage.pauses.push(PauseObjectPacket(pair.to_vec()));
-        r.queue.request(
+        AddSetStatePacketActiveObject(
+            &mut r.queue,
             Action::for_job(State::HitBack),
-            vec![r.resources.facing.opposite() as i32],
+            vec![GetOppositeDirection(GetDirection(&r.resources)) as i32],
             2,
             true,
-            false,
         );
         Ok(Some(pair[1].duration as i32))
     }
@@ -122,28 +128,28 @@ impl Techniques {
         env: &mut PlayerSkillEnvironment,
         seed: u32,
     ) -> Result<bool> {
-        if !r.controlling
+        if !IsMyControlObject(r)
             || !r.common_skills.active(AUTO_GUARD)
             || r.hp.dead
             || r.hit_damage_type() != 0
-            || r.position()[2] != 0
-            || matches!(r.action.state, Action::Damage | Action::Down)
+            || GetZPos(r) != 0
+            || matches!(GetState(&r.action), Action::Damage | Action::Down)
         {
             return Ok(false);
         }
-        let Some(skill) = r.skills.skills.get(&AUTO_GUARD).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, AUTO_GUARD).filter(|s| s.level > 0) else {
             return Ok(false);
         };
-        let probability = skill.level_data(0, skill.level, Some(env));
+        let probability = GetLevelData(skill, 0, skill.level, Some(env));
         let roll = crate::random::room_random(seed, 0x14a6c9a, 10000);
         if roll as i32 >= probability.wrapping_mul(100) {
             return Ok(false);
         }
         env.now_ms = r.resources.now_ms;
-        env.controlling = r.controlling;
+        env.controlling = IsMyControlObject(r);
         usage.try_use_skill(
             1,
-            r.skills.skills.get(&1),
+            GetSkill(&r.skills, 1),
             SkillUseOptions {
                 show_alerts: false,
                 consume_mp: true,
@@ -164,15 +170,15 @@ impl Techniques {
         contact: crate::collision::CollisionBox,
     ) -> Result<bool> {
         let now = r.resources.now_ms;
-        if r.action.state.job::<State>() != Some(State::Guard)
+        if GetState(&r.action).job::<State>() != Some(State::Guard)
             || self.guard.reflect_until.is_none_or(|end| now.wrapping_sub(end) > 0)
             || !source.is_projectile()
-            || source.direction(r.position()[0]) != r.resources.facing
+            || source.direction(GetXPos(r)) != GetDirection(&r.resources)
             || r.hp.dead
         {
             return Ok(false);
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             // 只有飞行物实际接触过的格挡者可以从另一席位发送 17。
             source.allow_interception(r.network_identity);
             return Ok(false);
@@ -181,17 +187,24 @@ impl Techniques {
         env.controlling = true;
         if !usage.try_use_skill(
             2,
-            r.skills.skills.get(&2),
+            GetSkill(&r.skills, 2),
             SkillUseOptions { show_alerts: false, consume_mp: true, consume_items: true },
             env,
         )? {
             return Ok(false);
         }
         objects.intercept(source)?;
-        r.queue.request(
+        AddSetStatePacketActiveObject(
+            &mut r.queue,
             Action::for_job(State::Guard),
-            vec![1, Self::contact_height(contact), 1, r.resources.facing as i32],
-            0, true, false,
+            vec![
+                1,
+                Self::contact_height(contact),
+                1,
+                GetDirection(&r.resources) as i32,
+            ],
+            0,
+            true,
         );
         r.request_wear(9, -1);
         Ok(true)
@@ -220,12 +233,12 @@ impl Techniques {
         } = hit;
         if stuck
             || (!attack.can_combo() && attack.damage_reaction == 0)
-            || r.skills.skills.get(&1).is_none_or(|s| s.level <= 0)
+            || GetSkill(&r.skills, 1).is_none_or(|s| s.level <= 0)
         {
             return Ok(None);
         }
-        let manual =
-            r.action.state.job::<State>() == Some(State::Guard) && direction == r.resources.facing;
+        let manual = GetState(&r.action).job::<State>() == Some(State::Guard)
+            && direction == GetDirection(&r.resources);
         if !manual {
             let Some(seed) = seed else { return Ok(None) };
             if !Self::automatic_guard(r, usage, env, seed)? {
@@ -249,17 +262,17 @@ impl Techniques {
                 .guard
                 .last
                 .is_none_or(|t| now.wrapping_sub(t) > v.fixed(1, 4));
-        if r.controlling {
+        if IsMyControlObject(r) {
             let height = Self::contact_height(contact);
-            r.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 Action::for_job(State::Guard),
                 vec![1, height, if counter { 2 } else { 0 }, direction as i32],
                 0,
                 true,
-                false,
             );
         }
-        Ok(Some(match attack.attack_type {
+        Ok(Some(match GetAttackType(attack) {
             0 => 100 - v.level(1, 2),
             1 => 100 - v.level(1, 3),
             _ => 100,
@@ -297,7 +310,7 @@ impl Techniques {
                 && matches!(dir, 0 | 1),
             "invalid guard state"
         );
-        let start = r.action.state != request.state;
+        let start = GetState(&r.action) != request.state;
         let facing = if dir == 0 {
             Direction::Left
         } else {
@@ -335,12 +348,12 @@ impl Techniques {
         }
         self.guard.dust = false;
         basic::begin_extra(r, 0, None)?;
-        r.resources.facing = facing;
+        crate::global::motion::SetCurrentDirection(facing, &r.movement, &mut r.resources.facing);
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if phase == 1 {
-            Self::slide(r, facing.opposite(), speed, self.guard.duration)?;
+            Self::slide(r, GetOppositeDirection(facing), speed, self.guard.duration)?;
             r.resources.play("SWD_GUARDED");
             if mode == 1 {
                 // 794021 先播放格挡声，794057 再追加刻印。接收者不重复消耗技能。
@@ -363,8 +376,7 @@ impl Techniques {
         res.motions.set_paused(true, now)?;
         if phase == 1 {
             let z = height.clamp(22, 71);
-            let dx =
-                crate::numeric::truncate_i32(crate::random::interpolate_range(23., 6., z - 22, 49));
+            let dx = GetUniformVelocity(23., 6., z - 22, 49);
             self.attach(res, fx, "guard/spark", 1, [dx, -z])?;
         }
         Ok(())
@@ -378,22 +390,27 @@ impl Techniques {
         kind: SwordmanWeapon,
         objects: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::Guard) || self.phase != 1 {
+        if GetState(&r.action).job::<State>() != Some(State::Guard) || self.phase != 1 {
             return Ok(());
         }
-        if !self.guard.dust && r.physics.axes[0].velocity.abs() > 40. {
+        if !self.guard.dust && GetVelocity(&r.physics, 0).abs() > 40. {
             self.attach(&r.resources, fx, "guard/dust", 1, [-45, 0])?;
             self.guard.dust = true;
         }
         let now = r.resources.now_ms;
-        if now.wrapping_sub(r.resources.state_started_ms) < self.guard.duration {
+        if r.resources.GetStateTimer() < self.guard.duration {
             return Ok(());
         }
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         if !self.guard.counter || self.guard.released {
-            if r.controlling {
-                r.queue
-                    .request(r.action.state, vec![0, 0, 0, facing as i32], 0, true, false);
+            if IsMyControlObject(r) {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    GetState(&r.action),
+                    vec![0, 0, 0, facing as i32],
+                    0,
+                    true,
+                );
             }
             return Ok(());
         }
@@ -408,7 +425,7 @@ impl Techniques {
         Self::slide(r, facing, speed, duration)?;
         self.guard.duration += duration + 100;
         r.resources.motions.seek_frame(0, now)?;
-        if r.controlling
+        if IsMyControlObject(r)
             && let Some((parameter, data)) = wave
         {
             let position = r.position();

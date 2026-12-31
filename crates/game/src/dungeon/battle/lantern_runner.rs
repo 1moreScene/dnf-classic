@@ -1,4 +1,7 @@
 //! 72C400 → 4FAB70 → 7D3970 → 7D3CA0 → 7D3A50。南瓜工厂的召唤物为 60042。
+use crate::global::animation::{GetFrameStartTime, IsEnd};
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
 use crate::{
     jobs::mage::MageState,
@@ -31,19 +34,14 @@ fn packet(
     let Some(source) = player.runtime.network_identity else {
         return Ok(None);
     };
-    let Some(skill) = player
-        .runtime
-        .skills
-        .skills
-        .get(&109)
-        .filter(|s| s.level > 0)
-    else {
+    let Some(skill) = GetSkill(&player.runtime.skills, 109).filter(|s| s.level > 0) else {
         return Ok(None);
     };
     if !player.has_lantern_factory(pos, right) {
         return Ok(None);
     }
-    let level = skill.level_data(
+    let level = GetLevelData(
+        skill,
         5,
         skill.level,
         Some(&mut player.skill_environment.modifier.clone()),
@@ -78,9 +76,9 @@ impl Battle {
         let m = &mut player.skill_environment.modifier.clone();
         Ok(Instance {
             art,
-            life: skill.static_data(5, Some(m)),
-            damage: skill.fixed_damage(4, Some(m)),
-            size: (skill.static_data(6, Some(m)) as u16).to_le_bytes(),
+            life: GetIntData(skill, 5, Some(m)),
+            damage: GetPower(skill, 4, Some(m)),
+            size: (GetIntData(skill, 6, Some(m)) as u16).to_le_bytes(),
             child: None,
             moving: false,
         })
@@ -111,7 +109,7 @@ impl Battle {
     ) -> Result<()> {
         for (pos, right, notice) in player.take_lantern_runners() {
             if player.runtime.hp.dead
-                || !player.runtime.controlling
+                || !IsMyControlObject(&player.runtime)
                 || !(0..map.columns() as i32 * 16).contains(&pos[0])
                 || !(0..map.rows() as i32 * 12).contains(&pos[1])
             {
@@ -195,7 +193,7 @@ impl Battle {
         let attacking = matches!(m.state, State::Attack(_));
         let [x, y, z] = m.robot_explosion_position(attacking);
         let travel = if attacking {
-            (225 * m.animation.frame_time_ms(3) + 999) / 1000
+            (225 * GetFrameStartTime(&m.animation, 3) + 999) / 1000
         } else {
             0
         };
@@ -284,7 +282,7 @@ impl Monster {
         let attacking = matches!(self.state, State::Attack(_));
         if attacking {
             self.advance_robot_jump(map, now, dt)?;
-            if !self.animation.finished {
+            if !IsEnd(&self.animation) {
                 return Ok(());
             }
         } else {
@@ -293,7 +291,8 @@ impl Monster {
                 .chain(party.others.iter().copied())
                 .any(|p| {
                     p.runtime.network_identity == self.source()
-                        && p.runtime.action.state.job::<MageState>() == Some(MageState::FusionCraft)
+                        && GetState(&p.runtime.action).job::<MageState>()
+                            == Some(MageState::FusionCraft)
                 });
             if casting && (life == 0 || now.wrapping_sub(self.created) < life) {
                 return Ok(());

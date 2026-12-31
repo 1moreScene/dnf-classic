@@ -1,4 +1,6 @@
 //! 雷环休斯。7FD170 先构造龙人，再设置状态评分与力量基准。
+use crate::global::object::IsMyControlObject;
+use crate::global::status::{IsValidActiveStatus, ReleaseActiveStatus};
 use super::*;
 use crate::character::active_status::ActiveStatus;
 
@@ -55,10 +57,10 @@ impl Monster {
         }
         let status = POSITIVE
             .into_iter()
-            .find(|&k| target.runtime.has_active_status(k));
+            .find(|&k| IsValidActiveStatus(&target.runtime, k));
         if let Some(kind) = status {
-            let notify = target.runtime.controlling;
-            target.runtime.remove_active_status(kind, notify)?;
+            let notify = IsMyControlObject(&target.runtime);
+            ReleaseActiveStatus(&mut target.runtime, kind, notify)?;
         }
         self.sius_absorb(buff, status.is_some());
         Ok(true)

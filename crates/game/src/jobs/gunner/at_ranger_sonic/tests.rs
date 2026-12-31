@@ -133,7 +133,7 @@ fn at_ranger_sonic_columns() -> Result<()> {
             .runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
             .scaled_duration_ms();
@@ -152,7 +152,7 @@ fn at_ranger_sonic_columns() -> Result<()> {
             }
             if let Some(q) = p.runtime.pending_request() {
                 // AD8720 对整段取整，逐帧播放分别取整。结束条件以主体完成位为准。
-                assert!(p.runtime.resources.motions.current().unwrap().1.finished);
+                assert!(p.runtime.resources.motions.getCurrentAnimation().unwrap().1.finished);
                 assert_eq!(q.state, CharacterState::Jump);
                 assert_eq!(q.arguments, [1, 0, s[4]]);
                 p.apply_local_notifications()?;
@@ -186,7 +186,7 @@ fn at_ranger_sonic_hit() -> Result<()> {
             .runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
             .scaled_duration_ms();

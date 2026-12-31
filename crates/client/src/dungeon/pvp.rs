@@ -1,4 +1,5 @@
 //! 通知 45 到 47 所有的决斗地图、控制角色及比赛时钟。
+use dnf_game::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation};
 use super::*;
 mod protection;
 #[cfg(test)]
@@ -111,12 +112,12 @@ impl Opening {
     /// A47838、A47860、A47888、A478B0 按实际帧号依次触发一次，跨帧不漏播。
     fn advance(&mut self, age: i32, audio: &mut crate::audio::SceneAudio) -> Result<()> {
         self.age = age;
-        if age < 0 || self.clock.finished {
+        if age < 0 || IsEnd(&self.clock) {
             return Ok(());
         }
-        self.clock.advance(age)?;
-        if !self.clock.finished
-            && let Some(index) = self.clock.frame
+        ProcAnimation(&mut self.clock, age)?;
+        if !IsEnd(&self.clock)
+            && let Some(index) = GetAnimationFrameIndex(&self.clock)
         {
             const CUES: [(usize, &str); 4] = [
                 (3, "HK1_COUNT_3"),
@@ -403,7 +404,7 @@ impl DungeonScene {
             heartbeat: now,
             info,
             start: now.wrapping_add(ENTER_MS + START_MS),
-            opening: Opening::new(CNRDAnimation::new(clip, 0)?, ENTER_MS),
+            opening: Opening::new(CreateAnimation(clip, 0)?, ENTER_MS),
             revive_start: None,
             revive_digit: 0,
             finished: false,
@@ -579,10 +580,7 @@ impl DungeonScene {
         // 435013 → B1CF00 在新轮次清空 +108 的八个标志，包括未被选中的报名者。
         p.candidate.fill(false);
         p.request_pending = false;
-        p.opening = Opening::new(
-            CNRDAnimation::new(p.opening.clock.clip.clone(), 0)?,
-            TURN_MS,
-        );
+        p.opening = Opening::new(CreateAnimation(p.opening.clock.clip.clone(), 0)?, TURN_MS);
         p.start = now.wrapping_add(TURN_MS + START_MS);
         p.last_attacker = EMPTY;
         p.timeout_sent = false;
@@ -831,8 +829,8 @@ impl DungeonScene {
         let opening = &self.pvp.as_ref()?.opening;
         (opening.age >= 0
             && opening.age < START_MS
-            && opening.clock.frame.is_some()
-            && !opening.clock.finished)
+            && GetAnimationFrameIndex(&opening.clock).is_some()
+            && !IsEnd(&opening.clock))
             .then_some(&opening.clock)
     }
     /// A48E59 只显示本机等待复活的三、二、一。

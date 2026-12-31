@@ -1,4 +1,7 @@
 //! 战争女神的 EMP 磁暴。准备和出手沿用 CNGunner 的普通施法，装配完成后由 OBJ 持有数据。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject, getGrowType, getJob};
+use crate::global::skill::{GetAttackBonusRate, GetCastTime, GetIntData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     action::Key,
     character::{
@@ -22,7 +25,7 @@ use dnf_protocol::peer::{PassiveObjectHeader, StationaryObjectPacket, passive_ne
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-pub(super) const EMP: i32 = 98;
+pub(in crate::jobs) const EMP: i32 = 98;
 const BOMB: u16 = 22278;
 type StormPacket = StationaryObjectPacket<23>;
 
@@ -34,7 +37,7 @@ pub(in crate::jobs) struct EmpStorm {
 
 /// 7285D0…72864C，公共状态十的六号参数选择 ATGunner.chr 的第二对投掷动作。
 fn arguments(s: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
-    Casting::arguments(EMP, s.casting_time(env), s.static_data(0, Some(env)), 1)
+    Casting::arguments(EMP, GetCastTime(s, env), GetIntData(s, 0, Some(env)), 1)
 }
 
 /// 728523…728662 仅站立、跑动匹配。与其他主动技能共用材料、耗蓝、耐久、冷却和指令优惠。
@@ -51,7 +54,13 @@ pub(in crate::jobs) fn process(
         return Ok(false);
     }
     let args = arguments(&input.skills.skills[&EMP], input.environment);
-    Ok(queue.request(CharacterState::Casting, args.into(), 1, true, false))
+    Ok(AddSetStatePacketActiveObject(
+        queue,
+        CharacterState::Casting,
+        args.into(),
+        1,
+        true,
+    ))
 }
 
 /// 719A40…719BA1 的末参为 13，四列均走 4D9B00 对应的伤害类别。4FA927 把方向 4 换成实际朝向。
@@ -59,14 +68,16 @@ fn packet(r: &CharacterRuntime, env: &mut PlayerSkillEnvironment) -> StormPacket
     let s = &r.skills.skills[&EMP];
     let mut data = [0u8; 23];
     for (column, bytes) in data[..16].chunks_exact_mut(4).enumerate() {
-        bytes.copy_from_slice(&(s.attack_percent(column as i32, Some(env)) as f32).to_le_bytes());
+        bytes.copy_from_slice(
+            &(GetAttackBonusRate(s, column as i32, Some(env)) as f32).to_le_bytes(),
+        );
     }
-    let mut read = |column| s.static_data(column, Some(env));
+    let mut read = |column| GetIntData(s, column, Some(env));
     data[16..18].copy_from_slice(&(read(6) as u16).to_le_bytes());
     data[18] = read(1) as u8;
     data[19..21].copy_from_slice(&(read(2) as u16).to_le_bytes());
     data[21..].copy_from_slice(&(read(7) as u16).to_le_bytes());
-    let right = r.resources.facing == MovementDirection::Right;
+    let right = GetDirection(&r.resources) == MovementDirection::Right;
     let [x, y, z] = r.position();
     let height = read(4);
     let forward = read(5);
@@ -115,11 +126,8 @@ impl EmpStorm {
             }
             _ => return Ok(false),
         };
-        let s = r
-            .skills
-            .skills
-            .get(&EMP)
-            .filter(|s| s.level > 0 && !r.hp.dead && r.attributes.grow_type == 4 && env.job == 5)
+        let s = GetSkill(&r.skills, EMP)
+            .filter(|s| s.level > 0 && !r.hp.dead && getGrowType(&r.attributes) == 4 && getJob(env) == 5)
             .context("EMP Storm unavailable")?;
         if preparing {
             ensure!(
@@ -136,7 +144,7 @@ impl EmpStorm {
             r.resources.play("FG_EMPSTORM");
         } else {
             let p = packet(r, env);
-            if r.controlling {
+            if IsMyControlObject(r) {
                 self.spawn(world, p, r.resources.now_ms, true)?;
             } else {
                 self.expected = Some(p);
@@ -166,7 +174,7 @@ impl EmpStorm {
             data: [],
         };
         let id =
-            w.spawn_skill_stationary(self.bomb.clone(), head, p.data.to_vec(), now, controlling)?;
+            crate::global::projectile::SendCreatePassiveObjectPacketPos(w, self.bomb.clone(), head, p.data.to_vec(), now, controlling)?;
         w.start_emp_storm(id, now)?;
         Ok(true)
     }
@@ -180,7 +188,7 @@ impl PlayerCharacter {
     /// 944CEE 先区分角色与母体归属，验证实发席、未占用编号、出手快照及完整的 23 字节。
     pub fn receive_emp_storm(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
         let h = PassiveObjectHeader::decode(body)?;
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || h.moving
             || h.secondary != [u16::MAX, 0]
             || h.identity[0] != passive_network(seat)
@@ -198,12 +206,12 @@ impl PlayerCharacter {
         if matches!(h.index, 22279..=22281) {
             return self.objects.receive_emp_child(body, seat, now);
         }
-        let Some(storm) = self.emp_storm.as_mut() else {
+        let Some(storm) = self.gunner_actions.emp_storm.as_mut() else {
             return Ok(false);
         };
         if h.index != BOMB
             || h.owner != self.runtime.network_identity
-            || self.runtime.action.state != CharacterState::Casting
+            || GetState(&self.runtime.action) != CharacterState::Casting
             || !self.runtime.casting.is_some_and(|c| {
                 c.item_style == 0 && c.skill == EMP && c.phase == CastingPhase::Casting
             })
@@ -226,4 +234,6 @@ impl PlayerCharacter {
 }
 
 #[cfg(test)]
+#[path="at_spitfire/skills_test.rs"]
 mod tests;
+pub(in crate::jobs) mod c4;

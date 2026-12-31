@@ -1,4 +1,6 @@
 //! 676588 的 +2C(0x11) 同样允许角色。死亡角色保留本次施放，控制席用普通 05 申请状态九和四。
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::Targets;
 use crate::character::{runtime::CharacterRuntime, state::CharacterState};
 use std::sync::Weak;
@@ -14,7 +16,7 @@ impl CharacterRuntime {
     /// 13 先于受体控制席 14 抵达。即使期间弹体消失，也能用本次实际弹体身份确认。
     pub(crate) fn note_desperado_actor(&mut self, owner: Weak<Targets>, bullet: [u16; 2]) {
         if self.queue.object_flags & 0x111 != 0x111
-            || self.controlling && !self.hp.dead
+            || IsMyControlObject(self) && !self.hp.dead
             || owner.upgrade().is_none_or(|cast| cast.closed())
         {
             return;
@@ -24,7 +26,7 @@ impl CharacterRuntime {
             return;
         }
         c.shots.push((bullet, owner));
-        if self.controlling {
+        if IsMyControlObject(self) {
             self.confirm_desperado_actor(bullet);
         }
     }
@@ -56,10 +58,15 @@ impl CharacterRuntime {
         c.shots.retain(|(id, _)| *id == bullet);
         c.held = true;
         cast.record(id, self.position(), self.height);
-        if self.controlling {
+        if IsMyControlObject(self) {
             self.queue.clear();
-            self.queue
-                .request(CharacterState::Down, vec![0, 0, 1], 3, true, false);
+            AddSetStatePacketActiveObject(
+                &mut self.queue,
+                CharacterState::Down,
+                vec![0, 0, 1],
+                3,
+                true,
+            );
         }
         self.hit_enabled = false;
         self.attack_enabled = false;
@@ -91,16 +98,19 @@ impl CharacterRuntime {
             self.end_desperado_actor();
             return;
         }
-        if !self.controlling || !c.shots.is_empty() || self.action.state != CharacterState::Down {
+        if !self.controlling
+            || !c.shots.is_empty()
+            || GetState(&self.action) != CharacterState::Down
+        {
             return;
         }
         self.end_desperado_actor();
-        self.queue.request(
+        AddSetStatePacketActiveObject(
+            &mut self.queue,
             CharacterState::Damage,
             vec![4, 0, 0, 300, 100],
             3,
             true,
-            false,
         );
     }
 

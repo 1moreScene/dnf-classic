@@ -127,9 +127,9 @@ fn noirpera_native_objects_scene() -> Result<()> {
                 .animation
                 .as_ref()
                 .context("missing native clip")?;
-            let mid = a.frame_time_ms(if index == 30351 { 1 } else { 7 }) + 1;
+            let mid = a.GetFrameStartTime(if index == 30351 { 1 } else { 7 }) + 1;
             let end = if index == 30351 {
-                a.frame_time_ms(2)
+                a.GetFrameStartTime(2)
             } else {
                 a.clip.duration_ms()
             };

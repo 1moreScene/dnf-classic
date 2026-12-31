@@ -1,11 +1,15 @@
 //! 5D02C0 至 5D0750 的增伤、牵引和结束拘束分别计时。每次投网只共享来源动作时钟。
+use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime};
+use crate::global::motion::{GetUniformVelocity, IsMovablePosCollisionObject};
+use crate::global::object::GetState;
+use crate::global::skill::{GetAttackBonusRate, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::IsValidActiveStatus;
 use super::{ActiveStatus, BrawlerStrikes, Cell, CharacterRuntime, CharacterState, Rc};
 use dnf_pvf::equipment::ChangeStatus;
 use crate::{
     animation::CNRDAnimation,
     character::StateRequestQueue,
-    numeric::truncate_i32,
-    random::interpolate_range,
     world::{CNRDMap, PassiveObjectCollision},
 };
 
@@ -33,9 +37,9 @@ impl Web {
     pub(super) fn motion(clock: &CNRDAnimation, percent: i32) -> Self {
         Self {
             percent,
-            frame: clock.frame.unwrap_or_default(),
+            frame: GetAnimationFrameIndex(clock).unwrap_or_default(),
             elapsed: clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()),
-            end: clock.frame_time_ms(8),
+            end: GetFrameStartTime(clock, 8),
             ..Self::default()
         }
     }
@@ -64,10 +68,7 @@ impl BrawlerStrikes {
                 return false;
             };
             let percent = *percent.get_or_insert_with(|| {
-                r.skills
-                    .skills
-                    .get(&super::WEB)
-                    .map_or(0, |s| s.attack_percent(5, Some(m)))
+                GetSkill(&r.skills, super::WEB).map_or(0, |s| GetAttackBonusRate(s, 5, Some(m)))
             });
             web.set(Web {
                 percent,
@@ -148,7 +149,7 @@ impl Target {
     }
     /// 6FC440 安装 34 号百分比变化，不回写角色装备或怪物模板。
     pub(super) fn attach_sting(&mut self, change: i32, duration: i32, now: i32) {
-        let row = ChangeStatus { kind: 34, percent: true, value: change as f32 };
+        let row = crate::global::status::CreateChangeStatus(34, true, change as f32);
         self.sting.push((row, now.wrapping_add(duration)));
     }
     /// 6E1290 经 DCFEFC 的 +50 调 5B5FC0。每针独立，来源是攻击者，不借受体的技能名。
@@ -220,9 +221,9 @@ impl Target {
     fn request_state(&mut self, queue: &mut StateRequestQueue, down: bool, controlling: bool) {
         let release = self.take_release_request();
         if self.held() && !down {
-            queue.request(CharacterState::Down, vec![], 3, controlling, false);
+            AddSetStatePacketActiveObject(queue, CharacterState::Down, vec![], 3, controlling);
         } else if down && release {
-            queue.request(CharacterState::Standing, vec![], 0, controlling, false);
+            AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 0, controlling);
         }
     }
     /// 回放单次 5D06E8 受阻，不改变此前已登记的状态九和增伤。
@@ -320,12 +321,11 @@ impl Binding {
         }
         if let Some((origin, t)) = b.motion {
             let point = std::array::from_fn(|i| {
-                truncate_i32(interpolate_range(
+                GetUniformVelocity(
                     origin[i] as f32,
                     b.destination[i] as f32,
                     clock.elapsed - t,
-                    clock.end - t,
-                ))
+                    clock.end - t)
             });
             if clock.elapsed >= clock.end {
                 b.pull = false;
@@ -350,19 +350,19 @@ impl CharacterRuntime {
         if !self.damage.brawler.active() {
             return;
         }
-        let down = self.action.state == CharacterState::Down;
-        let bound = self.has_active_status(ActiveStatus::Hold);
+        let down = GetState(&self.action) == CharacterState::Down;
+        let bound = IsValidActiveStatus(self, ActiveStatus::Hold);
         let mut foot = self.collision_footprint();
         if let Some([x, y]) = self.damage.brawler.advance_checked(
             now,
             self.position(),
             !self.hp.dead,
-            self.action.state == CharacterState::Damage,
+            GetState(&self.action) == CharacterState::Damage,
             down,
             bound,
             |[x, y]| {
                 foot.position = [x, y, 0];
-                map.is_none_or(|map| map.can_place_character(&foot, self.floating_height, objects))
+                map.is_none_or(|map| IsMovablePosCollisionObject(map, &foot, self.floating_height, objects))
             },
         ) {
             self.physics.axes[0].position = x as f32;

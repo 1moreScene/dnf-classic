@@ -1,4 +1,5 @@
 //! 按实际绘制指令比较区域，不降低动画、游戏逻辑或窗口提交频率。
+use crate::global::draw::{DrawBox, releaseClip};
 use super::{Canvas, Sprite, SpriteStyle};
 use std::{collections::HashMap, sync::Arc};
 
@@ -65,7 +66,7 @@ impl PartialEq for Operation {
 }
 
 /// 取屏幕矩形交集，所有加法先提升到 i64，保持极端离屏坐标安全。
-pub(super) fn intersection(a: Rect, b: Rect) -> Rect {
+pub(crate) fn intersection(a: Rect, b: Rect) -> Rect {
     let left = i64::from(a[0]).max(i64::from(b[0]));
     let top = i64::from(a[1]).max(i64::from(b[1]));
     let right =
@@ -264,7 +265,7 @@ impl Operation {
             Self::Clear(color) => canvas.clear(*color),
             Self::Hit(image, pos, mirror) => image.draw(canvas, *pos, *mirror),
             Self::Vignette(center, radii) => canvas.vignette(*center, *radii),
-            Self::Rect([x, y, w, h], color) => canvas.rect(*x, *y, *w, *h, *color),
+            Self::Rect([x, y, w, h], color) => DrawBox(canvas, *x, *y, *w, *h, *color),
             Self::Tile(sprite, rect) => canvas.tile(sprite, *rect),
             Self::Sprite {
                 sprite,
@@ -329,7 +330,7 @@ impl Command {
         let source = self.operation.outline_bounds(region);
         let clip = self.clip.map_or(source, |c| intersection(c, source));
         let full = region == [0, 0, canvas.width as i32, canvas.height as i32];
-        canvas.clip(if full { self.clip } else { Some(clip) });
+        releaseClip(canvas, if full { self.clip } else { Some(clip) });
         canvas.outline_clip = (source != region && !full).then_some(region);
         clip
     }
@@ -530,10 +531,10 @@ impl Frame {
             &self.current
         };
         for command in commands {
-            canvas.clip(command.clip);
+            releaseClip(canvas, command.clip);
             command.operation.draw(canvas);
         }
-        canvas.clip(original);
+        releaseClip(canvas, original);
     }
 
     /// 前后两帧保存指令和索引，软件底图只在大面积反复重绘时按需分配。
@@ -1187,10 +1188,9 @@ impl Frame {
                     self.clear_visible(canvas, color);
                     continue;
                 }
-                let bounds = intersection(command.bounds, region);
-                if bounds[2] == 0 || bounds[3] == 0 {
+                let Some(bounds) = crate::global::draw::IsIntersectRect(command.bounds, region) else {
                     continue;
-                }
+                };
                 // 粒子和命中均按原次序合成。其他指令须等此前所有落点完成。
                 if let Some(Some(image)) = repeated.get(index)
                     && let Operation::Sprite { position, outline: 0, .. } = &command.operation
@@ -1233,8 +1233,8 @@ impl Frame {
                     if let Some(batch) = self.additive.get(&index)
                         && capture.is_none_or(|cut| index >= cut || batch.end <= cut)
                         && self.current[index..batch.end].iter().all(|c| {
-                            let r = intersection(c.bounds, region);
-                            r[2] == 0 || r[3] == 0 || contains(batch.bounds, r)
+                            crate::global::draw::IsIntersectRect(c.bounds, region)
+                                .is_none_or(|r| contains(batch.bounds, r))
                         })
                     {
                         batch.draw(canvas, region);
@@ -1268,7 +1268,7 @@ impl Frame {
             }
             super::hit_raster::draw_hits(canvas, &mut hits, TILE);
         }
-        canvas.clip(original_clip);
+        releaseClip(canvas, original_clip);
         canvas.outline_clip = None;
         if let Some(reference) = &mut self.reference {
             for command in &self.current {
@@ -1814,7 +1814,7 @@ mod tests {
                     SpriteStyle {
                         effect: 2,
                         scale: [scale, 2.1],
-                        rgba: [255, 255, 255, alpha],
+                        rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                         ..Default::default()
                     },
                 );

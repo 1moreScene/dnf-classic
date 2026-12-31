@@ -1,4 +1,5 @@
 //! 四向技能环和独立技能键只持有触点和快捷槽编号。角色端负责按键仲裁、施放、消耗、蓄力和中断。
+use dnf_game::global::skill::GetSkill;
 use dnf_game::{
     character::input::CharacterInputBindings,
     input::{KEYBOARD_SCAN_CODES, KeyboardState},
@@ -102,11 +103,11 @@ pub(super) fn sector(
     }
     let dots = [-dy, dx, dy, -dx];
     if let Some(i) = old
-        && dots[i] >= radius * HALF_ANGLE.to_radians().cos()
+        && dots[i] >= radius * dnf_game::global::math::Cos(dnf_game::global::math::ToRadian(HALF_ANGLE))
     {
         return old;
     }
-    let angle = dx.atan2(-dy) / std::f32::consts::FRAC_PI_2;
+    let angle = dnf_game::global::math::Atan2(dx, -dy) / std::f32::consts::FRAC_PI_2;
     Some((angle.round() as i32).rem_euclid(4) as usize)
 }
 
@@ -134,7 +135,7 @@ fn refresh(
 ) -> bool {
     let Some(id) = id else { return slot.take().is_some() };
     let status = player.shortcut_status(id, usize::from(index));
-    let Some(skill) = player.runtime.skills.skills.get(&id) else {
+    let Some(skill) = GetSkill(&player.runtime.skills, id) else {
         return slot.take().is_some();
     };
     let Some(icons) = &skill.data.icons else {

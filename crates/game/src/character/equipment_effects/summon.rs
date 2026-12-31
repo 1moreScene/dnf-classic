@@ -1,4 +1,6 @@
 //! 46DEED、46E154 的召唤登记、上限、召唤阵帧与限时销毁。对象归属保持到离房。
+use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
+use crate::global::motion::{GetVelocity, SetZVelocityByHeight};
 use crate::{
     action::{ColorEffect, JumpOut, Message, Number},
     animation::{AnimationClip, CNRDAnimation},
@@ -65,15 +67,21 @@ pub const CIRCLE: [&str; 3] = [
 
 /// 6BD9DF 的三层法阵共用创建时刻，来源可以是装备或动作中的活动对象。
 pub(crate) fn circle_layers(pvf: &Archive, now: i32) -> Result<Vec<(&'static str, CNRDAnimation)>> {
-    CIRCLE.into_iter().map(|path| {
-        let ani = Animation::parse_for_playback(&pvf.read(path)?)?;
-        Ok((path, CNRDAnimation::new(AnimationClip::from_animation(&ani)?.into(), now)?))
-    }).collect()
+    CIRCLE
+        .into_iter()
+        .map(|path| {
+            let ani = Animation::parse_for_playback(&pvf.read(path)?)?;
+            Ok((
+                path,
+                CreateAnimation(AnimationClip::from_animation(&ani)?.into(), now)?,
+            ))
+        })
+        .collect()
 }
 
 /// 6BE1D5 以中层到达第九帧为准，跳过该帧也须交付。
 pub(crate) fn circle_ready(middle: &CNRDAnimation) -> bool {
-    middle.finished || middle.frame.is_some_and(|f| f >= 9)
+    IsEnd(middle) || GetAnimationFrameIndex(middle).is_some_and(|f| f >= 9)
 }
 
 pub struct SummonRequest {
@@ -240,12 +248,12 @@ impl Summon {
             if !self.circle.is_empty() && !self.ready_to_deliver() {
                 return Ok(());
             }
-            self.waiting = Some(CNRDAnimation::new(self.clip.clone(), now)?);
+            self.waiting = Some(CreateAnimation(self.clip.clone(), now)?);
             self.expires = (self.duration > 0).then_some(now.wrapping_add(self.duration));
         }
         if let Some(clock) = &mut self.waiting {
-            clock.advance(now)?;
-            if clock.finished && self.motion.is_none() {
+            ProcAnimation(clock, now)?;
+            if IsEnd(clock) && self.motion.is_none() {
                 if let Some((path, clip)) = self.next_attack.take() {
                     self.play(path, clip, now)?;
                 } else if self.animation_path.take().is_some() {
@@ -310,16 +318,16 @@ impl Summon {
     }
     /// 只有资源与初帧均成功后才替换旧动作。
     fn play(&mut self, path: String, clip: std::sync::Arc<AnimationClip>, now: i32) -> Result<()> {
-        let mut clock = CNRDAnimation::new(clip, now)?;
-        clock.advance(now)?;
+        let mut clock = CreateAnimation(clip, now)?;
+        ProcAnimation(&mut clock, now)?;
         self.animation_path = Some(path);
         self.waiting = Some(clock);
         Ok(())
     }
     /// 跳出落地、攻击结束后重装本实例的待机计时器。
     fn stand(&mut self, now: i32) -> Result<()> {
-        let mut clock = CNRDAnimation::new(self.clip.clone(), now)?;
-        clock.advance(now)?;
+        let mut clock = CreateAnimation(self.clip.clone(), now)?;
+        ProcAnimation(&mut clock, now)?;
         self.animation_path = None;
         self.waiting = Some(clock);
         Ok(())
@@ -378,8 +386,8 @@ impl Summon {
             }
             SummonCommand::Rise => {
                 let clock = self.waiting.as_mut().context("missing monster animation")?;
-                clock.restart(now)?;
-                clock.advance(now)?;
+                Rewind(clock, now)?;
+                ProcAnimation(clock, now)?;
                 Ok(true)
             }
             SummonCommand::Die(mode) => {
@@ -439,7 +447,7 @@ impl Summon {
             BASE_GRAVITY
         };
         physics.set_acceleration(2, gravity)?;
-        physics.set_vertical_distance_velocity(i32::from(jump.values[2]))?;
+        SetZVelocityByHeight(&mut physics, i32::from(jump.values[2]))?;
         if let Some((path, clip)) = self.animation(pvf, "[jump action]", "[jump motion]", 0)? {
             self.play(path, clip, now)?;
         }
@@ -498,7 +506,7 @@ impl Summon {
                 axis.acceleration = 0;
             }
         }
-        if self.position[2] <= ground && motion.axes[2].velocity <= 0. {
+        if self.position[2] <= ground && GetVelocity(&motion, 2) <= 0. {
             self.position[2] = ground;
             self.stand(now)?;
         } else {

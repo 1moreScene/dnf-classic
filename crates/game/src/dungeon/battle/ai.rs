@@ -1,4 +1,5 @@
 //! 7AC930 的动作判定由控制者执行，返回的是脚本攻击序号，副本只接受状态包。
+use crate::global::object::{GetDirection, GetState, getJob};
 use super::*;
 use dnf_pvf::monster::ai::{
     Context as AiContext, Decision, Field, OperatingValues, Operation, Query,
@@ -9,7 +10,7 @@ pub(super) fn within_vision(from: [i32; 3], to: [i32; 3], vision: i32) -> bool {
     // D263B8 的 binary64 还原为分数，避免先舍入为双精度再经 C5C294 截断。
     // x87 的 10 和 500 分别得到 13 和 699，直接用 f64 运算会变成 14 和 700。
     let limit = crate::combat::targeting::vision_limit(vision);
-    object_distance(from, to) <= limit
+    crate::global::motion::GetDistanceObject(from, to, false) <= limit
 }
 
 /// 546030、5462A0、545C32 的变量按本次回调隔离。
@@ -252,7 +253,7 @@ impl Monster {
         let mut clock = r.damage.clock;
         self.hit_event(
             r.position(),
-            r.action.state.native_code(),
+            GetState(&r.action).native_code(),
             event,
             now,
             || crate::random::next_time_random(None, &mut r.damage.random.borrow_mut(), &mut clock),
@@ -293,7 +294,7 @@ impl Monster {
         let action = self.data.action.as_ref().unwrap();
         let tree = action.event.as_ref().unwrap();
         let env = self.ai_context(target, target_state, random());
-        let distance = || object_distance(self.position(), target);
+        let distance = || crate::global::motion::GetDistanceObject(self.position(), target, false);
         let mut window = self.ai_events.window;
         let index = tree.evaluate(
             env,
@@ -608,7 +609,7 @@ impl Actor {
                 Self {
                     team: a.team.into(),
                     kind: 1,
-                    index: a.info.monster_index.into(),
+                    index: a.getAICharacterIndex().into(),
                     ..Self::player(&a.player)
                 },
                 &a.player.objects,
@@ -623,10 +624,10 @@ impl Actor {
         Self {
             position: p.runtime.position(),
             width: p.runtime.footprint[0],
-            right: p.runtime.resources.facing == MovementDirection::Right,
+            right: GetDirection(&p.runtime.resources) == MovementDirection::Right,
             team: p.runtime.combat_team().into(),
             kind: 4,
-            index: p.skill_environment.job,
+            index: getJob(&p.skill_environment),
             alive: !p.runtime.hp.dead,
         }
     }
@@ -660,7 +661,7 @@ impl Monster {
     pub(super) fn query(&self, query: Query, target: [i32; 3]) -> i32 {
         match query {
             Query::AttackEnabled(id, index) => self.trigger_enabled(id, index),
-            Query::TargetDistance => object_distance(self.position(), target),
+            Query::TargetDistance => crate::global::motion::GetDistanceObject(self.position(), target, false),
             Query::PartySize => self.ai_events.members as i32,
             Query::Enemies(_) | Query::Count { .. } => {
                 let from = self.position();

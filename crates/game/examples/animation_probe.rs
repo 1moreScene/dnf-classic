@@ -27,7 +27,7 @@ fn main() -> Result<()> {
             let entered = animation.advance(time)?;
             states.push(
                 json!({"frame": animation.frame, "finished": animation.finished,
-                "loop_remaining": animation.loop_remaining, "start": animation.frame_start_ms,
+                "loop_remaining": animation.getRangeLoopCount(), "start": animation.frame_start_ms,
                 "end": animation.frame_end_ms, "entered": entered}),
             );
         }

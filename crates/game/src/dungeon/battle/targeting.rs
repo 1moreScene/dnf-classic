@@ -1,10 +1,13 @@
 //! 501820、50EAE0 的重选时钟和世界候选消费；与 APC 的 546650 权重表分开。
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetState, IsInCategory};
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 mod revenge;
 pub(super) use revenge::Alert;
 use crate::action::Key;
 use crate::character::active_status::ActiveStatus;
-use crate::combat::targeting::{Targeting, TargetingInput, TargetingCandidate, extrema_indices, needs_reselection, select_candidate};
+use crate::combat::targeting::{Targeting, TargetingInput, TargetingCandidate, extrema_indices, needs_reselection};
 use std::collections::{HashMap, HashSet};
 
 /// 51F090/4FFC00 的活动对象尾插顺序；共享排名只在登记或离场时复制。
@@ -105,7 +108,7 @@ impl Target<'_> {
                 crate::combat::relation::EnemyRelationContext::dungeon(
                     source.team().into(), team.into(), confused, false, kind))
             && radius.map_or_else(|| source.sees(self.position()),
-                |r| object_distance(source.position(), self.position()) <= r)
+                |r| crate::global::motion::GetDistanceObject(source.position(), self.position(), false) <= r)
     }
 
     /// 501F15、7AB2DF 的 +46C 同时用于复查旧目标与筛选新目标。敌方伪装立即失去可见性。
@@ -187,13 +190,19 @@ impl Target<'_> {
     }
     /// 状态编号与异常槽沿用公共原表，不把 Down 枚举名称当成原状态四。
     fn state_status(self) -> (i32, u32) {
-        let state = match self { Self::Actor(p, _) => p.runtime.action.state.native_code(),
-            Self::Monster(m) => m.state_packet().state.into() };
+        let state = match self {
+            Self::Actor(p, _) => GetState(&p.runtime.action).native_code(),
+            Self::Monster(m) => m.state_packet().state.into(),
+        };
         let mut statuses = 0;
         for (index, kind) in ActiveStatus::ALL.into_iter().enumerate() {
-            let has = match self { Self::Actor(p, _) => p.runtime.has_active_status(kind),
-                Self::Monster(m) => m.statuses.as_ref().is_some_and(|s| s.has(kind)) };
-            if has { statuses |= 1 << index; }
+            let has = match self {
+                Self::Actor(p, _) => IsValidActiveStatus(&p.runtime, kind),
+                Self::Monster(m) => m.statuses.as_ref().is_some_and(|s| s.has(kind)),
+            };
+            if has {
+                statuses |= 1 << index;
+            }
         }
         (state, statuses)
     }
@@ -266,10 +275,15 @@ impl Monster {
     /// 837D30 → 8386F0 只读取有效目标的出血槽，空指针不取消之前的反应。
     pub(super) fn target_bleeding(&self, player: &PlayerCharacter, party: &PartyFrame<'_>, apcs: &[Apc]) -> Option<bool> {
         let key = self.control.target?;
-        Self::active_targets(player, party, apcs).find(|t| t.key() == Some(key)).map(|t| match t {
-            Target::Actor(p, _) => p.runtime.has_active_status(ActiveStatus::Bleeding),
-            Target::Monster(m) => m.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Bleeding)),
-        })
+        Self::active_targets(player, party, apcs)
+            .find(|t| t.key() == Some(key))
+            .map(|t| match t {
+                Target::Actor(p, _) => IsValidActiveStatus(&p.runtime, ActiveStatus::Bleeding),
+                Target::Monster(m) => m
+                    .statuses
+                    .as_ref()
+                    .is_some_and(|s| s.has(ActiveStatus::Bleeding)),
+            })
     }
 
     /// 50C3F0 的敌方计数。指定半径时跳过 +46C 的视野门，仍检查 4FB700、4F8DF0、伪装和死亡。
@@ -337,7 +351,7 @@ impl Monster {
             let packed=crate::passive_object::mechanic_gseries::packed(id);
             if existing.is_some_and(|v|v!=packed){continue;}
             if !candidate.enemy_in_range(self,0x11,Some(i32::MAX),self.confused())
-                || object_distance(factory,candidate.position())>radius {continue;}
+                || crate::global::motion::GetDistanceObject(factory,candidate.position(), false)>radius {continue;}
             let height=match candidate{
                 Target::Actor(a,_)=>a.runtime.height,
                 Target::Monster(m) if m.info.monster_index!=60025 && m.object_candidate().is_some()=>m.hit_height(),
@@ -349,12 +363,12 @@ impl Monster {
         }
         if choices.is_empty(){return None;}
         // 同 HP 的新候选插到旧候选之前，682CE0 以 SD 首项到 100 线性插值并累加。
-        choices.sort_unstable_by_key(|&(hp,rank,_)|std::cmp::Reverse((hp,rank)));
-        let n=choices.len() as i32;
-        let mut total=0;
-        for (i,row) in choices.iter_mut().enumerate(){
-            total+=crate::numeric::truncate_i32(crate::random::interpolate_range(weight as f32,100.,i as i32,n-1));
-            row.0=total;
+        choices.sort_unstable_by_key(|&(hp, rank, _)| std::cmp::Reverse((hp, rank)));
+        let n = choices.len() as i32;
+        let mut total = 0;
+        for (i, row) in choices.iter_mut().enumerate() {
+            total += GetUniformVelocity(weight as f32, 100., i as i32, n - 1);
+            row.0 = total;
         }
         if total<=0{return None;}
         let pick=(player.runtime.damage.random_value()%total as u32) as i32;
@@ -397,11 +411,11 @@ impl Monster {
         actors.sort_by_cached_key(|t|t.key().and_then(|key|self.target_order.get(&key).copied()).unwrap_or(usize::MAX));
         let current = self.control.target.and_then(|key| actors.iter().position(|t| t.key() == Some(key)));
         // 50EAE0 读取 +2568，MOB 好战性写到 +25B0，只影响寻路。
-        let allowed = !self.display().categories.contains(&25);
+        let allowed = !IsInCategory(&self.display().categories, 25);
         let mut candidates = actors.iter().map(|t|t.selection(self)).collect::<Vec<_>>();
         if !allowed {return Ok(());}
         if matches!(self.native_ai_mode.mode, 9..=11) && old.is_some_and(|t| t.visible_to(self)) {
-            let selected = select_candidate(self.native_ai_mode.mode, allowed, current, &candidates);
+            let selected = crate::global::object::FindEnemyTarget(self.native_ai_mode.mode, allowed, current, &candidates);
             if selected.assigned {self.assign_ai_target(selected.index.and_then(|i|actors[i].key()), now, selected.changed);}
             return Ok(());
         }
@@ -426,8 +440,8 @@ impl Monster {
             let damage_from_target = key.map_or(0, |key| match key {Key::Character(id) | Key::Monster(id) =>
                 self.damage_contribution(id), _=>0});
             let input = TargetingInput {
-                distance: object_distance(from, to), sight: self.current_sight().unwrap_or(0), source_x: from[0],
-                target_x: to[0], right: self.right, y_distance: from[1].wrapping_sub(to[1]).wrapping_abs(),
+                distance: crate::global::motion::GetDistanceObject(from, to, false), sight: self.current_sight().unwrap_or(0), source_x: from[0],
+                target_x: to[0], right: self.right, y_distance: crate::global::math::Abs(from[1].wrapping_sub(to[1])),
                 last_attacker: key.is_some() && self.control.recent_attacker == key,
                 damage_from_target, extrema: std::array::from_fn(|i| extrema[i/2][i%2] == Some(index)),
                 primary, target_primary: target.primary()?, speed, target_speed: target.speed()?,
@@ -440,7 +454,7 @@ impl Monster {
             };
             candidates[index].score = self.targeting.score(&input);
         }
-        let mut selected = select_candidate(self.native_ai_mode.mode, allowed, current, &candidates);
+        let mut selected = crate::global::object::FindEnemyTarget(self.native_ai_mode.mode, allowed, current, &candidates);
         if let Some(focus) = focus && let Some(index) = actors.iter().enumerate().find_map(|(i,t)| {
             let same = matches!(t.key(), Some(Key::Character(id) | Key::Monster(id)) if id == focus);
             (same && candidates[i].participates() && !candidates[i].excluded && !candidates[i].out_of_targetting).then_some(i)

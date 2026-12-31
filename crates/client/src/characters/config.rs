@@ -1,4 +1,5 @@
 //! CNRDConfigFile 的账号段与角色段。按原键读写定长配置，保留同文件内其它配置。
+use dnf_game::global::skill::GetSkill;
 use anyhow::{Context, Result, ensure};
 use crate::game_ui::options::RepeatSettings;
 use dnf_game::character::runtime::CharacterRuntime;
@@ -353,7 +354,7 @@ impl CNRDConfigFile {
                     if key == KEY {
                         skill.set_command_blocked(flag != 0, &mut runtime.checker)?;
                     } else {
-                        skill.set_function_sealed(flag != 0);
+                        skill.setSealActiveFunction(flag != 0);
                     }
                 }
             }
@@ -365,18 +366,14 @@ impl CNRDConfigFile {
     pub(super) fn save(&self, runtime: &CharacterRuntime) -> Result<()> {
         let seals: [u8; COUNT] = std::array::from_fn(|id| {
             u8::from(
-                runtime
-                    .skills
-                    .skills
-                    .get(&(id as i32))
-                    .is_some_and(|skill| skill.command_blocked),
+                GetSkill(&runtime.skills, id as i32).is_some_and(|skill| skill.isSealFunction()),
             )
         });
         let mut entries = vec![Self::encode_struct(KEY, &seals)?];
         // B2DE30 单独遍历 0xDE 个技能编号。仅有普通指令的角色无须写第二份配置。
         if runtime.skills.skills.values().any(|s| s.data.seal_enable == Some(true)) {
             let functions: [u8; COUNT] = std::array::from_fn(|id| {
-                u8::from(runtime.skills.skills.get(&(id as i32)).is_some_and(|s| s.sealed))
+                u8::from(GetSkill(&runtime.skills, id as i32).is_some_and(|s| s.isSealActiveFunction()))
             });
             entries.push(Self::encode_struct(FUNCTION_SEAL, &functions)?);
         }
@@ -537,11 +534,11 @@ fn battle_mage_chaser_seal_config() -> Result<()> {
     fs::create_dir_all(&root)?;
     let cfg = CNRDConfigFile { path: root.join("DNF.cfg"), section: "[battle_mage]".into() };
     let s = &mut p.runtime.skills.skills;
-    assert!(s.get_mut(&5).unwrap().set_function_sealed(true));
+    assert!(s.get_mut(&5).unwrap().setSealActiveFunction(true));
     cfg.save(&p.runtime)?;
     assert_eq!(cfg.load_flags::<COUNT>(FUNCTION_SEAL)?.unwrap()[5], 1);
     assert_eq!(cfg.load_flags::<COUNT>(KEY)?.unwrap()[5], 0);
-    p.runtime.skills.skills.get_mut(&5).unwrap().set_function_sealed(false);
+    p.runtime.skills.skills.get_mut(&5).unwrap().setSealActiveFunction(false);
     cfg.restore(&mut p.runtime)?;
     assert!(p.runtime.skills.skills[&5].sealed);
     assert!(!p.runtime.skills.skills[&6].sealed);

@@ -1,4 +1,12 @@
 //! 7108B3、708873、71DB9D。走射把按键、延迟扣发和交替手部的主体时钟分开。
+use crate::global::animation::{
+    CreateAnimation, CurrentAnimationProc, GetAniFrameNumber, GetAnimationFrameIndex,
+    GetCurrentAnimation, GetFrameStartTime, ProcAnimation,
+};
+use crate::global::motion::{GetOppositeDirection, GetUniformVelocity};
+use crate::global::object::GetDirection;
+use crate::global::skill::{GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 
 pub(super) struct Walk {
@@ -23,7 +31,7 @@ pub(in crate::jobs) fn body(
     let mut animation = clip.start(r.resources.now_ms)?;
     // 700E18 的 +104 第七参为零。4A8CDE 略过播完卸下，换姿势或退出时再由 +108 解除。
     animation.detach_on_finish = false;
-    animation.change_speed(r.resources.animation_percent, r.resources.now_ms)?;
+    animation.setSpeedRate(r.resources.animation_percent, r.resources.now_ms)?;
     animation.sample_elapsed(time.elapsed(&animation), r.resources.now_ms)?;
     let layer = EffectAnimation {
         variation: None,
@@ -66,23 +74,20 @@ pub(in crate::jobs::gunner) fn start_walk(
     m: &mut SkillModifierChain,
     skill: i32,
 ) -> Result<()> {
-    let s = r
-        .skills
-        .skills
-        .get(&skill)
+    let s = GetSkill(&r.skills, skill)
         .filter(|s| s.level > 0)
         .context("walk shoot unlearned")?;
-    let factor = 1. + s.level_data(1, s.level, Some(m)) as f32 * 0.001;
+    let factor = 1. + GetLevelData(s, 1, s.level, Some(m)) as f32 * 0.001;
     basic::begin_extra(r, 25, None)?;
     r.movement.set_walking_axes([1.; 2], &mut r.physics)?;
     basic::directions(r, [Direction::Stopped; 2])?;
-    r.action.set_gravity(
+    r.action.SetZAccel(
         crate::character::state::GravityMode::WeightAdjusted,
         0,
         &mut r.physics,
         &mut r.resources,
     )?;
-    r.movement.set_rates(
+    r.movement.SetStaticSpeedInfo(
         [1; 2],
         [1000; 2],
         [factor; 2],
@@ -104,7 +109,7 @@ impl WalkTime {
     /// 主体、WalkShoot 身体线条和双枪附层各自查帧，不能借用上一动作的帧长。
     pub(in crate::jobs) fn elapsed(self, animation: &crate::animation::CNRDAnimation) -> i32 {
         match self {
-            Self::Frame(index) => animation.frame_time_ms(index),
+            Self::Frame(index) => GetFrameStartTime(animation, index),
             Self::Elapsed(ms) => ms,
         }
     }
@@ -120,11 +125,11 @@ pub(in crate::jobs) fn change_pose(
 ) -> Result<Option<(usize, WalkTime)>> {
     let [x, y] = crate::character::ground_motion::ground_directions(&r.physics);
     let now = r.resources.now_ms;
-    let (key, a) = r.resources.motions.current().context("walk motion")?;
+    let (key, a) = GetCurrentAnimation(&r.resources.motions).context("walk motion")?;
     let prev = (key.index - base) % 3;
-    let phase = if x == r.resources.facing {
+    let phase = if x == GetDirection(&r.resources) {
         1
-    } else if x == r.resources.facing.opposite() {
+    } else if x == GetOppositeDirection(GetDirection(&r.resources)) {
         2
     } else if y == Direction::Stopped {
         0
@@ -135,20 +140,24 @@ pub(in crate::jobs) fn change_pose(
     if key.index == base + pose {
         return Ok(None);
     }
-    let frame = a.frame.unwrap_or_default() as i32;
+    let frame = GetAnimationFrameIndex(a).unwrap_or_default() as i32;
     let time = if prev == phase {
-        WalkTime::Elapsed(a.frame_time_ms(frame) + a.frame_elapsed_ms())
+        WalkTime::Elapsed(GetFrameStartTime(a, frame) + a.frame_elapsed_ms())
     } else if phase != 0 && prev != 0 {
         WalkTime::Frame((7 - frame + if prev == 1 { 1 } else { 7 }) & 7)
     } else {
         WalkTime::Elapsed(0)
     };
     basic::select_extra_motion(r, base + pose)?;
-    let elapsed = time.elapsed(r.resources.motions.current().context("walk motion")?.1);
+    let elapsed = time.elapsed(
+        GetCurrentAnimation(&r.resources.motions)
+            .context("walk motion")?
+            .1,
+    );
     // 6FE59F 取枪口前会立即求出当前帧。起始帧已由 select_extra_motion 提交。
     if elapsed != 0 {
         r.resources.motions.seek_elapsed(elapsed, now)?;
-        r.resources.motions.advance(now)?;
+        CurrentAnimationProc(&mut r.resources.motions, now)?;
     }
     body(r, fx, gun, pose, time)?;
     Ok(Some((pose, time)))
@@ -168,7 +177,7 @@ pub(in crate::jobs::gunner) fn walk_motion(
 /// 709477…7094E1 用上一次实际开火时刻控制身体线条，未开火时透明。
 pub(in crate::jobs) fn shot_alpha(fx: &mut PlayerEffects, gun: &Gunner, elapsed: Option<i32>) {
     body_alpha(fx, gun, elapsed.filter(|t| *t >= 0).map_or(0, |t| {
-        truncate_i32(crate::random::interpolate_range(255., 0., t, 130)) as u8
+        GetUniformVelocity(255., 0., t, 130) as u8
     }));
 }
 
@@ -183,8 +192,8 @@ impl Walk {
     ) -> Result<Self> {
         start_walk(r, e, fx, gun, m, WALK)?;
         let s = &r.skills.skills[&WALK];
-        let remaining = s.level_data(3 + i32::from(gun.ammo.kind), s.level, Some(m));
-        let expires = s.level_data(2, s.level, Some(m));
+        let remaining = GetLevelData(s, 3 + i32::from(gun.ammo.kind), s.level, Some(m));
+        let expires = GetLevelData(s, 2, s.level, Some(m));
         r.resources.play(if gun.female {
             "R_FG_MVSHOT"
         } else {
@@ -216,14 +225,20 @@ impl Walk {
     ) -> Result<bool> {
         let age = ChargeTime::elapsed(res);
         if commands.skill {
-            res.facing = res.facing.opposite();
+            res.facing = GetOppositeDirection(GetDirection(res));
         }
         if commands.jump
             || input.match_skill(WALK)?.is_some()
             || age >= self.expires
             || self.remaining <= 0 && age >= self.next
         {
-            return Ok(queue.request(CharacterState::Standing, vec![], 1, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
+                CharacterState::Standing,
+                vec![],
+                1,
+                true,
+            ));
         }
         self.requested = commands.attack && age >= self.next;
         Ok(self.requested)
@@ -312,8 +327,12 @@ pub(super) fn step_frame(pose: usize, frame: usize, count: usize) -> Option<usiz
 
 /// 6FE455 在本次发射前读取当前动作。25 和 74 的九个姿势共用同一顺序。
 pub(in crate::jobs) fn walk_frame(r: &CharacterRuntime, base: usize) -> Option<usize> {
-    let (key, a) = r.resources.motions.current()?;
-    step_frame(key.index.checked_sub(base)?, a.frame?, a.clip.frames.len())
+    let (key, a) = GetCurrentAnimation(&r.resources.motions)?;
+    step_frame(
+        key.index.checked_sub(base)?,
+        GetAnimationFrameIndex(a)?,
+        GetAniFrameNumber(a),
+    )
 }
 
 /// 6FE51D、6FE526 取 DD4CC8 / DD49C0 的逐帧 X、Z，Y 在两份原表中均为零。
@@ -380,7 +399,7 @@ pub(in crate::jobs::gunner) fn fire_walk(
     skill: i32,
 ) -> Result<()> {
     let now = r.resources.now_ms;
-    let right = r.resources.facing == Direction::Right;
+    let right = GetDirection(&r.resources) == Direction::Right;
     let frame = walk_frame(r, 25);
     let offset = walk_offset(gun, right, hand, frame, true);
     let (path, mut animation) = if skill == DESPERADO {
@@ -390,16 +409,13 @@ pub(in crate::jobs::gunner) fn fire_walk(
         )
     } else if gun.ammo.kind == GunnerWeapon::HandCannon {
         let (path, clip) = &gun.flashes[0];
-        (
-            path.clone(),
-            crate::animation::CNRDAnimation::new(clip.clone(), now)?,
-        )
+        (path.clone(), CreateAnimation(clip.clone(), now)?)
     } else {
         let clip = &gun.rapid.shoot[(r.damage.random_value() % 2) as usize];
         (clip.path.to_owned(), clip.start(now)?)
     };
-    animation.change_speed(r.resources.animation_percent, now)?;
-    animation.advance(now)?;
+    animation.setSpeedRate(r.resources.animation_percent, now)?;
+    ProcAnimation(&mut animation, now)?;
     fx.following.push(FollowingEffect {
         variation: [0, super::super::ammo::variation(r)],
         path,
@@ -410,7 +426,7 @@ pub(in crate::jobs::gunner) fn fire_walk(
     if r.damage.random_value() % 2 == 0 {
         let clip = &gun.rapid.shadow[(r.damage.random_value() % 3) as usize];
         let mut animation = clip.start(now)?;
-        animation.advance(now)?;
+        ProcAnimation(&mut animation, now)?;
         let moving = r
             .movement
             .directions

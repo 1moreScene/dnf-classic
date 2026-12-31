@@ -1,4 +1,9 @@
 //! 688280、688CA0 的技能参数保留在魔法师模块，受体处理与身体动态碰撞仍由副本统一完成。
+use crate::global::attack::IsGrabable;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetObjectWeight, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::combat::character_hit::HitCharacter;
 use crate::jobs::player::PlayerCharacter;
@@ -31,7 +36,7 @@ impl PlayerCharacter {
         seat: u8,
         out: &mut Vec<dnf_protocol::nudp::PeerMessage>,
     ) -> Result<()> {
-        if self.runtime.controlling || self.mage.is_none() {
+        if IsMyControlObject(&self.runtime) || self.mage.is_none() {
             return Ok(());
         }
         let n = self
@@ -63,18 +68,14 @@ impl PlayerCharacter {
 
     /// 68852F 身体碰撞取固定列四，5D5109 落地通过 562690 读普通零列。
     pub(crate) fn gravity_power(&mut self, index: u16) -> Result<i32> {
-        let s = self
-            .runtime
-            .skills
-            .skills
-            .get(&103)
+        let s = GetSkill(&self.runtime.skills, 103)
             .filter(|v| v.level > 0)
             .context("missing anti gravity")?;
         let m = &mut self.skill_environment.modifier;
         Ok(if index == 23048 {
-            s.fixed_damage(4, Some(m))
+            GetPower(s, 4, Some(m))
         } else {
-            s.level_data(0, s.level, Some(m))
+            GetLevelData(s, 0, s.level, Some(m))
         })
     }
 }
@@ -82,20 +83,15 @@ impl PlayerCharacter {
 impl crate::skill::SkillSource<'_> {
     /// 688D70 以 200000 为重量上界。两个端点按 43F720 先转单精度。
     pub(crate) fn gravity_launch(&mut self, weight: i32) -> Result<i32> {
-        let s = self
-            .skills
-            .skills
-            .get(&103)
+        let s = GetSkill(self.skills, 103)
             .filter(|s| s.level > 0)
             .context("missing anti gravity")?;
         let m = &mut *self.modifier;
-        Ok(crate::numeric::truncate_i32(
-            crate::random::interpolate_range(
-                s.static_data(7, Some(m)) as f32,
-                s.static_data(8, Some(m)) as f32,
-                weight,
-                200000,
-            ),
+        Ok(GetUniformVelocity(
+            GetIntData(s, 7, Some(m)) as f32,
+            GetIntData(s, 8, Some(m)) as f32,
+            weight,
+            200000,
         ))
     }
 }
@@ -107,7 +103,7 @@ impl crate::passive_object::PassiveObject {
         actor: &mut dyn HitCharacter,
         target: &mut dyn HitCharacter,
     ) -> Result<()> {
-        if self.level == 0 || !crate::character::grab::Grab::can_grab(target, 1)? {
+        if self.level == 0 || !IsGrabable(target, 1)? {
             return Ok(());
         }
         let t = target.runtime_mut();
@@ -116,20 +112,20 @@ impl crate::passive_object::PassiveObject {
         };
         let lift = actor
             .skill_source()
-            .gravity_launch(t.resources.attributes.weight)?;
+            .gravity_launch(GetObjectWeight(&t.resources.attributes))?;
         self.gravity_target(
             id,
             t.position(),
-            t.resources.facing == MovementDirection::Right,
+            GetDirection(&t.resources) == MovementDirection::Right,
             t.resources.now_ms,
         )?;
-        if t.controlling {
-            t.queue.request(
+        if IsMyControlObject(t) {
+            AddSetStatePacketActiveObject(
+                &mut t.queue,
                 CharacterState::Damage,
                 vec![4, 0, 0, 0, lift],
                 3,
                 true,
-                false,
             );
         }
         Ok(())

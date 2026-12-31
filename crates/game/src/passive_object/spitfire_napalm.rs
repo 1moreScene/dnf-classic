@@ -1,8 +1,11 @@
 //! 613DA6、613DE4、6145D9、614615。CNNapalmBomb 落地后保留其 15h 身份，独立爆炸使用 22210 或 22259。
+use crate::global::animation::IsEnd;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetZPos;
 use super::*;
 use crate::{
     character::equipment_effects::{
-        AuraActor, AuraChanges, AuraSource, CNRDAuraModule, object_distance, object_in_range,
+        AuraActor, AuraChanges, AuraSource, CNRDAuraModule, object_in_range,
     },
     interval_timer::IntervalTimer,
     particle_scene::{GraphicSource, ParticleScene},
@@ -36,7 +39,7 @@ impl Resources {
             fire: EffectClip::load(a, fire)?,
             // 67DA71…67DB15 只有燃烧区域另挂 AreaFire2，光子电火花跳过该层。
             flame: (!photon).then(|| EffectClip::load(a, "passiveobject/character/gunner/animation/napalmbomb/areafire2.ani")).transpose()?,
-            light: GraphicSource::load(a, &relative(owner, light)?)?,
+            light: crate::global::particle::CreateParticleCreater(a, &relative(owner, light)?)?,
             child: Arc::new(ObjectDefinition::load(a, child)?),
         }))
     }
@@ -56,7 +59,7 @@ impl Resources {
     /// 67CE0E 查询 ETC 2 的结束位，再以 AD8720 所取 ETC 4 的实际时长倒推退场时刻。
     fn advance_photon(&self, active: &mut Vec<AttachedAnimation>, remain: i32, now: i32) -> Result<()> {
         if let Some(layer) = active.iter().find(|v| self.layers[2].owns(&v.clock)) {
-            if layer.clock.finished {
+            if IsEnd(&layer.clock) {
                 let scale = layer.scale;
                 self.show(active, 0, scale, now)?;
             }
@@ -91,11 +94,7 @@ impl Bomb {
         let diameter = r.u16()?;
         let radius = i32::from(r.u16()?) / 2;
         let mut change = |kind| -> Result<ChangeStatus> {
-            Ok(ChangeStatus {
-                kind,
-                percent: true,
-                value: -(f32::from(r.u16()?) * 0.1),
-            })
+            Ok(crate::global::status::CreateChangeStatus(kind, true, -(f32::from(r.u16()?) * 0.1)))
         };
         let changes = [change(11)?, change(8)?];
         let damage = r.u32()? as f32;
@@ -202,7 +201,7 @@ impl PassiveObject {
             return Ok(true);
         };
         if n.landed.is_none() {
-            if self.position()[2] > 0 {
+            if GetZPos(self) > 0 {
                 return Ok(true);
             }
             let scale = n.aura.aura.radius as f32 * (1. / 225.);
@@ -238,7 +237,7 @@ impl PassiveObject {
             }
             return Ok(true);
         }
-        if n.tick.check(age) {
+        if n.tick.isOnEvent(age) {
             self.history.reset_for_attack();
             n.due = controls;
         }
@@ -261,11 +260,7 @@ impl PassiveObject {
                 Some(255)
             } else {
                 let elapsed = crate::animation::triangle_phase((age - 1000) as u64, 500)? as i32;
-                Some(
-                    crate::numeric::truncate_i32(crate::random::interpolate_range(
-                        255., 128., elapsed, 500,
-                    )) as u8,
-                )
+                Some(GetUniformVelocity(255., 128., elapsed, 500) as u8)
             };
         }
         Ok(true)
@@ -326,7 +321,7 @@ impl PassiveObject {
                 let [x, y, _] = actor.position;
                 self.native_hits.push(NativeHit {
                     target,
-                    contact: crate::collision::CollisionBox::from_bounds([x, y, 0, 0, 0, 0]),
+                    contact: crate::global::attack::GetBoundRect(x, y, 0),
                     flags: [1, 1],
                 });
             }
@@ -374,20 +369,20 @@ impl PassiveObject {
                     crate::random::interpolate_range(0.7, 1., random(100), 99) as f32
                 });
                 // 67D94E…67DB0F 两层火苗的首帧时长相同，由场地中心到采样点的距离决定。
-                let delay = object_distance(point, at) * 2;
+                let delay = crate::global::motion::GetDistanceObject(point, at, false) * 2;
                 let mut clip = d.fire.clip.clone();
-                Arc::make_mut(&mut clip).frames[0].delay_ms = delay;
+                crate::global::animation::SetFrameDelayTime(&mut Arc::make_mut(&mut clip).frames[0], delay);
                 let particle = scene.animation(d.fire.path, &clip, at, now)?;
                 if let Some(flame) = &d.flame {
                     let mut layer = flame.start(now)?;
-                    Arc::make_mut(&mut layer.clip).frames[0].delay_ms = delay;
-                    layer.image_rate = Some(scale);
+                    layer.setFrameDelay(0, delay)?;
+                    layer.setImageRate(scale);
                     particle.overlay = Some(Box::new((flame.path.into(), layer, String::new())));
                     particle.overlay_order = 1;
                 }
                 particle.motion.right = random(2) != 0;
                 if let crate::particle_scene::Visual::Animation(_, clock) = &mut particle.visual {
-                    clock.image_rate = Some(scale);
+                    clock.setImageRate(scale);
                 }
             } else {
                 scene.emit_at_position(&d.light, at, self.motion.right, now);
@@ -402,7 +397,7 @@ impl PassiveObject {
             }
         }
         if age < self.level - 1500 {
-            while n.flames.check(age) {
+            while n.flames.isOnEvent(age) {
                 emit(scene, radius, false)?;
             }
         }

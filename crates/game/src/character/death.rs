@@ -1,4 +1,6 @@
 //! 原 4CA0D0 case 5 及 4CBD70 的普通角色死亡动作；当前主体不替换、不重新开始。
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{
     action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion},
     movement::{MovementAxisParameters, MovementDirection},
@@ -19,22 +21,19 @@ pub enum DeathOutput {
 impl CharacterRuntime {
     /// 4ED097 → 4ED210。状态五以 +1E28 计时，满一秒才经 +70C 上报本机角色。
     pub fn death_report_due(&self) -> bool {
-        self.controlling
+        IsMyControlObject(self)
             && self.hp.dead
-            && self.action.state == CharacterState::Dead
-            && self
-                .resources
-                .now_ms
-                .wrapping_sub(self.resources.state_started_ms)
+            && GetState(&self.action) == CharacterState::Dead
+            && self.resources.GetStateTimer()
                 >= 1000
     }
 
     /// 原角色死后先完成倒地，缺少倒地主体才直接请求死亡；未控制对象等对等状态通知。
     pub(crate) fn update_death_request(&mut self) -> Result<()> {
-        if !self.controlling
+        if !IsMyControlObject(self)
             || !self.hp.dead
             || matches!(
-                self.action.state,
+                GetState(&self.action),
                 CharacterState::Damage
                     | CharacterState::Dead
                     | CharacterState::PickUp
@@ -58,10 +57,10 @@ impl CharacterRuntime {
 
     /// 抓取已在碰撞阶段解除后，处理没有附加对象继续维护的致死状态九（如眩晕）。
     pub fn release_dead_hold(&mut self) {
-        if self.controlling
+        if IsMyControlObject(self)
             && !self.held_desperado_actor()
             && self.hp.dead
-            && self.action.state == CharacterState::Down
+            && GetState(&self.action) == CharacterState::Down
             && self.queue.pending.is_none()
         {
             self.request_fatal_fall();
@@ -75,16 +74,15 @@ impl CharacterRuntime {
             .motion_handle(ActionMotion::DamageDown, 0)
             .is_none()
         {
-            self.queue
-                .request(CharacterState::Dead, vec![0], 3, true, false);
+            AddSetStatePacketActiveObject(&mut self.queue, CharacterState::Dead, vec![0], 3, true);
         } else {
             // 原 D26250/D26254 的两个只读整数均为四百；不是从动作表现反推的数值。
-            self.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut self.queue,
                 CharacterState::Damage,
                 vec![4, 0, 1, 400, 400],
                 3,
                 true,
-                false,
             );
         }
     }
@@ -94,7 +92,7 @@ impl CharacterRuntime {
             !request.arguments.is_empty(),
             "death state argument missing"
         );
-        let old = self.action.state;
+        let old = GetState(&self.action);
         self.character.begin_common_entry(old, &mut self.resources);
         self.action.begin_common_entry(&mut self.resources);
         // 原先查询来源角色并遍历活动附加效果；当前初始对象没有注册这两类消费者。
@@ -111,7 +109,7 @@ impl CharacterRuntime {
             .motions
             .set_paused(true, self.resources.now_ms)?;
         for axis in 0..2 {
-            self.movement.set_axis_parameters(
+            self.movement.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters: MovementAxisParameters {
@@ -125,7 +123,7 @@ impl CharacterRuntime {
                 &mut self.physics,
             )?;
         }
-        self.movement.set_rates(
+        self.movement.SetStaticSpeedInfo(
             [0, 0],
             [1000, 1000],
             [1.; 2],
@@ -150,9 +148,11 @@ impl CharacterRuntime {
     }
     /// 原 4CCBE0 后倒地恢复阶段的致死门，无须等待起身动画结束。
     pub(crate) fn request_dead_after_landing(&mut self) -> bool {
-        if self.controlling && self.hp.dead && self.action.damage_phase == DamagePhase::Recovery {
-            self.queue
-                .request(CharacterState::Dead, vec![1], 3, true, false);
+        if IsMyControlObject(self)
+            && self.hp.dead
+            && crate::global::state::GetDownState(&self.action) == DamagePhase::Recovery
+        {
+            AddSetStatePacketActiveObject(&mut self.queue, CharacterState::Dead, vec![1], 3, true);
             return true;
         }
         false

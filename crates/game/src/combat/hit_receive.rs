@@ -13,7 +13,41 @@ pub enum HitCallback {
     AttackerAfter,
     TargetAfter,
 }
+
+/// 仅攻击方 +264 和 +26C 可以成对修改及恢复本次命中的 ATK。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AttackModifierPhase {
+    Before,
+    After,
+}
+
 impl HitCallback {
+    /// 目标回调和攻击中段不重复应用倍率，也不提前恢复命中反应。
+    pub(crate) fn attack_modifier_phase(self) -> Option<AttackModifierPhase> {
+        match self {
+            Self::AttackerBefore => Some(AttackModifierPhase::Before),
+            Self::AttackerAfter => Some(AttackModifierPhase::After),
+            Self::TargetBefore | Self::Attacker | Self::Target | Self::TargetAfter => None,
+        }
+    }
+
+    /// 944648 之后按命中前、命中、命中后逐对通知。双方共用原接触框，STUCK 也走完三对。
+    fn dispatch(
+        attacker: u32,
+        target: u32,
+        mut notify: impl FnMut(Self, u32, u32) -> Result<()>,
+    ) -> Result<()> {
+        for (attack, damage) in [
+            (Self::AttackerBefore, Self::TargetBefore),
+            (Self::Attacker, Self::Target),
+            (Self::AttackerAfter, Self::TargetAfter),
+        ] {
+            notify(attack, attacker, target)?;
+            notify(damage, target, attacker)?;
+        }
+        Ok(())
+    }
+
     /// 仅在原虚接口证据边界给出槽位，业务代码按具名回调分派。
     pub const fn native_slot(self) -> u32 {
         match self {
@@ -120,24 +154,17 @@ pub fn receive_hit(
     environment: &mut impl HitReceiveEnvironment,
 ) -> Result<bool> {
     environment.set_hit_seed(hit_receive_seed(packet));
-    let attacker = environment.find_collision_object(packet.attacker)?;
-    let target = environment.find_collision_object(packet.target)?;
+    let attacker = crate::global::network::GetObject(environment, packet.attacker)?;
+    let target = crate::global::network::GetObject(environment, packet.target)?;
     let (Some(attacker), Some(target)) = (attacker, target) else {
         return Ok(false);
     };
     let attacker = environment.collision_owner(attacker)?;
     let target = environment.collision_owner(target)?;
     let mut contact = hit_contact(packet);
-    for (callback, receiver, other) in [
-        (HitCallback::AttackerBefore, attacker, target),
-        (HitCallback::TargetBefore, target, attacker),
-        (HitCallback::Attacker, attacker, target),
-        (HitCallback::Target, target, attacker),
-        (HitCallback::AttackerAfter, attacker, target),
-        (HitCallback::TargetAfter, target, attacker),
-    ] {
-        environment.hit_callback(callback, receiver, other, &mut contact, packet.stuck)?;
-    }
+    HitCallback::dispatch(attacker, target, |callback, receiver, other| {
+        environment.hit_callback(callback, receiver, other, &mut contact, packet.stuck)
+    })?;
     if environment.target_is_active(target)? {
         environment.target_hit_effects(target, attacker, &mut contact, packet.stuck)?;
     }
@@ -163,3 +190,7 @@ pub fn receive_hit(
     }
     Ok(true)
 }
+
+#[cfg(test)]
+#[path = "hit_receive_test.rs"]
+mod members_test;

@@ -1,4 +1,5 @@
 //! 606B90 的 CNCosmoFiendFireBall。起手、飞行声和接触阶段各自独立。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 
 #[derive(Default)]
@@ -18,7 +19,7 @@ impl PassiveObject {
             && self
                 .animation
                 .as_ref()
-                .and_then(|a| a.frame)
+                .and_then(|a| GetAnimationFrameIndex(a))
                 .is_some_and(|f| f > 0);
         let body = switch.then(|| (clip.path.clone(), clip.clip.clone()));
         if !self.fireball.started {

@@ -1,4 +1,5 @@
 //! 63E080 的对象专用数据、63DFE0 的延迟队列。角色和攻击副本各有独立寿命。
+use crate::global::attack::SetCurrentAttackDirection;
 use super::*;
 use crate::{collision::CollisionBox, passive_object::visibility::FrameBounds};
 use dnf_protocol::peer::DualSwordHitPacket;
@@ -27,7 +28,7 @@ impl PassiveObject {
         now: i32,
         notify: bool,
     ) {
-        attack.attack_direction = i32::from(packet.direction);
+        SetCurrentAttackDirection(&mut attack, i32::from(packet.direction));
         attack.hit_attack_type = 1;
         attack.blood = true;
         // 63E24F 在延迟副本的首个空槽安装，首击和后续普攻不继承本次出血。

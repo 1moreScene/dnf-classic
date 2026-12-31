@@ -1,4 +1,5 @@
 //! 博肯和势力代表的会员操作。身份取 139，所属势力和基地存在标志取 70。
+use crate::global::window::{OpenPopupWindow, SetEnableControl};
 use super::{GameUi, IRDWindow, WindowKind, mail::editor, window};
 use crate::{
     assets::Assets,
@@ -103,7 +104,7 @@ impl GameUi {
         } else {
             point
         };
-        self.manager.open(WindowKind::Popup(kind), pos)?;
+        OpenPopupWindow(&mut self.manager, kind, pos)?;
         self.npc.service = Some(Service {
             kind,
             input: String::new(),
@@ -447,7 +448,7 @@ impl GameUi {
                 12,
             )?;
             if key == "accept" && word.as_ref().is_some_and(|value| &w.input != value) {
-                scene.set_disabled(button, true)?;
+                SetEnableControl(scene, button, false)?;
             }
         }
         scene.register_window(

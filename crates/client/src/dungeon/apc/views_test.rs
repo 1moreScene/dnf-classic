@@ -253,7 +253,7 @@ fn vane_edge(
     let direction = if facing == MovementDirection::Right { 1 } else { -1 };
     target.resources.facing = facing;
     target.resources.motions.advance(now)?;
-    target.queue.enabled = !immune;
+    target.queue.setEnableChangeState(!immune);
     let left = target.resources.motions.current_frame().unwrap().damage_boxes.iter()
         .map(|b| b[0]).min().unwrap();
     p.runtime.resources.facing = facing;
@@ -261,7 +261,7 @@ fn vane_edge(
     let motions = &mut p.runtime.resources.motions;
     motions.attack.stuck = if stuck { 200. } else { -100. };
     let mut reach = None;
-    for frame in 0..motions.current().unwrap().1.clip.frames.len() {
+    for frame in 0..motions.getCurrentAnimation().unwrap().1.clip.frames.len() {
         motions.seek_frame(frame.try_into()?, now)?;
         motions.advance(now)?;
         for [x, _, _, w, _, _] in motions.current_attack_boxes() {

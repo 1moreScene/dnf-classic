@@ -1,4 +1,8 @@
 //! 799B0D、790996 邪光斩使用与鬼斩相同的主体，出手才生成独立的波。
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{numeric::truncate_i32, random::interpolate_range};
 use dnf_protocol::peer::{PassiveObjectPacket, StraightParticle};
@@ -31,7 +35,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let same = r.action.state == request.state;
+        let same = GetState(&r.action) == request.state;
         let prev = self.grand.phase;
         ensure!(
             v.rank(50) > 0
@@ -44,7 +48,7 @@ impl Techniques {
                 },
             "invalid grand wave phase"
         );
-        let ms = v.skills.skills[&50].casting_time(v.modifier);
+        let ms = GetCastTime(&v.skills.skills[&50], v.modifier);
         let full = v.rank(51) > 0 && charge >= v.fixed(51, 0);
         if phase == 2 && full {
             super::asura::grant_mark(r, modifier, r.resources.now_ms)?;
@@ -53,7 +57,7 @@ impl Techniques {
         r.action.current_attack_skill = 50;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([0, 4], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([0, 4], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         basic::finish_motion(
             r,
@@ -102,11 +106,11 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::GrandWave) || self.grand.phase != 1 {
+        if GetState(&r.action).job::<State>() != Some(State::GrandWave) || self.grand.phase != 1 {
             return Ok(());
         }
         let now = r.resources.now_ms;
-        let full = r.skills.skills[&51].static_data(0, Some(modifier));
+        let full = GetIntData(&r.skills.skills[&51], 0, Some(modifier));
         let elapsed = ChargeTime::elapsed(&r.resources) - full;
         if elapsed < 0 {
             return Ok(());
@@ -117,10 +121,10 @@ impl Techniques {
                 fx.animations[self.layers[name]].attached = false;
             }
             for clip in &self.grand.full_fx {
-                world.effects.push(clip.place(
+                world.effects.push(clip.CreatePooledObject(
                     now,
                     r.position(),
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                 )?);
             }
             r.resources.play("GHOSTSLASH_CHARGE_END");
@@ -141,16 +145,16 @@ impl Techniques {
         let elapsed = ChargeTime::elapsed(res);
         match self.grand.phase {
             0 if elapsed >= self.grand.delay => {
-                queue.request(
+                AddSetStatePacketActiveObject(
+                    queue,
                     c.state,
                     vec![if learned && down { 1 } else { 2 }, 0],
                     0,
                     true,
-                    false,
                 );
             }
             1 if !down => {
-                queue.request(c.state, vec![2, elapsed], 0, true, false);
+                AddSetStatePacketActiveObject(queue, c.state, vec![2, elapsed], 0, true);
             }
             2 => {
                 if c.animation_frame >= 4 && !self.grand.emitted {
@@ -158,7 +162,7 @@ impl Techniques {
                     self.grand.emitted = true;
                 }
                 if c.animation_frame >= 17 {
-                    queue.request(Action::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                 }
             }
             _ => {}
@@ -182,7 +186,7 @@ impl GrandWave {
             skills: &r.skills,
             modifier,
         };
-        if r.action.state.job::<State>() != Some(State::GrandWave)
+        if GetState(&r.action).job::<State>() != Some(State::GrandWave)
             || self.phase != 2
             || v.rank(50) <= 0
         {
@@ -201,7 +205,7 @@ impl GrandWave {
         let mut index = 20019;
         if self.charge > 0 && v.rank(51) > 0 {
             let max = v.fixed(51, 0);
-            let lerp = |a, b| truncate_i32(interpolate_range(a as f32, b as f32, self.charge, max));
+            let lerp = |a, b| GetUniformVelocity(a as f32, b as f32, self.charge, max);
             let scale = interpolate_range(1., v.fixed(51, 2) as f32 * 0.01, self.charge, max);
             doc.axes[0].first = doc.axes[0]
                 .first
@@ -213,7 +217,7 @@ impl GrandWave {
                 index = 20008;
             }
         }
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
         position[0] += if right { 80 } else { -80 };
         let motion = StraightParticle {
@@ -229,7 +233,7 @@ impl GrandWave {
         };
         let data = [size, interval].map(|n| (n as u16).to_le_bytes()).concat();
         let identity = if let Some((p, seat)) = peer {
-            if r.controlling
+            if IsMyControlObject(r)
                 || self.emitted
                 || Some(p.owner) != r.network_identity
                 || p.secondary != [u16::MAX, 0]

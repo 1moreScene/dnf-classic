@@ -1,4 +1,9 @@
 //! 银光落刃复用跳跃攻击末帧。下落中按高度修正本击，着地后单独创建冲击波。
+use crate::global::animation::{GetAniFrameNumber, GetCurrentAnimation};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
+use crate::global::motion::SetZVelocity;
+use crate::global::object::{GetDirection, GetState, GetZPos, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::passive_object::StationaryCreation;
 
@@ -26,24 +31,20 @@ impl Techniques {
                 && r.skills.skills.get(&16).is_some_and(|s| s.level > 0),
             "invalid ashen fork"
         );
-        let height = r.position()[2];
+        let height = GetZPos(r);
         let res = &mut r.resources;
-        r.character.begin_common_entry(r.action.state, res);
+        r.character.begin_common_entry(GetState(&r.action), res);
         r.action.begin_common_entry(res);
         let body = res
             .motions
             .body_motion(ActionMotion::JumpAttack, 0)
             .context("missing jump attack")?;
-        res.motions.select_body(Some(body))?;
-        let last = res
-            .motions
-            .current()
-            .context("missing jump motion")?
-            .1
-            .clip
-            .frames
-            .len()
-            - 1;
+        res.motions.setCurrentAnimation(Some(body))?;
+        let last = GetAniFrameNumber(
+            GetCurrentAnimation(&res.motions)
+                .context("missing jump motion")?
+                .1,
+        ) - 1;
         let attack = *self.attacks.get(&10).context("missing ashen attack")?;
         use crate::character::action_entry::ActionEntryEnvironment;
         res.install_attack_info(Some(attack))?;
@@ -62,18 +63,16 @@ impl Techniques {
             self.ashen.interval = v.fixed(14, 3);
             self.ashen.remaining = v.fixed(14, 4);
         }
-        res.motions.attack.damage_bonus = percent - 100;
+        SetCurrentAttackBonusRate(&mut res.motions.attack, percent - 100);
         res.weapon_attack(1, 3);
         res.play("SKYRADE_SWING");
         r.action.jump_attack_count += 1;
         r.action.current_attack_skill = 16;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([2, 0], [1000; 2], [1.; 2], &mut r.physics, res)?;
-        r.action
-            .set_gravity(GravityMode::Explicit, 0, &mut r.physics, res)?;
-        r.physics.set_velocity(2, 0.)?;
-        basic::directions(r, [r.resources.facing, Direction::Stopped])?;
+            .SetStaticSpeedInfo([2, 0], [1000; 2], [1.; 2], &mut r.physics, res)?;
+        r.action.ZStop(&mut r.physics, res)?;
+        basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
         basic::finish_motion(
             r,
             ActionEntryRequest {
@@ -87,7 +86,7 @@ impl Techniques {
         res.motions.seek_frame(last as i32, res.now_ms)?;
         res.motions.set_paused(true, res.now_ms)?;
         if self.armored {
-            res.motions.set_damage_type_override(Some(1), res.now_ms)?;
+            SetCustomDamageType(&mut res.motions, Some(1), res.now_ms)?;
         }
         Ok(())
     }
@@ -100,20 +99,19 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         objects: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::AshenFork) {
+        if GetState(&r.action).job::<State>() != Some(State::AshenFork) {
             return Ok(());
         }
         let now = r.resources.now_ms;
         if !self.ashen.falling {
-            if now.wrapping_sub(r.resources.state_started_ms) < 200 {
+            if r.resources.GetStateTimer() < 200 {
                 return Ok(());
             }
             self.ashen.falling = true;
             self.ashen.next = now.wrapping_add(self.ashen.interval);
             basic::decelerate(r, 0, 470, 0)?;
-            basic::directions(r, [r.resources.facing, Direction::Stopped])?;
-            r.physics
-                .set_velocity(2, r.movement.movement_rate as f32 * -0.9)?;
+            basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
+            SetZVelocity(&mut r.physics, r.movement.movement_rate as f32 * -0.9)?;
             self.attach(&r.resources, fx, "jumpattackhold", 1, [0; 2])?;
         }
         let mut v = Values {
@@ -133,13 +131,15 @@ impl Techniques {
         } else {
             0
         };
-        r.resources.motions.attack.damage_bonus =
-            self.ashen.percent - 100 + self.ashen.percent * extra / 100;
-        if r.vertical_motion == crate::physics::AxisMotionState::Blocked && r.controlling {
+        SetCurrentAttackBonusRate(
+            &mut r.resources.motions.attack,
+            self.ashen.percent - 100 + self.ashen.percent * extra / 100,
+        );
+        if r.vertical_motion == crate::physics::AxisMotionState::Blocked && IsMyControlObject(r) {
             if self.ashen.height >= v.fixed(16, 3) {
                 let data = (v.level(16, 2) as u16).to_le_bytes();
                 let parameter = v.damage(16, 1);
-                let right = r.resources.facing == Direction::Right;
+                let right = GetDirection(&r.resources) == Direction::Right;
                 let def = self
                     .objects
                     .get(&20016)
@@ -176,8 +176,7 @@ impl Techniques {
                     )));
                 }
             }
-            r.queue
-                .request(Action::SittingMotion, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, Action::SittingMotion, vec![], 0, true);
         }
         Ok(())
     }

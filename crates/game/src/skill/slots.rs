@@ -1,5 +1,6 @@
 //! 原技能管理器的槽号、默认键位及参考服 ParseInitialSkills 的目录分配。
-use super::{SkillDataTables, SkillType, input::SkillInputCollection};
+use super::{CNRDSkillManager, SkillDataTables, SkillType};
+use crate::global::input::IsKey;
 use crate::input::KeyboardState;
 use anyhow::{Context, Result};
 use dnf_protocol::skill::{QUICK_SLOTS, SKILL_SLOT_COUNT, SkillInfo, movable_slot};
@@ -8,6 +9,11 @@ use std::borrow::Borrow;
 /// 44F4EB..44F593 设置项 20..31。下排 ASDFGH，按项目要求将上排改为 QWERTY。
 pub const SHORTCUT_KEYS: [i32; 12] = [55, 73, 58, 60, 61, 62, 71, 77, 59, 72, 74, 79];
 
+/// 98BC20 的普通页从下排快捷格之后开始，204 起为公会保留格。
+const PANEL_FIRST: u8 = (QUICK_SLOTS.len() / 2) as u8;
+const PANEL_END: u8 = 204;
+const PAGE_SIZE: u8 = 42;
+
 /// 技能页与 ParseInitialSkills 的分类缺省值共用。
 pub fn panel_class(id: u8, data: &SkillDataTables) -> u8 {
     data.skill_class.unwrap_or(if id >= 170 { 4 } else { 0 })
@@ -15,7 +21,9 @@ pub fn panel_class(id: u8, data: &SkillDataTables) -> u8 {
 
 /// 98BC20 用每页 42 格定位普通面板，排除两排快捷键和公会保留格。
 pub fn panel_page(slot: u8) -> Option<u8> {
-    (6..204).contains(&slot).then(|| (slot - 6) / 42)
+    (PANEL_FIRST..PANEL_END)
+        .contains(&slot)
+        .then(|| (slot - PANEL_FIRST) / PAGE_SIZE)
 }
 
 /// A45F27..A45FBB、56B080：跨页替换先将旧技能移回所属页，再将新技能移入空快捷格。
@@ -107,9 +115,12 @@ pub fn allocate_slot(
     occupied: &[bool; SKILL_SLOT_COUNT],
 ) -> Result<u8> {
     if data.skill_type == SkillType::Active
-        && let Some(slot) = (0..6).find(|&slot| !occupied[slot])
+        && let Some(slot) = QUICK_SLOTS[..usize::from(PANEL_FIRST)]
+            .iter()
+            .copied()
+            .find(|&slot| !occupied[usize::from(slot)])
     {
-        return Ok(slot as u8);
+        return Ok(slot);
     }
     allocate_panel_slot(id, data, occupied)
 }
@@ -120,22 +131,27 @@ pub fn allocate_panel_slot(
     data: &SkillDataTables,
     occupied: &[bool; SKILL_SLOT_COUNT],
 ) -> Result<u8> {
-    let class = panel_class(id, data);
-    let first = 6 + usize::from(class) * 42;
-    (first..(first + 42).min(204))
-        .find(|&slot| !occupied[slot])
-        .map(|slot| slot as u8)
+    CNRDSkillManager::getEmptySlot(panel_class(id, data), occupied)
         .context("no free skill panel slot")
 }
 
-impl SkillInputCollection {
+impl CNRDSkillManager {
+    /// A182 A45F63 只核实按分类查空位。末页截到保留格之前，不继续搜索其它页。
+    #[allow(non_snake_case)]
+    fn getEmptySlot(class: u8, occupied: &[bool; SKILL_SLOT_COUNT]) -> Option<u8> {
+        let first = usize::from(PANEL_FIRST) + usize::from(class) * usize::from(PAGE_SIZE);
+        (first..(first + usize::from(PAGE_SIZE)).min(usize::from(PANEL_END)))
+            .find(|&slot| !occupied[slot])
+            .map(|slot| slot as u8)
+    }
+
     /// 同一组技能实例只重排引用，保留空位和 216..221 的真实下标。
     pub fn install_slots(&mut self, info: &SkillInfo) -> Result<()> {
         info.validate()?;
         self.entries.clear();
         self.entries.resize(SKILL_SLOT_COUNT, None);
         for &[slot, id, _] in &info.skills {
-            self.entries[usize::from(slot)] = Some(i32::from(id));
+            self.setSkill(slot, i32::from(id))?;
         }
         Ok(())
     }
@@ -161,46 +177,22 @@ impl SkillInputCollection {
         self.shortcuts_pressed.fill(false);
         self.extended_shortcuts_pressed.fill(false);
         let held = keys.map(|key| {
-            enabled && (keyboard.down(key) || secondary.is_some_and(|other| other.down(key)))
+            enabled && (IsKey(keyboard, key) || secondary.is_some_and(|other| IsKey(other, key)))
         });
         if let Some(i) = held.iter().enumerate().position(|(i, &down)| {
             down && !keyboard.was_down(keys[i])
                 && !secondary.is_some_and(|other| other.was_down(keys[i]))
         }) {
-            if i < 6 {
+            if i < self.shortcuts_pressed.len() {
                 self.shortcuts_pressed[i] = true;
             } else {
-                self.extended_shortcuts_pressed[i - 6] = true;
+                self.extended_shortcuts_pressed[i - self.shortcuts_pressed.len()] = true;
             }
         }
         held
     }
 }
 
-/// 真实键盘与触控同帧按下只取原本排在前面的槽，同键换设备按住不补发边沿。
-#[test]
-fn combined_shortcut_priority() {
-    let mut primary = KeyboardState::default();
-    let mut secondary = KeyboardState::default();
-    let mut slots = SkillInputCollection::default();
-    let mut keys = SHORTCUT_KEYS;
-    keys.swap(1, 7);
-    primary.set_key(keys[8], true);
-    secondary.set_key(keys[1], true);
-    let down = slots.sample_devices(&primary, Some(&secondary), true, &keys);
-    assert!(down[1] && down[8] && slots.shortcuts_pressed[1]);
-    assert_eq!(slots.extended_shortcuts_pressed, [false; 6]);
-    primary.finish_frame();
-    secondary.finish_frame();
-    primary.set_key(keys[8], false);
-    secondary.set_key(keys[8], true);
-    slots.sample_devices(&primary, Some(&secondary), true, &keys);
-    assert_eq!(slots.shortcuts_pressed, [false; 6]);
-    assert_eq!(slots.extended_shortcuts_pressed, [false; 6]);
-    secondary.finish_frame();
-    secondary.set_key(keys[9], true);
-    slots.sample_devices(&primary, Some(&secondary), true, &keys);
-    assert!(slots.extended_shortcuts_pressed[3]);
-    assert_eq!(slots.sample_devices(&primary, Some(&secondary), false, &keys), [false; 12]);
-    assert_eq!(slots.extended_shortcuts_pressed, [false; 6]);
-}
+#[cfg(test)]
+#[path = "slots_test.rs"]
+mod slots_test;

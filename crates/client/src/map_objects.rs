@@ -45,7 +45,7 @@ impl BackgroundRepeat {
             lower as f32, upper as f32, phase as i32, 20_000,
         ) as i32;
         let degrees = (elapsed % 5000) * 360 / 5000;
-        let cosine = (degrees as f64).to_radians().cos() as f32;
+        let cosine = dnf_game::global::math::Cos(dnf_game::global::math::ToRadian(degrees as f64)) as f32;
         let wave = ((1. - f64::from(cosine)) * f64::from(amplitude) * 0.5) as i32;
         Ok(gravity.offset(height, wave))
     }

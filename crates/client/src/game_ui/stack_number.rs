@@ -55,8 +55,8 @@ impl CNRDStackNumberSet {
     ) -> Result<()> {
         let path = "interface/popup.img";
         let [w, h] = assets.sprite(path, 50)?.canvas;
-        let x = (pointer[0] - 51).clamp(0, 640 - w);
-        let y = (pointer[1] - 53).clamp(0, 480 - h);
+        let x = (crate::global::window::GetMouseXPos(pointer) - 51).clamp(0, 640 - w);
+        let y = (crate::global::window::GetMouseYPos(pointer) - 53).clamp(0, 480 - h);
         scene.begin_modal();
         layout::image(scene, assets, "stack-number:panel", path, 50, [x, y])?;
         let edit = scene.add_control(

@@ -1,4 +1,5 @@
 //! 79C8C6 设置跳跃攻击属性，7855BF 登记命中的目标，7877CA 跟踪其首次有效着地。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::passive_object::StationaryCreation;
 
@@ -18,7 +19,7 @@ impl Techniques {
         let Some(parameter) = self.landing.check(target, landed, now) else {
             return Ok(());
         };
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let definition = self

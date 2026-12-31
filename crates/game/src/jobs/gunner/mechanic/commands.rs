@@ -1,4 +1,7 @@
 //! 7179DA、717F13 按一次出手生成范围表。指令与引爆后创建攻击物件分属两次通知。
+use crate::global::object::{GetDirection, IsMyControlObject, getJob};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     action::Kind,
     character::{
@@ -22,6 +25,8 @@ use dnf_protocol::peer::SkillTargetPacket;
 use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
+/// 技能查询、施法接收和换图共用原机械指令顺序。
+pub(in crate::jobs::gunner) const SKILLS: [i32; 2] = [43, 50];
 const UNSET: [i32; 2] = [0xffff; 2];
 
 /// 每个出手状态只能接收一次同施法者的目标列表。
@@ -40,7 +45,7 @@ pub(crate) struct Detonation {
 
 /// 7232AF 和 723F04 共用普通施法的第一套动作，准备取 casting time，出手取 S0。
 fn arguments(s: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
-    Casting::arguments(s.index, s.casting_time(env), s.static_data(0, Some(env)), 1)
+    Casting::arguments(s.index, GetCastTime(s, env), GetIntData(s, 0, Some(env)), 1)
 }
 
 impl Commands {
@@ -68,8 +73,8 @@ impl Commands {
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         q: &mut StateRequestQueue,
     ) -> Result<bool> {
-        for id in [43, 50] {
-            if !input.skills.skills.get(&id).is_some_and(|s| s.level > 0) {
+        for id in SKILLS {
+            if GetSkillLevel(input.skills, id) <= 0 {
                 continue;
             }
             let matched = if id == 50 {
@@ -78,12 +83,12 @@ impl Commands {
                 input.match_skill(id)?.is_some()
             };
             if matched && input.use_skill(id, SkillUseOptions::STANDARD)? {
-                return Ok(q.request(
+                return Ok(AddSetStatePacketActiveObject(
+                    q,
                     CharacterState::Casting,
                     arguments(&input.skills.skills[&id], input.environment).to_vec(),
                     1,
                     true,
-                    false,
                 ));
             }
         }
@@ -104,25 +109,25 @@ impl Commands {
             return Ok(false);
         };
         let elapsed = ChargeTime::elapsed(&r.resources);
-        if !r.controlling
-            || r.movement.pause_kind == PauseKind::Full
-            || elapsed < c.preparation_ms()
-            || !self.input.held_by(&env.bindings, held, &r.resources)
+        if !IsMyControlObject(r)
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
+            || elapsed < c.getThrowChargeTime()
+            || !self.input.isDownSkillLastKey(&env.bindings, held, &r.resources)
         {
             return Ok(false);
         }
         let s = &r.skills.skills[&50];
         if r.cursor_position().is_some() {
-            return Ok(elapsed < s.static_data(4, Some(env)));
+            return Ok(elapsed < GetIntData(s, 4, Some(env)));
         }
         let [sx, sy] = [2, 3].map(|i| {
-            s.static_data(i, Some(env))
+            GetIntData(s, i, Some(env))
                 .wrapping_mul(r.movement.animation_rate)
                 / 1000
         });
         let [x, y, _] = r.position();
-        r.start_target_cursor(
-            x + if r.resources.facing == MovementDirection::Right {
+        r.AddAimPointMark(
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 130
             } else {
                 -130
@@ -145,7 +150,7 @@ impl Commands {
         }
         SkillHold::active(
             ChargeTime::elapsed(&r.resources),
-            r.skills.skills[&50].static_data(4, Some(m)),
+            GetIntData(&r.skills.skills[&50], 4, Some(m)),
         )
     }
 
@@ -162,14 +167,11 @@ impl Commands {
             [1] => r.casting.context("missing command cast")?.skill,
             _ => anyhow::bail!("invalid command phase"),
         };
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0 && !r.hp.dead)
             .context("unlearned command")?;
         ensure!(
-            matches!(id, 43 | 50)
+            SKILLS.contains(&id)
                 && (entry.arguments == [1] || entry.arguments == arguments(s, env)),
             "invalid command cast"
         );
@@ -182,33 +184,36 @@ impl Commands {
         if cast.phase == CastingPhase::Preparing {
             self.awaiting = None;
             if id == 43 {
-                r.resources
-                    .play(if env.job == 5 { "FG_KAMO" } else { "GN_LAUGH" });
+                r.resources.play(if getJob(env) == 5 {
+                    "FG_KAMO"
+                } else {
+                    "GN_LAUGH"
+                });
             }
             return Ok(());
         }
         let s = &r.skills.skills[&id];
         let diameter = if id == 43 {
-            s.static_data(1, Some(env))
+            GetIntData(s, 1, Some(env))
         } else {
-            s.level_data(0, s.level, Some(env))
+            GetLevelData(s, 0, s.level, Some(env))
         };
         if id == 50 {
-            r.clear_target_cursor();
+            r.RemoveAimPointMark();
             r.resources.play("BOMB_AREA");
             for clip in &self.rings {
                 // 7180E2、7180F0 直接登记在地面，复制位置后不再随施法者移动或换动作。
-                let mut ring = clip.independent(
+                let mut ring = clip.CreateDrawOnlyObject(
                     r.resources.now_ms,
                     r.position(),
-                    r.resources.facing == MovementDirection::Right,
+                    GetDirection(&r.resources) == MovementDirection::Right,
                 )?;
                 ring.ground = true;
                 ring.scale = diameter as f32 * f32::from_bits(0x3af74e40);
                 w.effects.push(ring);
             }
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             self.awaiting = Some(id);
             return Ok(());
         }
@@ -258,7 +263,7 @@ fn apply(
         let end = r
             .resources
             .now_ms
-            .wrapping_add(s.level_data(0, s.level, Some(m)));
+            .wrapping_add(GetLevelData(s, 0, s.level, Some(m)));
         for &id in &list.targets {
             if id == list.identity {
                 c.camouflage_until = Some(end);
@@ -271,11 +276,9 @@ fn apply(
         }
     } else {
         let mut parameter = |id, col| {
-            r.skills
-                .skills
-                .get(&id)
+            GetSkill(&r.skills, id)
                 .filter(|s| s.level > 0)
-                .map_or(0, |s| s.static_data(col, Some(m)))
+                .map_or(0, |s| GetIntData(s, col, Some(m)))
         };
         let sparrows = parameter(83, 8);
         let speed = parameter(27, 0);
@@ -300,20 +303,20 @@ fn apply(
 impl PlayerCharacter {
     /// 7085C3 和伪装共用范围接收。重放、混合哨兵、敌方目标和伪造身份均不消费本次出手。
     pub fn receive_robot_command(&mut self, p: SkillTargetPacket, point: Option<[i32; 2]>) -> bool {
-        let Some(o) = &mut self.ordnance else {
+        let Some(o) = &mut self.gunner_actions.ordnance else {
             return false;
         };
         let r = &mut self.runtime;
         let id = i32::from(p.skill);
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
-            || !matches!(self.skill_environment.job, 2 | 5)
+            || !matches!(getJob(&self.skill_environment), 2 | 5)
             || Some(p.identity) != r.network_identity
             || o.mechanic.commands.awaiting != Some(id)
             || (id == 50) != point.is_some()
             || (id == 43 && !p.targets.contains(&p.identity))
             || point.is_some_and(|v| v != UNSET && v.contains(&0xffff))
-            || !r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, id) <= 0
         {
             return false;
         }

@@ -269,8 +269,8 @@ fn at_spitfire_catalog_gear() -> Result<()> {
                 );
                 if extra > 0 {
                     assert_ne!(
-                        skill.level_data(0, skill.level, None),
-                        skill.level_data(0, 1, None),
+                        crate::global::skill::GetLevelData(skill, 0, skill.level, None),
+                        crate::global::skill::GetLevelData(skill, 0, 1, None),
                         "EQU {id}, skill {index}"
                     );
                 }
@@ -413,7 +413,7 @@ fn at_spitfire_catalog_supply() -> Result<()> {
                 let mut peer = actor(false)?;
                 let args = prepare_ammo(&mut host, id)?;
                 let expected =
-                    (!sealed).then(|| host.runtime.skills.skills[&id].static_data(1, None) / 2);
+                    (!sealed).then(|| crate::global::skill::GetIntData(&host.runtime.skills.skills[&id], 1, None) / 2);
                 assert_eq!(args.get(10).copied(), expected);
                 assert_eq!(args.len(), if sealed { 10 } else { 11 });
                 let mut bad = args.clone();
@@ -500,8 +500,8 @@ fn at_spitfire_catalog_air() -> Result<()> {
                 vec![skill],
             )?;
             enter(&mut p, CharacterState::Standing, vec![])?;
-            let stock = p.runtime.skills.skills[&skill].static_data(0, None);
-            assert_eq!(p.runtime.skill_effects.grenades[slot].0, stock);
+            let stock = crate::global::skill::GetIntData(&p.runtime.skills.skills[&skill], 0, None);
+            assert_eq!(p.runtime.skill_effects.grenades[slot].getRemainLoadNumber(), stock);
             p.runtime.physics.axes[2].position = 160.;
             enter(
                 &mut p,
@@ -523,7 +523,8 @@ fn at_spitfire_catalog_air() -> Result<()> {
                 p.runtime.action.state,
                 CharacterState::for_job(GunnerState::GrenadeAir)
             );
-            for (i, &(left, _)) in p.runtime.skill_effects.grenades.iter().enumerate() {
+            for (i, load) in p.runtime.skill_effects.grenades.iter().enumerate() {
+                let left = load.getRemainLoadNumber();
                 assert_eq!(left, if i == slot { stock - 1 } else { 0 });
             }
         }
@@ -557,8 +558,8 @@ fn at_spitfire_catalog_availability() -> Result<()> {
                 let expected: Vec<i32> = serde_json::from_value(case["enabled"].clone())?;
                 let r = &mut p.runtime;
                 r.skill_effects.grenade_air_remaining = case["quota"].as_i64().unwrap() as i32;
-                for (n, (stock, _)) in r.skill_effects.grenades.iter_mut().enumerate() {
-                    *stock = ((mask >> n) & 1) as i32;
+                for (n, load) in r.skill_effects.grenades.iter_mut().enumerate() {
+                    load.reload(((mask >> n) & 1) as i32);
                 }
                 for state in [CharacterState::Jump, CharacterState::JumpAttack] {
                     r.action.state = state;
@@ -666,7 +667,7 @@ fn at_spitfire_catalog_c4_gauge() -> Result<()> {
         p.update(4522, &Default::default(), None)?;
         p.apply_local_notifications()?;
         assert_eq!(p.counted_gauges().count(), 1);
-        assert!(p.runtime.skills.skills[&77].is_in_cool_time(4522));
+        assert!(p.runtime.skills.skills[&77].isInCoolTime(4522));
     }
     Ok(())
 }

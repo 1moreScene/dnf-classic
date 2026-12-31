@@ -3,7 +3,6 @@ use super::*;
 use crate::action::{Candidate, Key, Kind};
 use crate::character::{StateRequest, state::CharacterState};
 use dnf_protocol::peer::SkillTargetPacket;
-use dnf_pvf::equipment::ChangeStatus;
 
 /// 近处一名敌人、同队队员和圈外对象。敌人带两份增益，一级技能仅解除一份。
 #[test]
@@ -16,11 +15,7 @@ fn mage_dispel_receive_and_limit() -> Result<()> {
     mob.position = [280., 60., 0.];
     for kind in [0, 1] {
         mob.attach_stat_group(
-            vec![ChangeStatus {
-                kind,
-                percent: false,
-                value: 30.,
-            }],
+            vec![crate::global::status::CreateChangeStatus(kind, false, 30.)],
             5000,
             0,
             true,

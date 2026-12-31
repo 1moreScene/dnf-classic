@@ -1,4 +1,5 @@
 //! 75DD21…75DE33。人物、APC、怪物共用同一份 CNBodyHit 附加区，创建席与归属可以不同。
+use crate::global::object::{GetDirection, GetObjectWeight, GetState, IsMyControlObject};
 use super::*;
 use crate::{
     action::Key, animation::AnimationFrame, combat::hit_history::HitHistory,
@@ -6,10 +7,7 @@ use crate::{
 };
 use dnf_protocol::{nudp::PeerMessage, peer::StationaryObjectPacket};
 
-/// +48 返回原网络域与 UID，不能传战斗场景中的数组下标。
-fn packed([n, u]: [u16; 2]) -> u32 {
-    u32::from(n) << 16 | u32::from(u)
-}
+use crate::global::network::GetObjectId;
 
 /// 75DCAF 保留受体身份直至直击及创建分别完成。两项各只接受一次。
 pub(super) struct Throw {
@@ -47,7 +45,7 @@ impl Throw {
         }
         let [x, y, z] = r.position();
         Some(crate::collision::CollisionBox::from_bounds([
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 80
             } else {
                 -80
@@ -83,8 +81,8 @@ impl<'a> Body<'a> {
                 HitHistory::party_target(target)
             },
             position: r.position(),
-            right: r.resources.facing == MovementDirection::Right,
-            weight: r.resources.attributes.weight,
+            right: GetDirection(&r.resources) == MovementDirection::Right,
+            weight: GetObjectWeight(&r.resources.attributes),
             frame: r.resources.motions.current_frame(),
         }
     }
@@ -104,7 +102,7 @@ impl Smasher {
         let Some(t) = self
             .thrown
             .as_mut()
-            .filter(|t| !t.created && t.key == packed(body.target))
+            .filter(|t| !t.created && t.key == GetObjectId(body.target))
         else {
             return Ok(None);
         };
@@ -156,7 +154,7 @@ impl Smasher {
 impl PlayerCharacter {
     /// 7680BE 的冲刺可以打中旁边其他目标，不接受手中受体的普通判交。
     pub fn smasher_dashing(&self) -> bool {
-        self.runtime.action.state == state()
+        GetState(&self.runtime.action) == state()
             && self
                 .smasher
                 .as_ref()
@@ -165,12 +163,12 @@ impl PlayerCharacter {
 
     /// 75DCA9 到抛出动作结束前仍能辨认已经结算的受体，拒绝重传的 13。
     pub fn smasher_throwing(&self, target: [u16; 2]) -> bool {
-        self.runtime.action.state == state()
+        GetState(&self.runtime.action) == state()
             && self
                 .smasher
                 .as_ref()
                 .and_then(|s| s.thrown.as_ref())
-                .is_some_and(|t| t.key == packed(target))
+                .is_some_and(|t| t.key == GetObjectId(target))
     }
 
     /// 75DB6E 抛出动作只指定已抓取受体。怪物由其控制席发送 13 和 15。
@@ -186,7 +184,7 @@ impl PlayerCharacter {
         key: u32,
     ) -> Option<crate::collision::CollisionBox> {
         let t = self.smasher.as_mut()?.thrown.as_mut()?;
-        if t.key != packed(target) || self.runtime.action.state != state() {
+        if t.key != GetObjectId(target) || GetState(&self.runtime.action) != state() {
             return None;
         }
         let hit = t.contact(&self.runtime)?;
@@ -239,7 +237,7 @@ impl PlayerCharacter {
             || p.owner.is_none()
             || p.owner != self.runtime.network_identity
             || p.parameter as u32 != t.key
-            || t.key != packed(body.target)
+            || t.key != GetObjectId(body.target)
             || t.created
             || !p.direction.horizontal()
             || p.data != t.data
@@ -269,7 +267,7 @@ impl PlayerCharacter {
             || packet.contact_remaining[2..] != [0; 3]
             || self.runtime.network_identity != Some(packet.attacker)
             || self.smasher_target() != Some(packet.target)
-            || self.runtime.action.state != state()
+            || GetState(&self.runtime.action) != state()
         {
             return false;
         }
@@ -284,7 +282,7 @@ impl PlayerCharacter {
     fn publishes_body(&self, target: &Self) -> Option<[u16; 2]> {
         let id = self.smasher_target()?;
         (target.runtime.network_identity == Some(id)
-            && target.runtime.controlling
+            && IsMyControlObject(&target.runtime)
             && self.smasher.as_ref()?.thrown.as_ref()?.direct)
             .then_some(id)
     }
@@ -303,7 +301,7 @@ impl PlayerCharacter {
         };
         let uid = pool.unwrap_or(&mut self.objects).allocate_id()?;
         if let Some(msg) = self.smasher_body(
-            Body::character(&target.runtime, packed(id)),
+            Body::character(&target.runtime, GetObjectId(id)),
             Some((network, Some(uid))),
             now,
         )? {
@@ -325,7 +323,7 @@ impl PlayerCharacter {
         };
         let uid = target.objects.allocate_id()?;
         if let Some(msg) = self.smasher_body(
-            Body::character(&target.runtime, packed(id)),
+            Body::character(&target.runtime, GetObjectId(id)),
             Some((network, Some(uid))),
             now,
         )? {
@@ -345,14 +343,14 @@ impl PlayerCharacter {
         let Some(id) = target.runtime.network_identity else {
             return Ok(false);
         };
-        if target.runtime.controlling
+        if IsMyControlObject(&target.runtime)
             || target.runtime.hp.dead
-            || target.runtime.action.state != CharacterState::Damage
+            || GetState(&target.runtime.action) != CharacterState::Damage
         {
             return Ok(false);
         }
         self.accept_smasher_body(
-            Body::character(&target.runtime, packed(id)),
+            Body::character(&target.runtime, GetObjectId(id)),
             network,
             p,
             now,

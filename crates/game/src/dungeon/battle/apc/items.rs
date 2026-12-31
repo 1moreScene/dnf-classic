@@ -1,4 +1,7 @@
 //! 4D5970 按原顺序建立物品实例。4D1200 的快捷键与 53BE6D 的冷却查询使用相同的格号。
+use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation};
+use crate::global::object::{GetState, IsMyControlObject, getJob};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::{
     equipment_effects::{AuraActor, EquipmentEffects, StatusProjection},
@@ -111,9 +114,11 @@ impl QuickItems {
             // 595D30、595D79 → 4770B0 → 592350。两项独立的百分比附加属性。
             if id == 6502 {
                 for kind in [11, 10] {
-                    changes.push((EquipmentEffect::Stat(ChangeStatus {
-                        kind, percent: true, value: 10.,
-                    }), 1_800_000));
+                    changes.push((EquipmentEffect::Stat(crate::global::status::CreateChangeStatus(
+                        kind,
+                        true,
+                        10.,
+                    )), 1_800_000));
                 }
             }
             let sound = stk.use_wav.clone();
@@ -212,23 +217,19 @@ impl QuickItems {
     ) -> Result<Option<u32>> {
         use crate::character::state::{CastingPhase, CharacterState};
         // 副本只允许 advance_equipment 推进已验证的装备键，拒绝输入时也不能占用按下边沿。
-        if !p.runtime.controlling {
+        if !IsMyControlObject(&p.runtime) {
             return Ok(None);
         }
         let key = self.edge(mask);
         if let Some(cast) = p.runtime.casting.filter(|c| c.item_style != 0)
-            && p.runtime.action.state == CharacterState::Casting
+            && GetState(&p.runtime.action) == CharacterState::Casting
         {
             if cast.phase == CastingPhase::Preparing {
                 return Ok(None);
             }
-            let frame = p
-                .runtime
-                .resources
-                .motions
-                .current()
-                .and_then(|(_, a)| a.frame);
-            let (_, _, threshold) = throw_origin(p.skill_environment.job);
+            let frame = GetCurrentAnimation(&p.runtime.resources.motions)
+                .and_then(|(_, a)| GetAnimationFrameIndex(a));
+            let (_, _, threshold) = throw_origin(getJob(&p.skill_environment));
             if cast.item_style == 1 && frame.is_none_or(|v| v < threshold) {
                 return Ok(None);
             }
@@ -268,7 +269,8 @@ impl QuickItems {
             .wrapping_mul(percent)
             / 100;
         if rate > 0
-            && p.runtime.queue.request(
+            && AddSetStatePacketActiveObject(
+                &mut p.runtime.queue,
                 CharacterState::Casting,
                 vec![
                     0,
@@ -284,7 +286,6 @@ impl QuickItems {
                 ],
                 0,
                 p.runtime.controlling,
-                false,
             )
         {
             self.preparing = Some(n);
@@ -327,7 +328,8 @@ impl QuickItems {
             || !item.usable
             || item.minimum > i32::from(p.runtime.level)
             || (!releasing && self.times.cooling(item.id, item.rule, now))
-            || (p.runtime.controlling && !releasing
+            || (IsMyControlObject(&p.runtime)
+                && !releasing
                 && item.projectile.as_ref().is_some_and(|o| o.style != 0))
         {
             return Ok(None);
@@ -506,7 +508,7 @@ impl Apc {
     pub(in crate::dungeon::battle) fn mirror_equipment(&mut self, previous: i32) -> Result<()> {
         let r = &self.player.runtime;
         let items = &self.party.items;
-        if !r.controlling && !r.hp.dead && !items.gear.is_empty() {
+        if !IsMyControlObject(r) && !r.hp.dead && !items.gear.is_empty() {
             self.ai.mirror_equipment(
                 r.resources.now_ms,
                 previous,
@@ -528,7 +530,7 @@ impl Apc {
         }
         let input = self
             .ai
-            .advance_input(now, r.action.state.native_code(), || {
+            .advance_input(now, GetState(&r.action).native_code(), || {
                 r.damage.random_value()
             })?;
         let mask = self
@@ -827,7 +829,11 @@ fn noirpera_fighter_empty_items_common_projection()->Result<()> {
     p.runtime.network_identity=Some([0x111,10000]);
     let mut items=QuickItems::default();
     let base=p.runtime.attributes.integer("[jump power]")?;
-    p.runtime.common_skills.timed_change(175,0,1000,ChangeStatus {kind:8,percent:false,value:50.});
+    p.runtime.common_skills.timed_change(175,0,1000,crate::global::status::CreateChangeStatus(
+        8,
+        false,
+        50.,
+    ));
     items.advance(&mut p,100,&pvf,0)?;
     assert_eq!(p.runtime.attributes.integer("[jump power]")?,base+50);
     items.advance(&mut p,100,&pvf,1)?;

@@ -339,7 +339,7 @@ impl ActionTest {
             "attack_boxes":base.resources.motions.current_attack_boxes(),
             "attack_state":self.actor.attack_state_code(),"jump_attack_count":base.action.jump_attack_count,"mp":self.actor.usage.mp.value,
             "hp":base.hp.value,"maximum_hp":base.attributes.integer("[hp max]").expect("initialized HP attribute"),"dead":base.hp.dead,
-            "z_cooling":base.skills.skills[&self.actor.z_skill()].is_in_cool_time(base.resources.now_ms),"z_cool_end":base.skills.skills[&self.actor.z_skill()].cool_time_end_ms,
+            "z_cooling":base.skills.skills[&self.actor.z_skill()].isInCoolTime(base.resources.now_ms),"z_cool_end":base.skills.skills[&self.actor.z_skill()].cool_time_end_ms,
             "world_effects":self.actor.objects.effects.iter().map(|e|json!({"path":e.path,"position":e.position,"frame":e.animation.frame,"mirrored":!e.right})).collect::<Vec<_>>(),
             "following":self.actor.effects.following.iter().map(|e|json!({"path":e.path,"offset":e.offset,"frame":e.animation.frame,"mirrored":e.mirrored})).collect::<Vec<_>>(),
             "objects":self.actor.objects.instances.iter().map(|o|json!({
@@ -368,7 +368,7 @@ impl ActionTest {
             base.skills
                 .skills
                 .values()
-                .filter(|skill| skill.is_in_cool_time(base.resources.now_ms))
+                .filter(|skill| skill.isInCoolTime(base.resources.now_ms))
                 .map(|skill| (skill.index.to_string(), Value::from(skill.cool_time_end_ms)))
                 .collect(),
         );

@@ -304,7 +304,7 @@ fn get_up_jump_peer() -> Result<()> {
                 Some(crate::action::Key::Monster(m.identity()))
             );
             assert_eq!(o.attached.len(), 3);
-            assert_eq!(o.locally_controlled(), b.local_actor() == 11);
+            assert_eq!(o.isMyControlObject(), b.local_actor() == 11);
             assert!(!o.attack_boxes().is_empty());
         }
     }
@@ -348,7 +348,7 @@ fn get_up_blast_peer() -> Result<()> {
     assert_eq!(peer.receive_get_up(11, &packet, 1)?, Some(true));
     assert_eq!(peer.receive_get_up(11, &packet, 1)?, Some(false));
     let obj = &peer.monsters[0].objects.instances[0];
-    assert!(!obj.locally_controlled() && obj.attack_enabled && !obj.dead);
+    assert!(!obj.isMyControlObject() && obj.attack_enabled && !obj.dead);
     assert_eq!(obj.attached.len(), 2);
     let m = &mut host.monsters[0];
     m.advance_native_notifications(1000)?;

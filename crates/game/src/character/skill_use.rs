@@ -119,7 +119,8 @@ pub trait SkillUseEnvironment: MpEnvironment {
     /// 原 A79980。
     fn show_low_mp_guide(&mut self);
     /// 原 4DB130，部分失败会启动对象的失败反馈计时器。
-    fn finish_failed_use(&mut self);
+    #[allow(non_snake_case)]
+    fn startCantUseSkillWarning(&mut self);
     /// 原 4D9BA0，非 AI 的实际 MP 消耗统计。
     fn record_mp_consumption(&mut self, cost: i32);
     /// 原 23 个槽位的 +1D0 事件三，参数向量为技能编号、调用入口时的等级。
@@ -181,7 +182,7 @@ impl SkillUseState {
             }
             allowed = false;
         }
-        if options.consume_mp && self.mp.value < environment.mp_cost(skill)? {
+        if options.consume_mp && self.mp.getMp() < environment.mp_cost(skill)? {
             if options.show_alerts {
                 Self::message(environment, SkillUseFailure::Mp);
                 if environment.game_mode() == 3
@@ -203,7 +204,7 @@ impl SkillUseState {
                 && environment.item_timer_elapsed_ms() < self.item_decrease_block_limit_ms
             {
                 environment.signal_mp_or_item_failure();
-                environment.finish_failed_use();
+                environment.startCantUseSkillWarning();
                 return Ok(false);
             }
             let mut stacks = Vec::new();
@@ -218,7 +219,7 @@ impl SkillUseState {
                         if options.show_alerts {
                             Self::message(environment, SkillUseFailure::MissingItem(item));
                             environment.signal_mp_or_item_failure();
-                            environment.finish_failed_use();
+                            environment.startCantUseSkillWarning();
                         }
                         return Ok(false);
                     }
@@ -239,7 +240,7 @@ impl SkillUseState {
         }
         if !allowed {
             if options.show_alerts {
-                environment.finish_failed_use();
+                environment.startCantUseSkillWarning();
             }
             return Ok(false);
         }
@@ -258,7 +259,7 @@ impl SkillUseState {
         if options.consume_mp {
             let cost = environment.mp_cost(skill)?;
             self.mp
-                .assign(self.mp.value.wrapping_sub(cost), true, environment);
+                .assign(self.mp.getMp().wrapping_sub(cost), true, environment);
             if !environment.is_ai() {
                 environment.record_mp_consumption(cost);
             }
@@ -271,7 +272,7 @@ impl SkillUseState {
         environment.send_skill_use(SkillUseNotification {
             skill: index as u8,
             level: level as u8,
-            remaining_mp: if options.consume_mp { self.mp.value } else { 0 },
+            remaining_mp: if options.consume_mp { self.mp.getMp() } else { 0 },
             run_skill_hooks,
         })?;
         if !environment.is_ai() && skill.data.skill_type != SkillType::Passive {

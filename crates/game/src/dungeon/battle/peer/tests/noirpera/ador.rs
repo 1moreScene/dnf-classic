@@ -950,7 +950,7 @@ fn noirpera_braze_revenge_contact() -> Result<()> {
     base.attack_type = 2;
     base.damage = 123.;
     base.weapon_damage_apply = false;
-    let packet = crate::dungeon::battle::hit::contact_packet(
+    let packet = crate::global::network::SendHitObjectPacket(
         &mut p,
         [0x111, 11],
         id,

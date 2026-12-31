@@ -1,8 +1,14 @@
 //! 747D98、73BF00、7422E2。强袭流星打沿用状态 25 和发动键组，攻击结束另有回身动作。
+use crate::global::animation::{CurrentAnimationProc, GetCurrentFrameIndex, IsEnd};
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttacknUpForce, SetCustomDamageType};
+use crate::global::motion::{GetUniformVelocity, IsMovablePosCollisionObject};
+use crate::global::object::{GetDirection, GetState, GetXPos};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     numeric::truncate_i32,
-    random::{interpolate_curve, interpolate_range},
+    random::interpolate_curve,
 };
 
 struct Resources {
@@ -117,12 +123,12 @@ impl Strength {
         if let Some(Stage::Charging(start, _)) = self.stage
             && !self.keys.held(input, held, res)
         {
-            return Ok(queue.request(
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
                 CharacterState::for_job(MageState::HandStrike),
                 vec![1, ChargeTime::elapsed(res).wrapping_sub(start).max(0)],
                 0,
                 true,
-                false,
             ));
         }
         Ok(false)
@@ -141,14 +147,14 @@ impl Strength {
             .as_ref()
             .context("missing StrengthHandStrike resources")?;
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         ensure!(learned(r, 68), "StrengthHandStrike not learned");
         match e.arguments.as_slice() {
             [0, 68] => {
                 ensure!(self.stage.is_none(), "repeated StrengthHandStrike start");
                 self.origin = r.position();
                 self.correction = None;
-                self.limit = r.skills.skills[&68].static_data(2, Some(m));
+                self.limit = GetIntData(&r.skills.skills[&68], 2, Some(m));
                 ensure!(self.limit > 0, "invalid StrengthHandStrike charge");
                 basic::begin_extra(r, 15, None)?;
                 super::super::melee::Melee::stop(r, 2, 1.)?;
@@ -172,43 +178,46 @@ impl Strength {
                 let elapsed = *ms;
                 let full = elapsed >= self.limit;
                 let interp = |lo: i32, hi: i32| {
-                    truncate_i32(interpolate_range(lo as f32, hi as f32, elapsed, self.limit))
+                    GetUniformVelocity(lo as f32, hi as f32, elapsed, self.limit)
                 };
                 basic::begin_motion(r, 15, data.attack)?;
                 let s = &r.skills.skills[&68];
                 let speed =
-                    s.static_data(0, Some(m)) + if full { s.static_data(3, Some(m)) } else { 0 };
-                let decel = s.static_data(1, Some(m));
+                    GetIntData(s, 0, Some(m)) + if full { GetIntData(s, 3, Some(m)) } else { 0 };
+                let decel = GetIntData(s, 1, Some(m));
                 let add = interp(
-                    s.attack_percent(0, Some(m)) - 100,
-                    s.attack_percent(1, Some(m)) - 100,
+                    GetAttackBonusRate(s, 0, Some(m)) - 100,
+                    GetAttackBonusRate(s, 1, Some(m)) - 100,
                 );
                 let a = &mut r.resources.motions.attack;
-                a.damage_bonus = a.damage_bonus.wrapping_add(add);
-                a.lift_up = interp(
-                    s.level_data(2, s.level, Some(m)),
-                    s.level_data(3, s.level, Some(m)),
+                a.damage_bonus = GetCurrentAttackBonusRate(a).wrapping_add(add);
+                SetCurrentAttacknUpForce(
+                    a,
+                    interp(
+                        GetLevelData(s, 2, s.level, Some(m)),
+                        GetLevelData(s, 3, s.level, Some(m)),
+                    ),
                 );
                 basic::decelerate(r, 0, speed, decel)?;
-                basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+                basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
                 if full {
-                    r.resources.motions.set_damage_type_override(Some(1), now)?;
+                    SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                 }
                 e.reset_body_motion = false;
                 basic::finish_motion(r, e)?;
                 r.resources.motions.set_paused(false, now)?;
                 r.resources.motions.seek_frame(8, now)?;
-                r.resources.motions.advance(now)?;
+                CurrentAnimationProc(&mut r.resources.motions, now)?;
                 for &i in &data.layers[..4] {
                     fx.animations[i].attached = false;
                 }
                 show(r, fx, data.layers[4])?;
                 world
                     .effects
-                    .push(data.fade[0].independent(now, r.position(), right)?);
+                    .push(data.fade[0].CreateDrawOnlyObject(now, r.position(), right)?);
                 world
                     .effects
-                    .push(data.fade[1].following(now, r.position(), [0; 3], right)?);
+                    .push(data.fade[1].AddDrawOnlyAniFromParent(now, r.position(), [0; 3], right)?);
                 r.resources.stop_sound_group(21);
                 r.resources.stop_sound_group(22);
                 r.resources.play("WZ_RAIDP_02");
@@ -222,10 +231,10 @@ impl Strength {
                     .res
                     .as_ref()
                     .context("missing StrengthHandStrike return")?;
-                let x = r.position()[0];
+                let x = GetXPos(r);
                 world
                     .effects
-                    .push(data.fade[3].independent(now, r.position(), right)?);
+                    .push(data.fade[3].CreateDrawOnlyObject(now, r.position(), right)?);
                 fx.animations[data.layers[4]].attached = false;
                 basic::begin_extra(r, 16, None)?;
                 super::super::melee::Melee::stop(r, 2, 1.)?;
@@ -241,14 +250,14 @@ impl Strength {
         if self.ended {
             return Ok(());
         }
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let data = self
             .res
             .as_ref()
             .context("missing StrengthHandStrike end")?;
         world
             .effects
-            .push(data.fade[2].independent(r.resources.now_ms, r.position(), right)?);
+            .push(data.fade[2].CreateDrawOnlyObject(r.resources.now_ms, r.position(), right)?);
         if let Some(shake) = r.skills.skills[&68].shake_screen(-1) {
             world
                 .outputs
@@ -277,7 +286,7 @@ impl Strength {
         let now = r.resources.now_ms;
         let t = ChargeTime::elapsed(&r.resources);
         match stage {
-            Stage::Start if snap.frame >= 7 => {
+            Stage::Start if GetCurrentFrameIndex(&snap) >= 7 => {
                 r.resources.motions.set_paused(true, now)?;
                 r.resources.motions.seek_frame(7, now)?;
                 for &i in &data.layers[..2] {
@@ -297,7 +306,7 @@ impl Strength {
             }
             Stage::Attack if snap.finished => {
                 self.finish_attack(r, world)?;
-                phase(r, r.action.state, vec![2]);
+                phase(r, GetState(&r.action), vec![2]);
                 return Ok(());
             }
             Stage::Return(x) => {
@@ -311,12 +320,8 @@ impl Strength {
                 } else {
                     interpolate_curve(35., 0., t - mid, mid, false)
                 };
-                r.physics.axes[0].position = truncate_i32(interpolate_range(
-                    x as f32,
-                    self.origin[0] as f32,
-                    t,
-                    duration,
-                )) as f32;
+                r.physics.axes[0].position =
+                    GetUniformVelocity(x as f32, self.origin[0] as f32, t, duration) as f32;
                 r.physics.axes[2].position = truncate_i32(z) as f32;
                 if snap.finished {
                     phase(r, CharacterState::Standing, vec![]);
@@ -324,7 +329,7 @@ impl Strength {
             }
             _ => {}
         }
-        if fx.animations[data.layers[5]].animation.finished {
+        if IsEnd(&fx.animations[data.layers[5]].animation) {
             for &i in &data.layers[5..] {
                 fx.animations[i].attached = false;
             }
@@ -340,12 +345,12 @@ impl Strength {
         if self.correction.is_some_and(|(p, _)| p == foot.position) {
             return;
         }
-        self.correction = if map.can_place_character(&foot, r.floating_height, &[]) {
+        self.correction = if IsMovablePosCollisionObject(map, &foot, r.floating_height, &[]) {
             None
         } else {
             Some((
                 foot.position,
-                map.release_position(foot, r.floating_height, self.origin, 200),
+                crate::global::motion::MoveToNearMovablePos(map, foot, r.floating_height, self.origin, 200),
             ))
         };
     }
@@ -369,9 +374,7 @@ impl Strength {
         r.resources.stop_sound_group(21);
         r.resources.stop_sound_group(22);
         if matches!(old, Stage::Attack | Stage::Return(_)) {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
         Ok(())
     }

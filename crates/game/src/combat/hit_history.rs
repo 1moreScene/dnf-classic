@@ -1,4 +1,5 @@
 //! 原 4FEC00/4FC030/4FEC90 的命中历史；本体归属键与多次命中时钟键按原消费者分开。
+use crate::global::attack::AddHitObject;
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -9,6 +10,15 @@ pub struct HitHistory {
     pub repeat_times: BTreeMap<u32, i32>,
 }
 impl HitHistory {
+    /// A137 4FEC00 最终攻击归属持有唯一历史，目标的直接归属和不同的本体各登记一次。
+    #[allow(non_snake_case)]
+    fn addHitObject(&mut self, target_owner: u32, target: u32) {
+        AddHitObject(self, target_owner);
+        if target_owner != target {
+            AddHitObject(self, target);
+        }
+    }
+
     /// 当前副本角色的碰撞编号与普通命中入口一致。1 属于攻击方，角色从 2 开始。
     pub fn party_target(identity: [u16; 2]) -> u32 {
         u32::from(identity[1]) + 2
@@ -116,10 +126,7 @@ impl CollisionHitHistories {
             .get_mut(&attacker)
             .context("missing hit attacker")?
             .history;
-        history.objects.insert(target_owner);
-        if target_owner != target {
-            history.objects.insert(target);
-        }
+        history.addHitObject(target_owner, target);
         Ok(())
     }
     /// 原时钟容器属于当前调用本体，不把重复命中时钟转交到普通命中历史的归属对象。

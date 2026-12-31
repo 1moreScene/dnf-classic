@@ -1,4 +1,5 @@
 //! 地面物品更新、角色拾取入口及频道分配结果。
+use dnf_game::global::object::GetState;
 use super::*;
 use dnf_game::{
     character::{runtime::CharacterRuntime, state::CharacterState},
@@ -120,7 +121,7 @@ impl RoomCombat {
         }
         self.loot.dice.retain(|v| !v.layers[0].state.finished);
         self.loot.selected = nearest.map(|(_, uid)| uid).filter(|_| !actor.hp.dead);
-        actor.pickup_target = if actor.action.state == CharacterState::Standing
+        actor.pickup_target = if GetState(&actor.action) == CharacterState::Standing
             && !actor.hp.dead
             && self.loot.choice.is_none()
             && !self.moving

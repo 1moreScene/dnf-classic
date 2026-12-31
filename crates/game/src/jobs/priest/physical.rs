@@ -1,4 +1,14 @@
 //! CNPriest 的前冲攻击、勾拳追击、落凤锤与直拳冲击。状态只表示原职业编号，数据由当前技能实例提供。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime};
+use crate::global::attack::{
+    SetCurrentAttackBonusRate, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
+};
+use crate::global::motion::{GetVelocity, SetZVelocityByHeight};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{PriestState as State, SMASHER, monk::awakening, smasher};
 use crate::{
     action::{Command, Key},
@@ -105,7 +115,7 @@ pub(in crate::jobs) fn validate(
         Some(State::SecondUpper) => UPPER,
         Some(State::AntiairUpper) => {
             ensure!(
-                !r.skill_effects.priest_13,
+                r.resources.motions.isCarryWeapon(),
                 "missing weapon for AntiairUpper"
             );
             return Ok(());
@@ -119,7 +129,7 @@ pub(in crate::jobs) fn validate(
         "invalid priest melee skill"
     );
     ensure!(
-        id != QUAKE || !r.skill_effects.priest_13,
+        id != QUAKE || r.resources.motions.isCarryWeapon(),
         "missing weapon for QuakeArea"
     );
     ensure!(
@@ -252,7 +262,7 @@ impl Physical {
 
     /// 7795AD…77977C 按有效等级跨零只改一次，+30 与 +34 分别是受击类别和攻击框。
     fn refresh_punch(&mut self, r: &mut CharacterRuntime) -> Result<()> {
-        let active = r.skills.skills.get(&PUNCH).is_some_and(|s| s.level > 0);
+        let active = GetSkillLevel(&r.skills, PUNCH) > 0;
         if self.extended != active
             && let Some(punch) = &self.punch
         {
@@ -269,7 +279,7 @@ impl Physical {
     /// 768705 在公共按键检查前刷新前冲攻击的追击起始帧，普通 X 和技能快捷格共用。
     pub(in crate::jobs) fn prepare(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         self.refresh_punch(r)?;
-        if r.action.state == Action::DashAttack {
+        if GetState(&r.action) == Action::DashAttack {
             r.set_follow_up_frame(UPPER, Some(self.dash_frame))?;
         }
         Ok(())
@@ -277,16 +287,13 @@ impl Physical {
 
     /// 77549E…77554F 在公共前冲攻击之后保存第 4 帧的突进值，先按 SD 比例低速前移。
     pub(in crate::jobs) fn dash(&mut self, r: &mut CharacterRuntime) -> Result<()> {
-        let clock = r
-            .resources
-            .motions
-            .current()
+        let clock = GetCurrentAnimation(&r.resources.motions)
             .context("missing dash attack")?
             .1;
-        let delta = clock.frame_time_ms(r.resources.dash_attack_deceleration_frame)
-            - clock.frame_time_ms(4);
+        let delta = GetFrameStartTime(clock, r.resources.GetDashAttackSlideStopFrame())
+            - GetFrameStartTime(clock, 4);
         let speed = truncate_i32(
-            (f64::from(r.physics.axes[0].velocity) * f64::from(self.dash_rates[1])).abs(),
+            (f64::from(GetVelocity(&r.physics, 0)) * f64::from(self.dash_rates[1])).abs(),
         );
         self.dash_smash = [
             speed,
@@ -298,7 +305,7 @@ impl Physical {
         let delay = truncate_i32(
             f64::from(r.movement.axes[0].parameters.straight_speed) * f64::from(self.dash_rates[0]),
         );
-        r.movement.set_axis_parameters(
+        r.movement.SetStaticMoveInfo(
             0,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -349,15 +356,15 @@ impl Physical {
         self.refresh_punch(r)?;
         basic::begin_motion(r, motion, self.attacks[slot])?;
         let skill = &r.skills.skills[&id];
-        let percent = skill.attack_percent(0, Some(m));
-        let speed = skill.static_data(0, Some(m));
-        let acceleration = skill.static_data(1, Some(m));
+        let percent = GetAttackBonusRate(skill, 0, Some(m));
+        let speed = GetIntData(skill, 0, Some(m));
+        let acceleration = GetIntData(skill, 1, Some(m));
         let mut hits = 0;
         let stopped = Direction::Stopped;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         if id == QUAKE {
-            let horizontal = skill.static_data(2, Some(m));
-            r.movement.set_axis_parameters(
+            let horizontal = GetIntData(skill, 2, Some(m));
+            r.movement.SetStaticMoveInfo(
                 0,
                 MovementAxisControl {
                     parameters: MovementAxisParameters {
@@ -371,16 +378,16 @@ impl Physical {
                 &mut r.physics,
             )?;
             r.movement
-                .set_rates([2, 0], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+                .SetStaticSpeedInfo([2, 0], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
             basic::directions(r, [stopped; 2])?;
-            r.action.set_gravity(
+            r.action.SetZAccel(
                 GravityMode::Explicit,
                 acceleration,
                 &mut r.physics,
                 &mut r.resources,
             )?;
-            r.physics.set_vertical_distance_velocity(speed)?;
-            r.resources.motions.attack.damage_bonus = percent.wrapping_sub(100);
+            SetZVelocityByHeight(&mut r.physics, speed)?;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, percent.wrapping_sub(100));
             r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
             let sound = r.resources.weapon_sound(0);
             r.resources.play(&sound);
@@ -389,24 +396,24 @@ impl Physical {
         } else {
             let attack = &mut r.resources.motions.attack;
             if id == STRAIGHT {
-                basic::set_skill_damage(attack, percent, skill.fixed_damage(4, Some(m)))?;
-                hits = skill.level_data(2, skill.level, Some(m));
+                basic::set_skill_damage(attack, percent, GetPower(skill, 4, Some(m)))?;
+                hits = GetLevelData(skill, 2, skill.level, Some(m));
                 ensure!(hits > 0, "invalid LuckyStraight hit count");
                 r.resources.play("PR_LUCKY");
             } else {
-                basic::set_skill_damage(attack, percent, skill.fixed_damage(2, Some(m)))?;
-                attack.lift_up = skill.level_data(1, skill.level, Some(m));
+                basic::set_skill_damage(attack, percent, GetPower(skill, 2, Some(m)))?;
+                SetCurrentAttacknUpForce(attack, GetLevelData(skill, 1, skill.level, Some(m)));
                 r.resources.play("PR_SE_UPPER");
                 r.resources.play("DUPPER");
             }
             basic::decelerate(r, 0, speed, acceleration)?;
             r.movement
-                .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+                .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
             basic::directions(
                 r,
                 [
                     if id == UPPER {
-                        r.resources.facing
+                        GetDirection(&r.resources)
                     } else {
                         stopped
                     },
@@ -417,20 +424,17 @@ impl Physical {
         r.action.current_attack_skill = id;
         basic::finish_motion(r, entry)?;
         if id == STRAIGHT {
-            let clock = r
-                .resources
-                .motions
-                .current()
+            let clock = GetCurrentAnimation(&r.resources.motions)
                 .context("missing LuckyStraight motion")?
                 .1;
-            let start = clock.frame_time_ms(3);
-            self.timer.configure(
-                (clock.frame_time_ms(6) - start) / hits,
+            let start = GetFrameStartTime(clock, 3);
+            self.timer.setParameter(
+                (GetFrameStartTime(clock, 6) - start) / hits,
                 hits - 1,
                 false,
                 false,
             );
-            self.timer.start(start);
+            self.timer.resetInstant(start);
         } else if id == UPPER {
             self.attach(r, fx, 3, [0; 2])?;
         }
@@ -439,15 +443,12 @@ impl Physical {
 
     /// 762741…7627CB 直接取固定伤害和直径。副本校验与本机创建共用同一组换算。
     fn wave_data(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<(i32, [u8; 2])> {
-        let skill = r
-            .skills
-            .skills
-            .get(&QUAKE)
+        let skill = GetSkill(&r.skills, QUAKE)
             .filter(|s| s.level > 0)
             .context("missing QuakeArea")?;
         Ok((
-            skill.fixed_damage(1, Some(m)),
-            (skill.level_data(2, skill.level, Some(m)) as u16).to_le_bytes(),
+            GetPower(skill, 1, Some(m)),
+            (GetLevelData(skill, 2, skill.level, Some(m)) as u16).to_le_bytes(),
         ))
     }
 
@@ -503,7 +504,7 @@ impl Physical {
             w.outputs.push((
                 0,
                 r.position(),
-                r.resources.facing == Direction::Right,
+                GetDirection(&r.resources) == Direction::Right,
                 Command::Shake(shake),
             ));
         }
@@ -521,10 +522,10 @@ impl Physical {
         p: StationaryObjectPacket<N>,
         now: i32,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || self.received
-            || r.action.state.job::<State>() != Some(State::QuakeArea)
+            || GetState(&r.action).job::<State>() != Some(State::QuakeArea)
             || p.index != WAVE
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -566,21 +567,21 @@ impl Physical {
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        let action = r.action.state;
+        let action = GetState(&r.action);
         if action != Action::DashAttack && !handles(action) {
             return Ok(());
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        let frame = body.frame;
+        let frame = GetCurrentFrameIndex(&body);
         if action == Action::DashAttack {
             if !self.moved && frame >= 4 {
                 basic::decelerate(r, 0, self.dash_smash[0], self.dash_smash[1])?;
-                basic::directions(r, [r.resources.facing, Direction::Stopped])?;
+                basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
                 self.moved = true;
             }
             if !self.smacked && frame >= 5 {
@@ -591,35 +592,32 @@ impl Physical {
         }
         match action.job::<State>() {
             Some(State::LuckyStraight) => {
-                let clock = r
-                    .resources
-                    .motions
-                    .current()
+                let clock = GetCurrentAnimation(&r.resources.motions)
                     .context("missing LuckyStraight motion")?
                     .1;
                 if self
                     .timer
-                    .check(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()))
+                    .isOnEvent(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()))
                 {
                     r.resources.motions.hit_history.reset_for_attack();
-                    if self.timer.count() >= self.timer.limit() {
+                    if self.timer.count() >= self.timer.getEventMaxCount() {
                         let skill = &r.skills.skills[&STRAIGHT];
                         let attack = &mut r.resources.motions.attack;
-                        attack.push_aside = skill.static_data(2, Some(m));
-                        attack.lift_up = skill.static_data(3, Some(m));
+                        SetCurrentAttacknBackForce(attack, GetIntData(skill, 2, Some(m)));
+                        SetCurrentAttacknUpForce(attack, GetIntData(skill, 3, Some(m)));
                         basic::set_skill_damage(
                             attack,
-                            skill.attack_percent(1, Some(m)),
-                            skill.fixed_damage(5, Some(m)),
+                            GetAttackBonusRate(skill, 1, Some(m)),
+                            GetPower(skill, 5, Some(m)),
                         )?;
                         // 762EDB → 46F31B 为 fadd，保留 76CD17 的精通和装备增量。
                         attack.critical_hit +=
-                            skill.level_data(3, skill.level, Some(m)) as f32 * 0.1;
+                            GetLevelData(skill, 3, skill.level, Some(m)) as f32 * 0.1;
                     }
                 }
                 if !self.moved && frame >= 1 {
                     self.moved = true;
-                    basic::directions(r, [r.resources.facing, Direction::Stopped])?;
+                    basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
                     r.resources.play("LSTRAIGHT");
                 }
                 if !self.smacked && frame >= 3 {
@@ -631,10 +629,7 @@ impl Physical {
             }
             Some(State::QuakeArea) => {
                 if !self.smacked && frame == 4 {
-                    let (motion, _) = r
-                        .resources
-                        .motions
-                        .current()
+                    let (motion, _) = GetCurrentAnimation(&r.resources.motions)
                         .context("missing QuakeArea motion")?;
                     let offset = r
                         .resources
@@ -648,12 +643,12 @@ impl Physical {
                 }
                 if !self.landed && frame < 5 && r.vertical_motion == AxisMotionState::Blocked {
                     self.land(r, w, fx)?;
-                    if r.controlling
+                    if IsMyControlObject(r)
                         && w.permits_creation(r.network_identity.map(Key::Character), WAVE.into())
                     {
                         let (parameter, data) = Self::wave_data(r, m)?;
                         let [x, y, z] = r.position();
-                        let right = r.resources.facing == Direction::Right;
+                        let right = GetDirection(&r.resources) == Direction::Right;
                         self.create(
                             r,
                             w,
@@ -678,8 +673,8 @@ impl Physical {
             }
             _ => {}
         }
-        if body.finished && r.controlling {
-            r.queue.request(Action::Standing, vec![], 0, true, false);
+        if body.finished && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, Action::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -692,11 +687,12 @@ impl Physical {
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if !handles(r.action.state) {
+        if !handles(GetState(&r.action)) {
             return Ok(());
         }
-        if r.action.state.job::<State>() == Some(State::QuakeArea) && next == Action::Standing {
-            let duration = r.skills.skills[&QUAKE].static_data(3, Some(m));
+        if GetState(&r.action).job::<State>() == Some(State::QuakeArea) && next == Action::Standing
+        {
+            let duration = GetIntData(&r.skills.skills[&QUAKE], 3, Some(m));
             r.start_defense_event(DefenseEvent::DisableDamageBox, duration)?;
         }
         self.timer.reset();

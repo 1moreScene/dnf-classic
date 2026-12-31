@@ -1,4 +1,8 @@
 //! 866A50 的两种抓取沿用攻击动作，17/18 和 19/20 各有自己的命中与松手条件。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, IsEnd, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::object::{GetDirection, GetState};
 use super::*;
 use crate::character::{
     grab::{HoldShake, Suspension},
@@ -127,7 +131,7 @@ impl Monster {
             for clip in &e.balloons {
                 self.objects
                     .effects
-                    .push(clip.following(now, origin, [0; 3], self.right)?);
+                    .push(clip.AddDrawOnlyAniFromParent(now, origin, [0; 3], self.right)?);
             }
             self.native.sounds.push("R_EMRE_MOVINGATK");
             self.request_speech(24, Some(4), false);
@@ -146,7 +150,7 @@ impl Monster {
         target: [i32; 3],
     ) -> Result<bool> {
         self.fly(map, dt)?;
-        match self.animation.frame {
+        match GetAnimationFrameIndex(&self.animation) {
             Some(1) => {
                 self.start_horizontal_slide(self.right, 700, 1000)?;
                 // 8619B4 在 +5D8 的目标槽非空时检查朝向一侧。越过目标也立即进第二帧。
@@ -161,7 +165,7 @@ impl Monster {
             _ => {}
         }
         if controller
-            && self.animation.frame.is_some_and(|f| f >= 18)
+            && GetAnimationFrameIndex(&self.animation).is_some_and(|f| f >= 18)
             && let Some(i) = self.data.attack_slot(1)
         {
             self.switch(State::Attack(i), now)?;
@@ -204,7 +208,7 @@ impl Monster {
         self.data.skills[i].active_attack(
             self.attack_body(),
             self.act_movement.as_deref(),
-            self.animation.frame.unwrap_or_default(),
+            GetAnimationFrameIndex(&self.animation).unwrap_or_default(),
         )
     }
 
@@ -222,7 +226,7 @@ impl Monster {
         if throw {
             self.native.sounds.push("NANK_CRASH");
         }
-        if !eligible || (throw && actor.runtime.action.state != CharacterState::Damage) {
+        if !eligible || (throw && GetState(&actor.runtime.action) != CharacterState::Damage) {
             self.switch(State::Waiting, now)?;
             return Ok(true);
         }
@@ -265,7 +269,7 @@ impl Monster {
                 hold: Suspension {
                     origin: r.position(),
                     position: r.position(),
-                    facing: r.resources.facing,
+                    facing: GetDirection(&r.resources),
                     impulse: Some(impulse),
                     shakeable: !throw,
                     protect_target: false,
@@ -276,9 +280,7 @@ impl Monster {
             })
         });
         if !throw {
-            let [dx, dz] = OFFSETS[self
-                .animation
-                .frame
+            let [dx, dz] = OFFSETS[GetAnimationFrameIndex(&self.animation)
                 .unwrap_or_default()
                 .min(OFFSETS.len() - 1)];
             binding.hold.position = [x + if self.right { dx } else { -dx }, y - 1, z + dz];
@@ -339,7 +341,7 @@ impl Monster {
         };
         let throw = self.bantu_throw();
         if throw && count > 0 {
-            if self.animation.finished && party.controller {
+            if IsEnd(&self.animation) && party.controller {
                 self.leave_bantu();
             }
             return Ok(());
@@ -356,16 +358,18 @@ impl Monster {
             );
             self.attack_motion.tree_limit = binding.limit;
         }
-        if actor.runtime.action.state != CharacterState::Down {
+        if GetState(&actor.runtime.action) != CharacterState::Down {
             return Ok(());
         }
         let point = if throw {
-            if self.animation.frame != self.animation.clip.frames.len().checked_sub(1) {
+            if GetAnimationFrameIndex(&self.animation)
+                != GetAniFrameNumber(&self.animation).checked_sub(1)
+            {
                 return Ok(());
             }
             actor.runtime.position()
         } else {
-            if !self.animation.finished {
+            if !IsEnd(&self.animation) {
                 return Ok(());
             }
             let [x, _, _] = self
@@ -405,7 +409,7 @@ impl Monster {
             }
             return Ok(());
         } else {
-            self.animation.seek_to_frame(3, now)?;
+            SetAnimationCurrentTimeByFrame(&mut self.animation, 3, now)?;
         }
         self.attack_motion.bite = Some((target, count + 1));
         Ok(())

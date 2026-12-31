@@ -1,4 +1,6 @@
 //! 受击者控制席提交的 13h。角色、决斗场和 APC 用同一个受体身份，攻击归属仍取实际物件。
+use dnf_game::global::attack::AddHitObject;
+use dnf_game::global::object::IsMyControlObject;
 use super::*;
 use dnf_game::{
     combat::{direct::DirectRequest, hit_dispatch::quantize_hit_contact, hit_history::HitHistory},
@@ -34,7 +36,7 @@ pub(super) fn accept_area_hit(
         return false;
     }
     o.triggered_contact()
-        || o.with_collision_history_mut(|h| h.objects.insert(HitHistory::party_target(p.target)))
+        || o.with_collision_history_mut(|h| AddHitObject(h, HitHistory::party_target(p.target)))
 }
 
 impl DungeonScene {
@@ -85,7 +87,7 @@ impl DungeonScene {
             .dispatch_actors()
             .find(|&a| self.dispatch_actor(local, a).runtime.network_identity == Some(target))?;
         let t = &self.dispatch_actor(local, actor).runtime;
-        if t.hp.dead || t.controlling != (sender == local.actor_id) {
+        if t.hp.dead || IsMyControlObject(t) != (sender == local.actor_id) {
             return None;
         }
         let master = match actor {
@@ -299,7 +301,7 @@ impl DungeonScene {
         } else {
             return Vec::new();
         };
-        if !victim.controlling {
+        if !IsMyControlObject(victim) {
             return Vec::new();
         }
         let pos = victim.position();

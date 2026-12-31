@@ -1,4 +1,9 @@
 //! 6E9D42、6EA0F8 的普通施法。创建点分别由念气波出手附层和抛沙主体推进。
+use crate::global::animation::{GetAnimationFrameIndex, GetCurrentFrameIndex, IsEnd};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     action::Key,
     character::{
@@ -113,12 +118,12 @@ impl Projectiles {
                 continue;
             }
             if id == 90 {
-                return Ok(queue.request(
+                return Ok(AddSetStatePacketActiveObject(
+                    queue,
                     CharacterState::for_job(super::FighterState::LightningDragon),
                     vec![],
                     1,
                     true,
-                    false,
                 ));
             }
             let args = if id == 12 || id == 16 {
@@ -144,7 +149,13 @@ impl Projectiles {
                     2,
                 ]
             };
-            return Ok(queue.request(CharacterState::Casting, args, 1, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
+                CharacterState::Casting,
+                args,
+                1,
+                true,
+            ));
         }
         Ok(false)
     }
@@ -202,7 +213,7 @@ impl Projectiles {
         self.emitted = false;
         if id == 12 {
             self.nen.reset_charge(charge);
-            if !r.controlling && cast.phase == CastingPhase::Casting {
+            if !IsMyControlObject(r) && cast.phase == CastingPhase::Casting {
                 self.nen.incoming = Some(charge);
             }
             effects.phase(r, self.first_layer + cast.phase.native_code() as usize)?;
@@ -233,8 +244,8 @@ impl Projectiles {
             return Ok(());
         };
         if self.emitted
-            || r.action.state != CharacterState::Casting
-            || r.movement.pause_kind == PauseKind::Full
+            || GetState(&r.action) != CharacterState::Casting
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
         {
             return Ok(());
         }
@@ -244,23 +255,23 @@ impl Projectiles {
                 .context("missing EnergyBall shoot layer")?
                 .animation;
             self.nen.charge == 100
-                || animation.finished
-                || animation.frame.is_some_and(|frame| frame >= 2)
+                || IsEnd(animation)
+                || GetAnimationFrameIndex(animation).is_some_and(|frame| frame >= 2)
         } else {
             r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|b| b.finished || b.frame >= 1)
+                .is_some_and(|b| b.finished || GetCurrentFrameIndex(&b) >= 1)
         };
         if !ready {
             return Ok(());
         }
         self.emitted = true;
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let owner = r.network_identity;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let mut position = r.position();
         let [distance, height] = if cast.skill == 12 {
             [if self.nen.charge == 100 { -3 } else { 93 }, 63]
@@ -316,55 +327,46 @@ impl Projectiles {
         right: bool,
         amount: u8,
     ) -> Result<(Arc<ParticleDocument>, PassiveObjectPacket<ParticleMovement>)> {
-        let skill = r
-            .skills
-            .skills
-            .get(&12)
+        let skill = GetSkill(&r.skills, 12)
             .filter(|s| s.level > 0)
             .context("unlearned EnergyBall")?;
         let rank = skill.level;
         let mut doc = self.motion.as_ref().clone();
-        doc.life = Some(skill.level_data(0, rank, Some(modifier)));
-        doc.axes[0].first = [skill.static_data(1, Some(modifier)); 2];
-        let percent = skill.level_data(1, rank, Some(modifier));
-        let fixed = skill
-            .fixed_damage(7, Some(modifier))
+        doc.life = Some(GetLevelData(skill, 0, rank, Some(modifier)));
+        crate::global::particle::SetSpeedToMoveParticle(&mut doc, 0, GetIntData(skill, 1, Some(modifier)));
+        let percent = GetLevelData(skill, 1, rank, Some(modifier));
+        let fixed = GetPower(skill, 7, Some(modifier))
             .wrapping_mul(100)
             .checked_div(percent)
             .context("invalid EnergyBall damage divisor")?;
-        let mut scale = skill.level_data(4, rank, Some(modifier));
+        let mut scale = GetLevelData(skill, 4, rank, Some(modifier));
         let mut gain = 100;
         let mut chance =
-            (f64::from(skill.level_data(2, rank, Some(modifier))) * f64::from(0.1f32)) as f32;
-        if let Some(passive) = r.skills.skills.get(&35).filter(|s| s.level > 0) {
+            (f64::from(GetLevelData(skill, 2, rank, Some(modifier))) * f64::from(0.1f32)) as f32;
+        if let Some(passive) = GetSkill(&r.skills, 35).filter(|s| s.level > 0) {
             chance = (f64::from(chance)
-                * f64::from(passive.static_data(1, Some(modifier)))
+                * f64::from(GetIntData(passive, 1, Some(modifier)))
                 * f64::from(0.1f32)) as f32;
         }
         if amount != 0 {
-            let extra = r
-                .skills
-                .skills
-                .get(&78)
+            let extra = GetSkill(&r.skills, 78)
                 .filter(|s| s.level > 0)
                 .context("unlearned EnergyBallCharge")?;
             ensure!(amount <= 100, "invalid charge amount");
             let lerp = |n: i32| {
-                crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    0.,
+                GetUniformVelocity(0.,
                     n as f32,
                     i32::from(amount),
-                    100,
-                ))
+                    100)
             };
-            let value = |i, m: &mut SkillModifierChain| extra.level_data(i, extra.level, Some(m));
+            let value = |i, m: &mut SkillModifierChain| GetLevelData(extra, i, extra.level, Some(m));
             doc.life = doc.life.map(|n| n.wrapping_add(lerp(value(2, modifier))));
             gain += lerp(value(0, modifier));
             if amount == 100 {
-                doc.axes[0].first =
-                    [doc.axes[0].first[0].wrapping_mul(100 + value(3, modifier)) / 100; 2];
+                let speed = doc.axes[0].first[0].wrapping_mul(100 + value(3, modifier)) / 100;
+                crate::global::particle::SetSpeedToMoveParticle(&mut doc, 0, speed);
             } else {
-                scale = scale.wrapping_mul(100 + lerp(extra.static_data(0, Some(modifier)))) / 100;
+                scale = scale.wrapping_mul(100 + lerp(GetIntData(extra, 0, Some(modifier)))) / 100;
             }
             chance = (f64::from(chance)
                 + crate::random::interpolate_range(
@@ -377,11 +379,11 @@ impl Projectiles {
         let mut data = vec![amount];
         data.extend((scale as u16).to_le_bytes());
         data.extend(chance.to_le_bytes());
-        data.extend((skill.level_data(3, rank, Some(modifier)) as u16).to_le_bytes());
-        data.extend(skill.level_data(5, rank, Some(modifier)).to_le_bytes());
+        data.extend((GetLevelData(skill, 3, rank, Some(modifier)) as u16).to_le_bytes());
+        data.extend(GetLevelData(skill, 5, rank, Some(modifier)).to_le_bytes());
         // 6D9A70 与 6D97FC 使用同一个倍率，感电的独立伤害也会随蓄力变化。
         data.extend(
-            (skill.level_data(6, rank, Some(modifier)).wrapping_mul(gain) / 100).to_le_bytes(),
+            (GetLevelData(skill, 6, rank, Some(modifier)).wrapping_mul(gain) / 100).to_le_bytes(),
         );
         data.extend((fixed as f32).to_le_bytes());
         let packet = PassiveObjectPacket {
@@ -404,7 +406,7 @@ impl Projectiles {
         modifier: &mut SkillModifierChain,
         packet: PassiveObjectPacket<ParticleMovement>,
     ) -> Result<bool> {
-        if !r.skills.skills.get(&12).is_some_and(|s| s.level > 0)
+        if GetSkillLevel(&r.skills, 12) <= 0
             || !world.permits_creation(r.network_identity.map(Key::Character), ENERGY_BALL.into())
         {
             return Ok(false);
@@ -414,7 +416,7 @@ impl Projectiles {
         };
         if amount > 100
             || self.nen.incoming != Some(amount)
-            || (amount != 0 && !r.skills.skills.get(&78).is_some_and(|s| s.level > 0))
+            || (amount != 0 && GetSkillLevel(&r.skills, 78) <= 0)
         {
             return Ok(false);
         }
@@ -450,11 +452,8 @@ impl Projectiles {
         if !world.permits_creation(master, THROW_SAND.into()) || !packet.direction.horizontal() {
             return Ok(false);
         }
-        let Some(skill) = r
-            .skills
-            .skills
-            .get(&13)
-            .filter(|s| s.level > 0 && s.level == packet.parameter)
+        let Some(skill) =
+            GetSkill(&r.skills, 13).filter(|s| s.level > 0 && s.level == packet.parameter)
         else {
             return Ok(false);
         };

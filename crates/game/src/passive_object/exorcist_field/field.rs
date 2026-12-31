@@ -1,4 +1,7 @@
 //! 578320、6A3370 的范围成员、创建预警、物件状态和附层。
+use crate::global::animation::{
+    AnimationProc, GetAnimationFrameIndex, IsEnd, SetAnimationCurrentTimeByFrame,
+};
 use super::*;
 use dnf_protocol::peer::WarningData;
 
@@ -30,9 +33,9 @@ impl Resources {
     /// 6AA10E 和 6A4063 保留原地面实例，第三帧回到第一帧。6AA4E7、6A5896 从第四帧退场。
     pub(super) fn cycle_ground(&self, o: &mut PassiveObject, now: i32, exit: bool) -> Result<()> {
         for layer in o.attached.iter_mut().filter(|a| a.ground && a.layer < 0) {
-            if exit || layer.clock.frame == Some(3) {
-                layer.clock.seek_to_frame(if exit { 4 } else { 1 }, now)?;
-                layer.clock.advance_visual(now)?;
+            if exit || GetAnimationFrameIndex(&layer.clock) == Some(3) {
+                SetAnimationCurrentTimeByFrame(&mut layer.clock, if exit { 4 } else { 1 }, now)?;
+                AnimationProc(&mut layer.clock, now)?;
             }
         }
         Ok(())
@@ -87,9 +90,9 @@ impl Field {
         let Some(&[first, last]) = data.get(index * 2..index * 2 + 2) else {
             return Ok(());
         };
-        if exit || clock.frame.is_some_and(|n| n as i32 >= last) {
-            clock.seek_to_frame(if exit { last + 1 } else { first }, now)?;
-            clock.advance_visual(now)?;
+        if exit || GetAnimationFrameIndex(clock).is_some_and(|n| n as i32 >= last) {
+            SetAnimationCurrentTimeByFrame(clock, if exit { last + 1 } else { first }, now)?;
+            AnimationProc(clock, now)?;
         }
         Ok(())
     }
@@ -147,8 +150,8 @@ impl Field {
             if thunder {
                 r.attach(o, 3, -1, -85, false, 1., now)?;
                 let clock = &mut o.attached.last_mut().unwrap().clock;
-                clock.seek_to_frame(1, now)?;
-                clock.advance_visual(now)?;
+                SetAnimationCurrentTimeByFrame(clock, 1, now)?;
+                AnimationProc(clock, now)?;
             } else {
                 r.attach(o, 19, 3, 0, false, 1., now)?;
             }
@@ -315,7 +318,7 @@ impl PassiveObject {
                 remaining,
                 ..
             } if self.received_state == Some(2) => {
-                if timer.check(now)
+                if timer.isOnEvent(now)
                     && a.scan_field_members(now, 0, point, actors.iter().copied(), true, None, out)
                 {
                     *remaining = *limit;
@@ -379,7 +382,7 @@ impl PassiveObject {
         };
         let expired = self.hp.is_some_and(|v| v <= 0)
             || now.wrapping_sub(self.motion.spawn.at) >= field.duration;
-        let finished = self.animation.as_ref().is_some_and(|v| v.finished);
+        let finished = self.animation.as_ref().is_some_and(|v| IsEnd(v));
         let state = self.received_state.unwrap_or_default();
         let next = (|| -> Result<_> {
             Ok(match &mut field.mode {
@@ -393,7 +396,7 @@ impl PassiveObject {
                                 .get(2)
                                 .and_then(Option::as_ref)
                                 .is_some_and(|c| c.path == sub.path)
-                                && sub.clock.frame.is_some_and(|f| f >= 3)
+                                && GetAnimationFrameIndex(&sub.clock).is_some_and(|f| f >= 3)
                         })
                     {
                         self.play_motion_sound(
@@ -414,7 +417,7 @@ impl PassiveObject {
                             .slots
                             .iter()
                             .zip(&self.attached)
-                            .any(|(&i, layer)| i == 7 && layer.clock.finished)
+                            .any(|(&i, layer)| i == 7 && IsEnd(&layer.clock))
                     {
                         self.destroy()?;
                     }

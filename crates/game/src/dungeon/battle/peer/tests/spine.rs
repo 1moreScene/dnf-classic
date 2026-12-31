@@ -81,7 +81,7 @@ fn spine_laser_peers() -> Result<()> {
                         assert!(peer.receive_laser(11, &p, map, now)?);
                         assert!(!peer.receive_laser(11, &p, map, now)?);
                         let obj = peer.monsters[0].objects.instances.last().unwrap();
-                        assert!(!obj.locally_controlled());
+                        assert!(!obj.isMyControlObject());
                         assert!(obj.inherited_attack.is_some());
                         assert_eq!(obj.source_level, 37);
                         assert_eq!(obj.laser_segments().count(), p.parameter as usize);
@@ -153,7 +153,7 @@ fn spine_ram_contact() -> Result<()> {
     for _ in 0..2 {
         let before = a.particles.particles.len();
         a.runtime.resources.motions.hit_history.reset_for_attack();
-        let p = hit::contact_packet(
+        let p = crate::global::network::SendHitObjectPacket(
             &mut a,
             [0x111, 11],
             m.identity(),

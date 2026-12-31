@@ -1,4 +1,5 @@
 //! CNChangeStatus 的图标与悬停明细。帧号属于界面，不改变能力的结算方式。
+use dnf_game::global::skill::GetSkill;
 use super::*;
 use dnf_game::{character::attributes::CharacterAttributes, numeric::truncate_i32};
 use dnf_pvf::{character::ATTRIBUTE_TAGS, equipment::ChangeStatus};
@@ -221,7 +222,7 @@ impl Changes {
         let mut lines = Vec::new();
         for &(_, remaining, skill) in self.times.iter().filter(|r| r.0 == id) {
             let name = skill
-                .and_then(|key| actor.skills.skills.get(&key))
+                .and_then(|key| GetSkill(&actor.skills, key))
                 .and_then(|s| s.data.description.name.as_ref())
                 .map(|name| assets.script_text(name))
                 .transpose()?;

@@ -1,4 +1,5 @@
 //! 831140 至 832A19。原始攻击槽驱动发射、蓄力和近战，投射物沿用 PTL 与 OBJ 工厂。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::passive_object::{EffectClip, ObjectDefinition};
 
@@ -19,7 +20,7 @@ impl Effects {
             return Ok(None);
         }
         let load =
-            |name: &str| GraphicSource::load(pvf, &format!("monster/vehicle/particle/{name}.ptl"));
+            |name: &str| crate::global::particle::CreateParticleCreater(pvf, &format!("monster/vehicle/particle/{name}.ptl"));
         // 4BA8C6 → 4BAB70(2)，44ED64、44F25E、44F3B5 对应全局表 13、39、46。
         let trail = match dungeon {
             _ if crate::dungeon::water_bubbles(dungeon) => "waterbubblemove",
@@ -28,7 +29,7 @@ impl Effects {
         };
         let cannon = cannon(id);
         Ok(Some(Self {
-            trail: GraphicSource::load(pvf, &format!("common/commoneffect/particle/{trail}.ptl"))?,
+            trail: crate::global::particle::CreateParticleCreater(pvf, &format!("common/commoneffect/particle/{trail}.ptl"))?,
             destroy: load(match id {
                 271 => "batidestroy",
                 272 => "fcatadestroy",
@@ -397,7 +398,7 @@ impl Monster {
             let [x, y, z] = self.position();
             // 831E57 帧 1 或 3 首次触发，回到第 0 帧才允许下一次。
             if self.state == State::Moving {
-                match self.animation.frame {
+                match GetAnimationFrameIndex(&self.animation) {
                     Some(0) => self.native.trail_emitted = false,
                     Some(1 | 3) if !self.native.trail_emitted => {
                         self.native.trail_emitted = true;
@@ -427,7 +428,7 @@ impl Monster {
         if self.native.fired {
             return Ok(());
         }
-        let frame = self.animation.frame.unwrap_or(0);
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
         let sound = match self.state {
             State::Ritual(Ritual::Sacrifice) if entered.contains(&2) => "KNIFE_STICK",
             State::Attack(i) => match (self.info.monster_index, self.data.skills[i].index) {
@@ -535,7 +536,7 @@ pub(super) struct Impact {
 impl Impact {
     /// 按 93C910 的平面旋转和轴比例核对落点。坐标逐轴向零截断，两个坐标必须对应同一段行程。
     fn accepts(&self, position: [i32; 3]) -> bool {
-        let (sin, cos) = f64::from(self.yaw).to_radians().sin_cos();
+        let (sin, cos) = crate::global::math::ToRadian(f64::from(self.yaw)).sin_cos();
         let mut min = 0.0_f64;
         let mut max = f64::from(self.range);
         for (axis, direction) in [if self.right { cos } else { -cos }, sin]
@@ -598,8 +599,7 @@ impl Monster {
         if !party.others.is_empty() {
             let packet = PassiveObjectPacket { owner, identity, secondary:[u16::MAX,0],
                 index:projectile.definition.index.try_into()?, parameter:level, data, motion };
-            party.summons.created.push(dnf_protocol::nudp::PeerMessage {kind:2, opcode:dnf_protocol::peer::CREATE_PASSIVE_OBJECT,
-                body:packet.encode_particle()?});
+            party.summons.created.push(crate::global::projectile::SendCreatePassiveObjectPacketParticleInfo(&packet)?);
         }
         Ok(handle)
     }
@@ -817,9 +817,9 @@ impl Battle {
             }else if aimed {
                 // 84FE40 在控制端锁定目标。用本房最大平面距离限制接收速度，其他字段仍须逐项一致。
                 let speed = p.motion.first[0][0];
-                let max = control::distance(
+                let max = crate::global::motion::GetDistanceObject(
                     [0; 3],
-                    [map.columns() as i32 * 16, map.rows() as i32 * 12, 0],
+                    [map.columns() as i32 * 16, map.rows() as i32 * 12, 0], false,
                 );
                 if !p.motion.right
                     || !(0..360).contains(&p.motion.rotation[0])

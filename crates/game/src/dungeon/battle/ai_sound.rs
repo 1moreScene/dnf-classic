@@ -1,4 +1,5 @@
 //! CNAIMonster 的 MOB 声音随战斗实例派发，ACT 的帧音效继续用动作自己的帧时钟。
+use crate::global::object::IsBoss;
 use super::*;
 use crate::character::runtime_resources::ActionOutput;
 
@@ -85,7 +86,7 @@ impl Monster {
         if !sound.found && self.control.target.is_some() {
             sound.found = true;
             if let Some(tag) = tags.tag(Sound::Appear) {
-                if crate::combat::is_boss(self.info.monster_type) {
+                if IsBoss(self.info.monster_type) {
                     player
                         .runtime
                         .resources

@@ -1,4 +1,6 @@
 //! 45E880 识别装备粒子表，4EA844 构造动作帧记录，4E4AE0 仅在首次命中时发射。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::object::GetDirection;
 use super::{
     action_entry::ActionMotion, motion_player::BodyMotion, movement::MovementDirection,
     runtime::CharacterRuntime,
@@ -126,7 +128,7 @@ impl AvatarEffect {
         // 原包缺失的 PTL 不替换为同目录其它职业的粒子。
         self.attack = if archive.find(&path).is_ok() {
             Some(AttackParticle {
-                source: GraphicSource::load(archive, &path)?,
+                source: crate::global::particle::CreateParticleCreater(archive, &path)?,
                 path,
                 entries,
                 last: None,
@@ -148,7 +150,7 @@ impl AvatarEffect {
         let matched = runtime.resources.current_motion().and_then(|(key, ani)| {
             p.entries
                 .iter()
-                .position(|(m, f, _)| *m == key && Some(*f) == ani.frame)
+                .position(|(m, f, _)| *m == key && Some(*f) == GetAnimationFrameIndex(ani))
         });
         if p.last == matched {
             return Ok(());
@@ -156,7 +158,7 @@ impl AvatarEffect {
         p.last = matched;
         if let Some(index) = matched {
             let pos = runtime.position();
-            let right = runtime.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&runtime.resources) == MovementDirection::Right;
             let mut offset = p.entries[index].2;
             if !right {
                 offset[0] = -offset[0];

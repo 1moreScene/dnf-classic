@@ -260,15 +260,15 @@ fn home_run_atomic_grab_and_interrupt() -> Result<()> {
         + p.runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
-            .frame_time_ms(13)
+            .GetFrameStartTime(13)
         + 1;
     tick(&mut p, at)?;
     assert!(p.holds_target(key) && p.holds_target(key + 1));
-    let m = p.runtime.resources.motions.current().unwrap().1;
-    let end = at + m.frame_time_ms(15) - m.frame_time_ms(13);
+    let m = p.runtime.resources.motions.getCurrentAnimation().unwrap().1;
+    let end = at + m.GetFrameStartTime(15) - m.GetFrameStartTime(13);
     tick(&mut p, end)?;
     assert!(!p.holds_target(key) && !p.holds_target(key + 1));
     for victim in [key, key + 1] {
@@ -429,10 +429,10 @@ fn weapon_objects_before_observer_frame() -> Result<()> {
             .runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
-            .frame_time_ms(frame)
+            .GetFrameStartTime(frame)
             + 1;
         tick(&mut p, time)?;
         let mut out = vec![];
@@ -571,10 +571,10 @@ fn gale_armor_window() -> Result<()> {
                     + p.runtime
                         .resources
                         .motions
-                        .current()
+                        .getCurrentAnimation()
                         .unwrap()
                         .1
-                        .frame_time_ms(1)
+                        .GetFrameStartTime(1)
                     + 1;
                 tick(&mut p, deadline)?;
                 assert_ne!(p.runtime.resources.motions.object_damage_type(), Some(1));
@@ -716,7 +716,7 @@ fn charge_room_cleanup() -> Result<()> {
             let x = p.exorcist.as_ref().unwrap();
             if x.dragon.source == i32::from(id)
                 && (if id == 66 {
-                    p.runtime.resources.motions.current().unwrap().1.is_paused()
+                    p.runtime.resources.motions.getCurrentAnimation().unwrap().1.IsPause()
                 } else {
                     x.hold(&p.runtime, id.into())
                         .is_some_and(|v| v.progress > 0.)
@@ -726,7 +726,7 @@ fn charge_room_cleanup() -> Result<()> {
                 p.leave_room_objects(now)?;
                 assert_eq!(p.runtime.action.state, CharacterState::Standing);
                 assert_eq!(p.exorcist.as_ref().unwrap().dragon.source, 0);
-                assert!(!p.runtime.resources.motions.current().unwrap().1.is_paused());
+                assert!(!p.runtime.resources.motions.getCurrentAnimation().unwrap().1.IsPause());
                 tick(&mut p, now + 500)?;
                 assert!(p.objects.instances.is_empty());
                 break;
@@ -843,10 +843,10 @@ fn exorcist_throw_switch() -> Result<()> {
             .runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
-            .frame_time_ms(3)
+            .GetFrameStartTime(3)
             + 1;
         tick(&mut p, time)?;
         let mut out = vec![];

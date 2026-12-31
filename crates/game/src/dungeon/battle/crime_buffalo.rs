@@ -1,4 +1,5 @@
 //! CNCrimeBuffaloNormal、CNCrimeBuffaloGeneral 通过场景登记表和原状态 17…19 协作。
+use crate::global::animation::IsEnd;
 use super::*;
 
 /// 7DFCDF 按同类的两个模板编号筛选队员。
@@ -232,7 +233,7 @@ impl Monster {
         now: i32,
     ) -> Result<bool> {
         if self.state == State::Custom(1) {
-            if self.attack_motion.extra.is_none() || !self.animation.finished {
+            if self.attack_motion.extra.is_none() || !IsEnd(&self.animation) {
                 return Ok(true);
             }
             if player.runtime.damage.random_value() & 1 != 0 {

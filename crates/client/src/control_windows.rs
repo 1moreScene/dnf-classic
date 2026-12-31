@@ -101,7 +101,7 @@ impl Scene {
     }
     /// 窗口本体先登记，后绘制的标题和子控件拥有更高命中优先级。
     pub(crate) fn add_window_hits(&mut self, index: usize) {
-        if !self.states[index].alive || !self.states[index].visible {
+        if !self.states[index].alive || !self.states[index].IsVisible() {
             return;
         }
         if let Some(window) = self
@@ -111,12 +111,14 @@ impl Scene {
             .cloned()
         {
             self.add_hit(index, usize::MAX, window.rect, Action::WindowBody);
-            self.add_hit(
-                index,
-                usize::MAX - 1,
-                window.title_rect,
-                Action::WindowTitle,
-            );
+            if crate::global::window::IsDraggablePopupWindow(&window) {
+                self.add_hit(
+                    index,
+                    usize::MAX - 1,
+                    window.title_rect,
+                    Action::WindowTitle,
+                );
+            }
         }
     }
     /// 同一个父容器的本体或子控件被按下时，清理旧窗口编辑状态并通知业务焦点管理器。
@@ -139,7 +141,7 @@ impl Scene {
             {
                 self.control_window_drag = Some((
                     index,
-                    [pointer[0] - window.rect[0], pointer[1] - window.rect[1]],
+                    [crate::global::window::GetMouseXPos(pointer) - window.rect[0], crate::global::window::GetMouseYPos(pointer) - window.rect[1]],
                 ));
             }
             self.emit(
@@ -156,7 +158,7 @@ impl Scene {
             return Ok(());
         };
         let window = &mut self.control_windows[index];
-        let next = [pointer[0] - offset[0], pointer[1] - offset[1]];
+        let next = [crate::global::window::GetMouseXPos(pointer) - offset[0], crate::global::window::GetMouseYPos(pointer) - offset[1]];
         let delta = [next[0] - window.rect[0], next[1] - window.rect[1]];
         for state in &mut self.states[window.first..window.end] {
             state.position[0] += delta[0];
@@ -221,7 +223,7 @@ impl Scene {
         })?;
         (panel.first..panel.end).find(|&i| {
             let state = &self.states[i];
-            state.alive && state.visible && !state.disabled
+            state.alive && state.IsVisible() && state.IsEnable()
                 && self.document.controls[i].name == previous.document.controls[id].name
                 && matches!(&self.specs[i], Button(now) if now.path == before.path && now.frames == before.frames)
         })
@@ -270,8 +272,8 @@ impl Scene {
                         && std::mem::discriminant(&self.specs[index])
                             == std::mem::discriminant(&previous.specs[id])
                         && self.states[index].alive
-                        && self.states[index].visible
-                        && !self.states[index].disabled
+                        && self.states[index].IsVisible()
+                        && self.states[index].IsEnable()
                 });
             }
             None
@@ -286,8 +288,8 @@ impl Scene {
             (new.first..new.end).find(|&index| {
                 self.document.controls[index].name == previous.document.controls[id].name
                     && self.states[index].alive
-                    && self.states[index].visible
-                    && !self.states[index].disabled
+                    && self.states[index].IsVisible()
+                    && self.states[index].IsEnable()
             })
         };
         let capture = |id| {

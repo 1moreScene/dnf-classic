@@ -1,4 +1,12 @@
 //! 78E276、78CFDD 的两种波动阵。角色只负责施放、选敌和释放，物件拥有独立的命中和显示时钟。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetState, GetXPos, GetYPos, IsMyControlObject};
+use crate::global::skill::GetCastTime;
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::{casting::Casting, runtime_resources::ActionOutput, state::CastingPhase},
@@ -77,15 +85,15 @@ impl WaveArea {
     pub(super) fn shock_step(&self, queue: &mut StateRequestQueue, now: i32, done: bool) {
         if let Some(s) = &self.shock {
             if !s.smash && done {
-                queue.request(
+                AddSetStatePacketActiveObject(
+                    queue,
                     Action::for_job(State::ShockWaveArea),
                     vec![1],
                     0,
                     true,
-                    false,
                 );
             } else if s.exit.is_some_and(|end| now.wrapping_sub(end) >= 0) {
-                queue.request(Action::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
             }
         }
     }
@@ -143,8 +151,8 @@ impl WaveArea {
                 let pos = c.position;
                 let dx = pos[0] - center[0];
                 let dy = (pos[1] - center[1]) as f32 / 0.29;
-                let angle = dy.atan2(dx as f32).to_degrees() as i32;
-                let distance = crate::character::equipment_effects::object_distance(center, pos);
+                let angle = crate::global::math::ToDegree(crate::global::math::Atan2(dy, dx as f32)) as i32;
+                let distance = crate::global::motion::GetDistanceObject(center, pos, false);
                 let height = world.target_body_height(c.key).unwrap_or_default();
                 s.targets.insert(
                     id,
@@ -185,7 +193,7 @@ impl WaveArea {
         } else {
             let radius =
                 interpolate_range(h.distance as f32, self.hold_distance as f32, age, 500) as i32;
-            let (sin, cos) = (h.angle as f32).to_radians().sin_cos();
+            let (sin, cos) = crate::global::math::ToRadian(h.angle as f32).sin_cos();
             [
                 x + (cos * radius as f32) as i32,
                 y + (sin * radius as f32 * 0.29) as i32,
@@ -217,11 +225,11 @@ impl WaveArea {
         modifier: &mut SkillModifierChain,
         packet: WaveSpinEffect,
     ) -> bool {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || r.network_identity != Some(packet.identity)
             || self.spin.is_none()
-            || r.action.state != Action::Casting
+            || GetState(&r.action) != Action::Casting
         {
             return false;
         }
@@ -301,7 +309,7 @@ impl Techniques {
 
     /// 78D0B7 用收招动作的第六帧时间补足旋转总长。
     fn spin_arguments(v: &mut Values<'_>, res: &CharacterResources) -> Result<[i32; 8]> {
-        let ms = v.skills.skills[&74].casting_time(v.modifier);
+        let ms = GetCastTime(&v.skills.skills[&74], v.modifier);
         let end = res.motions.body_frame_time(ActionMotion::Extra, 56, 6)?;
         Ok([0, 0, 74, ms, v.fixed(74, 0) - end, 1, 4, 0])
     }
@@ -441,14 +449,14 @@ impl Techniques {
         };
         let (rate, speed) = if motion == 12 {
             let duration = r.resources.motions.body_duration(ActionMotion::Extra, 12)?;
-            let ms = v.skills.skills[&57].casting_time(v.modifier);
+            let ms = GetCastTime(&v.skills.skills[&57], v.modifier);
             ensure!(ms > 0, "invalid shock cast time");
             r.common_skills.gauge_ms = Some(duration);
             (4, duration as f32 / ms as f32)
         } else {
             (0, 1.)
         };
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [rate; 2],
             [1000; 2],
             [speed; 2],
@@ -472,7 +480,7 @@ impl Techniques {
                 skills: &r.skills,
                 modifier,
             };
-            r.resources.motions.attack.damage_bonus = v.percent(57, 0) - 100;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, v.percent(57, 0) - 100);
             let radius = v.level(57, 4) / 2;
             let shock = self.wave_area.shock.as_mut().unwrap();
             shock.smash = true;
@@ -491,8 +499,8 @@ impl Techniques {
             for name in CIRCLES {
                 let e = &mut fx.animations[self.layers[name]];
                 e.attached = true;
-                e.animation.phase_end = e.animation.clip.frames.len().checked_sub(1);
-                e.animation.advance(now)?;
+                e.animation.phase_end = GetAniFrameNumber(&e.animation).checked_sub(1);
+                ProcAnimation(&mut e.animation, now)?;
             }
             r.resources.play("SM_BOODONG_EXLPOSION");
         }
@@ -530,7 +538,7 @@ impl Techniques {
         world: &mut ObjectWorld,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let owner = r.network_identity;
         let mut v = Values {
             skills: &r.skills,
@@ -543,10 +551,10 @@ impl Techniques {
             .filter(|s| s.smash && s.exit.is_none())
         {
             let clock = &fx.animations[self.layers[AREA]].animation;
-            if clock.frame.is_some_and(|n| n >= 3) || clock.finished {
+            if GetAnimationFrameIndex(clock).is_some_and(|n| n >= 3) || IsEnd(clock) {
                 let duration = v.fixed(57, 1);
                 shock.exit = Some(now.wrapping_add(duration + self.wave_area.shock_after));
-                if r.controlling
+                if IsMyControlObject(r)
                     && let Some(owner) = owner
                 {
                     let mut center = r.position();
@@ -596,7 +604,7 @@ impl Techniques {
         if self.wave_area.spin.is_none() {
             return Ok(());
         }
-        if r.controlling
+        if IsMyControlObject(r)
             && self.wave_area.spin.as_ref().is_some_and(|s| !s.captured)
             && let Some(owner) = owner
         {
@@ -637,13 +645,13 @@ impl Techniques {
                 );
             }
         }
-        let finishing = r.action.state.job::<State>() == Some(State::WaveSpinAreaBomb);
+        let finishing = GetState(&r.action).job::<State>() == Some(State::WaveSpinAreaBomb);
         for (i, name) in CIRCLES.into_iter().enumerate() {
             let e = &mut fx.animations[self.layers[name]];
-            e.animation.advance(now)?;
-            if !finishing && e.animation.finished {
-                e.animation.seek_to_frame(if i == 0 { 0 } else { 4 }, now)?;
-                e.animation.advance(now)?;
+            ProcAnimation(&mut e.animation, now)?;
+            if !finishing && IsEnd(&e.animation) {
+                SetAnimationCurrentTimeByFrame(&mut e.animation, if i == 0 { 0 } else { 4 }, now)?;
+                ProcAnimation(&mut e.animation, now)?;
                 e.attached = true;
             }
             if i == 0 {
@@ -652,13 +660,13 @@ impl Techniques {
         }
         if finishing
             && let Some((_, body)) = r.resources.current_motion()
-            && body.frame.is_some_and(|f| f >= 6)
+            && GetAnimationFrameIndex(body).is_some_and(|f| f >= 6)
         {
-            let fade = body.frame_time_ms(6);
+            let fade = GetFrameStartTime(body, 6);
             let alpha = interpolate_range(
                 255.,
                 0.,
-                now.wrapping_sub(r.resources.state_started_ms) - fade,
+                r.resources.GetStateTimer() - fade,
                 body.clip.duration_ms() - fade,
             ) as u8;
             if !s.bomb {
@@ -694,10 +702,10 @@ impl Techniques {
                     }
                     if let Some(effect) = &mut h.visuals[i] {
                         effect.position = pos;
-                        effect.animation.advance(now)?;
+                        ProcAnimation(&mut effect.animation, now)?;
                         continue;
                     }
-                    let mut effect = clip.place(now, pos, right)?;
+                    let mut effect = clip.CreatePooledObject(now, pos, right)?;
                     effect.animation.seek_elapsed(
                         if i == 0 {
                             age
@@ -706,7 +714,7 @@ impl Techniques {
                         },
                         now,
                     )?;
-                    effect.animation.advance(now)?;
+                    ProcAnimation(&mut effect.animation, now)?;
                     effect.scale = scale;
                     h.visuals[i] = Some(effect);
                 }
@@ -720,10 +728,10 @@ impl Techniques {
         }
         if !s.emitted && s.creating {
             let a = &fx.animations[self.layers[CREATE]].animation;
-            if a.frame.is_some_and(|f| f >= 5) || a.finished {
+            if GetAnimationFrameIndex(a).is_some_and(|f| f >= 5) || IsEnd(a) {
                 s.emitted = true;
-                if r.controlling {
-                    let position = [r.position()[0], r.position()[1], 130];
+                if IsMyControlObject(r) {
+                    let position = [GetXPos(r), GetYPos(r), 130];
                     for i in 0..s.count {
                         let angle = (i * 360 / s.count) as u16;
                         let remaining = (v.fixed(74, 0) - age).max(1) as u16;
@@ -768,7 +776,7 @@ impl Techniques {
         seat: u8,
         now: i32,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || header.owner != r.network_identity
             || header.moving
             || header.identity[0] != passive_network(seat)
@@ -849,7 +857,7 @@ impl Techniques {
                 now,
                 Some(p.identity),
             )?;
-            obj.install_spin_area(p.data, r.resources.facing == Direction::Right)?;
+            obj.install_spin_area(p.data, GetDirection(&r.resources) == Direction::Right)?;
         }
         Ok(true)
     }

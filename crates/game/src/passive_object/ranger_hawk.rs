@@ -1,4 +1,8 @@
 //! 601340 → D7F064。双鹰回旋独立枪体的两段运动、攻击历史、图形和回收。
+use crate::global::attack::SetAttackInfoHitDelayRateDamager;
+use crate::global::animation::{ProcAnimation, SetfRotateAngle};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::{interval_timer::IntervalTimer, numeric::truncate_i32, physics::MotionAxis};
 use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
@@ -75,8 +79,8 @@ fn layer(
     angle: f32,
 ) -> Result<AttachedAnimation> {
     let mut clock = clip.start(now)?;
-    clock.rotation = angle;
-    clock.advance(now)?;
+    SetfRotateAngle(&mut clock, angle);
+    ProcAnimation(&mut clock, now)?;
     Ok(AttachedAnimation {
         offset,
         scale,
@@ -138,8 +142,8 @@ impl PassiveObject {
         self.attached
             .push(layer(&c.gun[number], now, -1, [0; 2], 1., 0.)?);
         let atk = self.attack.as_mut().context("missing DoubleGunhawk ATK")?;
-        atk.damage_bonus = bonus;
-        atk.hit_scale = scale as f32 * 0.01;
+        SetCurrentAttackBonusRate(atk, bonus);
+        SetAttackInfoHitDelayRateDamager(atk, scale as f32 * 0.01);
         self.native_hit_pause = Some(false);
         self.received_state = Some(2);
         // 6626F0 的返回状态沿用同一计时器，出发、悬停和返回共同决定命中次数上限。
@@ -248,9 +252,12 @@ impl PassiveObject {
         }
         let age = now.wrapping_sub(f.started);
         let [out, hover, back] = f.duration;
-        if self.received_state==Some(2) && age>=out {
-            let t=crate::animation::triangle_phase(now.wrapping_sub(self.motion.spawn.at) as u32 as u64,150)? as i32;
-            f.offset=[(-5.,5.),(0.,1.)].map(|(from,to)|truncate_i32(crate::random::interpolate_range(from,to,t,150)));
+        if self.received_state == Some(2) && age >= out {
+            let t = crate::animation::triangle_phase(
+                now.wrapping_sub(self.motion.spawn.at) as u32 as u64,
+                150,
+            )? as i32;
+            f.offset = [(-5., 5.), (0., 1.)].map(|(from, to)| GetUniformVelocity(from, to, t, 150));
         }
         if self.received_state == Some(2) && age >= out + hover && !self.remote {
             let from = self.position();
@@ -279,10 +286,10 @@ impl PassiveObject {
             return self.destroy();
         }
         let f = self.gunhawk.as_mut().unwrap();
-        if f.hits.check(now) {
+        if f.hits.isOnEvent(now) {
             self.history.reset_for_attack();
         }
-        if !f.shots.check(now) {
+        if !f.shots.isOnEvent(now) {
             return Ok(());
         }
         let factory::Class::CNDoubleGunhawk(c) = &self.definition.class else {
@@ -294,7 +301,7 @@ impl PassiveObject {
         let x = truncate_i32(cos * radius);
         let y = truncate_i32(sin * radius * f64::from([0.29_f32, 0.4][f.number]));
         let fire = self.random.next_value() as usize % 4;
-        let rotation = f64::from(-y).atan2(f64::from(x)) as f32;
+        let rotation = crate::global::math::Atan2(f64::from(-y), f64::from(x)) as f32;
         self.attached.push(layer(
             &c.fire[fire],
             now,

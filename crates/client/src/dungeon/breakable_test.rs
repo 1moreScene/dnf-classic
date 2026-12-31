@@ -75,9 +75,9 @@ fn breakable_grass() -> Result<()> {
         r.resources.facing = MovementDirection::Right;
         let motions = &mut r.resources.motions;
         let body = motions.body_motion(ActionMotion::NormalAttack, 0).unwrap();
-        motions.select_body(Some(body))?;
+        motions.setCurrentAnimation(Some(body))?;
         let mut frames = Vec::new();
-        for i in 0..motions.current().unwrap().1.clip.frames.len() {
+        for i in 0..motions.getCurrentAnimation().unwrap().1.clip.frames.len() {
             motions.seek_frame(i as i32, 0)?;
             motions.advance(0)?;
             frames.extend(motions.current_attack_boxes().into_iter().map(|b| (i, b)));
@@ -933,7 +933,7 @@ fn breakable_fairy_change_room() -> Result<()> {
     use dnf_game::character::active_status::ActiveStatus;
     use dnf_game::passive_object::{ObjectDefinition, fairy::Fairy};
     use dnf_protocol::dungeon::{MapCreateInfo, Notification, StartMap};
-    use dnf_pvf::equipment::{ChangeStatus, EquipmentEffect};
+    use dnf_pvf::equipment::EquipmentEffect;
     use dnf_pvf::ui::Parameters;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
@@ -968,11 +968,11 @@ fn breakable_fairy_change_room() -> Result<()> {
         .attributes
         .integer("[physical attack]")?;
     for (kind, value, duration) in [(0, 10., 1000), (4, 20., 2000), (10, -10., 2000)] {
-        let effect = EquipmentEffect::Stat(ChangeStatus {
+        let effect = EquipmentEffect::Stat(dnf_game::global::status::CreateChangeStatus(
             kind,
-            percent: false,
+            false,
             value,
-        });
+        ));
         active.effects.apply_change(&effect, duration, 0);
     }
     scene.update_auras(&mut active, &assets.pvf, 0)?;
@@ -1619,13 +1619,13 @@ fn breakable_rolling_stone_animation() -> Result<()> {
         let clock = stone.animation.as_ref().unwrap();
         let v = stone.motion.velocity[0];
         if v == 0. {
-            assert!(clock.is_paused() && !stone.device_attack());
+            assert!(clock.IsPause() && !stone.device_attack());
             let stop = (stone.position(), clock.frame);
             assert!(stop.0[0] - x > width);
             assert_eq!(*stopped.get_or_insert(stop), stop);
             continue;
         }
-        assert!(!clock.is_paused() && stone.device_attack());
+        assert!(!clock.IsPause() && stone.device_attack());
         assert_eq!(clock.speed_percent, v.abs());
         if tick == 40 {
             let distance = stone.position()[0] - x;

@@ -423,7 +423,7 @@ fn cross_sacrifice(pieces: usize) -> Result<()> {
                 .objects
                 .instances
                 .iter()
-                .all(|o| o.locally_controlled() == remote)
+                .all(|o| o.isMyControlObject() == remote)
         );
         assert_eq!(caster.objects.instances.len(), indices.len());
     }

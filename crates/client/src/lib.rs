@@ -34,6 +34,7 @@ pub mod font;
 #[cfg(not(target_env = "ohos"))]
 mod frame_profile;
 pub mod game_ui;
+pub mod global;
 pub mod help;
 mod hit_layers;
 mod hit_test;

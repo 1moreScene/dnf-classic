@@ -60,7 +60,7 @@ impl MpEnvironment for Environment {
         unreachable!("skill use does not request MP")
     }
     /// 探针入口不会重新钳制 MP 上限。
-    fn maximum_mp(&mut self) -> i32 {
+    fn getMpMax(&mut self) -> i32 {
         unreachable!("skill use does not clamp MP")
     }
     /// 实际 MP 写入仍通过减少保护门。
@@ -179,7 +179,7 @@ impl SkillUseEnvironment for Environment {
         self.calls.push(json!(["guide"]));
     }
     /// 原失败反馈消费者。
-    fn finish_failed_use(&mut self) {
+    fn startCantUseSkillWarning(&mut self) {
         self.calls.push(json!(["failed"]));
     }
     /// 原消耗统计。

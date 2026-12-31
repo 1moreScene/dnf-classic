@@ -1,7 +1,11 @@
 //! 76704A、76756B → 775568。通用施法状态使用 CHR 投掷动作及本次选定的个人受体。
+use crate::global::animation::CreateAnimation;
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::blessing;
 use crate::{
-    animation::{AnimationClip, CNRDAnimation},
+    animation::AnimationClip,
     character::{
         StateRequestQueue,
         action_entry::ActionEntryRequest,
@@ -59,7 +63,7 @@ pub(in crate::jobs) fn hp_cost(
     modifier: &mut SkillModifierChain,
     scale: f64,
 ) -> i32 {
-    truncate_i32(f64::from(skill.level_data(0, skill.level, Some(modifier))) * scale)
+    truncate_i32(f64::from(GetLevelData(skill, 0, skill.level, Some(modifier))) * scale)
 }
 
 /// 76717F 的 S0 表示直径，不能按半径直接交给个人选择器。
@@ -99,11 +103,7 @@ pub(in crate::jobs) fn process(
         // 56B360 会消费待发输入，不能先按转职模块顺序抢读同一组按键。
         if (control.state == CharacterState::NormalAttack && id != 99)
             || (id == 70 && queue.pending.is_some())
-            || !input
-                .skills
-                .skills
-                .get(&id)
-                .is_some_and(|s| s.level > 0 && s.enabled_for_state)
+            || !GetSkill(input.skills, id).is_some_and(|s| s.level > 0 && s.IsCommandEnable())
             || input.match_skill(id)?.is_none()
         {
             continue;
@@ -144,11 +144,7 @@ pub(in crate::jobs) fn process(
         let mut prepare = input.casting_time(id)?;
         // 7670EE…767177 单体技能已成功才检查光环。第二次使用不成功时仍保留单体。
         if id == 19
-            && input
-                .skills
-                .skills
-                .get(&24)
-                .is_some_and(|s| s.level > 0 && !s.sealed)
+            && GetSkill(input.skills, 24).is_some_and(|s| s.level > 0 && !s.sealed)
             && input.use_skill(24, SkillUseOptions::STANDARD)?
         {
             id = 24;
@@ -164,7 +160,7 @@ pub(in crate::jobs) fn process(
         if personal(id) {
             args.extend([1000, 1000, input.static_skill_data(id, 0)? / 2]);
         }
-        requested |= queue.request(CharacterState::Casting, args, 1, true, false);
+        requested |= AddSetStatePacketActiveObject(queue, CharacterState::Casting, args, 1, true);
     }
     Ok(requested)
 }
@@ -175,7 +171,7 @@ pub(super) fn start_release_cool_time(
     env: &mut PlayerSkillEnvironment,
     id: i32,
 ) -> Result<()> {
-    let s = r.skills.skills.get(&id).context("missing released skill")?;
+    let s = GetSkill(&r.skills, id).context("missing released skill")?;
     if s.data.auto_cooltime_apply == 0 {
         r.skills.start_cool_time(
             id,
@@ -197,7 +193,7 @@ pub(super) fn count_release(
     usage: &mut SkillUseState,
     id: i32,
 ) -> Result<()> {
-    let s = r.skills.skills.get(&id).context("missing released skill")?;
+    let s = GetSkill(&r.skills, id).context("missing released skill")?;
     if s.data.auto_limit_count_reduce == 0 && s.limit_count(s.level)? != 0 {
         let count = usage.use_counts.entry(id).or_default();
         *count = count.wrapping_add(1);
@@ -297,7 +293,7 @@ impl PriestCast {
         for (name, layer, detach) in LAYERS {
             let path = format!("character/priest/effect/animation/{name}.ani");
             let clip = AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
-            let mut animation = CNRDAnimation::new(Arc::new(clip), r.resources.now_ms)?;
+            let mut animation = CreateAnimation(Arc::new(clip), r.resources.now_ms)?;
             animation.detach_on_finish = detach;
             layers.push(EffectAnimation {
                 variation: None,
@@ -380,15 +376,12 @@ impl PriestCast {
             [0, 0, id, ..] => *id,
             _ => r.casting.context("missing priest preparation")?.skill,
         };
-        let skill = r
-            .skills
-            .skills
-            .get(&id)
+        let skill = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned priest skill")?;
         let target = if personal(id) {
             let range = if let [0, 0, _, _, _, 2, 4, 4, 1000, 1000, received] = args {
-                let range = skill.static_data(0, Some(&mut env.modifier)) / 2;
+                let range = GetIntData(skill, 0, Some(&mut env.modifier)) / 2;
                 ensure!(*received == range, "invalid priest cast range");
                 range
             } else {
@@ -419,7 +412,7 @@ impl PriestCast {
             } else {
                 let value = blessing::prepare(r, &mut env.modifier, id)?;
                 if id == 52 {
-                    let radius = r.skills.skills[&id].static_data(0, Some(&mut env.modifier)) / 2;
+                    let radius = GetIntData(&r.skills.skills[&id], 0, Some(&mut env.modifier)) / 2;
                     let position = r.position();
                     // 75D182 检查 111h，友方 APC 也属于角色。使用出手帧的活动表，不占个人选人席位。
                     let owner = r.network_identity.unwrap_or_default();
@@ -480,17 +473,22 @@ fn convert(r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment) -> Result
     let skill = &r.skills.skills[&10];
     let cost = hp_cost(skill, &mut env.modifier, r.regeneration_scene.hp_scale);
     if r.hp.value <= cost {
-        if r.controlling {
+        if IsMyControlObject(r) {
             env.outputs.push(PlayerSkillOutput::SummonNotice(0xe0f));
         }
         // 77772A 提交站立时强制位为零，按 4FC5B0 仅由控制端发送。
-        r.queue
-            .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+        AddSetStatePacketActiveObject(
+            &mut r.queue,
+            CharacterState::Standing,
+            vec![],
+            0,
+            r.controlling,
+        );
         return Ok(());
     }
-    let amount = skill.level_data(1, skill.level, Some(&mut env.modifier));
-    let duration = skill.static_data(1, Some(&mut env.modifier));
-    if r.controlling {
+    let amount = GetLevelData(skill, 1, skill.level, Some(&mut env.modifier));
+    let duration = GetIntData(skill, 1, Some(&mut env.modifier));
+    if IsMyControlObject(r) {
         if r.network_identity.is_some() {
             r.request_hp(r.hp.value - cost, true)?;
         } else {

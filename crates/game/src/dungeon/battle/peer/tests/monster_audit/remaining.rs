@@ -311,8 +311,8 @@ fn monster_slot_300_downed() -> Result<()> {
         let mut first = actor(&pvf, 11, [x + 4, y, 0])?;
         let second = actor(&pvf, 22, [x + 4, y, 0])?;
         let motions = &mut first.runtime.resources.motions;
-        motions.select_body(motions.body_motion(ActionMotion::DamageDown, 0))?;
-        let last = motions.current().unwrap().1.clip.frames.len() as i32 - 1;
+        motions.setCurrentAnimation(motions.body_motion(ActionMotion::DamageDown, 0))?;
+        let last = motions.getCurrentAnimation().unwrap().1.clip.frames.len() as i32 - 1;
         motions.seek_frame(last, 0)?;
         motions.advance(0)?;
         first.runtime.action.state = CharacterState::Damage;

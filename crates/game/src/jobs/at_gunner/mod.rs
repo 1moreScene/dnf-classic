@@ -18,7 +18,7 @@ pub(super) const TABLE: ActionTable = ActionTable {
         fall: 7,
         landing: 13,
     },
-    combo: &[],
+    combo: crate::jobs::basic::AttackCancelFrames(&[]),
     dash: 8,
     death: "R_FG_DIE",
     // 707E9D 起的职业构造字段。

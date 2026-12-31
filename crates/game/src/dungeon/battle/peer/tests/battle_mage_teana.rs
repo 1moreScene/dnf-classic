@@ -51,7 +51,7 @@ fn battle_mage_teana_monster_replay() -> Result<()> {
         unreachable!()
     };
     let contact = CollisionBox::from_bounds([x, y, z, 1, 1, 1]);
-    let first = hit::contact_packet(p, owner, target, contact, false);
+    let first = crate::global::network::SendHitObjectPacketWithNoStuck(p, owner, target, contact);
     for (b, who, local) in [(&mut host, &mut *p, true), (&mut guest, &mut *q, false)] {
         let m = &mut b.monsters[0];
         assert!(m.receive_attack(who, &first, local, &b.rules, &mut b.effects, None)?);
@@ -82,7 +82,8 @@ fn battle_mage_teana_monster_replay() -> Result<()> {
         .context("缺少横扫指定接触")?;
     assert_eq!(flags, [1, 0]);
     assert!(!p.objects.instances[0].has_native_contact_for(key));
-    let explosion = hit::contact_packet(p, packet.identity, target, point, false);
+    let explosion =
+        crate::global::network::SendHitObjectPacketWithNoStuck(p, packet.identity, target, point);
     for (b, who, local) in [(&mut host, &mut *p, true), (&mut guest, &mut *q, false)] {
         let m = &mut b.monsters[0];
         assert!(m.receive_attack(who, &explosion, local, &b.rules, &mut b.effects, None)?);

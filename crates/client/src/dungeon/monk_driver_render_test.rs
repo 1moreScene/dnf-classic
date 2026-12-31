@@ -252,7 +252,7 @@ fn monk_driver_render() -> Result<()> {
                 let _ = room.scene(&mut assets, &mut font, &active)?;
             }
         }
-        assert!(active.player.runtime.skill_effects.priest_13, "{id}");
+        assert!(!active.player.runtime.resources.motions.isCarryWeapon(), "{id}");
         let icons = [0x01, 0x01, 0x37, 0x36, 0x6e];
         let has_speed = |p: &PlayerCharacter| {
             p.runtime
@@ -267,8 +267,8 @@ fn monk_driver_render() -> Result<()> {
         active.install_details(&assets.pvf, &ch, &details, true)?;
         room.view
             .refresh_appearance(&mut assets, &mut active.player, &ch)?;
-        assert_eq!(active.player.weapon_sub_type(), (number % 5) as i32);
-        assert!(active.player.runtime.skill_effects.priest_13 && has_speed(&active.player));
+        assert_eq!(active.player.getWeaponSubType(), (number % 5) as i32);
+        assert!(!active.player.runtime.resources.motions.isCarryWeapon() && has_speed(&active.player));
         let old = active
             .player
             .objects
@@ -511,7 +511,7 @@ fn monk_driver_render() -> Result<()> {
                 };
                 retained.save(&dir.join(file))?;
             }
-            if active.player.runtime.skill_effects.priest_13 {
+            if !active.player.runtime.resources.motions.isCarryWeapon() {
                 let trail = scene
                     .spectra
                     .values()
@@ -529,7 +529,7 @@ fn monk_driver_render() -> Result<()> {
                     let name = format!("appearance-{}-{}-{n}", ch.slot, ch.name);
                     assert_eq!(
                         scene.state(scene.find(&name)?)?.visible,
-                        !active.player.runtime.skill_effects.priest_13
+                        active.player.runtime.resources.motions.isCarryWeapon()
                     );
                 }
             }
@@ -640,7 +640,7 @@ fn monk_driver_render() -> Result<()> {
         for now in (24010..=25200).step_by(10) {
             advance(&mut pad, &mut keys, &mut active.player, now)?;
         }
-        assert!(!active.player.runtime.skill_effects.priest_13);
+        assert!(active.player.runtime.resources.motions.isCarryWeapon());
         assert!(!has_speed(&active.player));
         assert_eq!(active.player.runtime.action.state, CharacterState::Standing);
         draw(&mut active, &mut pad)?;

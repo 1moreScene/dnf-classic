@@ -74,7 +74,7 @@ fn replay(
     assert_eq!([retained.width, retained.height], [854, 480]);
     let (mut room, mut actor) = setup(assets, job, weapon, right)?;
     assert!(room.world.mobile_wide);
-    assert_eq!(actor.player.weapon_sub_type(), kind as i32);
+    assert_eq!(actor.player.getWeaponSubType(), kind as i32);
     let right = u8::from(right);
     let prefix = format!("27-{kind}-0-{right}");
     let mut keys = BindingInputContext::default();

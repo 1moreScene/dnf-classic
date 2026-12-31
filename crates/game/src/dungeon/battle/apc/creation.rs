@@ -1,4 +1,6 @@
 //! 543F23、544474 从当前按键流读取对象声明，沿用角色席位的实例号和创建消息。
+use crate::global::object::{GetDirection, IsMyControlObject, getJob};
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::{
     action::{Candidate, Key, Kind, Number},
@@ -39,13 +41,13 @@ impl Apc {
             kind: Kind::Apc,
             team: Some(self.team.into()),
             position: r.position(),
-            right: r.resources.facing == MovementDirection::Right,
+            right: GetDirection(&r.resources) == MovementDirection::Right,
             level: r.level.into(),
             hp: Some(r.hp.value),
             max: Some(r.attributes.integer("[hp max]")?),
             mp: Some(self.player.usage.mp.value),
             alive: !r.hp.dead && !self.acknowledged && !self.unsummoning(),
-            confused: r.has_active_status(ActiveStatus::Confuse),
+            confused: IsValidActiveStatus(r, ActiveStatus::Confuse),
             master: self.summoned.and_then(|(p, _)| {
                 (p.source[0] == dnf_protocol::peer::APC_NETWORK).then_some(Key::Character(p.source))
             }),
@@ -63,7 +65,7 @@ impl Apc {
             t
         };
         let right = if s.my_direction {
-            me.resources.facing == MovementDirection::Right
+            GetDirection(&me.resources) == MovementDirection::Right
         } else {
             t.right()
         };
@@ -171,9 +173,9 @@ impl Apc {
         let (dx, dz, _) = if projectile.style == 0 {
             (0, 0, 0)
         } else {
-            crate::jobs::common::throw_origin(self.player.skill_environment.job)
+            crate::jobs::common::throw_origin(getJob(&self.player.skill_environment))
         };
-        let right = self.player.runtime.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&self.player.runtime.resources) == MovementDirection::Right;
         let [x, y, z] = self.player.runtime.position();
         let position = [
             x + if right { dx } else { -dx },
@@ -269,7 +271,7 @@ impl Battle {
                 a.party.items.advance(&mut a.player, a.team, pvf, now)?;
             }
             let pending = std::mem::take(&mut a.ai.creations);
-            if a.acknowledged || !a.player.runtime.controlling || a.player.runtime.hp.dead {
+            if a.acknowledged || !IsMyControlObject(&a.player.runtime) || a.player.runtime.hp.dead {
                 continue;
             }
             // 同席 APC 的 13h 从 Battle::hits 发送。命中产生的子 15h 不能提前混入动作消息。
@@ -373,8 +375,12 @@ impl Battle {
             && !self.has_object(id)
             && !self.summons.retired.contains(&id)
             && self.apcs.iter().any(|a| {
-                a.identity() == owner && a.master == Some(sender) && !a.acknowledged
-                    && !a.unsummoning() && !a.player.runtime.controlling && !a.player.runtime.hp.dead
+                a.identity() == owner
+                    && a.master == Some(sender)
+                    && !a.acknowledged
+                    && !a.unsummoning()
+                    && !IsMyControlObject(&a.player.runtime)
+                    && !a.player.runtime.hp.dead
                     && a.ai.scripts.character.profile.permits_object(index.into())
             })
     }
@@ -514,7 +520,7 @@ impl Battle {
         if sender == self.roster.local || !self.roster.members.iter().position(|s| *s == Some(sender))
             .is_some_and(|seat| packet.identity[0] == passive_network(seat as u8)) { return false; }
         self.apcs.iter_mut()
-            .filter(|a| a.master == Some(sender) && !a.acknowledged && !a.unsummoning() && !a.player.runtime.controlling)
+            .filter(|a| a.master == Some(sender) && !a.acknowledged && !a.unsummoning() && !IsMyControlObject(&a.player.runtime))
             .flat_map(|a| a.player.objects.instances.iter_mut())
             .find(|o| !o.dead && o.definition.index == 24022 && o.peer_id == Some(packet.identity))
             .is_some_and(|o| o.receive_spear_target(packet))
@@ -526,7 +532,7 @@ impl Battle {
         if sender == self.roster.local || !self.roster.members.iter().position(|s| *s == Some(sender))
             .is_some_and(|seat| packet.identity[0] == passive_network(seat as u8)) { return false; }
         self.apcs.iter_mut()
-            .filter(|a| a.master == Some(sender) && !a.acknowledged && !a.unsummoning() && !a.player.runtime.controlling)
+            .filter(|a| a.master == Some(sender) && !a.acknowledged && !a.unsummoning() && !IsMyControlObject(&a.player.runtime))
             .flat_map(|a| a.player.objects.instances.iter_mut())
             .find(|o| !o.dead && o.definition.index == 22237 && o.peer_id == Some(packet.identity))
             .is_some_and(|o| o.receive_extruder_target(packet))

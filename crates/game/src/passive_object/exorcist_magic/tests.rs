@@ -199,7 +199,7 @@ fn exorcist_magic_chakra_and_weapon_switch() -> Result<()> {
         for weapon in [0, 1, 2, 3, 4, 0] {
             p.change_weapon(&a, &doc, weapon)?;
             for away in [false, true] {
-                p.runtime.skill_effects.priest_13 = away;
+                p.runtime.resources.motions.setCarryWeapon(!away);
                 p.runtime.resources.install_attack(Some(&base));
                 assert_eq!(
                     p.runtime.resources.motions.attack.hit_scale,
@@ -216,7 +216,7 @@ fn exorcist_magic_chakra_and_weapon_switch() -> Result<()> {
                 );
             }
         }
-        p.runtime.skill_effects.priest_13 = false;
+        p.runtime.resources.motions.setCarryWeapon(true);
     }
     p.leave_room_objects(1)?;
     assert!(p.runtime.common_skills.active(48));
@@ -495,7 +495,7 @@ fn exorcist_magic_weapons_and_arena() -> Result<()> {
         for kind in (0..5).chain([empty.weapon_index()?]) {
             p.change_weapon(&a, &doc, kind)?;
             for away in [false, true] {
-                p.runtime.skill_effects.priest_13 = away;
+                p.runtime.resources.motions.setCarryWeapon(!away);
                 for id in [38, 93, 100, 101] {
                     let d = p.exorcist.as_ref().unwrap().magic.objects.delivery(
                         &p.runtime,

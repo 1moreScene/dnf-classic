@@ -1,4 +1,11 @@
 //! 73FC70→734690 与74485B的替身草人：两次公共费用、逐点落点、保护事件及原生诱饵。
+use crate::global::motion::{
+    GetOppositeDirection, GetUniformVelocity, IsMovablePosCollisionObject, SetZVelocity,
+};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::IsValidActiveStatus;
 use crate::{character::{StateRequestQueue,active_status::ActiveStatus,action_entry::{ActionEntryEnvironment,ActionEntryRequest,ActionMotion},
     actions::CommonActionControl,movement::MovementDirection,player_skill_environment::PlayerSkillEnvironment,runtime::{CharacterRuntime,DefenseEvent},
     skill_control::{PlayerSkillControl,PlayerSkillInput},skill_use::SkillUseOptions,state::{CharacterState,GravityMode,PauseKind}},
@@ -10,18 +17,42 @@ use dnf_pvf::Archive;
 use std::sync::Arc;
 
 /// 7347F8逐整数位置检查；纵轴与PTL共用原0102A120的百分之二十九投影比例。
-pub(super) fn destination(from:[i32;2],directions:[MovementDirection;2],facing:MovementDirection,distance:i32,mut can_move:impl FnMut([i32;2])->bool)->[i32;2] {
-    let mut directions=directions;
-    if directions==[MovementDirection::Stopped;2] {directions[0]=facing.opposite();}
-    let dx=match directions[0]{MovementDirection::Left=>-distance,MovementDirection::Right=>distance,_=>0};
-    let vertical=distance.wrapping_mul(crate::particle::SCALE[1])/100;
-    let dy=match directions[1]{MovementDirection::Up=>-vertical,MovementDirection::Down=>vertical,_=>0};
-    let end=[from[0].wrapping_add(dx),from[1].wrapping_add(dy)];
-    let count=if directions[0]==MovementDirection::Stopped {dy.wrapping_abs()}else{dx.wrapping_abs()};
-    let mut last=from;
+pub(super) fn destination(
+    from: [i32; 2],
+    directions: [MovementDirection; 2],
+    facing: MovementDirection,
+    distance: i32,
+    mut can_move: impl FnMut([i32; 2]) -> bool,
+) -> [i32; 2] {
+    let mut directions = directions;
+    if directions == [MovementDirection::Stopped; 2] {
+        directions[0] = GetOppositeDirection(facing);
+    }
+    let dx = match directions[0] {
+        MovementDirection::Left => -distance,
+        MovementDirection::Right => distance,
+        _ => 0,
+    };
+    let vertical = distance.wrapping_mul(crate::particle::SCALE[1]) / 100;
+    let dy = match directions[1] {
+        MovementDirection::Up => -vertical,
+        MovementDirection::Down => vertical,
+        _ => 0,
+    };
+    let end = [from[0].wrapping_add(dx), from[1].wrapping_add(dy)];
+    let count = if directions[0] == MovementDirection::Stopped {
+        crate::global::math::Abs(dy)
+    } else {
+        crate::global::math::Abs(dx)
+    };
+    let mut last = from;
     for step in 0..=count {
-        let point=std::array::from_fn(|i|crate::numeric::truncate_i32(crate::random::interpolate_range(from[i] as f32,end[i] as f32,step,count)));
-        if !can_move(point) {break;}last=point;
+        let point =
+            std::array::from_fn(|i| GetUniformVelocity(from[i] as f32, end[i] as f32, step, count));
+        if !can_move(point) {
+            break;
+        }
+        last = point;
     }
     last
 }
@@ -40,26 +71,45 @@ impl Warp {
     }
     /// 原常量只由技能三装入，独立云与Decoy各自走公共对象/图形生命周期。
     pub fn load(&mut self,a:&Archive,r:&CharacterRuntime)->Result<()> {
-        if r.skills.skills.get(&3).is_some_and(|s|s.level>0) {
+        if GetSkillLevel(&r.skills, 3) > 0 {
             self.resources=Some(Resources{cloud:EffectClip::load(a,"character/mage/effect/animation/warpcloud.ani")?,decoy:ObjectDefinition::load(a,23001)?.into()});
         }Ok(())
     }
     /// 73FBDD的四种异常门在匹配前更新原允许位；实际角色脚印和场景物件共用地图检查。
-    pub fn prepare_input(&mut self,r:&mut CharacterRuntime,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision],modifier:&mut SkillModifierChain)->Result<()> {
-        let allowed=matches!(r.action.state,CharacterState::Damage|CharacterState::Knockback) && !r.hp.dead
-            && ![ActiveStatus::Sleep,ActiveStatus::Hold,ActiveStatus::Freeze,ActiveStatus::Stun].into_iter().any(|s|r.has_active_status(s));
+    pub fn prepare_input(
+        &mut self,
+        r: &mut CharacterRuntime,
+        map: Option<&CNRDMap>,
+        objects: &[PassiveObjectCollision],
+        modifier: &mut SkillModifierChain,
+    ) -> Result<()> {
+        let allowed = matches!(
+            GetState(&r.action),
+            CharacterState::Damage | CharacterState::Knockback
+        ) && !r.hp.dead
+            && ![
+                ActiveStatus::Sleep,
+                ActiveStatus::Hold,
+                ActiveStatus::Freeze,
+                ActiveStatus::Stun,
+            ]
+            .into_iter()
+            .any(|s| IsValidActiveStatus(r, s));
         // 5A1D70 在受击状态入口抽取一次。734690 仍检查技能、费用和有效落点。
-        if self.checked!=Some(r.resources.equipment_state_entries) {
-            self.checked=Some(r.resources.equipment_state_entries);
-            self.automatic=allowed && r.controlling && r.has_weapon_effect(33636) && r.damage.random_value()%100<3;
+        if self.checked != Some(r.resources.equipment_state_entries) {
+            self.checked = Some(r.resources.equipment_state_entries);
+            self.automatic = allowed
+                && IsMyControlObject(r)
+                && r.has_weapon_effect(33636)
+                && r.damage.random_value() % 100 < 3;
         }
-        let distance=r.skills.skills.get(&3).filter(|s|s.level>0).map(|s|s.static_data(1,Some(modifier)));
+        let distance=GetSkill(&r.skills, 3).filter(|s|s.level>0).map(|s|GetIntData(s, 1,Some(modifier)));
         self.target=distance.filter(|_|allowed).map(|distance| {
             let from=r.position();let foot=r.collision_footprint();
-            destination([from[0],from[1]],r.resources.input_directions,r.resources.facing,distance,|[x,y]|
-                map.is_none_or(|map|map.can_place_character(&crate::world::CollisionFootprint{position:[x,y,0],..foot},r.floating_height,objects)))
+            destination([from[0],from[1]],r.resources.input_directions,GetDirection(&r.resources),distance,|[x,y]|
+                map.is_none_or(|map|IsMovablePosCollisionObject(map, &crate::world::CollisionFootprint{position:[x,y,0],..foot},r.floating_height,objects)))
         });
-        if let Some(s)=r.skills.skills.get_mut(&3) {s.set_enabled_for_state(allowed,&mut r.checker)?;}
+        if let Some(s)=r.skills.skills.get_mut(&3) {s.setCommandEnable(allowed,&mut r.checker)?;}
         Ok(())
     }
     /// 原外层与734690各调用一次+78C；两次真实4EE9E0在19本机队列回放前完成，第二次失败保留首次费用。
@@ -70,10 +120,10 @@ impl Warp {
         if !auto && input.match_skill(3)?.is_none() {return Ok(false)}
         let options=SkillUseOptions{show_alerts:!auto,consume_mp:true,consume_items:true};
         if (!auto && !input.use_skill(3,options)?) || !input.use_skill(3,options)? {return Ok(false)}
-        let s=input.skills.skills.get(&3).context("missing WarpOnDamage skill")?;
+        let s=GetSkill(input.skills, 3).context("missing WarpOnDamage skill")?;
         let modifier=&mut input.environment.modifier;
-        let args=vec![3,x,y,s.static_data(0,Some(modifier)),s.level_data(0,s.level,Some(modifier)),s.level];
-        Ok(queue.request(CharacterState::for_job(super::MageState::WarpOnDamage),args,3,true,false))
+        let args=vec![3,x,y,GetIntData(s, 0,Some(modifier)),GetLevelData(s, 0,s.level,Some(modifier)),s.level];
+        Ok(AddSetStatePacketActiveObject(queue, CharacterState::for_job(super::MageState::WarpOnDamage),args,3,true))
     }
     /// 74485B先在旧位置创建云和Decoy，再落到地面，保护500ms与状态时长分别由原参数控制。
     pub fn enter(&mut self,r:&mut CharacterRuntime,entry:ActionEntryRequest,modifier:&mut SkillModifierChain,world:&mut ObjectWorld)->Result<bool> {
@@ -81,24 +131,50 @@ impl Warp {
         let [3,x,y,protection,duration,level]=entry.arguments.as_slice() else{anyhow::bail!("invalid WarpOnDamage arguments")};
         ensure!(*protection>=0 && *duration>=0 && *level>0,"invalid WarpOnDamage times");
         let resources=self.resources.as_ref().context("WarpOnDamage not loaded")?;
-        let now=r.resources.now_ms;let position=r.position();let right=r.resources.facing==MovementDirection::Right;
-        world.effects.push(resources.cloud.independent(now,[position[0],position[1]+1,position[2]],right)?);
+        let now=r.resources.now_ms;let position=r.position();let right=GetDirection(&r.resources)==MovementDirection::Right;
+        world.effects.push(resources.cloud.CreateDrawOnlyObject(now,[position[0],position[1]+1,position[2]],right)?);
         let allowed=world.permits_creation(r.network_identity.map(crate::action::Key::Character),resources.decoy.index);
-        self.expected=(!r.controlling && allowed).then_some((*level,right));
-        if r.controlling && allowed {
+        self.expected=(!IsMyControlObject(r) && allowed).then_some((*level,right));
+        if IsMyControlObject(r) && allowed {
             self.spawn(r,modifier,world,*level,[position[0],position[1],position[2]+50],right,None)?;
         }
-        r.physics.axes[0].position=*x as f32;r.physics.axes[1].position=*y as f32;r.physics.axes[2].position=0.;
-        r.action.set_gravity(GravityMode::WeightAdjusted,0,&mut r.physics,&mut r.resources)?;r.physics.set_velocity(2,0.)?;
-        world.effects.push(resources.cloud.following(now,r.position(),[0;3],right)?);
-        r.start_defense_event(DefenseEvent::DisableDamageBox,*protection)?;
-        r.character.begin_common_entry(r.action.state,&mut r.resources);r.action.begin_common_entry(&mut r.resources);
-        let body=r.resources.motions.body_motion(ActionMotion::Waiting,0).context("Warp waiting motion missing")?;
-        r.resources.motions.select_body(Some(body))?;r.resources.install_attack_info(None)?;
-        crate::character::action_entry::CommonActionState::zero_axes(&mut r.movement,&mut r.physics)?;
-        r.movement.set_rates([0;2],[1000;2],[1.;2],&mut r.physics,&mut r.resources)?;
-        basic::finish_motion(r,entry.clone())?;r.resources.play("PHASE_SHIFT");r.resources.play("WZ_PHASE_SHIFT");
-        self.duration=Some(*duration);Ok(true)
+        r.physics.axes[0].position = *x as f32;
+        r.physics.axes[1].position = *y as f32;
+        r.physics.axes[2].position = 0.;
+        r.action.SetZAccel(
+            GravityMode::WeightAdjusted,
+            0,
+            &mut r.physics,
+            &mut r.resources,
+        )?;
+        SetZVelocity(&mut r.physics, 0.)?;
+        world.effects.push(
+            resources
+                .cloud
+                .AddDrawOnlyAniFromParent(now, r.position(), [0; 3], right)?,
+        );
+        r.start_defense_event(DefenseEvent::DisableDamageBox, *protection)?;
+        r.character
+            .begin_common_entry(GetState(&r.action), &mut r.resources);
+        r.action.begin_common_entry(&mut r.resources);
+        let body = r
+            .resources
+            .motions
+            .body_motion(ActionMotion::Waiting, 0)
+            .context("Warp waiting motion missing")?;
+        r.resources.motions.setCurrentAnimation(Some(body))?;
+        r.resources.install_attack_info(None)?;
+        crate::character::action_entry::CommonActionState::zero_axes(
+            &mut r.movement,
+            &mut r.physics,
+        )?;
+        r.movement
+            .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+        basic::finish_motion(r, entry.clone())?;
+        r.resources.play("PHASE_SHIFT");
+        r.resources.play("WZ_PHASE_SHIFT");
+        self.duration = Some(*duration);
+        Ok(true)
     }
     /// 使用原静止15，构造等级是状态21保存的技能等级，不以角色等级代替。
     fn spawn(&self,r:&CharacterRuntime,modifier:&mut SkillModifierChain,world:&mut ObjectWorld,level:i32,position:[i32;3],right:bool,peer:Option<[u16;2]>)->Result<()> {
@@ -112,16 +188,16 @@ impl Warp {
     /// 94500B只能核销本次状态入口保存的原构造等级与朝向，早包和重复UID不产生第二个诱饵。
     pub fn receive<const N:usize>(&mut self,r:&CharacterRuntime,modifier:&mut SkillModifierChain,world:&mut ObjectWorld,p:&StationaryObjectPacket<N>,seat:u8)->Result<bool> {
         let Some((level,right))=self.expected else{return Ok(false)};
-        if r.controlling || N!=0 || p.index!=23001 || p.owner.is_none() || p.owner!=r.network_identity || p.parameter!=level || p.direction!=right.into()
+        if IsMyControlObject(r) || N!=0 || p.index!=23001 || p.owner.is_none() || p.owner!=r.network_identity || p.parameter!=level || p.direction!=right.into()
             || p.owner==Some(p.identity) || !world.permits_creation(p.owner.map(crate::action::Key::Character),u32::from(p.index))
             || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX || p.position[2]<50 || world.instances.iter().any(|o|o.network_identity()==Some(p.identity)) {return Ok(false)}
         self.spawn(r,modifier,world,level,p.position.map(i32::from),right,Some(p.identity))?;self.expected=None;Ok(true)
     }
     /// 73FCA1使用独立状态时钟，控制端到时请求站立，不等待静止主体ANI播放结束。
     pub fn advance(&mut self,r:&mut CharacterRuntime) {
-        if r.action.state.job::<super::MageState>()==Some(super::MageState::WarpOnDamage) && r.controlling
-            && self.duration.is_some_and(|duration|r.resources.now_ms.wrapping_sub(r.resources.state_started_ms)>=duration) {
-            r.queue.request(CharacterState::Standing,vec![],0,true,false);
+        if GetState(&r.action).job::<super::MageState>()==Some(super::MageState::WarpOnDamage) && IsMyControlObject(r)
+            && self.duration.is_some_and(|duration|r.resources.GetStateTimer()>=duration) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing,vec![],0,true);
         }
     }
 }

@@ -1,7 +1,14 @@
 //! CNMage 的独立动作与原施放辅助对象；职业编号只在各自状态边界解释。
+use crate::global::animation::{
+    CreateAnimation, GetCurrentFrameIndex, GetCustomAni, ProcAnimation, Rewind,
+};
+use crate::global::attack::GetCurrentAttackBonusRate;
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{MageState,caster::Caster,powder::Powder};
 use crate::{
-    character::{StateRequestQueue,action_entry::{ActionEntryRequest,ActionMotion,CommonActionState},
+    character::{StateRequestQueue,action_entry::{ActionEntryRequest,CommonActionState},
         actions::CommonActionControl,motion_player::AttackSelection,movement::MovementDirection,
         player_skill_environment::PlayerSkillEnvironment,runtime::CharacterRuntime,
         skill_availability::{BasicCommand,SkillAvailabilityAccess,SkillAvailabilityState},skill_control::PlayerSkillControl,
@@ -66,12 +73,22 @@ pub(super) fn availability(s:&SkillAvailabilityState,access:&mut impl SkillAvail
 }
 
 /// 744BCE 在已安装攻击的百分比上追加，再以最终百分比归一固定攻击力；速度到存储时才回写单精度。
-pub(super) fn thrust_parameters(info:&mut crate::attack::AttackInfo,skill:&crate::skill::CNRDSkill,
-    modifier:&mut SkillModifierChain)->Result<f32> {
-    info.damage_bonus=info.damage_bonus.wrapping_add(skill.attack_percent(0,Some(modifier)).wrapping_sub(100));
-    let fixed=skill.fixed_damage(2,Some(modifier));
-    info.damage=fixed.wrapping_mul(100).checked_div(info.damage_bonus.wrapping_add(100)).context("invalid Thrust damage ratio")? as f32;
-    Ok((1.+f64::from(skill.level_data(1,skill.level,Some(modifier)))*f64::from(0.001_f32)) as f32)
+pub(super) fn thrust_parameters(
+    info: &mut crate::attack::AttackInfo,
+    skill: &crate::skill::CNRDSkill,
+    modifier: &mut SkillModifierChain,
+) -> Result<f32> {
+    info.damage_bonus = GetCurrentAttackBonusRate(info)
+        .wrapping_add(GetAttackBonusRate(skill, 0, Some(modifier)).wrapping_sub(100));
+    let fixed = GetPower(skill, 2, Some(modifier));
+    info.damage = fixed
+        .wrapping_mul(100)
+        .checked_div(GetCurrentAttackBonusRate(info).wrapping_add(100))
+        .context("invalid Thrust damage ratio")? as f32;
+    Ok(
+        (1. + f64::from(GetLevelData(skill, 1, skill.level, Some(modifier))) * f64::from(0.001_f32))
+            as f32,
+    )
 }
 
 #[derive(Default)]
@@ -119,19 +136,19 @@ impl Mage {
         self.warp.load(a,r)?;
         self.melee.load(a,r,effects,&mut self.caster)?;
         for skill in super::caster::SPELLS {
-            if r.skills.skills.get(&skill).is_some_and(|s|s.level>0) {
+            if GetSkillLevel(&r.skills, skill) > 0 {
                 let motion=super::caster::spell_motion(skill)?;
                 crate::character::casting::Casting::load_pair(a,r,motion)?;
             }
         }
-        if r.skills.skills.get(&4).is_some_and(|s|s.level>0) && self.thrust.is_none() {
+        if GetSkillLevel(&r.skills, 4) > 0 && self.thrust.is_none() {
             for motion in [1,29] {r.resources.motions.load_extra(a,motion,r.resources.now_ms)?;}
             let attack=r.resources.load_attack(a,AttackSelection::Extra(0))?.context("missing Thrust attack")?;
             let start=effects.animations.len();
             for (path,layer) in [("character/mage/effect/animation/thrustunder.ani",-1),("character/mage/effect/animation/thrustover.ani",1)] {
                 let clip=crate::animation::AnimationClip::from_animation(&dnf_pvf::ani::Animation::parse(&a.read(path)?)?)?;
                 effects.animations.push(EffectAnimation {variation:None,ground:false,alpha:None,layer,path:path.into(),
-                    animation:crate::animation::CNRDAnimation::new(Arc::new(clip),r.resources.now_ms)?,attached:false,offset:[0;2],scale:1.});
+                    animation:CreateAnimation(Arc::new(clip),r.resources.now_ms)?,attached:false,offset:[0;2],scale:1.});
             }
             self.thrust=Some((attack,start..effects.animations.len()));
         }
@@ -183,36 +200,53 @@ impl Mage {
         let (attack,layers)=self.thrust.as_ref().context("Thrust not loaded")?;
         let motion=if super::powder::kind(r,weapon).is_some(){29}else{1};
         basic::begin_motion(r,motion,*attack)?;
-        let skill=r.skills.skills.get(&4).context("Thrust skill missing")?;
+        let skill=GetSkill(&r.skills, 4).context("Thrust skill missing")?;
         let speed=thrust_parameters(&mut r.resources.motions.attack,skill,modifier)?;
         CommonActionState::zero_axes(&mut r.movement,&mut r.physics)?;
-        r.movement.set_rates([2;2],[1000;2],[speed;2],&mut r.physics,&mut r.resources)?;
+        r.movement.SetStaticSpeedInfo([2;2],[1000;2],[speed;2],&mut r.physics,&mut r.resources)?;
         basic::directions(r,[MovementDirection::Stopped;2])?;
         basic::finish_motion(r,entry)?;
-        let body=r.resources.motions.body_motion(ActionMotion::Extra,motion).context("Thrust body missing")?;
+        let body=GetCustomAni(&r.resources.motions, motion).context("Thrust body missing")?;
         let extent=r.resources.motions.weapon_attack_extent(body,5,true);
         for layer in &mut effects.animations[layers.clone()] {
-            layer.animation.restart(r.resources.now_ms)?;
-            layer.animation.advance(r.resources.now_ms)?;
+            Rewind(&mut layer.animation, r.resources.now_ms)?;
+            ProcAnimation(&mut layer.animation, r.resources.now_ms)?;
             layer.attached=true;layer.offset=[extent-5,-41];
         }
         r.resources.play("R_WZ_PRICK");self.thrust_sound=false;
         Ok(true)
     }
     /// 原所有攻击动作都在基础入口结束后调用同一个粉末修改器。
-    pub fn after_entry(&mut self,r:&mut CharacterRuntime,weapon:WeaponSubType,modifier:&mut SkillModifierChain,effects:&mut PlayerEffects)->Result<()> {
-        self.mobile_rates(r,modifier)?;
-        self.chaser.after_entry(r,effects);
-        self.pierce.clear_if_left(r,effects)?;
-        self.devices.clear_if_left(r,effects)?;
-        self.battle.after_entry(r,effects)?;
-        self.teana.after_entry(r,modifier,effects,&mut self.chaser)?;
-        self.melee.clear_if_left(r,effects,&self.caster)?;
-        if r.action.state.job::<MageState>()!=Some(MageState::Thrust) && let Some((_,range))=&self.thrust {
-            for effect in &mut effects.animations[range.clone()] {effect.attached=false;}
+    pub fn after_entry(
+        &mut self,
+        r: &mut CharacterRuntime,
+        weapon: WeaponSubType,
+        modifier: &mut SkillModifierChain,
+        effects: &mut PlayerEffects,
+    ) -> Result<()> {
+        self.mobile_rates(r, modifier)?;
+        self.chaser.after_entry(r, effects);
+        self.pierce.clear_if_left(r, effects)?;
+        self.devices.clear_if_left(r, effects)?;
+        self.battle.after_entry(r, effects)?;
+        self.teana
+            .after_entry(r, modifier, effects, &mut self.chaser)?;
+        self.melee.clear_if_left(r, effects, &self.caster)?;
+        if GetState(&r.action).job::<MageState>() != Some(MageState::Thrust)
+            && let Some((_, range)) = &self.thrust
+        {
+            for effect in &mut effects.animations[range.clone()] {
+                effect.attached = false;
+            }
         }
-        if r.action.state==CharacterState::Buff {
-            if let Some(skill)=r.common_skills.preparing_skill().filter(|s|matches!(s,89|90)) {self.powder.begin(r,skill);}
+        if GetState(&r.action) == CharacterState::Buff {
+            if let Some(skill) = r
+                .common_skills
+                .preparing_skill()
+                .filter(|s| matches!(s, 89 | 90))
+            {
+                self.powder.begin(r, skill);
+            }
         }
         if super::battle_mage::teana::active(r){return Ok(());}
         self.powder.enter_attack(r,weapon,modifier,effects)
@@ -235,13 +269,26 @@ impl Mage {
         self.chaser.advance(r,effects,world,modifier)?;
         self.teana.advance(r,modifier,effects,world,&mut self.chaser)?;
         self.warp.advance(r);
-        if r.action.state.job::<MageState>()==Some(MageState::Thrust) {
-            if let Some(m)=r.resources.motions.motion_snapshot() {
-                if m.frame>3 && !self.thrust_sound {
-                    let sound=if super::powder::kind(r,weapon).is_some(){r.resources.weapon_sound(0)}else{"PRICK".into()};
-                    r.resources.play(&sound);self.thrust_sound=true;
+        if GetState(&r.action).job::<MageState>() == Some(MageState::Thrust) {
+            if let Some(m) = r.resources.motions.motion_snapshot() {
+                if GetCurrentFrameIndex(&m) > 3 && !self.thrust_sound {
+                    let sound = if super::powder::kind(r, weapon).is_some() {
+                        r.resources.weapon_sound(0)
+                    } else {
+                        "PRICK".into()
+                    };
+                    r.resources.play(&sound);
+                    self.thrust_sound = true;
                 }
-                if m.finished && r.controlling {r.queue.request(CharacterState::Standing,vec![],0,true,false);}
+                if m.finished && IsMyControlObject(r) {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
+                }
             }
         }
         Ok(())

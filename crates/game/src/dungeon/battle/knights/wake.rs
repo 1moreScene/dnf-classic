@@ -1,4 +1,5 @@
 //! CNSoldier +6F8 的起身、首次接触、同族通知与领主移除回调。
+use crate::global::animation::{AnimationSetPause, CreateAnimation, IsEnd, IsPause, ProcAnimation};
 use super::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,7 +38,7 @@ impl Monster {
                 distance: p.distance,
             });
             self.set_extra(0, now, &mut vec![])?;
-            self.animation.set_paused(true, now)?;
+            AnimationSetPause(&mut self.animation, true, now)?;
             return Ok(());
         }
         let Some(p) = self.data.knight.as_ref() else {
@@ -62,7 +63,7 @@ impl Monster {
         if start != Start::Idle {
             self.set_extra(4, now, &mut vec![])?;
             if start != Start::Immediate {
-                self.animation.set_paused(true, now)?;
+                AnimationSetPause(&mut self.animation, true, now)?;
             }
         }
         Ok(())
@@ -139,17 +140,17 @@ impl Monster {
         let k = self.wake.as_mut().unwrap();
         if !k.wake_playing {
             if k.wake_at.is_none_or(|at| now.wrapping_sub(at) < 0) {
-                if !self.animation.is_paused() {
+                if !IsPause(&self.animation) {
                     self.advance_body(now)?;
                 }
                 return Ok(true);
             }
             k.wake_playing = true;
-            self.animation.set_paused(false, now)?;
+            AnimationSetPause(&mut self.animation, false, now)?;
             return Ok(true);
         }
         self.advance_body(now)?;
-        if !self.animation.finished {
+        if !IsEnd(&self.animation) {
             return Ok(true);
         }
         self.wake = None;
@@ -181,8 +182,8 @@ impl Monster {
         );
         self.state_changed = true;
         self.attack_motion.extra = None;
-        self.animation = CNRDAnimation::new(self.data.idle.clip.clone(), now)?;
-        self.animation.advance(now)?;
+        self.animation = CreateAnimation(self.data.idle.clip.clone(), now)?;
+        ProcAnimation(&mut self.animation, now)?;
         self.refresh_instance_clip();
         self.native.sounds.push("R_EXPELLER_ALIVE");
         Ok(false)

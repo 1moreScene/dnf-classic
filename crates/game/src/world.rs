@@ -1,4 +1,5 @@
 //! 原 CNRDMap 通行消费者；脚本声明、图块网格与对象足迹共用，职业不参与地图规则。
+use crate::global::motion::IsMovablePosCollisionObject;
 use anyhow::{Result, ensure};
 use dnf_pvf::{
     Archive,
@@ -77,9 +78,13 @@ impl CNRDMap {
         height: i32,
     ) -> Option<[i32; 2]> {
         let [x, y, _] = actor.position;
-        Self::find_position([x, y], 200, |x, y| {
-            self.can_place_character(
-                &CollisionFootprint { position: [x, y, 0], ..actor },
+        crate::global::motion::SimpleMoveToNearMovablePos([x, y], 200, |x, y| {
+            IsMovablePosCollisionObject(
+                self,
+                &CollisionFootprint {
+                    position: [x, y, 0],
+                    ..actor
+                },
                 height,
                 &[],
             )
@@ -146,7 +151,8 @@ impl CNRDMap {
     pub fn drop_position(&self, point: [i32; 2], landed: bool) -> Option<[i32; 2]> {
         let (limit, step) = if landed { (300, 5) } else { (320, 3) };
         Self::find_position_step(point, limit, step, |x, y| {
-            self.can_place_character(
+            IsMovablePosCollisionObject(
+                self,
                 &CollisionFootprint {
                     position: [x, y, 0],
                     width: 1,
@@ -177,7 +183,7 @@ impl CNRDMap {
                 for u in [dx, -dx].into_iter().take(if dx == 0 { 1 } else { 2 }) {
                     for v in [dy, -dy].into_iter().take(if dy == 0 { 1 } else { 2 }) {
                         actor.position = [x + u, y + v, z];
-                        if self.can_place_character(&actor, height, &[]) {
+                        if IsMovablePosCollisionObject(self, &actor, height, &[]) {
                             return actor.position;
                         }
                     }
@@ -264,7 +270,7 @@ impl CNRDMap {
     /// 原 4905E0：先查受限对象中心边界；虚拟区域覆盖格子判定，否则含末端格子扫描足迹。
     fn can_place_on_tiles(&self, object: &CollisionFootprint, floating_height: i32) -> bool {
         let [x, y, _] = object.position;
-        if object.bounded_by_map && !self.contains_position([x, y]) {
+        if object.bounded_by_map && !crate::global::motion::IsinMapArea(self, [x, y]) {
             return false;
         }
         if object.width == 0 && object.depth == 0 {

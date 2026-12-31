@@ -110,7 +110,7 @@ fn fighter_brawler_strikes_input_and_cancel() -> Result<()> {
                 "{id} 指令 {command}"
             );
             costs.push(before - a.usage.mp.value);
-            assert!(a.runtime.skills.skills[&id].is_in_cool_time(100));
+            assert!(a.runtime.skills.skills[&id].isInCoolTime(100));
             a.leave_room_objects(120)?;
             assert_eq!(a.runtime.action.state, CharacterState::Standing);
             assert!(!a.effects.animations.iter().any(|e| e.attached));
@@ -417,7 +417,7 @@ fn fighter_brawler_strikes_weapons() -> Result<()> {
             },
         )?;
         a.change_weapon(&pvf, &doc, eq.weapon_index()?)?;
-        assert_eq!(a.weapon_sub_type(), row["kind"].as_i64().unwrap() as i32);
+        assert_eq!(a.getWeaponSubType(), row["kind"].as_i64().unwrap() as i32);
         a.runtime.attributes = a.runtime.growth_attributes(&pvf, 60, 3)?;
         eq.install_modifiers(&mut a.skill_environment.modifier);
         a.install_skills_with_equipment(
@@ -523,7 +523,7 @@ fn fighter_brawler_strikes_pull_and_release() -> Result<()> {
             .context("未发出束缚")?;
         assert!(remote.runtime.receive_active_status(&packet, source)?);
         let body = a.runtime.resources.current_motion().unwrap().1;
-        let (start, end) = (body.frame_time_ms(7), body.frame_time_ms(8));
+        let (start, end) = (body.GetFrameStartTime(7), body.GetFrameStartTime(8));
         assert!(end > start);
         for now in [1, start, (start + end) / 2, end] {
             a.update(now, &Default::default(), None)?;

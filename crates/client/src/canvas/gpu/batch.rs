@@ -249,7 +249,7 @@ impl Batch {
                 };
                 data[4] = [
                     u32::from_le_bytes(style.rgba),
-                    tint.map_or(0, |[r, g, b]| u32::from_le_bytes([r, g, b, 255])),
+                    tint.map_or(0, |[r, g, b]| crate::global::draw::RGB(r.into(), g.into(), b.into())),
                     if *outline != 0 { 2 } else { style.effect as u32 },
                     (u32::from(*outline) << 16) | (flip << 8) | u32::from(style.alpha_ref),
                 ];

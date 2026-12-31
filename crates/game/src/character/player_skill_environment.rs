@@ -1,4 +1,5 @@
 //! 本地玩家技能所有者；技能消耗、冷却与输入继续调用公共消费者，输出由传输和界面接入。
+use crate::global::object::getJob;
 use super::{
     input::CharacterInputBindings,
     movement::MovementDirection,
@@ -98,21 +99,32 @@ impl SkillInventory {
 /// 4DB130、4E2470 的角色绘制偏移。独立于受击位移、镜头和对象坐标。
 #[derive(Default)]
 pub struct SkillFailureMotion {
-    started: Option<i32>,
+    timer: crate::timer::CNTimer,
     pub x: i32,
 }
 
 impl SkillFailureMotion {
+    /// 4DB15F 的 12Ch 为失败反馈期限。AI 在调用方跳过，重复失败不重启。
+    fn start(&mut self, now: i32) {
+        const DURATION_MS: i32 = 300;
+        if !self.timer.IsEnable() {
+            self.timer.SetEnable(true);
+            self.timer.Reset();
+            self.timer.Start(DURATION_MS, 0, now);
+        }
+    }
+
     /// 计时中再次失败不会重启。4A2510 在峰值恰为二时不写入新偏移。
     pub fn update(&mut self, now: i32) -> Result<()> {
-        let Some(start) = self.started else {
-            return Ok(());
-        };
-        let elapsed = now.wrapping_sub(start);
-        if elapsed >= 300 {
-            *self = Self::default();
+        if !self.timer.IsEnable() {
             return Ok(());
         }
+        if self.timer.IsTime(now) {
+            self.x = 0;
+            self.timer.SetEnable(false);
+            return Ok(());
+        }
+        let elapsed = self.timer.Get(now);
         let half = 0x25; // 4E24A8 的独立参数。
         let phase = crate::animation::triangle_phase(elapsed as u32 as u64, half)?;
         match 2 * phase / half {
@@ -208,7 +220,7 @@ impl MpEnvironment for PlayerSkillEnvironment {
         self.dead
     }
     /// 最大 MP 来自角色属性。
-    fn maximum_mp(&mut self) -> i32 {
+    fn getMpMax(&mut self) -> i32 {
         self.maximum_mp
     }
     /// BC3B60 检查受体的 MP 减少保护是否已启动。
@@ -240,11 +252,11 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     }
     /// 562450 的 AI 修正表在 APC 实例上存在，空表也代表角色由 AI 控制。
     fn is_ai(&mut self) -> bool {
-        self.modifier.ai.is_some()
+        crate::global::object::IsAiCharacter(self)
     }
     /// 模式来自同一公共技能修正上下文。
     fn game_mode(&mut self) -> i32 {
-        self.modifier.mode
+        crate::global::stage::GetCurrentModuleType(&self.modifier)
     }
     /// 当前环境没有模式四子场景。
     fn mode_four_submode(&mut self) -> i32 {
@@ -256,18 +268,18 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     }
     /// 职业编号由构造者读取所属 CHR 后提供。
     fn job(&mut self) -> i32 {
-        self.job
+        getJob(self)
     }
     /// 查询真正技能实例的冷却截止时刻。
     fn is_in_cool_time(&mut self, skill: &CNRDSkill) -> bool {
-        skill.is_in_cool_time(self.now_ms)
+        skill.isInCoolTime(self.now_ms)
     }
     /// MP 检查和实际扣除分别进入同一数值消费者。
     fn mp_cost(&mut self, skill: &CNRDSkill) -> Result<i32> {
         let reduction = self.cancel_mp.and_then(|(targets, percent)| {
             targets.iter().any(|&(id, _)| id == skill.index).then_some(percent)
         });
-        skill.mp_cost_with_reduction(-1, Some(&mut self.owner()), reduction)
+        skill.getSpendMp(-1, Some(&mut self.owner()), reduction)
     }
     /// 4EEC60 查询 4DD390 启动的 +30A0，不能把它合并进 MP 保护。
     fn item_timer_started(&mut self) -> bool {
@@ -337,9 +349,9 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
         self.outputs.push(PlayerSkillOutput::MpGuide);
     }
     /// 4DB130 在角色更新之后启动，下一次 4EE742 才写入绘制偏移。
-    fn finish_failed_use(&mut self) {
+    fn startCantUseSkillWarning(&mut self) {
         if !self.is_ai() {
-            self.failure_motion.started.get_or_insert(self.now_ms);
+            self.failure_motion.start(self.now_ms);
         }
     }
     /// 非 AI 的 MP 消耗统计保存真实扣除值。
@@ -362,7 +374,7 @@ impl SkillUseEnvironment for PlayerSkillEnvironment {
     }
     /// 发送及日志分别调用共同冷却求值，不能缓存第一次结果。
     fn local_skill_cool_time(&mut self, skill: &CNRDSkill) -> Result<i32> {
-        skill.cool_time(-1, Some(&mut self.owner()))
+        skill.getCoolTime(-1, &mut self.owner())
     }
     /// BD3C60 的返回值是十五位随机数，原接口名保留供机器码探针比较。
     fn channel_time(&mut self) -> i32 {
@@ -396,7 +408,7 @@ impl SkillInputEnvironment for PlayerSkillEnvironment {
     }
     /// 技能管理器根据实际所有者选择快捷栏。
     fn owner_is_ai(&mut self) -> bool {
-        self.modifier.ai.is_some()
+        crate::global::object::IsAiCharacter(self)
     }
     /// 在公共匹配入口返回触摸发动键，供原技能的持续按住逻辑使用。
     fn context_binding(&mut self, index: i32) -> Option<KeyBinding> {
@@ -416,7 +428,7 @@ impl SkillInputEnvironment for PlayerSkillEnvironment {
         let row = match bank {
             SkillShortcutBank::Player => &keys[..6],
             SkillShortcutBank::Extended => &keys[6..],
-            SkillShortcutBank::Ai if self.modifier.ai.is_some()=>&keys[..6],
+            SkillShortcutBank::Ai if crate::global::object::IsAiCharacter(self) => &keys[..6],
             SkillShortcutBank::Ai => anyhow::bail!("AI binding on player"),
         };
         Ok(KeyBinding::keyboard(

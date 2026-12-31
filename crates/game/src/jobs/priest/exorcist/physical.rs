@@ -1,10 +1,15 @@
 //! 76CEBB、76D5B3、76FEC3、77319C、773630。连续动作在原状态中换段，重装独立 ATK 副本。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
+use crate::global::effects::SetShake;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::movement::movement_directions,
-    numeric::truncate_i32,
     passive_object::{ObjectDefinition, Projectile},
-    random::interpolate_range,
 };
 use std::sync::Arc;
 
@@ -42,14 +47,14 @@ impl Objects {
 
 /// 43F720 按整数上下限作插值。BC7400 的截断同技能等级调用者。
 pub(super) fn mix(low: i32, high: i32, n: i32, total: i32) -> i32 {
-    truncate_i32(interpolate_range(low as f32, high as f32, n, total))
+    GetUniformVelocity(low as f32, high as f32, n, total)
 }
 
 /// +668 只接受左右或无方向。跨端应用阶段时不能拿接收者当前输入覆盖发送值。
 fn face(r: &mut CharacterRuntime, v: i32) -> Result<()> {
     match v {
-        0 => r.resources.facing = MovementDirection::Left,
-        1 => r.resources.facing = MovementDirection::Right,
+        0 => crate::global::motion::SetCurrentDirection(MovementDirection::Left, &r.movement, &mut r.resources.facing),
+        1 => crate::global::motion::SetCurrentDirection(MovementDirection::Right, &r.movement, &mut r.resources.facing),
         4 => {}
         _ => anyhow::bail!("invalid horizontal direction"),
     }
@@ -64,7 +69,7 @@ fn axis(
     acceleration: i32,
     input: bool,
 ) -> Result<()> {
-    r.movement.set_axis_parameters(
+    r.movement.SetStaticMoveInfo(
         i,
         MovementAxisControl {
             parameters: MovementAxisParameters {
@@ -98,7 +103,7 @@ impl Exorcist {
         }
         let press = cmd.attack || input.match_skill(self.skill)?.is_some();
         if self.skill == 85 {
-            return Ok(press && q.request(c.state, vec![1], 0, true, false));
+            return Ok(press && AddSetStatePacketActiveObject(q, c.state, vec![1], 0, true));
         }
         if self.skill == 41 {
             if press {
@@ -112,7 +117,13 @@ impl Exorcist {
         if cmd.jump
             && input.static_skill_data(self.skill, if self.skill == 5 { 6 } else { 3 })? == 1
         {
-            return Ok(q.request(CharacterState::Standing, vec![], 0, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                q,
+                CharacterState::Standing,
+                vec![],
+                0,
+                true,
+            ));
         }
         Ok(press)
     }
@@ -195,7 +206,7 @@ impl Exorcist {
             _ => anyhow::bail!("invalid exorcist action arguments"),
         };
         ensure!(
-            learned(r, id) && !r.skill_effects.priest_13,
+            learned(r, id) && r.resources.motions.isCarryWeapon(),
             "unavailable priest weapon action"
         );
         ensure!(
@@ -234,7 +245,10 @@ impl Exorcist {
         let m = &mut env.modifier;
         let skill = &r.skills.skills[&id];
         if let Some(col) = column {
-            r.resources.motions.attack.damage_bonus = skill.attack_percent(col, Some(m)) - 100;
+            SetCurrentAttackBonusRate(
+                &mut r.resources.motions.attack,
+                GetAttackBonusRate(skill, col, Some(m)) - 100,
+            );
         }
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         let stopped = MovementDirection::Stopped;
@@ -244,7 +258,7 @@ impl Exorcist {
         match (id, phase) {
             (5, 0) => r.resources.play("PR_SPIN"),
             (5, 1) => {
-                let speeds = [skill.static_data(0, Some(m)), skill.static_data(1, Some(m))];
+                let speeds = [GetIntData(skill, 0, Some(m)), GetIntData(skill, 1, Some(m))];
                 for (i, speed) in speeds.into_iter().enumerate() {
                     axis(r, i, speed, 0, true)?;
                 }
@@ -253,7 +267,7 @@ impl Exorcist {
             }
             (5, 2) => {
                 ensure!(
-                    args[1] <= skill.static_data(5, Some(m)).max(100),
+                    args[1] <= crate::global::skill::GetIntData(skill, 5, Some(m)).max(100),
                     "invalid swing speed"
                 );
                 multiplier = args[1] as f32 * 0.01;
@@ -266,15 +280,15 @@ impl Exorcist {
                 r.resources.play("NANK_FLASH_01");
             }
             (49, 1) => {
-                multiplier = skill.static_data(2, Some(m)) as f32 * 0.01;
+                multiplier = GetIntData(skill, 2, Some(m)) as f32 * 0.01;
                 face(r, args[1])?;
             }
             (85, 0) => {
-                self.gale_armor = skill.static_data(2, Some(m)) == 1;
-                let speed = skill.static_data(0, Some(m));
-                let decel = skill.static_data(1, Some(m));
+                self.gale_armor = GetIntData(skill, 2, Some(m)) == 1;
+                let speed = GetIntData(skill, 0, Some(m));
+                let decel = GetIntData(skill, 1, Some(m));
                 axis(r, 0, speed, decel, false)?;
-                directions[0] = r.resources.facing;
+                directions[0] = GetDirection(&r.resources);
                 r.resources.play("PR_RWIND");
             }
             (85, 1) => {
@@ -288,15 +302,15 @@ impl Exorcist {
                     .find(|s| s.status == 0x12)
                 {
                     slot.status = crate::character::active_status::ActiveStatus::Stun as i32;
-                    slot.probability = skill.level_data(2, skill.level, Some(m)) as f32 * 0.1;
-                    slot.level = skill.level_data(3, skill.level, Some(m));
-                    slot.duration = skill.level_data(4, skill.level, Some(m));
+                    slot.probability = GetLevelData(skill, 2, skill.level, Some(m)) as f32 * 0.1;
+                    slot.level = GetLevelData(skill, 3, skill.level, Some(m));
+                    slot.duration = GetLevelData(skill, 4, skill.level, Some(m));
                 }
             }
             (50, _) => self.throw_enter(r, env, args)?,
             _ => {}
         }
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             rates,
             [1000; 2],
             [1., multiplier],
@@ -306,7 +320,7 @@ impl Exorcist {
         basic::directions(r, directions)?;
         basic::finish_motion(r, e)?;
         // 确认后立刻给接收席一次创建许可，防止同一数据报内的 15 先于本地命中帧。
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             if id == 49 && phase == 1 {
                 self.shock(r, env, w, weapon)?;
             }
@@ -350,7 +364,7 @@ impl Exorcist {
             }
             85 => {
                 if self.gale_armor {
-                    r.resources.motions.set_damage_type_override(Some(1), now)?;
+                    SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                 }
                 let scale = if phase == 0 {
                     1.
@@ -389,22 +403,22 @@ impl Exorcist {
         let m = &mut env.modifier;
         let now = r.resources.now_ms;
         let rate = self.repeat.integer(now, 1000.);
-        let limit = skill.static_data(if id == 5 { 2 } else { 0 }, Some(m)) * 1000;
+        let limit = GetIntData(skill, if id == 5 { 2 } else { 0 }, Some(m)) * 1000;
         let count = mix(
-            skill.level_data(2, skill.level, Some(m)),
-            skill.level_data(3, skill.level, Some(m)),
+            GetLevelData(skill, 2, skill.level, Some(m)),
+            GetLevelData(skill, 3, skill.level, Some(m)),
             rate,
             limit,
         );
         let dir = movement_directions(&r.checker, false)[0] as i32;
-        let mut speed = |col| mix(100, skill.static_data(col, Some(m)), rate, limit);
+        let mut speed = |col| mix(100, GetIntData(skill, col, Some(m)), rate, limit);
         if self.hits >= count {
             let args = if id == 5 {
                 vec![2, speed(5)]
             } else {
                 vec![1, dir]
             };
-            r.queue.request(r.action.state, args, 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), args, 0, true);
         } else {
             let (animation, movement) = if id == 5 {
                 (speed(3), speed(4))
@@ -435,7 +449,7 @@ impl Exorcist {
         }
         basic::select_extra_motion(r, if swing { 5 } else { 30 })?;
         r.resources.motions.hit_history.reset_for_attack();
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [if swing { 1 } else { 2 }, 2],
             [1000; 2],
             [movement as f32 * 0.01, animation as f32 * 0.01],
@@ -458,9 +472,7 @@ impl Exorcist {
         if std::mem::take(&mut self.gale_armor)
             && r.resources.motions.object_damage_type() == Some(1)
         {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
         Ok(())
     }
@@ -482,10 +494,10 @@ impl Exorcist {
         if id == 0 || !self.active(r) {
             return Ok(());
         }
-        if id == 85 && self.phase == 1 && body.frame > 0 && !self.impact {
+        if id == 85 && self.phase == 1 && GetCurrentFrameIndex(&body) > 0 && !self.impact {
             self.impact = true;
             self.clear_gale_armor(r)?;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 fx.zoom(
                     r.resources.now_ms,
                     1.02,
@@ -498,44 +510,46 @@ impl Exorcist {
             r.resources.play(&r.resources.weapon_sound(0));
         }
         match id {
-            41 => return self.advance_home_run(r, env, fx, w, weapon, body.frame, body.finished),
-            50 => return self.advance_throw(r, env, w, held, body.frame, body.finished),
-            49 if !self.emitted && body.frame >= if self.phase == 1 { 9 } else { 2 } => {
+            41 => return self.advance_home_run(r, env, fx, w, weapon, GetCurrentFrameIndex(&body), body.finished),
+            50 => return self.advance_throw(r, env, w, held, GetCurrentFrameIndex(&body), body.finished),
+            49 if !self.emitted && GetCurrentFrameIndex(&body) >= if self.phase == 1 { 9 } else { 2 } => {
                 self.emitted = true;
                 if self.phase == 1 {
-                    if r.controlling {
-                        w.shake_in_view(r.position(), [5, 300]);
+                    if IsMyControlObject(r) {
+                        SetShake(w, r.position(), [5, 300]);
                         self.shock(r, env, w, weapon)?;
                     }
                     r.resources.play("NANK_CRASH_FIN");
                 } else {
                     if let Some(shake) = r.skills.skills[&49].shake_screen(-1) {
-                        w.shake_in_view(r.position(), shake);
+                        SetShake(w, r.position(), shake);
                     }
                     r.resources.play("NANK_CRASH");
                 }
             }
-            88 if !self.emitted && body.frame >= 13 => {
+            88 if !self.emitted && GetCurrentFrameIndex(&body) >= 13 => {
                 self.emitted = true;
                 r.resources.install_attack_info(Some(self.attacks[&52]))?;
                 // 765EBE 换末击后重新查询 +6B8(1)，不能沿用第零帧的武器声音。
                 r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
-                r.resources.motions.attack.damage_bonus =
-                    r.skills.skills[&88].attack_percent(1, Some(&mut env.modifier)) - 100;
+                SetCurrentAttackBonusRate(
+                    &mut r.resources.motions.attack,
+                    GetAttackBonusRate(&r.skills.skills[&88], 1, Some(&mut env.modifier)) - 100,
+                );
                 r.resources.motions.hit_history.reset_for_attack();
             }
             _ => {}
         }
         // 5E27AB、5E3231 第十五帧撤销附加，不能在第十三帧换攻击时提前松手。
-        if id == 88 && body.frame >= 15 && !self.impact {
+        if id == 88 && GetCurrentFrameIndex(&body) >= 15 && !self.impact {
             self.impact = true;
             self.grab.finish_atomic();
-            if r.controlling {
+            if IsMyControlObject(r) {
                 if let Some(shake) = r.skills.skills[&88].shake_screen(-1) {
-                    w.shake_in_view(r.position(), shake);
+                    SetShake(w, r.position(), shake);
                 }
                 let mut center = r.position();
-                center[0] += if r.resources.facing == MovementDirection::Right {
+                center[0] += if GetDirection(&r.resources) == MovementDirection::Right {
                     140
                 } else {
                     -140
@@ -543,12 +557,12 @@ impl Exorcist {
                 fx.zoom(r.resources.now_ms, 1.05, 50, 0, center, [true, true, true]);
             }
         }
-        if !r.controlling || !body.finished {
+        if !IsMyControlObject(r) || !body.finished {
             return Ok(());
         }
         match (id, self.phase) {
             (5 | 85, 0) => {
-                r.queue.request(r.action.state, vec![1], 0, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), vec![1], 0, true);
             }
             (5, 1) | (49, 0) => self.repeat_stage(r, env, fx, weapon)?,
             (5 | 49 | 85 | 88, _) => stand(r),

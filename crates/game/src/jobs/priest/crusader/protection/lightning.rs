@@ -1,4 +1,7 @@
 //! 5E0790、5E0880 的两种触发共用 5E0480。预警由持有者控制席创建，24012 仍走物件工厂。
+use crate::global::attack::GetAttackType;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower};
 use super::*;
 use crate::{action::Key, jobs::player::PlayerCharacter, random::room_random, skill::CNRDSkill};
 use dnf_protocol::peer::{StationaryObjectPacket, WarningData, passive_network};
@@ -31,22 +34,22 @@ impl Revenge {
     pub(super) fn read(s: &CNRDSkill, m: &mut SkillModifierChain) -> Self {
         let profiles = [0, 1].map(|i| {
             let col = 3 + 5 * i;
-            let probability = s.static_data(i + 2, Some(m)) as f32 * 0.1;
+            let probability = GetIntData(s, i + 2, Some(m)) as f32 * 0.1;
             Profile {
                 chance: truncate_i32(f64::from(probability) * 10.),
-                speed: s.static_data(i + 4, Some(m)),
-                damage: s.fixed_damage(col, Some(m)),
+                speed: GetIntData(s, i + 4, Some(m)),
+                damage: GetPower(s, col, Some(m)),
                 status: [
-                    s.level_data(col + 1, s.level, Some(m)) as f32 * 0.1,
-                    s.level_data(col + 2, s.level, Some(m)) as f32,
-                    s.level_data(col + 3, s.level, Some(m)) as f32,
-                    s.level_data(col + 4, s.level, Some(m)) as f32,
+                    GetLevelData(s, col + 1, s.level, Some(m)) as f32 * 0.1,
+                    GetLevelData(s, col + 2, s.level, Some(m)) as f32,
+                    GetLevelData(s, col + 3, s.level, Some(m)) as f32,
+                    GetLevelData(s, col + 4, s.level, Some(m)) as f32,
                 ],
             }
         });
         Self {
             profiles,
-            interval: s.static_data(6, Some(m)),
+            interval: GetIntData(s, 6, Some(m)),
             last: None,
         }
     }
@@ -124,7 +127,7 @@ impl CharacterRuntime {
         position: [i32; 3],
         seed: u32,
     ) -> Result<()> {
-        if attack.attack_type == 1
+        if GetAttackType(attack) == 1
             && attack.can_counter_attack()
             && self.has_revenge()
             && self.hit_damage_type() != 2
@@ -172,7 +175,7 @@ impl CharacterRuntime {
                 profile,
                 position,
                 owner,
-                right: self.resources.facing == MovementDirection::Right,
+                right: GetDirection(&self.resources) == MovementDirection::Right,
                 time: now,
             });
         }
@@ -195,7 +198,7 @@ impl PlayerCharacter {
         let Some(owner) = r.network_identity else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner != Some(owner)
             || p.index != 48012
             || p.parameter != 1

@@ -1,4 +1,13 @@
 //! CNFighter 的 TryGrab 与 Suplex。试探、指定受体的直击和周围的冲击波各有自己的命中记录。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex,
+    SetCustomRotate,
+};
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState, GetXPos, GetYPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetPower, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::{IsValidActiveStatus, ReleaseActiveStatus};
 use super::FighterState;
 use crate::{
     character::{
@@ -129,7 +138,7 @@ fn wave_data(target: Option<u32>, scale: Option<i32>) -> Vec<u8> {
 
 /// 6E5DA0、6E5DEE…6E5E23 使用等级列一和有效的第十一槽装备。破损和外观均不计入。
 fn wave_damage(r: &CharacterRuntime, modifier: &mut SkillModifierChain) -> i32 {
-    let damage = r.skills.skills[&ID].fixed_damage(1, Some(modifier));
+    let damage = GetPower(&r.skills.skills[&ID], 1, Some(modifier));
     if r.resources.worn_ids[11] == 0x2a7c {
         crate::numeric::truncate_i32(f64::from(damage) * f64::from(1.15_f32))
     } else {
@@ -246,24 +255,24 @@ impl Suplex {
         id: [u16; 2],
         facing: MovementDirection,
     ) {
-        let key = u32::from(id[0]) << 16 | u32::from(id[1]);
+        let key = crate::global::network::GetObjectId(id);
         let back = facing != MovementDirection::Stopped
-            && facing == r.resources.facing
-            && r.skills.skills.get(&10).is_some_and(|s| s.level > 0);
+            && facing == GetDirection(&r.resources)
+            && GetSkillLevel(&r.skills, 10) > 0;
         if let Phase::Try {
             selected,
             expected_back,
             ..
         } = &mut self.phase
             && selected.is_none()
-            && (!r.controlling
+            && (!IsMyControlObject(r)
                 || (r.queue.pending.is_none()
-                    && r.queue.request(
+                    && AddSetStatePacketActiveObject(
+                        &mut r.queue,
                         CharacterState::for_job(FighterState::Suplex),
                         vec![key as i32, i32::from(back)],
                         4,
                         true,
-                        false,
                     )))
         {
             *selected = Some(key);
@@ -287,7 +296,7 @@ impl Suplex {
         if BrawlerGrab::handles(request.state) {
             return self.brawler.accepts(r, request);
         }
-        if !r.skills.skills.get(&ID).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, ID) <= 0 {
             return false;
         }
         match (
@@ -299,7 +308,7 @@ impl Suplex {
                 matches!(
                     self.phase, Phase::Try { selected: Some(id), expected_back, .. }
                         if key as u32 == id && expected_back.is_none_or(|b| b == (flag == 1))
-                ) && (flag == 0 || r.skills.skills.get(&10).is_some_and(|s| s.level > 0))
+                ) && (flag == 0 || GetSkillLevel(&r.skills, 10) > 0)
             }
             _ => false,
         }
@@ -320,13 +329,13 @@ impl Suplex {
         }
         self.trail_clock = 0;
         if entry.state.job::<FighterState>() == Some(FighterState::TryGrab)
-            && r.action.state == CharacterState::Running
+            && GetState(&r.action) == CharacterState::Running
             && quality > 1
-            && r.skills.skills.get(&51).is_some_and(|s| s.level > 0)
+            && GetSkillLevel(&r.skills, 51) > 0
         {
             // 6EE497..6EE4EB 各装备层共享同一采样时钟，退出试探后只保留已采样的残影。
-            use crate::character::action_effects::{FrameAfterimageParameters, FrameAfterimages};
-            effects.frame_afterimages = Some(FrameAfterimages::new(FrameAfterimageParameters {
+            use crate::character::action_effects::FrameAfterimageParameters;
+            effects.frame_afterimages = Some(crate::global::animation::SetParameterOcularSpectrum(FrameAfterimageParameters {
                 duration: 240,
                 interval: 100,
                 rgb_ms: 100,
@@ -342,27 +351,27 @@ impl Suplex {
         }
         let grabbing = entry.state.job::<FighterState>() == Some(FighterState::Suplex);
         let i = usize::from(grabbing);
-        let running = r.action.state == CharacterState::Running;
+        let running = GetState(&r.action) == CharacterState::Running;
         self.back = grabbing && entry.arguments[1] == 1;
         basic::begin_motion(r, 4 + i + usize::from(self.back), self.attacks[i])?;
         r.action.current_attack_skill = ID;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let stopped = MovementDirection::Stopped;
         basic::directions(r, [if grabbing { stopped } else { facing }, stopped])?;
         r.movement
-            .set_rates([1, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([1, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         let skill = &r.skills.skills[&ID];
         if grabbing {
             self.thunder_issued = false;
-            r.action.set_gravity(
+            r.action.SetZAccel(
                 GravityMode::WeightAdjusted,
                 0,
                 &mut r.physics,
                 &mut r.resources,
             )?;
-            let percent = skill.attack_percent(2, Some(modifier));
-            let fixed = skill.fixed_damage(0, Some(modifier));
+            let percent = GetAttackBonusRate(skill, 2, Some(modifier));
+            let fixed = GetPower(skill, 0, Some(modifier));
             let percent = grappler::power(r, modifier, percent, false, true, self.back);
             let fixed = grappler::power(r, modifier, fixed, false, true, self.back);
             basic::set_skill_damage(&mut r.resources.motions.attack, percent, fixed)?;
@@ -373,17 +382,16 @@ impl Suplex {
             self.phase = Phase::Held {
                 target: Some(entry.arguments[0] as u32),
                 facing,
-                protect: skill.static_data(1, Some(modifier)),
+                protect: GetIntData(skill, 1, Some(modifier)),
                 impact: false,
                 struck: false,
                 spawned: false,
             };
-            r.resources
-                .play(if r.skills.skills.get(&22).is_some_and(|s| s.level > 0) {
-                    "FT_SUPLEX_CRASH"
-                } else {
-                    "FT_SUPLEX"
-                });
+            r.resources.play(if GetSkillLevel(&r.skills, 22) > 0 {
+                "FT_SUPLEX_CRASH"
+            } else {
+                "FT_SUPLEX"
+            });
             r.resources.play(if self.back {
                 "G_BACK_SUPLEX_START"
             } else {
@@ -391,7 +399,7 @@ impl Suplex {
             });
             r.resources.play("HOLD");
         } else {
-            let mut duration = skill.static_data(0, Some(modifier));
+            let mut duration = GetIntData(skill, 0, Some(modifier));
             if running {
                 grappler::slide(r, modifier, ID, &mut duration)?;
             }
@@ -414,7 +422,7 @@ impl Suplex {
             }
             return self.holds.leave(r, next, fx);
         }
-        if BrawlerGrab::handles(r.action.state) {
+        if BrawlerGrab::handles(GetState(&r.action)) {
             if !self.brawler.continues(next) {
                 self.guard = None;
             }
@@ -490,7 +498,7 @@ impl Suplex {
         if self.holds.active() {
             return self.holds.follow(r, id, height);
         }
-        if BrawlerGrab::handles(r.action.state) {
+        if BrawlerGrab::handles(GetState(&r.action)) {
             return self.brawler.follow(r, id, height);
         }
         let Phase::Held { target, facing, .. } = self.phase else {
@@ -550,7 +558,7 @@ impl Suplex {
         if self.holds.active() {
             return self.holds.pose(r, height);
         }
-        if BrawlerGrab::handles(r.action.state) {
+        if BrawlerGrab::handles(GetState(&r.action)) {
             return self.brawler.pose(r, height);
         }
         let Phase::Held { facing, .. } = self.phase else {
@@ -566,7 +574,7 @@ impl Suplex {
                 0.
             },
             down: frame >= if self.back { 6 } else { 4 },
-            landing: self.landing_point(r.position()[0], y, height, facing),
+            landing: self.landing_point(GetXPos(r), y, height, facing),
             release_facing: None,
             clear_status: None,
         })
@@ -595,7 +603,7 @@ impl Suplex {
         id: u32,
         y: i32,
     ) -> Option<CollisionBox> {
-        if !r.controlling || !self.strike(id, false) {
+        if !IsMyControlObject(r) || !self.strike(id, false) {
             return None;
         }
         if let Some(p) = self.holds.cannon_point(r, id) {
@@ -608,7 +616,7 @@ impl Suplex {
             .holds
             .group_contact(id)
             .or_else(|| self.follow(r, id, 0))?;
-        Some(CollisionBox::from_bounds([x, y, z, 0, 0, 0]))
+        Some(crate::global::attack::GetBoundRect(x, y, z))
     }
 
     /// 两端都按 5CD7E0 维持姿态，状态九和释放后的状态四只由受体控制端通知。
@@ -625,78 +633,76 @@ impl Suplex {
         }
         if self.target() == Some(id) && !r.hp.dead && !target.runtime.hp.dead {
             if self.held.is_none() {
-                self.release_facing = r.resources.facing;
+                self.release_facing = GetDirection(&r.resources);
                 // 5CBA27、6EFA6E 的解除只在绑定时执行一次，不干涉后续新异常。
                 let t = &mut target.runtime;
                 if let Some(kind) = self
-                    .pose(r, t.position()[1], t.height)
+                    .pose(r, GetYPos(t), t.height)
                     .and_then(|p| p.clear_status)
-                    && t.has_active_status(kind)
+                    && IsValidActiveStatus(t, kind)
                 {
-                    t.remove_active_status(kind, false)?;
+                    ReleaseActiveStatus(t, kind, false)?;
                 }
             }
             Grab::maintain(&mut self.held, target, id, out.as_deref_mut())?;
             let t = &mut target.runtime;
             if let Some(body) = r.resources.motions.motion_snapshot() {
-                if t.action.state == CharacterState::Down {
+                if GetState(&t.action) == CharacterState::Down {
                     if self.guard.is_none() {
                         let guard = Arc::new(());
                         t.skill_effects.grab_guard = Arc::downgrade(&guard);
                         self.guard = Some(guard);
                     }
                     let offset = if self.holds.active() {
-                        self.holds.offset(body.frame, t.height)
+                        self.holds.offset(GetCurrentFrameIndex(&body), t.height)
                     } else if self.brawler.target() == Some(id) {
                         self.brawler
                             .observe(id, t.resources.statuses.abnormal_count());
-                        self.brawler.offset(body.frame, t.height)
+                        self.brawler.offset(GetCurrentFrameIndex(&body), t.height)
                     } else {
-                        hold_offset(self.back, body.frame, t.height, r.height)
+                        hold_offset(self.back, GetCurrentFrameIndex(&body), t.height, r.height)
                     };
                     Grab::follow(r, t, offset)?;
                     if self.same_facing() {
-                        t.resources.facing = r.resources.facing;
+                        t.resources.facing = GetDirection(&r.resources);
                     }
                     let pose = self
-                        .pose(r, t.position()[1], t.height)
+                        .pose(r, GetYPos(t), t.height)
                         .context("missing grab pose")?;
                     let res = &mut t.resources;
-                    res.motions.set_rotation(pose.rotation);
+                    SetCustomRotate(&mut res.motions, pose.rotation);
                     if pose.down
                         && let Some(down) = res.motions.body_motion(ActionMotion::DamageDown, 0)
                     {
-                        let changed = res
-                            .motions
-                            .current()
+                        let changed = GetCurrentAnimation(&res.motions)
                             .is_none_or(|(current, _)| current != down);
                         if changed {
-                            res.motions.select_body(Some(down))?;
+                            res.motions.setCurrentAnimation(Some(down))?;
                         }
-                        if let Some((_, anim)) = res.motions.current() {
+                        if let Some((_, anim)) = GetCurrentAnimation(&res.motions) {
                             let at = self.brawler.frame(r).map(|frame| {
-                                frame.index(anim.clip.frames.len(), t.damage.frames.landing_start)
+                                frame.index(GetAniFrameNumber(anim), t.damage.frames.landing_start)
                             });
-                            if changed || at.is_some_and(|i| anim.frame != Some(i as usize)) {
+                            if changed || at.is_some_and(|i| GetAnimationFrameIndex(anim) != Some(i as usize)) {
                                 res.motions.seek_frame(at.unwrap_or(0), res.now_ms)?;
                                 res.motions.set_paused(true, res.now_ms)?;
                             }
                         }
                     }
                 }
-                return Ok(self.direct(r, id, t.position()[1]));
+                return Ok(self.direct(r, id, GetYPos(t)));
             }
         }
         if let Some(grab) = self.held.take() {
             self.guard = None;
             let t = &mut target.runtime;
-            if t.action.state == CharacterState::Down {
-                t.resources.motions.set_rotation(0.);
+            if GetState(&t.action) == CharacterState::Down {
+                SetCustomRotate(&mut t.resources.motions, 0.);
             }
             let point = (!self.brawler.releasing() && self.holds.release.is_none()).then(|| {
                 self.landing_point(
-                    r.position()[0],
-                    t.position()[1],
+                    GetXPos(r),
+                    GetYPos(t),
                     t.height,
                     self.release_facing,
                 )
@@ -704,13 +710,13 @@ impl Suplex {
             grab.release_at(
                 map,
                 if self.holds.release.is_some() {
-                    r.resources.facing.opposite()
+                    GetOppositeDirection(GetDirection(&r.resources))
                 } else if point.is_none() {
                     MovementDirection::Stopped
                 } else if self.back {
                     self.release_facing
                 } else {
-                    self.release_facing.opposite()
+                    GetOppositeDirection(self.release_facing)
                 },
                 t,
                 self.holds
@@ -721,7 +727,7 @@ impl Suplex {
                 point,
             )?;
             self.brawler.released();
-            if t.controlling {
+            if IsMyControlObject(t) {
                 target.apply_state_notification(out)?;
             }
         }
@@ -810,7 +816,7 @@ impl Suplex {
         else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -857,16 +863,16 @@ impl Suplex {
                 o.destroy()?;
             }
         }
-        if !Self::handles(r.action.state) || r.movement.pause_kind == PauseKind::Full {
+        if !Self::handles(GetState(&r.action)) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        if r.action.state.job::<FighterState>() == Some(FighterState::TryGrab) {
+        if GetState(&r.action).job::<FighterState>() == Some(FighterState::TryGrab) {
             grappler::trail(r, world, &mut self.trail_clock, 50., 250, 40);
         }
         if self.holds.active() {
             return self.holds.advance(r, &mut env.modifier, world, effects);
         }
-        if BrawlerGrab::handles(r.action.state) {
+        if BrawlerGrab::handles(GetState(&r.action)) {
             return self.brawler.advance(r, &mut env.modifier, world, effects);
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
@@ -875,9 +881,7 @@ impl Suplex {
         let done = match &mut self.phase {
             Phase::Idle => false,
             Phase::Try { duration, .. } => {
-                r.resources
-                    .now_ms
-                    .wrapping_sub(r.resources.state_started_ms)
+                r.resources.GetStateTimer()
                     >= *duration
             }
             Phase::Held {
@@ -887,7 +891,7 @@ impl Suplex {
                 facing,
                 ..
             } => {
-                if body.frame == (if self.back { 6 } else { 4 }) && !*impact {
+                if GetCurrentFrameIndex(&body) == (if self.back { 6 } else { 4 }) && !*impact {
                     *impact = true;
                     let (target, right) = (*target, *facing == MovementDirection::Right);
                     let [x, y, z] = r.position();
@@ -906,10 +910,10 @@ impl Suplex {
                             crate::action::Command::Particle(path.into(), [0; 3]),
                         ));
                     }
-                    if r.skills.skills.get(&22).is_some_and(|s| s.level > 0) {
+                    if GetSkillLevel(&r.skills, 22) > 0 {
                         r.resources.play("SUPLEX_CRASH");
                     }
-                    if r.controlling && !*spawned {
+                    if IsMyControlObject(r) && !*spawned {
                         self.shock(
                             r,
                             world,
@@ -928,9 +932,8 @@ impl Suplex {
                 body.finished
             }
         };
-        if done && r.controlling {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if done && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }

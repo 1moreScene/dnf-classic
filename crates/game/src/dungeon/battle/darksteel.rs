@@ -1,4 +1,8 @@
 //! CNDarkSteel 8710E0/871C40的连续波、空中阶段、钢片与云；普通物理和15沿公共来源接口。
+use crate::global::animation::{
+    CreateAnimation, GetAnimationFrameIndex, ProcAnimation, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::motion::SetZVelocityByHeight;
 use super::*;
 use crate::{action::{Candidate,Kind},passive_object::ObjectDefinition,physics::{MotionAxis,BASE_GRAVITY,control::PhysicsControlState}};
 use dnf_protocol::peer::{StationaryObjectPacket,PassiveObjectPacket,ParticleMovement,passive_network};
@@ -40,12 +44,19 @@ impl Monster {
         let _=now;Ok(())
     }
     /// 原+3B0→+FC换本次主体，不改状态八和原槽；附层由+104调用分别管理。
-    fn darksteel_body(&mut self,slot:usize,now:i32)->Result<()> {
-        let m=self.data.darksteel.as_ref().unwrap().motions[slot].clone();self.changed_motion=Some(m.clone());
-        self.animation=CNRDAnimation::new(m.clip.clone(),now)?;self.animation.advance(now)?;self.refresh_instance_clip();Ok(())
+    fn darksteel_body(&mut self, slot: usize, now: i32) -> Result<()> {
+        let m = self.data.darksteel.as_ref().unwrap().motions[slot].clone();
+        self.changed_motion = Some(m.clone());
+        self.animation = CreateAnimation(m.clip.clone(), now)?;
+        ProcAnimation(&mut self.animation, now)?;
+        self.refresh_instance_clip();
+        Ok(())
     }
     /// 4C9620定位同一主体，两个席位按物理上升与落地条件消费一次。
-    fn darksteel_seek(&mut self,frame:i32,now:i32)->Result<()> {self.animation.seek_to_frame(frame,now)?;Ok(())}
+    fn darksteel_seek(&mut self, frame: i32, now: i32) -> Result<()> {
+        SetAnimationCurrentTimeByFrame(&mut self.animation, frame, now)?;
+        Ok(())
+    }
     /// 普通522D60在派生+194之前推进三轴；04接收恢复相同记录，不在接收端重选落点。
     pub(super) fn darksteel_physics(&mut self,map:&CNRDMap,dt:i32)->Result<()> {
         if self.data.darksteel.is_some() && matches!(self.state,State::Attack(i) if self.data.skills[i].index==2) && self.attack_motion.axes.is_some(){self.fly(map,dt)?;}
@@ -64,12 +75,12 @@ impl Monster {
     }
     /// 571010/4931E0只遍历玩家槽，APC和召唤物不进入此次最近玩家落点查询。
     fn darksteel_nearest_player(&self)->Option<Candidate> {
-        self.vapor.scene.iter().filter(|c|matches!(c.kind,Kind::Character(_)) && object_distance(self.position(),c.position)<99999).min_by_key(|c|object_distance(self.position(),c.position)).copied()
+        self.vapor.scene.iter().filter(|c|matches!(c.kind,Kind::Character(_)) && crate::global::motion::GetDistanceObject(self.position(),c.position, false)<99999).min_by_key(|c|crate::global::motion::GetDistanceObject(self.position(),c.position, false)).copied()
     }
     /// 8710E0先读已推进帧再生产物件，三连波每次更新只发一份，空中阶段完整保留三千毫秒停留。
     pub(super) fn advance_darksteel(&mut self,player:&mut PlayerCharacter,party:&mut PartyFrame<'_>,map:&CNRDMap,now:i32)->Result<()> {
         let Some(p)=self.data.darksteel.clone() else{return Ok(())};let State::Attack(i)=self.state else{return Ok(())};let slot=self.data.skills[i].index;
-        let frame=self.animation.frame.map_or(-1,|f|f as i32);let [x,y,z]=self.position();
+        let frame=GetAnimationFrameIndex(&self.animation).map_or(-1,|f|f as i32);let [x,y,z]=self.position();
         self.objects.install_native_scene(self.identity(),self.vapor.scene.clone());self.objects.install_monster_source(self.instance_candidate(),&self.vapor.scene);
         match slot {
             1 if self.darksteel.waves<3 && frame>=3+i32::from(self.darksteel.waves)=>{
@@ -81,7 +92,7 @@ impl Monster {
             2=>{
                 if party.controller && frame>=2 && !self.darksteel.lifted {
                     let mut physics=PhysicsControlState{axes:self.position.map(|position|MotionAxis{position,velocity:0.,acceleration:0,acceleration_remaining_ms:-1}),owner_attached:true,locally_controlled:true,synchronization_needed:0};
-                    physics.set_acceleration(2,BASE_GRAVITY)?;physics.set_vertical_distance_velocity(800)?;self.attack_motion.axes=Some(physics.axes);self.darksteel_aim()?;
+                    physics.set_acceleration(2,BASE_GRAVITY)?;SetZVelocityByHeight(&mut physics, 800)?;self.attack_motion.axes=Some(physics.axes);self.darksteel_aim()?;
                 }
                 let velocity=self.attack_motion.axes.map_or(0.,|a|a[2].velocity);
                 if velocity>0. && !self.darksteel.lifted {if frame<1 {self.darksteel_seek(1,now)?;}self.darksteel.lifted=true;}
@@ -142,7 +153,7 @@ impl Battle {
             if let Some((target,started))=m.darksteel.weight_target.take() {
                 let params=m.data.darksteel.as_ref().unwrap();
                 self.draw_changes.install(CLASS,crate::action::Key::Monster(m.identity()),target,10000,
-                    [11,8].map(|kind|dnf_pvf::equipment::ChangeStatus{kind,percent:true,value:-70.}).into(),&params.weight,started)?;
+                    [11,8].map(|kind|crate::global::status::CreateChangeStatus(kind, true, -70.)).into(),&params.weight,started)?;
             }
         }
         let scene=std::iter::once(&*player).chain(others.iter().copied()).filter_map(|p|

@@ -42,7 +42,7 @@ fn gunner_ranger_awakening_boss_checked() -> Result<()> {
     let m = &mut room.monsters[0];
     let uid = m.identity()[1];
     let bullet = [0x21, 1];
-    m.note_desperado(p.desperado.as_ref().unwrap().targets().unwrap(), bullet);
+    m.note_desperado(p.gunner_actions.desperado.as_ref().unwrap().targets().unwrap(), bullet);
     m.hp = 0;
     m.record_lethal_hit(Some(22));
     assert!(m.hold_desperado(bullet, 10)?);
@@ -143,7 +143,8 @@ fn gunner_ranger_awakening_apc_death() -> Result<()> {
     remote.receive_passive(packet)?;
     let target = host.apcs[0].identity();
     let bounds = CollisionBox::from_bounds([x, y, 0, 1, 1, 1]);
-    let hit = hit::contact_packet(&mut local, bullet, target, bounds, false);
+    let hit =
+        crate::global::network::SendHitObjectPacketWithNoStuck(&mut local, bullet, target, bounds);
     let hit = HitPacket::decode_body(&hit.encode_body())?;
     let mut report = None;
     for (battle, source) in [(&mut peer, &mut local), (&mut host, &mut remote)] {
@@ -257,7 +258,8 @@ fn gunner_ranger_awakening_death_peer() -> Result<()> {
     let target = m.identity();
     let [x, y, z] = m.position();
     let bounds = CollisionBox::from_bounds([x, y, z, 1, 1, 1]);
-    let hit = hit::contact_packet(&mut local, bullet, target, bounds, false);
+    let hit =
+        crate::global::network::SendHitObjectPacketWithNoStuck(&mut local, bullet, target, bounds);
     let hit = HitPacket::decode_body(&hit.encode_body())?;
     let a = &mut sender.monsters[0];
     assert!(a.receive_attack(
@@ -271,7 +273,7 @@ fn gunner_ranger_awakening_death_peer() -> Result<()> {
     // 14 之前还有另一枚 13 抵达。新接触不能抹去上一发归属，未致死的一发单独撤销。
     let other_bullet = [bullet[0], bullet[1].wrapping_add(1)];
     a.note_desperado(
-        local.desperado.as_ref().unwrap().targets().unwrap(),
+        local.gunner_actions.desperado.as_ref().unwrap().targets().unwrap(),
         other_bullet,
     );
     assert!(!a.confirm_desperado(other_bullet, before, 10)?);
@@ -352,7 +354,7 @@ fn gunner_ranger_awakening_display_contact() -> Result<()> {
     let m = &mut room.monsters[0];
     let hit_key = m.hit_key();
     let prev = [id[0], id[1].wrapping_sub(1)];
-    m.note_desperado(p.desperado.as_ref().unwrap().targets().unwrap(), prev);
+    m.note_desperado(p.gunner_actions.desperado.as_ref().unwrap().targets().unwrap(), prev);
     m.hp = 0;
     assert!(m.hold_desperado(prev, 10)?);
     let frame = m

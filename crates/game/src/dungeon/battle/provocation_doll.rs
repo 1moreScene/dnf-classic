@@ -1,4 +1,7 @@
 //! 7B3CB0、7D4A30、7D5170 的 CNProvocationDoll 与 5D8A30 的原生范围附加。
+use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
+use crate::global::object::{IsInCategory, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::*;
 use crate::{action::{Key,Kind},character::equipment_effects::{AuraActor,CNRDAuraModule,SourceAuraGroup},
     skill::SkillModifierChain};
@@ -13,9 +16,24 @@ impl Graphic {
         Ok(Self{path:path.into(),clip})
     }
     /// 4A1690 的图形节点交给公共附层绘制器，不按贴图名复制图形。
-    pub(super) fn start(&self,now:i32,scale:f32,offset:[i32;2],ground:bool)->Result<(crate::passive_object::AttachedAnimation,[i32;2])> {
-        Ok((crate::passive_object::AttachedAnimation{path:self.path.clone(),clock:CNRDAnimation::new(self.clip.clone(),now)?,
-            scale,offset:[0;2],ground,layer:2},offset))
+    pub(super) fn start(
+        &self,
+        now: i32,
+        scale: f32,
+        offset: [i32; 2],
+        ground: bool,
+    ) -> Result<(crate::passive_object::AttachedAnimation, [i32; 2])> {
+        Ok((
+            crate::passive_object::AttachedAnimation {
+                path: self.path.clone(),
+                clock: CreateAnimation(self.clip.clone(), now)?,
+                scale,
+                offset: [0; 2],
+                ground,
+                layer: 2,
+            },
+            offset,
+        ))
     }
 }
 pub(super) struct Parameters {shadow:Motion,graphics:Vec<Graphic>,provoked:Graphic,improved:Vec<(Arc<Motion>,Motion)>}
@@ -46,15 +64,19 @@ impl Configuration {
         t==0 || self.targets[0] && matches!(t,1|2|6|7)
             || self.targets[1] && matches!(target.info.monster_index,50000..=51000|56000..=60000)
             || self.targets[2] && matches!(t,3|8)
-            || self.targets[3] && target.data.hell_monster
-            || self.targets[4] && target.display().categories.contains(&18)
+            || self.targets[3] && crate::global::object::IsHellMonster(target)
+            || self.targets[4] && IsInCategory(&target.display().categories, 18)
     }
 }
 struct Provoked {source:Key,layers:AttachedLayers,order:Option<u64>}
 
 /// 5D8A61 先存单精度再除以44ABC0目标倍率，整数截断后传入CNChangeStatus的浮点参数。
 pub(super) fn defense_change(defense:i32,scale:f32)->ChangeStatus {
-    ChangeStatus{kind:32,percent:false,value:crate::numeric::truncate_i32(f64::from(-(defense as f32))/f64::from(scale)) as f32}
+    crate::global::status::CreateChangeStatus(
+        32,
+        false,
+        crate::numeric::truncate_i32(f64::from(-(defense as f32))/f64::from(scale)) as f32,
+    )
 }
 #[derive(Default)]
 pub(super) struct Instance {pub(super) grade:u32,contract:Option<(i32,i32)>,configuration:Option<Configuration>,aura:Option<CNRDAuraModule>,
@@ -71,34 +93,48 @@ impl Monster {
     pub(super) fn initialize_doll(&mut self,r:&crate::character::runtime::CharacterRuntime,modifier:&mut SkillModifierChain,now:i32)->Result<()> {
         let Some(p)=self.data.doll.clone() else{return Ok(())};
         if self.doll.configuration.is_some() {return Ok(())}
-        let s=r.skills.skills.get(&43).filter(|s|s.level>0).context("doll source has no skill")?;
-        let mut configuration=Configuration{lifetime:s.level_data(0,s.level,Some(modifier)),radius:s.level_data(1,s.level,Some(modifier))/2,
-            defense:s.level_data(2,s.level,Some(modifier)),targets:[false;5],travel:None};
+        let s=GetSkill(&r.skills, 43).filter(|s|s.level>0).context("doll source has no skill")?;
+        let mut configuration=Configuration{lifetime:GetLevelData(s, 0,s.level,Some(modifier)),radius:GetLevelData(s, 1,s.level,Some(modifier))/2,
+            defense:GetLevelData(s, 2,s.level,Some(modifier)),targets:[false;5],travel:None};
         let shadow=if let Some((body,shadow))=p.improved.get(self.doll.grade as usize) {
-            let improved=r.skills.skills.get(&93).filter(|s|s.level>0).context("missing improved doll skill")?;
-            if let Some(friend)=r.skills.skills.get(&88).filter(|s|s.level>0){
-                configuration.lifetime=configuration.lifetime.wrapping_add(friend.level_data(4,friend.level,Some(modifier)));
+            let improved=GetSkill(&r.skills, 93).filter(|s|s.level>0).context("missing improved doll skill")?;
+            if let Some(friend)=GetSkill(&r.skills, 88).filter(|s|s.level>0){
+                configuration.lifetime=configuration.lifetime.wrapping_add(GetLevelData(friend, 4,friend.level,Some(modifier)));
             }
-            configuration.targets=std::array::from_fn(|i|improved.level>=improved.static_data(10+i as i32,None));
+            configuration.targets=std::array::from_fn(|i|improved.level>=GetIntData(improved, 10+i as i32,None));
             if matches!(self.doll.grade,1|2) {
                 // 7D4E37、7D4F5E → 7A6A30 移除 [fixture]，解除出生点约束。
-                let pos=self.position();
-                self.data.display.change_category(&mut self.dynamic_display,&mut self.fixed_origin,pos,24,false);
-                let column=if self.doll.grade==1 {6}else{8};
-                configuration.travel=Some([improved.static_data(column,Some(modifier)),improved.static_data(column+1,Some(modifier))]);
+                let pos = self.position();
+                self.data.display.change_category(
+                    &mut self.dynamic_display,
+                    &mut self.fixed_origin,
+                    pos,
+                    24,
+                    false,
+                );
+                let column = if self.doll.grade == 1 { 6 } else { 8 };
+                configuration.travel = Some([
+                    GetIntData(improved, column, Some(modifier)),
+                    GetIntData(improved, column + 1, Some(modifier)),
+                ]);
             }
-            self.action_files.insert(crate::action::TriggerAction::Stay,body.clone());
-            self.changed_motion=Some(body.clone());
-            self.animation=CNRDAnimation::new(body.clip.clone(),now)?;
+            self.action_files
+                .insert(crate::action::TriggerAction::Stay, body.clone());
+            self.changed_motion = Some(body.clone());
+            self.animation = CreateAnimation(body.clip.clone(), now)?;
             self.refresh_instance_clip();
-            self.pending_body_frames=self.animation.advance(now)?;
+            self.pending_body_frames = ProcAnimation(&mut self.animation, now)?;
             shadow
         }else{&p.shadow};
         let scale=configuration.radius as f32*0.0062500000931322575_f32;
         self.doll.layers=[0,1,2].into_iter().map(|i|p.graphics[i].start(now,scale,[0;2],true)).collect::<Result<_>>()?;
         Self::attach_layer(&mut self.doll.overlay,shadow,1,[0;2],now)?;
         self.doll.aura=Some(CNRDAuraModule::new(ItemAura{radius:configuration.radius,
-            change:ChangeStatus{kind:32,percent:false,value:-(configuration.defense as f32)}},None,None));
+            change:crate::global::status::CreateChangeStatus(
+                32,
+                false,
+                -(configuration.defense as f32),
+            )},None,None));
         self.doll.configuration=Some(configuration);
         self.native.sounds.push("SHU_APPEAR");
         Ok(())
@@ -124,14 +160,22 @@ impl Monster {
     }
 
     /// 7D4FE0 仅本机来源开放 43 的再按输入。56B360 在这里不接 +78C，因此不二次扣蓝。
-    pub(super) fn recall_doll(&mut self,player:&mut PlayerCharacter)->Result<Option<SkillEffectPacket<4>>> {
-        let r=&mut player.runtime;
-        if self.hp<=0 || self.acknowledged || !r.controlling || self.source().is_none() || self.source()!=r.network_identity {
+    pub(super) fn recall_doll(
+        &mut self,
+        player: &mut PlayerCharacter,
+    ) -> Result<Option<SkillEffectPacket<4>>> {
+        let r = &mut player.runtime;
+        if self.hp <= 0
+            || self.acknowledged
+            || !IsMyControlObject(r)
+            || self.source().is_none()
+            || self.source() != r.network_identity
+        {
             return Ok(None);
         }
         let Some(c)=self.doll.configuration.as_mut().filter(|c|c.lifetime>0) else{return Ok(None)};
         let Some(skill)=r.skills.skills.get_mut(&43) else{return Ok(None)};
-        skill.set_enabled_for_state(true,&mut r.checker)?;
+        skill.setCommandEnable(true,&mut r.checker)?;
         if r.skill_input.match_skill(43,&mut r.skills,&r.checker,None,&mut player.skill_environment)?.is_none(){return Ok(None);}
         c.lifetime=0;
         Ok(Some(SkillEffectPacket{identity:self.identity(),skill:43,data:0i32.to_le_bytes()}))
@@ -148,12 +192,18 @@ impl Monster {
     }
 
     /// 7D4710 的来源是投掷者。到期与受击致死共用一次，档位零和普通人偶不产生爆炸。
-    fn explode_doll(&mut self,source:&mut PlayerCharacter)->Result<()> {
-        if self.hp>0 || self.doll.exploded || !matches!(self.doll.grade,1|2) || !source.runtime.controlling{return Ok(());}
-        let mut position=self.position();
-        position[2]=position[2].wrapping_add(self.hit_height()/2);
-        source.explode_doll(self.doll.grade,position)?;
-        self.doll.exploded=true;
+    fn explode_doll(&mut self, source: &mut PlayerCharacter) -> Result<()> {
+        if self.hp > 0
+            || self.doll.exploded
+            || !matches!(self.doll.grade, 1 | 2)
+            || !IsMyControlObject(&source.runtime)
+        {
+            return Ok(());
+        }
+        let mut position = self.position();
+        position[2] = position[2].wrapping_add(self.hit_height() / 2);
+        source.explode_doll(self.doll.grade, position)?;
+        self.doll.exploded = true;
         Ok(())
     }
 
@@ -161,23 +211,25 @@ impl Monster {
     pub(super) fn advance_doll_layers(&mut self,now:i32)->Result<()> {
         if let Some(p)=self.data.doll.clone() && self.doll.configuration.is_some() && !self.acknowledged {
             let scale=self.doll.configuration.as_ref().unwrap().radius as f32*0.0062500000931322575_f32;
-            if !self.doll.symbol_loop && self.doll.layers[0].0.clock.finished {
+            if !self.doll.symbol_loop && IsEnd(&self.doll.layers[0].0.clock) {
                 self.doll.layers[0]=p.graphics[4].start(now,scale,[0;2],true)?;
                 self.doll.layers[1]=p.graphics[5].start(now,scale,[0;2],true)?;
                 self.doll.symbol_loop=true;
                 // 5D87D9 同时重置本体 +100 的动画缓存。
-                self.animation=CNRDAnimation::new(self.animation.clip.clone(),now)?;
+                self.animation = CreateAnimation(self.animation.clip.clone(), now)?;
                 self.refresh_instance_clip();
-                self.pending_body_frames=self.animation.advance(now)?;
+                self.pending_body_frames = ProcAnimation(&mut self.animation, now)?;
             }
-            if !self.doll.area_loop && self.doll.layers[2].0.clock.finished {
+            if !self.doll.area_loop && IsEnd(&self.doll.layers[2].0.clock) {
                 self.doll.layers[2]=p.graphics[3].start(self.created,scale,[0;2],true)?;
                 self.doll.area_loop=true;
             }
             // 5D8650 保留两个符号和范围三个固定槽，下一次更新才检查结束标记并换为循环。
             // 普通附层在结束帧即被移除，会丢失这里仍需读取的槽和切换信号。
-            for (layer,_) in &mut self.doll.layers {layer.clock.advance(now)?;}
-            Motion::advance_layers(&mut self.doll.overlay,now)?;
+            for (layer, _) in &mut self.doll.layers {
+                ProcAnimation(&mut layer.clock, now)?;
+            }
+            Motion::advance_layers(&mut self.doll.overlay, now)?;
         }
         if let Some(p)=&self.doll.provoked && p.order.is_some_and(|order|!self.has_timed_change(order,now)) {
             self.apply_provocation(p.source,None,false,now)?;

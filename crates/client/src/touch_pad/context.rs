@@ -1,4 +1,5 @@
 //! 触控提示跟随角色当前可用动作，落指时固定用途，状态改变不能把旧触点转给新技能。
+use dnf_game::global::skill::GetSkill;
 use super::{Geometry, Input, Mode, Pad, Scene, TouchPhase, hit, ring};
 use dnf_game::jobs::player::{ContextCommand, ContextSkills, PlayerCharacter};
 use serde_json::json;
@@ -54,7 +55,7 @@ fn update(
     player: &PlayerCharacter,
     now: u64,
 ) {
-    let Some(skill) = id.and_then(|id| player.runtime.skills.skills.get(&id)) else {
+    let Some(skill) = id.and_then(|id| GetSkill(&player.runtime.skills, id)) else {
         *prompt = None;
         return;
     };

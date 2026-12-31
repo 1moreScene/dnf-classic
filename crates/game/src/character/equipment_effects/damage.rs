@@ -19,7 +19,7 @@ impl crate::character::runtime::CharacterRuntime {
     pub(crate) fn apply_equipment_hit(&self, input: &mut DamageCalculationInput, to: [i32; 3]) {
         let conditions = &self.resources.equipment_damage;
         if let Some((id, rate)) = conditions.skill_damage
-            && self.action.current_attack_skill == id
+            && self.action.getCurrentSkillIndex() == id
         {
             input.attack.damage_rate_percent = rate;
         }
@@ -112,7 +112,7 @@ impl HitConditions {
             counter: input.event.counter_attack,
             back_attack: input.event.back_attack,
             attacker: Some(("character", i32::from(self.job))),
-            distance: Some(object_distance(from, to)),
+            distance: Some(crate::global::motion::GetDistanceObject(from, to, false)),
             ..EventContext::from_attack(&input.attack)
         };
         // 6FF1DF 先取 4BD4F0 的装备倍率，6FF221 再乘枪手倍率。同类装备仍按原顺序覆盖。

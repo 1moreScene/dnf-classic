@@ -1,4 +1,9 @@
 //! 6AAD10 选敌、6AB910 命中后抓取，5E3540 将属性投影给本次被抓对象。
+use crate::global::animation::{
+    AnimationProc, GetAnimationFrameIndex, GetFrameStartTime, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetZPos, ObjectPosition};
 use super::*;
 use crate::{
     character::grab::{HoldShake, Suspension},
@@ -112,12 +117,7 @@ impl HyunMoo {
         };
         let total = rate.map_or(self.hold_ms, |rate| self.hold_ms * rate / 100);
         let end = total * self.escape[0] / 100;
-        let time = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            total as f32,
-            end as f32,
-            escape_count,
-            self.escape[1],
-        ));
+        let time = GetUniformVelocity(total as f32, end as f32, escape_count, self.escape[1]);
         let release: i32 = res
             .clip(13)?
             .clip
@@ -328,7 +328,7 @@ impl HyunMoo {
         let mut best = None;
         for c in subject.enemies() {
             let Some(id) = c.network else { continue };
-            let mut score = object_distance(me.position, c.position);
+            let mut score = crate::global::motion::GetDistanceObject(me.position, c.position, false);
             if score > self.search || !self.can_hold(o, c.key, id) {
                 continue;
             }
@@ -380,7 +380,7 @@ impl HyunMoo {
                 parent[1],
                 0,
             ];
-            if object_distance(o.position(), dest) <= res.sd.int("hm parent stop distnace")? {
+            if crate::global::motion::GetDistanceObject(o.position(), dest, false) <= res.sd.int("hm parent stop distnace")? {
                 (0, 0)
             } else {
                 (dest[0] - x, dest[1] - y)
@@ -427,7 +427,7 @@ impl HyunMoo {
         release: bool,
     ) -> Result<()> {
         let clock = o.animation.as_ref().context("missing HyunMoo animation")?;
-        let end = clock.frame_time_ms(if release { 10 } else { 4 });
+        let end = GetFrameStartTime(clock, if release { 10 } else { 4 });
         let span = end - elapsed;
         if span <= 0 {
             return Ok(());
@@ -491,11 +491,11 @@ impl HyunMoo {
             (point[0] - pos[0]) * if o.motion.right { 1 } else { -1 },
             point[1] + 1 - pos[1] + pos[2] - point[2],
         ];
-        if let Some(frame) = o.animation.as_ref().and_then(|a| a.frame)
-            && layer.clock.frame != Some(frame)
+        if let Some(frame) = o.animation.as_ref().and_then(|a| GetAnimationFrameIndex(a))
+            && GetAnimationFrameIndex(&layer.clock) != Some(frame)
         {
-            layer.clock.seek_to_frame(frame as i32, now)?;
-            layer.clock.advance_visual(now)?;
+            SetAnimationCurrentTimeByFrame(&mut layer.clock, frame as i32, now)?;
+            AnimationProc(&mut layer.clock, now)?;
         }
         Ok(())
     }
@@ -522,13 +522,13 @@ impl HyunMoo {
             return Ok(None);
         }
         let elapsed = now.wrapping_sub(phase_at);
-        let frame = o.animation.as_ref().and_then(|a| a.frame).unwrap_or(0);
+        let frame = o
+            .animation
+            .as_ref()
+            .and_then(|a| GetAnimationFrameIndex(a))
+            .unwrap_or(0);
         // 6AB3C2、6AB873 的两次跳跃在落地时均停止水平位移，不能滑到整段动画结束。
-        if matches!(state, 4 | 6)
-            && self.jumped
-            && o.position()[2] == 0
-            && o.motion.velocity[2] <= 0.
-        {
+        if matches!(state, 4 | 6) && self.jumped && GetZPos(o) == 0 && o.motion.velocity[2] <= 0. {
             o.motion.velocity[0] = 0.;
         }
         let exists = |id: Option<Identity>| {
@@ -545,7 +545,7 @@ impl HyunMoo {
             3 if expired || !alive => Some(7),
             3 => {
                 let timer = self.move_timer.as_mut().context("missing HyunMoo timer")?;
-                if timer.check(now) {
+                if timer.isOnEvent(now) {
                     let count = timer.count();
                     if !exists(self.target)
                         || count - self.previous_scan >= res.sd.int("hm set target term")?
@@ -562,9 +562,9 @@ impl HyunMoo {
                 if let Some(t) = self
                     .target
                     .and_then(|id| o.scene.iter().find(|t| t.network == Some(id) && t.alive))
-                    && (t.position[0] - o.position()[0]).abs()
+                    && t.getXDistance(o)
                         <= res.sd.int("hm attack target x range")?
-                    && (t.position[1] - o.position()[1]).abs()
+                    && t.getYDistance(o)
                         <= res.sd.int("hm attack target y range")?
                 {
                     Some(4)
@@ -607,12 +607,12 @@ impl HyunMoo {
                 if finished && self.holding.is_some_and(|t| t != now) {
                     let primary = res.clip(10)?;
                     if let Some(c) = o.animation.as_mut() {
-                        c.seek_to_frame(6, now)?;
-                        c.advance_visual(now)?;
+                        SetAnimationCurrentTimeByFrame(c, 6, now)?;
+                        AnimationProc(c, now)?;
                     }
                     if let Some(layer) = o.attached.iter_mut().find(|a| a.path == primary.path) {
-                        layer.clock.seek_to_frame(6, now)?;
-                        layer.clock.advance_visual(now)?;
+                        SetAnimationCurrentTimeByFrame(&mut layer.clock, 6, now)?;
+                        AnimationProc(&mut layer.clock, now)?;
                     }
                 }
                 let escapes = self.escape_count();

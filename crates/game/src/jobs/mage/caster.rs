@@ -1,4 +1,9 @@
 //! 7407DD、74E29E、73ABBA。法师保留公共施法向量，额外蓄力复用原发动键及状态时钟。
+use crate::global::animation::{CreateAnimation, GetFrameStartTime, ProcAnimation, Rewind};
+use crate::global::motion::SetZVelocity;
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     character::{
         StateRequestQueue,
@@ -148,12 +153,8 @@ impl Caster {
                 .wrapping_sub(c.prepare);
             return Some(SkillHold::active(age, c.limit));
         }
-        let column = charge_column(id, r.action.state == CharacterState::Jump)?;
-        let limit = r
-            .skills
-            .skills
-            .get(&id)?
-            .static_data(column, Some(modifier));
+        let column = charge_column(id, GetState(&r.action) == CharacterState::Jump)?;
+        let limit = crate::global::skill::GetIntData(GetSkill(&r.skills, id)?, column, Some(modifier));
         (limit > 0).then_some(SkillHold::default())
     }
 
@@ -165,7 +166,7 @@ impl Caster {
         effects: &mut PlayerEffects,
     ) -> Result<()> {
         for &skill in &SPELLS {
-            let Some(s) = r.skills.skills.get(&skill).filter(|s| s.level > 0) else {
+            let Some(s) = GetSkill(&r.skills, skill).filter(|s| s.level > 0) else {
                 continue;
             };
             let names: &[&str] = match skill {
@@ -184,7 +185,7 @@ impl Caster {
             let Some(column) = charge_column(skill, false) else {
                 continue;
             };
-            if s.static_data(column, None) <= 0 {
+            if GetIntData(s, column, None) <= 0 {
                 continue;
             }
             self.load_group(a, r, effects, Self::group(skill))?;
@@ -209,10 +210,7 @@ impl Caster {
             alpha: None,
             layer: 1,
             path,
-            animation: crate::animation::CNRDAnimation::new(
-                std::sync::Arc::new(clip),
-                r.resources.now_ms,
-            )?,
+            animation: CreateAnimation(std::sync::Arc::new(clip), r.resources.now_ms)?,
             attached: false,
             offset: [0; 2],
             scale: 1.,
@@ -268,16 +266,22 @@ impl Caster {
                 );
 
                 if let Some(elapsed) = release {
-                    queue.request(CharacterState::Casting, vec![1, elapsed], 1, true, false);
+                    AddSetStatePacketActiveObject(
+                        queue,
+                        CharacterState::Casting,
+                        vec![1, elapsed],
+                        1,
+                        true,
+                    );
                 } else if control.controlling
                     && control.pause_kind != PauseKind::Full
                     && control.state == CharacterState::Casting
                     && elapsed >= charge.prepare
-                    && input.skills.skills.get(&38).is_some_and(|s| s.level > 0)
+                    && GetSkillLevel(input.skills, 38) > 0
                     && r.input_directions
                         != [crate::character::movement::MovementDirection::Stopped; 2]
                 {
-                    queue.request(CharacterState::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 0, true);
                 }
             }
             return Ok(false);
@@ -332,13 +336,10 @@ impl Caster {
             }
             let mut args = spell_arguments(skill, prepare, release, charge, air)?;
             // 740E61..740EAE 只有达到亲和等级才允许选择队友，半径为静态列 2 的一半。
-            if skill == 41
-                && input.skills.skills.get(&86).map_or(0, |s| s.level)
-                    >= input.static_skill_data(41, 1)?
-            {
+            if skill == 41 && GetSkillLevel(input.skills, 86) >= input.static_skill_data(41, 1)? {
                 args.extend([1000, 1000, input.static_skill_data(41, 2)? / 2, 0]);
             }
-            queue.request(CharacterState::Casting, args, 1, true, false);
+            AddSetStatePacketActiveObject(queue, CharacterState::Casting, args, 1, true);
             return Ok(true);
         }
         Ok(false)
@@ -383,8 +384,8 @@ impl Caster {
             }
         }
         if preparing && self.air {
-            r.physics.set_velocity(2, 0.)?;
-            r.action.set_gravity(
+            SetZVelocity(&mut r.physics, 0.)?;
+            r.action.SetZAccel(
                 crate::character::state::GravityMode::Explicit,
                 0,
                 &mut r.physics,
@@ -410,20 +411,24 @@ impl Caster {
             self.clear(r, effects);
             if let Some(range) = self.cast_layers.get(&cast.skill) {
                 for effect in &mut effects.animations[range.clone()] {
-                    effect.animation.restart(r.resources.now_ms)?;
-                    effect.animation.advance(r.resources.now_ms)?;
+                    Rewind(&mut effect.animation, r.resources.now_ms)?;
+                    ProcAnimation(&mut effect.animation, r.resources.now_ms)?;
                     effect.attached = true;
                 }
             }
             if limit > 0 {
-                let prepare = cast.preparation_ms();
+                let prepare = cast.getThrowChargeTime();
                 for skill in [2, 19] {
                     if skill == 2 && !r.common_skills.active(skill) {
                         continue;
                     }
-                    if let Some(s) = r.skills.skills.get(&skill).filter(|s| s.level > 0) {
-                        let value =
-                            s.level_data(if skill == 2 { 3 } else { 1 }, s.level, Some(modifier));
+                    if let Some(s) = GetSkill(&r.skills, skill).filter(|s| s.level > 0) {
+                        let value = GetLevelData(
+                            s,
+                            if skill == 2 { 3 } else { 1 },
+                            s.level,
+                            Some(modifier),
+                        );
                         limit = limit.wrapping_mul(1000 - value) / 1000;
                         if limit < 2 {
                             limit = 1;
@@ -450,7 +455,7 @@ impl Caster {
             {
                 // 4A724A 在正层绘制前推进定位后的 ANI，出手当帧已有图形。
                 let clock = &mut effects.animations[range.start].animation;
-                clock.sample_elapsed(clock.frame_time_ms(2), r.resources.now_ms)?;
+                clock.sample_elapsed(GetFrameStartTime(clock, 2), r.resources.now_ms)?;
             }
             self.detach(effects);
             r.resources.stop_sound_group(17);
@@ -470,22 +475,27 @@ impl Caster {
             r.resources.play(sound);
         }
         if self.air
-            && r.controlling
-            && r.action.state == CharacterState::Casting
+            && IsMyControlObject(r)
+            && GetState(&r.action) == CharacterState::Casting
             && r.casting.is_some_and(|c| c.phase == CastingPhase::Casting)
             && r.queue
                 .pending
                 .as_ref()
                 .is_some_and(|p| p.state == CharacterState::Standing && p.priority == 0)
         {
-            r.queue
-                .request(CharacterState::Jump, vec![2, 0, 0], 0, true, false);
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::Jump,
+                vec![2, 0, 0],
+                0,
+                true,
+            );
         }
         let Some(c) = &mut self.charge else {
             return Ok(());
         };
         if !matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::Casting | CharacterState::Standing | CharacterState::Running
         ) || r.casting.is_none_or(|v| v.phase != CastingPhase::Preparing)
         {
@@ -498,7 +508,7 @@ impl Caster {
             c.carried_ms.wrapping_add(ChargeTime::elapsed(&r.resources)),
             false,
             true,
-            r.movement.pause_kind == PauseKind::Full,
+            crate::global::state::GetPauseType(&r.movement) == PauseKind::Full,
         );
         c.phase = phase;
         let group = c.group;
@@ -528,8 +538,8 @@ impl Caster {
             .context("missing mage charge effects")?;
         let start = range.start + usize::from(phase) * 2;
         for effect in &mut effects.animations[start..start + 2] {
-            effect.animation.restart(r.resources.now_ms)?;
-            effect.animation.advance(r.resources.now_ms)?;
+            Rewind(&mut effect.animation, r.resources.now_ms)?;
+            ProcAnimation(&mut effect.animation, r.resources.now_ms)?;
             effect.attached = true;
             effect.offset = offset;
             effect.scale = 1.;

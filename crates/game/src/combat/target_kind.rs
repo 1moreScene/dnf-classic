@@ -1,4 +1,68 @@
 //! 783362、5C6703 对同一目标按相同优先级分类，职业技能各自选择对应参数列。
+use crate::{action::Key, character::runtime::CharacterRuntime};
+
+/// A92、A96 共用对象 +B4 的类型标志。只读调用者传入的本体或属性来源快照。
+#[derive(Clone, Copy)]
+pub(crate) struct ObjectFlags(pub(crate) u32);
+
+impl ObjectFlags {
+    pub(crate) const ACTIVE: Self = Self(0x11);
+    pub(crate) const CHARACTER: Self = Self(0x111);
+    pub(crate) const MONSTER: Self = Self(0x211);
+
+    /// A132 43E3D0 检查实际攻击来源自身是否为活动对象。所属角色的标志不能替代物件标志。
+    #[allow(non_snake_case)]
+    pub(crate) const fn isMeleeAttack(self) -> bool {
+        self.isObjectType(Self::ACTIVE)
+    }
+
+    /// 4A5CA0 要求掩码的每一位都存在，角色和怪物都满足活动对象掩码。
+    #[allow(non_snake_case)]
+    pub(crate) const fn isObjectType(self, mask: Self) -> bool {
+        self.0 & mask.0 == mask.0
+    }
+}
+
+// 70A898 读取原生 12h 分类，和精英、领主分档独立。精英同样可能带此标记。
+const HUMAN_ARMOR: usize = 0x12;
+
+/// 被动对象攻击的实际受体。怪物查询完整类别表，角色读取碰撞对象类型位。
+#[derive(Clone, Copy)]
+pub(crate) enum HitTarget<'a> {
+    Character(ObjectFlags),
+    Monster(&'a [usize]),
+}
+
+/// 身体攻击同步回调的受体快照，不持有房间或角色引用。
+pub(crate) struct BodyTarget {
+    pub key: Key,
+    pub at: [i32; 3],
+    pub height: i32,
+    pub kind: TargetKind,
+    pub armor: bool,
+}
+
+impl CharacterRuntime {
+    /// 角色和 APC 取当前双标识。死亡后不再产生可绑定的受体。
+    pub(crate) fn body_target(&self) -> Option<BodyTarget> {
+        if self.hp.dead {
+            return None;
+        }
+        Some(BodyTarget {
+            key: Key::Character(self.network_identity?),
+            at: self.position(),
+            height: self.height,
+            kind: TargetKind::HumanArmor,
+            armor: true,
+        })
+    }
+}
+
+/// 根据实际分类表查询，不能以优先级更高的目标类型反推标签不存在。
+pub(crate) fn has_human_armor(categories: &[usize]) -> bool {
+    categories.contains(&HUMAN_ARMOR)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TargetKind {
     Normal,
@@ -70,7 +134,7 @@ impl TargetKind {
             Self::Boss
         } else if is_champion(kind) {
             Self::Champion
-        } else if categories.contains(&18) {
+        } else if has_human_armor(categories) {
             Self::HumanArmor
         } else {
             Self::Normal
@@ -79,29 +143,5 @@ impl TargetKind {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 对照原 422DC0、4A9920 的全部通知字节，另查精英分档和仅限 MOB 的入口。
-    #[test]
-    fn monster_type_predicates() {
-        let data: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../docs/resources/evidence/monster-overhead.json"
-        ))
-        .unwrap();
-        for kind in 0..=u8::MAX {
-            let in_group = |key: &str| {
-                data["types"][key]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|v| v == &kind)
-            };
-            assert_eq!(is_boss(kind), in_group("boss"));
-            assert_eq!(is_champion(kind), in_group("champion"));
-            assert_eq!(is_common_champion(kind), matches!(kind, 1 | 6));
-            assert_eq!(is_super_champion(kind), matches!(kind, 2 | 7));
-            assert_eq!(is_mob_champion(kind), matches!(kind, 1 | 2));
-        }
-    }
-}
+#[path = "target_kind_test.rs"]
+mod tests;

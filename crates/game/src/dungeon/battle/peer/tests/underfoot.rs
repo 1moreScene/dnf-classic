@@ -31,7 +31,7 @@ fn underfoot_fire_bomb_peer() -> Result<()> {
                 .motions
                 .hit_history
                 .reset_for_attack();
-            let packet = hit::contact_packet(
+            let packet = crate::global::network::SendHitObjectPacket(
                 player,
                 [0x111, 11],
                 battle.monsters[0].identity(),
@@ -810,7 +810,7 @@ fn underfoot_lightning_bug_clone_peer() -> Result<()> {
     }
     let identity = host.monsters[0].identity();
     let point = host.monsters[0].position();
-    let packet = hit::contact_packet(
+    let packet = crate::global::network::SendHitObjectPacket(
         &mut p,
         [MAP_OBJECT_NETWORK, 42],
         identity,
@@ -1110,7 +1110,7 @@ fn underfoot_oil_monster_fire_peer() -> Result<()> {
             .iter()
             .position(|f| !f.attack_boxes.is_empty())
             .context("rock has no original attack box")?;
-        clock.seek_elapsed(clock.frame_time_ms(frame.try_into()?) + 1, 1)?;
+        clock.seek_elapsed(clock.GetFrameStartTime(frame.try_into()?) + 1, 1)?;
         clock.advance(1)?;
         let b = CollisionBox::from_bounds(
             *o.attack_boxes()
@@ -1816,7 +1816,7 @@ fn underfoot_marve_eat_peer() -> Result<()> {
             .context("missing Eat frame")?;
         // ADB2A0 只定位时钟，ADABE0 采样后才能交给独立的 MAP 判交入口。
         m.animation
-            .sample_elapsed(m.animation.frame_time_ms(frame as i32) + 1, 0)?;
+            .sample_elapsed(m.animation.GetFrameStartTime(frame as i32) + 1, 0)?;
         assert_eq!(m.animation.frame, Some(frame));
         assert!(
             m.data.skills[m.data.attack_slot(3).unwrap()]

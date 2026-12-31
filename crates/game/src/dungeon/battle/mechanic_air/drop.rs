@@ -1,4 +1,8 @@
 //! 7CC590、7CC69C、7CC704。特殊追击者的攻击次数和恢复时钟与空投的名额无关。
+use crate::global::animation::IsEnd;
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData};
 use super::*;
 use crate::{
     action::Key,
@@ -41,20 +45,23 @@ impl Extra {
                     .find(|k| k.index == 0)
                     .and_then(|k| k.attack.clone())
                     .context("missing Heading ATK")?;
-                attack.damage_bonus = s.attack_percent(9, Some(modifier)) - 100;
+                SetCurrentAttackBonusRate(
+                    &mut attack,
+                    GetAttackBonusRate(s, 9, Some(modifier)) - 100,
+                );
                 let status = &mut attack.active_status[0];
                 status.status = ActiveStatus::Stun as i32;
-                status.probability = s.level_data(10, s.level, Some(modifier)) as f32 * 0.1;
-                status.level = s.level_data(11, s.level, Some(modifier));
-                status.duration = s.level_data(12, s.level, Some(modifier));
+                status.probability = GetLevelData(s, 10, s.level, Some(modifier)) as f32 * 0.1;
+                status.level = GetLevelData(s, 11, s.level, Some(modifier));
+                status.duration = GetLevelData(s, 12, s.level, Some(modifier));
                 Self::Heading {
-                    remaining: s.static_data(5, Some(modifier)),
+                    remaining: GetIntData(s, 5, Some(modifier)),
                     attack: Box::new(attack),
                 }
             }
             60016 | 60017 => {
                 let hp = m.info.monster_index == 60016;
-                let amount = s.level_data(if hp { 13 } else { 14 }, s.level, Some(modifier));
+                let amount = GetLevelData(s, if hp { 13 } else { 14 }, s.level, Some(modifier));
                 let clip = RecoveryVisual::clip(pvf, hp)?;
                 Self::Heal {
                     hp,
@@ -91,7 +98,7 @@ impl Extra {
         };
         if !*casting && party.controller {
             if matches!(m.state, State::Attack(_)) {
-                if !m.animation.finished {
+                if !IsEnd(&m.animation) {
                     m.advance_robot_jump(map, now, dt)?;
                     return Ok(true);
                 }
@@ -165,7 +172,7 @@ impl Extra {
                     .find(|(actor, group)| {
                         *group == m.team()
                             && !actor.runtime.hp.dead
-                            && actor.runtime.controlling
+                            && IsMyControlObject(&actor.runtime)
                             && actor.runtime.network_identity.map(Key::Character)
                                 == m.control.target
                     });
@@ -186,7 +193,7 @@ impl Extra {
                         .push(RecoveryVisual::from_clip(clip, *hp, r.height, now)?);
                 }
             }
-            if m.animation.finished && party.controller {
+            if IsEnd(&m.animation) && party.controller {
                 m.exit_summon(now)?;
             }
         }

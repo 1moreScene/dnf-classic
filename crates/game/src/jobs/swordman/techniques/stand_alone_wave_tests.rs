@@ -139,8 +139,7 @@ fn target(slot: u16, pos: [i32; 3], kind: TargetKind) -> PullActor {
 /// 5AC3D0 的高度上限、投影距离及固定物件豁免。5AC180 斜向衰减、余数和独立时钟。
 #[test]
 fn radius_and_fraction() {
-    use crate::character::pull::PullField;
-    let mut area = PullField::new(240, [70, 40], 200);
+    let mut area = crate::global::motion::AttractToMe(240, [70, 40], 200);
     let normal = TargetKind::Normal;
     let mut actors = [
         target(0, [600, 200, 0], normal),

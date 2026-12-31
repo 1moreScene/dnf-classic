@@ -1,4 +1,9 @@
 //! CNFighter 40、41、45、46。技能输入、主体动作与 OBJ 的独立时钟分开推进。
+use crate::global::attack::SetCustomDamageType;
+use crate::global::motion::SetZVelocity;
+use crate::global::object::{GetState, IsMyControlObject, getGrowType};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{FighterState as State, brawler::poison_damage};
 use crate::{
     action::{Command, Key},
@@ -114,8 +119,8 @@ fn poison(probability: f32, level: i32, duration: i32, damage: i32) -> AttackAct
 
 /// 只对拥有控制权的角色请求动作切换，观察席等待 05。
 fn next(r: &mut CharacterRuntime, state: CharacterState, args: Vec<i32>) {
-    if r.controlling {
-        r.queue.request(state, args, 0, true, false);
+    if IsMyControlObject(r) {
+        AddSetStatePacketActiveObject(&mut r.queue, state, args, 0, true);
     }
 }
 
@@ -153,10 +158,10 @@ impl Venom {
 
     /// 6EC523 每次输入前核对仍存活的范围对象。重新发动不触发第二次消耗。
     pub(in crate::jobs) fn prepare(&self, r: &mut CharacterRuntime, w: &ObjectWorld) -> Result<()> {
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
-        let allowed = match r.action.state {
+        let allowed = match GetState(&r.action) {
             CharacterState::Standing | CharacterState::Running => self.mist.can_detonate(r, w),
             CharacterState::Jump => {
                 r.action.jump_phase == JumpPhase::Airborne && r.action.jump_mode == JumpMode::Normal
@@ -164,7 +169,7 @@ impl Venom {
             _ => return Ok(()),
         };
         if let Some(s) = r.skills.skills.get_mut(&MIST) {
-            s.set_enabled_for_state(allowed, &mut r.checker)?;
+            s.setCommandEnable(allowed, &mut r.checker)?;
         }
         Ok(())
     }
@@ -204,21 +209,21 @@ impl Venom {
             let s = &input.skills.skills[&id];
             let m = &mut input.environment.modifier;
             let args = if id == MINE {
-                vec![0, s.level_data(1, s.level, Some(m))]
+                vec![0, GetLevelData(s, 1, s.level, Some(m))]
             } else {
-                vec![s.attack_percent(0, Some(m))]
+                vec![GetAttackBonusRate(s, 0, Some(m))]
             };
             if basic::request_matched_skill(input, q, id, CharacterState::for_job(state), &args)? {
                 return Ok(true);
             }
         }
         Ok(input.match_skill(MIST)?.is_some()
-            && q.request(
+            && AddSetStatePacketActiveObject(
+                q,
                 CharacterState::for_job(State::PoisonMistExplosion),
                 vec![],
                 1,
                 true,
-                false,
             ))
     }
 
@@ -247,7 +252,7 @@ impl Venom {
         r.action.current_attack_skill = id;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [rate; 2],
             [1000; 2],
             [1.; 2],
@@ -255,15 +260,13 @@ impl Venom {
             &mut r.resources,
         )?;
         if motion == 26 {
-            r.physics.set_velocity(2, 0.)?;
+            SetZVelocity(&mut r.physics, 0.)?;
             r.action
-                .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
+                .SetZAccel(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
             r.resources.play("FT_POISON_MIST");
         }
         if id == JUNK {
-            r.resources
-                .motions
-                .set_damage_type_override(Some(1), r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, Some(1), r.resources.now_ms)?;
             r.resources
                 .outputs
                 .push(ActionOutput::StatusLoop("JS_TYPHOON_LOOP".into(), 24));
@@ -289,10 +292,10 @@ impl Venom {
     ) -> Result<()> {
         self.mine.flight(r, w, self.quality)?;
         self.mist.advance_area(r, w, fx, self.quality)?;
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        match r.action.state.job::<State>() {
+        match GetState(&r.action).job::<State>() {
             Some(State::VenomMine) => self.mine.advance(r, w, m),
             Some(State::JunkSpin) => self.spin.advance(r, w, fx, m),
             Some(State::PoisonMist | State::PoisonMistExplosion) => self.mist.advance(r, w, m),
@@ -307,21 +310,19 @@ impl Venom {
         state: CharacterState,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        match r.action.state.job::<State>() {
-            Some(State::VenomMine) if state != r.action.state => {
+        match GetState(&r.action).job::<State>() {
+            Some(State::VenomMine) if state != GetState(&r.action) => {
                 self.mine.clear();
                 if state == CharacterState::Standing {
                     r.start_defense_event(
                         DefenseEvent::DisableDamageBox,
-                        r.skills.skills[&MINE].static_data(2, Some(m)),
+                        GetIntData(&r.skills.skills[&MINE], 2, Some(m)),
                     )?;
                 }
             }
             Some(State::JunkSpin) => {
                 r.resources.outputs.push(ActionOutput::StopSoundGroup(24));
-                r.resources
-                    .motions
-                    .set_damage_type_override(None, r.resources.now_ms)?;
+                SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
                 self.spin.finish();
                 self.finished.set(
                     self.spin
@@ -385,7 +386,7 @@ impl PlayerCharacter {
     /// 6D9F02 在退出 45 前保存实际镜头位置，朝向来自抛雷动作。
     pub(in crate::jobs) fn mine_camera(&self) -> Option<[i32; 3]> {
         let v = &self.fighter.as_ref()?.venom;
-        (self.runtime.action.state.job::<State>() == Some(State::VenomMine))
+        (GetState(&self.runtime.action).job::<State>() == Some(State::VenomMine))
             .then(|| v.mine.camera(&self.runtime))
     }
 
@@ -409,7 +410,7 @@ impl PlayerCharacter {
         let Some(f) = &mut self.fighter else {
             return Ok(false);
         };
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || Some(p.identity) != self.runtime.network_identity
             || p.skill != MIST as u8
         {
@@ -423,7 +424,7 @@ impl PlayerCharacter {
         let Some(f) = &mut self.fighter else {
             return Ok(false);
         };
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || Some(p.identity) != self.runtime.network_identity
             || p.skill != JUNK as u8
         {
@@ -451,7 +452,7 @@ impl PlayerCharacter {
         if let Some(f) = &self.fighter {
             f.venom
                 .hidden
-                .set(on && self.runtime.attributes.grow_type == 3);
+                .set(on && getGrowType(&self.runtime.attributes) == 3);
         }
     }
 

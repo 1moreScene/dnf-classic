@@ -1,4 +1,6 @@
 //! 66A6C0 与 6698C0 以各自的转折点和到达时刻插值，不从发射表现推导命中。
+use crate::global::animation::{IsEnd, SetfRotateAngle};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::{
     collision::CollisionBox,
@@ -83,12 +85,7 @@ impl Flight {
             seed: (u32::from(net) << 16) | u32::from(id),
         };
         let mut sample = |a: i32, b: i32| {
-            truncate_i32(interpolate_range(
-                a as f32,
-                b as f32,
-                (random.next_value() % 100) as i32,
-                99,
-            ))
+            GetUniformVelocity(a as f32, b as f32, (random.next_value() % 100) as i32, 99)
         };
         let laser = o.definition.index == 22272;
         let sign = if o.motion.right { 1 } else { -1 };
@@ -153,7 +150,7 @@ impl Flight {
         let heading = |a: [i32; 3], b: [i32; 3]| {
             let dx = (b[0] - a[0]) * if o.motion.right { 1 } else { -1 };
             let dz = (b[2] - b[1]) - (a[2] - a[1]);
-            f64::from(dz).atan2(f64::from(dx)) as f32
+            crate::global::math::Atan2(f64::from(dz), f64::from(dx)) as f32
         };
         let mut angles = [heading(self.origin, pivot), heading(pivot, end)];
         let reverse = at[0] == 400;
@@ -175,7 +172,7 @@ impl Flight {
     /// 66A711、669913 每轴先减速再加速。没有转折时间的轴只线性插值一次。
     pub(super) fn advance(&mut self, o: &mut PassiveObject, now: i32) -> Result<Option<u8>> {
         if o.received_state == Some(3) {
-            if o.native_controls() && o.animation.as_ref().is_some_and(|c| c.finished) {
+            if o.native_controls() && o.animation.as_ref().is_some_and(|c| IsEnd(c)) {
                 o.destroy()?;
             }
             return Ok(None);
@@ -215,10 +212,10 @@ impl Flight {
                 interpolate_curve(mid, end, age - turn, course.duration - turn, true)
             } as f32;
             if let Some(a) = &mut o.animation {
-                a.rotation = angle;
+                SetfRotateAngle(a, angle);
             }
             for layer in &mut o.attached {
-                layer.clock.rotation = angle;
+                SetfRotateAngle(&mut layer.clock, angle);
             }
         }
         let to = self.target.and_then(|id| receiver(o, id));

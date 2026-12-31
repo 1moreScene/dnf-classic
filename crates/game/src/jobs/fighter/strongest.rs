@@ -1,4 +1,12 @@
 //! 6F5883、6E5824、6E8FD9，武神强踢的踩地、蓄力与终结踢共用角色第 61 号状态。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::effects::SetShake;
+use crate::global::input::IsEnterCommand;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::FighterState;
 use crate::{
     action::{Command, Key},
@@ -29,7 +37,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::{SkillEffectPacket, StationaryObjectPacket};
 use dnf_pvf::{
     Archive,
-    equipment::{ChangeStatus, ItemAura},
+    equipment::ItemAura,
 };
 use std::sync::Arc;
 
@@ -38,7 +46,7 @@ mod tests;
 mod visual;
 
 pub(in crate::jobs) const STAMP: u16 = 21022;
-const SKILL: i32 = 71;
+pub(super) const SKILL: i32 = 71;
 
 struct Charge {
     limit: i32,
@@ -106,7 +114,7 @@ impl StrongestLowKick {
 
     /// 6DCC9A 开放攻击和技能再次匹配，6E91D7 的单键出脚只在主体达到第六帧后开放。
     pub(in crate::jobs) fn prepare(&self, r: &mut CharacterRuntime) -> Result<()> {
-        if !r.controlling || !Self::handles(r.action.state) || self.charge.is_none() {
+        if !IsMyControlObject(r) || !Self::handles(GetState(&r.action)) || self.charge.is_none() {
             return Ok(());
         }
         r.checker.commands[r.bindings.attack].enabled = true;
@@ -114,9 +122,9 @@ impl StrongestLowKick {
             .resources
             .motions
             .motion_snapshot()
-            .is_some_and(|f| f.frame >= 6);
+            .is_some_and(|f| GetCurrentFrameIndex(&f) >= 6);
         if let Some(s) = r.skills.skills.get_mut(&SKILL) {
-            s.set_enabled_for_state(true, &mut r.checker)?;
+            s.setCommandEnable(true, &mut r.checker)?;
         }
         Ok(())
     }
@@ -140,7 +148,7 @@ impl StrongestLowKick {
         if Self::handles(c.state)
             && let Some(ch) = &mut self.charge
         {
-            ch.pressed = input.checker.commands[self.attack_key].matched()
+            ch.pressed = IsEnterCommand(&input.checker.commands[self.attack_key])
                 || input.match_skill(SKILL)?.is_some();
         }
         Ok(false)
@@ -166,49 +174,52 @@ impl StrongestLowKick {
         r.action.current_attack_skill = SKILL;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         let s = &r.skills.skills[&SKILL];
         if stage == 0 || self.stage.is_none() {
-            self.radius = s.level_data(1, s.level, Some(m)) / 2;
+            self.radius = GetLevelData(s, 1, s.level, Some(m)) / 2;
             self.stamped = false;
             self.received = false;
         }
         self.stage = Some(stage as u8);
         if stage == 1 {
             let mut repeat = RepeatInput::default();
-            repeat.reset(r.elapsed_ms());
-            let change = ChangeStatus {
-                kind: 10,
-                percent: true,
-                value: s.level_data(4, s.level, Some(m)) as f32 * -0.1,
-            };
+            repeat.reset(GetObjectTime(r));
+            let change = crate::global::status::CreateChangeStatus(
+                10,
+                true,
+                GetLevelData(s, 4, s.level, Some(m)) as f32 * -0.1,
+            );
             let slow = CNRDAuraModule::new(
                 ItemAura {
-                    radius: s.static_data(4, Some(m)) / 2,
+                    radius: GetIntData(s, 4, Some(m)) / 2,
                     change,
                 },
                 None,
                 None,
             );
             self.charge = Some(Box::new(Charge {
-                limit: s.static_data(0, Some(m)),
+                limit: GetIntData(s, 0, Some(m)),
                 ready: false,
                 pressed: false,
                 repeat,
                 sample: IntervalTimer::new(500, -1, true, false),
-                pull: PullField::new(
+                pull: crate::global::motion::AttractToMe(
                     self.radius,
-                    [2, 3].map(|i| s.level_data(i, s.level, Some(m))),
-                    s.static_data(3, Some(m)),
+                    [2, 3].map(|i| GetLevelData(s, i, s.level, Some(m))),
+                    GetIntData(s, 3, Some(m)),
                 ),
                 slow,
-                rates: [5, 6, 7].map(|i| s.static_data(i, Some(m)) as f32 * 0.01),
+                rates: [5, 6, 7].map(|i| GetIntData(s, i, Some(m)) as f32 * 0.01),
             }));
         } else if stage == 2 {
             self.contacted = false;
             self.pending = false;
-            r.resources.motions.attack.damage = s.fixed_damage(0, Some(m)) as f32;
+            SetCurrentAttackPower(
+                &mut r.resources.motions.attack,
+                GetPower(s, 0, Some(m)) as f32,
+            );
         }
         basic::finish_motion(r, req)?;
         // 6DA070 在状态 61 的三个阶段均先于 4BC280 拒绝抓取。
@@ -238,7 +249,7 @@ impl StrongestLowKick {
 
     /// 6E588A、4FA8F0 在角色原点向前偏移，传给 21022 的参数为范围半径。
     fn packet(&self, r: &CharacterRuntime) -> StationaryObjectPacket<0> {
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let [x, y, z] = r.position();
         StationaryObjectPacket {
             identity: [u16::MAX, 0],
@@ -272,7 +283,7 @@ impl StrongestLowKick {
         w: &mut ObjectWorld,
         p: StationaryObjectPacket<0>,
     ) -> Result<()> {
-        let binding = (!r.controlling).then_some((p.identity[0], Some(p.identity[1])));
+        let binding = (!IsMyControlObject(r)).then_some((p.identity[0], Some(p.identity[1])));
         let id = w.stationary_with_binding(
             ObjectSpawn {
                 definition: self.stamp.clone(),
@@ -284,7 +295,7 @@ impl StrongestLowKick {
             r.resources.now_ms,
             binding,
         )?;
-        if r.controlling && p.owner.is_some() {
+        if IsMyControlObject(r) && p.owner.is_some() {
             let obj = w
                 .instances
                 .iter_mut()
@@ -303,11 +314,11 @@ impl StrongestLowKick {
         p: StationaryObjectPacket<0>,
     ) -> Result<bool> {
         let expected = self.packet(r);
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || self.received
             || !matches!(self.stage, Some(0 | 1))
-            || !Self::handles(r.action.state)
+            || !Self::handles(GetState(&r.action))
             || p.direction != expected.direction
             || p.position != expected.position
             || p.parameter != expected.parameter
@@ -332,7 +343,7 @@ impl StrongestLowKick {
             .as_mut()
             .context("StrongestLowKick speed outside charge")?;
         let mult = (f64::from(speed) * f64::from(0.01_f32)) as f32;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [3; 2],
             [1000; 2],
             [mult; 2],
@@ -340,7 +351,7 @@ impl StrongestLowKick {
             &mut r.resources,
         )?;
         let s = &r.skills.skills[&SKILL];
-        ch.pull.speed = [2, 3].map(|i| s.level_data(i, s.level, Some(m)) * speed / 100);
+        ch.pull.speed = [2, 3].map(|i| GetLevelData(s, i, s.level, Some(m)) * speed / 100);
         self.visual.speed(speed);
         Ok(())
     }
@@ -351,26 +362,21 @@ impl StrongestLowKick {
             .charge
             .as_mut()
             .context("missing StrongestLowKick charge")?;
-        let now = r.elapsed_ms();
+        let now = GetObjectTime(r);
         if std::mem::take(&mut ch.pressed) {
             ch.repeat.press(now);
         }
         if ch.ready
-            && (r.checker.commands[r.bindings.skill].matched()
+            && (IsEnterCommand(&r.checker.commands[r.bindings.skill])
                 || ChargeTime::elapsed(&r.resources) >= ch.limit)
         {
-            r.queue.request(r.action.state, vec![2], 1, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), vec![2], 1, true);
         }
-        if ch.sample.check(now) {
+        if ch.sample.isOnEvent(now) {
             let rate = ch.repeat.integer(now, 1000.);
             let s = &r.skills.skills[&SKILL];
-            let max = s.static_data(1, Some(m)).wrapping_mul(1000);
-            let speed = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                100.,
-                s.static_data(2, Some(m)) as f32,
-                rate,
-                max,
-            ));
+            let max = GetIntData(s, 1, Some(m)).wrapping_mul(1000);
+            let speed = GetUniformVelocity(100., GetIntData(s, 2, Some(m)) as f32, rate, max);
             self.apply_speed(r, m, speed)?;
             if let Some(identity) = r.network_identity {
                 self.speeds.push(SkillEffectPacket {
@@ -391,7 +397,10 @@ impl StrongestLowKick {
         w: &mut ObjectWorld,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        if !Self::handles(r.action.state) || r.hp.dead || r.movement.pause_kind == PauseKind::Full {
+        if !Self::handles(GetState(&r.action))
+            || r.hp.dead
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
+        {
             return Ok(());
         }
         let Some(frame) = r.resources.motions.motion_snapshot() else {
@@ -399,8 +408,8 @@ impl StrongestLowKick {
         };
         match self.stage {
             Some(0) => {
-                if frame.frame >= 3 && !self.stamped {
-                    if r.controlling
+                if GetCurrentFrameIndex(&frame) >= 3 && !self.stamped {
+                    if IsMyControlObject(r)
                         && w.permits_creation(r.network_identity.map(Key::Character), STAMP.into())
                     {
                         self.spawn(r, w, self.packet(r))?;
@@ -408,14 +417,20 @@ impl StrongestLowKick {
                     w.outputs.push((
                         0,
                         r.position(),
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                         Command::Shake([3, 100]),
                     ));
                     self.visual.stamp(r, fx)?;
                     self.stamped = true;
                 }
-                if frame.finished && r.controlling {
-                    r.queue.request(r.action.state, vec![1], 0, true, false);
+                if frame.finished && IsMyControlObject(r) {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        GetState(&r.action),
+                        vec![1],
+                        0,
+                        true,
+                    );
                 }
             }
             Some(1) => {
@@ -423,20 +438,25 @@ impl StrongestLowKick {
                     .charge
                     .as_mut()
                     .context("missing StrongestLowKick charge")?;
-                if frame.frame >= 6 && !ch.ready {
+                if GetCurrentFrameIndex(&frame) >= 6 && !ch.ready {
                     self.visual.ready(r, fx)?;
                     ch.ready = true;
                 }
                 if ch.ready {
                     self.visual.emit(r, fx, self.radius, self.offset)?;
                 }
-                if r.controlling {
+                if IsMyControlObject(r) {
                     self.sample(r, m)?;
                 }
             }
-            Some(2) if frame.finished && r.controlling => {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            Some(2) if frame.finished && IsMyControlObject(r) => {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             _ => {}
         }
@@ -453,13 +473,13 @@ impl StrongestLowKick {
     ) {
         if let Some(ch) = &mut self.charge
             && !r.hp.dead
-            && Self::handles(r.action.state)
+            && Self::handles(GetState(&r.action))
             && let Some(a) = actors
                 .iter()
                 .find(|a| Some(a.point.identity) == r.network_identity)
         {
             let mut center = a.point;
-            center.position[0] += if r.resources.facing == MovementDirection::Right {
+            center.position[0] += if GetDirection(&r.resources) == MovementDirection::Right {
                 self.offset
             } else {
                 -self.offset
@@ -519,10 +539,10 @@ impl StrongestLowKick {
             .origin
             .map(|v| crate::numeric::truncate_i32(f64::from(v)));
         if let Some(shake) = r.skills.skills[&SKILL].shake_screen(-1) {
-            w.shake_in_view(origin, shake);
+            SetShake(w, origin, shake);
         }
         self.visual.impact(r, fx, origin)?;
-        if r.controlling && player {
+        if IsMyControlObject(r) && player {
             let [x, y, z] = r.position();
             let middle =
                 crate::numeric::truncate_i32((f64::from(x) + f64::from(bounds.origin[0])) * 0.5);
@@ -543,7 +563,7 @@ impl PlayerCharacter {
     /// 6F5A38 开始登记牵引，6EDB04 换段时立即释放。
     pub fn charging_strongest(&self) -> bool {
         !self.runtime.hp.dead
-            && StrongestLowKick::handles(self.runtime.action.state)
+            && StrongestLowKick::handles(GetState(&self.runtime.action))
             && self
                 .fighter
                 .as_ref()
@@ -560,7 +580,7 @@ impl PlayerCharacter {
 
     /// 6E2251 的两字节速度不重置主体和命中记录，不能借此进入新状态。
     pub fn receive_strongest_speed(&mut self, p: SkillEffectPacket<2>) -> Result<bool> {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || Some(p.identity) != self.runtime.network_identity
             || p.skill != SKILL as u8
             || !self.charging_strongest()
@@ -569,7 +589,7 @@ impl PlayerCharacter {
         }
         let speed = i32::from(u16::from_le_bytes(p.data));
         let m = &mut self.skill_environment.modifier;
-        if speed < 100 || speed > self.runtime.skills.skills[&SKILL].static_data(2, Some(m)) {
+        if speed < 100 || speed > GetIntData(&self.runtime.skills.skills[&SKILL], 2, Some(m)) {
             return Ok(false);
         }
         let kick = &mut self.fighter.as_mut().unwrap().strongest;

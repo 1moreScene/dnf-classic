@@ -12,12 +12,12 @@ const PARTS: [(i32, i32, bool); 5] = [
 /// 4A6AD0 与 4A6B00 先截断三角分量，再将纵轴乘场景的纵深百分比。
 fn placement(pos: [i32; 3], outer: i32, n: usize) -> ([i32; 3], i32, bool) {
     let (angle, level, right) = PARTS[n];
-    let radians = (angle.rem_euclid(360) as f64).to_radians();
+    let radians = crate::global::math::ToRadian(angle.rem_euclid(360) as f64);
     let distance = (outer - 20) as f32;
     (
         [
-            pos[0] + (radians.cos() as f32 * distance) as i32,
-            pos[1] + (radians.sin() as f32 * distance) as i32 * 29 / 100,
+            pos[0] + (crate::global::math::Cos(radians) as f32 * distance) as i32,
+            pos[1] + (crate::global::math::Sin(radians) as f32 * distance) as i32 * 29 / 100,
             0,
         ],
         level,

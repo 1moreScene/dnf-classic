@@ -1,6 +1,9 @@
 //! 74923A 状态 28。发动后按第六帧、独立施放时间和第九帧推进，不查询持续按键。
+use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData};
 use super::*;
-use crate::random::{interpolate_curve, interpolate_range};
 
 pub(super) struct Press {
     stage: Option<i32>,
@@ -125,7 +128,8 @@ impl Chasers {
         w: &mut ObjectWorld,
     ) -> Result<bool> {
         // 74D2AE 保留连击首段第二个参数，特殊攻击不触发第三段无属性炫纹。
-        if e.state == CharacterState::NormalAttack && r.action.state != CharacterState::NormalAttack
+        if e.state == CharacterState::NormalAttack
+            && GetState(&r.action) != CharacterState::NormalAttack
         {
             self.alternate_attack = e.arguments.get(1).copied().unwrap_or(-1) != -1;
         }
@@ -147,7 +151,7 @@ impl Chasers {
         basic::begin_extra(r, 8, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         e.reset_body_motion = stage == 0;
         basic::finish_motion(r, e)?;
@@ -159,23 +163,25 @@ impl Chasers {
                 p.spawned = false;
                 p.expected.clear();
                 r.resources.play("WZ_CHASERP_01");
-                r.resources
-                    .current_motion()
-                    .context("missing ChasersExplosion body")?
-                    .1
-                    .frame_time_ms(6)
+                GetFrameStartTime(
+                    r.resources
+                        .current_motion()
+                        .context("missing ChasersExplosion body")?
+                        .1,
+                    6,
+                )
             }
             1 => {
                 r.resources.motions.seek_frame(6, now)?;
                 r.resources.motions.set_paused(true, now)?;
                 p.damage = 0;
-                p.size = s.static_data(0, Some(m)) as f32 * 0.01;
+                p.size = GetIntData(s, 0, Some(m)) as f32 * 0.01;
                 show(r, fx, p.charge)?;
                 let a = &mut fx.animations[p.charge];
                 a.offset = [p.center[0], -p.center[1]];
                 a.scale = p.size * p.rate;
                 r.resources.play("CHASERP_PRESS");
-                let ms = s.casting_time(m) * 1000 / rate;
+                let ms = GetCastTime(s, m) * 1000 / rate;
                 p.deadline = now.wrapping_add(ms);
                 ms
             }
@@ -197,7 +203,7 @@ impl Chasers {
             for (i, o) in queue.into_iter().enumerate() {
                 let args = p.args(stage, n, i as i32, ms, rate);
                 let o = &mut w.instances[o];
-                if r.controlling {
+                if IsMyControlObject(r) {
                     o.request_chaser(if stage == 0 { 6 } else { 7 }, &args, now)?;
                 }
                 if stage == 1 {
@@ -231,14 +237,14 @@ impl Chasers {
         let size = f32::from_le_bytes(data[..4].try_into()?);
         let damage = i32::from_le_bytes(data[4..8].try_into()?);
         let s = &r.skills.skills[&10];
-        p.size += s.static_data(1, Some(m)) as f32 * size * 0.01;
+        p.size += GetIntData(s, 1, Some(m)) as f32 * size * 0.01;
         p.damage = p
             .damage
-            .wrapping_add(damage.wrapping_mul(s.level_data(0, s.level, Some(m))) / 100);
+            .wrapping_add(damage.wrapping_mul(GetLevelData(s, 0, s.level, Some(m))) / 100);
         fx.animations[p.charge].scale = p.size * p.rate;
         if data[8] != 0 {
-            let right = r.resources.facing == MovementDirection::Right;
-            let mut a = p.size_up.following(
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
+            let mut a = p.size_up.AddDrawOnlyAniFromParent(
                 r.resources.now_ms,
                 r.position(),
                 [p.center[0], 1, p.center[1]],
@@ -264,28 +270,23 @@ impl Chasers {
         };
         let now = r.resources.now_ms;
         let elapsed = clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms());
-        let frame = clock.frame.unwrap_or_default();
-        let finished = clock.finished;
+        let frame = GetAnimationFrameIndex(clock).unwrap_or_default();
+        let finished = IsEnd(clock);
         let [high, low] = p.heights;
         match p.stage {
             Some(0) => {
-                let start = clock.frame_time_ms(2);
-                let end = clock.frame_time_ms(6);
-                r.physics.axes[2].position = truncate_i32(interpolate_curve(
-                    0.,
-                    high as f32,
-                    elapsed - start,
-                    end - start,
-                    true,
-                )) as f32;
+                let start = GetFrameStartTime(clock, 2);
+                let end = GetFrameStartTime(clock, 6);
+                r.physics.axes[2].position =
+                    GetAccel(0., high as f32, elapsed - start, end - start, true) as f32;
                 if frame >= 6 {
-                    phase(r, r.action.state, vec![1]);
+                    phase(r, GetState(&r.action), vec![1]);
                 }
             }
             Some(1) => {
                 r.physics.axes[2].position = high as f32;
                 let deadline = p.deadline;
-                if r.controlling {
+                if IsMyControlObject(r) {
                     for i in ordered(w, &[7]) {
                         let Some(data) = w.instances[i].chaser_pressed(now) else {
                             continue;
@@ -303,21 +304,18 @@ impl Chasers {
                         }
                     }
                     if now.wrapping_sub(deadline) >= 0 {
-                        phase(r, r.action.state, vec![2]);
+                        phase(r, GetState(&r.action), vec![2]);
                     }
                 }
             }
             Some(2) => {
-                let start = clock.frame_time_ms(7);
-                let end = clock.frame_time_ms(9);
-                r.physics.axes[2].position = truncate_i32(interpolate_range(
-                    high as f32,
-                    low as f32,
-                    elapsed - start,
-                    end - start,
-                )) as f32;
-                if frame >= 9 && !p.spawned && r.controlling {
-                    let right = r.resources.facing == MovementDirection::Right;
+                let start = GetFrameStartTime(clock, 7);
+                let end = GetFrameStartTime(clock, 9);
+                r.physics.axes[2].position =
+                    GetUniformVelocity(high as f32, low as f32, elapsed - start, end - start)
+                        as f32;
+                if frame >= 9 && !p.spawned && IsMyControlObject(r) {
+                    let right = GetDirection(&r.resources) == MovementDirection::Right;
                     let [x, y, z] = r.position();
                     let pos = [x + if right { 77 } else { -77 }, y + 1, z];
                     Spells::stationary(
@@ -354,7 +352,7 @@ impl PlayerCharacter {
     /// 1A 十字节只供非控制席接收当前角色交付的强压汇聚结果。
     pub fn receive_chaser_effect(&mut self, p: SkillEffectPacket<10>) -> Result<bool> {
         if p.skill != 10
-            || self.runtime.controlling
+            || IsMyControlObject(&self.runtime)
             || Some(p.identity) != self.runtime.network_identity
         {
             return Ok(false);

@@ -1,4 +1,9 @@
 //! 7127E2、724A2E、71F3EB、7079C0。每个方向是一次独立的 05 状态进入。
+use crate::global::animation::{GetCurrentFrameIndex, SetfRotateAngle};
+use crate::global::input::IsDownKey;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::passive_object::{
     ContactHistory, GraphicObject, GraphicReference, NativeHit, projectile_direction,
@@ -25,16 +30,13 @@ pub(super) fn enter(
     w: &mut ObjectWorld,
     gun: &Gunner,
 ) -> Result<()> {
-    let s = r
-        .skills
-        .skills
-        .get(&MULTI)
+    let s = GetSkill(&r.skills, MULTI)
         .filter(|s| s.level > 0)
         .context("multi head shot unlearned")?;
     let slot = match e.arguments.as_slice() {
         [0] => {
             ensure!(
-                s.static_data(4 + i32::from(gun.ammo.kind), Some(m)) > 0,
+                crate::global::skill::GetIntData(s, 4 + i32::from(gun.ammo.kind), Some(m)) > 0,
                 "multi head shot weapon"
             );
             *current = Some(Multi {
@@ -43,7 +45,7 @@ pub(super) fn enter(
                 count: 0,
                 maximum: 0,
                 radius: 0,
-                delay: s.static_data(0, Some(m)),
+                delay: GetIntData(s, 0, Some(m)),
                 fired: false,
                 received: false,
                 history: ContactHistory::default(),
@@ -57,8 +59,8 @@ pub(super) fn enter(
                 .context("multi head shot sequence")?;
             if h.phase == 0 {
                 // 712872…7128B4 首方向已经成立，按此时枪型保存上限。724B42 仅用它限制续发。
-                h.maximum = s.static_data(4 + i32::from(gun.ammo.kind), Some(m));
-                h.radius = s.static_data(1, Some(m)) / 2;
+                h.maximum = GetIntData(s, 4 + i32::from(gun.ammo.kind), Some(m));
+                h.radius = GetIntData(s, 1, Some(m)) / 2;
             } else {
                 ensure!(h.count < h.maximum, "multi head shot exhausted");
             }
@@ -67,14 +69,14 @@ pub(super) fn enter(
             h.dir = *dir as usize;
             h.fired = false;
             h.received = false;
-            if r.controlling
+            if IsMyControlObject(r)
                 && m.ai.is_none()
                 && let Some(shake) = s.shake_screen(-1)
             {
                 w.outputs.push((
                     0,
                     r.position(),
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                     crate::action::Command::Shake(shake),
                 ));
             }
@@ -93,14 +95,14 @@ pub(super) fn enter(
     basic::begin_extra(r, slot, None)?;
     CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
     basic::directions(r, [Direction::Stopped; 2])?;
-    r.action.set_gravity(
+    r.action.SetZAccel(
         crate::character::state::GravityMode::WeightAdjusted,
         0,
         &mut r.physics,
         &mut r.resources,
     )?;
     r.movement
-        .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+        .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
     basic::finish_motion(r, e)?;
     if slot == 40 || slot == 45 {
         r.resources.play(if gun.ammo.kind == GunnerWeapon::Bowgun {
@@ -140,9 +142,9 @@ impl Multi {
         let state = CharacterState::for_job(GunnerState::MultiHeadShot);
         let direction = [2, 3, 0, 1]
             .into_iter()
-            .find(|&k| input.checker.key_down(k, true))
+            .find(|&k| IsDownKey(input.checker, k, true))
             .map(|k| match k {
-                2 | 3 => i32::from((k == 3) == (res.facing == Direction::Right)),
+                2 | 3 => i32::from((k == 3) == (GetDirection(res) == Direction::Right)),
                 _ => k + 2,
             });
         match self.phase {
@@ -152,14 +154,29 @@ impl Multi {
                     && ChargeTime::elapsed(res)
                         >= self.delay * 1000 / res.attributes.attack_speed) =>
             {
-                Ok(queue.request(state, vec![1, direction.unwrap_or(1)], 1, true, false))
+                Ok(AddSetStatePacketActiveObject(
+                    queue,
+                    state,
+                    vec![1, direction.unwrap_or(1)],
+                    1,
+                    true,
+                ))
             }
-            1 if self.count < self.maximum && motion.frame >= 3 && direction.is_some() => {
-                Ok(queue.request(state, vec![1, direction.unwrap()], 1, true, false))
+            1 if self.count < self.maximum
+                && GetCurrentFrameIndex(&motion) >= 3
+                && direction.is_some() =>
+            {
+                Ok(AddSetStatePacketActiveObject(
+                    queue,
+                    state,
+                    vec![1, direction.unwrap()],
+                    1,
+                    true,
+                ))
             }
-            1 if motion.finished => Ok(queue.request(state, vec![2], 0, true, false)),
+            1 if motion.finished => Ok(AddSetStatePacketActiveObject(queue, state, vec![2], 0, true)),
             2 if motion.finished => {
-                Ok(queue.request(CharacterState::Standing, vec![], 0, true, false))
+                Ok(AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 0, true))
             }
             _ => Ok(false),
         }
@@ -177,14 +194,14 @@ impl Multi {
         };
         let s = &r.skills.skills[&MULTI];
         let center = r.position();
-        let right = r.resources.facing == Direction::Right;
-        let height = s.static_data(2, Some(m));
+        let right = GetDirection(&r.resources) == Direction::Right;
+        let height = GetIntData(s, 2, Some(m));
         // 707A14…707A41 取本发的完整扇角，有符号除二后才与 707B82 的夹角比较。
-        let half = s.static_data(3, Some(m)) / 2;
+        let half = GetIntData(s, 3, Some(m)) / 2;
         let axis = [180, 0, 270, 90][self.dir];
         let mut targets = w.wave_targets(owner, center, self.radius, height, false);
         targets.retain(|(c, _)| {
-            if crate::character::equipment_effects::object_distance(center, c.position) <= 70 {
+            if crate::global::motion::GetDistanceObject(center, c.position, false) <= 70 {
                 return true;
             }
             let angle = projectile_direction(center, c.position);
@@ -202,7 +219,7 @@ impl Multi {
             )
         });
         let count = 1 + usize::from(
-            ((r.damage.random_value() % 100) as i32) < s.level_data(1, s.level, Some(m)),
+            ((r.damage.random_value() % 100) as i32) < GetLevelData(s, 1, s.level, Some(m)),
         );
         targets
             .into_iter()
@@ -240,18 +257,18 @@ impl Multi {
                 .resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|v| v.frame >= 2)
+                .is_some_and(|v| GetCurrentFrameIndex(&v) >= 2)
         {
             return Ok(());
         }
         self.fired = true;
         let now = r.resources.now_ms;
         let pos = r.position();
-        let right = r.resources.facing == Direction::Right;
-        let mut range = gun.rapid.range.place(now, pos, right)?;
+        let right = GetDirection(&r.resources) == Direction::Right;
+        let mut range = gun.rapid.range.CreatePooledObject(now, pos, right)?;
         range.ground = true;
         range.scale = self.radius as f32 * 0.008;
-        range.animation.rotation = [1.57, -1.57, 0., 3.14][self.dir];
+        SetfRotateAngle(&mut range.animation, [1.57, -1.57, 0., 3.14][self.dir]);
         w.effects.push(range);
         let i = self.dir;
         let (offset, angle, reverse, before) = if gun.female {
@@ -282,11 +299,11 @@ impl Multi {
             .rapid
             .multi
             .referenced(now, point, right != reverse, reference)?;
-        flash.animation.rotation = angle;
+        SetfRotateAngle(&mut flash.animation, angle);
         w.effects.push(flash);
         discharge(gun, fx, w, r, point, Some(i))?;
         r.resources.play("MULTI_HEADSHOT");
-        if r.controlling {
+        if IsMyControlObject(r) {
             let start = w.instances.len();
             emit(r, w, m, gun, [pos[0], pos[1], pos[2] + 100], MULTI)?;
             if w.instances.len() > start {

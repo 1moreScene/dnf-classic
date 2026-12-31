@@ -1,5 +1,5 @@
 //! 5AC4A0 的范围牵引和 5AC180 逐像素移动。牵引本身不会强制受控状态。
-use super::equipment_effects::{AuraActor, object_distance, scan_due};
+use super::equipment_effects::{AuraActor, scan_due};
 use crate::combat::target_kind::TargetKind;
 use crate::world::{CNRDMap, CollisionFootprint};
 use std::collections::BTreeMap;
@@ -111,7 +111,7 @@ impl PullField {
                     && accepts(target)
                     && self.allied_minimum_z.is_none_or(|z|z == -1 || target.position[2]>=z)
                     && (self.maximum_z == -1 || target.position[2] <= self.maximum_z)
-                    && object_distance(owner.position, target.position) <= self.radius
+                    && crate::global::motion::GetDistanceObject(owner.position, target.position, false) <= self.radius
                 {
                     self.members.insert(
                         target.identity,

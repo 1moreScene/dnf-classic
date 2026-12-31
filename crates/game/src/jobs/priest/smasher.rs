@@ -1,10 +1,17 @@
 //! 768020、76D9DB、75DB50。动作推进、抓取关系和投掷产生的碰撞对象分开维护。
+use crate::global::animation::{GetCurrentFrameIndex, GetCustomAni};
+use crate::global::attack::AddHitObject;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 mod body;
+#[cfg(test)]
+mod tests;
 use super::{PriestState, SMASHER};
 use crate::{
     character::{
         action_entry::{
-            ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState,
+            ActionEntryEnvironment, ActionEntryRequest, CommonActionState,
         },
         actions::CommonCommandMatches,
         grab::Grab,
@@ -14,6 +21,7 @@ use crate::{
         runtime::{CharacterRuntime, DefenseEvent},
         state::{CharacterState, PauseKind},
     },
+    interval_timer::IntervalTimer,
     jobs::{basic, player::PlayerEffects},
     passive_object::{EffectClip, ObjectDefinition, ObjectWorld},
     skill::SkillModifierChain,
@@ -39,6 +47,10 @@ enum Phase {
     Throw,
 }
 
+// 76DF4E、76DF5E 依次读取冲刺时长和含起手在内的命中轮数。
+const DASH_DURATION: usize = 2;
+const DASH_HITS: usize = 3;
+
 pub(crate) struct Smasher {
     attacks: [u32; 3],
     effects: [EffectClip; 3],
@@ -48,7 +60,7 @@ pub(crate) struct Smasher {
     held: Option<Grab>,
     data: [i32; 9],
     thrown: Option<body::Throw>,
-    next_hit: i32,
+    hit_timer: IntervalTimer,
     release: Option<bool>,
 }
 impl Smasher {
@@ -77,21 +89,26 @@ impl Smasher {
             held: None,
             data: [0; 9],
             thrown: None,
-            next_hit: 0,
+            hit_timer: IntervalTimer::new(0, 0, false, false),
             release: None,
         })
     }
     /// 75E7C0 试探需先通过受体的 +30C 和 +32C，不能在非控制端自行确认。
     pub(crate) fn trying(&self, r: &CharacterRuntime) -> bool {
-        r.action.state == state() && self.phase == Phase::Try && self.target.is_none()
+        GetState(&r.action) == state() && self.phase == Phase::Try && self.target.is_none()
     }
 
     /// 75E805 首次有效命中优先级四，角色与怪物沿用同一组合身份。
     pub(crate) fn contact(&mut self, r: &mut CharacterRuntime, id: u32) {
         if self.trying(r)
             && r.queue.pending.is_none()
-            && r.queue
-                .request(state(), vec![1, id as i32], 4, r.controlling, false)
+            && AddSetStatePacketActiveObject(
+                &mut r.queue,
+                state(),
+                vec![1, id as i32],
+                4,
+                r.controlling,
+            )
         {
             self.target = Some(id);
         }
@@ -100,7 +117,7 @@ impl Smasher {
     /// 仅确认与冲刺阶段保持抓取。75DB50 释放后才排直击。
     pub(crate) fn target(&self, r: &CharacterRuntime) -> Option<u32> {
         self.target.filter(|_| {
-            r.action.state == state()
+            GetState(&r.action) == state()
                 && matches!(self.phase, Phase::Catch | Phase::Dash)
                 && !r.hp.dead
         })
@@ -114,7 +131,7 @@ impl Smasher {
         let [x, y, z] = r.position();
         let [dx, dy, dz] = self.offset(r, height);
         Some([
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 dx
             } else {
                 -dx
@@ -137,15 +154,10 @@ impl Smasher {
         effects: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.action.state == state() && next != state() {
+        if GetState(&r.action) == state() && next != state() {
             // 76B758 只在已进入抛出段后发 0 号保护消息，期限在退出时读取。
             if self.phase == Phase::Throw {
-                let duration = r
-                    .skills
-                    .skills
-                    .get(&SMASHER)
-                    .context("missing smasher")?
-                    .static_data(4, Some(modifier));
+                let duration = crate::global::skill::GetIntData(GetSkill(&r.skills, SMASHER).context("missing smasher")?, 4, Some(modifier));
                 r.start_defense_event(DefenseEvent::DisableDamageBox, duration)?;
             }
             effects.clear_phase();
@@ -166,8 +178,7 @@ impl Smasher {
         else {
             return;
         };
-        let id = [(key >> 16) as u16, key as u16];
-        if id[0] != 0 && !scene.iter().any(|c| c.network == Some(id)) {
+        if key >> 16 != 0 && crate::global::object::GetObjectByObjectId(scene, key).is_none() {
             self.target = None;
             self.held = None;
             self.release = None;
@@ -183,6 +194,19 @@ impl Smasher {
         self.phase = Phase::Try;
         self.thrown = None;
     }
+    /// A805 在 76DF43 先排除被抓者，76DF7F 将后续轮数设为总次数减一。
+    /// 76DF88 从本段状态时间零开始，迟帧按计划间隔逐次推进。
+    fn begin_dash_hits(&mut self, r: &mut CharacterRuntime) -> Result<()> {
+        let hits = self.data[DASH_HITS];
+        let term = self.data[DASH_DURATION]
+            .checked_div(hits)
+            .context("invalid hit count")?;
+        self.reset_hits(r);
+        self.hit_timer.setParameter(term, hits.wrapping_sub(1), false, false);
+        self.hit_timer.resetInstant(0);
+        Ok(())
+    }
+
     /// 受击者在冲刺的每轮命中历史中都要排除。
     fn reset_hits(&self, r: &mut CharacterRuntime) {
         let history = &mut r.resources.motions.hit_history;
@@ -197,15 +221,15 @@ impl Smasher {
                 0x211 => u32::from(id as u16),
                 _ => id,
             };
-            history.objects.insert(key);
+            AddHitObject(history, key);
         }
     }
     /// 768020、7680BE、76D9DB 在撤下旧动作前拒绝乱序或重复阶段。
     pub(crate) fn accepts(&self, r: &CharacterRuntime, args: &[i32]) -> bool {
-        if !r.skills.skills.get(&SMASHER).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, SMASHER) <= 0 {
             return false;
         }
-        let active = r.action.state == state();
+        let active = GetState(&r.action) == state();
         match args {
             [0] => !active,
             [1, id] => {
@@ -228,7 +252,7 @@ impl Smasher {
         effects: &mut PlayerEffects,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        let active = r.action.state == state();
+        let active = GetState(&r.action) == state();
         let phase = match entry.arguments.as_slice() {
             [0] if !active => Phase::Try,
             [1, id] if active && self.phase == Phase::Try => {
@@ -240,18 +264,18 @@ impl Smasher {
             _ => anyhow::bail!("invalid smasher transition"),
         };
         let bonus = entry.arguments.get(1) == Some(&1);
-        let skill = r.skills.skills.get(&SMASHER).context("missing smasher")?;
-        self.data = std::array::from_fn(|i| skill.static_data(i as i32, Some(modifier)));
+        let skill = GetSkill(&r.skills, SMASHER).context("missing smasher")?;
+        self.data = std::array::from_fn(|i| GetIntData(skill, i as i32, Some(modifier)));
         let level: [i32; 6] = std::array::from_fn(|i| {
             if i % 2 == 0 {
-                skill.fixed_damage(i as i32, Some(modifier))
+                GetPower(skill, i as i32, Some(modifier))
             } else {
-                skill.attack_percent(i as i32, Some(modifier))
+                GetAttackBonusRate(skill, i as i32, Some(modifier))
             }
         });
         self.phase = phase;
         let now = r.resources.now_ms;
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let stopped = MovementDirection::Stopped;
         match phase {
             Phase::Try => {
@@ -263,23 +287,17 @@ impl Smasher {
             }
             Phase::Catch => {
                 let res = &mut r.resources;
-                r.character.begin_common_entry(r.action.state, res);
+                r.character.begin_common_entry(GetState(&r.action), res);
                 r.action.begin_common_entry(res);
-                let body = res
-                    .motions
-                    .body_motion(ActionMotion::Extra, 8)
-                    .context("missing grab motion")?;
-                res.motions.select_body(Some(body))?;
+                let body = GetCustomAni(&res.motions, 8).context("missing grab motion")?;
+                res.motions.setCurrentAnimation(Some(body))?;
                 res.install_attack_info(None)?;
                 res.play("SMASHER_CATCH");
             }
             Phase::Dash => {
                 basic::begin_motion(r, 9, self.attacks[1])?;
                 basic::set_skill_damage(&mut r.resources.motions.attack, level[3], level[2])?;
-                self.reset_hits(r);
-                self.next_hit = self.data[2]
-                    .checked_div(self.data[3])
-                    .context("invalid hit count")?;
+                self.begin_dash_hits(r)?;
                 r.resources.play("SMASHER");
             }
             Phase::Throw => {
@@ -298,7 +316,7 @@ impl Smasher {
                 let right = facing == MovementDirection::Right;
                 // 76DFF3…76E0BF 强化抛出仅将主体垂直展开，负层跟随同一图形的锚点与寿命。
                 let mut effect =
-                    self.effects[usize::from(bonus)].independent(now, r.position(), right)?;
+                    self.effects[usize::from(bonus)].CreateDrawOnlyObject(now, r.position(), right)?;
                 if bonus {
                     effect.animation.set_flip_type(2);
                     effect
@@ -319,7 +337,7 @@ impl Smasher {
         if phase == Phase::Dash {
             for axis in 0..2 {
                 let speed = self.data[axis];
-                r.movement.set_axis_parameters(
+                r.movement.SetStaticMoveInfo(
                     axis,
                     MovementAxisControl {
                         parameters: MovementAxisParameters {
@@ -337,7 +355,7 @@ impl Smasher {
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         }
         r.movement
-            .set_rates([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(
             r,
             [
@@ -365,7 +383,7 @@ impl Smasher {
         use crate::character::skill_availability::{
             BasicCommand, SkillAvailabilityAccess, SkillAvailabilityContext,
         };
-        if self.phase == Phase::Dash && r.action.state == state() && r.controlling {
+        if self.phase == Phase::Dash && GetState(&r.action) == state() && IsMyControlObject(r) {
             SkillAvailabilityContext {
                 skills: &mut r.skills,
                 entries: &r.skill_input.entries,
@@ -379,13 +397,10 @@ impl Smasher {
     }
     /// 7680BE 使用普攻指令的按下沿；到时自动抛出，末段手动按下才增强。
     pub fn update(&mut self, r: &mut CharacterRuntime) -> Result<()> {
-        if r.action.state != state() || r.movement.pause_kind == PauseKind::Full {
+        if GetState(&r.action) != state() || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        let elapsed = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms);
+        let elapsed = r.resources.GetStateTimer();
         let finished = r
             .resources
             .motions
@@ -393,19 +408,19 @@ impl Smasher {
             .is_some_and(|m| m.finished);
         let (next, args) = match self.phase {
             Phase::Dash => {
-                if elapsed >= self.next_hit && self.next_hit < self.data[2] {
+                // 7624AA 先按状态时间检查一次，再清命中历史并重新排除被抓者。
+                if self.hit_timer.isOnEvent(elapsed) {
                     self.reset_hits(r);
-                    self.next_hit += self.data[2] / self.data[3];
                 }
                 let pressed = CommonCommandMatches::from_checker(&r.checker, &r.bindings).attack;
-                if elapsed < self.data[2] && !pressed {
+                if elapsed < self.data[DASH_DURATION] && !pressed {
                     return Ok(());
                 }
                 (
                     state(),
                     vec![
                         3,
-                        i32::from(pressed && elapsed >= self.data[2] - self.data[7]),
+                        i32::from(pressed && elapsed >= self.data[DASH_DURATION] - self.data[7]),
                     ],
                 )
             }
@@ -413,13 +428,18 @@ impl Smasher {
             Phase::Try | Phase::Throw if finished => (CharacterState::Standing, vec![]),
             _ => return Ok(()),
         };
-        r.queue.request(next, args, 0, r.controlling, false);
+        AddSetStatePacketActiveObject(&mut r.queue, next, args, 0, r.controlling);
         Ok(())
     }
     /// 5E1C90 用受击者高度和施放者实际帧计算手中偏移。
     pub fn offset(&self, r: &CharacterRuntime, height: i32) -> [i32; 3] {
         let (x, y, z, min) = if self.phase == Phase::Catch {
-            match r.resources.motions.motion_snapshot().map_or(0, |m| m.frame) {
+            match r
+                .resources
+                .motions
+                .motion_snapshot()
+                .map_or(0, |m| GetCurrentFrameIndex(&m))
+            {
                 0 => (60, -1, 65, 20),
                 1..=3 => (-34, -1, 60, 15),
                 _ => (-37, -1, 100, 55),
@@ -442,7 +462,7 @@ impl Smasher {
         if matches!(self.phase, Phase::Catch | Phase::Dash)
             && self.target == Some(id)
             && self.release.is_none()
-            && r.action.state == state()
+            && GetState(&r.action) == state()
         {
             Grab::maintain(&mut self.held, target, id, out.as_deref_mut())?;
         }
@@ -450,11 +470,11 @@ impl Smasher {
             return Ok(None);
         }
         let t = &mut target.runtime;
-        if t.hp.dead || (t.controlling && t.action.state != CharacterState::Down) {
+        if t.hp.dead || (IsMyControlObject(t) && GetState(&t.action) != CharacterState::Down) {
             // 被抓期间由其它伤害致死时也解除状态九，不再产生投掷物和第二次直击。
             let grab = self.held.take().context("missing grab")?;
             grab.release(map, r, t, self.data[5], self.data[6])?;
-            if t.controlling && t.action.state == CharacterState::Down {
+            if IsMyControlObject(t) && GetState(&t.action) == CharacterState::Down {
                 target.apply_state_notification(out)?;
             }
             self.target = None;
@@ -462,18 +482,18 @@ impl Smasher {
             self.thrown = None;
             return Ok(None);
         }
-        if self.release != Some(false) && t.action.state == CharacterState::Down {
+        if self.release != Some(false) && GetState(&t.action) == CharacterState::Down {
             Grab::follow(r, t, self.offset(r, t.height))?;
         }
         if let Some(thrown) = self.release.take() {
             let grab = self.held.take().context("missing grab")?;
             self.target = None;
             grab.release(map, r, t, self.data[5], self.data[6])?;
-            if t.controlling {
+            if IsMyControlObject(t) {
                 target.apply_state_notification(out.as_deref_mut())?;
             }
             // 75DB6E 对 +347C 的被抛者检查控制权，状态四在 75DD1C 的直击前发送。
-            if thrown && target.runtime.controlling {
+            if thrown && IsMyControlObject(&target.runtime) {
                 let contact = self.thrown.as_mut().and_then(|t| t.contact(r));
                 if out.is_none() {
                     self.install(

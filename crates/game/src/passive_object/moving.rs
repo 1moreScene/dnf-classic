@@ -1,6 +1,8 @@
 //! 4FB5F0、4FA610 和 944F0D。带 PTL 的 ACT 子对象及装备对象使用同一运动块。
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::GetXPos;
 use super::*;
-use dnf_protocol::peer::{CREATE_PASSIVE_OBJECT, ParticleMovement, PassiveObjectPacket};
+use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket};
 use dnf_pvf::equipment::PassiveObjectEffect;
 type Packet = PassiveObjectPacket<ParticleMovement>;
 
@@ -94,7 +96,7 @@ pub(super) fn straight_landing(
 
 /// 仅从已获准的本地声明解析路径，报文不携带资源文件名。
 pub(crate) fn load_motion(pvf: &Archive, path: &str) -> Result<Arc<ParticleDocument>> {
-    let doc = ParticleDocument::parse_for_playback(&pvf.read(path)?)?;
+    let doc = crate::global::particle::GetParticleInfo(pvf, path)?;
     ensure!(
         doc.diagnostics.is_empty(),
         "invalid movement particle {path}"
@@ -110,7 +112,7 @@ impl ObjectWorld {
         doc.life=Some(motion.life);
         let m=ParticleMovement::from(motion);
         doc.rotation=m.rotation.map(i32::from);
-        let id=self.spawn_registered(
+        let id=crate::global::projectile::AddObject(self,
             ObjectSpawn{definition,level,master:self.owner.map(Key::Character)},
             Some(Arc::new(doc)),initial_motion(&m,now),false,peer.map(|[net,id]|(net,Some(id))))?;
         self.instances.iter_mut().find(|o|o.id==id).context("missing skill particle")
@@ -127,7 +129,7 @@ impl ObjectWorld {
         packet:Packet, now:i32, peer:bool, master:Option<Key>) -> Result<()> {
         ensure!(packet.index as u32==definition.index, "inconsistent object index");
         let params=super::additional::Parameters::parse(&definition,&packet.data)?;
-        let id=self.spawn_registered(
+        let id=crate::global::projectile::AddObject(self,
             ObjectSpawn{definition,level:packet.parameter,master},
             Some(doc),initial_motion(&packet.motion,now),false,peer.then_some((packet.identity[0],Some(packet.identity[1]))))?;
         let obj=self.instances.iter_mut().find(|o|o.id==id).context("missing skill particle")?;
@@ -150,7 +152,7 @@ impl ObjectWorld {
         let motion = movement(&doc, position, right)?;
         let index = u16::try_from(spawn.definition.index)?;
         let level = spawn.level;
-        let id = self.spawn_registered(
+        let id = crate::global::projectile::AddObject(self,
             spawn,
             Some(doc),
             initial_motion(&motion, now),
@@ -168,11 +170,7 @@ impl ObjectWorld {
                 motion,
                 data: vec![],
             };
-            self.messages.push(PeerMessage {
-                kind: 2,
-                opcode: CREATE_PASSIVE_OBJECT,
-                body: packet.encode_particle()?,
-            });
+            self.messages.push(crate::global::projectile::SendCreatePassiveObjectPacketParticleInfo(&packet)?);
         }
         Ok(id)
     }
@@ -254,7 +252,7 @@ impl ObjectWorld {
         }
         let def = ObjectDefinition::load(pvf, p.index.into())?;
         let parameters = super::additional::Parameters::parse(&def, &p.data)?;
-        self.spawn_registered(
+        crate::global::projectile::AddObject(self,
             ObjectSpawn {
                 definition: def.into(),
                 level: p.parameter,
@@ -336,7 +334,7 @@ impl PassiveObject {
     /// 6306C0、6CB5DA 都以 +B8 检查落点，+BC 在 100 内按步长 3 搜索，沿用原 Z。
     pub(super) fn particle_origin(&self, map: Option<&crate::world::CNRDMap>, bodies: &[MovementBody]) -> Option<[i32; 3]> {
         let [x, y, z] = self.position();
-        let [x, y] = crate::world::CNRDMap::find_position([x, y], 100, |a, b| {
+        let [x, y] = crate::global::motion::SimpleMoveToNearMovablePos([x, y], 100, |a, b| {
             self.can_move_to([a, b, 0], map, bodies, &mut None)
         })?;
         Some([x, y, z])
@@ -397,8 +395,8 @@ impl PassiveObject {
         };
         let Some(mut doc) = self.particle.clone() else { return Ok(false) };
         let block = Arc::make_mut(&mut doc);
-        block.axes[0].first = [300; 2];
-        block.axes[2].first = [0; 2];
+        crate::global::particle::SetSpeedToMoveParticle(block, 0, 300);
+        crate::global::particle::SetSpeedToMoveParticle(block, 2, 0);
         block.rotation[0] = 0;
         block.rotation[1] = pitch;
         self.restart_particle(doc, [x, y, z + 1], self.motion.right, now, received)
@@ -409,8 +407,13 @@ impl PassiveObject {
         if self.remote || self.dead || !self.is_kagel_bomb() {
             return Ok(());
         }
-        let n = (crate::random::next_time_random(None, &mut self.random, &mut || now as u32) % 20) as i32;
-        let pitch = if self.position()[0] < source_x { 135 - n } else { 45 + n };
+        let n = (crate::random::next_time_random(None, &mut self.random, &mut || now as u32) % 20)
+            as i32;
+        let pitch = if GetXPos(self) < source_x {
+            135 - n
+        } else {
+            45 + n
+        };
         self.bounce_bomb(pitch, now, None)?;
         Ok(())
     }
@@ -421,7 +424,7 @@ impl PassiveObject {
             && let Some(current) = &mut self.attack
         {
             current.damage *= 0.3;
-            attack.damage = current.damage;
+            SetCurrentAttackPower(attack, current.damage);
         }
     }
 

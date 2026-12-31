@@ -1,4 +1,5 @@
 //! 954010 对应的常驻窗、弹窗与只读页面。没有业务数据时不构造玩家、频道、竞拍记录。
+use crate::global::window::SetEnableControl;
 use super::super::{IRDWindow, mail};
 use super::{GameUi, WindowKind, town_map::TownMap, window};
 use crate::{
@@ -644,7 +645,7 @@ impl View<'_> {
             [self.x + x, self.y + y],
             first,
         )?;
-        self.scene.set_disabled(control, !enabled)
+        SetEnableControl(self.scene, control, !(!enabled))
     }
     /// 以实际按钮画布宽度排列页签。
     fn tabs(&mut self, labels: &[(i32, i32)]) -> Result<()> {
@@ -794,7 +795,7 @@ impl View<'_> {
             c.position[0] += self.x;
             c.position[1] += self.y;
             let id = self.scene.add_control(c, self.assets)?;
-            self.scene.set_disabled(id, disabled)?;
+            SetEnableControl(self.scene, id, !(disabled))?;
         }
         Ok(())
     }
@@ -869,7 +870,7 @@ impl View<'_> {
                 )?,
                 self.assets,
             )?;
-            self.scene.set_disabled(id, true)?;
+            SetEnableControl(self.scene, id, false)?;
             left += self.assets.sprite(IMG, first)?.canvas[0];
         }
         for (i, id) in (60056..=60058).enumerate() {

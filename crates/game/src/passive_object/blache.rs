@@ -1,4 +1,10 @@
 //! 63B99B 怖拉修主体只提供一套攻击框，三个身体附层和沼泽不复制判定。
+use crate::global::animation::{
+    GetAnimationFrameIndex, IsEnd, ProcAnimation, SetAnimationCurrentTimeByFrame,
+    SetfRotateAngle,
+};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::particle_scene::{GraphicSource, ParticleScene, Visual};
 
@@ -72,10 +78,10 @@ impl Blache {
             let mut layer = template.clone();
             layer.layer = i as i32 + 1;
             let frames = &mut Arc::make_mut(&mut layer.clip).frames;
-            frames[0].delay_ms = delay;
+            crate::global::animation::SetFrameDelayTime(&mut frames[0], delay);
             if delay != 0 {
                 for frame in &mut frames[1..=3] {
-                    frame.delay_ms = 0;
+                    crate::global::animation::SetFrameDelayTime(frame, 0);
                 }
             }
             floor.push(layer);
@@ -102,11 +108,11 @@ impl Blache {
         ];
         // 63C171 初始延迟为零，63CC4C 覆写首帧。
         for clip in &mut bubbles {
-            Arc::make_mut(&mut clip.clip).frames[0].delay_ms = 0;
+            crate::global::animation::SetFrameDelayTime(&mut Arc::make_mut(&mut clip.clip).frames[0], 0);
         }
         let (owner, body) = PassiveObjectDocument::load(a, 20054)?;
-        let smoke = GraphicSource::load(a, &relative(&owner, "Particle/BlacheSmoke.ptl")?)?;
-        let splash = GraphicSource::load(a, &relative(&owner, "Particle/BlacheSplash.ptl")?)?;
+        let smoke = crate::global::particle::CreateParticleCreater(a, &relative(&owner, "Particle/BlacheSmoke.ptl")?)?;
+        let splash = crate::global::particle::CreateParticleCreater(a, &relative(&owner, "Particle/BlacheSplash.ptl")?)?;
         ensure!(body.motions.len() >= 12, "missing Blache motions");
         let layers = [1, 2, -1, 9, 10, 1, 2, 3, 4, 5, 6, 7]
             .into_iter()
@@ -182,25 +188,20 @@ impl Blache {
             o.scene_effects.clear();
             return Ok(());
         }
-        let n = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            0.,
-            12.,
-            progress as i32 - 20,
-            80,
-        )) as usize;
+        let n = GetUniformVelocity(0., 12., progress as i32 - 20, 80) as usize;
         let [x, y, _] = o.position();
         let count = n.min(BUBBLES.len());
         for &([dx, dy], kind) in BUBBLES.iter().take(count).skip(o.scene_effects.len()) {
             let pos = [x + if o.motion.right { dx } else { -dx }, y + dy, 0];
-            let mut effect = self.bubbles[kind].place(now, pos, scene.random_value() % 2 != 0)?;
+            let mut effect = self.bubbles[kind].CreatePooledObject(now, pos, scene.random_value() % 2 != 0)?;
             effect.independent = true;
             o.scene_effects.push(effect);
         }
         for (fx, (_, kind)) in o.scene_effects.iter_mut().zip(BUBBLES) {
-            fx.animation.advance(now)?;
-            if kind == 1 && fx.animation.finished {
-                fx.animation.seek_to_frame(7, now)?;
-                fx.animation.advance(now)?;
+            ProcAnimation(&mut fx.animation, now)?;
+            if kind == 1 && IsEnd(&fx.animation) {
+                SetAnimationCurrentTimeByFrame(&mut fx.animation, 7, now)?;
+                ProcAnimation(&mut fx.animation, now)?;
             }
         }
         Ok(())
@@ -248,7 +249,7 @@ impl Blache {
             let roll = (scene.random_value() % 100) as i32;
             let angle = crate::random::interpolate_range(0., 6., roll, 99);
             if let Visual::Animation(_, animation) = &mut scene.particles[i].visual {
-                animation.rotation = crate::numeric::truncate_i32(angle) as f32;
+                SetfRotateAngle(animation, crate::numeric::truncate_i32(angle) as f32);
             }
         }
         Ok(())
@@ -268,7 +269,7 @@ impl Blache {
         let emitters = visuals.emitters.as_mut().unwrap();
         if o.attached
             .iter()
-            .any(|layer| layer.layer == self.body[4].layer && layer.clock.frame == Some(6))
+            .any(|layer| layer.layer == self.body[4].layer && GetAnimationFrameIndex(&layer.clock) == Some(6))
         {
             let [x, y, z] = o.position();
             scene.emit_directed(
@@ -283,7 +284,7 @@ impl Blache {
         let frame = o
             .animation
             .as_ref()
-            .and_then(|clock| clock.frame)
+            .and_then(|clock| GetAnimationFrameIndex(clock))
             .unwrap_or_default();
         // +8A8 每轮最多推进一个阶段。第 7 帧只切换阶段，不发射水花。
         let (layers, dx): (&[usize], i32) = match surface_stage(&mut emitters.stage, frame) {
@@ -305,7 +306,7 @@ impl Blache {
         if !*sounded
             && o.attached
                 .first()
-                .is_some_and(|layer| layer.clock.frame >= Some(4))
+                .is_some_and(|layer| GetAnimationFrameIndex(&layer.clock) >= Some(4))
         {
             o.class_sound("S_SWAMP");
             o.class_sound("S_LAND");
@@ -316,7 +317,7 @@ impl Blache {
     /// 63B788..63B7CB 在主体结束时令沼泽进入状态 4，所有地面层从第 17 帧开始消退。
     pub(crate) fn recede(o: &mut PassiveObject, now: i32) -> Result<()> {
         for layer in o.attached.iter_mut().take(FLOOR.len()) {
-            layer.clock.seek_to_frame(17, now)?;
+            SetAnimationCurrentTimeByFrame(&mut layer.clock, 17, now)?;
         }
         Ok(())
     }
@@ -328,7 +329,7 @@ impl Blache {
             o.history.reset_for_attack();
         }
         if let Some(a) = &mut o.attack {
-            a.damage = damage as f32;
+            SetCurrentAttackPower(a, damage as f32);
         }
     }
 }

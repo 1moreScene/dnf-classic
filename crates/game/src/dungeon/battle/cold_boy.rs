@@ -1,4 +1,7 @@
 //! CNColdBoy、CNColdHeart 与 CNToy。召唤、法阵和死亡沿用房间的控制席与对象表。
+use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, ProcAnimation};
+use crate::global::motion::IsMovablePosCollisionObject;
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::particle_scene::{GraphicSource, ParticleScene};
 use dnf_protocol::peer::{SummonCircleData, SummonPacket, WarningData};
@@ -137,7 +140,7 @@ impl Parameters {
         };
         let effects = paths
             .iter()
-            .map(|file| GraphicSource::load(pvf, file))
+            .map(|file| crate::global::particle::CreateParticleCreater(pvf, file))
             .collect::<Result<_>>()?;
         Ok(Some(Arc::new(Self {
             lightning,
@@ -177,8 +180,9 @@ fn point(m: &Monster, map: &CNRDMap, origin: [i32; 2], attempts: i32) -> Option<
     let foot = m.footprint();
     (0..attempts)
         .find_map(|n| {
-            CNRDMap::find_position(origin, 30 + 100 * n, |x, y| {
-                map.can_place_character(
+            crate::global::motion::SimpleMoveToNearMovablePos(origin, 30 + 100 * n, |x, y| {
+                IsMovablePosCollisionObject(
+                    map,
                     &crate::world::CollisionFootprint {
                         position: [x, y, 0],
                         ..foot
@@ -222,7 +226,7 @@ impl Monster {
                 .context("missing CNColdHeart light")?
                 .clip
                 .clone();
-            self.cold.as_mut().unwrap().glow = Some(CNRDAnimation::new(clip, now)?);
+            self.cold.as_mut().unwrap().glow = Some(CreateAnimation(clip, now)?);
             self.heart_stage(now)?;
         }
         Ok(())
@@ -260,7 +264,7 @@ impl Monster {
             ((5. * f64::from(self.max_hp() - self.hp) / f64::from(self.max_hp())) as usize).min(4);
         let s = self.cold.as_mut().unwrap();
         if let Some(glow) = &mut s.glow {
-            glow.advance(now)?;
+            ProcAnimation(glow, now)?;
         }
         if s.stage != Some(stage) {
             // 86A4B6 先提示保护目标。86A2D0 只在阶段发生变化时提示剩余百分比。
@@ -555,7 +559,7 @@ impl Monster {
         if let State::Attack(i) = self.state {
             if id == 1032
                 && self.data.skills[i].index == 1
-                && self.animation.frame.is_some_and(|v| v > 2)
+                && GetAnimationFrameIndex(&self.animation).is_some_and(|v| v > 2)
             {
                 self.attached.retain(|(a, _)| a.layer != 100);
             }
@@ -626,8 +630,8 @@ impl Monster {
                 self.request_speech(24, Some(4), false);
                 if self.state == State::Waiting {
                     self.attack_motion.extra = None;
-                    self.animation = CNRDAnimation::new(self.data.idle.clip.clone(), now)?;
-                    self.animation.advance(now)?;
+                    self.animation = CreateAnimation(self.data.idle.clip.clone(), now)?;
+                    ProcAnimation(&mut self.animation, now)?;
                     self.refresh_instance_clip();
                 }
             } else if party.controller && now.wrapping_sub(s.checked) > v[5] && !s.pending {
@@ -663,7 +667,7 @@ impl Monster {
             self.assign_ai_target(target, now, true);
         }
         if let State::Attack(i) = self.state
-            && let Some(frame) = self.animation.frame
+            && let Some(frame) = GetAnimationFrameIndex(&self.animation)
         {
             if self.data.skills[i].index == 5 && frame > 2 {
                 self.blizzard_wind(player, party, apcs, map, now);
@@ -737,7 +741,7 @@ impl Monster {
                 let pos = [x + dx, y + dy, z + 100 + roll(200)];
                 let mut foot = self.footprint();
                 foot.position = [pos[0], pos[1], 0];
-                if map.can_place_character(&foot, self.data.floating_height, &[]) {
+                if IsMovablePosCollisionObject(map, &foot, self.data.floating_height, &[]) {
                     self.native.lotus.push(WarningData {
                         index: 30510,
                         level: 0,
@@ -792,11 +796,12 @@ impl Monster {
             }
             let mut foot = self.footprint();
             foot.position = [probe[0], probe[1], 0];
-            let [px, py] = if map.can_place_character(&foot, self.data.floating_height, &[]) {
-                point
-            } else {
-                [x, y]
-            };
+            let [px, py] =
+                if IsMovablePosCollisionObject(map, &foot, self.data.floating_height, &[]) {
+                    point
+                } else {
+                    [x, y]
+                };
             self.native.lotus.push(WarningData {
                 index: 48053,
                 level: 5,
@@ -945,7 +950,7 @@ impl crate::passive_object::EraserRemoval {
     /// 6D15E7 和 6D16C5 的 +8 共用 408580 地面距离，半径边界不计入。
     fn includes(&self, origin: i32, team: i32, position: [i32; 3]) -> bool {
         team != self.team.unwrap_or(origin)
-            && control::distance(position, self.position) < self.radius
+            && crate::global::motion::GetDistanceObject(position, self.position, false) < self.radius
     }
 }
 
@@ -974,17 +979,13 @@ impl Battle {
                 || target.team() != team
                 || target.acknowledged
                 || target.hp <= 0
-                || control::distance(pos, target.position()) >= v[3]
+                || crate::global::motion::GetDistanceObject(pos, target.position(), false) >= v[3]
             {
                 continue;
             }
             // 86E0AC 最后一项再次取 6。单个来源重复施法时以新组替换原组。
             let changes = [(0, 5), (3, 6), (10, 7), (11, 6)].map(|(kind, k)| {
-                dnf_pvf::equipment::ChangeStatus {
-                    kind,
-                    percent: true,
-                    value: v[k] as f32,
-                }
+                crate::global::status::CreateChangeStatus(kind, true, v[k] as f32)
             });
             target
                 .act_attributes
@@ -1022,7 +1023,7 @@ impl Battle {
                     }
                     return false;
                 }
-                if !object.locally_controlled()
+                if !object.isMyControlObject()
                     && let Some(id) = object.peer_id
                 {
                     if self.consumed_objects.contains(&id) {
@@ -1065,7 +1066,7 @@ impl Battle {
             }
             if triggered {
                 for clip in &event.clips[1..] {
-                    self.monsters[i].objects.effects.push(clip.independent(
+                    self.monsters[i].objects.effects.push(clip.CreateDrawOnlyObject(
                         now,
                         event.position,
                         event.right,
@@ -1169,7 +1170,7 @@ impl Battle {
     pub(super) fn team_defeat(&mut self, team: u16, player: &mut PlayerCharacter) -> Result<()> {
         let local = self.local_actor();
         if player.runtime.combat_team() == team
-            && player.runtime.controlling
+            && IsMyControlObject(&player.runtime)
             && !player.runtime.hp.dead
         {
             player.runtime.request_hp(0, true)?;
@@ -1177,7 +1178,7 @@ impl Battle {
         for a in &mut self.apcs {
             if a.team == team
                 && !a.acknowledged
-                && a.player.runtime.controlling
+                && IsMyControlObject(&a.player.runtime)
                 && !a.player.runtime.hp.dead
             {
                 a.player.runtime.request_hp(0, true)?;

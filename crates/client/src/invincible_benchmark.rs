@@ -50,7 +50,7 @@ fn invincible_benchmark() -> Result<()> {
             let motion = motions
                 .body_motion(ActionMotion::Moving, 0)
                 .context("缺少移动动作")?;
-            motions.select_body(Some(motion))?;
+            motions.setCurrentAnimation(Some(motion))?;
             motions.restart(0)?;
             motions.advance(0)?;
             if mode == 1 {

@@ -86,7 +86,7 @@ impl PassiveObject {
         let [x, y, _] = self.position();
         let valid = |a, b| self.can_move_to([a, b, 0], Some(map), bodies, &mut None);
         let point = if valid(x, y) == ghost {
-            crate::world::CNRDMap::find_position([x, y], if ghost { 100 } else { 50 }, valid)
+            crate::global::motion::SimpleMoveToNearMovablePos([x, y], if ghost { 100 } else { 50 }, valid)
         } else {
             Some([x, y])
         };
@@ -273,11 +273,7 @@ impl ObjectWorld {
             }
             out.push((
                 id,
-                ChangeStatus {
-                    kind: 13,
-                    percent: true,
-                    value: -(percent as f32),
-                },
+                crate::global::status::CreateChangeStatus(13, true, -(percent as f32)),
             ));
         }
     }

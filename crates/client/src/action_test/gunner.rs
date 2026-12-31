@@ -417,7 +417,7 @@ fn replay_profile(job_id:u8,cases:&[(i32,bool)],aim:Option<LogicalKey>,launcher:
                             && let Some(actor) = p.runtime.resources.motions.motion_snapshot()
                             && (job_id == 5 || actor.frame > 2)
                         {
-                            let (key, anim) = t.resources.motions.current().unwrap();
+                            let (key, anim) = t.resources.motions.getCurrentAnimation().unwrap();
                             assert_eq!(
                                 key.action,
                                 dnf_game::character::action_entry::ActionMotion::DamageDown
@@ -430,7 +430,7 @@ fn replay_profile(job_id:u8,cases:&[(i32,bool)],aim:Option<LogicalKey>,launcher:
                                     dnf_game::character::action_entry::ActionMotion::Extra,
                                     13,
                                 );
-                                shooting != motions.current().map(|(key, _)| key)
+                                shooting != motions.getCurrentAnimation().map(|(key, _)| key)
                                     || actor.frame == 2
                             } else {
                                 actor.frame == 10

@@ -159,7 +159,7 @@ fn cast(a: &Archive, id: i32, rank: u8) -> Result<(PlayerCharacter, PlayerCharac
             for x in [&p, &peer] {
                 assert_eq!(x.runtime.action.state, State::Buff);
                 assert!(!x.runtime.common_skills.active(id));
-                assert!(x.runtime.skills.skills[&id].is_in_cool_time(now));
+                assert!(x.runtime.skills.skills[&id].isInCoolTime(now));
             }
         }
     }

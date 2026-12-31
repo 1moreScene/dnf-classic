@@ -1,4 +1,5 @@
 //! A50BA6 的主界面状态按钮和 63 号 CNRDStaminaRecoverConfirmWindow。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, IRDWindow, WindowKind};
 use crate::{
     assets::Assets,
@@ -236,10 +237,10 @@ impl GameUi {
         for (name, id, dx) in [("stamina:yes", 21403, 57), ("stamina:no", 21404, 118)] {
             let button =
                 layout::numbered_button(scene, assets, font, name, id, [x + dx, y + 232], 12)?;
-            scene.set_disabled(button, win.started.is_some())?;
+            SetEnableControl(scene, button, !(win.started.is_some()))?;
         }
         if win.started.is_some() {
-            scene.set_disabled(scene.find("stamina:close")?, true)?;
+            SetEnableControl(scene, scene.find("stamina:close")?, false)?;
         }
         scene.register_window(
             first,

@@ -1,4 +1,8 @@
 //! 649610 和 6494A0。主体动作的时长由创建者传入，旋转循环不能改变多段攻击的绝对计时。
+use crate::global::animation::{
+    GetAnimationFrameIndex, GetFrameStartTime, IsEnd, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
 use super::*;
 
 pub(super) struct Wind {
@@ -15,8 +19,8 @@ impl PassiveObject {
         let count = data[4];
         let duration = i32::from(u16::from_le_bytes(data[5..].try_into()?));
         let clock = self.animation.as_ref().context("missing vane clip")?;
-        let start = clock.frame_time_ms(5);
-        let release = duration - (clock.clip.duration_ms() - clock.frame_time_ms(13));
+        let start = GetFrameStartTime(clock, 5);
+        let release = duration - (clock.clip.duration_ms() - GetFrameStartTime(clock, 13));
         ensure!(count > 0 && release > start, "invalid vane time");
         let interval = (release - start) / i32::from(count);
         self.attack.as_mut().context("missing vane hit")?.damage = fixed as f32;
@@ -46,27 +50,27 @@ impl PassiveObject {
                 let atk = self.attack.as_mut().context("missing vane hit")?;
                 let fixed = atk.damage;
                 *atk = data.1.clone();
-                atk.damage_bonus = self.level;
-                atk.damage = fixed;
+                SetCurrentAttackBonusRate(atk, self.level);
+                SetCurrentAttackPower(atk, fixed);
             }
         }
         let a = self.animation.as_mut().context("missing vane clip")?;
         let next = if !w.released && elapsed >= w.release {
             w.released = true;
             Some(13)
-        } else if !w.released && a.frame.is_some_and(|i| i >= 12) {
+        } else if !w.released && GetAnimationFrameIndex(a).is_some_and(|i| i >= 12) {
             Some(9)
         } else {
             None
         };
         if let Some(i) = next {
-            a.seek_to_frame(i, now)?;
+            SetAnimationCurrentTimeByFrame(a, i, now)?;
             for layer in &mut self.attached {
-                layer.clock.seek_to_frame(i, now)?;
+                SetAnimationCurrentTimeByFrame(&mut layer.clock, i, now)?;
             }
         }
-        let finished = a.finished;
-        if !self.class_emitted && a.frame.is_some_and(|i| i >= 6) {
+        let finished = IsEnd(a);
+        if !self.class_emitted && GetAnimationFrameIndex(a).is_some_and(|i| i >= 6) {
             self.class_emitted = true;
             self.class_sound("YEOLPA_WIND");
         }

@@ -1,4 +1,5 @@
 //! 82A200→825060→82B270的原诱饵选择、状态17/18/19及68C830吞食。
+use crate::global::animation::IsEnd;
 use super::*;
 use crate::action::{Candidate,Kind};
 
@@ -15,8 +16,8 @@ pub(super) struct Instance {
 /// 82A346保留首个等距对象；82A395在距离等于视野时拒绝，不检查敌我队伍。
 pub(super) fn nearest(scene:&[Candidate],position:[i32;3],sight:i32)->Option<[u16;2]> {
     scene.iter().filter(|c|c.alive && matches!(c.kind,Kind::Passive(23001)) && c.network.is_some())
-        .min_by_key(|c|object_distance(position,c.position))
-        .filter(|c|object_distance(position,c.position)<sight).and_then(|c|c.network)
+        .min_by_key(|c|crate::global::motion::GetDistanceObject(position,c.position, false))
+        .filter(|c|crate::global::motion::GetDistanceObject(position,c.position, false)<sight).and_then(|c|c.network)
 }
 
 impl Monster {
@@ -70,7 +71,7 @@ impl Monster {
                 self.ador.decoy.target=None;self.ador.decoy.consume=false;self.ador.decoy.feedback=false;
             } else if std::mem::take(&mut self.ador.decoy.feedback) {self.decoy_feedback(now)?;}
         }
-        if controller && self.state==State::Spirit(18) && self.animation.finished {self.switch(State::Waiting,now)?;}
+        if controller && self.state==State::Spirit(18) && IsEnd(&self.animation) {self.switch(State::Waiting,now)?;}
         Ok(())
     }
     /// 825060已绑定时不再按角色选敌：大于等于视野放弃、小于51吞食，其余进入固定目的地模式25。
@@ -78,7 +79,7 @@ impl Monster {
         if let Some(id)=self.ador.decoy.target {
             let target=self.vapor.scene.iter().find(|c|c.network==Some(id) && c.alive).copied();
             let Some(target)=target else{self.ador.decoy.target=None;return Ok(false)};
-            let distance=object_distance(self.position(),target.position);
+            let distance=crate::global::motion::GetDistanceObject(self.position(),target.position, false);
             if distance>=self.sight.unwrap_or(0) {
                 self.ador.decoy.target=None;self.switch(State::Spirit(19),now)?;return Ok(true)
             }

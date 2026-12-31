@@ -1,4 +1,9 @@
 //! 791459、79C1E6：暗天波动眼。角色掌管持续时间和输入，四类物件各自持有动作时钟。
+use crate::global::animation::{GetCurrentFrameIndex, Rewind};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetCastSpeed, GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::action_effects::MapLayerFade;
 use crate::{
@@ -9,7 +14,7 @@ use crate::{
         wave_eye::{Claw, Parameters},
     },
 };
-use dnf_pvf::equipment::{ChangeStatus, ItemAura};
+use dnf_pvf::equipment::ItemAura;
 use dnf_pvf::town::Layer;
 
 #[derive(Default)]
@@ -49,7 +54,7 @@ pub(crate) fn cool_time(
         22 => 8,
         _ => return None,
     };
-    Some(r.skills.skills.get(&88)?.static_data(column, Some(env)))
+    Some(crate::global::skill::GetIntData(GetSkill(&r.skills, 88)?, column, Some(env)))
 }
 
 impl WaveEye {
@@ -81,9 +86,9 @@ impl WaveEye {
         }
         for actor in actors {
             let inside = !actor.excluded
-                && crate::character::equipment_effects::object_distance(
+                && crate::global::motion::GetDistanceObject(
                     owner.position,
-                    actor.position,
+                    actor.position, false,
                 ) <= auras[0].aura.radius;
             for layer in &mut self.screens {
                 layer.set_inside(actor.identity, inside, now);
@@ -141,16 +146,22 @@ impl WaveEye {
         {
             return Ok(false);
         }
-        Ok(queue.request(Action::for_job(state), vec![], 1, true, false))
+        Ok(AddSetStatePacketActiveObject(
+            queue,
+            Action::for_job(state),
+            vec![],
+            1,
+            true,
+        ))
     }
 
     /// 791545..791630 按动作结束位请求下一阶段。接收端不自行提交请求。
     pub(super) fn step(&self, state: Action, finished: bool, queue: &mut StateRequestQueue) {
         if finished {
             if state.job::<State>() == Some(State::WaveEye) && self.phase == 0 {
-                queue.request(state, vec![1], 0, true, false);
+                AddSetStatePacketActiveObject(queue, state, vec![1], 0, true);
             } else {
-                queue.request(Action::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
             }
         }
     }
@@ -214,7 +225,9 @@ impl Techniques {
             (State::WaveEye, [0]) if r.common_skills.active(52) && !r.common_skills.active(88) => {
                 (88, 89, 0)
             }
-            (State::WaveEye, [1]) if r.action.state == request.state && self.eye.phase == 0 => {
+            (State::WaveEye, [1])
+                if GetState(&r.action) == request.state && self.eye.phase == 0 =>
+            {
                 (88, 90, 1)
             }
             (State::WaveEyeClaw, []) => (21, 94, 0),
@@ -227,7 +240,7 @@ impl Techniques {
             "inactive wave eye"
         );
         let ms = if motion == 89 {
-            v.skills.skills[&88].casting_time(v.modifier)
+            GetCastTime(&v.skills.skills[&88], v.modifier)
         } else {
             0
         };
@@ -254,7 +267,7 @@ impl Techniques {
         } else {
             1.
         };
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [4; 2],
             [1000; 2],
             [rate; 2],
@@ -291,11 +304,11 @@ impl Techniques {
                 };
                 let mut aura = |col, kind, percent, factor| {
                     let radius = v.fixed(88, col + 1) / 2;
-                    let change = ChangeStatus {
+                    let change = crate::global::status::CreateChangeStatus(
                         kind,
                         percent,
-                        value: v.level(88, col) as f32 * factor,
-                    };
+                        v.level(88, col) as f32 * factor,
+                    );
                     CNRDAuraModule::new(ItemAura { radius, change }, None, None)
                 };
                 let auras = [aura(0, 33, false, 0.1), aura(1, 10, true, -0.1)];
@@ -307,7 +320,7 @@ impl Techniques {
                 self.eye.finish = None;
                 self.eye.auras = Some(auras);
                 for screen in &mut self.eye.screens {
-                    screen.clock.restart(now)?;
+                    Rewind(&mut screen.clock, now)?;
                     screen.set_inside(r.network_identity.unwrap_or_default(), true, now);
                 }
                 r.common_skills
@@ -319,13 +332,13 @@ impl Techniques {
                 for slot in slots {
                     let fx = &mut fx.animations[slot];
                     Self::play(&r.resources, fx, -1, [0; 2])?;
-                    fx.animation.change_speed(100., now)?;
+                    fx.animation.setSpeedRate(100., now)?;
                     fx.animation.set_flip_type(3);
                     fx.scale = radius as f32 / 248.;
                 }
             }
             95 => {
-                r.resources.motions.attack.damage_bonus = pct;
+                SetCurrentAttackBonusRate(&mut r.resources.motions.attack, pct);
                 self.attach(&r.resources, fx, "waveeye/wing1", -1, [0, -80])?;
                 self.attach(&r.resources, fx, "waveeye/wing2", 1, [0, -80])?;
             }
@@ -374,7 +387,7 @@ impl Techniques {
             self.eye.requested = false;
             return Ok(());
         }
-        if r.controlling
+        if IsMyControlObject(r)
             && self.eye.finish.is_none()
             && self.eye.duration - now.wrapping_sub(self.eye.started) < time + 200
         {
@@ -382,7 +395,7 @@ impl Techniques {
         }
         if !fx.animations[loop_slot].attached {
             let layer = &mut fx.animations[loop_slot];
-            layer.animation.restart(now)?;
+            Rewind(&mut layer.animation, now)?;
             layer.attached = true;
         }
         Ok(())
@@ -408,7 +421,7 @@ impl Techniques {
             .params
             .as_ref()
             .context("missing wave eye parameters")?;
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let sign = if right { 1 } else { -1 };
         let [x, y, z] = r.position();
         for claw in std::mem::take(&mut world.eye_claws) {
@@ -448,8 +461,8 @@ impl Techniques {
             .resources
             .motions
             .motion_snapshot()
-            .map_or(-1, |m| m.frame);
-        match r.action.state.job::<State>() {
+            .map_or(-1, |m| GetCurrentFrameIndex(&m));
+        match GetState(&r.action).job::<State>() {
             Some(State::WaveEyeClaw) if frame >= 2 => {
                 let mut clock = r.damage.clock;
                 let claw = Claw::new(
@@ -481,7 +494,7 @@ impl Techniques {
             Some(State::WaveEyeSpear) => {
                 let target = world.eye_target(params, [x, y, z], sign);
                 // 7815F5 和 79C2C0 共用 4C9520 的 +248、+250 施放速度。
-                let speed = r.resources.attributes.cast_speed.max(1) as f32 * 0.1;
+                let speed = GetCastSpeed(&r.resources.attributes).max(1) as f32 * 0.1;
                 let mut data = [0; 10];
                 for (i, n) in target.into_iter().enumerate() {
                     data[2 * i..2 * i + 2].copy_from_slice(&(n as i16).to_le_bytes());
@@ -503,8 +516,8 @@ impl Techniques {
                 }
             }
             _ if self.eye.combo
-                && r.action.state == Action::NormalAttack
-                && r.action.attack_index == 2
+                && GetState(&r.action) == Action::NormalAttack
+                && r.action.getAttackIndex() == 2
                 && frame >= 2 =>
             {
                 self.spawn_eye(
@@ -596,7 +609,7 @@ impl Techniques {
         seat: u8,
         now: i32,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || !self.loaded.contains(&88)
             || h.owner != r.network_identity
             || h.identity[0] != passive_network(seat)

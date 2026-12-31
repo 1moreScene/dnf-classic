@@ -1,4 +1,5 @@
 //! 项目本机连发只向已有键盘分发入口提供按下与松开，不操作技能、物品或网络。
+use crate::global::window::GetStateCashShop;
 use super::*;
 use dnf_game::input::keyboard_index;
 
@@ -47,7 +48,7 @@ impl CharacterFlow {
             && !self.party.blocked()
             && !self.game_ui.chatting.editing()
             && !self.game_ui.options.captures_keys()
-            && !self.game_ui.cash_open()
+            && !GetStateCashShop(&self.game_ui)
             && self.game_ui.manager.accepts_gameplay_input()
             && self.pvp_channel.is_none()
             && !self.pvp.showing_panel()

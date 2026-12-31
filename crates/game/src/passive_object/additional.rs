@@ -1,4 +1,5 @@
 //! 94500B 将 15 的附加字节交给构造类。宽度、符号和可选尾部由各类读取函数决定。
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackPower};
 use super::*;
 use crate::attack::AttackActiveStatus;
 use factory::Class;
@@ -389,6 +390,18 @@ impl PassiveObject {
             || self.rasa_binding().is_some_and(|(target,_)|id!=target)
     }
 
+    /// 4FA49B 按创建参数取第二归属。延迟交付时仍取创建时的受体，不重新选择存活对象。
+    pub(crate) fn additional_creation_message(
+        &self,
+        packet: &dnf_protocol::peer::StationaryObjectPacket<0>,
+        data: &[u8],
+    ) -> dnf_protocol::nudp::PeerMessage {
+        match self.c4_secondary() {
+            Some(target) => packet.message_with_secondary_and_data(target, data),
+            None => packet.message_with_additional_data(data),
+        }
+    }
+
     /// 本机和副本共用安装顺序。失败时不允许保留已改写的攻击框。
     pub fn apply_creation_data(&mut self, data: &[u8]) -> Result<()> {
         if matches!(self.definition.class,Class::Potion(_)) {return self.install_potion(data);}
@@ -437,7 +450,11 @@ impl PassiveObject {
             self.attack.get_or_insert_with(Default::default).lift_up = lift_up;
         }
         if let Some(power) = p.power {
-            let divisor = 100i32.wrapping_add(self.attack.as_ref().map_or(0, |a| a.damage_bonus));
+            let divisor = 100i32.wrapping_add(
+                self.attack
+                    .as_ref()
+                    .map_or(0, |a| GetCurrentAttackBonusRate(a)),
+            );
             let value = power
                 .wrapping_mul(100)
                 .checked_div(divisor)
@@ -472,13 +489,21 @@ impl PassiveObject {
         if let Some(pair) = p.immediate.as_ref() {
             self.bind_initial_contact_flags(&pair.0, controlling, [1, i32::from(pair.1)]);
         }
-        if let Some(flower)=p.flower.as_ref(){self.start_nen_blast(flower)?;}
-        if matches!(self.definition.class,Class::CNBlackRoseBulletRifle|Class::CNBlackRoseBulletShotGun)
-            && let Some(attack)=&mut self.attack {attack.damage=self.level as f32*self.fixed_damage_scale;}
-        if let Some(c)=p.cross_shoot.as_deref_mut(){c.install(self)?;}
-        // 673100 从 15h 的附加区读取 S2。接收端可在本地门动画结束前收到首个 13h。
+        if let Some(flower) = p.flower.as_ref() {
+            self.start_nen_blast(flower)?;
+        }
+        if matches!(
+            self.definition.class,
+            Class::CNBlackRoseBulletRifle | Class::CNBlackRoseBulletShotGun
+        ) && let Some(attack) = &mut self.attack
+        {
+            SetCurrentAttackPower(attack, self.level as f32 * self.fixed_damage_scale);
+        }
+        if let Some(c) = p.cross_shoot.as_deref_mut() {
+            c.install(self)?;
+        }
         if let Some(punch) = &p.gaebolg {
-            self.begin_contact_series(punch.count as usize);
+            punch.install(self);
         }
         if let Some(g)=p.gseries.as_deref_mut(){self.begin_g(g)?;}
         if let Some(f) = p.twin.as_deref_mut() { f.install(self)?; }

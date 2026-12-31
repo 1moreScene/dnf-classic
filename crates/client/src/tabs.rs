@@ -1,4 +1,5 @@
 //! 原生 CNTab / CNTabGroup 封装；不为它们伪造 PVF 工厂不存在的标签。
+use crate::global::window::SetVisibleControl;
 use crate::scene::{ControlId, EventKind, Scene};
 use anyhow::{Result, ensure};
 use dnf_pvf::ui::Parameters;
@@ -142,7 +143,7 @@ impl Scene {
         for (page, tab) in group.tabs.iter().enumerate() {
             for (at, control) in tab.controls.iter().enumerate() {
                 if self.id(control.index()).is_ok() {
-                    self.set_visible(*control, group.saved_visibility[page][at])?;
+                    SetVisibleControl(self, *control, group.saved_visibility[page][at])?;
                 }
             }
             if self.id(tab.button.index()).is_ok() {

@@ -1,4 +1,5 @@
 //! 地下城选择。底图、地下城图像、可点击区域均来自当前 TWN 所指的 WDM 和 DGN。
+use crate::global::window::{SetEnableControl, SetVisibleControl};
 use crate::{
     assets::Assets,
     font::Font,
@@ -200,7 +201,7 @@ fn button(
     )?;
     // B2637D 的返回调用 B22660，声音在选图关闭时由 B2261C 统一触发。
     scene.set_button_audio(id, "", None)?;
-    scene.set_disabled(id, disabled)?;
+    SetEnableControl(scene, id, !(disabled))?;
     Ok(id)
 }
 impl Selection {
@@ -575,7 +576,7 @@ impl Selection {
             )?;
             scene.set_size(id, [w, h])?;
             // B2392F…B2394F 提交后冻结选图操作并清除说明窗口。
-            scene.set_disabled(id, self.submitted)?;
+            SetEnableControl(scene, id, !(self.submitted))?;
             // B262EE 在 B23520 返回后播放，等级限制由 select 判定，不能提前吞掉命中。
             scene.set_button_audio(id, "", None)?;
         }
@@ -619,7 +620,7 @@ impl Selection {
         }
         let flash = u64::from(alpha) * (250_u64.saturating_sub(999 - remaining % 1000)) / 250;
         for (id, opacity) in layers.countdown.into_iter().zip([alpha, flash as u8]) {
-            scene.set_visible(id, counting)?;
+            SetVisibleControl(scene, id, counting)?;
             if counting {
                 scene.set_image(
                     id,
@@ -649,7 +650,7 @@ impl Selection {
         for (i, controls) in layers.info.iter().enumerate() {
             let visible = hovered == Some(i) && alpha > 0;
             for index in controls.clone() {
-                scene.set_visible(scene.id(index)?, visible)?;
+                SetVisibleControl(scene, scene.id(index)?, visible)?;
             }
         }
         for &(i, id) in &layers.hover {

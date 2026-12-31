@@ -1,4 +1,5 @@
 //! 7756DC、75D390、778DB5、75D0B0。施放者产生参数快照，实际受体安装附加并负责控制端请求。
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     character::{
         active_status::ActiveStatus,
@@ -94,10 +95,7 @@ pub(crate) fn prepare(
     modifier: &mut SkillModifierChain,
     skill: i32,
 ) -> Result<Blessing> {
-    let s = r
-        .skills
-        .skills
-        .get(&skill)
+    let s = GetSkill(&r.skills, skill)
         .filter(|s| s.level > 0)
         .context("unlearned priest blessing")?;
     let templates = r
@@ -105,19 +103,19 @@ pub(crate) fn prepare(
         .blessing_templates
         .clone()
         .context("missing priest blessing templates")?;
-    let first = s.level_data(0, s.level, Some(modifier));
-    let mut level = |index| s.level_data(index, s.level, Some(modifier));
+    let first = GetLevelData(s, 0, s.level, Some(modifier));
+    let mut level = |index| GetLevelData(s, index, s.level, Some(modifier));
     let data = match skill {
         7 => Data::Striking {
             attack: level(1),
             stuck: level(2) as f32 * -0.1_f32,
-            vitality: rate(r, 2, s.static_data(2, Some(modifier)))?,
+            vitality: rate(r, 2, GetIntData(s, 2, Some(modifier)))?,
         },
         53 => Data::Bless {
             values: std::array::from_fn(|i| level(i as i32 + 1)),
             spirit: [
-                rate(r, 3, s.static_data(2, Some(modifier)))?,
-                rate(r, 3, s.static_data(3, Some(modifier)))?,
+                rate(r, 3, GetIntData(s, 2, Some(modifier)))?,
+                rate(r, 3, GetIntData(s, 3, Some(modifier)))?,
             ],
         },
         51 | 55 => Data::Heal {
@@ -127,18 +125,18 @@ pub(crate) fn prepare(
                 ChangeHpEffect::FastHeal
             },
             base: level(1),
-            multiplier: f64::from(rate(r, 2, s.static_data(2, Some(modifier)))?)
+            multiplier: f64::from(rate(r, 2, GetIntData(s, 2, Some(modifier)))?)
                 * variation(r, templates.heal_range),
         },
         52 => {
             let maximum = level(1);
-            let count = s.static_data(2, Some(modifier));
+            let count = GetIntData(s, 2, Some(modifier));
             ensure!(
-                count >= 0 && count as usize <= s.data.static_data.len().saturating_sub(3),
+                count >= 0 && count as usize <= crate::global::skill::GetCustomIntDataSize(s).saturating_sub(3),
                 "invalid cure list"
             );
             let kinds = (0..count)
-                .map(|i| ActiveStatus::from_id(s.static_data(3 + i, Some(modifier))))
+                .map(|i| ActiveStatus::from_id(GetIntData(s, 3 + i, Some(modifier))))
                 .collect::<Result<Vec<_>>>()?;
             Data::Cure {
                 kinds,
@@ -181,11 +179,7 @@ pub(super) fn restore_hp(
 
 /// 4770B0、4F5920 的四项均为固定值。零行也要经过 5B5FC0 的图标登记。
 fn flat(kind: i32, value: i32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        value: value as f32,
-        percent: false,
-    }
+    crate::global::status::CreateChangeStatus(kind, false, value as f32)
 }
 
 impl Blessing {

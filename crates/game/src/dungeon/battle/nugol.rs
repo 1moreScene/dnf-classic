@@ -1,4 +1,8 @@
 //! 7EDC10 → 7EC730 与 7ECAB0。CNKingNugol 的状态号沿用 05，Custom 从 17 起算。
+use crate::global::animation::{
+    AnimationProc, GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind,
+    SetAnimationCurrentTimeByFrame,
+};
 use super::*;
 use crate::{particle::Emitter, particle_scene::GraphicSource};
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, SummonPacket};
@@ -68,7 +72,7 @@ impl Parameters {
                 "bug-twist-kaze12",
                 "bug-twist-kaze13",
             ]
-            .map(|name| GraphicSource::load(pvf, &format!("monster/nugol/particle/{name}.ptl")))
+            .map(|name| crate::global::particle::CreateParticleCreater(pvf, &format!("monster/nugol/particle/{name}.ptl")))
             .into_iter()
             .collect::<Result<Vec<_>>>()?
             .try_into()
@@ -206,8 +210,8 @@ impl Monster {
                 }
                 // 7EC89E、7EC8B3 分别调用 AD9BC0 重启前后景。
                 for (stone, _) in &mut s.stones {
-                    stone.clock.restart(now)?;
-                    stone.clock.advance(now)?;
+                    Rewind(&mut stone.clock, now)?;
+                    ProcAnimation(&mut stone.clock, now)?;
                 }
             }
             OUT => self.native.sounds.push("R_B_IMAGO_ATK"),
@@ -245,7 +249,7 @@ impl Monster {
         let s = self.nugol.as_mut().unwrap();
         if !s.underground || self.state == APPEAR {
             for (stone, _) in &mut s.stones {
-                stone.clock.advance_visual(now)?;
+                AnimationProc(&mut stone.clock, now)?;
             }
         }
         let moving = s.underground || self.state == MOVE_SPIN;
@@ -365,7 +369,7 @@ impl Monster {
         let data = self.data.clone();
         let p = data.nugol.as_ref().unwrap();
         let s = self.nugol.as_mut().unwrap();
-        let finished = self.animation.finished;
+        let finished = IsEnd(&self.animation);
         let controller = party.controller;
         let elapsed = now.wrapping_sub(s.started);
         if let State::Attack(i) = self.state
@@ -468,11 +472,11 @@ impl Battle {
         };
         s.searched = true;
         s.prey = Some(prey.identity());
-        if king.state != EAT || king.animation.frame != Some(8) {
+        if king.state != EAT || GetAnimationFrameIndex(&king.animation) != Some(8) {
             return Ok(());
         }
         // 7ECEB2 将时钟保持在吐球帧，直到幼虫抵达或超时。
-        king.animation.seek_to_frame(8, now)?;
+        SetAnimationCurrentTimeByFrame(&mut king.animation, 8, now)?;
         let (start, from, hp) = s.pull.get_or_insert((now, [0; 3], 0));
         let elapsed = now.wrapping_sub(*start);
         if elapsed > 5000 {

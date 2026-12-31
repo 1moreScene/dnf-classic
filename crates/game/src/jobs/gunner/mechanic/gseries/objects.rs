@@ -1,6 +1,9 @@
 //! 主对象的寿命和改装，旋雷者的充放电，捕食者的选敌与直击。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetSkill};
 use super::*;
-use crate::numeric::{degree_sin_cos, truncate_i32};
+use crate::numeric::truncate_i32;
+use crate::global::math::{SinTable,GetAngleDistanceXPos};
 
 impl Geometry {
     /// 66DCB0 与 66F6FE 的 X 偏移受朝向影响，Y、Z 使用 SD 原符号。
@@ -23,12 +26,12 @@ impl Geometry {
     ) -> Result<[i32; 3]> {
         ensure!(period > 0, "invalid G2 period");
         let angle = elapsed.wrapping_mul(360) / period + n as i32 * 120;
-        let (sin, cos) = degree_sin_cos(angle);
+        let sin = SinTable(angle);
         let x = sin * f64::from(radius);
         Ok([
             truncate_i32(f64::from(center[0]) + x * if right { 0.5 } else { -0.5 }),
             truncate_i32(f64::from(center[1]) - x * 29. * f64::from(0.01f32)),
-            truncate_i32(f64::from(center[2]) + cos * f64::from(radius)),
+            truncate_i32(f64::from(center[2]) + crate::global::math::CosTable(angle) * f64::from(radius)),
         ])
     }
 
@@ -49,10 +52,10 @@ impl Geometry {
             0
         };
         let angle = (phase + step).rem_euclid(360);
-        let (sin, cos) = degree_sin_cos(angle);
+        let sin = SinTable(angle);
         (
             [
-                center[0] + truncate_i32(f64::from(radius) * cos),
+                GetAngleDistanceXPos(center[0], angle, radius, true),
                 center[1] - truncate_i32(f64::from(radius) * sin * 29. * f64::from(-0.01f32)),
                 center[2] + height,
             ],
@@ -208,7 +211,7 @@ impl Form {
                         .last_mut()
                         .context("missing G2 Spark")?
                         .clock
-                        .image_rate = Some([1., y]);
+                        .setImageRate([1., y]);
                 }
                 3 if o.g_phase().0 == 3 => completed |= o.g_finished(),
                 4 => completed |= now.wrapping_sub(changed) >= geo.thunder_move,
@@ -229,7 +232,7 @@ impl Form {
                     o.g_state(2, &[], now)?;
                 }
             }
-        } else if state == 2 && r.controlling && timer.check(now) {
+        } else if state == 2 && IsMyControlObject(r) && timer.isOnEvent(now) {
             // 66FF87…66FFD8 用 S1、三次、计划周期、非立即启动，在状态 2 的首次检查建立起点。
             if let Some(&id) = self.children.get((timer.count() - 1) as usize)
                 && let Some(o) = object_mut(w, id)
@@ -257,7 +260,7 @@ impl Form {
             self.joint = true;
             object_mut(w, self.manager).unwrap().g_state(2, &[], now)?;
         }
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         for (i, &id) in self.children.iter().enumerate() {
             let Some(o) = object(w, id) else { continue };
             let (state, arg, changed) = o.g_phase();
@@ -269,14 +272,14 @@ impl Form {
                         .find(|c| c.alive && c.network.map(packed) == Some(identity))
                 })
                 .filter(|c| {
-                    crate::character::equipment_effects::object_distance(r.position(), c.position)
+                    crate::global::motion::GetDistanceObject(r.position(), c.position, false)
                         <= radius
                 })
                 .and_then(|c| {
                     w.target_body_height(c.key)
                         .map(|height| (c.key, c.position, height))
                 });
-            if state == 3 && target.is_none() && i % 2 == 0 && r.controlling {
+            if state == 3 && target.is_none() && i % 2 == 0 && IsMyControlObject(r) {
                 // 672980 为失去目标的编队补选。无剩余受体时与留守机重新均分角度。
                 let next = r.network_identity.and_then(|owner| {
                     self.available(w, owner, r.position(), radius)
@@ -357,7 +360,7 @@ impl Form {
         changed: i32,
     ) -> Result<bool> {
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         if self.changing.is_none() {
             let new = match (self.skill, state) {
                 (CORONA, 7) | (RAPTOR, 7) => THUNDER,
@@ -382,12 +385,12 @@ impl Form {
                 let destination = if state == 6 {
                     geo.center(CORONA, r.position(), right)
                 } else {
-                    let s = r.skills.skills.get(&THUNDER).context("missing G2")?;
+                    let s = GetSkill(&r.skills, THUNDER).context("missing G2")?;
                     Geometry::rotor(
                         geo.center(THUNDER, r.position(), right),
                         right,
-                        s.static_data(3, Some(m)),
-                        s.static_data(4, Some(m)) / 2,
+                        GetIntData(s, 3, Some(m)),
+                        GetIntData(s, 4, Some(m)) / 2,
                         i / 2,
                         0,
                     )?
@@ -419,15 +422,15 @@ impl GSeries {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
-        let casting = r.action.state == CharacterState::Casting
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
+        let casting = GetState(&r.action) == CharacterState::Casting
             && r.casting
                 .is_some_and(|c| c.item_style == 0 && matches!(c.skill, CORONA..=RAPTOR));
-        let g0 = r.action.state.job::<crate::jobs::gunner::GunnerState>()
+        let g0 = GetState(&r.action).job::<crate::jobs::gunner::GunnerState>()
             == Some(crate::jobs::gunner::GunnerState::G0);
         // 713B7A 发出的旧主对象 05 优先于普通改装。观察席停在终点，等待每个实例的 17。
         if let Some(done) = f.g0_assembly(w, r.position(), right, now)? {
-            if r.controlling && (done || r.hp.dead) {
+            if IsMyControlObject(r) && (done || r.hp.dead) {
                 f.remove(w)?;
                 self.clear(r);
             } else {
@@ -446,7 +449,7 @@ impl GSeries {
             (f.skill, phase),
             (CORONA, 7 | 8) | (THUNDER | RAPTOR, 6 | 7)
         );
-        if r.controlling
+        if IsMyControlObject(r)
             && (r.hp.dead || (!transform && !casting && !g0 && f.elapsed(now) >= f.duration))
         {
             f.remove(w)?;
@@ -454,7 +457,7 @@ impl GSeries {
             return Ok(());
         }
         if transform {
-            if f.disassemble(w, &self.geometry, r, m, phase, changed)? && r.controlling {
+            if f.disassemble(w, &self.geometry, r, m, phase, changed)? && IsMyControlObject(r) {
                 let next = f.changing.unwrap();
                 let points = if f.skill == THUNDER && next == RAPTOR && f.children.len() == 3 {
                     Some(std::array::from_fn(|i| {
@@ -490,7 +493,7 @@ impl GSeries {
                         manager.g_state(2, &[], now)?;
                     }
                     if f.joint
-                        && r.controlling
+                        && IsMyControlObject(r)
                         && manager.g_phase().0 == 2
                         && f.due(now, count, interval)
                     {
@@ -516,13 +519,13 @@ impl GSeries {
                 _ => anyhow::bail!("unexpected G-series manager"),
             }
         }
-        if r.controlling
+        if IsMyControlObject(r)
             && !g0
             && !r.hp.dead
             && f.ready(w)
             && let Some(s) = r.skills.skills.get_mut(&f.skill)
         {
-            s.set_enabled_for_state(true, &mut r.checker)?;
+            s.setCommandEnable(true, &mut r.checker)?;
         }
         self.active = Some(f);
         Ok(())

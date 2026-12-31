@@ -1,4 +1,6 @@
 //! 7010A0 隐匿切割。起手、钉刺射后跳与接收席共用同一个 CNVeiledCut 构造入口。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetSkill};
 use crate::{
     action::Key,
     character::{movement::MovementDirection, runtime::CharacterRuntime, state::CharacterState},
@@ -39,17 +41,15 @@ impl Cut {
 
     /// 7010D6…70126A 只在实际创建时读有效技能等级。出血攻击力使用普通等级列。
     fn data(self, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Option<(i32, [u8; 14])> {
-        let s = r.skills.skills.get(&SKILL).filter(|s| s.level > 0)?;
-        let mut level = |column| s.level_data(column, s.level, Some(m));
+        let s = GetSkill(&r.skills, SKILL).filter(|s| s.level > 0)?;
+        let mut level = |column| GetLevelData(s, column, s.level, Some(m));
         let mut bytes = [0; 14];
         let probability = (f64::from(level(0)) * f64::from(0.1_f32)) as f32;
         bytes[0..4].copy_from_slice(&probability.to_le_bytes());
         bytes[4..6].copy_from_slice(&(level(1) as u16).to_le_bytes());
         bytes[6..10].copy_from_slice(&level(2).to_le_bytes());
         bytes[10..14].copy_from_slice(&level(3).to_le_bytes());
-        let bonus = s
-            .attack_percent(self.arguments().0, Some(m))
-            .wrapping_sub(100);
+        let bonus = GetAttackBonusRate(s, self.arguments().0, Some(m)).wrapping_sub(100);
         Some((bonus, bytes))
     }
 }
@@ -94,12 +94,12 @@ impl VeiledCut {
         world: &mut ObjectWorld,
     ) -> Result<()> {
         use GunnerState::*;
-        let state = r.action.state.job::<GunnerState>();
+        let state = GetState(&r.action).job::<GunnerState>();
         let cancelled = !matches!(old, CharacterState::Standing | CharacterState::Running);
         self.pending = None;
         if state == Some(TreadShoot) && matches!(args, [0, _]) {
-            if self.tread && !r.controlling {
-                self.pending = Some((Cut::TreadShoot, r.action.state));
+            if self.tread && !IsMyControlObject(r) {
+                self.pending = Some((Cut::TreadShoot, GetState(&r.action)));
             }
             return Ok(());
         }
@@ -117,10 +117,10 @@ impl VeiledCut {
             (Some(AirRaid), _) => Cut::AirRaid,
             _ => return Ok(()),
         };
-        if r.controlling {
+        if IsMyControlObject(r) {
             self.emit(cut, r, m, world)?;
         } else {
-            self.pending = Some((cut, r.action.state));
+            self.pending = Some((cut, GetState(&r.action)));
         }
         Ok(())
     }
@@ -132,7 +132,7 @@ impl VeiledCut {
         m: &mut SkillModifierChain,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if std::mem::take(&mut self.tread) && r.controlling {
+        if std::mem::take(&mut self.tread) && IsMyControlObject(r) {
             self.emit(Cut::TreadShoot, r, m, world)?;
         }
         Ok(())
@@ -154,7 +154,7 @@ impl VeiledCut {
             owner: r.network_identity,
             index: cut.arguments().1,
             parameter: bonus,
-            direction: (r.resources.facing == MovementDirection::Right).into(),
+            direction: (GetDirection(&r.resources) == MovementDirection::Right).into(),
             position: r.position().map(|v| v as i16),
             data,
         };
@@ -173,14 +173,14 @@ impl VeiledCut {
         let Some((cut, state)) = self.pending else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
             || !p.direction.horizontal()
             || p.index != cut.arguments().1
             || N != 14
-            || r.action.state != state
+            || GetState(&r.action) != state
         {
             return Ok(false);
         }

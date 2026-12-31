@@ -5,7 +5,7 @@
 pub(crate) fn degree_sin_cos(degrees: i32) -> (f64, f64) {
     static TABLE: std::sync::LazyLock<[(f32, f32); 360]> = std::sync::LazyLock::new(|| {
         std::array::from_fn(|n| {
-            let (s, c) = (n as f64).to_radians().sin_cos();
+            let (s, c) = crate::global::math::ToRadian(n as f64).sin_cos();
             (s as f32, c as f32)
         })
     });

@@ -1,4 +1,7 @@
 //! 740822、74E681 的魔法星弹。施法状态和被动对象各有自己的时钟。
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
 use super::MAGIC_MISSILE;
 use crate::{
     character::{
@@ -40,20 +43,19 @@ impl MissileColumns {
         let level = skill.level;
         Self {
             level,
-            life: [2, 3].map(|i| skill.level_data(i, level, Some(modifier))),
-            percent: [0, 1].map(|i| skill.attack_percent(i, Some(modifier))),
-            fixed: [4, 5].map(|i| skill.fixed_damage(i, Some(modifier))),
-            piercing: [4, 5].map(|i| skill.static_data(i, Some(modifier))),
-            size: r.skills.skills.get(&86).filter(|s|s.level>0)
-                .map(|s|s.level_data(8,s.level,Some(modifier)) as u16),
+            life: [2, 3].map(|i| GetLevelData(skill, i, level, Some(modifier))),
+            percent: [0, 1].map(|i| GetAttackBonusRate(skill, i, Some(modifier))),
+            fixed: [4, 5].map(|i| GetPower(skill, i, Some(modifier))),
+            piercing: [4, 5].map(|i| GetIntData(skill, i, Some(modifier))),
+            size: GetSkill(&r.skills, 86)
+                .filter(|s| s.level > 0)
+                .map(|s| GetLevelData(s, 8, s.level, Some(modifier)) as u16),
         }
     }
     /// 74E871、74EA0E、74EA73 共享同一个 WORD，唯独贯穿力只在满蓄时换列。
     fn sample(&self, fraction: i32) -> MissileAttack {
         let sample = |[a, b]: [i32; 2]| {
-            crate::numeric::truncate_i32(crate::random::interpolate_range(
-                a as f32, b as f32, fraction, 1000,
-            ))
+            GetUniformVelocity(a as f32, b as f32, fraction, 1000)
         };
         MissileAttack {
             level: self.level,
@@ -188,23 +190,20 @@ impl MagicMissile {
             }
             return Ok(());
         }
-        if r.controlling
+        if IsMyControlObject(r)
             && world.permits_creation(
                 r.network_identity.map(crate::action::Key::Character),
                 self.projectile.definition.index,
             )
         {
-            let skill = r
-                .skills
-                .skills
-                .get(&cast.skill)
-                .context("missing magic missile")?;
-            let right = r.resources.facing == MovementDirection::Right;
+            let skill = GetSkill(&r.skills, cast.skill).context("missing magic missile")?;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             let [x, y, z] = r.position();
             let position = [if right { x + 44 } else { x - 44 }, y, z + 60];
             let [horizontal, vertical] = r.resources.input_directions;
-            let angle = skill.static_data(
-                if horizontal == r.resources.facing {
+            let angle = GetIntData(
+                skill,
+                if horizontal == GetDirection(&r.resources) {
                     1
                 } else {
                     2
@@ -269,7 +268,7 @@ impl MagicMissile {
             attack.fixed,
         )?;
         obj.peer_id = peer;
-        if r.controlling
+        if IsMyControlObject(r)
             && let Some(owner) = r.network_identity
         {
             obj.register_creation(
@@ -298,11 +297,7 @@ impl crate::passive_object::ObjectFactory for MagicMissile {
         modifier: &mut SkillModifierChain,
         p: PassiveObjectPacket,
     ) -> Result<()> {
-        let skill = r
-            .skills
-            .skills
-            .get(&MAGIC_MISSILE)
-            .context("missing magic missile")?;
+        let skill = GetSkill(&r.skills, MAGIC_MISSILE).context("missing magic missile")?;
         ensure!(
             !r.controlling
                 && p.owner == r.network_identity.context("missing identity")?
@@ -328,16 +323,15 @@ impl crate::passive_object::ObjectFactory for MagicMissile {
                 && p.motion.speed == self.projectile.speed()
                 && p.motion.alpha == self.projectile.alpha()
                 && i32::from(p.motion.yaw).abs()
-                    <= skill
-                        .static_data(2, Some(modifier))
+                    <= crate::global::skill::GetIntData(skill, 2, Some(modifier))
                         .abs()
-                        .max(skill.static_data(1, Some(modifier)).abs())
+                        .max(crate::global::skill::GetIntData(skill, 1, Some(modifier)).abs())
                         + 15,
             "invalid missile motion"
         );
         let columns = MissileColumns::read(r, skill, modifier);
         let attack = columns
-            .received(&p, skill.static_data(3, Some(modifier)) > 0)
+            .received(&p, GetIntData(skill, 3, Some(modifier)) > 0)
             .context("invalid missile parameters")?;
         self.spawn(r, world, p.motion, attack, Some(p.identity))
     }

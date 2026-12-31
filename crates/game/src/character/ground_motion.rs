@@ -1,4 +1,6 @@
 //! 原 4CC235..4CC4C2 的等待/步行切换；步行不创建额外角色状态。
+use crate::global::motion::GetVelocity;
+use crate::global::object::GetState;
 use super::{
     action_entry::{ActionMotion, CommonActionState},
     character_entry::{CharacterEntryEnvironment, MovementSurface, ShadowType},
@@ -22,7 +24,7 @@ pub trait GroundMotionEnvironment: CharacterEntryEnvironment {
 /// 4CC1A9/4CC1B6 经 +E8/+EC 调用 4A69C0 和 4A6A10。阈值出自 D23814、D23818。
 /// 步行取实际物理速度，未在本机按键的对等对象也走相同的等待与移动分支。
 pub fn ground_directions(physics: &PhysicsControlState) -> [MovementDirection; 2] {
-    ground_velocity_directions([physics.axes[0].velocity, physics.axes[1].velocity])
+    ground_velocity_directions([GetVelocity(physics, 0), GetVelocity(physics, 1)])
 }
 
 /// 角色、怪物控制端与 04 接收端使用同一组平面速度阈值，方向不依赖两次绘制之间的位移。
@@ -52,14 +54,14 @@ impl CommonActionState {
         physics: &mut PhysicsControlState,
         environment: &mut impl GroundMotionEnvironment,
     ) -> Result<()> {
-        if self.state != CharacterState::Standing || movement.pause_kind != PauseKind::None {
+        if GetState(self) != CharacterState::Standing || movement.pause_kind != PauseKind::None {
             return Ok(());
         }
         let stopped = directions == [MovementDirection::Stopped; 2];
         if stopped {
             if !self.waiting {
                 self.waiting = true;
-                movement.set_rates([1, 0], [1000, 1000], [1., 1.], physics, environment)?;
+                movement.SetStaticSpeedInfo([1, 0], [1000, 1000], [1., 1.], physics, environment)?;
                 let compound = environment.compound_motion(ActionMotion::Waiting, 0);
                 environment.install_compound_motion(compound)?;
                 if environment.has_compound_motion() {
@@ -77,7 +79,7 @@ impl CommonActionState {
             return Ok(());
         }
         self.waiting = false;
-        movement.set_rates([1, 1], [1000, 1000], [1., 1.], physics, environment)?;
+        movement.SetStaticSpeedInfo([1, 1], [1000, 1000], [1., 1.], physics, environment)?;
         let compound = environment.compound_motion(ActionMotion::Moving, 0);
         if environment.current_compound_motion() != compound
             && (environment

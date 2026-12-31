@@ -1,4 +1,5 @@
 //! CNRebirthBase 的召唤表、计时、离场和派生技能。原下标和网络身份均保留至对象注销。
+use crate::global::animation::{IsEnd, ProcAnimation};
 use super::*;
 use crate::{
     character::{equipment_effects::AuraActor, native_aura::CNAuraChangeStatusMaster},
@@ -60,7 +61,7 @@ impl Parameters {
         };
         ensure!(values.len() >= required, "short rebirth parameters {id}");
         let power_down = matches!(id, 1040 | 1041)
-            .then(|| GraphicSource::load(pvf, "common/commoneffect/particle/monsterpowerdown.ptl"))
+            .then(|| crate::global::particle::CreateParticleCreater(pvf, "common/commoneffect/particle/monsterpowerdown.ptl"))
             .transpose()?;
         Ok(Some(Arc::new(Self {
             values,
@@ -201,16 +202,8 @@ impl Monster {
             CNAuraChangeStatusMaster::owner(
                 p.values[i + 6],
                 vec![
-                    ChangeStatus {
-                        kind: 3,
-                        percent: true,
-                        value: p.values[i + 5] as f32,
-                    },
-                    ChangeStatus {
-                        kind: 2,
-                        percent: true,
-                        value: p.values[i + 4] as f32,
-                    },
+                    crate::global::status::CreateChangeStatus(3, true, p.values[i + 5] as f32),
+                    crate::global::status::CreateChangeStatus(2, true, p.values[i + 4] as f32),
                 ],
             )
         });
@@ -309,8 +302,8 @@ impl Monster {
                 .iter_mut()
                 .find(|(a, _)| Arc::ptr_eq(&a.clock.clip, bg))
             {
-                a.clock.advance(now)?;
-                if a.clock.finished && !self.rebirth.as_ref().unwrap().exploded {
+                ProcAnimation(&mut a.clock, now)?;
+                if IsEnd(&a.clock) && !self.rebirth.as_ref().unwrap().exploded {
                     self.rebirth.as_mut().unwrap().ignite = true;
                 }
             }
@@ -338,7 +331,7 @@ impl Monster {
             }
         } else if let Some(partner) = target {
             let [x, y, _] = partner.position();
-            if old.is_some() && object_distance(self.position(), partner.position()) < p.values[1] {
+            if old.is_some() && crate::global::motion::GetDistanceObject(self.position(), partner.position(), false) < p.values[1] {
                 self.change_native_ai_mode(7, now)?;
                 self.switch(State::Custom(1), now)?;
             } else if self.native_ai_mode_due(now)
@@ -367,7 +360,7 @@ impl Monster {
         if self.state == State::Moving
             && let Some(speed) = self.motion_speed(self.state)
         {
-            self.animation.change_speed(speed, now)?;
+            self.animation.setSpeedRate(speed, now)?;
         }
         Ok(())
     }
@@ -420,7 +413,7 @@ impl Battle {
                 || m.team() != team
                 || m.master() != Some(local)
                 || m.rebirth.as_ref().unwrap().exploded
-                || (Some(m.identity()) != partner && object_distance(origin, m.position()) >= range)
+                || (Some(m.identity()) != partner && crate::global::motion::GetDistanceObject(origin, m.position(), false) >= range)
             {
                 continue;
             }
@@ -526,7 +519,7 @@ impl Battle {
                 .push(m.display().name.clone());
             m.refresh_instance_clip();
             if let Some(speed) = m.motion_speed(m.state) {
-                m.animation.change_speed(speed, now)?;
+                m.animation.setSpeedRate(speed, now)?;
             }
         }
         Ok(())

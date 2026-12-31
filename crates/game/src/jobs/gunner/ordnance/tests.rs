@@ -48,9 +48,9 @@ fn gunner_ordnance_reload_room_exit() -> Result<()> {
         )?;
         p.leave_room_objects(0)?;
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
-        let o = p.ordnance.as_ref().unwrap();
-        assert_eq!(p.runtime.skill_effects.grenades[0].0, 0);
-        assert!(o.loading.is_none() && o.expected.is_none() && p.runtime.skill_effects.grenades[0].1 == p.runtime.elapsed_ms() - 1000);
+        let o = p.gunner_actions.ordnance.as_ref().unwrap();
+        assert_eq!(p.runtime.skill_effects.grenades[0].getRemainLoadNumber(), 0);
+        assert!(o.loading.is_none() && o.expected.is_none() && p.runtime.skill_effects.grenades[0].getEndCoolTime() == p.runtime.elapsed_ms() - 1000);
         assert!(
             !p.effects
                 .animations
@@ -154,7 +154,7 @@ fn weapons(job: u8) -> Result<()> {
         for t in (11..=601).step_by(10) {
             frame(&mut p, t, false)?;
         }
-        let robot = p.ordnance.as_ref().unwrap().pending.take().unwrap();
+        let robot = p.gunner_actions.ordnance.as_ref().unwrap().pending.take().unwrap();
         assert_eq!(
             (robot.level, robot.lifetime, robot.fixed, robot.data),
             if boosted {
@@ -176,7 +176,7 @@ fn weapons(job: u8) -> Result<()> {
         for t in (621..=3301).step_by(10) {
             frame(&mut p, t, t == 1601)?;
             if t == 1501 {
-                assert_eq!(p.runtime.skill_effects.grenades[0].0, stock);
+                assert_eq!(p.runtime.skill_effects.grenades[0].getRemainLoadNumber(), stock);
             }
             let Some(o) = p.objects.instances.first() else {
                 continue;
@@ -198,15 +198,15 @@ fn weapons(job: u8) -> Result<()> {
                 p.install_skills_with_equipment(&a, &[[27, 1], [56, 1]], &removed.common.skills)?;
                 p.change_weapon(&a, &doc, removed.weapon_index()?)?;
                 assert_eq!(
-                    p.weapon_sub_type(),
+                    p.getWeaponSubType(),
                     i32::from(GunnerWeapon::AutomaticPistol)
                 );
                 assert_eq!(p.runtime.skills.skills[&GRENADE].level, 1);
             }
         }
         assert!(exploded && p.objects.instances.is_empty());
-        assert_eq!(p.runtime.skill_effects.grenades[0].0, stock - 1);
-        assert!(!p.runtime.skills.skills[&GRENADE].is_in_cool_time(3301));
+        assert_eq!(p.runtime.skill_effects.grenades[0].getRemainLoadNumber(), stock - 1);
+        assert!(!p.runtime.skills.skills[&GRENADE].isInCoolTime(3301));
         p.runtime.skill_input.entries[0] = Some(ROBOT);
         let before = p.usage.mp.value;
         frame(&mut p, 3311, true)?;
@@ -268,16 +268,16 @@ fn reload_and_throw(job: u8, reload: &str, stock: i32) -> Result<()> {
             p.runtime.controlling = false;
             assert!(p.counted_gauges().next().is_none());
             p.runtime.controlling = true;
-            assert_eq!(p.runtime.skill_effects.grenades[0].0, stock);
+            assert_eq!(p.runtime.skill_effects.grenades[0].getRemainLoadNumber(), stock);
         }
         if now == 1601 {
             let gauge = p.counted_gauges().next().unwrap();
             assert_eq!(gauge.stock, stock - 1);
             assert!(gauge.highlight_ms < 0);
-            assert_eq!(p.runtime.skill_effects.grenades[0].0, stock - 1);
+            assert_eq!(p.runtime.skill_effects.grenades[0].getRemainLoadNumber(), stock - 1);
             // 角色本身仍在按期恢复 MP，扣第二次技能消耗才会低于已付款余额。
             assert!(p.usage.mp.value >= paid);
-            assert!(!p.runtime.skills.skills[&GRENADE].is_in_cool_time(now));
+            assert!(!p.runtime.skills.skills[&GRENADE].isInCoolTime(now));
         }
         for o in &p.objects.instances {
             if o.definition.index == 22219 {
@@ -287,8 +287,8 @@ fn reload_and_throw(job: u8, reload: &str, stock: i32) -> Result<()> {
     }
     assert!(p.counted_gauges().next().is_none());
     assert_eq!(seen.len(), stock as usize);
-    assert_eq!(p.runtime.skill_effects.grenades[0].0, 0);
-    assert!(p.runtime.skills.skills[&GRENADE].is_in_cool_time(end));
+    assert_eq!(p.runtime.skill_effects.grenades[0].getRemainLoadNumber(), 0);
+    assert!(p.runtime.skills.skills[&GRENADE].isInCoolTime(end));
     assert!(p.objects.instances.is_empty());
     Ok(())
 }
@@ -331,7 +331,7 @@ fn gunner_ordnance_rx78_double_permission() -> Result<()> {
             CharacterState::for_job(GunnerState::Robot),
             vec![27, 330, 300, -1],
         )?;
-        let pending = p.ordnance.as_ref().unwrap().pending.get().unwrap();
+        let pending = p.gunner_actions.ordnance.as_ref().unwrap().pending.get().unwrap();
         assert_eq!(pending.double, job == 2);
     }
     Ok(())
@@ -375,7 +375,7 @@ fn female_loaded(a: &Archive, supply: bool, peer: bool, arena: bool) -> Result<P
     );
     enter(&mut p, CharacterState::Standing, vec![])?;
     assert_eq!(
-        p.runtime.skill_effects.grenades[0].0,
+        p.runtime.skill_effects.grenades[0].getRemainLoadNumber(),
         if arena { 4 } else { 6 }
     );
     assert!(
@@ -414,7 +414,7 @@ fn gunner_ordnance_female_before_transfer() -> Result<()> {
             )
             .is_err()
         );
-        assert_eq!(p.runtime.skill_effects.grenades[0].0, 6);
+        assert_eq!(p.runtime.skill_effects.grenades[0].getRemainLoadNumber(), 6);
         assert!(p.objects.instances.is_empty());
         assert_eq!(sound_count(&p, "FG_GRENADE"), 0);
     }
@@ -452,10 +452,10 @@ fn gunner_ordnance_female_air() -> Result<()> {
         assert_eq!(p.runtime.resources.current_motion().unwrap().0.index, 61);
         assert_eq!(p.runtime.physics.axes[2].velocity, 0.);
         assert_eq!(sound_count(&p, "FG_GRENADE"), 1);
-        assert_eq!(p.runtime.skill_effects.grenades[0].1, 501);
+        assert_eq!(p.runtime.skill_effects.grenades[0].getEndCoolTime(), 501);
         assert_eq!(p.runtime.skill_effects.grenade_air_remaining, quota - 1);
         assert_eq!(
-            p.runtime.skill_effects.grenades[0].0,
+            p.runtime.skill_effects.grenades[0].getRemainLoadNumber(),
             if arena { 3 } else { 5 }
         );
         assert!(p.objects.instances.is_empty());
@@ -510,7 +510,7 @@ fn gunner_ordnance_female_air() -> Result<()> {
                 assert!(peer.receive_grenade_moving(packet.clone(), 0, now)?);
                 assert!(!peer.receive_grenade_moving(packet, 0, now)?);
             }
-            let o = p.ordnance.as_ref().unwrap();
+            let o = p.gunner_actions.ordnance.as_ref().unwrap();
             if !jump && p.runtime.action.state == CharacterState::Jump {
                 assert_eq!(p.runtime.action.jump_mode, JumpMode::Normal);
                 assert_eq!(p.runtime.action.jump_phase, JumpPhase::Airborne);
@@ -520,7 +520,7 @@ fn gunner_ordnance_female_air() -> Result<()> {
             }
             if landed.is_none() && o.air_throw.is_none() {
                 assert_eq!(p.runtime.position()[2], 0);
-                assert_eq!(p.runtime.skill_effects.grenades[0].1, now + if arena { 4000 } else { 1000 });
+                assert_eq!(p.runtime.skill_effects.grenades[0].getEndCoolTime(), now + if arena { 4000 } else { 1000 });
                 landed = Some(now);
             }
         }
@@ -530,8 +530,8 @@ fn gunner_ordnance_female_air() -> Result<()> {
         // 客户端先通知角色离房，再在下一场景放置时统一撤销上一房间的物件与粒子。
         peer.leave_room_objects(3001)?;
         peer.place_in_scene(0, 3001, [300, 300])?;
-        let o = peer.ordnance.as_ref().unwrap();
-        assert!(o.expected.is_none() && o.air_throw.is_none() && peer.runtime.skill_effects.grenades[0].1 == peer.runtime.elapsed_ms()-1000);
+        let o = peer.gunner_actions.ordnance.as_ref().unwrap();
+        assert!(o.expected.is_none() && o.air_throw.is_none() && peer.runtime.skill_effects.grenades[0].getEndCoolTime() == peer.runtime.elapsed_ms()-1000);
         assert_eq!(peer.runtime.skill_effects.grenade_air_remaining, 0);
         assert!(peer.objects.instances.is_empty());
         assert!(peer.particles.particles.is_empty() && peer.particles.generator_count() == 0);
@@ -574,7 +574,7 @@ fn grenade_peer(
             )?;
             if drop {
                 enter(p, CharacterState::Running, vec![])?;
-                assert!(p.runtime.skills.skills[&GRENADE].is_in_cool_time(0));
+                assert!(p.runtime.skills.skills[&GRENADE].isInCoolTime(0));
             } else {
                 enter(p, CharacterState::Standing, vec![])?;
                 enter(

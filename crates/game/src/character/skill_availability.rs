@@ -1,4 +1,8 @@
 //! 原 4DC850/4DAB60 的状态允许与取消门控；职业只补充自己的技能表和状态条件。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::input::SetKeyxEnable;
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetSkill, GetSkillLevel};
 use super::input::CharacterCommandBindings;
 use super::state::{CastingPhase, CastingStyle, CharacterState, DamagePhase, JumpMode, JumpPhase};
 use crate::{command::CNCommandChecker, jobs::CharacterJob, skill::SkillCollection};
@@ -62,15 +66,9 @@ pub enum BasicCommand {
 }
 
 impl SkillAvailabilityState {
-    /// 原完整公共刷新，先禁用已有技能及基本动作，再按状态和职业取消接口逐项开启。
-    pub fn refresh(
-        &mut self,
-        job: &impl CharacterJob,
-        access: &mut impl SkillAvailabilityAccess,
-    ) -> Result<()> {
-        if !self.controlling {
-            return Ok(());
-        }
+    /// A212 4DC850 控制席先关闭原表及基本指令，独立的宠物键依死亡状态初始化。
+    #[allow(non_snake_case)]
+    fn flushCommandEnable(&self, access: &mut impl SkillAvailabilityAccess) -> Result<()> {
         access.disable_collection()?;
         for command in [
             BasicCommand::Attack,
@@ -82,7 +80,19 @@ impl SkillAvailabilityState {
         ] {
             access.set_basic_enabled(command, false)?;
         }
-        access.set_basic_enabled(BasicCommand::Creature, self.state != CharacterState::Dead)?;
+        access.set_basic_enabled(BasicCommand::Creature, self.state != CharacterState::Dead)
+    }
+
+    /// 原完整公共刷新，先禁用已有技能及基本动作，再按状态和职业取消接口逐项开启。
+    pub fn refresh(
+        &mut self,
+        job: &impl CharacterJob,
+        access: &mut impl SkillAvailabilityAccess,
+    ) -> Result<()> {
+        if !self.controlling {
+            return Ok(());
+        }
+        self.flushCommandEnable(access)?;
         if !self.skill_input_allowed {
             access.set_basic_enabled(BasicCommand::Creature, false)?;
             if self.state == CharacterState::Standing {
@@ -152,14 +162,34 @@ impl SkillAvailabilityState {
 }
 
 impl super::runtime::CharacterRuntime {
+    /// 借用同一套技能、原顺序的输入表和真实指令。职业取消检查另传本次属性修正链。
+    pub(crate) fn availability_access<'a>(
+        &'a mut self,
+        modifier: Option<&'a mut dyn crate::skill::SkillValueModifier>,
+    ) -> SkillAvailabilityContext<'a> {
+        SkillAvailabilityContext {
+            skills: &mut self.skills,
+            entries: &self.skill_input.entries,
+            checker: &mut self.checker,
+            bindings: &mut self.bindings,
+            modifier,
+        }
+    }
+
     /// 在本帧公共指令仲裁前，通过 5619D0 同步技能和所有方向的指令。
     /// 职业提供本段的起始帧，不能接续时传 None。封印、按住锁存及优先级仍由公共检查器处理。
     pub(crate) fn set_follow_up_frame(&mut self, index: i32, start: Option<i32>) -> Result<()> {
-        if self.controlling && let Some(skill) = self.skills.skills.get_mut(&index) {
-            let open = skill.level > 0 && start.is_some_and(|frame| {
-                self.resources.motions.motion_snapshot().is_some_and(|m| m.frame >= frame)
-            });
-            skill.set_enabled_for_state(open, &mut self.checker)?;
+        if IsMyControlObject(self)
+            && let Some(skill) = self.skills.skills.get_mut(&index)
+        {
+            let open = skill.level > 0
+                && start.is_some_and(|frame| {
+                    self.resources
+                        .motions
+                        .motion_snapshot()
+                        .is_some_and(|m| GetCurrentFrameIndex(&m) >= frame)
+                });
+            skill.setCommandEnable(open, &mut self.checker)?;
         }
         Ok(())
     }
@@ -172,18 +202,12 @@ impl super::runtime::CharacterRuntime {
         start: i32,
         commands: &[BasicCommand],
     ) -> Result<()> {
-        if !self.controlling {
+        if !IsMyControlObject(self) {
             return Ok(());
         }
         self.set_follow_up_frame(index, Some(start))?;
-        let open = self.skills.skills.get(&index).is_some_and(|s| s.enabled_for_state);
-        let mut access = SkillAvailabilityContext {
-            skills: &mut self.skills,
-            entries: &self.skill_input.entries,
-            checker: &mut self.checker,
-            bindings: &mut self.bindings,
-            modifier: None,
-        };
+        let open = GetSkill(&self.skills, index).is_some_and(|s| s.IsCommandEnable());
+        let mut access = self.availability_access(None);
         for &command in commands {
             access.set_basic_enabled(command, open)?;
         }
@@ -200,48 +224,47 @@ pub struct SkillAvailabilityContext<'a> {
     pub bindings: &'a mut CharacterCommandBindings,
     pub modifier: Option<&'a mut dyn crate::skill::SkillValueModifier>,
 }
+impl SkillAvailabilityContext<'_> {
+    /// A190 4DAB88 按技能号查实例，允许位和指令同步由 A251 处理。调用方决定缺失是否报错。
+    #[allow(non_snake_case)]
+    fn setSkillCommandEnable(&mut self, index: i32, enabled: bool) -> Result<bool> {
+        let Some(skill) = self.skills.skills.get_mut(&index) else {
+            return Ok(false);
+        };
+        skill.setCommandEnable(enabled, self.checker)?;
+        Ok(true)
+    }
+}
+
 impl SkillAvailabilityAccess for SkillAvailabilityContext<'_> {
     /// 原管理器只触及其记录中非空的现有实例。
     fn disable_collection(&mut self) -> Result<()> {
-        for index in self.entries.iter().flatten() {
-            self.set_skill_enabled(*index, false)?;
-        }
-        Ok(())
+        crate::global::input::SetAllCommandEnable(self, false)
     }
     /// 使用真正 CNRDSkill 的允许状态消费者，不复制技能或命令状态。
     fn set_skill_enabled(&mut self, index: i32, enabled: bool) -> Result<()> {
-        self.skills
-            .skills
-            .get_mut(&index)
-            .ok_or_else(|| anyhow!("skill {index} not loaded for availability"))?
-            .set_enabled_for_state(enabled, self.checker)
+        if !self.setSkillCommandEnable(index, enabled)? {
+            return Err(anyhow!("skill {index} not loaded for availability"));
+        }
+        Ok(())
     }
     /// 对原允许空返回的施法分支保留缺失实例跳过行为。
     fn set_optional_skill_enabled(&mut self, index: i32, enabled: bool) -> Result<()> {
-        if let Some(skill) = self.skills.skills.get_mut(&index) {
-            skill.set_enabled_for_state(enabled, self.checker)?;
-        }
+        self.setSkillCommandEnable(index, enabled)?;
         Ok(())
     }
     /// 原等级查询不会装入缺失技能。
     fn skill_level(&mut self, index: i32) -> Result<i32> {
-        Ok(self
-            .skills
-            .skills
-            .get(&index)
-            .map_or(0, |skill| skill.level))
+        Ok(GetSkillLevel(self.skills, index))
     }
     /// 静态数值读取必须保留装备和附加效果修正。
     fn skill_static_data(&mut self, index: i32, column: i32) -> Result<i32> {
-        let skill = self
-            .skills
-            .skills
-            .get(&index)
+        let skill = GetSkill(self.skills, index)
             .ok_or_else(|| anyhow!("skill {index} not loaded for static data"))?;
         Ok(if let Some(modifier) = &mut self.modifier {
-            skill.static_data(column, Some(*modifier))
+            GetIntData(skill, column, Some(*modifier))
         } else {
-            skill.static_data(column, None)
+            GetIntData(skill, column, None)
         })
     }
     /// Creature 是原初始化中未注册的独立指令，其它标记指向公共检查器实际记录。
@@ -254,15 +277,15 @@ impl SkillAvailabilityAccess for SkillAvailabilityContext<'_> {
             BasicCommand::Buff => self.bindings.buff,
             BasicCommand::Skill => self.bindings.skill,
             BasicCommand::Creature => {
-                self.bindings.creature.enabled = enabled;
+                SetKeyxEnable(&mut self.bindings.creature, enabled);
                 return Ok(());
             }
         };
-        self.checker
+        let command = self.checker
             .commands
             .get_mut(index)
-            .ok_or_else(|| anyhow!("basic command binding outside checker"))?
-            .enabled = enabled;
+            .ok_or_else(|| anyhow!("basic command binding outside checker"))?;
+        SetKeyxEnable(command, enabled);
         Ok(())
     }
 }

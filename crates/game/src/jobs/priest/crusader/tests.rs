@@ -478,7 +478,7 @@ fn blessing_weapons_and_armor() -> Result<()> {
             let bonus = rules.collect(&a, &catalog, 4, item)?;
             p.change_weapon(&a, &doc, bonus.weapon_index()?)?;
             for detached in [false, true] {
-                p.runtime.skill_effects.priest_13 = detached;
+                p.runtime.resources.motions.setCarryWeapon(!detached);
                 let mut costs = vec![];
                 for id in [19, 20, 21, 22, 23, 24, 26, 45, 51, 55] {
                     let s = &p.runtime.skills.skills[&id];

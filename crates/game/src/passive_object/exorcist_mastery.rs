@@ -1,4 +1,8 @@
 //! CNPriest 两种武器精通的接触物件。创建时固定受体，之后的命中仍用 13h。
+use crate::global::attack::SetAttackInfoHitDelayRateDamager;
+use crate::global::attack::{
+    SetCurrentAttackBonusRate, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
+};
 use super::{AttachedClip, ObjectDefinition, ObjectWorld};
 use crate::{attack::AttackInfo, character::movement::MovementDirection, collision::CollisionBox};
 use anyhow::{Context, Result};
@@ -59,9 +63,9 @@ impl MasteryHit {
             _ => 0,
         } + (random % 20) as i32
             - 10;
-        let rotation = (degrees as f32).to_radians();
-        objects.spawn_skill_stationary_with(
-            self.definition.clone(),
+        let rotation = crate::global::math::ToRadian(degrees as f32);
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            objects,             self.definition.clone(),
             p,
             data,
             now,
@@ -81,9 +85,9 @@ impl MasteryHit {
                     direction,
                 );
                 let attack = o.attack.as_mut().context("精通物件缺少 ATK")?;
-                attack.hit_scale = scale;
-                attack.push_aside = source.push_aside;
-                attack.lift_up = source.lift_up;
+                SetAttackInfoHitDelayRateDamager(attack, scale);
+                SetCurrentAttacknBackForce(attack, source.push_aside);
+                SetCurrentAttacknUpForce(attack, source.lift_up);
                 attack.knuck_back = source.knuck_back;
                 if let Some(layer) = &self.attached {
                     let level = reader.u16()?.into();
@@ -98,7 +102,7 @@ impl MasteryHit {
                     }
                     o.attached.push(layer.start(now, rotation)?);
                 } else {
-                    attack.damage_bonus = i32::from(reader.u16()? as i16);
+                    SetCurrentAttackBonusRate(attack, i32::from(reader.u16()? as i16));
                 }
                 reader.finish()?;
                 o.animation.as_mut().context("精通物件缺少主动作")?.rotation = rotation;

@@ -16,7 +16,7 @@ impl PassiveObject {
         self.class_sound("SKULL_BREAK");
         if self.native_controls() {
             self.contact_effects
-                .push(clip.independent(now, self.position(), true)?);
+                .push(clip.CreateDrawOnlyObject(now, self.position(), true)?);
             self.destroy()?;
         }
         Ok(true)

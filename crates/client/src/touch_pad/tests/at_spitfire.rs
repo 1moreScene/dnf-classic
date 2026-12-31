@@ -173,7 +173,7 @@ impl Battle {
         self.tap(i)?;
         self.until(|b| b.player.runtime.action.state == CharacterState::Standing)?;
         assert!(self.player.usage.mp.value >= before - cost);
-        assert_eq!(self.player.runtime.skill_effects.grenades[i].0, count);
+        assert_eq!(self.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), count);
         assert_eq!((self.slot(i).mp, self.slot(i).reason), (0, None));
         Ok(count)
     }
@@ -283,14 +283,14 @@ fn at_spitfire_mobile_grenades() -> Result<()> {
         b.until(|b| b.player.runtime.action.jump_phase == JumpPhase::Airborne)?;
         b.step()?;
         assert_eq!(b.pad.context.airborne.as_ref().map(|p| p.id), Some(id));
-        assert_eq!(b.player.runtime.skill_effects.grenades[i].0, count);
+        assert_eq!(b.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), count);
         b.draw(&mut assets, &mut font, &rules, "jump", &dir)?;
         if i == 1 {
             assert!(b.pad.event(2, Ended, Some(jump)));
             assert!(b.pad.event(2, Started, Some(jump)));
             assert!(b.pad.event(2, Cancelled, None));
             b.step()?;
-            assert_eq!(b.player.runtime.skill_effects.grenades[i].0, count);
+            assert_eq!(b.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), count);
             assert!(b.pad.event(2, Started, Some(jump)));
             assert!(b.pad.event(2, Ended, Some(jump)));
             b.step()?;
@@ -302,11 +302,11 @@ fn at_spitfire_mobile_grenades() -> Result<()> {
             b.player.runtime.action.state.job::<GunnerState>(),
             Some(GunnerState::GrenadeAir)
         );
-        assert_eq!(b.player.runtime.skill_effects.grenades[i].0, count - 1);
+        assert_eq!(b.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), count - 1);
         assert!(b.pad.event(1, Cancelled, None));
         b.draw(&mut assets, &mut font, &rules, "thrown", &dir)?;
         b.tap(i)?;
-        assert_eq!(b.player.runtime.skill_effects.grenades[i].0, count - 1);
+        assert_eq!(b.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), count - 1);
         b.until(|b| {
             b.player.runtime.action.state == CharacterState::Standing && b.slot(i).reason.is_none()
         })?;
@@ -314,15 +314,15 @@ fn at_spitfire_mobile_grenades() -> Result<()> {
             let before = b.player.usage.mp.value;
             b.tap(i)?;
             assert_eq!(b.player.runtime.action.state, CharacterState::Casting);
-            assert_eq!(b.player.runtime.skill_effects.grenades[i].0, expected);
+            assert_eq!(b.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), expected);
             assert!(b.player.usage.mp.value >= before);
             b.until(|b| b.player.runtime.action.state == CharacterState::Standing)?;
             if expected > 0 {
-                let deadline = b.player.runtime.skill_effects.grenades[i].1;
+                let deadline = b.player.runtime.skill_effects.grenades[i].getEndCoolTime();
                 assert!(deadline > b.player.runtime.elapsed_ms());
                 assert_eq!(b.slot(i).reason, Some("state"));
                 b.tap(i)?;
-                assert_eq!(b.player.runtime.skill_effects.grenades[i].0, expected);
+                assert_eq!(b.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), expected);
                 b.until(|b| b.slot(i).reason.is_none())?;
                 assert!((0..10).contains(&(b.player.runtime.elapsed_ms() - deadline)));
             }
@@ -336,7 +336,7 @@ fn at_spitfire_mobile_grenades() -> Result<()> {
         b.player.usage.mp.value = 0;
         b.sync();
         assert_eq!(b.slot(i).reason, Some("mp"));
-        assert_eq!(b.player.runtime.skill_effects.grenades[i].0, 0);
+        assert_eq!(b.player.runtime.skill_effects.grenades[i].getRemainLoadNumber(), 0);
     }
     // 56 仍有库存时，77 的准备、投掷和计时应显示在同一行的下一格。
     let mut b = Battle::new(&mut assets, 5, 36)?;

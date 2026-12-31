@@ -152,7 +152,7 @@ fn at_mechanic_robots_and_voices() -> Result<()> {
                 .outputs
                 .iter()
                 .any(|e| matches!(e,ActionOutput::SoundResource(s) if s==voice));
-            if let Some(robot) = p.ordnance.as_ref().unwrap().pending.get() {
+            if let Some(robot) = p.gunner_actions.ordnance.as_ref().unwrap().pending.get() {
                 assert!(id != 28 || t > 1600);
                 assert_eq!(robot.model.template(), index);
                 if let Model::Tempester(s) = robot.model {
@@ -164,11 +164,11 @@ fn at_mechanic_robots_and_voices() -> Result<()> {
         }
         assert!(seen, "job {job} skill {id} voice {voice}");
         assert!(
-            p.ordnance.as_ref().unwrap().pending.get().is_some(),
+            p.gunner_actions.ordnance.as_ref().unwrap().pending.get().is_some(),
             "{job}/{id}"
         );
         p.leave_room_objects(3500)?;
-        assert!(p.ordnance.as_ref().unwrap().pending.get().is_none());
+        assert!(p.gunner_actions.ordnance.as_ref().unwrap().pending.get().is_none());
     }
     Ok(())
 }
@@ -240,7 +240,7 @@ fn at_mechanic_g0_input_and_lifecycle() -> Result<()> {
             .sample(&mut keys, &mut p.runtime, true);
         p.update(20, &held, None)?;
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
-        assert!(!p.runtime.skills.skills[&96].is_in_cool_time(20));
+        assert!(!p.runtime.skills.skills[&96].isInCoolTime(20));
         assert!(p.skill_environment.outputs.iter().any(|o| matches!(
             o,
             crate::character::player_skill_environment::PlayerSkillOutput::SummonNotice(0x2b03)
@@ -283,7 +283,7 @@ fn at_mechanic_g0_input_and_lifecycle() -> Result<()> {
         assert_eq!(p.runtime.action.state, state());
         let (mut lock, mut spawn, mut end) = (None, None, None);
         for now in (t..=t + 6000).step_by(20) {
-            let aiming = p.at_mechanic.as_ref().unwrap().camera().is_some();
+            let aiming = p.gunner_actions.at_mechanic.as_ref().unwrap().camera().is_some();
             if aiming {
                 lock.get_or_insert(now);
             }
@@ -314,8 +314,8 @@ fn at_mechanic_g0_input_and_lifecycle() -> Result<()> {
             assert!((600..=680).contains(&elapsed), "timeout {elapsed}");
         }
         assert_eq!(end.unwrap() - spawn.unwrap(), 260);
-        assert!(p.runtime.skills.skills[&96].is_in_cool_time(end.unwrap()));
-        assert!(p.at_mechanic.as_ref().unwrap().camera().is_none());
+        assert!(p.runtime.skills.skills[&96].isInCoolTime(end.unwrap()));
+        assert!(p.gunner_actions.at_mechanic.as_ref().unwrap().camera().is_none());
         p.leave_room_objects(t + 6200)?;
         // 客户端过门的第二步由 place_in_room 调至此处，随行物件此时才完成移交。
         p.place_in_scene(17, t + 6200, [380, 260])?;
@@ -344,7 +344,7 @@ fn at_mechanic_g0_projectiles_peer() -> Result<()> {
                 col[0] = num;
             }
         }
-        let x = p.at_mechanic.as_mut().unwrap();
+        let x = p.gunner_actions.at_mechanic.as_mut().unwrap();
         let data = Payload::read(&p.runtime, &mut p.skill_environment.modifier)?;
         x.weapon
             .spawn(&p.runtime, &mut p.objects, data, &[TARGET, TARGET], None, 0)?;
@@ -448,7 +448,7 @@ fn at_mechanic_g0_projectiles_peer() -> Result<()> {
                                 Payload::read(&q.runtime, &mut q.skill_environment.modifier)?;
                             let packet = StationaryObjectPacket::<17>::decode_body(&msg.body)?;
                             assert!(data.matches(&q.runtime, &packet));
-                            q.at_mechanic.as_mut().unwrap().weapon.spawn(
+                            q.gunner_actions.at_mechanic.as_mut().unwrap().weapon.spawn(
                                 &q.runtime,
                                 &mut q.objects,
                                 data,
@@ -576,7 +576,7 @@ fn at_mechanic_controls_peer() -> Result<()> {
         for p in [&local, &peer] {
             match id {
                 28 | 29 | 63 => {
-                    let robot = p.ordnance.as_ref().unwrap().pending.get().unwrap();
+                    let robot = p.gunner_actions.ordnance.as_ref().unwrap().pending.get().unwrap();
                     assert_eq!(robot.right, right);
                     match id {
                         28 => {
@@ -634,20 +634,20 @@ fn at_mechanic_crisis_hit() -> Result<()> {
     let skill = p.runtime.skills.skills.get_mut(&42).unwrap();
     skill.data.level_info[0][0] = 100;
     p.crisis_hit(&AttackInfo::default())?;
-    assert!(p.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
+    assert!(p.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
     let mut attack = AttackInfo::default();
     attack.damage = 101.;
     p.crisis_hit(&attack)?;
-    let bot = p.ordnance.as_ref().unwrap().mechanic.crisis.take().unwrap();
+    let bot = p.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.take().unwrap();
     assert_eq!(bot.model.template(), 60002);
     // 19h 经本机回调后才启动 42 自己的冷却，16h 的来源和动作另行接收。
     p.apply_local_notifications()?;
-    assert!(p.runtime.skills.skills[&42].is_in_cool_time(0));
+    assert!(p.runtime.skills.skills[&42].isInCoolTime(0));
     assert!(!bot.double);
     assert!(crate::jobs::gunner::mechanic::robots::valid_launch(
         &bot.launch.unwrap().1
     ));
     p.crisis_hit(&attack)?;
-    assert!(p.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
+    assert!(p.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
     Ok(())
 }

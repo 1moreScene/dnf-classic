@@ -1,4 +1,5 @@
 //! 6885C5 的身体碰撞由施术者控制，688E1D 的浮空仍由各受体控制。5D5040 监视一次落地。
+use crate::global::object::{GetDirection, GetObjectWeight, IsMyControlObject};
 use super::*;
 use crate::combat::{character_hit::HitCharacter, hit_history::HitHistory};
 use crate::passive_object::StationaryCreation;
@@ -86,9 +87,10 @@ impl Battle {
         Some(Body {
             controller: Some(id[1]),
             key: HitHistory::party_target(id),
-            weight: r.resources.attributes.weight,
+            weight: GetObjectWeight(&r.resources.attributes),
             at: r.position(),
-            right: r.resources.facing == crate::character::movement::MovementDirection::Right,
+            right: GetDirection(&r.resources)
+                == crate::character::movement::MovementDirection::Right,
             frame: r.resources.motions.current_frame(),
             removed: r.hp.dead,
         })
@@ -203,7 +205,7 @@ impl Battle {
             if o.dead {
                 continue;
             }
-            if o.definition.index == 23047 && p.runtime.controlling {
+            if o.definition.index == 23047 && IsMyControlObject(&p.runtime) {
                 let ids = o.take_gravity_targets();
                 if !ids.is_empty() {
                     launches.push((o.level, ids));
@@ -212,13 +214,13 @@ impl Battle {
                 let Some(key) = o.body_target else { continue };
                 let target = [(key >> 16) as u16, key as u16];
                 let Some(m) = self.gravity_body(actors, target) else {
-                    if p.runtime.controlling {
+                    if IsMyControlObject(&p.runtime) {
                         o.destroy()?;
                     }
                     continue;
                 };
                 o.copy_body_boxes(m.at, m.right, m.frame);
-                if p.runtime.controlling {
+                if IsMyControlObject(&p.runtime) {
                     let landed = o.gravity_landed(m.at[2]);
                     if landed || m.removed {
                         o.destroy()?;
@@ -279,7 +281,7 @@ impl Battle {
         let Some(Some(sender)) = self.roster.members.get(usize::from(seat)).copied() else {
             return Ok(false);
         };
-        if i == 23048 && (p.runtime.controlling || packet.owner != Some([0x111, sender]))
+        if i == 23048 && (IsMyControlObject(&p.runtime) || packet.owner != Some([0x111, sender]))
             || !matches!(i, 23048 | 23049)
             || packet.owner.is_none()
             || packet.owner != p.runtime.network_identity

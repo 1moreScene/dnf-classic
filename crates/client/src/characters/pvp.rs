@@ -1,4 +1,5 @@
 //! 频道弹窗、决斗房间与比赛共用本次选角的连接及角色资料。
+use crate::global::window::SetEnableControl;
 use super::*;
 use dnf_protocol::pvp::*;
 use dnf_pvf::pvp::Rules;
@@ -1437,7 +1438,7 @@ impl CharacterFlow {
             let id =
                 layout::numbered_button(scene, assets, font, &format!("pvp:{name}"), key, [x, y + shift], 12)?;
             if name == "practice" {
-                scene.set_disabled(id, true)?;
+                SetEnableControl(scene, id, false)?;
             }
         }
         // A2FA91..A2FAAC 的本体为 280×400。页脚图会超出本体，按钮按自己的区域命中。
@@ -1945,7 +1946,7 @@ impl CharacterFlow {
                     &format!("pvp-name-{j}"),
                     &c.name,
                     [254, center - 8, 108, 16],
-                    [255, 255, 255, alpha],
+                    crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                 )?;
             }
             for (n, (frame, x, value)) in [(99, 365, row.kills), (100, 414, row.deaths)]
@@ -1968,7 +1969,7 @@ impl CharacterFlow {
                     &format!("pvp-number-{j}-{n}"),
                     &value.to_string(),
                     [x + 25, center - 8, 35, 16],
-                    [255, 255, 255, alpha],
+                    crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                 )?;
             }
             y += if first { 70 } else { 43 };
@@ -2032,7 +2033,7 @@ fn draw_reward(
             &format!("pvp-reward-{key}"),
             &text,
             [x, y, 222, 16],
-            [255, 255, 255, alpha],
+            crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
         )?;
     }
     Ok(())

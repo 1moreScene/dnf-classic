@@ -120,7 +120,7 @@ fn replay(children: bool) -> Result<()> {
                     && second.is_none()
                     && began.is_some()
                     && !owner.player.runtime.skills.skills[&id]
-                        .is_in_cool_time(owner.player.runtime.resources.now_ms)
+                        .isInCoolTime(owner.player.runtime.resources.now_ms)
                 {
                     let [x, y, z] = owner.player.runtime.position();
                     let dest = [x - 240, y, z];
@@ -371,7 +371,7 @@ fn replay_baekho_udp(a: &mut Assets, item: u32, mobile: bool, simultaneous: bool
         let p = &clients[0].1.player;
         if created[0].len() == 1
             && second.is_none()
-            && !p.runtime.skills.skills[&70].is_in_cool_time(p.runtime.resources.now_ms)
+            && !p.runtime.skills.skills[&70].isInCoolTime(p.runtime.resources.now_ms)
         {
             for (i, (scene, local)) in clients.iter_mut().enumerate() {
                 if !simultaneous {

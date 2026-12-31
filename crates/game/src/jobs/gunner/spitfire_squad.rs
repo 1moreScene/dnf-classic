@@ -1,4 +1,8 @@
 //! 724086、71EB6D。散弹枪由角色状态发一枚独立的 CNCrossShoot，附层不产生子弹。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{Gunner, GunnerState};
 use crate::{
     character::{
@@ -95,7 +99,7 @@ impl Squad {
             rose: None,
             female,
             first,
-            shell: GraphicSource::load(a, "character/gunner/effect/particle/crossshot.ptl")?,
+            shell: crate::global::particle::CreateParticleCreater(a, "character/gunner/effect/particle/crossshot.ptl")?,
             bullet: Arc::new(ObjectDefinition::load(a, BULLET.into())?),
             finish: 0,
             fired: false,
@@ -122,7 +126,7 @@ impl Squad {
         self.expected = None;
         self.received = true;
         matches!(
-            r.action.state.job::<GunnerState>(),
+            GetState(&r.action).job::<GunnerState>(),
             Some(GunnerState::CrossShoot | GunnerState::BlackRose)
         ) || r.casting.is_some_and(|c| c.skill == ROSE)
     }
@@ -155,7 +159,7 @@ impl Squad {
         if let Some(rose) = &mut self.rose {
             rose.leave(r, fx);
         }
-        if r.action.state.job::<GunnerState>() == Some(GunnerState::CrossShoot) {
+        if GetState(&r.action).job::<GunnerState>() == Some(GunnerState::CrossShoot) {
             for layer in &mut fx.animations[self.first..self.first + 4] {
                 layer.attached = false;
             }
@@ -188,7 +192,7 @@ impl Squad {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         let draw = gun.draw_rate(r);
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0, 0],
             [1000, draw],
             [1.; 2],
@@ -196,18 +200,14 @@ impl Squad {
             &mut r.resources,
         )?;
         basic::finish_motion(r, entry)?;
-        let recovery = r.skills.skills[&CROSS]
-            .static_data(0, Some(m))
-            .wrapping_mul(1000)
+        let recovery = GetIntData(&r.skills.skills[&CROSS], 0, Some(m)).wrapping_mul(1000)
             / gun.reload_rate(r, m);
-        self.finish = r
-            .resources
-            .motions
-            .current()
-            .context("missing CrossShoot motion")?
-            .1
-            .frame_time_ms(3)
-            + recovery;
+        self.finish = GetFrameStartTime(
+            GetCurrentAnimation(&r.resources.motions)
+                .context("missing CrossShoot motion")?
+                .1,
+            3,
+        ) + recovery;
         self.fired = false;
         self.expected = None;
         self.received = false;
@@ -222,7 +222,7 @@ impl Squad {
     }
     /// 71EB8E → 6FE330 按实际出手朝向把相对坐标转换到世界。
     fn muzzle(&self, r: &CharacterRuntime) -> ([i32; 3], bool) {
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let [x, y, z] = r.position();
         (
             [
@@ -235,19 +235,16 @@ impl Squad {
     }
     /// 71EBE9…71ECA2 按 WORD、WORD、BYTE、WORD 传入距离、近距加成、次数及硬直。
     fn cross_data(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<(i32, Vec<u8>)> {
-        let s = r
-            .skills
-            .skills
-            .get(&CROSS)
+        let s = GetSkill(&r.skills, CROSS)
             .filter(|s| s.level > 0)
             .context("missing CrossShoot skill")?;
         let mut bytes = Vec::with_capacity(7);
         for column in [1, 2] {
-            bytes.extend_from_slice(&(s.static_data(column, Some(m)) as u16).to_le_bytes());
+            bytes.extend_from_slice(&(GetIntData(s, column, Some(m)) as u16).to_le_bytes());
         }
-        bytes.push(s.static_data(3, Some(m)) as u8);
-        bytes.extend_from_slice(&(s.level_data(1, s.level, Some(m)) as u16).to_le_bytes());
-        Ok((s.attack_percent(0, Some(m)) - 100, bytes))
+        bytes.push(GetIntData(s, 3, Some(m)) as u8);
+        bytes.extend_from_slice(&(GetLevelData(s, 1, s.level, Some(m)) as u16).to_le_bytes());
+        Ok((GetAttackBonusRate(s, 0, Some(m)) - 100, bytes))
     }
     /// 71EB8E…71ECA2 创建和接收共用同一组发射参数。944FC0 以 15h 携带的坐标放置实例。
     fn cross_shot(&self, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<CrossShot> {
@@ -280,8 +277,8 @@ impl Squad {
         if let Some(rose) = &mut self.rose {
             rose.advance(r, world, fx, gun)?;
         }
-        if r.action.state.job::<GunnerState>() != Some(GunnerState::CrossShoot)
-            || r.movement.pause_kind == PauseKind::Full
+        if GetState(&r.action).job::<GunnerState>() != Some(GunnerState::CrossShoot)
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
         {
             return Ok(());
         }
@@ -290,12 +287,12 @@ impl Squad {
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|s| s.frame >= 3)
+                .is_some_and(|s| GetCurrentFrameIndex(&s) >= 3)
         {
             let (position, right) = self.muzzle(r);
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let shot = self.cross_shot(r, m)?;
-                world.spawn_skill_stationary(self.bullet.clone(), shot.head, shot.bytes, now, true)?;
+                crate::global::projectile::SendCreatePassiveObjectPacketPos(world, self.bullet.clone(), shot.head, shot.bytes, now, true)?;
             } else if !self.received {
                 self.expected = Some(self.cross_shot(r, m)?);
             }
@@ -303,9 +300,8 @@ impl Squad {
             particles.emit_at(&self.shell, position, right, now)?;
             self.fired = true;
         }
-        if r.controlling && ChargeTime::elapsed(&r.resources) >= self.finish {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if IsMyControlObject(r) && ChargeTime::elapsed(&r.resources) >= self.finish {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -319,7 +315,7 @@ impl PlayerCharacter {
         seat: u8,
         now: i32,
     ) -> Result<bool> {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || self
@@ -335,11 +331,11 @@ impl PlayerCharacter {
     /// 94500B 接收方从当前施放者的技能数据复核，不为同一次动作重放 15。
     pub fn receive_spitfire_stationary(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
         let (p, data) = StationaryObjectPacket::<0>::decode_stationary_data(body)?;
-        let Some(s) = &mut self.spitfire_squad else {
+        let Some(s) = &mut self.gunner_actions.spitfire_squad else {
             return Ok(false);
         };
         let r = &self.runtime;
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -361,7 +357,7 @@ impl PlayerCharacter {
         }
         if p.index != BULLET
             || s.received
-            || r.action.state.job::<GunnerState>() != Some(GunnerState::CrossShoot)
+            || GetState(&r.action).job::<GunnerState>() != Some(GunnerState::CrossShoot)
         {
             return Ok(false);
         }
@@ -376,8 +372,7 @@ impl PlayerCharacter {
         if !p.matches_creation(&shot.head) || data != shot.bytes.as_slice() {
             return Ok(false);
         }
-        self.objects
-            .spawn_skill_stationary(s.bullet.clone(), p, data.to_vec(), now, false)?;
+        crate::global::projectile::SendCreatePassiveObjectPacketPos(&mut self.objects, s.bullet.clone(), p, data.to_vec(), now, false)?;
         s.expected = None;
         s.received = true;
         Ok(true)

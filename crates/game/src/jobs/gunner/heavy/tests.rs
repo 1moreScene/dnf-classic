@@ -419,12 +419,12 @@ fn gunner_heavy_bbq() -> Result<()> {
                 [14, 0x211, 7]
             );
             p.apply_local_notifications()?;
-            assert_eq!(p.grab_target(), Some(key(target)));
+            assert_eq!(p.grab_target(), Some(GetObjectId(target)));
             let at = p.runtime.resources.now_ms;
             let pos = p.grab_position(target, [0; 3], 85).unwrap();
-            p.grab_impact(key([0x211, 8]), at);
+            p.grab_impact(GetObjectId([0x211, 8]), at);
             assert_eq!(p.grab_position(target, [0; 3], 85), Some(pos));
-            p.grab_impact(key(target), at);
+            p.grab_impact(GetObjectId(target), at);
             let right = p.runtime.resources.facing == MovementDirection::Right;
             let x = pos[0] + if right { 3 } else { -3 };
             assert_eq!(
@@ -440,7 +440,7 @@ fn gunner_heavy_bbq() -> Result<()> {
                     passive_objects: vec![],
                 };
                 p.check_grab_wall(
-                    key(target),
+                    GetObjectId(target),
                     &map,
                     crate::world::CollisionFootprint {
                         position: [0; 3],
@@ -548,7 +548,7 @@ fn five_weapons(job: u8) -> Result<()> {
         gear.install_motion_layers(&a, &catalog, &mut p.runtime.resources)?;
         EquipmentRules::install_worn_weapon_data(&catalog, &[worn], &mut p)?;
         p.refresh_attributes()?;
-        assert_eq!(p.weapon_sub_type(), i32::from(kind));
+        assert_eq!(p.getWeaponSubType(), i32::from(kind));
         let speed = p.runtime.resources.attributes.jump_attack_speed;
         rates.insert(speed);
         full_rates.insert(p.runtime.resources.attributes.attack_speed);
@@ -559,7 +559,7 @@ fn five_weapons(job: u8) -> Result<()> {
             assert_eq!(p.runtime.skills.skills[&id].level, level, "{weapon} {id}");
             p.runtime.skill_input.entries[0] = Some(id);
             frame(&mut p, t, true)?;
-            let (motion, body) = p.runtime.resources.motions.current().unwrap();
+            let (motion, body) = p.runtime.resources.motions.getCurrentAnimation().unwrap();
             if id == BBQ {
                 assert_eq!(motion.index, 11);
                 p.grab_contact(
@@ -585,7 +585,7 @@ fn five_weapons(job: u8) -> Result<()> {
             for dt in (10..=5000).step_by(10) {
                 t = start + dt;
                 frame(&mut p, t, id == FLAME || id == GATLING && dt % 300 == 0)?;
-                let (motion, _) = p.runtime.resources.motions.current().unwrap();
+                let (motion, _) = p.runtime.resources.motions.getCurrentAnimation().unwrap();
                 if id == BBQ && motion.index == 23 {
                     draw_bbq = true;
                     assert_eq!(p.runtime.movement.animation_rate, 1000);

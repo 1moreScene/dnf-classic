@@ -1,4 +1,5 @@
 //! 4CD9A0 的独立方向输入。受击回调没有地图借用，记录受击时的脚下坐标，采样前检查地形。
+use crate::global::motion::IsMovablePosCollisionObject;
 use super::*;
 
 pub(super) struct Reaction {
@@ -28,7 +29,7 @@ impl Reaction {
         seed: &mut u32,
         now: i32,
     ) {
-        if object_distance(from, attacker) >= 150
+        if crate::global::motion::GetDistanceObject(from, attacker, false) >= 150
             && crate::random::next_15_bits(seed) % 10000 < rate
         {
             self.pending.push((from, attacker[1]));
@@ -78,7 +79,8 @@ impl Reaction {
             foot.team = team.into();
             for (position, y) in self.pending.drain(..) {
                 self.direction = Self::choose(self.direction, position, y, |position| {
-                    map.can_place_character(
+                    IsMovablePosCollisionObject(
+                        map,
                         &crate::world::CollisionFootprint { position, ..foot },
                         r.floating_height,
                         &[],

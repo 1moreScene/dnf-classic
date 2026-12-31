@@ -351,7 +351,7 @@ fn equipped_weapons(job: u8) -> Result<()> {
                     Some(15)
                 );
             }
-            assert_eq!(actor.weapon_sub_type(), kind);
+            assert_eq!(actor.getWeaponSubType(), kind);
             let v = actor.gun_parameters().unwrap();
             assert_eq!([v[0], v[1], v[8]], [shots, jump, power], "{file}");
             enter(actor, CharacterState::Running, &[])?;

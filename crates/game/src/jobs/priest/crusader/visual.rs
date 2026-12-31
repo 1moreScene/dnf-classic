@@ -1,7 +1,12 @@
 //! 775568、77150E 的角色附层，以及 757A40、76083A 创建的独立场景动画。
+use crate::global::animation::{CreateAnimation, GetFrameStartTime};
+use crate::global::effects::flashScreen;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetDirection;
+use crate::global::skill::GetSkillLevel;
 use super::*;
 use crate::{
-    animation::{AnimationClip, CNRDAnimation},
+    animation::AnimationClip,
     character::movement::MovementDirection,
     jobs::player::EffectAnimation,
     particle_scene::{GraphicSource, ParticleScene, Visual},
@@ -37,7 +42,7 @@ impl Visuals {
         r: &CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let learned = |id| r.skills.skills.get(&id).is_some_and(|s| s.level > 0);
+        let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         for (id, folder, names) in [
             (19, "hpmaxup", "personalcast1 personalcast2"),
             (
@@ -65,7 +70,7 @@ impl Visuals {
             let first = fx.animations.len();
             for (i, name) in names.split_ascii_whitespace().enumerate() {
                 let (path, clip) = read(a, &format!("{folder}/{name}"))?;
-                let mut animation = CNRDAnimation::new(clip, r.resources.now_ms)?;
+                let mut animation = CreateAnimation(clip, r.resources.now_ms)?;
                 // 7719C8…771A0E 三张准备层保留至换段，771AAF…771B64 出手层各自结束。
                 animation.detach_on_finish = !matches!((id, i), (26, 0..=2));
                 match (id, i) {
@@ -111,7 +116,7 @@ impl Visuals {
                 a,
                 "character/priest/effect/animation/sacrificeofsoulbuff.ani",
             )?));
-            self.soul_burst = Some(GraphicSource::load(
+            self.soul_burst = Some(crate::global::particle::CreateParticleCreater(
                 a,
                 "character/priest/effect/particle/sacrificeofsoulparticle.ptl",
             )?);
@@ -165,7 +170,7 @@ impl Visuals {
                     .emit(
                         scene,
                         r.position(),
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                         None,
                         r.resources.now_ms,
                     )?;
@@ -258,7 +263,7 @@ impl Visuals {
         for (i, (path, clip)) in self.disappear.iter().enumerate() {
             let p = scene.animation(path, clip, r.position(), r.resources.now_ms)?;
             p.scale = diameter as f32 * 0.0025;
-            p.motion.right = r.resources.facing == MovementDirection::Right;
+            p.motion.right = GetDirection(&r.resources) == MovementDirection::Right;
             if let Visual::Animation(_, anim) = &mut p.visual {
                 anim.set_flip_type(if i == 0 { 1 } else { 3 });
             }
@@ -273,23 +278,24 @@ impl Visuals {
         scene: &mut ParticleScene,
     ) -> Result<()> {
         let at = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         for (i, (path, clip)) in self.soul[..7].iter().enumerate() {
             let mut point = r.position();
             if matches!(i, 1..=3 | 5 | 6) {
                 point[2] += 120;
             }
             let p = scene.animation(path, clip, point, at)?;
-            p.motion.right = r.resources.facing == MovementDirection::Right;
+            p.motion.right = GetDirection(&r.resources) == MovementDirection::Right;
             if let Visual::Animation(_, anim) = &mut p.visual {
                 match i {
                     0 => {
-                        self.pending = Some((point, at.wrapping_add(anim.frame_time_ms(4)), right))
+                        self.pending =
+                            Some((point, at.wrapping_add(GetFrameStartTime(anim, 4)), right))
                     }
                     5 => {
                         self.rainbow = Some((
-                            at.wrapping_add(anim.frame_time_ms(16)),
-                            anim.frame_time_ms(20) - anim.frame_time_ms(16),
+                            at.wrapping_add(GetFrameStartTime(anim, 16)),
+                            GetFrameStartTime(anim, 20) - GetFrameStartTime(anim, 16),
                             point[2],
                         ))
                     }
@@ -314,9 +320,7 @@ impl Visuals {
             let elapsed = now.wrapping_sub(start);
             if elapsed >= 0 {
                 // 757CA1…757D36 用第一条虹光的第 16、20 帧作两层的升高时钟。
-                let rise = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    0., 70., elapsed, span,
-                ));
+                let rise = GetUniformVelocity(0., 70., elapsed, span);
                 for p in &mut scene.particles {
                     if let Visual::Animation(_, anim) = &p.visual
                         && (Arc::ptr_eq(&anim.clip, &self.soul[5].1)
@@ -356,7 +360,8 @@ impl Visuals {
                     }
                 }
             }
-            fx.flash_screen(
+            flashScreen(
+                fx,
                 true,
                 crate::character::action_effects::FlashScreen {
                     origin: point,

@@ -511,7 +511,7 @@ fn spine_natural_wisp_light() -> Result<()> {
                 .iter()
                 .find(|o| o.network_identity() == Some(p.identity))
                 .context("缺少雷沃斯投射物")?;
-            assert_eq!(o.locally_controlled(), local);
+            assert_eq!(o.isMyControlObject(), local);
             assert_eq!(o.team, Some(i32::from(team)));
             let attack = o.attack.as_ref().unwrap();
             assert_eq!(
@@ -546,7 +546,7 @@ fn spine_natural_wisp_without_particle() -> Result<()> {
         .objects
         .instances
         .iter_mut()
-        .min_by_key(|o| object_distance(origin, o.position()))
+        .min_by_key(|o| crate::global::motion::GetDistanceObject(origin, o.position(), false))
         .unwrap();
     let motion = nearest.particle.take().unwrap();
     let uid = nearest.local_identity();

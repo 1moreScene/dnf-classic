@@ -1,20 +1,18 @@
 //! 5C37C0 → 4F8E50 → 945CFC。同一次操纵可以分别通知施术者与装置。
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetIntData;
 use super::*;
 use crate::{
     character::movement_control::MovementEnvironment, interval_timer::IntervalTimer,
-    jobs::player::PlayerCharacter, numeric::truncate_i32, random::interpolate_range,
+    jobs::player::PlayerCharacter, numeric::truncate_i32,
 };
 use dnf_protocol::{nudp::PeerMessage, peer::SkillEffectPacket};
 
 /// 4E4970 的速率经发送缓冲单精度存储再乘一千，两个端点按照 43F720 截断。
 fn blend(first: i32, last: i32, rate: f32, limit: f32) -> i32 {
     let scale = |x: f32| truncate_i32(f64::from(x) * 1000.);
-    truncate_i32(interpolate_range(
-        first as f32,
-        last as f32,
-        scale(rate),
-        scale(limit),
-    ))
+    GetUniformVelocity(first as f32, last as f32, scale(rate), scale(limit))
 }
 
 /// 73E927…73EA26。在施术者和炉体上各自使用完整的十九字节附加区。
@@ -28,9 +26,9 @@ pub(super) fn furnace_data(
     let mut data = [0; 19];
     data[0] = 1;
     data[1..5].copy_from_slice(&rate.to_le_bytes());
-    data[5..9].copy_from_slice(&(s.static_data(7, Some(m)) as f32).to_le_bytes());
+    data[5..9].copy_from_slice(&(GetIntData(s, 7, Some(m)) as f32).to_le_bytes());
     for (col, word) in (8..=11).zip(data[9..17].chunks_exact_mut(2)) {
-        word.copy_from_slice(&(s.static_data(col, Some(m)) as u16).to_le_bytes());
+        word.copy_from_slice(&(GetIntData(s, col, Some(m)) as u16).to_le_bytes());
     }
     data[17..].copy_from_slice(&dirs);
     data
@@ -64,15 +62,14 @@ impl Devices {
         e: &mut PlayerEffects,
         rate: f32,
     ) -> Result<()> {
-        use crate::character::pull::PullField;
         let s = &r.skills.skills[&104];
-        let mut col = |i| s.static_data(i, Some(m));
+        let mut col = |i| GetIntData(s, i, Some(m));
         let base = col(6);
         let limit = col(8);
         let interval = blend(base, col(7), rate, limit as f32);
         ensure!(interval > 0, "invalid drill attack interval");
         if let Some(t) = &mut self.drill_hits {
-            t.configure(interval, -1, false, false);
+            t.setParameter(interval, -1, false, false);
         }
         let scaled = truncate_i32(f64::from(rate) * 1000.);
         let start = col(14) * 1000;
@@ -81,16 +78,15 @@ impl Devices {
             let first = if great { 19 } else { 15 };
             let radius = col(if great { 24 } else { 23 }) / 2;
             let speed = std::array::from_fn(|i| {
-                truncate_i32(interpolate_range(
+                GetUniformVelocity(
                     col(first + i as i32) as f32,
                     col(first + i as i32 + 2) as f32,
                     scaled - start,
-                    limit * 1000 - start,
-                ))
+                    limit * 1000 - start)
             });
             let field = self
                 .pull
-                .get_or_insert_with(|| PullField::new(radius, speed, 100));
+                .get_or_insert_with(|| crate::global::motion::AttractToMe(radius, speed, 100));
             field.radius = radius;
             field.speed = speed;
         } else {
@@ -112,10 +108,10 @@ impl Devices {
         e: &mut PlayerEffects,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.drill_hits.as_mut().is_some_and(|t| t.check(now)) {
+        if self.drill_hits.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             r.resources.motions.hit_history.reset_for_attack();
         }
-        if r.controlling && self.refresh.as_mut().is_some_and(|t| t.check(now)) {
+        if IsMyControlObject(r) && self.refresh.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             let rate = self.repeat.rate(now) as f32;
             let mut data = [0; 5];
             data[1..].copy_from_slice(&rate.to_le_bytes());
@@ -135,13 +131,13 @@ impl Devices {
     ) {
         if let Some(field) = &mut self.pull
             && !r.hp.dead
-            && r.action.state.job::<MageState>() == Some(MegaDrill)
+            && GetState(&r.action).job::<MageState>() == Some(MegaDrill)
             && let Some(a) = actors
                 .iter()
                 .find(|a| Some(a.point.identity) == r.network_identity)
         {
             let mut center = a.point;
-            center.position[0] += if r.resources.facing == MovementDirection::Right {
+            center.position[0] += if GetDirection(&r.resources) == MovementDirection::Right {
                 70
             } else {
                 -70
@@ -159,15 +155,15 @@ impl Devices {
         rate: f32,
     ) -> Result<()> {
         let skill = &r.skills.skills[&105];
-        let limit = skill.static_data(14, Some(m)) as f32;
+        let limit = GetIntData(skill, 14, Some(m)) as f32;
         let n = blend(
-            skill.static_data(15, Some(m)),
-            skill.static_data(if self.grade == 2 { 17 } else { 16 }, Some(m)),
+            GetIntData(skill, 15, Some(m)),
+            GetIntData(skill, if self.grade == 2 { 17 } else { 16 }, Some(m)),
             rate,
             limit,
         );
         let speed = blend(100, 200, rate, limit);
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0; 2],
             [1000, speed * 10],
             [1.; 2],
@@ -192,7 +188,7 @@ impl Devices {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.grade != 0 && self.refresh.as_mut().is_some_and(|t| t.check(now)) {
+        if self.grade != 0 && self.refresh.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             let rate = self.repeat.rate(now) as f32;
             self.notify(r.network_identity, 105, rate.to_le_bytes());
             self.collider_speed(r, m, w, rate)?;
@@ -218,7 +214,7 @@ impl Devices {
         };
         let interval = blend(word(15), word(13), rate, limit);
         if let Some(t) = self.furnace.volley.as_mut() {
-            t.configure(interval, -1, false, false);
+            t.setParameter(interval, -1, false, false);
         } else {
             self.furnace.volley = Some(IntervalTimer::new(interval, -1, false, false));
         }
@@ -241,10 +237,10 @@ impl Devices {
             .find(|o| o.id == id)
             .context("furnace missing")?;
         if let Some(a) = &mut o.animation {
-            a.change_speed(speed, now)?;
+            a.setSpeedRate(speed, now)?;
         }
         for a in &mut o.attached {
-            a.clock.change_speed(speed, now)?;
+            a.clock.setSpeedRate(speed, now)?;
         }
         Ok(())
     }
@@ -298,7 +294,7 @@ impl PlayerCharacter {
         let d = &mut mage.devices;
         let r = &mut self.runtime;
         let m = &mut self.skill_environment.modifier;
-        if r.controlling || r.hp.dead || r.network_identity.is_none() {
+        if IsMyControlObject(r) || r.hp.dead || r.network_identity.is_none() {
             return Ok(false);
         }
         let w = &mut self.objects;
@@ -319,7 +315,7 @@ impl PlayerCharacter {
                 };
                 let Some(o) = w.instances.iter_mut().find(|o| {
                     !o.dead
-                        && !o.locally_controlled()
+                        && !o.isMyControlObject()
                         && matches!(o.definition.index, 23063 | 23065)
                         && o.network_identity() == Some(p.identity)
                 }) else {
@@ -343,7 +339,7 @@ impl PlayerCharacter {
                 if let Ok(p) = SkillEffectPacket::<5>::decode_body(body) {
                     let rate = f32::from_le_bytes(p.data[1..].try_into()?);
                     if p.data[0] != 0
-                        || r.action.state.job::<MageState>() != Some(MegaDrill)
+                        || GetState(&r.action).job::<MageState>() != Some(MegaDrill)
                         || Some(p.identity) != r.network_identity
                         || !rate.is_finite()
                         || rate < 0.
@@ -374,7 +370,8 @@ impl PlayerCharacter {
                 d.ended = true;
             }
             Some(105)
-                if d.grade != 0 && r.action.state.job::<MageState>() == Some(FluoreCollider) =>
+                if d.grade != 0
+                    && GetState(&r.action).job::<MageState>() == Some(FluoreCollider) =>
             {
                 let Ok(p) = SkillEffectPacket::<4>::decode_body(body) else {
                     return Ok(false);
@@ -387,7 +384,7 @@ impl PlayerCharacter {
             }
             Some(106)
                 if d.active == Some(106)
-                    && r.action.state.job::<MageState>() == Some(HeatingFurnace) =>
+                    && GetState(&r.action).job::<MageState>() == Some(HeatingFurnace) =>
             {
                 if let Ok(p) = SkillEffectPacket::<5>::decode_body(body) {
                     let Some(o) = w.instances.iter_mut().find(|o| {

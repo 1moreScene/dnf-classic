@@ -1,6 +1,5 @@
 //! 606180 → 6CE4C0、6CEA00。观察者按网络号和对象号记录进入范围时的 MP。
 use super::*;
-use crate::character::equipment_effects::object_distance;
 
 #[derive(Default)]
 pub(super) struct Mirror {
@@ -30,7 +29,7 @@ impl PassiveObject {
             let (Some(identity), Some(mp)) = (target.network, target.mp) else {
                 continue;
             };
-            if object_distance(origin, target.position) >= *radius {
+            if crate::global::motion::GetDistanceObject(origin, target.position, false) >= *radius {
                 continue;
             }
             let (initial, position) = mirror
@@ -57,7 +56,7 @@ impl PassiveObject {
         let factory::Class::MagicMirrorObserver(_, radius, child) = &self.definition.class else {
             return None;
         };
-        if self.dead || amount <= 0 || object_distance(self.position(), pos) >= *radius {
+        if self.dead || amount <= 0 || crate::global::motion::GetDistanceObject(self.position(), pos, false) >= *radius {
             return None;
         }
         let mirror = self.mirror.as_mut()?;
@@ -68,7 +67,7 @@ impl PassiveObject {
             .initial
             .iter()
             .filter(|(_, (mp, _))| *mp >= amount)
-            .min_by_key(|(_, (_, point))| object_distance(*point, pos))
+            .min_by_key(|(_, (_, point))| crate::global::motion::GetDistanceObject(*point, pos, false))
             .map(|(id, _)| *id)?;
         mirror.initial.remove(&key);
         mirror.spent = Some(now);

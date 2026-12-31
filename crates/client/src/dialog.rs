@@ -1,4 +1,5 @@
 //! 原生公共消息窗口的背景、标题、文字和短按钮组合，业务事件由调用方处理。
+use crate::global::window::SetEnableControl;
 use crate::{assets::Assets, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result};
 use dnf_pvf::ui::{Control, Parameters, TextStyle, parameters::Button};
@@ -286,6 +287,6 @@ pub(crate) fn popup_frame(
         )?,
         assets,
     )?;
-    scene.set_disabled(close, false)?;
+    SetEnableControl(scene, close, true)?;
     Ok([x, y, width, height])
 }

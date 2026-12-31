@@ -1,8 +1,10 @@
 //! 68F800、5D6D90…5D73FB 用独立 ANI 绘制电弧，不能复用它们作碰撞。
+use crate::global::animation::{IsEnd, SetfRotateAngle};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::{
-    character::equipment_effects::planar_distance, numeric::truncate_i32,
-    particle_scene::ParticleScene, random::interpolate_range,
+    numeric::truncate_i32,
+    particle_scene::ParticleScene,
 };
 
 /// 5D6CB0、5D6E8C 的图形表。每张剪辑在物件定义中只解码一次。
@@ -43,20 +45,20 @@ impl Draw<'_> {
         let clip = &self.clips[n];
         if self.output.len() == self.count {
             self.output
-                .push(clip.independent(self.now, position, !flip)?);
+                .push(clip.CreateDrawOnlyObject(self.now, position, !flip)?);
         }
         let o = &mut self.output[self.count];
         if o.path != clip.path {
-            *o = clip.independent(self.now, position, !flip)?;
+            *o = clip.CreateDrawOnlyObject(self.now, position, !flip)?;
         }
         o.position = position;
         o.right = !flip;
-        o.reference = anchor.map(|id| GraphicReference {
+        crate::global::animation::AddObjectTarget(o, anchor.map(|id| GraphicReference {
             object: GraphicObject::Network(id),
             before: false,
-        });
+        }));
         o.animation.sample_elapsed(elapsed, self.now)?;
-        o.animation.rotation = angle;
+        SetfRotateAngle(&mut o.animation, angle);
         self.count += 1;
         Ok(())
     }
@@ -73,9 +75,9 @@ impl Draw<'_> {
         let project = |p: [i32; 3]| [p[0], p[1] - p[2], 0];
         let a = project(from);
         let b = project(to);
-        let len = planar_distance(a, b);
+        let len = crate::global::motion::GetDistanceObject(a, b, true);
         let n = (1..=7).min_by_key(|i| (len - i * 40).abs()).unwrap();
-        let angle = f64::from(a[1] - b[1]).atan2(f64::from(b[0] - a[0])) as f32;
+        let angle = crate::global::math::Atan2(f64::from(a[1] - b[1]), f64::from(b[0] - a[0])) as f32;
         // D48D70 的单精度是 3.14，并非标准库的圆周率。
         let angle = if flip {
             f32::from_bits(0x4048f5c3) - angle
@@ -114,7 +116,7 @@ impl PassiveObject {
         let Some(c) = d.collider.as_mut() else {
             return Ok(());
         };
-        self.attached.retain(|a| a.layer != 12 || !a.clock.finished);
+        self.attached.retain(|a| a.layer != 12 || !IsEnd(&a.clock));
         for (i, offset) in [[25, -109], [29, -24], [-29, -9], [-39, -53], [-15, -103]]
             .into_iter()
             .enumerate()
@@ -127,7 +129,7 @@ impl PassiveObject {
             let clip = &def.smoke[(scene.random_value() % 2) as usize];
             let mut clock = clip.start(now)?;
             if i < 2 {
-                clock.image_rate = Some([-1., 1.]);
+                clock.setImageRate([-1., 1.]);
             }
             *at = now
                 .wrapping_add(clock.clip.duration_ms())
@@ -171,12 +173,7 @@ impl PassiveObject {
         };
         if d.grade == 0 {
             // 68F99A 失败时单独绘制第四张，端点横向半径是一百五十，纵向是一百六十。
-            let degree = truncate_i32(interpolate_range(
-                -115.,
-                -125.,
-                (scene.random_value() % 100) as i32,
-                99,
-            ));
+            let degree = GetUniformVelocity(-115., -125., (scene.random_value() % 100) as i32, 99);
             let angle = degree as f32 * 0.017444445;
             let (sin, cos) = super::super::CNChaser::angle(degree);
             let end = [

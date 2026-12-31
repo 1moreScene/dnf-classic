@@ -1,4 +1,6 @@
 //! 590B60、590C70 和 590E70 选择本次碰撞对应的装备能力。只在重建穿戴时查套装。
+use crate::global::object::GetState;
+use crate::global::status::IsValidActiveStatus;
 use super::{ChangeStatus, SetAbilitySelection};
 use crate::character::{
     active_status::ActiveStatus, runtime::CharacterRuntime, state::CharacterState, weapon::*,
@@ -110,7 +112,7 @@ impl Specific {
             None if self.jacket == 10095 => 15.,
             _ => return None,
         };
-        Some(ChangeStatus { kind: 11, percent: true, value })
+        Some(crate::global::status::CreateChangeStatus(11, true, value))
     }
 
     /// 星临的 21008 在施放者生成时写入伤害，收包不再乘一次。
@@ -155,8 +157,8 @@ impl Specific {
         if !self.enabled {
             return;
         }
-        let state = r.action.state;
-        let skill = r.action.current_attack_skill;
+        let state = GetState(&r.action);
+        let skill = r.action.getCurrentSkillIndex();
         let counter = input.event.counter_attack && input.attack.can_counter_attack();
         let dash = state == CharacterState::DashAttack;
         let jump = state == CharacterState::JumpAttack;
@@ -176,7 +178,7 @@ impl Specific {
         }
         match self.weapon {
             27063 if categories.contains(&7) => bonus += 150,
-            27514 if r.has_active_status(ActiveStatus::Bleeding) => bonus += 50,
+            27514 if IsValidActiveStatus(r, ActiveStatus::Bleeding) => bonus += 50,
             27547 | 39394 if categories.contains(&19) => self.add_weapon(input, r, 0.2, false),
             // 5A0B03、5A0B44 使用克，80 千克以下不增加，BC7400 以 200000 为上界。
             29346 if weight >= 80000 => {
@@ -214,7 +216,7 @@ impl Specific {
                 };
             }
         }
-        if self.boots && r.action.state == CharacterState::Running {
+        if self.boots && GetState(&r.action) == CharacterState::Running {
             // 5A30B0 把防御暴击抗性临时设为 -1000。
             input.defender.critical_resistance = -1000.;
         }
@@ -262,11 +264,7 @@ pub(super) fn health_changes(id: u32, hp: i32, maximum: i32, out: &mut Vec<Chang
     }
     let below = |percent| i64::from(hp) * 100 < i64::from(maximum) * i64::from(percent);
     let mut add = |kind, percent, value| {
-        out.push(ChangeStatus {
-            kind,
-            percent,
-            value,
-        })
+        out.push(crate::global::status::CreateChangeStatus(kind, percent, value))
     };
     match id {
         10876 if below(15) => {

@@ -81,7 +81,13 @@ fn sky_dragon_palace_heart() -> Result<()> {
     ] {
         let mut player = actor(&pvf, 11, [x + 50, y, 0])?;
         player.runtime.hp.value = hp;
-        let packet = hit::contact_packet(&mut player, m.identity(), [0x111, 11], bounds, stuck);
+        let packet = crate::global::network::SendHitObjectPacket(
+            &mut player,
+            m.identity(),
+            [0x111, 11],
+            bounds,
+            stuck,
+        );
         let (actual, _) = Monster::strike_packet(
             (&data, MONSTER, 0.),
             &m.attack_values(),
@@ -155,7 +161,12 @@ fn sky_dragon_palace_heart_peer() -> Result<()> {
     remote.runtime.controlling = false;
     remote.runtime.hp.value = 101;
     let bounds = CollisionBox::from_bounds([x + 10, y - 4, 35, 20, 12, 19]);
-    let packet = hit::contact_packet(&mut player, m.identity(), [0x111, 22], bounds, false);
+    let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+        &mut player,
+        m.identity(),
+        [0x111, 22],
+        bounds,
+    );
     Monster::strike_packet(
         (&data, MONSTER, 0.),
         &m.attack_values(),
@@ -605,7 +616,7 @@ fn sky_dragon_cage() -> Result<()> {
     let body = motions
         .body_motion(ActionMotion::NormalAttack, 0)
         .context("missing normal attack")?;
-    motions.select_body(Some(body))?;
+    motions.setCurrentAnimation(Some(body))?;
     let ani = dnf_pvf::ani::Animation::parse_for_playback(
         &pvf.read("equipment/character/swordman/weapon/katana/katanac/attack1.ani")?,
     )?;
@@ -613,14 +624,14 @@ fn sky_dragon_cage() -> Result<()> {
     for (f, timing) in blade
         .frames
         .iter_mut()
-        .zip(&motions.current().unwrap().1.clip.frames)
+        .zip(&motions.getCurrentAnimation().unwrap().1.clip.frames)
     {
         f.delay_ms = timing.delay_ms;
     }
     motions.install_additional_bodies(body, vec![Arc::new(blade)])?;
     motions.attack.stuck = -100.;
     motions.attack.absolute_damage = 2000;
-    for frame in 0..motions.current().unwrap().1.clip.frames.len() {
+    for frame in 0..motions.getCurrentAnimation().unwrap().1.clip.frames.len() {
         let motions = &mut local.runtime.resources.motions;
         motions.seek_frame(frame.try_into()?, 1810)?;
         motions.advance(1810)?;
@@ -842,7 +853,7 @@ fn sky_dragon_cage_active_targets() -> Result<()> {
     info.monster_level = 55;
     let original = [x + 60, y, 0];
     let mut apc = Apc::from_scripts(&pvf, &catalog, &rules, scripts, info, original, 0, 0)?;
-    apc.control(11, 11);
+    apc.setMaster(11, 11);
     let (_, _, mut other, _) = placement_fixture(1601, 3, 19)?;
     let mut target = other.monsters.remove(0);
     target.info.monster_unique_id += 2;

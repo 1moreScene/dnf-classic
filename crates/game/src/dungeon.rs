@@ -253,9 +253,18 @@ pub struct Room {
 }
 
 impl Room {
+    /// 43FBB0 使用 DGN 安装的塔类型，不能从地图编号推导。
+    pub(crate) fn tower_dungeon(&self) -> bool {
+        self.monster_difficulty.tower
+    }
+
     /// 441A70 的场景号用于角色出生前选择技能段，地狱派对仍属于普通地下城。
     pub fn skill_mode(&self) -> i32 {
-        if self.monster_difficulty.tower { 10 } else { 3 }
+        if crate::global::object::IsTowerDungeon(self) {
+            10
+        } else {
+            3
+        }
     }
 }
 

@@ -480,3 +480,87 @@ fn spitfire_napalm_pvp_command() -> Result<()> {
     assert!(fired);
     Ok(())
 }
+
+/// 实际双端的 28、8 两次收包间隔相差一帧。只认同一次松手与同一条运动创建。
+#[test]
+fn napalm_peer_state_interval() -> Result<()> {
+    let a = crate::test_archive()?;
+    for (female, gap) in [(false, 40), (true, 40), (false, -40), (true, -40)] {
+        let actor = |remote| {
+            if female {
+                at_spitfire_photon::goddess(&a, remote, 1)
+            } else {
+                player(&a, 1, true, remote)
+            }
+        };
+        let mut host = actor(false)?;
+        let mut peer = actor(true)?;
+        let mut keys = BindingInputContext::default();
+        let mut shift = 0;
+        let mut counts = [0; 3];
+        let seat = u8::from(female);
+        let release = 40 + if female { 800 } else { 520 };
+        for now in (40..=1200).step_by(40) {
+            sample(&mut host, &mut keys, now, now < release)?;
+            let mut out = vec![];
+            host.apply_notifications(Some(&mut out))?;
+            host.objects.publish_creations(seat, &mut out)?;
+            for msg in out {
+                match msg.opcode {
+                    SET_STATE => {
+                        let s = SetStatePacket::decode_body(&msg.body)?;
+                        if s.state == CharacterState::NormalAttack.native_code() as u8 {
+                            shift = gap;
+                        }
+                        peer.update(now + shift, &Default::default(), None)?;
+                        peer.receive_state(&StateRequest {
+                            state: CharacterState::from_native(i32::from(s.state)),
+                            arguments: s.arguments,
+                            priority: 1,
+                            sent: true,
+                        })?;
+                        counts[0] += 1;
+                    }
+                    CHANGE_SKILL_EFFECT => {
+                        let p = SkillEffectPacket::<4>::decode_body(&msg.body)?;
+                        assert!(peer.receive_napalm_release(p.clone())?);
+                        assert!(!peer.receive_napalm_release(p)?);
+                        counts[1] += 1;
+                    }
+                    CREATE_PASSIVE_OBJECT if PassiveObjectHeader::decode(&msg.body)?.moving => {
+                        let p = Packet::decode_particle(&msg.body)?;
+                        // 15h 迟到时观察席已播枪口光，必须保留当次属性快照，仍然只能建一枚。
+                        if gap < 0 {
+                            peer.update(now + shift, &Default::default(), None)?;
+                            let launch = peer.gunner.as_ref().unwrap().napalm.as_ref().unwrap()
+                                .expected.as_ref().unwrap();
+                            let mut mixed = p.clone();
+                            let low = launch.columns.words(*launch.possible.start())?;
+                            let high = launch.columns.words(*launch.possible.end())?;
+                            assert_ne!(&low[..2], &high[..2]);
+                            mixed.data[..2].copy_from_slice(&low[..2]);
+                            mixed.data[2..6].copy_from_slice(&high[2..6]);
+                            assert!(!peer.receive_napalm(mixed, seat, now + shift)?);
+                        }
+                        let mut bad = p.clone();
+                        bad.data[3] ^= 1;
+                        assert!(!peer.receive_napalm(bad, seat, now + shift)?);
+                        let mut bad = p.clone();
+                        bad.data.pop();
+                        assert!(!peer.receive_napalm(bad, seat, now + shift)?);
+                        assert!(!peer.receive_napalm(p.clone(), 1 - seat, now + shift)?);
+                        assert!(peer.receive_napalm(p.clone(), seat, now + shift)?, "female={female} gap={gap}");
+                        assert!(!peer.receive_napalm(p, seat, now + shift)?);
+                        counts[2] += 1;
+                    }
+                    _ => {}
+                }
+            }
+            if counts[2] > 0 {
+                break;
+            }
+        }
+        assert_eq!(counts, [2, 1, 1]);
+    }
+    Ok(())
+}

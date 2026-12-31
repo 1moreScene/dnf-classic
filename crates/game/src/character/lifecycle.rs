@@ -1,4 +1,6 @@
 //! 原 4CBD70 的跳跃、空中攻击及普通攻击完成链；职业提供帧编号，公共层负责状态请求。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::state::{AddSetStatePacketActiveObject, GetJumpDownStartFrame, GetJumpUpStartFrame};
 use super::state::{CharacterState, JumpMode, JumpPhase};
 use super::{StateRequestQueue, movement::MovementDirection};
 #[cfg(feature = "probe")]
@@ -49,14 +51,14 @@ impl CommonActionLifecycle {
     /// 在公共完成链接入职业阶段帧；其它职业通过同一接口提供自己的帧，不在公共层判断职业编号。
     pub fn use_job_frames(&mut self, job: &impl crate::jobs::CharacterJob) {
         let frames = job.jump_frames();
-        self.jump_start_frame = frames.start;
-        self.jump_fall_frame = frames.fall;
+        self.jump_start_frame = GetJumpUpStartFrame(frames);
+        self.jump_fall_frame = GetJumpDownStartFrame(frames);
     }
     /// 原 4CCC8B..4CD007；落地与攻击结束请求均为优先级零，不能在此直接应用或清除待发送状态。
     pub fn process_completion(&self, queue: &mut StateRequestQueue) -> Vec<LifecycleEffect> {
         let mut effects = Vec::new();
         let mut request = |state, arguments| {
-            queue.request(state, arguments, 0, self.controlling, false);
+            AddSetStatePacketActiveObject(queue, state, arguments, 0, self.controlling);
         };
         match self.state {
             CharacterState::SittingMotion | CharacterState::PickUp
@@ -68,7 +70,7 @@ impl CommonActionLifecycle {
                 JumpPhase::Preparing => {
                     if self
                         .animation
-                        .is_some_and(|animation| animation.frame >= self.jump_start_frame)
+                        .is_some_and(|animation| GetCurrentFrameIndex(&animation) >= self.jump_start_frame)
                     {
                         request(
                             CharacterState::Jump,
@@ -89,7 +91,7 @@ impl CommonActionLifecycle {
                     if self.animation.is_some_and(|animation| {
                         animation.is_jump_motion
                             && self.vertical_velocity <= 0.0
-                            && animation.frame < self.jump_fall_frame
+                            && GetCurrentFrameIndex(&animation) < self.jump_fall_frame
                     }) {
                         effects.push(if self.compound_animation {
                             LifecycleEffect::SeekCompoundFrame(self.jump_fall_frame)

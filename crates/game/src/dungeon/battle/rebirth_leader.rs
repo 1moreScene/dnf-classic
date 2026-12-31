@@ -28,16 +28,16 @@ impl Parameters {
         Ok(Some(Box::new(Self {
             change_time: row.integer(start)?,
             // 5E93F8、5E9412、5E941E 分别是体力（[physical defense]）、百分比和 +84 的值。
-            change: ChangeStatus {
-                kind: 3,
-                percent: true,
-                value: row.integer(start + 1)? as f32,
-            },
+            change: crate::global::status::CreateChangeStatus(
+                3,
+                true,
+                row.integer(start + 1)? as f32,
+            ),
             check_interval: row.integer(start + 2)?,
             chance: row.integer(start + 3)?,
             dust_interval: row.integer(start + 4)?,
             guard_interval: row.integer(start + 5)?,
-            dust: GraphicSource::load(pvf, "monster/zealotrebirth/particle/dust.ptl")?,
+            dust: crate::global::particle::CreateParticleCreater(pvf, "monster/zealotrebirth/particle/dust.ptl")?,
         })))
     }
 }

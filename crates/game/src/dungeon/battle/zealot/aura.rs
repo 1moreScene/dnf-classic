@@ -1,4 +1,6 @@
 //! CNAuraMasterATDFSPEEDUpFather 和 CNAuraMasterChilling 的挂接、扫描与绘制。
+use crate::global::animation::{IsEnd, ProcAnimation};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::character::equipment_effects::{AuraActor, scan_members};
 use crate::passive_object::EffectClip;
@@ -59,7 +61,7 @@ impl Instance {
     /// 577CF0 以起手、持续、结束三支 ANI 轮换，只有退出动画结束才使附加失效。
     fn minion(&mut self, clips: &[EffectClip; 3], now: i32) -> Result<bool> {
         if let Some((_, clock)) = &self.body
-            && clock.finished
+            && IsEnd(clock)
         {
             if self.stage == 2 {
                 self.body = None;
@@ -198,12 +200,7 @@ impl Monster {
             self.last.unwrap_or(self.created).wrapping_sub(t).max(0)
         });
         let phase = crate::animation::triangle_phase(elapsed as u64, 500).ok()?;
-        let alpha = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            50.,
-            150.,
-            phase as i32,
-            500,
-        )) as u8;
+        let alpha = GetUniformVelocity(50., 150., phase as i32, 500) as u8;
         Some(if self.native.barrier > 0 {
             [0, 0, 255, alpha]
         } else {
@@ -219,7 +216,7 @@ impl Monster {
             .aura
             .iter()
             .flat_map(|a| a.body.iter().chain(a.damage.iter()))
-            .filter(|(_, c)| !c.finished)
+            .filter(|(_, c)| !IsEnd(c))
             .map(|(p, c)| (*p, c))
     }
 }
@@ -296,7 +293,7 @@ impl Battle {
                 s.start(&clips[0], 0, now)?;
             }
             for (_, clock) in s.body.iter_mut().chain(s.damage.iter_mut()) {
-                clock.advance(now)?;
+                ProcAnimation(clock, now)?;
             }
             if let Definition::Minion(clips) = def
                 && (!active || !s.minion(clips, now)?)

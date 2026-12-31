@@ -1,4 +1,5 @@
 //! 触控随场景显示。模态窗口只截获输入，切换场景时不残留方向和长按。
+use crate::global::window::GetStateCashShop;
 use super::{CharacterFlow, Controller, Page};
 use crate::{
     font::Font,
@@ -18,7 +19,7 @@ impl CharacterFlow {
             || self.comic.is_some()
             || self.worldmap.is_some()
             || self.fullscreen_result()
-            || ui.cash_open()
+            || GetStateCashShop(ui)
             || ui.options.hidden
         {
             return None;

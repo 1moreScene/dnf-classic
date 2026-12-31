@@ -1,4 +1,7 @@
 //! AF0435、AF3420、5BBFD0。风力附着在目标身上，动作换段不重置其独立时钟。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::motion::IsMovablePosCollisionObject;
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::action::{Identity, Subject};
 use dnf_protocol::peer::BehaviorPacket;
@@ -101,7 +104,7 @@ impl Battle {
             hit: hold.and_then(|_|p.targets.first().copied().map(crate::action::Key::Character)),
             attacker: None,
             removed: None,
-            frame: m.animation.frame.map_or(-1, |n| n as i32),
+            frame: GetAnimationFrameIndex(&m.animation).map_or(-1, |n| n as i32),
         };
         let Some(keys) = p
             .targets
@@ -160,19 +163,21 @@ impl Battle {
                 if r.hp.dead {
                     return false;
                 }
-                if r.controlling
+                if IsMyControlObject(r)
                     && let Some([dx, dy]) = delta
                 {
                     let mut foot = r.collision_footprint();
                     let [x, y, _] = foot.position;
                     foot.position = [x + dx, y + dy, 0];
-                    if map.can_place_character(&foot, r.floating_height, &[]) {
+                    if IsMovablePosCollisionObject(map, &foot, r.floating_height, &[]) {
                         r.physics.axes[0].position = foot.position[0] as f32;
                         r.physics.axes[1].position = foot.position[1] as f32;
                     }
                 }
             } else if let Some(m) = self.monsters.iter_mut().find(|m| m.identity() == *id) {
-                if m.object_candidate().is_none() || m.display().categories.contains(&24) {
+                if m.object_candidate().is_none()
+                    || crate::global::object::IsFixture(&m.display().categories)
+                {
                     return false;
                 }
                 if m.master() == Some(self.roster.local)

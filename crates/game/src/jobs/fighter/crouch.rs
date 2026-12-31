@@ -1,4 +1,9 @@
 //! 6EDC3A、6EDD4E 蹲伏和反击。退出保护是对象事件，不能绑在下一段的动作时钟上。
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::FighterState;
 use crate::{
     character::{
@@ -45,10 +50,7 @@ impl Crouch {
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         ensure!(entry.arguments.is_empty(), "unexpected Crouch parameters");
-        let skill = r
-            .skills
-            .skills
-            .get(&SKILL)
+        let skill = GetSkill(&r.skills, SKILL)
             .filter(|s| s.level > 0)
             .context("unlearned Crouch")?;
         if entry.state.job::<FighterState>() == Some(FighterState::CrouchAttack) {
@@ -57,32 +59,34 @@ impl Crouch {
                 "Crouch attack without preparation"
             );
             r.character
-                .begin_common_entry(r.action.state, &mut r.resources);
+                .begin_common_entry(GetState(&r.action), &mut r.resources);
             r.action.begin_common_entry(&mut r.resources);
             CharacterActionState::install_dash_attack(
                 &mut r.movement,
                 &mut r.physics,
                 &mut r.resources,
             )?;
-            r.resources.motions.attack.damage_bonus =
-                skill.attack_percent(2, Some(modifier)).wrapping_sub(100);
+            SetCurrentAttackBonusRate(
+                &mut r.resources.motions.attack,
+                GetAttackBonusRate(skill, 2, Some(modifier)).wrapping_sub(100),
+            );
         } else {
             basic::begin_extra(r, 0, None)?;
             r.movement
-                .set_rates([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-            let speed = truncate_i32(f64::from(r.physics.axes[0].velocity).abs());
+                .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            let speed = truncate_i32(f64::from(GetVelocity(&r.physics, 0)).abs());
             let skill = &r.skills.skills[&SKILL];
             let acceleration = if speed == 0 {
                 0
             } else {
-                skill.level_data(1, skill.level, Some(modifier))
+                GetLevelData(skill, 1, skill.level, Some(modifier))
             };
-            if r.controlling {
-                self.duration = skill.level_data(0, skill.level, Some(modifier));
+            if IsMyControlObject(r) {
+                self.duration = GetLevelData(skill, 0, skill.level, Some(modifier));
             }
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             basic::decelerate(r, 0, speed, acceleration)?;
-            basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+            basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
             r.resources.play("FT_SIT");
         }
         basic::finish_motion(r, entry)
@@ -90,25 +94,30 @@ impl Crouch {
 
     /// 6E8F33 先查攻击，再查跳跃或超时，由公共队列裁决同帧请求。反击结束只请求一次待机。
     pub(super) fn advance(&self, r: &mut CharacterRuntime, commands: CommonCommandMatches) {
-        if !r.controlling || r.movement.pause_kind == PauseKind::Full {
+        if !IsMyControlObject(r) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return;
         }
-        match r.action.state.job::<FighterState>() {
+        match GetState(&r.action).job::<FighterState>() {
             Some(FighterState::Crouch) => {
                 if commands.attack {
-                    r.queue.request(
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
                         CharacterState::for_job(FighterState::CrouchAttack),
                         vec![],
                         1,
                         true,
-                        false,
                     );
                 }
                 if commands.jump
                     || crate::character::charge::ChargeTime::elapsed(&r.resources) >= self.duration
                 {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 1, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        1,
+                        true,
+                    );
                 }
             }
             Some(FighterState::CrouchAttack)
@@ -117,8 +126,13 @@ impl Crouch {
                     .motion_snapshot()
                     .is_some_and(|m| m.finished) =>
             {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             _ => {}
         }
@@ -130,8 +144,8 @@ impl Crouch {
         r: &mut CharacterRuntime,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.action.state.job::<FighterState>() == Some(FighterState::Crouch) {
-            let duration = r.skills.skills[&SKILL].static_data(0, Some(modifier));
+        if GetState(&r.action).job::<FighterState>() == Some(FighterState::Crouch) {
+            let duration = GetIntData(&r.skills.skills[&SKILL], 0, Some(modifier));
             r.start_defense_event(DefenseEvent::DisableDamageBox, duration)?;
         }
         Ok(())

@@ -5,16 +5,15 @@ use super::*;
 #[test]
 fn noirpera_fighter_monster_change_status_recovery() -> Result<()> {
     use crate::character::attributes::AttributeValue;
-    use dnf_pvf::equipment::ChangeStatus;
     let (_, _, mut battle, _) = fixture()?;
     let m = &mut battle.monsters[0];
     m.enter_reaction(State::Knockback(0), vec![4, 100, 0, 0, 0], 0)?;
     let base = m.reaction.runtime.recovery;
-    m.equipment_stat(&ChangeStatus {kind: 30, percent: false, value: -0.2}, 1000, 0);
+    m.equipment_stat(&crate::global::status::CreateChangeStatus(30, false, -0.2), 1000, 0);
     m.enter_reaction(State::Knockback(0), vec![4, 100, 0, 0, 0], 0)?;
     assert_eq!(m.reaction.runtime.recovery, base);
     let source = m.data.skills.iter().find_map(|s| s.attack.clone()).context("missing actual MOB ATK")?;
-    m.equipment_stat(&ChangeStatus {kind: 34, percent: true, value: -20.}, 1000, 0);
+    m.equipment_stat(&crate::global::status::CreateChangeStatus(34, true, -20.), 1000, 0);
     m.enter_reaction(State::Knockback(0), vec![4, 100, 0, 0, 0], 0)?;
     let expected = AttributeValue {base, multiplier: 0.8}.integer();
     assert_eq!(m.reaction.runtime.recovery, expected);
@@ -28,8 +27,11 @@ fn noirpera_fighter_monster_change_status_recovery() -> Result<()> {
         root.join("docs/pvf-script/evidence/monster-attributes.json"),
     )?)?;
     for row in evidence["recovery_changes"].as_array().context("missing native recovery rows")? {
-        let change = ChangeStatus {kind: 34, percent: row["percent"].as_bool().unwrap(),
-            value: row["value"].as_f64().unwrap() as f32};
+        let change = crate::global::status::CreateChangeStatus(
+            34,
+            row["percent"].as_bool().unwrap(),
+            row["value"].as_f64().unwrap() as f32,
+        );
         m.equipment_stat(&change, 1, 1000);
         let expected = AttributeValue {base: row["base"].as_i64().unwrap() as i32,
             multiplier: row["multiplier"].as_f64().unwrap() as f32, ..Default::default()}.integer();

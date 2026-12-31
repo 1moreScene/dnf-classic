@@ -1,4 +1,5 @@
 //! 地下城通知 32 的复活冲击波走普通 15h，不重复投递生命或物品消息。
+use crate::global::object::{GetDirection, IsMyControlObject};
 use super::PlayerCharacter;
 use crate::{
     action::Key,
@@ -19,15 +20,15 @@ impl PlayerCharacter {
         let r = &mut self.runtime;
         r.physics.axes[2].position = 0.;
         let owner = r.network_identity.context("missing revival owner")?;
-        self.objects.awaiting_revival_blast = !r.controlling;
-        if r.controlling {
+        self.objects.awaiting_revival_blast = !IsMyControlObject(r);
+        if IsMyControlObject(r) {
             let net = passive_network(seat);
             let spawn = ObjectSpawn {
                 definition: ObjectDefinition::load(pvf, BLAST.into())?.into(),
                 level: REVIVAL,
                 master: Some(Key::Character(owner)),
             };
-            let right = r.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             let id = self
                 .objects
                 .send_child(owner, net, spawn, r.position(), right.into(), now)?;
@@ -54,7 +55,7 @@ impl PlayerCharacter {
         {
             return Ok(None);
         }
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || !self.objects.awaiting_revival_blast
             || packet.identity[0] != passive_network(seat)
             || packet.identity[1] == u16::MAX

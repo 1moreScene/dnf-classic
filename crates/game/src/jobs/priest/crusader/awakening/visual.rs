@@ -1,4 +1,5 @@
 //! 5B5917、5B5B70 按 CNChangeStatus 视觉编号 37h、38h 装配受体附层，5DBDA0 属于来源。
+use crate::global::animation::{AnimationProc, IsEnd, Rewind};
 use super::*;
 use crate::jobs::{common::Visual, player::PlayerCharacter};
 
@@ -73,9 +74,9 @@ impl Group {
             }
         }
         for (i, v) in self.rows.iter_mut().enumerate() {
-            v.animation.advance_visual(now)?;
+            AnimationProc(&mut v.animation, now)?;
             if i >= 2 {
-                if v.animation.finished {
+                if IsEnd(&v.animation) {
                     spark(v, r, now)?;
                 }
             } else if !aura {
@@ -95,9 +96,9 @@ fn spark(v: &mut Visual, r: &CharacterRuntime, now: i32) -> Result<()> {
             % bound
     };
     v.offset = [random(half) - half / 2, 0, random(r.height.max(1))];
-    Arc::make_mut(&mut v.animation.clip).frames[0].delay_ms = random(1000);
-    v.animation.restart(now)?;
-    v.animation.advance_visual(now)
+    v.animation.setFrameDelay(0, random(1000))?;
+    Rewind(&mut v.animation, now)?;
+    AnimationProc(&mut v.animation, now)
 }
 
 #[derive(Default)]
@@ -173,7 +174,7 @@ impl PlayerCharacter {
                 .into_iter()
                 .flat_map(move |group| {
                     group.rows.iter().enumerate().filter_map(move |(i, v)| {
-                        ((i == 1) == behind && !v.animation.finished).then_some(v)
+                        ((i == 1) == behind && !IsEnd(&v.animation)).then_some(v)
                     })
                 })
         })

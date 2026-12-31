@@ -1,4 +1,12 @@
 //! 公共活动角色执行器；输入、状态请求、物理和主体实例在同一所有者内组合，职业入口另行接入。
+use crate::global::animation::{CurrentAnimationProc, GetCurrentAnimation, GetCurrentFrameIndex};
+use crate::global::attack::SetCustomDamageType;
+use crate::global::input::IsEnterCommand;
+use crate::global::motion::{
+    FindLastMovablePos, GetVelocity, IsMovablePosCollisionObject, SetZVelocity,
+};
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::state::{AddSetStatePacketActiveObject, GetJumpDownStartFrame, GetJumpUpStartFrame};
 use super::{
     StateRequest, StateRequestQueue,
     action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState},
@@ -9,7 +17,7 @@ use super::{
     movement::{MovementDirection, StickDirection, movement_directions},
     movement_control::{MovementAxisControl, MovementControlState},
     runtime_resources::{CharacterResources, RuntimeAttributes},
-    skill_availability::{SkillAvailabilityContext, SkillAvailabilityState},
+    skill_availability::SkillAvailabilityState,
     state::{
         CastingPhase, CastingStyle, CharacterState, DamagePhase, GravityMode, JumpMode, JumpPhase,
         PauseKind,
@@ -19,7 +27,7 @@ use crate::{
     command::CNCommandChecker,
     jobs::{CharacterJob, JumpFrames},
     physics::{AxisMotionState, MotionAxis, control::PhysicsControlState, round_coordinate},
-    skill::{SkillCollection, commands::SkillCommandBindings, input::SkillInputCollection},
+    skill::{CNRDSkillManager, SkillCollection},
     world::{CNRDMap, CollisionFootprint, PassiveObjectCollision},
 };
 use anyhow::{Context, Result, ensure};
@@ -44,7 +52,7 @@ impl CharacterRuntime {
 
     /// 4776F0 的属性附加只由受体控制席建立；5E6900结束首个同类后立即刷新原属性读取。
     pub(crate) fn change_element_tolerance(&mut self,change:Option<dnf_pvf::equipment::ChangeStatus>,sound:Option<&str>)->Result<()> {
-        if !self.controlling {return Ok(())}
+        if !IsMyControlObject(self) {return Ok(())}
         if let Some(change)=change {self.appendages.append_element_tolerance(change);}
         else {self.appendages.remove_element_tolerance();}
         self.refresh_base_attributes()?;
@@ -62,11 +70,11 @@ impl CharacterRuntime {
     /// 4BE24D 取反后调用 +2F4。4BE2DA 仅在 +300、+304 与目标状态不同时写 +2FC。
     fn dispatch_defense_event(&mut self, event: DefenseEvent, enable: bool) -> Result<()> {
         match event {
-            DefenseEvent::DisableDamageBox => self.damage_box_enabled = !enable,
+            DefenseEvent::DisableDamageBox => self.setEnableDamageBox(!enable),
             DefenseEvent::SuperArmor => {
                 let motions = &mut self.resources.motions;
                 if (motions.object_damage_type() == Some(1)) != enable {
-                    motions.set_damage_type_override(enable.then_some(1), self.resources.now_ms)?;
+                    SetCustomDamageType(motions, enable.then_some(1), self.resources.now_ms)?;
                 }
             }
         }
@@ -147,9 +155,7 @@ pub struct CharacterRuntime {
     pub checker: CNCommandChecker,
     pub bindings: CharacterCommandBindings,
     pub skills: SkillCollection,
-    pub skill_input: SkillInputCollection,
-    // 保留已移出输入集合的指令句柄，避免重学时向公共检查器重复注册。
-    inactive_commands: BTreeMap<i32, SkillCommandBindings>,
+    pub skill_input: CNRDSkillManager,
     pub footprint: [i32; 2],
     /// 43E430 取得的 +1F0，不随跳跃时的世界 Z 改变。
     pub floating_height: i32,
@@ -187,7 +193,7 @@ impl CharacterRuntime {
             return Ok(false);
         }
         let mind = matches!(effect, crate::action::Appendage::MindControl(_));
-        self.appendages.attach(source, effect, now);
+        self.appendages.Append(source, effect, now);
         if mind {
             self.appendages.advance_visuals(pvf, now)?;
             self.resources
@@ -197,7 +203,7 @@ impl CharacterRuntime {
                     0,
                 ));
         }
-        Ok(mind && self.controlling)
+        Ok(mind && IsMyControlObject(self))
     }
     /// 受体负责计时，控制端才提交坐标及 HP。远端保留附加属性和传播时钟。
     pub fn advance_appendages(
@@ -210,7 +216,8 @@ impl CharacterRuntime {
     ) -> Result<Vec<crate::action::appendage::Spread>> {
         let foot = self.collision_footprint();
         let update = self.appendages.advance(me, scene, now, |position| {
-            map.can_place_character(
+            IsMovablePosCollisionObject(
+                map,
                 &CollisionFootprint { position, ..foot },
                 self.floating_height,
                 objects,
@@ -220,7 +227,7 @@ impl CharacterRuntime {
             self.resources.stop_sound_group(0);
         }
         self.damage.disease_numbers.extend(update.disease_numbers);
-        if self.controlling {
+        if IsMyControlObject(self) {
             if let Some(pos) = update.position {
                 for (axis, value) in self.physics.axes[..2].iter_mut().zip(pos) {
                     axis.position = value as f32;
@@ -243,7 +250,7 @@ impl CharacterRuntime {
         map: &CNRDMap,
         objects: &[PassiveObjectCollision],
     ) -> Result<()> {
-        if !self.controlling {
+        if !IsMyControlObject(self) {
             return Ok(());
         }
         if let Some(position) = position.filter(|_| super::grab::Grab::eligible(self)) {
@@ -251,8 +258,8 @@ impl CharacterRuntime {
                 position,
                 ..self.collision_footprint()
             };
-            let valid = map.can_place_character(&foot, self.floating_height, objects);
-            self.action.set_gravity(
+            let valid = IsMovablePosCollisionObject(map, &foot, self.floating_height, objects);
+            self.action.SetZAccel(
                 GravityMode::Explicit,
                 0,
                 &mut self.physics,
@@ -271,7 +278,8 @@ impl CharacterRuntime {
     }
     /// 4ED0AE 的状态零分支由本机和远端各自执行，移动、攻击、死亡时保留当前动作。
     pub fn refresh_room_motion(&mut self, clear: bool) -> Result<()> {
-        if self.action.state == CharacterState::Standing && self.action.waiting && !self.hp.dead {
+        if self.action.isStay() && !self.hp.dead
+        {
             self.resources.refresh_waiting(clear)?;
         }
         Ok(())
@@ -280,7 +288,8 @@ impl CharacterRuntime {
     /// 838247…83827F 每轮只维护状态九受体的覆盖。839170、死亡和过图解除约束时立即失效，
     /// 各自独立的装备、技能与防御事件不需要保存或恢复旧值。
     pub(crate) fn suspension_protected(&self) -> bool {
-        self.action.state == CharacterState::Down && !self.hp.dead
+        GetState(&self.action) == CharacterState::Down
+            && !self.hp.dead
             && self.suspension.is_some_and(|s| s.protect_target)
     }
 
@@ -292,7 +301,8 @@ impl CharacterRuntime {
     /// 5C57F1 对两端的状态九目标都写入坐标，5C580A 随后校正朝向。已收状态四的副本不再跟随。
     pub fn follow_suspension(&mut self, hold: Option<super::grab::Suspension>) {
         self.suspension = hold.filter(|_| {
-            !self.hp.dead && (self.controlling || self.action.state == CharacterState::Down)
+            !self.hp.dead
+                && (IsMyControlObject(self) || GetState(&self.action) == CharacterState::Down)
         });
         self.resources.statuses.set_object_shake(self.suspension.is_some_and(|s| s.shakeable));
         if let Some(binding) = self.suspension {
@@ -315,13 +325,13 @@ impl CharacterRuntime {
         use CharacterState::{Damage, Down};
         let previous = self.suspension;
         self.follow_suspension(suspension);
-        if !self.controlling || self.hp.dead {
+        if !IsMyControlObject(self) || self.hp.dead {
             return self.update_object_hold(held, stand, down);
         }
         if suspension.is_some() {
             self.held_by_object = true;
-            return self.action.state != Down
-                && self.queue.request(Down, vec![0, 0], 3, true, false);
+            return GetState(&self.action) != Down
+                && AddSetStatePacketActiveObject(&mut self.queue, Down, vec![0, 0], 3, true);
         }
         if let Some(binding) = previous {
             self.held_by_object = false;
@@ -331,11 +341,17 @@ impl CharacterRuntime {
                 axis.position = value as f32;
             }
             // 5B9711 已由其他命中带离状态九时，不能再覆盖状态四或再次施加初速度。
-            if !held && self.action.state == Down {
+            if !held && GetState(&self.action) == Down {
                 return if let Some(args) = args {
-                    self.queue.request(Damage, args.to_vec(), 3, true, false)
+                    AddSetStatePacketActiveObject(&mut self.queue, Damage, args.to_vec(), 3, true)
                 } else {
-                    self.queue.request(CharacterState::Standing, vec![], 0, true, false)
+                    AddSetStatePacketActiveObject(
+                        &mut self.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    )
                 };
             }
         }
@@ -345,25 +361,25 @@ impl CharacterRuntime {
     /// AED94E、AE4025 控制端维持状态九。显式 STAND 撤销登记，来源消失时 AE6956 请求状态四。
     pub fn update_object_hold(&mut self, held: bool, stand: bool, down: Option<[i32; 5]>) -> bool {
         use CharacterState::{Damage, Dead, Down, PickUp, Standing};
-        if !self.controlling || self.hp.dead {
+        if !IsMyControlObject(self) || self.hp.dead {
             self.held_by_object = false;
             return false;
         }
         let previous = std::mem::replace(&mut self.held_by_object, held);
-        let state = self.action.state;
+        let state = GetState(&self.action);
         if let Some(args) = down {
-            self.queue.request(Damage, args.to_vec(), 3, true, false)
+            AddSetStatePacketActiveObject(&mut self.queue, Damage, args.to_vec(), 3, true)
         } else if held && !matches!(state, Down | Dead | PickUp) {
-            self.queue.request(Down, vec![], 3, true, false)
+            AddSetStatePacketActiveObject(&mut self.queue, Down, vec![], 3, true)
         } else if !held && stand {
-            self.queue.request(Standing, vec![], 0, true, false)
+            AddSetStatePacketActiveObject(&mut self.queue, Standing, vec![], 0, true)
         } else if !held && previous && state == Down {
-            self.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut self.queue,
                 Damage,
-                vec![self.resources.facing as i32, 1, 1, 0, 0],
+                vec![GetDirection(&self.resources) as i32, 1, 1, 0, 0],
                 3,
                 true,
-                false,
             )
         } else {
             false
@@ -373,7 +389,7 @@ impl CharacterRuntime {
     /// 解除最后一条绑定，只恢复由 SET POS FORCE 接管过的重力。
     fn release_forced_position(&mut self) -> Result<()> {
         if self.force_position {
-            self.action.set_gravity(
+            self.action.SetZAccel(
                 GravityMode::Fixed,
                 0,
                 &mut self.physics,
@@ -390,7 +406,7 @@ impl CharacterRuntime {
         self.appendages = Default::default();
         self.attributes.element_tolerances.clear();
         self.skill_effects.clear();
-        self.resources.motions.detach_weapon(false);
+        self.resources.motions.setCarryWeapon(true);
         self.advance_defense_events(true)?;
         self.common_skills.clear();
         self.native_2c7e=false;
@@ -415,7 +431,7 @@ impl CharacterRuntime {
             gravity.map_adjustment = Some(adjustment);
             let mode = self.action.gravity_mode;
             if matches!(mode, GravityMode::Fixed | GravityMode::WeightAdjusted) {
-                self.action.set_gravity(mode, 0, &mut self.physics, &mut self.resources)?;
+                self.action.SetZAccel(mode, 0, &mut self.physics, &mut self.resources)?;
             }
         }
         Ok(())
@@ -444,7 +460,7 @@ impl CharacterRuntime {
         self.common_skills.released_item=None;
         self.common_skills.mastery_target=None;
         self.resources.advance_enchantments(now);
-        self.damage_box_enabled = true;
+        self.setEnableDamageBox(true);
         self.held_by_object = false;
         self.suspension = None;
         self.throw_hidden = false;
@@ -487,7 +503,7 @@ impl CharacterRuntime {
         )?;
         let mut checker =
             CNCommandChecker::from_key_index(&archive.read("skill/rdarkeyindex.dat")?)?;
-        let bindings = CharacterCommandBindings::register(&mut checker);
+        let bindings = CharacterCommandBindings::initCommandChecker(&mut checker);
         let mut result = Self {
             level: definition.level,
             hit_enabled: true,
@@ -597,8 +613,7 @@ impl CharacterRuntime {
             checker,
             bindings,
             skills: SkillCollection::default(),
-            skill_input: SkillInputCollection::default(),
-            inactive_commands: BTreeMap::new(),
+            skill_input: CNRDSkillManager::default(),
             footprint: definition.footprint,
             floating_height: 0,
             attack_buffer: 0,
@@ -619,7 +634,7 @@ impl CharacterRuntime {
     }
     /// 公共 HP 实际写入；当前值、死亡门和属性重算共用此实例。
     pub fn assign_hp(&mut self, value: i32, reset_synchronization: bool) {
-        let before = self.hp.value;
+        let before = self.hp.getHp();
         self.hp.assign(
             value,
             reset_synchronization,
@@ -632,15 +647,16 @@ impl CharacterRuntime {
     }
     /// 4C3FAA 的装备通知和 4EF6E2 的决斗场死亡判定共用本机请求、0C 和伤害同步的实际赋值。
     fn after_hp_assignment(&mut self, before: i32) {
-        if self.hp.dead {
+        let current = self.hp.getHp();
+        if self.hp.isDead() {
             self.action.clear_standing_protection();
         }
-        if self.hp.pvp_decrease.is_some() && before > 0 && self.hp.value == 0 {
+        if self.hp.pvp_decrease.is_some() && before > 0 && current == 0 {
             // 43E430 的 +1F0 与职业的身高字段不同，起跳的 Z 已由 +A0 计入。
             let [x, y, z] = self.position();
             self.pvp_death_position = Some([x, y, z + self.floating_height / 2]);
         }
-        if self.hp.value != before && self.attributes.update_hp_changes(self.hp.value) {
+        if current != before && self.attributes.update_hp_changes(current) {
             self.refresh_speeds().expect("initialized speed attributes");
         }
     }
@@ -650,19 +666,19 @@ impl CharacterRuntime {
             .network_identity
             .context("HP request actor is not registered in scene")?;
         // 755FF0 在 HP 请求进入死亡和过量伤害检查之前改写下降值，治疗仍交给本人。
-        let value = if self.controlling && !self.hp.dead && value < self.hp.value
+        let current = self.hp.getHp();
+        let value = if IsMyControlObject(self)
+            && !self.hp.isDead()
+            && value < current
             && let Some(pool) = &mut self.common_skills.substitute_hp
         {
-            *pool = pool.saturating_sub(self.hp.value.saturating_sub(value)).max(0);
-            self.hp.value
+            *pool = pool.saturating_sub(current.saturating_sub(value)).max(0);
+            current
         } else {
             value
         };
-        let value = if self.controlling && !self.hp.dead
-            && let Some(delay) = &mut self.common_skills.deferred_death {
-            delay.intercept(value)
-        } else { value };
-        let elapsed_ms = self.elapsed_ms();
+        let value = crate::global::state::HoldAndDelayDie(self, value);
+        let elapsed_ms = GetObjectTime(self);
         let mut environment = super::hp::CharacterHpRequestEnvironment {
             base: super::hp::CharacterHpEnvironment {
                 attributes: &self.attributes,
@@ -712,6 +728,24 @@ impl CharacterRuntime {
         );
         Ok(mp.assign(packet.value, true, environment))
     }
+    /// A122 7A7030 保存角色受击框开关。悬挂、保护及死亡在接触时另查，不覆盖开关。
+    #[allow(non_snake_case)]
+    pub(crate) fn setEnableDamageBox(&mut self, enabled: bool) {
+        self.damage_box_enabled = enabled;
+    }
+
+    /// A123 43E480 只写攻击框开关，不清除已命中记录或替换当前攻击。
+    #[allow(non_snake_case)]
+    pub(crate) fn setEnableAttackBox(&mut self, enabled: bool) {
+        self.attack_enabled = enabled;
+    }
+
+    /// A52 4A8E70 控制归属已在角色建立和同步时解析。APC 可由本机控制，不比较显示身份。
+    #[allow(non_snake_case)]
+    pub fn isMyControlObject(&self) -> bool {
+        self.controlling
+    }
+
     /// 原 actor+20 从对象启动时的零开始，部分/完全暂停均不停止此通知计时器。
     pub fn elapsed_ms(&self) -> i32 {
         self.resources.now_ms.wrapping_sub(self.clock_origin_ms)
@@ -772,22 +806,27 @@ impl CharacterRuntime {
     }
     /// 4F8320 从当前位置逐格前进，遇到墙体或阻挡物时保留上一个可通行坐标。
     pub(crate) fn move_horizontal_to(&mut self,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision]){
-        self.physics.axes[0].position = self.reachable_horizontal(target,map,objects) as f32;
-    }
-    /// 4F8320 只求可达位置。状态通知提交前保留原坐标，创建起点物件后再写入结果。
-    pub(crate) fn reachable_horizontal(&self,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision])->i32{
-        self.reachable_axis(0,target,map,objects)
+        let x = FindLastMovablePos(self, 0, target, map, objects);
+        crate::global::motion::setCurrentAxisPos(&mut self.physics, 0, x);
     }
     /// 6E4808、6E484B 共用 4F8320。先把横向结果写回，再从更新后的占地检查纵深。
-    pub(crate) fn reachable_axis(&self,axis:usize,target:i32,map:Option<&CNRDMap>,objects:&[PassiveObjectCollision])->i32{
-        let Some(map)=map else{return target};
-        let mut foot=self.collision_footprint();
-        let mut coordinate=foot.position[axis];
-        let step=target.cmp(&coordinate) as i32;
-        while coordinate!=target {
-            foot.position[axis]=coordinate+step;
-            if !map.can_place_character(&foot,self.floating_height,objects){break;}
-            coordinate+=step;
+    pub(crate) fn reachable_axis(
+        &self,
+        axis: usize,
+        target: i32,
+        map: Option<&CNRDMap>,
+        objects: &[PassiveObjectCollision],
+    ) -> i32 {
+        let Some(map) = map else { return target };
+        let mut foot = self.collision_footprint();
+        let mut coordinate = foot.position[axis];
+        let step = target.cmp(&coordinate) as i32;
+        while coordinate != target {
+            foot.position[axis] = coordinate + step;
+            if !IsMovablePosCollisionObject(map, &foot, self.floating_height, objects) {
+                break;
+            }
+            coordinate += step;
         }
         coordinate
     }
@@ -797,7 +836,7 @@ impl CharacterRuntime {
             return false;
         }
         let mut foot = self.collision_footprint();
-        let Some([x, y]) = CNRDMap::find_position([x, y], 200, |a, b| {
+        let Some([x, y]) = crate::global::motion::SimpleMoveToNearMovablePos([x, y], 200, |a, b| {
             let mut p = foot;
             p.position = [a, b, z];
             map.can_place(&p)
@@ -805,9 +844,7 @@ impl CharacterRuntime {
             return false;
         };
         foot.position = [x, y, z];
-        for (axis, n) in self.physics.axes.iter_mut().zip(foot.position) {
-            axis.position = n as f32;
-        }
+        crate::global::motion::SetCurrentPos(&mut self.physics, foot.position);
         true
     }
     /// 返回同一物理实例的整数世界坐标，绘制与地图通行使用相同舍入。
@@ -819,7 +856,10 @@ impl CharacterRuntime {
     /// 所属职业/收包入口调用；此处不因发送了请求就提前改变状态。
     pub fn enter_common_action(&mut self, request: ActionEntryRequest) -> Result<bool> {
         // 通知 32、132 先恢复生命才允许从死亡动作回到站立，拒绝提前抵达的移动。
-        if self.action.state == CharacterState::Dead && request.state == CharacterState::Standing && self.hp.dead {
+        if GetState(&self.action) == CharacterState::Dead
+            && request.state == CharacterState::Standing
+            && self.hp.dead
+        {
             return Ok(false);
         }
         if self.held_desperado_actor() && request.state != CharacterState::Down {
@@ -866,6 +906,16 @@ impl CharacterRuntime {
         }
         result
     }
+    /// A236 4DB590 仅控制者经技能表执行 561F10。回包的负一冷却另由接收端直接结算。
+    #[allow(non_snake_case)]
+    pub(crate) fn endSkillCoolTime(&mut self, index: i32) -> Result<()> {
+        if IsMyControlObject(self) {
+            let now = self.resources.now_ms;
+            self.skills.reset_cool_time(index, &mut || now)?;
+        }
+        Ok(())
+    }
+
     /// 详情给出完整等级表，不带槽号。保留原槽、冷却和指令状态，等 SKILL_INFO 确认新绑定。
     pub fn install_skill_levels(
         &mut self,
@@ -873,107 +923,39 @@ impl CharacterRuntime {
         list_path: &str,
         levels: &[[u8; 2]],
     ) -> Result<()> {
-        let mut learned = BTreeMap::new();
-        for &[index, level] in levels {
-            ensure!(
-                learned.insert(i32::from(index), i32::from(level)).is_none(),
-                "duplicate learned skill"
-            );
-        }
-        let level = |index: &i32| learned.get(index).copied().unwrap_or(0);
-        let mut entries = self.skill_input.entries.clone();
-        let mut occupied = [false; dnf_protocol::skill::SKILL_SLOT_COUNT];
-        entries.resize(occupied.len(), None);
-        for (entry, used) in entries.iter_mut().zip(&mut occupied) {
-            *entry = entry.filter(|id| level(id) > 0);
-            *used = entry.is_some();
-        }
-        for &[id, rank] in levels {
-            let index = i32::from(id);
-            if rank > 0 && !entries.contains(&Some(index)) {
-                let data = &self
-                    .skills
-                    .skills
-                    .get(&index)
-                    .context("missing learned skill")?
-                    .data;
-                let slot = crate::skill::slots::allocate_panel_slot(id, data, &occupied)? as usize;
-                occupied[slot] = true;
-                entries[slot] = Some(index);
-            }
-        }
-        let mut new_commands = BTreeMap::new();
-        // 首次学习才解析原声明。先在临时检查器上完成所有可失败的操作。
-        let missing = self
-            .skills
-            .skills
-            .iter()
-            .filter_map(|(&index, skill)| {
-                (skill.levels().learned_level == 0
-                    && level(&index) > 0
-                    && !self.inactive_commands.contains_key(&index))
-                .then_some(index)
-            })
-            .collect::<Vec<_>>();
-        if !missing.is_empty() {
-            let paths = dnf_pvf::appearance::numbered_paths(&archive.read(list_path)?)?;
-            let keys =
-                dnf_pvf::skill::command_key_indexes(&archive.read("skill/rdarkeyindex.dat")?)?;
-            let mut checker = self.checker.clone();
-            for index in missing {
-                let path = paths
-                    .get(&u32::try_from(index)?)
-                    .context("skill path missing")?;
-                let source =
-                    dnf_pvf::skill::SkillDocument::parse(&archive.read(&format!("skill/{path}"))?)?;
-                new_commands.insert(
-                    index,
-                    SkillCommandBindings::from_document(&source, self.resources.statuses.mode.try_into()?, &keys, &mut checker)?,
-                );
-            }
-            self.checker = checker;
-        }
-        for (&index, skill) in &mut self.skills.skills {
-            let next = level(&index);
-            if skill.levels().learned_level > 0 && next == 0 {
-                skill.set_enabled_for_state(false, &mut self.checker)?;
-                for &handle in &skill.command_bindings.commands {
-                    self.checker.commands[handle].state = 0;
+        let mode = self.resources.statuses.mode;
+        self.skill_input.install_levels(
+            &mut self.skills,
+            &mut self.checker,
+            levels,
+            |missing, checker| {
+                let paths = dnf_pvf::appearance::numbered_paths(&archive.read(list_path)?)?;
+                let keys = dnf_pvf::skill::command_key_indexes(
+                    &archive.read("skill/rdarkeyindex.dat")?,
+                )?;
+                let mut commands = BTreeMap::new();
+                for &index in missing {
+                    let path = paths
+                        .get(&u32::try_from(index)?)
+                        .context("skill path missing")?;
+                    let source = dnf_pvf::skill::SkillDocument::parse(
+                        &archive.read(&format!("skill/{path}"))?,
+                    )?;
+                    commands.insert(
+                        index,
+                        crate::global::input::ApplySkillCommand(
+                            &source, mode.try_into()?, &keys, checker,
+                        )?,
+                    );
                 }
-                self.inactive_commands
-                    .insert(index, std::mem::take(&mut skill.command_bindings));
-                skill.command_advantage = false;
-                if self.skill_input.pending_skill == Some(index) {
-                    self.skill_input.pending_skill = None;
-                }
-            } else if skill.levels().learned_level == 0 && next > 0 {
-                skill.command_bindings = self
-                    .inactive_commands
-                    .remove(&index)
-                    .or_else(|| new_commands.remove(&index))
-                    .context("skill commands missing")?;
-                // 未学状态也可能收到职业允许标记，实际指令必须重新同步。
-                skill.enabled_for_state = false;
-                skill.sync_command_state(&mut self.checker)?;
-            }
-            skill.set_learned_level(next);
-        }
-        self.skill_input.entries = entries;
-        Ok(())
+                Ok(commands)
+            },
+        )
     }
     /// 完整刷新同一套技能实例与按键记录，不创建仅用于绘制的状态副本。
     pub fn refresh_availability(&mut self, job: &impl CharacterJob) -> Result<()> {
         let mut availability = self.availability_state();
-        availability.refresh(
-            job,
-            &mut SkillAvailabilityContext {
-                skills: &mut self.skills,
-                entries: &self.skill_input.entries,
-                checker: &mut self.checker,
-                bindings: &mut self.bindings,
-                modifier: None,
-            },
-        )?;
+        availability.refresh(job, &mut self.availability_access(None))?;
         self.common_skills.cancel_requested = availability.cancel_requested;
         self.resources.availability_changed = false;
         Ok(())
@@ -981,12 +963,12 @@ impl CharacterRuntime {
     /// 公共刷新和职业入口后置取消门共用当前真实状态快照。
     pub fn availability_state(&self) -> SkillAvailabilityState {
         SkillAvailabilityState {
-            priest_13: self.skill_effects.priest_13,
+            priest_13: !self.resources.motions.isCarryWeapon(),
             first_state_argument: self.action.first_state_argument,
-            controlling: self.controlling,
+            controlling: IsMyControlObject(self),
             skill_input_allowed: true,
-            state: self.action.state,
-            damage_phase: self.action.damage_phase,
+            state: GetState(&self.action),
+            damage_phase: crate::global::state::GetDownState(&self.action),
             jump_phase: self.action.jump_phase,
             jump_attack_count: self.action.jump_attack_count,
             jump_attack_limit: self.action.jump_attack_limit,
@@ -994,9 +976,9 @@ impl CharacterRuntime {
             jump_mode: self.action.jump_mode,
             casting_phase: self
                 .casting
-                .map_or(CastingPhase::Preparing, |cast| cast.phase),
+                .map_or(CastingPhase::Preparing, |cast| cast.getThrowState()),
             casting_style: self.casting.map_or(CastingStyle::Normal, |c| CastingStyle::from_native(c.item_style)),
-            casting_skill: self.casting.map_or(-1, |cast| cast.skill),
+            casting_skill: self.casting.map_or(-1, |cast| cast.getThrowIndex()),
             cancel_requested: false,
         }
     }
@@ -1014,7 +996,9 @@ impl CharacterRuntime {
     ) -> Result<()> {
         ensure!(elapsed_ms >= 0, "negative character runtime elapsed");
         // 5C57F1 写入的坐标由附加对象维持。移除后从同一坐标交给状态四的重力和速度。
-        if (self.suspension.is_some() || self.held_desperado_actor()) && self.action.state == CharacterState::Down {
+        if (self.suspension.is_some() || self.held_desperado_actor())
+            && GetState(&self.action) == CharacterState::Down
+        {
             return Ok(());
         }
         for axis in 0..3 {
@@ -1025,7 +1009,7 @@ impl CharacterRuntime {
                 }
                 footprint.position[axis] = coordinate;
                 map.is_none_or(|map| {
-                    map.can_place_character(&footprint, self.floating_height, objects)
+                    IsMovablePosCollisionObject(map, &footprint, self.floating_height, objects)
                 })
             };
             let state = self.physics.axes[axis].advance(elapsed_ms, Some(&mut passable))?;
@@ -1037,11 +1021,11 @@ impl CharacterRuntime {
         }
         if self.vertical_motion == AxisMotionState::Blocked
             && !matches!(
-                self.action.state,
+                GetState(&self.action),
                 CharacterState::Jump | CharacterState::JumpAttack | CharacterState::Damage
             )
         {
-            self.physics.set_velocity(2, 0.)?;
+            SetZVelocity(&mut self.physics, 0.)?;
         }
         Ok(())
     }
@@ -1071,7 +1055,7 @@ impl CharacterRuntime {
         self.update_regeneration(mp, mp_environment)?;
         if self.network_identity.is_some()
             && self.hp.synchronization_started_ms != -1
-            && self.hp.synchronization_started_ms.wrapping_add(1000) < self.elapsed_ms()
+            && self.hp.synchronization_started_ms.wrapping_add(1000) < GetObjectTime(self)
         {
             self.request_hp(self.hp.value, true)?;
         }
@@ -1096,14 +1080,15 @@ impl CharacterRuntime {
         // 5B9055 的 +40C 两个标志均为零，沿用角色 HP 合并通知。
         if self.appendages.checks_healing() {
             let value = self.appendages.advance_hell_of_heal(now_ms, self.hp.value);
-            if self.controlling && !self.hp.dead && value != self.hp.value {
+            if IsMyControlObject(self) && !self.hp.dead && value != self.hp.value {
                 self.request_hp(value, false)?;
             }
         }
-        self.resources.motions.advance(now_ms)?;
+        CurrentAnimationProc(&mut self.resources.motions, now_ms)?;
         if self.regeneration_scene.pvp_elapsed_ms.is_some() {
-            let body = self.resources.motions.current().map(|(motion, _)| motion.action);
-            self.damage.advance_protection(body, self.elapsed_ms())?;
+            let body =
+                GetCurrentAnimation(&self.resources.motions).map(|(motion, _)| motion.action);
+            self.damage.advance_protection(body, GetObjectTime(self))?;
         }
         self.update_status(now_ms, mp, mp_environment)?;
         self.update_damage()
@@ -1141,48 +1126,49 @@ impl CharacterRuntime {
         let using_stick = self.stick.is_some() || self.stick_applied;
         self.apply_stick_velocity()?;
         let stick = self.movement_stick();
-        if self.action.state == CharacterState::Standing
-            && self.controlling
+        if GetState(&self.action) == CharacterState::Standing
+            && IsMyControlObject(self)
             && self.resources.input_directions[0] != MovementDirection::Stopped
         {
-            self.resources.facing = self.resources.input_directions[0];
+            crate::global::motion::SetCurrentDirection(self.resources.input_directions[0], &self.movement, &mut self.resources.facing);
         }
-        if self.action.state == CharacterState::Running {
+        if GetState(&self.action) == CharacterState::Running {
             let [horizontal, vertical] = self.resources.input_directions;
             if (horizontal == MovementDirection::Stopped && vertical == MovementDirection::Stopped)
-                || (horizontal != MovementDirection::Stopped && horizontal != self.resources.facing)
+                || (horizontal != MovementDirection::Stopped
+                    && horizontal != GetDirection(&self.resources))
                 || stick.is_some_and(|stick| !stick.running)
             {
-                self.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut self.queue,
                     CharacterState::Standing,
                     Vec::new(),
                     0,
                     self.controlling,
-                    false,
                 );
             }
         }
-        if self.action.state == CharacterState::DashAttack
+        if GetState(&self.action) == CharacterState::DashAttack
             && self
                 .resources
                 .motions
                 .motion_snapshot()
                 .is_some_and(|motion| motion.finished)
         {
-            self.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut self.queue,
                 CharacterState::Standing,
                 Vec::new(),
                 0,
                 self.controlling,
-                false,
             );
         }
         let lifecycle = CommonActionLifecycle {
-            state: self.action.state,
-            controlling: self.controlling,
+            state: GetState(&self.action),
+            controlling: IsMyControlObject(self),
             // 职业 +490 可以接管空中动作结束，地面阻挡仍必须通过公共落地请求。
             animation: self.resources.motions.motion_snapshot().map(|mut m| {
-                if self.action.state == CharacterState::JumpAttack && job_handles_jump_end {
+                if GetState(&self.action) == CharacterState::JumpAttack && job_handles_jump_end {
                     m.finished = false;
                 }
                 m
@@ -1192,13 +1178,13 @@ impl CharacterRuntime {
             jump_mode: self.action.jump_mode,
             jump_end_ms: 0,
             now_ms,
-            jump_start_frame: self.resources.jump_frames.start,
-            jump_fall_frame: self.resources.jump_frames.fall,
+            jump_start_frame: GetJumpUpStartFrame(self.resources.jump_frames),
+            jump_fall_frame: GetJumpDownStartFrame(self.resources.jump_frames),
             jump_power: self.resources.attributes.jump_power,
-            vertical_velocity: self.physics.axes[2].velocity,
+            vertical_velocity: GetVelocity(&self.physics, 2),
             vertical_motion_state: self.vertical_motion,
             desired_horizontal: self.resources.input_directions[0],
-            facing: self.resources.facing,
+            facing: GetDirection(&self.resources),
             jump_attack_count: self.action.jump_attack_count,
             air_turn_lock: self.action.air_turn_lock,
         };
@@ -1215,12 +1201,27 @@ impl CharacterRuntime {
             }
         }
         // 58D770 用 4E8439 注册的 +23B8。显式重力由公共物理控制器同步，离开跳跃时随状态恢复。
-        if self.controlling && self.resources.worn_ids[16]==20138
-            && self.action.state==CharacterState::Jump && self.action.jump_phase==JumpPhase::Airborne
-            && self.action.gravity_mode!=GravityMode::Explicit
-            && self.checker.commands.get(self.bindings.buff).is_some_and(|command|command.matched()) {
-            let gravity=self.resources.gravity_acceleration(false)?.saturating_mul(3);
-            self.action.set_gravity(GravityMode::Explicit,gravity,&mut self.physics,&mut self.resources)?;
+        if IsMyControlObject(self)
+            && self.resources.worn_ids[16] == 20138
+            && GetState(&self.action) == CharacterState::Jump
+            && self.action.jump_phase == JumpPhase::Airborne
+            && self.action.gravity_mode != GravityMode::Explicit
+            && self
+                .checker
+                .commands
+                .get(self.bindings.buff)
+                .is_some_and(|command| IsEnterCommand(command))
+        {
+            let gravity = self
+                .resources
+                .gravity_acceleration(false)?
+                .saturating_mul(3);
+            self.action.SetZAccel(
+                GravityMode::Explicit,
+                gravity,
+                &mut self.physics,
+                &mut self.resources,
+            )?;
         }
         let mut control = self.command_context(combo_accept_frame);
         let mut commands = CommonCommandMatches::from_checker(&self.checker, &self.bindings);
@@ -1241,9 +1242,9 @@ impl CharacterRuntime {
     /// 职业连段窗口由所属模块提供；其它上下文来自当前真实公共对象。
     pub fn command_context(&self, combo_accept_frame: Option<i32>) -> CommonActionControl {
         CommonActionControl {
-            controlling: self.controlling,
-            pause_kind: self.movement.pause_kind,
-            state: self.action.state,
+            controlling: IsMyControlObject(self),
+            pause_kind: crate::global::state::GetPauseType(&self.movement),
+            state: GetState(&self.action),
             dash_motion_available: self
                 .resources
                 .motion_handle(ActionMotion::Dash, 0)
@@ -1257,12 +1258,12 @@ impl CharacterRuntime {
             jump_phase: self.action.jump_phase,
             jump_attack_limit: self.action.jump_attack_limit,
             jump_attack_count: self.action.jump_attack_count,
-            attack_index: self.action.attack_index,
+            attack_index: self.action.getAttackIndex(),
             animation_frame: self
                 .resources
                 .motions
                 .motion_snapshot()
-                .map_or(-1, |motion| motion.frame),
+                .map_or(-1, |motion| GetCurrentFrameIndex(&motion)),
             combo_accept_frame,
             attack_buffer: self.attack_buffer,
             next_attack_override: self.next_attack_override,
@@ -1290,7 +1291,7 @@ mod tests {
             let mut player = PlayerCharacter::load_job(&pvf, job, [180., 60., 0.], 0, 0, 1, 0)?;
             player.update(32, &BTreeSet::new(), None)?;
             let actor = &mut player.runtime;
-            let motion = |a: &CharacterRuntime| a.resources.motions.current().unwrap().0.action;
+            let motion = |a: &CharacterRuntime| a.resources.motions.getCurrentAnimation().unwrap().0.action;
             assert_eq!(motion(actor), ActionMotion::Waiting, "job {job}");
             actor.action.waiting = false;
             actor.refresh_room_motion(true)?;

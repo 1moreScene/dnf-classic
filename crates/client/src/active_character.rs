@@ -1,4 +1,5 @@
 //! 正式会话活动角色所有者；界面仅借用数值，职业执行器持有唯一属性及 HP/MP。
+use dnf_game::global::object::{GetDirection, getGrowType};
 use crate::game_ui::PlayerStatus;
 use anyhow::{Context, Result, ensure};
 use dnf_game::{
@@ -98,7 +99,7 @@ impl ActiveCharacter {
             velocity: axes.map(|a| a.velocity),
             acceleration: axes.map(|a| a.acceleration),
             remaining: axes.map(|a| a.acceleration_remaining_ms),
-            direction: r.resources.facing as u8,
+            direction: GetDirection(&r.resources) as u8,
         })
     }
 
@@ -452,7 +453,7 @@ impl ActiveCharacter {
     ) -> Result<()> {
         let level = level.try_into()?;
         let current = &self.player.runtime.attributes;
-        if (current.level, current.grow_type) != (level, growth) {
+        if (current.level, getGrowType(current)) != (level, growth) {
             let mut attributes = self
                 .player
                 .growth_attributes(archive, level, growth)?;

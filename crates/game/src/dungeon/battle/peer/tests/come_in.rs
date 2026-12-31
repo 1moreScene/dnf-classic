@@ -45,7 +45,7 @@ fn monster_entrance_peer() -> Result<()> {
         for (battle, p) in [(&host, &local), (&peer, &remote)] {
             let m = &battle.monsters[0];
             assert_eq!(m.position(), [240, 196, 0]);
-            assert_eq!(m.animation.is_paused(), now < 300);
+            assert_eq!(m.animation.IsPause(), now < 300);
             assert_eq!(m.overhead_offset(), (now >= 2250).then_some(0));
             assert_eq!(
                 m.state,
@@ -99,7 +99,7 @@ fn monster_entrance_variants() -> Result<()> {
             }
             battle.update(&mut player, &room.collision, now, &[])?;
             let m = &battle.monsters[0];
-            assert_eq!(m.animation.is_paused(), now == 0);
+            assert_eq!(m.animation.IsPause(), now == 0);
             assert_eq!(
                 m.state == State::ComeIn,
                 now < 1000 + duration,
@@ -147,7 +147,7 @@ fn monster_entrance_morgan() -> Result<()> {
                 assert_eq!(m.rising(), now < duration + 2, "{now}");
                 assert_eq!(m.act_effects.curse.is_some(), now >= duration + 2);
                 if now < 2 {
-                    assert!(m.animation.is_paused() && m.right);
+                    assert!(m.animation.IsPause() && m.right);
                     assert_eq!(m.animation.frame, Some(0));
                 } else if now == 2 {
                     assert_eq!(

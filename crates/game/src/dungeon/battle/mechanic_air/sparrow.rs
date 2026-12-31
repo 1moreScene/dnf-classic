@@ -1,21 +1,23 @@
 //! 7CE4D0、7CF1D0。登场、飞入、绕行与指向自爆分用 17…20，瞄准信息由控制者下发。
+use crate::global::animation::IsEnd;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::{
     numeric::{degree_sin_cos, truncate_i32},
-    random::{interpolate_curve, interpolate_range},
+    random::interpolate_curve,
 };
 use dnf_protocol::peer::SetStatePacket;
 
 /// 43F720 对两个整数端点只作一次浮点插值。
 fn lerp(a: i32, b: i32, t: i32, total: i32) -> i32 {
-    truncate_i32(interpolate_range(a as f32, b as f32, t, total))
+    GetUniformVelocity(a as f32, b as f32, t, total)
 }
 /// 4A60D0→7CF630 的结果是世界角，朝向判断在 7CE2C0 进行。
 fn bearing([x, y, _]: [i32; 3], to: [i32; 3]) -> i32 {
     let dx = f64::from(to[0] - x);
     let dy = f64::from(to[1] - y) * 100. / 29.;
     // D23808 为负角度倍率，4A6111 再从 360 减掉所得整数。
-    truncate_i32(dy.atan2(dx).to_degrees()).rem_euclid(360)
+    truncate_i32(crate::global::math::ToDegree(crate::global::math::Atan2(dy, dx))).rem_euclid(360)
 }
 /// 4A6AD0 与 4A6B00 在乘纵深百分比前就截断两个分量。
 fn radial([x, y, _]: [i32; 3], angle: i32, r: i32, z: i32) -> [i32; 3] {
@@ -191,7 +193,7 @@ impl Patrol {
         self.origin = pos;
         self.since = now;
         self.height = None;
-        self.fire.set_limit(if direct || self.target.is_none() {
+        self.fire.setEventMaxCount(if direct || self.target.is_none() {
             0
         } else {
             self.shots
@@ -233,7 +235,7 @@ impl Patrol {
                 self.origin[1],
                 self.origin[2] + lerp(0, 120, elapsed, total),
             ]);
-            if !m.animation.finished || !party.controller {
+            if !IsEnd(&m.animation) || !party.controller {
                 return Ok(());
             }
         }
@@ -251,12 +253,12 @@ impl Patrol {
         if party.controller
             && (appearing
                 || self.target.is_some() && current.is_none()
-                || self.target.is_none() && self.search.check(now))
+                || self.target.is_none() && self.search.isOnEvent(now))
         {
             current = m.sparrow_target(p, party, apcs, None, factory, range[0], self.first_weight);
             if current.is_some() || self.target.is_some() {
                 let near =
-                    current.is_some_and(|(_, pos, _)| control::distance(m.position(), pos) < 150);
+                    current.is_some_and(|(_, pos, _)| crate::global::motion::GetDistanceObject(m.position(), pos, false) < 150);
                 self.approach(current.map(|v| v.0), near, m.position(), now);
                 m.state_changed = true;
                 return Ok(());
@@ -270,7 +272,7 @@ impl Patrol {
         match self.phase {
             FlightPhase::Appear => self.heading = (p.runtime.damage.random_value() % 360) as i32,
             FlightPhase::Approach { near, travel } => {
-                let distance = control::distance(self.origin, to);
+                let distance = crate::global::motion::GetDistanceObject(self.origin, to, false);
                 let travel = if let Some(t) = travel {
                     t
                 } else {
@@ -340,7 +342,7 @@ impl Patrol {
                 };
                 m.set_attack_position(radial(to, angle, r, z));
                 let slot = self.orient(m, yaw, now)?;
-                if self.fire.check(elapsed) {
+                if self.fire.isOnEvent(elapsed) {
                     if self.fire.count() == 1 {
                         m.native_layer(6 + slot, 1, [0; 2], now)?;
                     }

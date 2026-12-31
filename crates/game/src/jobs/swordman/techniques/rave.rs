@@ -1,4 +1,10 @@
 //! 78F246、798F84、785A38、783221。嗜魂封魔斩的吸附列表由实际命中维护。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation,
+    Rewind, SetfRotateAngle,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 use crate::combat::target_kind::TargetKind;
 use crate::{attack::AttackActiveStatus, numeric::truncate_i32, random::interpolate_range};
@@ -60,12 +66,12 @@ impl Typhoon {
         alpha: i32,
     ) -> Result<()> {
         let clock = &mut fx.animations[slot].animation;
-        clock.advance(now)?;
-        let count = clock.clip.frames.len();
+        ProcAnimation(clock, now)?;
+        let count = GetAniFrameNumber(clock);
         let travel = now.wrapping_sub(start).max(0) * self.speed / 1000;
         let skip = travel / self.interval;
         let mut x = self.start + skip * self.interval - travel;
-        let mut index = clock.frame.unwrap_or_default() + 2 * skip as usize;
+        let mut index = GetAnimationFrameIndex(clock).unwrap_or_default() + 2 * skip as usize;
         while x <= self.end {
             if x >= self.start {
                 let scale = interpolate_range(
@@ -122,12 +128,11 @@ impl BloodyRave {
                 TargetKind::HumanArmor => v.fixed(79, 10),
             })
             .sum();
-        truncate_i32(interpolate_range(
+        GetUniformVelocity(
             v.percent(79, 0) as f32,
             v.percent(79, 1) as f32,
             count,
-            v.fixed(79, 4),
-        )) - 100
+            v.fixed(79, 4)) - 100
     }
 }
 
@@ -187,7 +192,7 @@ impl Techniques {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         r.action.current_attack_skill = 79;
         if let Some(status) = bleed
             && let Some(slot) = r
@@ -217,7 +222,7 @@ impl Techniques {
                 for base in ["loop", "line"] {
                     for n in 1..=2 {
                         let e = &mut fx.animations[self.layers[&format!("bloodyrave/{base}{n}")]];
-                        e.attached = !e.animation.finished;
+                        e.attached = !IsEnd(&e.animation);
                     }
                 }
             }
@@ -242,7 +247,7 @@ impl Techniques {
         kind: TargetKind,
         key: u32,
     ) {
-        if r.action.state.job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
+        if GetState(&r.action).job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
             self.rave
                 .targets
                 .insert(id, (kind, r.resources.now_ms, key));
@@ -257,7 +262,7 @@ impl Techniques {
         bounds: crate::collision::CollisionBox,
         y: i32,
     ) -> Result<()> {
-        if self.phase != 0 || r.action.state.job::<State>() != Some(State::BloodyRave) {
+        if self.phase != 0 || GetState(&r.action).job::<State>() != Some(State::BloodyRave) {
             return Ok(());
         }
         let Some(hit) = &self.rave_hit else {
@@ -274,13 +279,13 @@ impl Techniques {
         let [x, _, z] = bounds.center();
         let z = z + random() as i32 - 50;
         let x = x + random() as i32 - 50;
-        let mut effect = hit.place(
+        let mut effect = hit.CreatePooledObject(
             r.resources.now_ms,
             [x, y, z],
-            r.resources.facing == Direction::Right,
+            GetDirection(&r.resources) == Direction::Right,
         )?;
         effect.independent = true;
-        effect.animation.rotation = angle;
+        SetfRotateAngle(&mut effect.animation, angle);
         world.effects.push(effect);
         Ok(())
     }
@@ -292,7 +297,7 @@ impl Techniques {
         id: [u16; 2],
     ) -> Option<crate::jobs::player::SuctionTarget> {
         if r.hp.dead
-            || r.action.state.job::<State>() != Some(State::BloodyRave)
+            || GetState(&r.action).job::<State>() != Some(State::BloodyRave)
             || self.rave.stage == 5
             || !self.rave.targets.contains_key(&id)
         {
@@ -300,7 +305,7 @@ impl Techniques {
         }
         let [x, y, _] = r.position();
         // 7994AF → 782DA0 只撤销 38h，7834A0 斩击创建后才撤销 37h。
-        let right=r.resources.facing==Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         Some(crate::jobs::player::SuctionTarget {
             owner:r.network_identity?,
             face_right:!right,
@@ -316,18 +321,18 @@ impl Techniques {
         w: &mut ObjectWorld,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::BloodyRave) {
+        if GetState(&r.action).job::<State>() != Some(State::BloodyRave) {
             return Ok(());
         }
         let m = r.resources.current_motion().context("missing rave body")?.1;
-        let frame = m.frame.unwrap_or_default();
+        let frame = GetAnimationFrameIndex(m).unwrap_or_default();
         let age = truncate_i32(
             f64::from(ChargeTime::elapsed(&r.resources)) * f64::from(m.speed_percent) / 100.,
         );
         let alpha = if self.phase == 0 {
-            (age - m.frame_time_ms(8)).clamp(0, 300) * 255 / 300
+            (age - GetFrameStartTime(m, 8)).clamp(0, 300) * 255 / 300
         } else {
-            let duration = m.frame_time_ms(1).max(1);
+            let duration = GetFrameStartTime(m, 1).max(1);
             255 - age.clamp(0, duration) * 255 / duration
         };
         fx.repeated.clear();
@@ -370,9 +375,10 @@ impl Techniques {
                     self.rave.stage += 1;
                     if i == 2 {
                         self.rave.wind_start = r.resources.now_ms;
-                        fx.animations[self.layers["bloodyrave/typhoon"]]
-                            .animation
-                            .restart(r.resources.now_ms)?;
+                        Rewind(
+                            &mut fx.animations[self.layers["bloodyrave/typhoon"]].animation,
+                            r.resources.now_ms,
+                        )?;
                         // 78311D..783126 绑定到角色的 25 组，退出时由 793996 停止。
                         r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StatusLoop(
                             "BLOODYR_BLACKHOLE_LOOP".into(), 0x19,
@@ -386,7 +392,7 @@ impl Techniques {
                     self.rave.fraction + (age - self.rave.last) as f32 * self.rave.drain * 0.001;
                 self.rave.fraction = amount.fract();
                 self.rave.last = age;
-                if r.controlling && amount >= 1. {
+                if IsMyControlObject(r) && amount >= 1. {
                     r.request_hp((r.hp.value - amount as i32).max(1), true)?;
                 }
                 // 只释放达到间隔的目标，保留后进入吸附范围的单位本轮命中记录。
@@ -402,7 +408,7 @@ impl Techniques {
             self.rave.stage = 5;
             r.resources.play("DRAWING_SWORD");
             r.resources.play("SM_BLOOD_RAVE_ATK");
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let parameter = self.rave.bonus(&mut Values {
                     skills: &r.skills,
                     modifier,
@@ -411,7 +417,7 @@ impl Techniques {
                 let id = w.create_at_level(
                     self.objects[&20041].clone(),
                     pos.map(|x| x as f32),
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                     r.resources.now_ms,
                     parameter,
                 )?;
@@ -451,10 +457,10 @@ impl Techniques {
         now: i32,
     ) -> Result<bool> {
         let p = StationaryObjectPacket::<0>::decode_with_secondary(body, [u16::MAX, 0])?;
-        if r.controlling
+        if IsMyControlObject(r)
             || self.rave.emitted
             || self.phase != 1
-            || r.action.state.job::<State>() != Some(State::BloodyRave)
+            || GetState(&r.action).job::<State>() != Some(State::BloodyRave)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
@@ -488,5 +494,5 @@ pub(super) fn inhale_time(res: &CharacterResources) -> i32 {
         return 0;
     };
     truncate_i32(f64::from(ChargeTime::elapsed(res)) * f64::from(m.speed_percent) / 100.)
-        - m.frame_time_ms(9)
+        - GetFrameStartTime(m, 9)
 }

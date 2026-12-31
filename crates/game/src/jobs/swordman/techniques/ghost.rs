@@ -1,10 +1,15 @@
 //! 鬼神的附加状态、公共施法入口和职业动作。角色、场地及蓄力分别持有时钟。
+use crate::global::animation::{GetCurrentFrameIndex, IsEnd, ProcAnimation, Rewind};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState};
+use crate::global::skill::{GetCastTime, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::super::SwordmanInputState;
 use super::*;
 use crate::{
     character::{
         casting::Casting,
-        equipment_effects::object_distance,
         state::{CastingPhase, JumpMode, JumpPhase},
     },
     jobs::common::{CommonSkills, DamageBarrier},
@@ -72,7 +77,7 @@ impl Ghosts {
 
 /// 78D50E、78D7EA、78DB26、78DCFD 和 78F485 传给公共状态十的八项向量。
 fn arguments(id: i32, v: &mut Values<'_>) -> [i32; 8] {
-    let prepare = v.skills.skills[&id].casting_time(v.modifier);
+    let prepare = GetCastTime(&v.skills.skills[&id], v.modifier);
     let release = if id == 44 {
         v.level(id, 1)
     } else {
@@ -220,7 +225,7 @@ impl Techniques {
         common: &CommonSkills,
     ) -> Result<bool> {
         if self.loaded.contains(&6)
-            && input.skills.skills.get(&6).is_some_and(|s| s.level > 0)
+            && GetSkillLevel(input.skills, 6) > 0
             && self.charge_input.matched(input, 5)?
             && basic::request_matched_skill(
                 input,
@@ -252,7 +257,13 @@ impl Techniques {
                 continue;
             }
             if id == 82 && common.active(id) {
-                return Ok(queue.request(Action::for_job(State::Kalla), vec![2], 1, true, false));
+                return Ok(AddSetStatePacketActiveObject(
+                    queue,
+                    Action::for_job(State::Kalla),
+                    vec![2],
+                    1,
+                    true,
+                ));
             }
             let args = arguments(
                 id,
@@ -331,20 +342,20 @@ impl Techniques {
                         self.ghost.step.start(fx, now, v.fixed(id, 1), v.level(id, 1));
                         r.common_skills.phased = false;
                         r.resources.play("KEIGA_SUMMON");
-                        changes.push(ChangeStatus {
-                            kind: 11,
-                            percent: false,
-                            value: v.level(id, 2) as f32,
-                        });
+                        changes.push(crate::global::status::CreateChangeStatus(
+                            11,
+                            false,
+                            v.level(id, 2) as f32,
+                        ));
                     }
                     84 => {
                         r.common_skills.broken_barrier = None;
                         r.resources.play("KEIGA_SHIELD_SUMMON");
-                        changes.push(ChangeStatus {
-                            kind: 27,
-                            percent: false,
-                            value: v.level(id, 2) as f32,
-                        });
+                        changes.push(crate::global::status::CreateChangeStatus(
+                            27,
+                            false,
+                            v.level(id, 2) as f32,
+                        ));
                         r.common_skills.barrier = Some(DamageBarrier {
                             skill: id,
                             ratio: [v.level(id, 0) as f32 * 0.01, v.level(id, 1) as f32 * 0.01],
@@ -415,9 +426,9 @@ impl Techniques {
             } else if id == 84 {
                 layer.layer = if index < 2 { -1 } else { 1 };
             }
-            layer.animation.restart(now)?;
-            layer.animation.advance(now)?;
-            layer.attached = !layer.animation.finished;
+            Rewind(&mut layer.animation, now)?;
+            ProcAnimation(&mut layer.animation, now)?;
+            layer.attached = !IsEnd(&layer.animation);
         }
         Ok(())
     }
@@ -508,7 +519,7 @@ impl Techniques {
     }
     /// 鬼斩只在原有首段保持发动键，首帧等待时间不计入蓄气进度。
     pub(super) fn hard_hold(&self, r: &CharacterRuntime) -> SkillHold {
-        if self.charged_attack(r.action.state) && self.ghost.phase == 1 {
+        if self.charged_attack(GetState(&r.action)) && self.ghost.phase == 1 {
             SkillHold::active(self.hard_time(&r.resources), self.ghost.charge_limit)
         } else {
             SkillHold::default()
@@ -521,13 +532,17 @@ impl Techniques {
         fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if !self.charged_attack(r.action.state) {
+        if !self.charged_attack(GetState(&r.action)) {
             return Ok(());
         }
         // 788180..7881B5 只在蓄力释放段跨过第 3 帧时发声，普通鬼斩不经过这里。
         if self.ghost.phase != 1 {
-            if self.ghost.phase == 2 && !self.ghost.shoot
-                && r.resources.motions.motion_snapshot().is_some_and(|m| m.frame >= 3)
+            if self.ghost.phase == 2
+                && !self.ghost.shoot
+                && r.resources
+                    .motions
+                    .motion_snapshot()
+                    .is_some_and(|m| GetCurrentFrameIndex(&m) >= 3)
             {
                 r.resources.play("GHOSTSLASH_CRY");
                 self.ghost.shoot = true;
@@ -553,10 +568,10 @@ impl Techniques {
             }
             // 78802C、7880EA 先创建 FullCharge2，再创建 FullCharge1。
             for clip in self.ghost.charge_fx.iter().rev() {
-                world.effects.push(clip.independent(
+                world.effects.push(clip.CreateDrawOnlyObject(
                     r.resources.now_ms,
                     r.position(),
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                 )?);
             }
             r.resources.play("GHOSTSLASH_CHARGE_END");
@@ -580,27 +595,33 @@ impl Techniques {
         match c.state.job::<State>() {
             Some(State::HardAttack) if self.ghost.charging => {
                 if phase == 1 && !self.charge_input.held(input, held, res) {
-                    queue.request(c.state, vec![2, self.hard_time(res).max(0)], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        queue,
+                        c.state,
+                        vec![2, self.hard_time(res).max(0)],
+                        0,
+                        true,
+                    );
                 } else if phase == 2 && self.ghost.full && c.animation_frame >= 9 {
-                    queue.request(c.state, vec![3, 0], 0, true, false);
+                    AddSetStatePacketActiveObject(queue, c.state, vec![3, 0], 0, true);
                 } else if phase != 1 && finished {
-                    queue.request(Action::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                 }
                 Ok(true)
             }
             Some(State::Blache | State::GhostStepSlash) if phase == 0 && finished => {
-                queue.request(c.state, vec![1], 0, true, false);
+                AddSetStatePacketActiveObject(queue, c.state, vec![1], 0, true);
                 Ok(true)
             }
             Some(State::GhostStepSlash)
                 if phase == 1 && finished && !common.delayed_hits.targets.is_empty() =>
             {
-                queue.request(c.state, vec![2], 0, true, false);
+                AddSetStatePacketActiveObject(queue, c.state, vec![2], 0, true);
                 Ok(true)
             }
             Some(State::GhostStepSlash) if phase == 2 => {
                 if self.ghost.slash.finished(res) {
-                    queue.request(Action::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                 }
                 Ok(true)
             }
@@ -633,7 +654,7 @@ impl Techniques {
             Action::Jump if c.jump_phase == JumpPhase::Airborne => 1,
             _ => return false,
         };
-        queue.request(Action::for_job(State::Kalla), vec![phase], 1, true, false)
+        AddSetStatePacketActiveObject(queue, Action::for_job(State::Kalla), vec![phase], 1, true)
     }
 
     /// 79447E、7968D0、79959E、79BF1B。每次收到状态十进制 20、33、44、50 时复核阶段并选择 CHR 动作。
@@ -660,7 +681,7 @@ impl Techniques {
             self.loaded.contains(&id) && v.rank(id) > 0,
             "unavailable ghost action"
         );
-        let same = r.action.state == request.state;
+        let same = GetState(&r.action) == request.state;
         let previous = self.ghost.phase;
         let args = request.arguments.as_slice();
         let phase = *args.first().context("missing ghost phase")?;
@@ -726,7 +747,7 @@ impl Techniques {
             basic::directions(r, [Direction::Stopped; 2])?;
             if state == State::Kalla { 4 } else { 0 }
         };
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [move_rate, rate],
             [1000; 2],
             [1.; 2],
@@ -756,15 +777,10 @@ impl Techniques {
                 self.ghost.full = elapsed >= limit;
                 let percent = v.percent(5, 0);
                 let fixed = v.damage(5, 1);
-                let bonus = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    0.,
-                    v.level(6, 0) as f32,
-                    elapsed,
-                    limit,
-                ));
+                let bonus = GetUniformVelocity(0., v.level(6, 0) as f32, elapsed, limit);
                 let info = &mut res.motions.attack;
                 basic::set_skill_damage(info, percent, fixed)?;
-                info.damage_bonus = percent * (100 + bonus) / 100 - 100;
+                SetCurrentAttackBonusRate(info, percent * (100 + bonus) / 100 - 100);
                 res.motions.seek_frame(1, now)?;
                 res.play("R_SM_GUE");
                 res.weapon_attack(0, 2);
@@ -777,7 +793,7 @@ impl Techniques {
                 self.attach(res, fx, "wave-down", 1, [0; 2])?;
                 self.attach(res, fx, "wave-up", 2, [0; 2])?;
                 basic::decelerate(r, 0, speed, acceleration)?;
-                basic::directions(r, [r.resources.facing, Direction::Stopped])?;
+                basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
                 self.begin_drive(r, modifier);
             }
             (State::GhostStepSlash, 0) => {
@@ -788,7 +804,7 @@ impl Techniques {
             (State::GhostStepSlash, 1) => {
                 r.common_skills.delayed_hits.collecting = true;
                 self.ghost.slash.distance = v.fixed(60, 0);
-                res.motions.attack.damage_bonus = v.percent(60, 0) - 100;
+                SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(60, 0) - 100);
                 self.pending = Some(20026);
                 self.attach(res, fx, "ghoststepslash/move", 1, [0; 2])?;
                 self.advance_ghost_step(r, fx)?;
@@ -812,7 +828,7 @@ impl Techniques {
                 }
             }
             (State::Blache, 0) => {
-                let ms = v.skills.skills[&87].casting_time(v.modifier);
+                let ms = GetCastTime(&v.skills.skills[&87], v.modifier);
                 r.common_skills.gauge_ms = Some(ms);
                 let duration = res.motions.body_duration(ActionMotion::Extra, 87)?;
                 let speed = res.animation_percent * duration as f32 / ms as f32;

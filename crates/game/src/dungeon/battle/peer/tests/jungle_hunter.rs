@@ -230,7 +230,7 @@ fn jungle_hunter_spit_peer() -> Result<()> {
                         assert!(peer.receive_native_throw(11, &p, &room.collision, now)?);
                         assert!(!peer.receive_native_throw(11, &p, &room.collision, now)?);
                         let o = peer.monsters[0].objects.instances.last().unwrap();
-                        assert!(!o.locally_controlled());
+                        assert!(!o.isMyControlObject());
                         let a = o.attack.as_ref().unwrap();
                         assert_eq!(
                             (
@@ -287,7 +287,7 @@ fn jungle_hunter_rolling_counter() -> Result<()> {
         )?;
         let id = [passive_network(0), now as u16];
         o.peer_id = Some(id);
-        let p = hit::contact_packet(
+        let p = crate::global::network::SendHitObjectPacket(
             &mut local,
             id,
             m.identity(),
@@ -337,7 +337,7 @@ fn jungle_hunter_rolling_counter() -> Result<()> {
                             .instances
                             .last()
                             .unwrap()
-                            .locally_controlled()
+                            .isMyControlObject()
                     );
                     emitted += 1;
                 }

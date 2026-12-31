@@ -32,11 +32,7 @@ impl Monster {
             until: now.wrapping_sub(self.created).wrapping_add(duration),
             master: CNAuraChangeStatusMaster::new(
                 radius,
-                vec![ChangeStatus {
-                    kind: 11,
-                    percent: true,
-                    value: speed as f32,
-                }],
+                vec![crate::global::status::CreateChangeStatus(11, true, speed as f32)],
             ),
         }));
     }

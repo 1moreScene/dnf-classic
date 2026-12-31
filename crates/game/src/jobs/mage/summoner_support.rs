@@ -1,4 +1,7 @@
 //! 737A50、7510E4、75156C、751636。角色持有开关、施法层和来源信息，战斗场景决定目标。
+use crate::global::animation::{CreateAnimation, GetCurrentFrameIndex, ProcAnimation, Rewind};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use super::spells::{Spells, Template};
 use crate::{
     action::{Identity, Key, Number},
@@ -58,11 +61,7 @@ pub(crate) struct Mark {
 
 /// 75199D…751AFE 的四项属性共享一次起止时刻。
 pub(crate) fn flat(kind: i32, value: i32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        percent: false,
-        value: value as f32,
-    }
+    crate::global::status::CreateChangeStatus(kind, false, value as f32)
 }
 
 impl Support {
@@ -73,7 +72,7 @@ impl Support {
         r: &CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let learned = |id| r.skills.skills.get(&id).is_some_and(|s| s.level > 0);
+        let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         if learned(30) && self.whistle.is_none() {
             self.whistle = Some(EffectClip::load(
                 pvf,
@@ -102,7 +101,7 @@ impl Support {
                 pvf,
                 "character/mage/effect/animation/targetit.ani",
             )?);
-            self.paint = Some(crate::particle_scene::GraphicSource::load(
+            self.paint = Some(crate::global::particle::CreateParticleCreater(
                 pvf,
                 "passiveobject/character/mage/particle/targetitballpaint.ptl",
             )?);
@@ -138,10 +137,7 @@ impl Support {
                     alpha: None,
                     layer: if id == 49 { 1 } else { n as i32 + 1 },
                     path,
-                    animation: crate::animation::CNRDAnimation::new(
-                        clip.into(),
-                        r.resources.now_ms,
-                    )?,
+                    animation: CreateAnimation(clip.into(), r.resources.now_ms)?,
                     attached: false,
                     offset: [0; 2],
                     scale: 1.,
@@ -198,11 +194,8 @@ impl Support {
     ) -> Result<()> {
         let preparing = cast.phase == CastingPhase::Preparing;
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
-        let s = r
-            .skills
-            .skills
-            .get(&cast.skill)
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
+        let s = GetSkill(&r.skills, cast.skill)
             .filter(|s| s.level > 0)
             .context("unlearned summoner skill")?;
         let [x, y, z] = r.position();
@@ -220,12 +213,12 @@ impl Support {
                     continue;
                 }
                 let a = &mut fx.animations[slot];
-                a.animation.restart(now)?;
-                a.animation.advance(now)?;
+                Rewind(&mut a.animation, now)?;
+                ProcAnimation(&mut a.animation, now)?;
                 a.attached = true;
                 if cast.skill == 49 {
-                    a.offset = [s.static_data(0, Some(m)), 0];
-                    a.scale = s.level_data(0, s.level, Some(m)) as f32 * (1. / 140.);
+                    a.offset = [GetIntData(s, 0, Some(m)), 0];
+                    a.scale = GetLevelData(s, 0, s.level, Some(m)) as f32 * (1. / 140.);
                 }
             }
         }
@@ -235,28 +228,28 @@ impl Support {
         match cast.skill {
             49 => {
                 r.resources.play("SPIRIT_SACRIFICE");
-                let dx = s.static_data(0, Some(m));
+                let dx = GetIntData(s, 0, Some(m));
                 r.common_skills.sacrifice = Some(Sacrifice {
                     level: s.level,
                     derivatives: std::array::from_fn(|i| {
-                        r.skills.skills.get(&(51 + i as i32)).map_or(0, |s| s.level)
+                        GetSkillLevel(&r.skills, 51 + i as i32)
                     }),
                     center: [x + if right { dx } else { -dx }, y, 0],
-                    radius: s.level_data(0, s.level, Some(m)) / 2,
-                    duration: s.level_data(1, s.level, Some(m)),
-                    limit: s.static_data(1, Some(m)).max(0) as usize,
-                    resist: std::array::from_fn(|i| s.level_data(i as i32 + 2, s.level, Some(m))),
+                    radius: GetLevelData(s, 0, s.level, Some(m)) / 2,
+                    duration: GetLevelData(s, 1, s.level, Some(m)),
+                    limit: GetIntData(s, 1, Some(m)).max(0) as usize,
+                    resist: std::array::from_fn(|i| GetLevelData(s, i as i32 + 2, s.level, Some(m))),
                     start: now,
                 });
             }
-            50 if r.controlling => {
+            50 if IsMyControlObject(r) => {
                 let t = self.templates.get(&50).context("missing TargetItBall")?;
                 let mut doc = t
                     .particle
                     .as_deref()
                     .context("missing TargetItBall PTL")?
                     .clone();
-                doc.life = Some(s.level_data(5, s.level, Some(m)));
+                doc.life = Some(GetLevelData(s, 5, s.level, Some(m)));
                 let position = [x + if right { 44 } else { -44 }, y, z + 60];
                 let p = PassiveObjectPacket {
                     owner: r.network_identity.unwrap_or([u16::MAX, 0]),
@@ -282,15 +275,15 @@ impl Support {
                 }
                 self.frenzy = Some(Frenzy {
                     start: now,
-                    end: now.wrapping_add(s.level_data(0, s.level, Some(m))),
-                    radius: s.static_data(0, Some(m)),
-                    hp_cost: s.static_data(3, Some(m)),
-                    penalty: s.static_data(1, Some(m)),
-                    penalty_ms: s.static_data(2, Some(m)),
+                    end: now.wrapping_add(GetLevelData(s, 0, s.level, Some(m))),
+                    radius: GetIntData(s, 0, Some(m)),
+                    hp_cost: GetIntData(s, 3, Some(m)),
+                    penalty: GetIntData(s, 1, Some(m)),
+                    penalty_ms: GetIntData(s, 2, Some(m)),
                     changes: std::array::from_fn(|i| {
                         flat(
                             [0, 1, 10, 11][i],
-                            s.level_data(i as i32 + 1, s.level, Some(m)),
+                            GetLevelData(s, i as i32 + 1, s.level, Some(m)),
                         )
                     }),
                 });
@@ -308,18 +301,20 @@ impl Support {
         world: &mut ObjectWorld,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if r.action.state != CharacterState::Buff || r.common_skills.preparing_skill() != Some(30) {
+        if GetState(&r.action) != CharacterState::Buff
+            || r.common_skills.preparing_skill() != Some(30)
+        {
             self.flag_played = false;
         } else if !self.flag_played
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|v| v.frame >= 2)
+                .is_some_and(|v| GetCurrentFrameIndex(&v) >= 2)
             && let Some(ani) = &self.whistle
         {
-            let right = r.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             let [x, y, z] = r.position();
-            world.effects.push(ani.independent(
+            world.effects.push(ani.CreateDrawOnlyObject(
                 now,
                 [x + if right { 17 } else { -17 }, y, z + 81],
                 right,
@@ -327,7 +322,7 @@ impl Support {
             self.flag_played = true;
         }
         for (skill, slots) in &self.layers {
-            if r.action.state != CharacterState::Casting
+            if GetState(&r.action) != CharacterState::Casting
                 || r.casting.is_none_or(|c| c.skill != *skill)
             {
                 for &i in slots {
@@ -433,7 +428,7 @@ impl PlayerCharacter {
         };
         let r = &self.runtime;
         let now = r.resources.now_ms;
-        let Some(s) = r.skills.skills.get(&50).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, 50).filter(|s| s.level > 0) else {
             return Ok(());
         };
         if let Some(source) = &mage.support.paint {
@@ -457,29 +452,30 @@ impl PlayerCharacter {
                 .iter()
                 .find(|c| c.key == target)
                 .map_or(position, |c| c.position);
-            let mut fx = clip.following(now, base, [0, 0, height + 5], true)?;
+            let mut fx = clip.AddDrawOnlyAniFromParent(now, base, [0, 0, height + 5], true)?;
             fx.follow_target = Some(id);
             mage.support.marker_id = Some(fx.registration);
             self.objects.effects.push(fx);
         }
-        let interval = s.level_data(1, s.level, None);
+        let interval = GetLevelData(s, 1, s.level, None);
         let mark = state.get_or_insert_with(|| Mark {
             target,
             radius: 0,
             expiry: Vec::new(),
             timer: IntervalTimer::new(interval, -1, false, true),
         });
-        mark.radius = s.level_data(4, s.level, None);
+        mark.radius = GetLevelData(s, 4, s.level, None);
         // 5D9A20 即使重挂在同一个目标上，也重设周期并清空已启动标志。
-        mark.timer.configure(interval, -1, false, true);
+        mark.timer.setParameter(interval, -1, false, true);
         mark.timer.reset();
         mark.expiry.retain(|&end| now.wrapping_sub(end) < 0);
-        mark.expiry.push(now.wrapping_add(s.level_data(
+        mark.expiry.push(now.wrapping_add(GetLevelData(
+            s,
             0,
             s.level,
             Some(&mut self.skill_environment.modifier),
         )));
-        let limit = s.static_data(1, None).max(0) as usize;
+        let limit = GetIntData(s, 1, None).max(0) as usize;
         mark.expiry.drain(..mark.expiry.len().saturating_sub(limit));
         Ok(())
     }

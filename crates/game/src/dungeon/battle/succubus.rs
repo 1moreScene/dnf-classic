@@ -1,4 +1,5 @@
 //! CNAzuriness：872E70/872DB0 的静止三叉戟创建，6D0B30 经公共瞄准安装运动。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::passive_object::{AimTarget, ObjectDefinition};
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
@@ -53,7 +54,7 @@ impl Monster {
             || self.hp <= 0
             || self.acknowledged
             || !matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
-            || self.animation.frame.map_or(-1, |f| f as i32) < p.frame
+            || GetAnimationFrameIndex(&self.animation).map_or(-1, |f| f as i32) < p.frame
         {
             return Ok(());
         }

@@ -1,11 +1,12 @@
 //! ACT 的 CNChangeStatus、CNPullSimulationAddTimeLimit 和 CNDiseaseHost。
 //! 附加对象由受体持有，来源只保存实例身份。动作切换不改变它们的时钟。
+use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
+use crate::global::motion::GetUniformVelocity;
 mod revenge;
 pub(crate) mod elemental_weak;
 use super::*;
-use crate::{
-    character::equipment_effects::object_distance, numeric::truncate_i32, random::interpolate_range,
-};
+use crate::numeric::truncate_i32;
+use crate::global::object::ObjectPosition;
 use dnf_pvf::equipment::ChangeStatus;
 
 #[derive(Clone, Debug)]
@@ -123,11 +124,11 @@ impl Appendage {
                     );
                     let value = op.first()?.parse::<f32>()?;
                     ensure!(value.is_finite(), "nonfinite APPENDAGE operand");
-                    changes.push(ChangeStatus {
+                    changes.push(crate::global::status::CreateChangeStatus(
                         kind,
-                        percent: op.tag == "[%]",
-                        value: truncate_i32(f64::from(value)) as f32,
-                    });
+                        op.tag == "[%]",
+                        truncate_i32(f64::from(value)) as f32,
+                    ));
                 }
                 ensure!(!changes.is_empty(), "empty APPENDAGE");
                 if delete {
@@ -140,20 +141,76 @@ impl Appendage {
     }
 }
 
+/// 578EA0 共用计时信息。ACT 能力变化、牵引和地狱治疗各持有自己的实例。
+struct AppendageInfo {
+    start: i32,
+    duration: i32,
+}
+
+impl AppendageInfo {
+    /// A17 挂接时采用本次配置的期限，不复制角色时钟或另存一份截止时刻。
+    fn new(start: i32, duration: i32) -> Self {
+        Self { start, duration }
+    }
+
+    /// A16 578EAD 读取配置期限，零表示不按时间自动移除。
+    #[allow(non_snake_case)]
+    fn getValidTime(&self) -> i32 {
+        self.duration
+    }
+
+    /// 578EA5 以挂接起点求经过时间，生命周期判断和状态栏都使用受体当前时钟。
+    fn elapsed(&self, now: i32) -> i32 {
+        now.wrapping_sub(self.start)
+    }
+
+    /// 零期限由来源撤销，普通更新保留它。非零期限在到达边界时移除。
+    fn expired(&self, now: i32) -> bool {
+        self.getValidTime() != 0 && self.elapsed(now) >= self.getValidTime()
+    }
+
+    /// 只有未结束的正期限效果参与状态栏倒计时及换房保留。
+    fn remaining(&self, now: i32) -> Option<i32> {
+        let remaining = self.getValidTime().saturating_sub(self.elapsed(now));
+        (self.getValidTime() > 0 && remaining > 0).then_some(remaining)
+    }
+}
+
 /// 5B8FC0 清空 +88 的前次生命值，每个附加对象独立取样。
 struct HellOfHeal {
     percent: i32,
-    duration: i32,
-    start: i32,
+    info: AppendageInfo,
     previous: i32,
 }
 struct Modifier {
     order: u64,
     source: Option<Key>,
     change: ChangeStatus,
-    start: i32,
-    duration: i32,
+    info: AppendageInfo,
 }
+
+impl Modifier {
+    /// A352 579095、578DA0 返回本次挂接仍有效的来源标识，来源离场不等于附加到期。
+    #[allow(non_snake_case)]
+    fn getSource(&self) -> Option<Key> {
+        self.source
+    }
+
+    /// 579780 → 578DA0 清除旧场景来源，避免新房复用编号后误删旧效果。
+    fn change_room(&mut self, now: i32) -> bool {
+        if self.info.remaining(now).is_none() {
+            return false;
+        }
+        if !matches!(self.getSource(), Some(Key::Character(_))) {
+            self.source = None;
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+#[path = "appendage_test.rs"]
+mod members_test;
 /// 477160、4770B0 创建的常驻对象由来源负责撤销，+5C 分类决定是否向本机界面登记。
 struct NativeModifier {
     order: u64,
@@ -165,8 +222,7 @@ struct Pull {
     source: Key,
     anchor: [i32; 3],
     speed: [i32; 2],
-    duration: i32,
-    start: i32,
+    info: AppendageInfo,
     last: i32,
 }
 struct Disease {
@@ -269,15 +325,22 @@ impl Appendages {
     /// 到期属性与仍有效的牵引分别清理。
     pub(crate) fn expire_modifiers(&mut self, now: i32) {
         self.elemental_weak.expire(now);
+        self.modifiers.retain(|m| !m.info.expired(now));
+    }
+
+    /// AF0B54 同来源的其他属性和不同来源的同值属性都应保留。
+    pub(crate) fn remove_changes(&mut self, source: Key, changes: &[ChangeStatus]) {
         self.modifiers
-            .retain(|m| m.duration == 0 || now.wrapping_sub(m.start) < m.duration);
+            .retain(|m| m.getSource() != Some(source) || !changes.contains(&m.change));
     }
 
     /// AEF504..AEF5E4 同一能力、操作和数值替换旧记录。牵引只替换同一来源。
-    pub fn attach(&mut self, source: Candidate, effect: Appendage, now: i32) {
+    /// A498 由当前受体接收来源，挂接时重置实例计时。ACT 删除指令按原来源另行匹配。
+    #[allow(non_snake_case)]
+    pub fn Append(&mut self, source: Candidate, effect: Appendage, now: i32) {
         match effect {
             Appendage::HellOfHeal { percent, duration } => {
-                self.heal_checks.push(HellOfHeal { percent, duration, start: now, previous: 0 });
+                self.heal_checks.push(HellOfHeal { percent, info: AppendageInfo::new(now, duration), previous: 0 });
             }
             Appendage::MindControl(arguments) => {
                 self.mind.push(MindControl {
@@ -293,15 +356,13 @@ impl Appendages {
                         order: crate::character::appendage_order(),
                         source: Some(source.key),
                         change,
-                        start: now,
-                        duration,
+                        info: AppendageInfo::new(now, duration),
                     });
                 }
             }
             // AF0C32 先核对 +34 的来源，再逐个比较能力、百分号和数值。声明的时间不参与匹配。
             Appendage::Delete { changes, .. } => {
-                self.modifiers
-                    .retain(|m| m.source != Some(source.key) || !changes.contains(&m.change));
+                crate::global::status::RemoveChangeStatus(self, source.key, &changes);
             }
             Appendage::Pull { duration, speed } => {
                 self.pulls.retain(|p| p.source != source.key);
@@ -309,8 +370,7 @@ impl Appendages {
                     source: source.key,
                     anchor: source.position,
                     speed,
-                    duration,
-                    start: now,
+                    info: AppendageInfo::new(now, duration),
                     last: now,
                 });
             }
@@ -343,7 +403,7 @@ impl Appendages {
             if last != 0 && hp > last {
                 hp = hp.wrapping_sub((hp - last).wrapping_mul(effect.percent) / 100);
             }
-            effect.duration == 0 || now.wrapping_sub(effect.start) < effect.duration
+            !effect.info.expired(now)
         });
         hp
     }
@@ -356,7 +416,7 @@ impl Appendages {
     /// 5BF1A0 安装时从 PVF 读取原动画。独立时钟随本条附加对象回收。
     pub fn advance_visuals(&mut self, pvf: &dnf_pvf::Archive, now: i32) -> Result<()> {
         use crate::{
-            animation::{AnimationClip, CNRDAnimation},
+            animation::AnimationClip,
             character::active_status::StatusLayer,
         };
         for record in &mut self.mind {
@@ -367,7 +427,7 @@ impl Appendages {
                 )?;
                 record.layer = Some(StatusLayer {
                     path: path.to_owned(),
-                    animation: CNRDAnimation::new(clip.into(), record.start)?,
+                    animation: CreateAnimation(clip.into(), record.start)?,
                     owner: None,
                     height_rate: None,
                     attachment_layer: None,
@@ -375,7 +435,7 @@ impl Appendages {
                 });
             }
             if let Some(layer) = &mut record.layer {
-                layer.animation.advance(now)?;
+                ProcAnimation(&mut layer.animation, now)?;
             }
         }
         Ok(())
@@ -398,7 +458,7 @@ impl Appendages {
         self.mind
             .iter()
             .filter_map(|m| m.layer.as_ref())
-            .filter(|l| !l.animation.finished)
+            .filter(|l| !IsEnd(&l.animation))
     }
 
     /// 5B6EC1 查找有效 CNDisease，扩散实例只得到剩余时间和伤害，不再持有传播列表。
@@ -436,14 +496,11 @@ impl Appendages {
     }
     /// 5B6054 检查期限。普通 ACT 附加属性没有额外的 +5C 分类。
     pub fn timed_changes(&self) -> impl Iterator<Item = &ChangeStatus> {
-        self.modifiers.iter().filter(|m| m.duration != 0).map(|m| &m.change)
+        self.modifiers.iter().filter(|m| m.info.getValidTime() != 0).map(|m| &m.change)
     }
     /// 按附加对象实际使用的期限向状态栏提供剩余毫秒，不修改对象及计时起点。
     pub fn timed_statuses(&self, now: i32) -> impl Iterator<Item = (&ChangeStatus, i32)> {
-        self.modifiers.iter().filter_map(move |m| {
-            let remaining = m.duration.saturating_sub(now.wrapping_sub(m.start));
-            (m.duration > 0 && remaining > 0).then_some((&m.change, remaining))
-        })
+        self.modifiers.iter().filter_map(move |m| Some((&m.change, m.info.remaining(now)?)))
     }
 
     /// 5B6054..5B6061 非零期限或非零分类都能登记。常驻项随实际来源退出，不产生倒计时。
@@ -458,13 +515,7 @@ impl Appendages {
         self.elemental_weak=Default::default();
         self.native_changes.clear();
         self.draw_changes.clear();
-        self.modifiers.retain(|m| m.duration > 0 && now.wrapping_sub(m.start) < m.duration);
-        // 579780 → 578DA0 清除已离场来源，避免新房复用编号后误删旧效果。
-        for modifier in &mut self.modifiers {
-            if !matches!(modifier.source, Some(Key::Character(_))) {
-                modifier.source = None;
-            }
-        }
+        self.modifiers.retain_mut(|m| m.change_room(now));
         self.pulls.clear();
         self.mind.clear();
         self.diseases.clear();
@@ -490,27 +541,32 @@ impl Appendages {
         }
         self.revenge.expire(now);
         self.expire_modifiers(now);
-        self.pulls.retain_mut(|p| {
-            if !actors.iter().any(|a| a.key == p.source && a.alive) {
-                return false;
-            }
-            // AF359F 标记失效以后仍会执行本次达到 30 毫秒的位移。
-            let dt = now.wrapping_sub(p.last);
-            if dt >= 30 {
-                p.last = now;
-                let from = out.position.unwrap_or(me.position);
-                if let Some(to) = p.destination(from, dt, &mut passable) {
-                    out.position = Some(to);
-                }
-            }
-            p.duration == 0 || now.wrapping_sub(p.start) < p.duration
-        });
+        self.pulls.retain_mut(|pull| pull.advance(me, actors, now, &mut out, &mut passable));
         self.diseases
             .retain_mut(|d| d.advance(me, actors, now, &mut out));
         out
     }
 }
 impl Pull {
+    /// 5BBED0 来源先消失时立即撤销。AF359F 达到期限仍可结算最后一次三十毫秒的位移。
+    fn advance(
+        &mut self, me: Candidate, actors: &[Candidate], now: i32, out: &mut Update,
+        passable: &mut impl FnMut([i32; 3]) -> bool,
+    ) -> bool {
+        if !actors.iter().any(|a| a.key == self.source && a.alive) {
+            return false;
+        }
+        let dt = now.wrapping_sub(self.last);
+        if dt >= 30 {
+            self.last = now;
+            let from = out.position.unwrap_or(me.position);
+            if let Some(to) = self.destination(from, dt, passable) {
+                out.position = Some(to);
+            }
+        }
+        !self.info.expired(now)
+    }
+
     /// 5BC0A0..5BC252 先对双轴候选点做通行检查，再按各轴的三十像素范围保留原坐标。
     fn destination(
         &self,
@@ -561,7 +617,7 @@ impl Disease {
                 a.key != me.key
                     && a.alive
                     && matches!(a.kind, Kind::Character(_) | Kind::Apc | Kind::Monster(_))
-                    && object_distance(me.position, a.position) <= host.radius
+                    && me.getDistance(a, false) <= host.radius
             };
             for &(target, entry) in &host.near {
                 if now.wrapping_sub(entry) > host.delay
@@ -586,9 +642,8 @@ impl Disease {
         }
         if now.wrapping_sub(self.next) >= 0 {
             let total = self.duration.wrapping_mul(self.damage) / 1000;
-            let cumulative =
-                truncate_i32(interpolate_range(0., total as f32, elapsed, self.duration));
-            let amount=cumulative.wrapping_sub(self.applied);
+            let cumulative = GetUniformVelocity(0., total as f32, elapsed, self.duration);
+            let amount = cumulative.wrapping_sub(self.applied);
             out.disease_numbers.push(amount);
             out.damage=out.damage.wrapping_add(amount);
             self.applied = cumulative;

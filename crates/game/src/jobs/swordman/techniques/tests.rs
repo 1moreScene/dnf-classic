@@ -596,6 +596,17 @@ fn swordman_illusion() -> Result<()> {
             actor
                 .objects
                 .advance_on_map(now + 501, [0; 3], true, None)?;
+            // 4AAEDA 只有控制席在 PTL 到期时提出注销，观察席先停图形并保留迟到命中的身份。
+            assert_eq!(
+                actor.objects.instances.iter().any(|o| o.definition.index == 20037 && !o.dead),
+                actor.objects.remote
+            );
+        }
+        let removed = deliver_removals(&mut p, &mut peer)?;
+        assert_eq!(removed.iter().filter(|&&id| id == packet.identity).count(), 1);
+        assert_eq!(removed.iter().collect::<std::collections::BTreeSet<_>>().len(), removed.len());
+        assert!(deliver_removals(&mut p, &mut peer)?.is_empty());
+        for actor in [&p, &peer] {
             assert!(
                 !actor
                     .objects
@@ -1914,7 +1925,7 @@ fn swordman_grand_wave() -> Result<()> {
                 enter(actor, action, &[1, 0])?;
             }
             enter(actor, action, &[2, charge])?;
-            assert!(actor.runtime.skills.skills[&50].is_in_cool_time(0));
+            assert!(actor.runtime.skills.skills[&50].isInCoolTime(0));
         }
         let mut out = vec![];
         for now in (10..2000).step_by(10) {
@@ -2070,7 +2081,7 @@ fn swordman_grand_charge() -> Result<()> {
     assert_eq!(p.runtime.pending_request().unwrap().arguments, [2, 1010]);
     p.apply_local_notifications()?;
     assert_eq!(p.effects.motion_color, None);
-    assert!(p.runtime.skills.skills[&50].is_in_cool_time(start + 1010));
+    assert!(p.runtime.skills.skills[&50].isInCoolTime(start + 1010));
     assert_eq!(p.runtime.common_skills.wave_mark_count(), 1);
     check_sound(&p, "WAVE_CARVING", 1);
     check_sound(&p, "WAVE_CARVING_LOOP", 1);
@@ -2182,7 +2193,7 @@ fn swordman_thrust_input() -> Result<()> {
                 if locked && !shortcut {
                     assert_eq!(state, Action::DashAttack);
                     assert_eq!(p.usage.mp.value, before);
-                    assert!(!skill.is_in_cool_time(now));
+                    assert!(!skill.isInCoolTime(now));
                 } else {
                     assert_eq!(
                         state,
@@ -2190,7 +2201,7 @@ fn swordman_thrust_input() -> Result<()> {
                         "{kind:?} at {now}"
                     );
                     assert!(p.usage.mp.value < before);
-                    assert!(skill.is_in_cool_time(now));
+                    assert!(skill.isInCoolTime(now));
                     assert!(!skill.enabled_for_state);
                 }
                 break;
@@ -2454,4 +2465,22 @@ fn swordman_guard_chronicle_contacts() -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// 控制席的发布表决定是否发送销毁。用同一双标识重投，确认观察席不会回送。
+fn deliver_removals(p: &mut PlayerCharacter, peer: &mut PlayerCharacter) -> Result<Vec<[u16; 2]>> {
+    use dnf_protocol::peer::{DESTROY_OBJECT, DestroyObjectPacket};
+    let mut messages = Vec::new();
+    p.objects.publish_removals(&mut messages)?;
+    let mut removed = Vec::new();
+    for msg in messages.iter().filter(|m| m.opcode == DESTROY_OBJECT) {
+        let id = DestroyObjectPacket::decode_body(&msg.body)?.0;
+        peer.objects.receive_destroy(id)?;
+        peer.objects.receive_destroy(id)?;
+        removed.push(id);
+    }
+    let mut replies = Vec::new();
+    peer.objects.publish_removals(&mut replies)?;
+    assert!(replies.iter().all(|m| m.opcode != DESTROY_OBJECT));
+    Ok(removed)
 }

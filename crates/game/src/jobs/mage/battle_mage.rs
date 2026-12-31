@@ -1,4 +1,13 @@
 //! CNMage 转职三。状态 24、25 与鞭挞、落花掌共用分派，按起手参数保留本次动作的所属技能。
+use crate::global::animation::{
+    CreateAnimation, GetCurrentFrameIndex, GetCustomAni, ProcAnimation, Rewind,
+};
+use crate::global::attack::{
+    GetCurrentAttackBonusRate, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
+};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::MageState;
 use crate::{
     character::{
@@ -49,7 +58,7 @@ pub(in crate::jobs) struct BattleMage {
 
 /// 按当前装备修正后的实际等级装入动作，装备切换后仍复查技能资格。
 fn learned(r: &CharacterRuntime, id: i32) -> bool {
-    r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+    GetSkillLevel(&r.skills, id) > 0
 }
 
 /// CHR 附加动作与攻击表分开登记，由公共角色入口处理当前武器层。
@@ -73,7 +82,7 @@ fn layer(
         &dnf_pvf::ani::Animation::parse_for_playback(&a.read(&path)?)?,
     )?;
     let index = effects.animations.len();
-    let mut animation = crate::animation::CNRDAnimation::new(clip.into(), now)?;
+    let mut animation = CreateAnimation(clip.into(), now)?;
     animation.detach_on_finish = detach_on_finish;
     effects.animations.push(EffectAnimation {
         variation: None,
@@ -93,8 +102,8 @@ fn layer(
 fn show(r: &CharacterRuntime, fx: &mut PlayerEffects, index: usize) -> Result<()> {
     let layer = &mut fx.animations[index];
     let now = r.resources.now_ms;
-    layer.animation.restart(now)?;
-    layer.animation.advance(now)?;
+    Rewind(&mut layer.animation, now)?;
+    ProcAnimation(&mut layer.animation, now)?;
     layer.attached = true;
     Ok(())
 }
@@ -102,13 +111,13 @@ fn show(r: &CharacterRuntime, fx: &mut PlayerEffects, index: usize) -> Result<()
 /// 7487C5、745080 共用的等级列二，先加百分数再转回单精度。
 fn speed(r: &CharacterRuntime, skill: i32, m: &mut SkillModifierChain) -> f32 {
     let s = &r.skills.skills[&skill];
-    (1. + f64::from(s.level_data(2, s.level, Some(m))) * f64::from(0.01f32)) as f32
+    (1. + f64::from(GetLevelData(s, 2, s.level, Some(m))) * f64::from(0.01f32)) as f32
 }
 
 /// 按原按键向量发出状态，观察席只依据 05 通知推进阶段。
 fn phase(r: &mut CharacterRuntime, state: CharacterState, args: Vec<i32>) {
-    if r.controlling {
-        r.queue.request(state, args, 0, true, false);
+    if IsMyControlObject(r) {
+        AddSetStatePacketActiveObject(&mut r.queue, state, args, 0, true);
     }
 }
 
@@ -183,12 +192,12 @@ impl BattleMage {
             && input.match_skill(69)?.is_some()
             && input.use_skill(69, SkillUseOptions::STANDARD)?
         {
-            return Ok(queue.request(
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
                 CharacterState::for_job(MageState::DragonSpear),
                 vec![0],
                 0,
                 true,
-                false,
             ));
         }
         if basic::ground_skill_allowed(c) || c.state.job::<MageState>() == Some(MageState::Thrust) {
@@ -229,11 +238,10 @@ impl BattleMage {
                 basic::begin_motion(r, 3, atk)?;
                 let s = &r.skills.skills[&13];
                 let a = &mut r.resources.motions.attack;
-                a.damage_bonus = a
-                    .damage_bonus
-                    .wrapping_add(s.attack_percent(0, Some(m)) - 100);
-                a.push_aside = s.level_data(1, s.level, Some(m));
-                a.lift_up = s.level_data(2, s.level, Some(m));
+                a.damage_bonus = GetCurrentAttackBonusRate(a)
+                    .wrapping_add(GetAttackBonusRate(s, 0, Some(m)) - 100);
+                SetCurrentAttacknBackForce(a, GetLevelData(s, 1, s.level, Some(m)));
+                SetCurrentAttacknUpForce(a, GetLevelData(s, 2, s.level, Some(m)));
                 super::melee::Melee::stop(r, 2, 1.)?;
                 basic::finish_motion(r, e)?;
                 r.resources.play("WZ_SWING_READY");
@@ -261,7 +269,7 @@ impl BattleMage {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         r.resources.attack_motion = None;
-        let state = r.action.state.job::<MageState>();
+        let state = GetState(&r.action).job::<MageState>();
         // 状态 24、25 的编号会重用。共享入口换成鞭挞或普通落花掌时也必须卸掉上次的附层。
         let motion = r.resources.current_motion().map(|(body, _)| body.index);
         if self.swinging && (state != Some(MageState::Swing) || motion != Some(3)) {
@@ -312,13 +320,9 @@ impl BattleMage {
             return Ok(());
         };
         if self.swinging {
-            if body.frame >= 3 && !self.swung {
+            if GetCurrentFrameIndex(&body) >= 3 && !self.swung {
                 let i = self.swing.context("missing Swing layer")?.1;
-                let key = r
-                    .resources
-                    .motions
-                    .body_motion(ActionMotion::Extra, 3)
-                    .context("missing Swing body")?;
+                let key = GetCustomAni(&r.resources.motions, 3).context("missing Swing body")?;
                 let extent = r.resources.motions.weapon_attack_extent(key, 3, false);
                 fx.animations[i].scale = extent as f32 * 0.005154639_f32;
                 show(r, fx, i)?;
@@ -342,11 +346,11 @@ impl BattleMage {
         position: [i32; 3],
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        match r.action.state.job::<MageState>() {
-            Some(MageState::Thrust) if r.controlling => {
+        match GetState(&r.action).job::<MageState>() {
+            Some(MageState::Thrust) if IsMyControlObject(r) => {
                 for id in [12, 14, 13] {
                     if let Some(s) = r.skills.skills.get_mut(&id) {
-                        s.set_enabled_for_state(true, &mut r.checker)?;
+                        s.setCommandEnable(true, &mut r.checker)?;
                     }
                 }
             }
@@ -357,7 +361,7 @@ impl BattleMage {
                     world.outputs.push((
                         0,
                         r.position(),
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                         crate::action::Command::Shake(shake),
                     ));
                 }

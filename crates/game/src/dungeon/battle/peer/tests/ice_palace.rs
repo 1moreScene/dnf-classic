@@ -404,8 +404,8 @@ fn white_land_amazones_follow_up() -> Result<()> {
         score: &mut battle.score,
     };
     let motions = &mut local.runtime.resources.motions;
-    motions.select_body(motions.body_motion(ActionMotion::DamageDown, 0))?;
-    let last = motions.current().unwrap().1.clip.frames.len() as i32 - 1;
+    motions.setCurrentAnimation(motions.body_motion(ActionMotion::DamageDown, 0))?;
+    let last = motions.getCurrentAnimation().unwrap().1.clip.frames.len() as i32 - 1;
     local.runtime.action.state = CharacterState::Damage;
     m.control.target = Some(Key::Character([0x111, 11]));
     for (n, (dx, dy, frame, draw, ok)) in [

@@ -38,16 +38,16 @@ fn main() -> Result<()> {
         let offsets: Vec<_> = case
             .frame_times
             .into_iter()
-            .map(|index| animation.frame_time_ms(index))
+            .map(|index| animation.GetFrameStartTime(index))
             .collect();
         let mut states = Vec::new();
         for operation in case.operations {
             let entered = match operation {
                 Operation::ChangeSpeed { now_ms, speed } => {
-                    animation.change_speed(speed, now_ms)?
+                    animation.setSpeedRate(speed, now_ms)?
                 }
                 Operation::Advance { now_ms } => animation.advance(now_ms)?,
-                Operation::Pause { now_ms, paused } => animation.set_paused(paused, now_ms)?,
+                Operation::Pause { now_ms, paused } => animation.SetPause(paused, now_ms)?,
                 Operation::SeekElapsed { now_ms, elapsed_ms } => {
                     animation.seek_elapsed(elapsed_ms, now_ms)?
                 }
@@ -63,7 +63,7 @@ fn main() -> Result<()> {
             };
             states.push(
                     json!({"speed_bits": animation.speed_percent.to_bits(), "frame":animation.frame,"finished":animation.finished,
-                "loop_remaining":animation.loop_remaining,"start":animation.frame_start_ms,
+                "loop_remaining":animation.getRangeLoopCount(),"start":animation.frame_start_ms,
                 "end":animation.frame_end_ms,"entered":entered}),
             );
         }

@@ -89,7 +89,7 @@ fn main() -> Result<()> {
             match operation {
                 Operation::Parameters { axis, setting } => {
                     case.movement
-                        .set_axis_parameters(axis, setting, &mut case.physics)?
+                        .SetStaticMoveInfo(axis, setting, &mut case.physics)?
                 }
                 Operation::Directions { directions, force } => case.movement.set_directions(
                     directions,
@@ -101,7 +101,7 @@ fn main() -> Result<()> {
                     sources,
                     fixed_rates,
                     multipliers,
-                } => case.movement.set_rates(
+                } => case.movement.SetStaticSpeedInfo(
                     sources,
                     fixed_rates,
                     multipliers,

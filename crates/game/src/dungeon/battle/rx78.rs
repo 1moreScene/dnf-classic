@@ -1,4 +1,7 @@
 //! CNRobotRX78 7BAAA0，怪物来源的 60002 沿用 7CC150 初值，碰撞和伤害由 22214 独立处理。
+use crate::global::animation::{GetFrameStartTime, IsEnd};
+use crate::global::motion::{SetVelocity, SetZVelocity};
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
     jobs::gunner::{ordnance::Robot,mechanic::{is_robot,robots::Model}},
@@ -51,7 +54,7 @@ impl Parameters {
             explosion: Arc::new(ObjectDefinition::load(pvf, id.into())?),
             viper:(index==60004).then(||super::mechanic::Viper::load(pvf)).transpose()?,
             quake: EffectClip::load(pvf, "passiveobject/common/animation/earthquake.ani")?,
-            debris: GraphicSource::load(pvf, ptl)?,
+            debris: crate::global::particle::CreateParticleCreater(pvf, ptl)?,
         })
     }
 }
@@ -155,22 +158,22 @@ impl Monster {
     }
 
     /// 7D382A 与 7CD71A 按相同初速度、重力和帧时长开始起跳。
-    pub(super) fn start_robot_jump(&mut self)->Result<()> {
-            self.native
-                .sounds
-                .extend(["ROBOT_EX_SET", "ROBOT_EX_READY"]);
-            let gravity = BASE_GRAVITY + self.reaction.map_adjustment;
-            let mut motion = self.attack_physics();
-            motion.set_acceleration(2, gravity)?;
-            motion.set_velocity(0, if self.right { 225. } else { -225. })?;
-            // 522BB0 取 AD6F00 返回的前三帧总时长的一半，以重力反推初速。
-            if let Some(v) = crate::physics::control::vertical_time_velocity(
-                gravity,
-                self.animation.frame_time_ms(3) / 2,
-            ) {
-                motion.set_velocity(2, v)?;
-            }
-            self.attack_motion.axes = Some(motion.axes);
+    pub(super) fn start_robot_jump(&mut self) -> Result<()> {
+        self.native
+            .sounds
+            .extend(["ROBOT_EX_SET", "ROBOT_EX_READY"]);
+        let gravity = BASE_GRAVITY + self.reaction.map_adjustment;
+        let mut motion = self.attack_physics();
+        motion.set_acceleration(2, gravity)?;
+        SetVelocity(&mut motion, 0, if self.right { 225. } else { -225. })?;
+        // 522BB0 取 AD6F00 返回的前三帧总时长的一半，以重力反推初速。
+        if let Some(v) = crate::physics::control::vertical_time_velocity(
+            gravity,
+            GetFrameStartTime(&self.animation, 3) / 2,
+        ) {
+            SetZVelocity(&mut motion, v)?;
+        }
+        self.attack_motion.axes = Some(motion.axes);
         Ok(())
     }
 
@@ -243,7 +246,7 @@ impl Monster {
         if party.controller && attacking {
             self.advance_robot_jump(map,now,dt)?;
         }
-        if !expired && !self.animation.finished || !party.controller {
+        if !expired && !IsEnd(&self.animation) || !party.controller {
             return Ok(());
         }
         let pos = self.robot_explosion_position(attacking);
@@ -257,23 +260,23 @@ impl Monster {
     }
 
     /// 7D3CCA 和 7CDB90 以第三帧为界停止横向运动。
-    pub(super) fn advance_robot_jump(&mut self,map:&CNRDMap,now:i32,dt:i32)->Result<()> {
-            // 大帧跨越第 3 帧时只让前一段保持平移，后半段继续积分高度。
-            let elapsed = now.wrapping_sub(self.attack_motion.started).max(0);
-            let dt = dt.min(elapsed);
-            let stop = self.animation.frame_time_ms(3);
-            let moving = (stop - (elapsed - dt)).clamp(0, dt);
-            if moving > 0 {
-                self.fly(map, moving)?;
-            }
-            if elapsed >= stop
-                && let Some(axes) = &mut self.attack_motion.axes
-            {
-                axes[0].velocity = 0.;
-            }
-            if dt > moving {
-                self.fly(map, dt - moving)?;
-            }
+    pub(super) fn advance_robot_jump(&mut self, map: &CNRDMap, now: i32, dt: i32) -> Result<()> {
+        // 大帧跨越第 3 帧时只让前一段保持平移，后半段继续积分高度。
+        let elapsed = now.wrapping_sub(self.attack_motion.started).max(0);
+        let dt = dt.min(elapsed);
+        let stop = GetFrameStartTime(&self.animation, 3);
+        let moving = (stop - (elapsed - dt)).clamp(0, dt);
+        if moving > 0 {
+            self.fly(map, moving)?;
+        }
+        if elapsed >= stop
+            && let Some(axes) = &mut self.attack_motion.axes
+        {
+            axes[0].velocity = 0.;
+        }
+        if dt > moving {
+            self.fly(map, dt - moving)?;
+        }
         Ok(())
     }
 
@@ -352,7 +355,7 @@ impl Apc {
     pub(super) fn pending_robot(&self,p:&SummonPacket)->Option<(Robot,Option<Robot>)>{
         let [row]=p.monsters.as_slice() else{return None};
         if self.unsummoning() || p.source!=self.identity() || p.team!=self.team {return None}
-        let o=self.player.ordnance.as_ref()?;
+        let o=self.player.gunner_actions.ordnance.as_ref()?;
         let robot=if row.action==1 {o.mechanic.crisis.get()?}else{o.pending.get()?};
         Some((robot,robot.accepts(p)?))
     }
@@ -434,7 +437,7 @@ fn mechanic_crisis_peer_packet() -> Result<()> {
     p.receive_skill_use(&SkillUseNotification {
         skill: 42, level: 1, remaining_mp: p.usage.mp.value, run_skill_hooks: false,
     })?;
-    let viewer = p.ordnance.as_ref().unwrap().mechanic.crisis.get().context("missing crisis authorization")?;
+    let viewer = p.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.get().context("missing crisis authorization")?;
     let mut owner_robot = viewer;
     owner_robot.origin[0] += 3;
     owner_robot.origin[1] -= 1;
@@ -489,7 +492,7 @@ impl Battle {
         player: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
-        let Some(o) = player.ordnance.as_ref() else {
+        let Some(o) = player.gunner_actions.ordnance.as_ref() else {
             return Ok(());
         };
         let source = [0x111, self.local_actor()];
@@ -513,7 +516,7 @@ impl Battle {
             }
         }
         // 703920 的 DD4D28 表与直接来源共同确定三十只的上限。
-        player.ordnance.as_mut().unwrap().robots = self
+        player.gunner_actions.ordnance.as_mut().unwrap().robots = self
             .monsters
             .iter()
             .filter(|m| {
@@ -530,8 +533,8 @@ impl Battle {
         for index in 0..self.apcs.len() {
             let a=&self.apcs[index];
             if a.acknowledged || a.unsummoning() || a.master!=Some(self.local_actor())
-                || !a.player.runtime.controlling || a.player.runtime.hp.dead {continue}
-            let Some(o)=a.player.ordnance.as_ref() else{continue};
+                || !IsMyControlObject(&a.player.runtime) || a.player.runtime.hp.dead {continue}
+            let Some(o)=a.player.gunner_actions.ordnance.as_ref() else{continue};
             let owner=a.identity();
             let team=a.team;
             let batch=[o.pending.get(),o.mechanic.crisis.get()];
@@ -543,7 +546,7 @@ impl Battle {
                     self.summon(pvf,map,player,robot.packet(owner,team,[u16::MAX;2],dy),now)?;
                 }
             }
-            let o=self.apcs[index].player.ordnance.as_mut().unwrap();
+            let o=self.apcs[index].player.gunner_actions.ordnance.as_mut().unwrap();
             o.pending.set(None);
             o.mechanic.crisis.set(None);
             o.robots=self.monsters.iter().filter(|m|!m.acknowledged && m.source()==Some(owner)
@@ -580,7 +583,7 @@ impl Battle {
         let [x, y, z] = m.position();
         // 04 可能仍在起跳位置，横向差额至多为本次起跳至第三帧的行程。
         let offset = pos[0] - if m.right { 38 } else { -38 };
-        let travel = (225 * m.animation.frame_time_ms(3) + 999) / 1000;
+        let travel = (225 * GetFrameStartTime(&m.animation, 3) + 999) / 1000;
         let valid = if m.info.monster_index==60002 && matches!(m.state, State::Attack(_)) {
             pos[1] == y && (pos[2] == 20 || pos[2] == z + 20) && (offset - x).abs() <= travel
         } else {

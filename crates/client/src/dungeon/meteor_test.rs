@@ -174,8 +174,8 @@ pub(super) fn place_attack(assets: &Assets, active: &mut ActiveCharacter, [x, y]
     let key = motions
         .body_motion(ActionMotion::NormalAttack, 0)
         .context("normal motion")?;
-    motions.select_body(Some(key))?;
-    let frames = motions.current().unwrap().1.clip.frames.len();
+    motions.setCurrentAnimation(Some(key))?;
+    let frames = motions.getCurrentAnimation().unwrap().1.clip.frames.len();
     let mut placed = false;
     for i in 0..frames {
         motions.seek_frame(i.try_into()?, 0)?;
@@ -332,7 +332,7 @@ fn check_sunslasher_hit(right: bool) -> Result<()> {
     };
     scene.update_auras(&mut active, &assets.pvf, 0)?;
     scene.equipment_skills(&mut active, &assets.pvf, 0)?;
-    assert!(active.player.runtime.queue.request(
+    assert!(active.player.runtime.queue.addSetStatePacket(
         CharacterState::NormalAttack,
         vec![0],
         1,

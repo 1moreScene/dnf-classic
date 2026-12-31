@@ -1,10 +1,18 @@
 //! 713C80…715DB5 的双枪极舞刃。角色附加对象、动作阶段、定点子弹分别拥有寿命与命中表。
+use crate::global::animation::{
+    CreateAnimation, GetCurrentAnimation, GetDelaySum, ProcAnimation, Rewind,
+};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::effects::flashScreen;
+use crate::global::motion::{GetOppositeDirection, SetZVelocity};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::GunnerState as G;
 use crate::{
-    animation::{AnimationClip, CNRDAnimation},
+    animation::AnimationClip,
     character::{
         StateRequest, StateRequestQueue,
-        action_effects::{FlashScreen, FrameAfterimageParameters, FrameAfterimages},
+        action_effects::{FlashScreen, FrameAfterimageParameters},
         action_entry::{ActionEntryEnvironment, ActionEntryRequest, CommonActionState},
         actions::{CommonActionControl, CommonCommandMatches},
         charge::{ChargeInput, ChargeTime, SkillHold},
@@ -32,7 +40,7 @@ use G::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::{SkillEffectPacket, StationaryObjectPacket};
-use dnf_pvf::{Archive, ani::Animation, equipment::ChangeStatus, sd::Document};
+use dnf_pvf::{Archive, ani::Animation, sd::Document};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -41,7 +49,7 @@ mod advance;
 mod control;
 mod objects;
 pub(in crate::jobs) use control::handles;
-const ID: i32 = 100;
+pub(in crate::jobs) const ID: i32 = 100;
 const ROOT: &str = "character/gunner/effect/animation/attwingunblade/";
 const KNIFE_LAYERS: [usize; 4] = [5, 5, 3, 3]; // DD4D7C
 const GUN_POSES: [&str; 9] = [
@@ -92,11 +100,7 @@ pub(in crate::jobs) struct TwinGunblade {
 
 /// 角色固定伤害走 4D9B00/562760，使用当前模式和装备修正后的实际等级。
 fn damage(r: &Runtime, m: &mut SkillModifierChain, col: i32) -> Result<i32> {
-    Ok(r.skills
-        .skills
-        .get(&ID)
-        .context("missing TwinGunblade")?
-        .fixed_damage(col, Some(m)))
+    Ok(crate::global::skill::GetPower(GetSkill(&r.skills, ID).context("missing TwinGunblade")?, col, Some(m)))
 }
 
 /// 6FE1A0 在技能使用通知落地时覆盖三种派生技能的冷却，不改动 SKL。
@@ -110,7 +114,7 @@ pub(in crate::jobs) fn cooldown(r: &Runtime, m: &mut SkillModifierChain, id: i32
         7 => 4,
         _ => return None,
     };
-    Some(r.skills.skills.get(&ID)?.static_data(col, Some(m)))
+    Some(crate::global::skill::GetIntData(GetSkill(&r.skills, ID)?, col, Some(m)))
 }
 
 impl TwinGunblade {
@@ -171,7 +175,7 @@ impl TwinGunblade {
             slots.insert(key, e.animations.len());
             e.animations.push(EffectAnimation {
                 path,
-                animation: CNRDAnimation::new(clip, now)?,
+                animation: CreateAnimation(clip, now)?,
                 attached: false,
                 offset: [0; 2],
                 layer: 1,
@@ -253,13 +257,13 @@ impl TwinGunblade {
 
     /// 70CD52 退出必杀时结束变身。其他动作仅撤销自己的附层、吸附名单和发射准备。
     pub(in crate::jobs) fn leave(&mut self, r: &mut Runtime, e: &mut PlayerEffects, next: C) {
-        let prior = r.action.state.job::<G>();
-        if prior == Some(TwinFinish) && next != r.action.state || next == C::Dead {
+        let prior = GetState(&r.action).job::<G>();
+        if prior == Some(TwinFinish) && next != GetState(&r.action) || next == C::Dead {
             r.common_skills.remove_effect(ID);
             if let Some(frames) = &mut e.frame_afterimages
                 && prior == Some(TwinFinish)
             {
-                frames.stop();
+                frames.endCreateSpectrum();
             }
             self.clear_shade(e, None);
         }
@@ -318,7 +322,7 @@ impl TwinGunblade {
         }
         if active
             && self.viewer
-            && r.action.state.job::<G>() != Some(TwinFinish)
+            && GetState(&r.action).job::<G>() != Some(TwinFinish)
             && self.shade.is_none()
         {
             let now = r.resources.now_ms;
@@ -331,7 +335,7 @@ impl TwinGunblade {
                 layer: dnf_pvf::town::Layer::Bottom,
             };
             self.shade = Some(shade);
-            e.flash_screen(false, shade);
+            flashScreen(e, false, shade);
         }
         Ok(())
     }
@@ -348,10 +352,10 @@ impl TwinGunblade {
         let fx = &mut e.animations[self.slots[name]];
         fx.layer = layer;
         fx.offset = offset;
-        fx.animation.restart(r.resources.now_ms)?;
+        Rewind(&mut fx.animation, r.resources.now_ms)?;
         fx.animation
-            .change_speed(r.resources.animation_percent, r.resources.now_ms)?;
-        fx.animation.advance(r.resources.now_ms)?;
+            .setSpeedRate(r.resources.animation_percent, r.resources.now_ms)?;
+        ProcAnimation(&mut fx.animation, r.resources.now_ms)?;
         fx.attached = true;
         Ok(())
     }
@@ -386,7 +390,7 @@ impl TwinGunblade {
         for (axis, (straight_speed, diagonal_speed)) in
             [(143, 119), (114, 95)].into_iter().enumerate()
         {
-            r.movement.set_axis_parameters(
+            r.movement.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters: MovementAxisParameters {
@@ -400,8 +404,8 @@ impl TwinGunblade {
                 &mut r.physics,
             )?;
         }
-        let factor = r.skills.skills[&ID].static_data(12, Some(m)) as f32 * 0.01;
-        r.movement.set_rates(
+        let factor = GetIntData(&r.skills.skills[&ID], 12, Some(m)) as f32 * 0.01;
+        r.movement.SetStaticSpeedInfo(
             [1, 1],
             [1000; 2],
             [factor; 2],
@@ -418,12 +422,12 @@ impl TwinGunblade {
         g: G,
         args: &[i32],
     ) -> Result<()> {
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let [x, y] = r.resources.input_directions;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [D::Stopped; 2])?;
         r.movement
-            .set_rates([3, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([3, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         let value = |name: &str| self.sd.int(&format!("tb {name}"));
         match g {
             TwinGun if self.phase == 0 => self.moving_gun(r, m)?,
@@ -445,16 +449,13 @@ impl TwinGunblade {
                 basic::directions(r, [facing, y])?;
                 if g == TwinDashGun {
                     let gravity = value("dash attack gun gravity")?;
-                    r.action.set_gravity(
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         gravity,
                         &mut r.physics,
                         &mut r.resources,
                     )?;
-                    let half = r
-                        .resources
-                        .motions
-                        .current()
+                    let half = GetCurrentAnimation(&r.resources.motions)
                         .context("missing dash motion")?
                         .1
                         .clip
@@ -462,17 +463,19 @@ impl TwinGunblade {
                         / 2;
                     let v = crate::physics::control::vertical_time_velocity(gravity, half)
                         .context("invalid dash gravity")?;
-                    r.physics.set_velocity(2, v)?;
+                    SetZVelocity(&mut r.physics, v)?;
                 }
             }
             TwinJumpKnife => {
                 basic::decelerate(r, 0, value("jump attack knife x velocity")?, 0)?;
                 basic::directions(r, [facing, D::Stopped])?;
-                r.physics
-                    .set_velocity(2, value("jump attack knife z velocity")? as f32)?;
+                SetZVelocity(
+                    &mut r.physics,
+                    value("jump attack knife z velocity")? as f32,
+                )?;
             }
             TwinJumpGun => {
-                let speed = if x == facing.opposite() {
+                let speed = if x == GetOppositeDirection(facing) {
                     value("jump attack gun x velocity1")?
                 } else if x == D::Stopped {
                     value("jump attack gun x velocity2")?
@@ -480,15 +483,14 @@ impl TwinGunblade {
                     0
                 };
                 basic::decelerate(r, 0, speed, 0)?;
-                basic::directions(r, [facing.opposite(), D::Stopped])?;
-                r.action.set_gravity(
+                basic::directions(r, [GetOppositeDirection(facing), D::Stopped])?;
+                r.action.SetZAccel(
                     GravityMode::Explicit,
                     value("jump attack gun gravity")?,
                     &mut r.physics,
                     &mut r.resources,
                 )?;
-                r.physics
-                    .set_velocity(2, value("jump attack gun z velocity")? as f32)?;
+                SetZVelocity(&mut r.physics, value("jump attack gun z velocity")? as f32)?;
             }
             TwinSomersault => {
                 let (v, gravity) = if self.phase == 0 {
@@ -503,13 +505,13 @@ impl TwinGunblade {
                         value("sumersault gravity")?,
                     )
                 };
-                r.action.set_gravity(
+                r.action.SetZAccel(
                     GravityMode::Explicit,
                     gravity,
                     &mut r.physics,
                     &mut r.resources,
                 )?;
-                r.physics.set_velocity(2, v as f32)?;
+                SetZVelocity(&mut r.physics, v as f32)?;
             }
             _ => {}
         }
@@ -549,26 +551,27 @@ impl TwinGunblade {
         };
         basic::begin_extra(r, motion, attack.map(|(a, _)| self.attacks[a - 10]))?;
         if let Some((_, col)) = attack {
-            r.resources.motions.attack.damage = damage(r, m, col)? as f32;
+            let power = damage(r, m, col)? as f32;
+            SetCurrentAttackPower(&mut r.resources.motions.attack, power);
         }
         self.motion(r, m, g, args)?;
         basic::finish_motion(r, entry)?;
-        let skill = r.skills.skills.get(&ID).context("missing TwinGunblade")?;
+        let skill = GetSkill(&r.skills, ID).context("missing TwinGunblade")?;
         match g {
             TwinStart => {
                 let changes = [10, 11, 27]
                     .into_iter()
                     .enumerate()
-                    .map(|(i, kind)| ChangeStatus {
+                    .map(|(i, kind)| crate::global::status::CreateChangeStatus(
                         kind,
-                        percent: false,
-                        value: skill.level_data(i as i32, skill.level, Some(m)) as f32,
-                    })
+                        false,
+                        GetLevelData(skill, i as i32, skill.level, Some(m)) as f32,
+                    ))
                     .collect();
                 r.common_skills.timed_changes(
                     ID,
                     r.resources.now_ms,
-                    skill.static_data(0, Some(m)),
+                    GetIntData(skill, 0, Some(m)),
                     changes,
                 );
                 self.active = true;
@@ -591,7 +594,7 @@ impl TwinGunblade {
                 ranger_rapid::body(r, e, gun, 0, ranger_rapid::WalkTime::Elapsed(0))?;
                 self.gun_pose(r, e, 0, ranger_rapid::WalkTime::Elapsed(0))?;
                 // 5C37C0 由控制席发一次，观察席的发射时刻由对应 1A 到达时设置。
-                if r.controlling {
+                if IsMyControlObject(r) {
                     self.schedule(r, 0)?;
                 }
                 r.resources.play("FG_TWINGUN_SHOT");
@@ -614,7 +617,7 @@ impl TwinGunblade {
                 } else {
                     self.layers(r, e, "throwgun2-", &[1, -1, 2, 2, 2])?;
                     e.animations[self.slots["throwgun2-5"]].offset = [0, -104];
-                    self.force = Some([7, 5, 6].map(|i| skill.static_data(i, Some(m))));
+                    self.force = Some([7, 5, 6].map(|i| GetIntData(skill, i, Some(m))));
                 }
             }
             TwinHawk => self.layers(r, e, "gunhawk", &[1, -1, 2])?,
@@ -622,7 +625,7 @@ impl TwinGunblade {
                 0 => {
                     self.presses.reset(r.resources.now_ms);
                     self.rapid = 0;
-                    e.frame_afterimages = Some(FrameAfterimages::new(FrameAfterimageParameters {
+                    e.frame_afterimages = Some(crate::global::animation::SetParameterOcularSpectrum(FrameAfterimageParameters {
                         duration: 100,
                         interval: 40,
                         rgb_ms: 100,
@@ -632,21 +635,14 @@ impl TwinGunblade {
                 }
                 1 | 2 => {
                     self.rapid += 1;
-                    let count = skill.static_data(16, Some(m));
+                    let count = GetIntData(skill, 16, Some(m));
                     ensure!(count > 0, "invalid TwinGunblade hit count");
-                    let clock = &r
-                        .resources
-                        .motions
-                        .current()
+                    let clock = &GetCurrentAnimation(&r.resources.motions)
                         .context("missing rapid motion")?
                         .1;
-                    self.timer.configure(
-                        clock.scaled_duration_ms() / count,
-                        count - 1,
-                        true,
-                        false,
-                    );
-                    self.timer.start(0);
+                    self.timer
+                        .setParameter(GetDelaySum(clock) / count, count - 1, true, false);
+                    self.timer.resetInstant(0);
                     if n == 1 {
                         self.start_rapid_layers(e, r.resources.now_ms)?;
                     }

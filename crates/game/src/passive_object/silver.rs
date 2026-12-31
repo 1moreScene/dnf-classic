@@ -1,4 +1,6 @@
 //! 679B30 的弹体接触。4FA3A0 的创建者取 +2B4，方向和发包控制域仍来自触发物件。
+use crate::global::animation::SetfRotateAngle;
+use crate::global::object::GetXPos;
 use super::temporary::CNTemporaryHitData;
 use super::*;
 use crate::collision::CollisionBox;
@@ -191,7 +193,7 @@ impl PassiveObject {
 
     /// 67924B、679DCB 发出的 ANI 拥有自己的时钟，复制弹道角并保留相对受体的位移。
     pub(super) fn finish_arrow(&mut self, now: i32) -> Result<()> {
-        let x = self.position()[0];
+        let x = GetXPos(self);
         let Some(arrow) = &mut self.gunner_arrow else {
             return Ok(());
         };
@@ -202,8 +204,11 @@ impl PassiveObject {
             } else {
                 self.motion.right
             };
-            let mut effect = arrow.clip.independent(now, position, right)?;
-            effect.animation.rotation = self.gunner_rotation.unwrap_or_default();
+            let mut effect = arrow.clip.CreateDrawOnlyObject(now, position, right)?;
+            SetfRotateAngle(
+                &mut effect.animation,
+                self.gunner_rotation.unwrap_or_default(),
+            );
             if let Some((id, base)) = target {
                 effect.follow_target = Some(id);
                 effect.follow_offset = Some(std::array::from_fn(|i| position[i] - base[i]));

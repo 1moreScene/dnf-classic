@@ -1,4 +1,10 @@
 //! 6F0981、6E8C88 和 6EC9B0：旋风腿主体及两层缓存共用周期和公共命中历史。
+use crate::global::animation::CurrentAnimationProc;
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackeDamageAct};
+use crate::global::motion::SetZVelocity;
+use crate::global::object::{GetDirection, GetState, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::FighterState;
 use crate::{
     character::{
@@ -113,18 +119,17 @@ impl WhirlwindKick {
             "invalid WhirlwindKick arguments"
         );
         basic::begin_motion(r, 18, self.attack)?;
-        let skill = r
-            .skills
-            .skills
-            .get(&58)
+        let skill = GetSkill(&r.skills, 58)
             .filter(|s| s.level > 0)
             .context("unlearned WhirlwindKick")?;
-        r.resources.motions.attack.damage_bonus =
-            skill.attack_percent(0, Some(modifier)).wrapping_sub(100);
-        let repeats = skill.level_data(1, skill.level, Some(modifier));
+        SetCurrentAttackBonusRate(
+            &mut r.resources.motions.attack,
+            GetAttackBonusRate(skill, 0, Some(modifier)).wrapping_sub(100),
+        );
+        let repeats = GetLevelData(skill, 1, skill.level, Some(modifier));
         for axis in 0..2 {
-            let speed = skill.static_data(axis as i32, Some(modifier));
-            r.movement.set_axis_parameters(
+            let speed = GetIntData(skill, axis as i32, Some(modifier));
+            r.movement.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters: MovementAxisParameters {
@@ -138,15 +143,15 @@ impl WhirlwindKick {
                 &mut r.physics,
             )?;
         }
-        basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+        basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         // 6F0B38 在设置最低高度之前记录 +36A0，供柔化肌肉的地面分支读取。
-        self.from_ground = r.position()[2] == 0;
+        self.from_ground = GetZPos(r) == 0;
         r.physics.axes[2].position = r.physics.axes[2].position.max(30.);
-        r.physics.set_velocity(2, 0.)?;
+        SetZVelocity(&mut r.physics, 0.)?;
         r.action
-            .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
+            .SetZAccel(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, request)?;
         let duration = r
             .resources
@@ -176,43 +181,40 @@ impl WhirlwindKick {
         effects: &mut PlayerEffects,
         jump: bool,
     ) -> Result<()> {
-        if !Self::handles(r.action.state) {
+        if !Self::handles(GetState(&r.action)) {
             return Ok(());
         }
         let timer = self.timer.as_mut().context("missing WhirlwindKick timer")?;
         // 原 +50 与状态钟同受命中暂停冻结；只使用相对差值，不借未冻结的通知 +20 钟。
-        let now = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms);
+        let now = r.resources.GetStateTimer();
         let mut finished = false;
-        if timer.check(now) {
-            if timer.count() == timer.limit() {
+        if timer.isOnEvent(now) {
+            if timer.count() == timer.getEventMaxCount() {
                 finished = true;
             } else {
                 r.resources.motions.restart(r.resources.now_ms)?;
-                r.resources.motions.advance(r.resources.now_ms)?;
+                CurrentAnimationProc(&mut r.resources.motions, r.resources.now_ms)?;
                 effects.attach_melee_range(r, 1., [0; 2], self.layers..self.layers + 2)?;
                 r.resources.motions.hit_history.reset_for_attack();
-                if timer.count() == timer.limit().wrapping_sub(1) {
-                    r.resources.motions.attack.damage_reaction = 2;
+                if timer.count() == timer.getEventMaxCount().wrapping_sub(1) {
+                    SetCurrentAttackeDamageAct(&mut r.resources.motions.attack, 2);
                 }
             }
         }
-        if r.controlling && (finished || jump) {
-            r.queue.request(
+        if IsMyControlObject(r) && (finished || jump) {
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::Jump,
                 JumpPhase::Airborne.arguments(JumpMode::Normal, 50),
                 0,
                 r.controlling,
-                false,
             );
         }
         Ok(())
     }
     /// 6DF460 的旋风腿分支每次攻击反馈都调用技能耐久请求，不另制造接触或伤害。
     pub(super) fn hit(r: &mut CharacterRuntime) {
-        if let Some(skill) = r.skills.skills.get(&58)
+        if let Some(skill) = GetSkill(&r.skills, 58)
             && let Some(rate) = skill.data.durability_decrease_rate
         {
             r.skill_wear(rate, skill.data.weapon_effect_type);

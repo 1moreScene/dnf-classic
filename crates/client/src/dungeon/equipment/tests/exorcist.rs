@@ -115,7 +115,7 @@ fn render(
             timings,
             "{}\t{}\t{}\t{}\t{}",
             full.width,
-            owner.player.weapon_sub_type(),
+            owner.player.getWeaponSubType(),
             phase,
             full_time.as_micros(),
             retained_time.as_micros()
@@ -123,7 +123,7 @@ fn render(
         full.save(&root.join(format!(
             "{}-{}-{phase}.png",
             full.width,
-            owner.player.weapon_sub_type()
+            owner.player.getWeaponSubType()
         )))?;
     }
     Ok(())
@@ -201,7 +201,7 @@ fn exorcist_party_weapon_touch() -> Result<()> {
                             .teleport(scene.world.collision_map(), [x + dx, y, 0])
                     );
                     if c.actor_id == 9 {
-                        assert_eq!(c.player.weapon_sub_type(), (i % 5) as i32);
+                        assert_eq!(c.player.getWeaponSubType(), (i % 5) as i32);
                         c.player.runtime.resources.facing = if mobile {
                             MovementDirection::Left
                         } else {

@@ -1,4 +1,5 @@
 //! 独立图形登记一次，创建者和接手的物件都能缩短其换动作的剩余时间。
+use crate::global::animation::GetAniFrameNumber;
 use super::*;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -42,7 +43,7 @@ impl Motion {
         position: [i32; 3],
         right: bool,
     ) -> Result<WorldAnimation> {
-        let mut fx = self.body.independent(now, position, right)?;
+        let mut fx = self.body.CreateDrawOnlyObject(now, position, right)?;
         self.attach(&mut fx, now)?;
         Ok(fx)
     }
@@ -85,7 +86,7 @@ impl WorldAnimation {
             created: now,
             elapsed: Arc::new(AtomicI32::new(i32::MAX)),
         };
-        self.animation.phase_end = self.animation.clip.frames.len().checked_sub(1);
+        self.animation.phase_end = GetAniFrameNumber(&self.animation).checked_sub(1);
         self.next_motion = Some(Box::new(NextMotion {
             deadline: deadline.clone(),
             motion,

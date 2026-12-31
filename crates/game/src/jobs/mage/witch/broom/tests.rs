@@ -62,7 +62,7 @@ fn press(p: &mut PlayerCharacter, id: i32, now: i32) -> Result<StateRequest> {
         .with_context(|| format!("missing request {id}"))?;
     p.apply_local_notifications()?;
     assert!(p.usage.mp.value < before, "skill {id}");
-    assert!(p.runtime.skills.skills[&id].is_in_cool_time(now));
+    assert!(p.runtime.skills.skills[&id].isInCoolTime(now));
     Ok(req)
 }
 
@@ -94,7 +94,7 @@ fn witch_broom_powder() -> Result<()> {
                 assert_eq!(atk.attack_type, 1);
                 assert!(atk.active_status.iter().any(|s| s.status == skill - 88));
                 assert_eq!(
-                    r.resources.motions.current().unwrap().0,
+                    r.resources.motions.getCurrentAnimation().unwrap().0,
                     r.resources
                         .motions
                         .body_motion(ActionMotion::Extra, 22)

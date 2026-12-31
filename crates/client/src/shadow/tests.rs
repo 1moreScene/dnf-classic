@@ -106,7 +106,7 @@ fn animation_flags() -> Result<()> {
         if index == 0 {
             clock.restart(0)?;
         }
-        clock.set_frame(index)?;
+        clock.setCurrentFrame(index)?;
         player.apply_game_frame(&clock)?;
         assert_eq!(player.shadow_override, Some(expected));
     }

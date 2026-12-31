@@ -1,4 +1,5 @@
 //! CNRDCharacterDeleteConfirmWindow（46）：原词条确认、鼠标定位与公共窗口、CNEdit 组合。
+use crate::global::window::SetEnableControl;
 use crate::{assets::Assets, dialog, font::Font, layout, scene::Scene};
 use anyhow::{Context, Result};
 use dnf_pvf::ui::{Control, Parameters, parameters::EditBox};
@@ -71,7 +72,7 @@ pub(super) fn build(
     )?;
     let first = scene.id(scene.modal_start)?;
     let close = scene.find("dialog-close")?;
-    scene.set_disabled(close, pending)?;
+    SetEnableControl(scene, close, !(pending))?;
     layout::styled_text(
         scene,
         assets,
@@ -133,7 +134,7 @@ pub(super) fn build(
     )?;
     scene.set_text(edit, "", font)?;
     scene.set_edit_color(edit, [255, 227, 171, 255])?;
-    scene.set_disabled(edit, pending)?;
+    SetEnableControl(scene, edit, !(pending))?;
     if !pending {
         scene.focus(Some(edit))?;
     }
@@ -146,7 +147,7 @@ pub(super) fn build(
         [x + (width - 2 * 57 + 1) / 2, y + height - 23],
         12,
     )?;
-    scene.set_disabled(ok, true)?;
+    SetEnableControl(scene, ok, false)?;
     let cancel = layout::numbered_button(
         scene,
         assets,
@@ -156,7 +157,7 @@ pub(super) fn build(
         [x + (width - 2 * 57 + 1) / 2 + 57, y + height - 23],
         12,
     )?;
-    scene.set_disabled(cancel, pending)?;
+    SetEnableControl(scene, cancel, !(pending))?;
     scene.register_window(
         first,
         u64::try_from(index)? + 1,
@@ -176,5 +177,5 @@ pub(super) fn sync(scene: &mut Scene, expected: &str, pending: bool) -> Result<(
             .as_ref()
             .is_some_and(|editor| editor.text == expected && editor.preedit.is_empty());
     let ok = scene.find("dialog-ok")?;
-    scene.set_disabled(ok, !enabled)
+    SetEnableControl(scene, ok, !(!enabled))
 }

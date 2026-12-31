@@ -1,4 +1,6 @@
 //! 首房角色对象按频道座次安装，对等通知只交给发送座位的角色。
+use dnf_game::global::object::{GetState, GetZPos, IsMyControlObject, getGrowType, getJob};
+use dnf_game::global::skill::GetSkill;
 use super::*;
 use dnf_protocol::{nudp::PeerMessage, party::Party, peer::*, player::PlayerData};
 use std::collections::BTreeMap;
@@ -225,7 +227,7 @@ impl DungeonScene {
         {
             return Ok(false);
         }
-        let growth = r.attributes.grow_type;
+        let growth = getGrowType(&r.attributes);
         // 耐久归零会重新安装 USERINFO1，保留原体力并同步用于重算的基础属性。
         let (_, document) =
             dnf_pvf::character::Document::for_job(&assets.pvf, member.view.character.job)?;
@@ -428,7 +430,7 @@ impl DungeonScene {
             let mut party = std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active));
             let Some(owner) = party.find(|m| m.actor_id == sender) else { return Ok(()) };
             // 自身受益不入队。收到 05 或 1A 就先更新远端上限，否则同批 0C 会被旧上限截掉。
-            if !owner.player.runtime.controlling {
+            if !IsMyControlObject(&owner.player.runtime) {
                 owner.projection.sync_maximum_bonus(&mut owner.player)?;
             }
             let Some((id, apply)) = owner.player.take_party_delivery(now) else { return Ok(()) };
@@ -1489,7 +1491,7 @@ impl DungeonScene {
             && let Some(actor)=std::iter::once(&mut local.player)
                 .chain(self.others.iter_mut().map(|m|&mut m.active.player))
                 .chain(self.combat.battle.apcs.iter_mut().map(|a|&mut a.player))
-                .find(|p0|p0.runtime.network_identity==Some(p.identity)&&p0.skill_environment.job==4)
+                .find(|p0|p0.runtime.network_identity==Some(p.identity)&&getJob(&p0.skill_environment)==4)
         {
             if !self.combat.battle.monsters.iter_mut().any(|m|m.accept_nirvana_kill(sender,p.identity)){
                 return Ok(false);
@@ -1520,14 +1522,19 @@ impl DungeonScene {
                 return self.combat.battle.receive_pause(sender, player, &packet, now);
             }
             (2, CHANGE_SKILL_EFFECT) => {
-                if matches!(message.body.get(4),Some(1|5|41|49|66|88)) {
-                    let source=[u16::from_le_bytes([message.body[0],message.body[1]]),
-                        u16::from_le_bytes([message.body[2],message.body[3]])];
-                    if source==identity && player.skill_environment.job==4 {
+                if matches!(message.body.get(4), Some(1 | 5 | 41 | 49 | 66 | 88)) {
+                    let source = [
+                        u16::from_le_bytes([message.body[0], message.body[1]]),
+                        u16::from_le_bytes([message.body[2], message.body[3]]),
+                    ];
+                    if source == identity && getJob(&player.skill_environment) == 4 {
                         return player.receive_exorcist_effect(&message.body);
                     }
-                    if source!=identity && let Some(a)=self.combat.battle.remote_apc(sender,source)
-                        && !a.unsummoning() && a.player.skill_environment.job==4 {
+                    if source != identity
+                        && let Some(a) = self.combat.battle.remote_apc(sender, source)
+                        && !a.unsummoning()
+                        && getJob(&a.player.skill_environment) == 4
+                    {
                         return a.player.receive_exorcist_effect(&message.body);
                     }
                 }
@@ -1543,14 +1550,19 @@ impl DungeonScene {
                     }
                 }
                 // 945CFC 用双标识查施法者，职业 4 才按祝福名单或 26 分段解读。
-                if matches!(message.body.get(4),Some(24|25|26|45)) {
-                    let source=[u16::from_le_bytes([message.body[0],message.body[1]]),
-                        u16::from_le_bytes([message.body[2],message.body[3]])];
-                    if source==identity && player.skill_environment.job==4 {
+                if matches!(message.body.get(4), Some(24 | 25 | 26 | 45)) {
+                    let source = [
+                        u16::from_le_bytes([message.body[0], message.body[1]]),
+                        u16::from_le_bytes([message.body[2], message.body[3]]),
+                    ];
+                    if source == identity && getJob(&player.skill_environment) == 4 {
                         return player.receive_priest_blessing(&message.body);
                     }
-                    if source!=identity && let Some(a)=self.combat.battle.remote_apc(sender,source)
-                        && !a.unsummoning() && a.player.skill_environment.job==4 {
+                    if source != identity
+                        && let Some(a) = self.combat.battle.remote_apc(sender, source)
+                        && !a.unsummoning()
+                        && getJob(&a.player.skill_environment) == 4
+                    {
                         return a.player.receive_priest_blessing(&message.body);
                     }
                 }
@@ -1574,36 +1586,48 @@ impl DungeonScene {
                 if message.body.get(4) == Some(&69)
                     && let Ok((header, shots)) = SkillEffectPacket::<0>::decode_shot_numbers(&message.body)
                 {
-                    if header.identity == identity && player.skill_environment.job == 2 {
+                    if header.identity == identity && getJob(&player.skill_environment) == 2 {
                         return Ok(player.receive_advanced_bullet(shots));
                     }
                     if let Some(apc) = self.combat.battle.remote_apc(sender, header.identity)
-                        && apc.player.skill_environment.job == 2
+                        && getJob(&apc.player.skill_environment) == 2
                     {
                         return Ok(!apc.unsummoning() && apc.player.receive_advanced_bullet(shots));
                     }
                 }
                 // 717A25、718018 与其它职业重号。只在角色类型与附加区都符合时分派。
-                if matches!(message.body.get(4),Some(43|50)) {
-                    let decoded=if message.body[4]==50 {
-                        SkillTargetPacket::decode_detonation(&message.body).map(|(p,at)|(p,Some(at)))
-                    }else{SkillTargetPacket::decode_body(&message.body).map(|p|(p,None))};
-                    if let Ok((p,point))=decoded {
-                        if p.identity==identity {
-                            if matches!(player.skill_environment.job, 2 | 5) {return Ok(player.receive_robot_command(p,point));}
-                        }else if let Some(apc)=self.combat.battle.remote_apc(sender,p.identity)
-                            && matches!(apc.player.skill_environment.job, 2 | 5) {
-                            return Ok(!apc.unsummoning() && apc.player.receive_robot_command(p,point));
+                if matches!(message.body.get(4), Some(43 | 50)) {
+                    let decoded = if message.body[4] == 50 {
+                        SkillTargetPacket::decode_detonation(&message.body)
+                            .map(|(p, at)| (p, Some(at)))
+                    } else {
+                        SkillTargetPacket::decode_body(&message.body).map(|p| (p, None))
+                    };
+                    if let Ok((p, point)) = decoded {
+                        if p.identity == identity {
+                            if matches!(getJob(&player.skill_environment), 2 | 5) {
+                                return Ok(player.receive_robot_command(p, point));
+                            }
+                        } else if let Some(apc) = self.combat.battle.remote_apc(sender, p.identity)
+                            && matches!(getJob(&apc.player.skill_environment), 2 | 5)
+                        {
+                            return Ok(
+                                !apc.unsummoning() && apc.player.receive_robot_command(p, point)
+                            );
                         }
                     }
                 }
                 // 708C36 的 WORD 与法师空目标表同长，先解析真正施法者，法师仍由下方 4EA520 读取。
-                if message.body.get(4)==Some(&28)
-                    && let Ok(p)=SkillEffectPacket::<2>::decode_body(&message.body) {
-                    if p.identity==identity {
-                        if matches!(player.skill_environment.job, 2 | 5) {return player.receive_ez8_charge(p);}
-                    } else if let Some(apc)=self.combat.battle.remote_apc(sender,p.identity)
-                        && matches!(apc.player.skill_environment.job, 2 | 5) {
+                if message.body.get(4) == Some(&28)
+                    && let Ok(p) = SkillEffectPacket::<2>::decode_body(&message.body)
+                {
+                    if p.identity == identity {
+                        if matches!(getJob(&player.skill_environment), 2 | 5) {
+                            return player.receive_ez8_charge(p);
+                        }
+                    } else if let Some(apc) = self.combat.battle.remote_apc(sender, p.identity)
+                        && matches!(getJob(&apc.player.skill_environment), 2 | 5)
+                    {
                         return Ok(!apc.unsummoning() && apc.player.receive_ez8_charge(p)?);
                     }
                 }
@@ -1678,11 +1702,6 @@ impl DungeonScene {
                     let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
                     return Ok(!a.unsummoning() && a.player.receive_contrition(p));
                 }
-                if message.body.get(4)==Some(&73) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body) {
-                    if p.identity==identity {return Ok(player.receive_cannon_release(p));}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_cannon_release(p));
-                }
                 if message.body.get(4)==Some(&43) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body) {
                     return Ok(self.combat.battle.receive_doll_recall(sender,p));
                 }
@@ -1706,36 +1725,6 @@ impl DungeonScene {
                     if p.identity==identity {return Ok(player.receive_fighter_grab(p));}
                     let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
                     return Ok(!a.unsummoning() && a.player.receive_fighter_grab(p));
-                }
-                if message.body.get(4)==Some(&78) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body){
-                    if p.identity==identity {return player.receive_machine_jab(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_machine_jab(p)?);
-                }
-                if message.body.get(4)==Some(&92) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body){
-                    if p.identity==identity {return player.receive_mantle(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_mantle(p)?);
-                }
-                if message.body.get(4)==Some(&53) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body){
-                    if p.identity==identity {return player.receive_napalm_release(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_napalm_release(p)?);
-                }
-                if message.body.get(4)==Some(&64) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body){
-                    if p.identity==identity {return player.receive_desperado_speed(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_desperado_speed(p)?);
-                }
-                if message.body.get(4)==Some(&82) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body){
-                    if p.identity==identity {return player.receive_random_kick(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_random_kick(p)?);
-                }
-                if message.body.get(4)==Some(&83) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body) {
-                    if p.identity==identity {return player.receive_bellatrix_swing(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_bellatrix_swing(p)?);
                 }
                 if message.body.get(4)==Some(&3) && let Ok(p)=SkillEffectPacket::<2>::decode_body(&message.body){
                     return Ok(self.combat.battle.receive_drake_points(sender,&p));
@@ -1779,61 +1768,15 @@ impl DungeonScene {
                     };
                     return Ok(!a.unsummoning() && a.player.receive_absorption(p));
                 }
-                if let Ok(p)=SkillEffectPacket::<0>::decode_body(&message.body) && p.skill==15 {
-                    if p.identity==identity{return Ok(player.receive_walk_shoot(p));}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_walk_shoot(p));
-                }
-                if let Ok(p)=SkillEffectPacket::<0>::decode_body(&message.body) && p.skill==67 {
-                    if p.identity==identity{return Ok(player.receive_nen_blast(p));}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_nen_blast(p));
-                }
-                if let Ok(p)=SkillEffectPacket::<0>::decode_body(&message.body) && p.skill==64 {
-                    if p.identity==identity{return player.receive_poison_mist(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning()&&a.player.receive_poison_mist(p)?);
-                }
-                if let Ok(p)=SkillEffectPacket::<0>::decode_body(&message.body) && p.skill==77{
-                    if p.identity==identity{return player.receive_c4_effect(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_c4_effect(p)?);
-                }
-                if let Ok(p) = SkillEffectPacket::<0>::decode_body(&message.body) && p.skill == 89 {
-                    if p.identity == identity { return Ok(player.receive_fighting_aura(p)); }
-                    let Some(a) = self.combat.battle.remote_apc(sender, p.identity) else { return Ok(false) };
-                    return Ok(!a.unsummoning() && a.player.receive_fighting_aura(p));
-                }
-                if let Ok(p)=SkillEffectPacket::<0>::decode_body(&message.body) && p.skill==78 {
-                    if p.identity==identity{return player.receive_nen_effect(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_nen_effect(p)?);
-                }
-                if let Ok(p)=SkillEffectPacket::<1>::decode_body(&message.body) {
-                    if p.identity==identity {return player.receive_skill_effect(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    if a.unsummoning() {return Ok(false);}
-                    return a.player.receive_skill_effect(p);
-                }
-                if let Ok(p)=SkillEffectPacket::<2>::decode_body(&message.body) {
-                    if p.skill == 77 {
-                        if p.identity==identity{return player.receive_junk_speed(p);}
-                        let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                        return Ok(!a.unsummoning()&&a.player.receive_junk_speed(p)?);
+                // 945D8B 先找发送席的角色或仍在场的 APC，角色按实际长度交付一次。
+                if let Some(accepted) = dnf_game::jobs::player::dispatch_character_effect(&message.body, |id| {
+                    if id == identity {
+                        return Some(&mut *player);
                     }
-                    if p.skill == 71 {
-                        if p.identity == identity { return player.receive_strongest_speed(p); }
-                        let Some(a) = self.combat.battle.remote_apc(sender, p.identity) else { return Ok(false) };
-                        return Ok(!a.unsummoning() && a.player.receive_strongest_speed(p)?);
-                    }
-                    if p.identity==identity{return player.receive_mage_effect(p);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    if a.unsummoning(){return Ok(false);}
-                    return a.player.receive_mage_effect(p);
-                }
-                // 945CFC 的空附加区已经按来源分派。无主、错席或重发不能再按双刀的 13、15、30 字节读取。
-                if SkillEffectPacket::<0>::decode_body(&message.body).is_ok() {
-                    return Ok(false);
+                    self.combat.battle.remote_apc(sender, id)
+                        .filter(|a| !a.unsummoning()).map(|a| &mut a.player)
+                })? {
+                    return Ok(accepted);
                 }
                 let packet = DualSwordHitPacket::decode_body(&message.body)?;
                 if packet.identity[0] != passive_network(member.seat) {
@@ -2236,7 +2179,7 @@ impl DungeonScene {
                 // 63F1DA 的控制者可能是 APC。先以阵的完整网络号反查，再交给同一职业读取器。
                 if header.index==48012 && let Some(source)=header.owner
                     && let Some(a)=self.combat.battle.apcs.iter_mut().find(|a|a.master==Some(sender)
-                        && !a.acknowledged && !a.unsummoning() && !a.player.runtime.controlling
+                        && !a.acknowledged && !a.unsummoning() && !IsMyControlObject(&a.player.runtime)
                         && a.player.objects.instances.iter().any(|o|!o.dead&&o.definition.index==20040&&o.network_identity()==Some(source))){
                     return a.player.receive_mastery_object(&message.body,member.seat,now);
                 }
@@ -2246,24 +2189,29 @@ impl DungeonScene {
                 {
                     return player.receive_mastery_object(&message.body,member.seat,now);
                 }
-                if header.index==22244{
-                    let Ok(p)=StationaryObjectPacket::<10>::decode_with_secondary(&message.body,header.secondary) else{return Ok(false)};
-                    if p.owner==Some(identity){return player.receive_skill_object(p,member.seat,now);}
-                    return self.combat.battle.receive_apc_skill_object(sender,now,p);
-                }
-                if matches!(header.index,22242 | 22243 | 22245 | 22246) {
-                    // 71844A、66881D 的创建者均为枪手，载荷按两个构造类分别解码。
+                use dnf_protocol::peer::SpitfireObject;
+                if let Some(kind) = SpitfireObject::from_native(header.index) {
+                    // 71844A、66881D 的载荷长度由创建模板决定，C4 还须核对 70AA53 的第二归属。
                     macro_rules! tactical_packet {
-                        ($n:literal) => {{
-                            let p=StationaryObjectPacket::<$n>::decode_body(&message.body)?;
-                            if p.owner==Some(identity){return player.receive_skill_object(p,member.seat,now);}
-                            return self.combat.battle.receive_apc_skill_object(sender,now,p);
+                        ($packet:expr) => {{
+                            let p = $packet;
+                            if p.owner == Some(identity) {
+                                return player.receive_skill_object(p, member.seat, now);
+                            }
+                            return self.combat.battle.receive_apc_skill_object(sender, now, p);
                         }};
                     }
-                    match header.index{
-                        22242=>tactical_packet!(18),
-                        22245|22246=>tactical_packet!(10),
-                        _=>tactical_packet!(4),
+                    match kind {
+                        SpitfireObject::C4Remote => {
+                            let Ok(p) = StationaryObjectPacket::<{ dnf_protocol::peer::C4_DATA_SIZE }>::decode_with_secondary(
+                                &message.body, header.secondary,
+                            ) else { return Ok(false) };
+                            tactical_packet!(p);
+                        }
+                        SpitfireObject::FlashMine => tactical_packet!(StationaryObjectPacket::<18>::decode_body(&message.body)?),
+                        SpitfireObject::FlashExplosion => tactical_packet!(StationaryObjectPacket::<4>::decode_body(&message.body)?),
+                        SpitfireObject::NielScope | SpitfireObject::NielHit =>
+                            tactical_packet!(StationaryObjectPacket::<10>::decode_body(&message.body)?),
                     }
                 }
                 // 727056、66B584、66C048 由根角色创建，弹体尾部仅在锁定成功时带目标组合号。
@@ -2280,8 +2228,8 @@ impl DungeonScene {
                     g0_object!(5);
                 }
                 // 71EE15…71EE4A 两个 WORD 和一个 BYTE 的 CNGaebolgPunch 创建数据。
-                if header.index == 22228 {
-                    let p = StationaryObjectPacket::<5>::decode_body(&message.body)?;
+                if header.index == dnf_protocol::peer::GAEBOLG_PUNCH {
+                    let p = StationaryObjectPacket::<{ dnf_protocol::peer::GAEBOLG_DATA_SIZE }>::decode_body(&message.body)?;
                     if p.owner == Some(identity) { return player.receive_skill_object(p, member.seat, now); }
                     return self.combat.battle.receive_apc_skill_object(sender, now, p);
                 }
@@ -2900,8 +2848,9 @@ impl DungeonScene {
                         use dnf_game::character::state::CharacterState::{self, Damage, Dead};
                         let state = CharacterState::from_native(p.state.into());
                         let duel = self.pvp.as_ref().unwrap();
-                        if (player.runtime.hp.dead && (player.runtime.action.state == Dead
-                            || !matches!(state, Damage | Dead)))
+                        if (player.runtime.hp.dead
+                            && (GetState(&player.runtime.action) == Dead
+                                || !matches!(state, Damage | Dead)))
                             || (duel.reviving(sender, now) && matches!(state, Damage | Dead))
                         {
                             return Ok(false);
@@ -3032,17 +2981,14 @@ impl DungeonScene {
                     })
                     && expected["member_state"]
                         .as_str()
-                        .is_none_or(|v| v == format!("{:?}", r.action.state))
+                        .is_none_or(|v| v == format!("{:?}", GetState(&r.action)))
                     && expected["member_skill"].as_bool().is_none_or(|v| {
-                        v == r
-                            .skills
-                            .skills
-                            .get(&p.z_skill())
-                            .is_some_and(|s| s.is_in_cool_time(r.resources.now_ms))
+                        v == GetSkill(&r.skills, p.z_skill())
+                            .is_some_and(|s| s.isInCoolTime(r.resources.now_ms))
                     })
                     && expected["member_airborne"]
                         .as_bool()
-                        .is_none_or(|v| v == (r.position()[2] > 0))
+                        .is_none_or(|v| v == (GetZPos(r) > 0))
                     && expected["member_moving"]
                         .as_bool()
                         .is_none_or(|v| v != r.action.waiting)
@@ -3056,7 +3002,7 @@ impl DungeonScene {
             let p=&m.active.player;
             let r=&p.runtime;
             serde_json::json!({"level":r.level,"max_hp":r.attributes.integer("[hp max]").ok(),"name":m.name,"actor":m.active.actor_id,"state":format!("{:?}",r.action.state),
-            "z_cooling":r.skills.skills.get(&p.z_skill()).is_some_and(|v|v.is_in_cool_time(r.resources.now_ms)),
+            "z_cooling":r.skills.skills.get(&p.z_skill()).is_some_and(|v|v.isInCoolTime(r.resources.now_ms)),
             "received_twin_objects":p.received_twin_objects().collect::<Vec<_>>(),
             "passive_object_states": Self::passive_object_states(p),
             "loaded_bullets":p.loaded_bullets(),

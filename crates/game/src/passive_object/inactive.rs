@@ -1,4 +1,5 @@
 //! CNRDPassiveObject 的透明终帧。保留 21h 身份与 ACT 查询，不把停止绘制当作 17h。
+use crate::global::animation::IsEnd;
 use super::*;
 use crate::combat::character_damage::InheritedAttack;
 
@@ -39,7 +40,7 @@ impl ObjectWorld {
                 && o.attached.is_empty()
                 && o.motion_emitters.is_empty()
                 && o.animation.as_ref().is_some_and(|a| {
-                    a.finished
+                    IsEnd(a)
                         && a.current_frame()
                             .is_some_and(|f| f.attack_boxes.is_empty() && f.damage_boxes.is_empty())
                 })

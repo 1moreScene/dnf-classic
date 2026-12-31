@@ -1,4 +1,6 @@
 //! 642020、642710、6431E0。同一物件保留网络身份，三段分别使用 OBJ 的主动画和附层。
+use crate::global::animation::GetFrameStartTime;
+use crate::global::attack::SetCurrentAttackPower;
 use super::*;
 use crate::particle_scene::{GraphicSource, MotionEmitter};
 use factory::Class;
@@ -12,7 +14,7 @@ pub(super) struct Sources {
 impl Sources {
     /// 64307E、6430DC、643147 共用 PTL，五组爆炸只装入四份资源。
     pub(super) fn load(a: &Archive) -> Result<Self> {
-        let mut column = GraphicSource::load(
+        let mut column = crate::global::particle::CreateParticleCreater(
             a,
             "passiveobject/character/swordman/particle/hellbenterloop.ptl",
         )?;
@@ -29,13 +31,13 @@ impl Sources {
         )?;
         Ok(Self {
             column,
-            disappear: GraphicSource::load(
+            disappear: crate::global::particle::CreateParticleCreater(
                 a,
                 "passiveobject/character/swordman/particle/hellbenterdisappear.ptl",
             )?,
             explosion: (1..=4)
                 .map(|n| {
-                    GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("passiveobject/common/particle/noneexplosionparticle{n}.ptl"),
                     )
@@ -84,19 +86,19 @@ impl PassiveObject {
         }
         let [x, y, z] = self.position();
         if stage == 3 {
-            self.motion_emitters.push(MotionEmitter::new(
+            crate::global::particle::AddParticleObject(MotionEmitter::new(
                 &sources.column,
                 [x, y + 1, z + 10],
                 scale,
                 now,
-            ));
+            ), &mut self.motion_emitters);
         } else if stage == 4 {
-            self.motion_emitters.push(MotionEmitter::new(
+            crate::global::particle::AddParticleObject(MotionEmitter::new(
                 &sources.disappear,
                 [x, y + 1, z + 200],
                 scale,
                 now,
-            ));
+            ), &mut self.motion_emitters);
             // DBAB68 的五个爆点，DBAB64 在生成运动块后单独放大其画面。
             for (dx, dz) in [(-159, 60), (-106, 136), (7, 18), (120, 114), (162, 43)] {
                 let sign = if self.motion.right { 1 } else { -1 };
@@ -106,8 +108,7 @@ impl PassiveObject {
                     (z as f32 + dz as f32 * scale) as i32,
                 ];
                 for source in &sources.explosion {
-                    self.motion_emitters
-                        .push(MotionEmitter::new(source, point, 2.5 * scale, now));
+                    crate::global::particle::AddParticleObject(MotionEmitter::new(source, point, 2.5 * scale, now), &mut self.motion_emitters);
                 }
             }
         }
@@ -145,8 +146,8 @@ impl PassiveObject {
             .animation
             .as_ref()
             .context("missing column animation")?;
-        let start = a.frame_time_ms(6);
-        let interval = (a.frame_time_ms(7) - start + duration) / i32::from(count);
+        let start = GetFrameStartTime(a, 6);
+        let interval = (GetFrameStartTime(a, 7) - start + duration) / i32::from(count);
         self.hit_reset = Some((now.wrapping_add(start + interval), interval, count - 1));
         self.column = Some(Column {
             stage: 2,
@@ -174,7 +175,7 @@ impl PassiveObject {
             let hi = lo + bounds.size[i].max(0.);
             (origin[i] as f32).clamp(lo, hi) as i32
         });
-        Some(crate::character::equipment_effects::object_distance(origin, point) <= column.radius)
+        Some(crate::global::motion::GetDistanceObject(origin, point, false) <= column.radius)
     }
 
     /// 642F 段把阶段四作为解除标志传入 5C5CA0。
@@ -221,7 +222,7 @@ impl PassiveObject {
                     unreachable!()
                 };
                 let mut attack = (**atk).clone();
-                attack.damage = c.final_damage as f32;
+                SetCurrentAttackPower(&mut attack, c.final_damage as f32);
                 self.attack = Some(attack);
                 self.hit_reset = None;
                 self.history.reset_for_attack();

@@ -47,7 +47,7 @@ impl Monster {
                 vehicles
                     .into_iter()
                     .find(|v| {
-                        object_distance(self.position(), v.position()) <= 100
+                        crate::global::motion::GetDistanceObject(self.position(), v.position(), false) <= 100
                             && f64::from(v.hp as f32) <= f64::from(v.max_hp()) * f64::from(0.3_f32)
                     })
                     .map(|v| Ritual::Repair(v.identity()))

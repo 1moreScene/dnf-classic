@@ -1,4 +1,5 @@
 //! CNSealedGateOfHellDungeon 的阶段与附层。守护者按 16h 同步，派对成员按通知 29 预留。
+use crate::global::animation::IsEnd;
 use super::*;
 
 impl PassiveObject {
@@ -26,7 +27,7 @@ impl PassiveObject {
         let dx = sign * (draw() % 320) as i32;
         let dy = sign * (draw() % 250) as i32;
         let [x, y, _] = self.position();
-        let Some([a, b]) = crate::world::CNRDMap::find_position([x + dx, y + dy], 320, |a, b| {
+        let Some([a, b]) = crate::global::motion::SimpleMoveToNearMovablePos([x + dx, y + dy], 320, |a, b| {
             self.seal_can_place(map, a, b)
         }) else {
             // 6C44EE、6C46E2 在 +BC 返回零时直接结束本次创建。
@@ -137,7 +138,7 @@ impl PassiveObject {
         {
             s.cycle = 1;
         }
-        if s.cycle == 2 && self.animation.as_ref().is_some_and(|a| a.finished) {
+        if s.cycle == 2 && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
             s.cycle = 3;
             self.attached.clear();
             self.switch_map_motion(Some(12), now)?;

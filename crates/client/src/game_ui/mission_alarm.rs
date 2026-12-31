@@ -1,4 +1,5 @@
 //! 99348F → 99AAB0 构造 CNRDMissionAlarmWindow。109 的容量为一，A03B70 返回零。
+use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow};
 use super::*;
 use crate::layout;
 
@@ -73,7 +74,7 @@ impl CNRDMissionAlarmWindow {
 impl GameUi {
     /// 95127B 和 9512A6 仍通过界面管理器登记第四层与焦点，窗口不设置角色操作等待位。
     pub(crate) fn open_mission_alarm(&mut self, elapsed: u64, index: i32) -> Result<()> {
-        self.manager.open(WindowKind::Popup(109), [0; 2])?;
+        OpenPopupWindow(&mut self.manager, 109, [0; 2])?;
         self.mission_alarm.open(elapsed, index);
         Ok(())
     }
@@ -85,7 +86,7 @@ impl GameUi {
         };
         if !dungeon
             || elapsed.saturating_sub(start) >= 7000
-            || self.manager.find(WindowKind::Popup(109)).is_none()
+            || !IsPopupWindowOpened(&self.manager, 109)
         {
             self.manager.close_popup_type(109)?;
             self.mission_alarm.current = None;

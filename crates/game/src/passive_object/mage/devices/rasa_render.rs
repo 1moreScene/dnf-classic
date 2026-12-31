@@ -1,6 +1,7 @@
 //! 5D7620、5D7720、5D7510。受体附加状态仅管理六张 ANI，接触仍由同一份周期计时器决定。
+use crate::global::animation::{AnimationProc, IsEnd, Rewind};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
-use crate::{numeric::truncate_i32, random::interpolate_range};
 use std::sync::LazyLock;
 
 /// D48E00 的两个参数都是从一开始的序号。只保留一份路径表，不在每次重播时拼接。
@@ -70,7 +71,7 @@ fn update(
     replay: Option<i32>,
     alpha: Option<u8>,
 ) -> Result<()> {
-    let restart = nodes[0].animation.finished
+    let restart = IsEnd(&nodes[0].animation)
         && replay.is_some_and(|deadline| now.wrapping_sub(deadline) >= 0);
     for node in nodes {
         node.position = at;
@@ -79,9 +80,9 @@ fn update(
             .chain(node.attached.iter_mut().map(|a| &mut a.clock))
         {
             if restart {
-                clock.restart(now)?;
+                Rewind(clock, now)?;
             }
-            clock.advance_visual(now)?;
+            AnimationProc(clock, now)?;
             // 649900 将比例乘到已经插值的透明度，不能以统一的 alpha 覆盖第 3 和 6 张的透明帧。
             clock.alpha_rate = alpha;
         }
@@ -118,8 +119,8 @@ impl PassiveObject {
             Some((at, height))
         };
         // 5D778B 记下退场时刻后仍查本次重播。后续 5D78A0 只检查期限，接触表已清空也继续绘制。
-        let alpha = (s.phase == 4 && elapsed > 0)
-            .then(|| truncate_i32(interpolate_range(255., 0., elapsed, 100)) as u8);
+        let alpha =
+            (s.phase == 4 && elapsed > 0).then(|| GetUniformVelocity(255., 0., elapsed, 100) as u8);
         for i in (0..bindings.len()).rev() {
             let (id, start) = bindings[i];
             let point = location(id).filter(|_| {
@@ -133,7 +134,7 @@ impl PassiveObject {
             let replay = if s.phase == 3 || elapsed == 0 {
                 s.rasa
                     .get(&id)
-                    .and_then(|timer| timer.previous())
+                    .and_then(|timer| timer.getLastEventTime())
                     .map(|last| {
                         last.wrapping_add(s.interval[0])
                             .wrapping_sub(delay(&def.rasa_clips))
@@ -195,7 +196,7 @@ fn witch_rasa_render_layers() -> Result<()> {
             ..Default::default()
         };
         let mut timer = IntervalTimer::new(s.interval[0], -1, false, true);
-        timer.start(70);
+        timer.resetInstant(70);
         s.rasa.insert(id, timer);
         s.rasa_bound.insert(id, 0);
         o.scene = [target].into();

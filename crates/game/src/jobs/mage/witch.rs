@@ -1,4 +1,7 @@
 //! CNMage 共用的亲和、实验档位和糖果附加。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::{
     character::{
         action_entry::ActionEntryEnvironment, runtime::CharacterRuntime,
@@ -13,6 +16,8 @@ use dnf_protocol::peer::SkillEffectPacket;
 use dnf_pvf::Archive;
 
 pub(crate) mod broom;
+/// 糖果库存和 1Ah 通知共用 SKL 的技能号。
+pub(in crate::jobs) const CANDY_SKILL: i32 = 97;
 pub(crate) mod devices;
 pub(crate) mod potions;
 #[cfg(test)]
@@ -33,12 +38,12 @@ pub(super) fn cool_time_rate(
 ) -> Option<i32> {
     let (passive, column) = match id {
         28 => (88, 3),
-        43 if r.skills.skills.get(&93).is_some_and(|s| s.level > 0) => (88, 5),
+        43 if GetSkillLevel(&r.skills, 93) > 0 => (88, 5),
         95 => (85, 7),
         _ => return None,
     };
-    let s = r.skills.skills.get(&passive).filter(|s| s.level > 0)?;
-    Some(s.level_data(column, s.level, Some(m)))
+    let s = GetSkill(&r.skills, passive).filter(|s| s.level > 0)?;
+    Some(GetLevelData(s, column, s.level, Some(m)))
 }
 
 /// 733030 的第二次随机只在本次已经成功且学过成功预感时发生，时长取对应施放技能的静态列。
@@ -64,34 +69,34 @@ fn experiment_with(
         .context("invalid experiment skill")? as i32;
     let (mut success, mut great) = super::spells::thresholds(r, id, m)?;
     let now = r.resources.now_ms;
-    let stock = r.common_skills.remaining_stock(97, now);
+    let stock = r.common_skills.remaining_stock(CANDY_SKILL, now);
     if stock > 0 {
-        let s = r.skills.skills.get(&97).context("missing candy skill")?;
-        success = success.wrapping_add(s.level_data(2, s.level, Some(m)));
-        great = great.wrapping_add(s.level_data(3, s.level, Some(m)));
+        let s = GetSkill(&r.skills, CANDY_SKILL).context("missing candy skill")?;
+        success = success.wrapping_add(GetLevelData(s, 2, s.level, Some(m)));
+        great = great.wrapping_add(GetLevelData(s, 3, s.level, Some(m)));
         let left = stock - 1;
         write_stock(r, left);
         if let Some(identity) = r.network_identity {
             r.common_skills.stock_notifications.push(SkillEffectPacket {
                 identity,
-                skill: 97,
+                skill: CANDY_SKILL as u8,
                 data: [left as u8],
             });
         }
     }
     let roll = draw(r);
-    let Some(s) = r.skills.skills.get(&110).filter(|s| s.level > 0) else {
+    let Some(s) = GetSkill(&r.skills, 110).filter(|s| s.level > 0) else {
         return Ok(super::spells::grade_from_draw(success, great, roll));
     };
     if r.common_skills.effect_clock(110, now).is_some() {
-        success = success.wrapping_add(s.level_data(1, s.level, Some(m)));
-        great = great.wrapping_add(s.level_data(2, s.level, Some(m)));
+        success = success.wrapping_add(GetLevelData(s, 1, s.level, Some(m)));
+        great = great.wrapping_add(GetLevelData(s, 2, s.level, Some(m)));
     }
     let grade = super::spells::grade_from_draw(success, great, roll);
     if grade != 0 {
-        let chance = s.level_data(0, s.level, Some(m));
+        let chance = GetLevelData(s, 0, s.level, Some(m));
         if draw(r) < chance {
-            let duration = r.skills.skills[&110].static_data(column, Some(m));
+            let duration = GetIntData(&r.skills.skills[&110], column, Some(m));
             r.common_skills.timed_changes(110, now, duration, vec![]);
         }
     }
@@ -100,7 +105,7 @@ fn experiment_with(
 
 /// 5D9590 清零立即停组 27，视觉还可继续 300 毫秒。
 fn write_stock(r: &mut CharacterRuntime, left: i32) -> bool {
-    if !r.common_skills.set_stock(97, r.resources.now_ms, left, 300) {
+    if !r.common_skills.set_stock(CANDY_SKILL, r.resources.now_ms, left, 300) {
         return false;
     }
     if left == 0 {
@@ -111,10 +116,10 @@ fn write_stock(r: &mut CharacterRuntime, left: i32) -> bool {
 
 /// 73A87C 只接受有效附加的 1A 正文，不在观察席复抽随机数。
 pub(in crate::jobs) fn receive_candy(r: &mut CharacterRuntime, p: SkillEffectPacket<1>) -> bool {
-    !r.controlling
+    !IsMyControlObject(r)
         && !r.hp.dead
         && r.network_identity == Some(p.identity)
-        && p.skill == 97
+        && i32::from(p.skill) == CANDY_SKILL
         && write_stock(r, i32::from(p.data[0]))
 }
 
@@ -123,7 +128,7 @@ impl PlayerCharacter {
     pub fn candy_gauge(&self) -> Option<crate::jobs::common::CountedGauge> {
         self.mage.as_ref()?;
         let r = &self.runtime;
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return None;
         }
         r.common_skills.counted_gauge(97, 0, 6, r.resources.now_ms)
@@ -186,13 +191,10 @@ impl Candy {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let s = r
-            .skills
-            .skills
-            .get(&97)
+        let s = GetSkill(&r.skills, CANDY_SKILL)
             .filter(|s| s.level > 0)
             .context("candy not learned")?;
-        let [duration, stock] = [0, 1].map(|c| s.level_data(c, s.level, Some(m)));
+        let [duration, stock] = [0, 1].map(|c| GetLevelData(s, c, s.level, Some(m)));
         let first = self.first.context("missing candy layers")?;
         for e in &mut fx.animations[first..first + 5] {
             e.attached = false;
@@ -203,13 +205,13 @@ impl Candy {
         }
         r.resources.play("WZ_SWEET_CANDYBAR");
         r.resources.play("SWEETCANDYBAR_CREATE");
-        r.common_skills.timed_stock(97, now, duration, stock, true);
+        r.common_skills.timed_stock(CANDY_SKILL, now, duration, stock, true);
         self.active = true;
         self.looping = false;
         self.ending = false;
         let e = &mut fx.animations[first];
-        e.animation.restart(now)?;
-        e.animation.advance(now)?;
+        Rewind(&mut e.animation, now)?;
+        ProcAnimation(&mut e.animation, now)?;
         e.attached = true;
         e.offset = [45, -65];
         Ok(())
@@ -236,13 +238,15 @@ impl Candy {
             return Ok(());
         };
         if !self.looping {
-            layers[0].animation.advance(now)?;
-            if !layers[0].animation.finished && layers[0].animation.frame.unwrap_or(0) < 2 {
+            ProcAnimation(&mut layers[0].animation, now)?;
+            if !IsEnd(&layers[0].animation)
+                && GetAnimationFrameIndex(&layers[0].animation).unwrap_or(0) < 2
+            {
                 return Ok(());
             }
             layers[0].attached = false;
             for e in &mut layers[1..4] {
-                e.animation.restart(now)?;
+                Rewind(&mut e.animation, now)?;
                 e.attached = true;
             }
             self.looping = true;
@@ -260,7 +264,7 @@ impl Candy {
         }
         if !self.ending && duration - age <= 300 {
             self.ending = true;
-            layers[4].animation.restart(now)?;
+            Rewind(&mut layers[4].animation, now)?;
             layers[4].attached = true;
             r.resources.play("SWEETCANDYBAR_DISAPPEARANCE");
         }

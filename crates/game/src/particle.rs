@@ -1,4 +1,5 @@
 //! PTL 的发射时钟和运动块。每个实例只保存随机修正，不复制声明、路径和对象表。
+use crate::global::motion::GetUniformVelocity;
 use crate::{
     numeric::truncate_i32,
     particle_quality::EffectFrame,
@@ -281,8 +282,7 @@ impl Emitter {
                 for k in 0..3 {
                     if previous[k] != center[k] {
                         spawn.position[k] =
-                            truncate_i32(interpolate_range(previous[k], center[k], i + 1, count))
-                                as f32;
+                            GetUniformVelocity(previous[k], center[k], i + 1, count) as f32;
                     }
                 }
             }
@@ -305,7 +305,7 @@ impl Emitter {
 static CIRCLE: LazyLock<[u32; 181]> = LazyLock::new(|| {
     let mut sum = 0;
     std::array::from_fn(|i| {
-        let sine = (i as f64).to_radians().sin() as f32;
+        let sine = crate::global::math::Sin(crate::global::math::ToRadian(i as f64)) as f32;
         sum += (f64::from(sine) * 1000.) as u32;
         sum
     })
@@ -322,7 +322,7 @@ fn offset(width: i32, random: &mut impl FnMut() -> u32) -> i32 {
 
 /// 93D89A 与 93D8B0 对查表值乘半径，分别向零截断。
 fn circle_offset(direction: u32, radius: usize) -> [i32; 2] {
-    let (sin, cos) = f64::from(direction).to_radians().sin_cos();
+    let (sin, cos) = crate::global::math::ToRadian(f64::from(direction)).sin_cos();
     [cos, sin].map(|v| truncate_i32(radius as f64 * f64::from(v as f32)))
 }
 
@@ -431,7 +431,7 @@ fn rotate_vectors<const N: usize>(mut points: [[f32; 3]; N], angles: [f32; 3]) -
         if degrees % 360. == 0. {
             continue;
         }
-        let (s, c) = f64::from(degrees).to_radians().sin_cos();
+        let (s, c) = crate::global::math::ToRadian(f64::from(degrees)).sin_cos();
         for point in &mut points {
             let (x, y) = (f64::from(point[a]), f64::from(point[b]));
             point[a] = (x * c - y * s) as f32;
@@ -447,7 +447,7 @@ pub(crate) fn screen_rotation(angles:[f32;2])->f32 {
 /// 64DC88 在 676060 的返回值尚未写回单精度前追加弧度。
 pub(crate) fn screen_rotation_offset([yaw,pitch]:[f32;2],offset:f32)->f32 {
     let [x,y,z]=rotate([100.,0.,0.],[yaw,pitch,0.]);
-    ((f64::from(z)-f64::from(SCALE[1])*f64::from(y)*f64::from(0.01_f32)).atan2(f64::from(x))+f64::from(offset)) as f32
+    (crate::global::math::Atan2(f64::from(z)-f64::from(SCALE[1])*f64::from(y)*f64::from(0.01_f32), f64::from(x))+f64::from(offset)) as f32
 }
 
 /// 93C910 将变化区间拆成完整段和当前段。直线按平均速度，振荡按平均周期累计相位。
@@ -500,9 +500,9 @@ fn displacement(
     let cycles = |time: f64, sum: f64| if sum == 0. { 0. } else { time / (sum * 0.5) };
     let phase = std::f64::consts::TAU * (cycles(full, p + q) + cycles(rest, begin + finish));
     let wave = if axis.kind == "[sin]" {
-        phase.sin()
+        crate::global::math::Sin(phase)
     } else {
-        phase.cos()
+        crate::global::math::Cos(phase)
     };
     Ok((f64::from(end as f32) * wave) as f32)
 }

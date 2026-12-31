@@ -1,4 +1,6 @@
 //! 移动端摇杆沿用角色公共输入和状态，只有可由玩家自由控制的两轴需要插值。
+use crate::global::motion::SetVelocity;
+use crate::global::object::{GetState, IsMyControlObject};
 use super::{CharacterRuntime, CharacterState, JumpMode, JumpPhase, PauseKind, StickDirection};
 use crate::character::{active_status::ActiveStatus, movement::MovementDirection};
 use anyhow::Result;
@@ -13,15 +15,13 @@ impl CharacterRuntime {
     pub(super) fn movement_stick(&self) -> Option<StickDirection> {
         let stick = self.stick?;
         let statuses = &self.resources.statuses;
-        if !self.controlling
+        if !IsMyControlObject(self)
             || !self.physics.locally_controlled
             || self.hp.dead
             || self.force_position
-            || self.movement.pause_kind != PauseKind::None
+            || crate::global::state::GetPauseType(&self.movement) != PauseKind::None
             || self.movement.direction_request_blocked
-            || statuses.has(ActiveStatus::Sleep)
-            || statuses.has(ActiveStatus::Hold)
-            || statuses.accepts_shake()
+            || !crate::global::motion::IsEnableMove(statuses)
         {
             return None;
         }
@@ -38,16 +38,16 @@ impl CharacterRuntime {
         if self.stick.is_none() && !self.stick_applied {
             return Ok(());
         }
-        if !self.controlling
+        if !IsMyControlObject(self)
             || !self.physics.locally_controlled
             || self.force_position
             || self.hp.dead
-            || self.movement.pause_kind != PauseKind::None
+            || crate::global::state::GetPauseType(&self.movement) != PauseKind::None
             || self.movement.direction_request_blocked
         {
             return Ok(());
         }
-        let free = match self.action.state {
+        let free = match GetState(&self.action) {
             CharacterState::Standing | CharacterState::Running => true,
             CharacterState::Jump | CharacterState::JumpAttack => {
                 self.action.jump_phase == JumpPhase::Airborne
@@ -78,7 +78,7 @@ impl CharacterRuntime {
             None => speeds(!dirs.contains(&MovementDirection::Stopped)),
         };
         for (axis, speed) in velocity.into_iter().enumerate() {
-            self.physics.set_velocity(axis, speed)?;
+            SetVelocity(&mut self.physics, axis, speed)?;
         }
         self.stick_applied = stick.is_some();
         Ok(())

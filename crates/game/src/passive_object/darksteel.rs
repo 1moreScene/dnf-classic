@@ -1,4 +1,6 @@
 //! CNDarkSteelSteel/ CNDarkSteelDarkCloud的落地与独立预警，复用CNDarkCloud的八动作装配。
+use crate::global::animation::IsEnd;
+use crate::global::object::{GetXPos, GetYPos, GetZPos};
 use super::*;
 #[cfg(test)]
 mod tests;
@@ -20,24 +22,24 @@ impl PassiveObject {
     /// 钢片落地前保留PTL命中与伤害，第一次落地关+49C攻击位并换地面主体。
     pub(super) fn advance_darksteel_steel(&mut self,now:i32,effects:&mut Vec<WorldAnimation>,map:Option<&crate::world::CNRDMap>,bodies:&[MovementBody])->Result<()> {
         let factory::Class::CNDarkSteelSteel(r)=&self.definition.class else{return Ok(())};let r=r.clone();
-        if self.class_emitted || self.position()[2]>0{return Ok(())}self.class_emitted=true;self.attack_enabled=false;
-        effects.push(r.dust.referenced(now,[self.position()[0],self.position()[1],0],true,
+        if self.class_emitted || GetZPos(self)>0{return Ok(())}self.class_emitted=true;self.attack_enabled=false;
+        effects.push(r.dust.referenced(now,[GetXPos(self),GetYPos(self),0],true,
             Some(GraphicReference{object:GraphicObject::Network(self.local_identity()),before:false}))?);
         self.install_motion(r.ground.path.clone(),Some(r.ground.clip.clone()),now)?;
         self.outputs.push((self.id,self.position(),self.motion.right,Command::Shake([8,200])));
-        if !self.can_move_to([self.position()[0],self.position()[1],0],map,bodies,&mut None) || self.position()[2]<0 {self.destroy()?;}
+        if !self.can_move_to([GetXPos(self),GetYPos(self),0],map,bodies,&mut None) || GetZPos(self)<0 {self.destroy()?;}
         Ok(())
     }
     /// 6C5F60仅收同场30496钢片的矩形范围，原端点包含等号；不按敌人/睡眠过滤。
     fn steel_cloud_targets(&self)->Vec<Candidate> {
         let me=self.position();let n=&self.definition.document.int_data;
-        self.scene.iter().filter(|c|matches!(c.kind,Kind::Passive(30496)) && c.position[0].wrapping_sub(me[0]).wrapping_abs()<=n[1]
-            && c.position[1].wrapping_sub(me[1]).wrapping_abs()<=n[2]).copied().collect()
+        self.scene.iter().filter(|c|matches!(c.kind,Kind::Passive(30496)) && crate::global::math::Abs(c.position[0].wrapping_sub(me[0]))<=n[1]
+            && crate::global::math::Abs(c.position[1].wrapping_sub(me[1]))<=n[2]).copied().collect()
     }
     /// 6C60D0的两种随机分支：有钢片时抽3..8次，另一分支在创建者脚下搜索可通行雷击。
     pub(super) fn advance_darksteel_cloud(&mut self,now:i32,map:Option<&crate::world::CNRDMap>,bodies:&[MovementBody])->Result<()> {
         if self.dead{return Ok(())}let Some(s)=&self.cloud else{return Ok(())};let stage=s.stage;let checked=s.checked;let created=s.created;
-        let finished=self.animation.as_ref().is_some_and(|a|a.finished);
+        let finished=self.animation.as_ref().is_some_and(|a|IsEnd(a));
         match stage {
             0=>{self.motion.position[2]=self.definition.document.floating_height.unwrap_or(0) as f32;if finished {self.cloud_motion(1,now)?;}},
             1=>{
@@ -48,7 +50,7 @@ impl PassiveObject {
                         self.cloud_motion(2,now)?;let count=random(self)%n[8]+n[7];
                         if self.native_controls(){for _ in 0..count {let index=(random(self) as u32%targets.len() as u32) as usize;self.cloud.as_mut().unwrap().shots.push(targets[index]);}}
                     } else if let Some(mut source)=self.candidate().master.and_then(|key|self.scene.iter().find(|c|c.key==key)).copied() {
-                        if let Some([x,y])=crate::world::CNRDMap::find_position([source.position[0],source.position[1]],60,|x,y|self.can_move_to([x,y,0],map,bodies,&mut None)) {
+                        if let Some([x,y])=crate::global::motion::SimpleMoveToNearMovablePos([source.position[0],source.position[1]],60,|x,y|self.can_move_to([x,y,0],map,bodies,&mut None)) {
                             source.position=[x,y,0];self.cloud_motion(2,now)?;if self.native_controls(){self.cloud.as_mut().unwrap().shots.push(source);}
                         }
                     }

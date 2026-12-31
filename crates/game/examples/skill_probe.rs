@@ -182,7 +182,7 @@ fn main() -> Result<()> {
                 json!({"data": data, "mp": mp, "cool_time": cool_time,
                     "items": items.as_ref().ok(), "items_error": items.err().map(|error| error.to_string()),
                     "duration": skill.cool_time_duration_ms, "end": skill.cool_time_end_ms,
-                    "cooling": clocks.into_iter().map(|now| skill.is_in_cool_time(now)).collect::<Vec<_>>()})
+                    "cooling": clocks.into_iter().map(|now| skill.isInCoolTime(now)).collect::<Vec<_>>()})
             },
         });
     }

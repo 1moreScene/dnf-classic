@@ -1,9 +1,14 @@
 //! CNRDSkill 的公共数据、消耗及冷却消费者；职业模块只读取技能参数和请求状态。
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 pub mod commands;
 mod declarations;
 use declarations::extend_levels;
 pub use declarations::{SkillDescription, SkillLearning};
 pub mod input;
+mod manager;
+mod load;
+pub use load::CNSkillLoad;
+pub use input::CNRDSkillManager;
 pub mod learning;
 mod equalization;
 pub mod slots;
@@ -47,29 +52,26 @@ pub struct SkillSource<'a> {
 impl SkillSource<'_> {
     /// 562690 普通等级列。未学习时仍由技能本身处理零级。
     pub(crate) fn level(&mut self, skill: i32, column: i32) -> i32 {
-        self.skills.skills.get(&skill)
-            .map_or(0, |s| s.level_data(column, s.level, Some(self.modifier)))
+        GetSkill(self.skills, skill)
+            .map_or(0, |s| GetLevelData(s, column, s.level, Some(self.modifier)))
     }
 
     /// 72D990、72DA60 均由 FE81F8 取精通，只有已学习的 0 类技能能应用伤害加成。
     fn mastery_damage_rate(&mut self, group: usize, skill: i32) -> Option<i32> {
-        let passive=[61,62,63,64].get(group)?;
-        self.skills.skills.get(&skill).filter(|s|s.level>0 && s.data.skill_class==Some(0))?;
-        let mastery=self.skills.skills.get(passive).filter(|s|s.level>0)?;
-        Some(mastery.level_data(1,mastery.level,Some(self.modifier)))
+        let passive = [61, 62, 63, 64].get(group)?;
+        GetSkill(self.skills, skill).filter(|s| s.level > 0 && s.isSkillClassType(CNRDSkill::ELEMENTAL_SKILL_CLASS))?;
+        let mastery = GetSkill(self.skills, *passive).filter(|s| s.level > 0)?;
+        Some(GetLevelData(mastery, 1, mastery.level, Some(self.modifier)))
     }
 
     /// 72D990 固定攻击力用 D15FF4 的单精度常数求增量并截断，再与原值相加。
     pub(crate) fn element_mastery_fixed(&mut self,group:usize,skill:i32,fixed:i32)->i32 {
-        let Some(rate)=self.mastery_damage_rate(group,skill) else {return fixed};
-        fixed.wrapping_add(truncate_i32(f64::from(rate)*f64::from(fixed)*f64::from(0.01_f32)))
+        crate::global::skill::GetPowerWithPassive(fixed, self.mastery_damage_rate(group, skill))
     }
 
     /// 72DA60 百分比修正输入为扣除 100 之后的相对倍率。
     pub(crate) fn element_mastery(&mut self,group:usize,skill:i32,bonus:i32)->i32 {
-        let Some(rate)=self.mastery_damage_rate(group,skill) else {return bonus};
-        (rate.wrapping_add(100)
-            .wrapping_mul(bonus.wrapping_add(100))/100).wrapping_sub(100)
+        crate::global::skill::GetBonusRateWithPassive(bonus, self.mastery_damage_rate(group, skill))
     }
 
 }
@@ -491,6 +493,15 @@ impl SkillLevels {
     }
 }
 
+/// 60 版的等级重算步骤。只描述本版已有的写入来源，不使用后期技能等级记录下标。
+enum SkillLevelChange {
+    RestoreLearned,
+    Adjustment { amount: i32, maximum: i32 },
+    PassiveBonus,
+    SaveEquipment,
+    RestoreEquipment,
+}
+
 /// RTTI 确认的原类名；此对象持有每个实例的等级、指令优惠标志及冷却时钟。
 #[derive(Clone, Debug)]
 pub struct CNRDSkill {
@@ -541,8 +552,8 @@ impl SkillCollection {
     pub(crate) fn initialize_passive(&mut self, id: i32, owner: &mut impl SkillValueModifier) {
         if let Some(skill) = self.skills.get(&id).filter(|s| s.level > 0) {
             self.initial_passives.entry(id).or_insert_with(|| {
-                (0..skill.data.static_data.len())
-                    .map(|i| skill.static_data(i as i32, Some(owner)))
+                (0..crate::global::skill::GetCustomIntDataSize(skill))
+                    .map(|i| GetIntData(skill, i as i32, Some(owner)))
                     .collect()
             });
         }
@@ -550,7 +561,7 @@ impl SkillCollection {
 
     /// 791C3B 有效等级归零时撤下附加能力，首次读取的数据跟随角色生命周期。
     pub(crate) fn passive_values(&self, id: i32) -> Option<&[i32]> {
-        self.skills.get(&id).filter(|s| s.level > 0)?;
+        GetSkill(self, id).filter(|s| s.level > 0)?;
         self.initial_passives.get(&id).map(Box::as_ref)
     }
 
@@ -564,20 +575,20 @@ impl SkillCollection {
         modifier: &mut SkillModifierChain,
     ) {
         for skill in self.skills.values_mut() {
-            skill.level = skill.learned_level;
+            skill.setLevel(SkillLevelChange::RestoreLearned);
         }
         self.apply_level_adjustments(job, maximums, equipment);
         // 792700 的两段职业被动以静态表指定目标。装备等级快照保存这次结果，清临时等级时不丢失。
         // 70B370…70B43A：男女枪炮师各从本职业重火器奥义逐列提高已学习目标。
         if matches!(job, 0 | 2 | 5) {
             for &source in if job == 0 { &[35, 27][..] } else { &[44][..] } {
-                if let Some(skill) = self.skills.get(&source).filter(|s| s.level > 0) {
+                if let Some(skill) = GetSkill(self, source).filter(|s| s.level > 0) {
                     // 792767、792827 逐列传入施法者，允许同一装备或 AI 链修改目标编号。
-                    for column in 0..skill.data.static_data.len() {
-                        let target = self.skills[&source].static_data(column as i32, Some(modifier));
-                        if let Some(s) = self.skills.get_mut(&target)
-                            && s.level > 0 && s.level < s.data.maximum_level {
-                            s.level += 1;
+                    for column in 0..crate::global::skill::GetCustomIntDataSize(skill) {
+                        let target =
+                            GetIntData(&self.skills[&source], column as i32, Some(modifier));
+                        if let Some(s) = self.skills.get_mut(&target) {
+                            s.setLevel(SkillLevelChange::PassiveBonus);
                         }
                     }
                 }
@@ -590,10 +601,12 @@ impl SkillCollection {
                     s.mp_cost_rate = base;
                 }
             }
-            if let Some(s) = self.skills.get(&21).filter(|s| s.level > 0) {
-                let rate = (1. - f64::from(s.level_data(0, s.level, Some(modifier))) * f64::from(0.01_f32)) as f32;
-                for col in 0..s.data.static_data.len() {
-                    let target = self.skills[&21].static_data(col as i32, Some(modifier));
+            if let Some(s) = GetSkill(self, 21).filter(|s| s.level > 0) {
+                let rate = (1.
+                    - f64::from(GetLevelData(s, 0, s.level, Some(modifier))) * f64::from(0.01_f32))
+                    as f32;
+                for col in 0..crate::global::skill::GetCustomIntDataSize(s) {
+                    let target = GetIntData(&self.skills[&21], col as i32, Some(modifier));
                     if let Some(s) = self.skills.get_mut(&target) {
                         let base = s.mp_cost_rate;
                         s.mp_cost_rate = (base * rate).max(0.);
@@ -603,7 +616,7 @@ impl SkillCollection {
             }
         }
         for skill in self.skills.values_mut() {
-            skill.equipment_level = skill.level;
+            skill.setLevel(SkillLevelChange::SaveEquipment);
         }
         self.apply_level_adjustments(job, maximums, temporary);
     }
@@ -618,38 +631,50 @@ impl SkillCollection {
         for row in rows {
             if (row.job == job || row.job == SkillLevelAdjustment::COMMON_JOB)
                 && let Some(skill) = self.skills.get_mut(&row.skill)
-                && skill.learned_level != 0
             {
                 // 4E2F70 每条记录分别限幅，不能先对同一技能求和。
                 let Some(&max) = maximums.get(&row.skill) else {
                     continue;
                 };
-                skill.level = skill.level.wrapping_add(row.amount).min(max).max(1);
+                skill.setLevel(SkillLevelChange::Adjustment {
+                    amount: row.amount,
+                    maximum: max,
+                });
             }
         }
     }
     /// 4E9A43 清空动作临时表后恢复同次穿戴结算，保留冷却和指令状态。
     pub fn clear_temporary_levels(&mut self) {
         for skill in self.skills.values_mut() {
-            skill.level = skill.equipment_level;
+            skill.setLevel(SkillLevelChange::RestoreEquipment);
         }
     }
 
-    /// 原 561F10：自身和每个存在的关联技能分别读取时钟并写入 -1，保留重复关联及写入顺序。
-    pub fn reset_cool_time(&mut self, index: i32, clock: &mut impl FnMut() -> i32) -> Result<()> {
-        let skill = self
-            .skills
-            .get_mut(&index)
+    /// 561F10、5635D0 共用关联表顺序。保留自身、重复关联和缺失项，不递归展开。
+    fn apply_cool_time(
+        &mut self,
+        index: i32,
+        duration: i32,
+        mut clock: impl FnMut() -> i32,
+    ) -> Result<()> {
+        let skill = self.skills.get_mut(&index)
             .ok_or_else(|| anyhow::anyhow!("unknown skill {index}"))?;
-        skill.set_cool_time(-1, clock());
+        skill.set_cool_time(duration, clock());
+        // 只在存在关联时分配，避免同时持有同一集合中可能重叠的可变引用。
         let linked = skill.data.linked_cooltime_skills.clone();
         for index in linked {
             if let Some(skill) = self.skills.get_mut(&index) {
-                skill.set_cool_time(-1, clock());
+                skill.set_cool_time(duration, clock());
             }
         }
         Ok(())
     }
+
+    /// 561F10 自身和每个存在的关联技能分别读时钟并锁定。这与训练场归零不同。
+    pub fn reset_cool_time(&mut self, index: i32, clock: &mut impl FnMut() -> i32) -> Result<()> {
+        self.apply_cool_time(index, CNRDSkill::LOCKED_COOL_TIME, clock)
+    }
+
     /// 原 5635D0：计算一次时长，再给所有已存在的关联技能设置同一时长；不存在项跳过。
     pub fn start_cool_time(
         &mut self,
@@ -661,28 +686,47 @@ impl SkillCollection {
             request.multiplier.is_finite(),
             "non-finite cool time multiplier"
         );
-        let skill = self
-            .skills
-            .get_mut(&index)
+        let skill = GetSkill(self, index)
             .ok_or_else(|| anyhow::anyhow!("unknown skill {index}"))?;
-        let duration =
-            if let Some(duration) = request.duration_override_ms.filter(|value| *value != -1) {
-                duration
-            } else {
-                skill.cool_time(request.level, owner)?
-            };
-        let duration = truncate_i32(f64::from(duration) * f64::from(request.multiplier));
-        skill.set_cool_time(duration, request.now_ms);
-        let linked = skill.data.linked_cooltime_skills.clone();
-        for index in linked {
-            if let Some(skill) = self.skills.get_mut(&index) {
-                skill.set_cool_time(duration, request.now_ms);
-            }
-        }
+        let duration = skill.cool_time_duration(request, owner)?;
+        self.apply_cool_time(index, duration, || request.now_ms)?;
         Ok(duration)
     }
 }
+#[allow(non_snake_case)]
 impl CNRDSkill {
+    /// 72DAA2 元素精通和 754200 的消耗修正要求来源技能声明为元素类。
+    pub(crate) const ELEMENTAL_SKILL_CLASS: u8 = 0;
+    /// 6D9240 走火入魔只检查念气类技能。
+    pub(crate) const NEN_SKILL_CLASS: u8 = 1;
+
+    /// A238 读取原技能实例的 [skill class]。缺列时不能用面板槽位推定分类。
+    pub(crate) fn isSkillClassType(&self, class: u8) -> bool {
+        self.data.skill_class == Some(class)
+    }
+
+    /// 561440 持续时间为负一时始终处于冷却，不能按已过期处理。
+    const LOCKED_COOL_TIME: i32 = -1;
+
+    /// A248 4F0E10、4E2F70。学习值不随装备、临时调整和被动增级改变。
+    fn setLevel(&mut self, change: SkillLevelChange) {
+        match change {
+            SkillLevelChange::RestoreLearned => self.level = self.learned_level,
+            SkillLevelChange::Adjustment { amount, maximum } => {
+                if self.learned_level != 0 {
+                    self.level = self.level.wrapping_add(amount).min(maximum).max(1);
+                }
+            }
+            SkillLevelChange::PassiveBonus => {
+                if self.level > 0 && self.level < self.data.maximum_level {
+                    self.level += 1;
+                }
+            }
+            SkillLevelChange::SaveEquipment => self.equipment_level = self.level,
+            SkillLevelChange::RestoreEquipment => self.level = self.equipment_level,
+        }
+    }
+
     /// 5609F0 的公共震屏参数：-1 使用原 SKL 时长，其余值只替换本次时长。
     pub fn shake_screen(&self,duration_override:i32)->Option<[i32;2]> {
         self.data.shake_screen.map(|[amount,duration]|[amount,if duration_override == -1 {duration}else{duration_override}])
@@ -690,8 +734,8 @@ impl CNRDSkill {
     /// 学习表是 +314 的唯一来源，重装时同步清除上一份派生值。
     pub fn set_learned_level(&mut self, level: i32) {
         self.learned_level = level;
-        self.equipment_level = level;
-        self.level = level;
+        self.setLevel(SkillLevelChange::RestoreLearned);
+        self.setLevel(SkillLevelChange::SaveEquipment);
     }
     /// 同时读取 +314 和 +31C，避免依赖另一个网络通知的到达时序。
     pub fn levels(&self) -> SkillLevels {
@@ -708,11 +752,11 @@ impl CNRDSkill {
         maximum: i32,
     ) -> Result<f32> {
         let value = if arg.source == -1 {
-            f64::from(self.level_data(arg.index, self.level, None))
+            f64::from(GetLevelData(self, arg.index, self.level, None))
         } else {
             interpolate_level(
-                self.static_data(arg.source, None) as f32,
-                self.static_data(arg.index, None) as f32,
+                GetIntData(self, arg.source, None) as f32,
+                GetIntData(self, arg.index, None) as f32,
                 self.level,
                 maximum,
             )?
@@ -839,10 +883,10 @@ impl CNRDSkill {
     }
     /// 原 5631F0：技能自身 MP 倍率、武器倍率、指令优惠、整数截断、所有者修正依次执行。
     pub fn mp_cost(&self, level: i32, owner: Option<&mut SkillOwner<'_>>) -> Result<i32> {
-        self.mp_cost_with_reduction(level, owner, None)
+        self.getSpendMp(level, owner, None)
     }
-    /// 761B00 与 5631F0。折扣以临时值传入，成功、失败和预检均不改动持久倍率。
-    pub(crate) fn mp_cost_with_reduction(
+    /// A245 761B00 与 5631F0。折扣以临时值传入，成功、失败和预检均不改动持久倍率。
+    pub(crate) fn getSpendMp(
         &self,
         level: i32,
         owner: Option<&mut SkillOwner<'_>>,
@@ -867,8 +911,15 @@ impl CNRDSkill {
     }
     /// 原 563460：武器冷却及指令优惠先截断，附加效果修正后再乘属性冷却倍率并截断。
     pub fn cool_time(&self, level: i32, owner: Option<&mut SkillOwner<'_>>) -> Result<i32> {
+        match owner {
+            Some(owner) => self.getCoolTime(level, owner),
+            None => Ok(self.table_value(&self.data.cool_time, level)),
+        }
+    }
+
+    /// A250 563460 使用实际所有者修正。说明窗口无所有者时另读原表。
+    pub fn getCoolTime(&self, level: i32, owner: &mut SkillOwner<'_>) -> Result<i32> {
         let base = self.table_value(&self.data.cool_time, level);
-        let Some(owner) = owner else { return Ok(base) };
         ensure!(
             !self.data.cool_time.is_empty() && (if level == -1 { self.level } else { level }) != 0,
             "cool time requested for an unlearned or empty skill"
@@ -928,21 +979,41 @@ impl CNRDSkill {
             })
             .collect()
     }
+    /// 5635D0 只有缺省和负一覆盖才读实际冷却；显式零同样绕过所有者修正。
+    fn cool_time_duration(&self, request: CoolTimeRequest, owner: Option<&mut SkillOwner<'_>>) -> Result<i32> {
+        let duration = match request.duration_override_ms {
+            None | Some(-1) => self.cool_time(request.level, owner)?,
+            Some(value) => value,
+        };
+        Ok(truncate_i32(f64::from(duration) * f64::from(request.multiplier)))
+    }
+
+    /// A244 60 版显式归零只作用于正在计时的本技能。保留锁定以及到期动画的负时间。
+    pub fn resetCurrentCoolTime(&mut self, now_ms: i32) {
+        if self.remaining_cool_time(now_ms) > 0 {
+            self.set_cool_time(0, now_ms);
+        }
+    }
+
     /// 原 5613A0 同时保存持续时间和绝对结束时间，保留 32 位时钟回绕。
     pub fn set_cool_time(&mut self, duration_ms: i32, now_ms: i32) {
         self.cool_time_duration_ms = duration_ms;
         self.cool_time_end_ms = now_ms.wrapping_add(duration_ms);
     }
-    /// 原 561440：持续时间 -1 始终冷却；其它值按绝对结束时间减当前时钟判断。
-    pub fn is_in_cool_time(&self, now_ms: i32) -> bool {
-        self.cool_time_duration_ms == -1 || self.remaining_cool_time(now_ms) > 0
+    /// A241 561440 由持有者传入同一帧的时钟，不把负一当作到期后的负时间。
+    pub fn isInCoolTime(&self, now_ms: i32) -> bool {
+        self.cool_time_duration_ms == Self::LOCKED_COOL_TIME || self.remaining_cool_time(now_ms) > 0
     }
     /// 560C40 保留到期后的负毫秒，供 483A20 选择冷却结束动画的帧。
     pub fn remaining_cool_time(&self, now_ms: i32) -> i32 {
-        if self.cool_time_duration_ms == -1 {
-            -1
+        if self.cool_time_duration_ms == Self::LOCKED_COOL_TIME {
+            Self::LOCKED_COOL_TIME
         } else {
             self.cool_time_end_ms.wrapping_sub(now_ms)
         }
     }
 }
+
+#[cfg(test)]
+#[path = "skill/members_test.rs"]
+mod members_test;

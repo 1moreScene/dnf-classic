@@ -156,7 +156,7 @@ fn fighter_brawler_render_stages_grab() -> Result<()> {
                         .runtime
                         .resources
                         .motions
-                        .current()
+                        .getCurrentAnimation()
                         .map(|(key, ani)| (key.index, ani.frame));
                     let take = match next {
                         0 => now == 20,

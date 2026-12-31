@@ -135,7 +135,7 @@ fn fixed_hit(target: &mut PlayerCharacter, applied: i32) -> Result<()> {
     };
     let r = &mut target.runtime;
     r.queue
-        .request(CharacterState::Knockback, vec![1, 100, 0], 3, true, false);
+        .addSetStatePacket(CharacterState::Knockback, vec![1, 100, 0], 3, true, false);
     r.track_standing_contact(&hit, true);
     let hp = r.hp.value - applied;
     r.assign_hp(hp, true);

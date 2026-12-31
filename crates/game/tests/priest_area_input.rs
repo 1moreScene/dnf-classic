@@ -77,7 +77,7 @@ fn priest_area_commands_and_death() -> Result<()> {
             i32::from(id)
         );
         assert!(p.usage.mp.value < before);
-        assert!(p.runtime.skills.skills[&i32::from(id)].is_in_cool_time(120));
+        assert!(p.runtime.skills.skills[&i32::from(id)].isInCoolTime(120));
         p.receive_state(&StateRequest {
             state: CharacterState::Dead,
             arguments: vec![0],
@@ -112,7 +112,7 @@ fn priest_area_normal_attack_cancel() -> Result<()> {
             );
         } else {
             assert_eq!(p.runtime.action.state, CharacterState::NormalAttack);
-            assert!(!p.runtime.skills.skills[&i32::from(id)].is_in_cool_time(21));
+            assert!(!p.runtime.skills.skills[&i32::from(id)].isInCoolTime(21));
         }
     }
     Ok(())
@@ -158,7 +158,7 @@ fn priest_area_hold_status() -> Result<()> {
         ..ActiveStatusSource::character(&p.runtime)?
     };
     let now = p.runtime.resources.now_ms;
-    let age = o.animation.as_ref().context("缺少主体")?.frame_time_ms(5);
+    let age = o.animation.as_ref().context("缺少主体")?.GetFrameStartTime(5);
     let level = p.runtime.skills.skills[&64]
         .level_data(3, 5, None)
         .try_into()?;

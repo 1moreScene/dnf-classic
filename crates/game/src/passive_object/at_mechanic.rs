@@ -1,4 +1,6 @@
 //! 601B60、601DE0、601EE0。母机的发射计时、角色名下的定点对象和直接命中走同一次登记。
+use crate::global::object::{GetDirection, GetYPos, GetZPos};
+use crate::global::skill::{GetIntData, GetPower, GetSkill};
 #[cfg(test)]
 mod at_mechanic_footprint;
 mod flight;
@@ -80,20 +82,17 @@ pub(crate) struct Payload {
 impl Payload {
     /// 727056 只在锁定结束后的实际出手帧读 S11 和五个 562760，保留原 PVP 换算。
     pub(crate) fn read(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<Self> {
-        let s = r
-            .skills
-            .skills
-            .get(&96)
+        let s = GetSkill(&r.skills, 96)
             .filter(|s| s.level > 0)
             .context("missing G0 skill")?;
-        let rounds = s.static_data(11, Some(m)).try_into()?;
+        let rounds = GetIntData(s, 11, Some(m)).try_into()?;
         ensure!(rounds > 0, "invalid G0 gatling count");
         let [x, y, z] = r.position();
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let position = [x + if right { -110 } else { 110 }, y, z + 60].map(|x| x as i16);
         Ok(Self {
             rounds,
-            damage: [0, 1, 2, 3, 4].map(|i| s.fixed_damage(i, Some(m))),
+            damage: [0, 1, 2, 3, 4].map(|i| GetPower(s, i, Some(m))),
             position,
             right,
         })
@@ -151,8 +150,8 @@ impl Armament {
             data: [],
         };
         let n = i32::from(data.rounds);
-        w.spawn_skill_stationary_with(
-            self.body.clone(),
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            w,             self.body.clone(),
             p,
             data.bytes(),
             now,
@@ -259,7 +258,7 @@ impl Child {
     /// 66AA00、66AD00 以附加字节指定轨迹和周边攻击力。临时对象直到控制席提交才有网络编号。
     pub(super) fn spawn(self, w: &mut ObjectWorld, now: i32, control: bool) -> Result<()> {
         let target = self.target;
-        w.spawn_skill_stationary_with(self.definition, self.p, self.data, now, control, |o, b| {
+        crate::global::projectile::SendCreatePassiveObjectPacket(w, self.definition, self.p, self.data, now, control, |o, b| {
             Flight::start(o, b, target, now, control)
         })?;
         Ok(())
@@ -356,7 +355,7 @@ impl Mother {
                     .position(|id| {
                         o.scene
                             .iter()
-                            .any(|c| c.network == Some(*id) && c.position[1] > o.position()[1])
+                            .any(|c| c.network == Some(*id) && c.position[1] > GetYPos(o))
                     })
                     .unwrap_or(0);
                 Some(self.targets.remove(i))
@@ -382,12 +381,12 @@ impl Mother {
             }
             Some(3) => {
                 frame.fire = Some(age);
-                if self.gatling.check(age) {
+                if self.gatling.isOnEvent(age) {
                     let n = self.gatling.count() - 1;
                     if n == 0 {
                         res.main(o, 0, now)?;
                     }
-                    if self.gatling.count() < self.gatling.limit() {
+                    if self.gatling.count() < self.gatling.getEventMaxCount() {
                         o.history.reset_for_attack();
                         o.attack_enabled = true;
                         frame.gatling = Some(n as usize);
@@ -398,18 +397,18 @@ impl Mother {
                         o.motion.position = o.motion.spawn.position;
                     }
                 }
-                if o.attack_enabled && self.shake.check(age) {
+                if o.attack_enabled && self.shake.isOnEvent(age) {
                     o.motion.position[0] =
                         o.motion.spawn.position[0] + (visual::random(o, now, 3) - 1) as f32;
                     o.motion.position[2] =
                         o.motion.spawn.position[2] + visual::random(o, now, 2) as f32;
                 }
-                if self.missile.check(age) {
+                if self.missile.isOnEvent(age) {
                     let n = (self.missile.count() - 1) as usize;
                     frame.missile = Some(n);
                     self.fire(o, false, n);
                 }
-                if self.missile.count() == self.missile.limit() && self.laser.check(age) {
+                if self.missile.count() == self.missile.getEventMaxCount() && self.laser.isOnEvent(age) {
                     let n = (self.laser.count() - 1) as usize;
                     frame.laser = Some(n);
                     self.fire(o, true, n);
@@ -487,10 +486,10 @@ impl PassiveObject {
                     )?;
                     // 66C8CB 的最后一次检查关闭攻击，只有创建参数中的 rounds 轮可结算。
                     self.begin_contact_series(usize::from(m.payload.rounds));
-                    m.gatling.start(500);
-                    m.shake.start(500);
-                    m.missile.start(1000);
-                    m.laser.start(5000);
+                    m.gatling.resetInstant(500);
+                    m.shake.resetInstant(500);
+                    m.missile.resetInstant(1000);
+                    m.laser.resetInstant(5000);
                 }
                 (Instance::Body(m), Some(3), 4, []) => {
                     self.notified_contacts = None;
@@ -538,7 +537,7 @@ impl PassiveObject {
     /// 66A97C 只有导弹的 05 附加一项地爆判定，激光和母机均不带参数。
     fn impact_args(&self) -> Vec<i32> {
         if self.definition.index == 22271 {
-            vec![i32::from(self.position()[2] <= 40)]
+            vec![i32::from(GetZPos(self) <= 40)]
         } else {
             vec![]
         }

@@ -5,7 +5,6 @@ use crate::{
         StateRequest, casting::Casting, movement::MovementDirection, state::CharacterState,
     },
     collision::CollisionBox,
-    dungeon::battle::hit::contact_packet,
 };
 
 /// 建立 05h 的身份和发射层级。怪物的管理席与物件的施放席始终不同。
@@ -96,7 +95,13 @@ fn at_spitfire_emp_target_controller() -> Result<()> {
             }
             let attacker = o.network_identity().unwrap();
             let bounds = CollisionBox::from_bounds([480, 60, 20, 1, 1, 1]);
-            let hit = contact_packet(&mut p, attacker, target, bounds, stuck && index == 22278);
+            let hit = crate::global::network::SendHitObjectPacket(
+                &mut p,
+                attacker,
+                target,
+                bounds,
+                stuck && index == 22278,
+            );
             assert!(cast_side.monsters[0].receive_attack(
                 &mut p,
                 &hit,

@@ -252,7 +252,7 @@ fn battle_mage_weapons() -> Result<()> {
                         enter(&mut p, state, &[1, row["ms"].as_i64().unwrap() as i32])?;
                         // AD6F00 先按累计时间定位，ADA970 再逐帧截断。帧 8 仅有 1 ms，高攻速时会同刻进入帧 9。
                         let clock = p.runtime.resources.current_motion().unwrap().1;
-                        let at = clock.frame_time_ms(8);
+                        let at = clock.GetFrameStartTime(8);
                         let mut sum = 0;
                         let expected = clock.clip.frames.iter().position(|f| {
                             sum += (f64::from(f.delay_ms) / f64::from(clock.speed_percent) * 100.)
@@ -674,7 +674,7 @@ fn battle_mage_armor_and_pvp() -> Result<()> {
                 if duel { start } else { 0 },
                 "{id}"
             );
-            assert_eq!(s.is_in_cool_time(51), duel && start > 0, "{id}");
+            assert_eq!(s.isInCoolTime(51), duel && start > 0, "{id}");
         }
         for (state, args, skill) in [
             (MageState::Swing, vec![13], 13),

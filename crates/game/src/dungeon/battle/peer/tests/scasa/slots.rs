@@ -212,7 +212,7 @@ fn charnak_scasa_reaction() -> Result<()> {
                     absolute_damage: 1,
                     ..Default::default()
                 };
-                let p = hit::contact_packet(
+                let p = crate::global::network::SendHitObjectPacket(
                     &mut local,
                     [0x111, 11],
                     m.identity(),
@@ -279,7 +279,7 @@ fn charnak_scasa_event() -> Result<()> {
             absolute_damage: 10,
             ..Default::default()
         };
-        let hit = hit::contact_packet(
+        let hit = crate::global::network::SendHitObjectPacket(
             &mut p,
             [0x111, 11],
             m.identity(),

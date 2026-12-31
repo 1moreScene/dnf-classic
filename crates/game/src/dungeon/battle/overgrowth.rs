@@ -1,4 +1,6 @@
 //! 8725E0/870F30 的 CNOvergrowth，帧门、生命阈值和植物声明复用原生对象及 15/16 消费者。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::motion::IsMovablePosCollisionObject;
 use super::*;
 use crate::action::{Candidate,Kind};
 use crate::passive_object::{ObjectDefinition,EffectClip};
@@ -118,7 +120,7 @@ impl Monster {
         if let Some(key)=self.control.target {return self.overgrowth.scene.iter().find(|c|c.key==key).map(|c|c.position);}
         let mut best=999999;let mut point=None;
         for c in self.overgrowth.scene.iter().filter(|c|matches!(c.kind,Kind::Character(_)|Kind::Apc)) {
-            let distance=control::distance(self.position(),c.position);
+            let distance=crate::global::motion::GetDistanceObject(self.position(),c.position, false);
             if distance<best {best=distance;point=Some(c.position);}
         }
         point
@@ -130,16 +132,16 @@ impl Monster {
         let State::Attack(i)=self.state else {return Ok(())};
         let slot=self.data.skills[i].index;
         let threshold=match slot {1|4|5=>2,2|3=>6,_=>return Ok(())};
-        if !self.overgrowth.armed || self.animation.frame.map_or(0,|f|f as i32)<threshold {return Ok(())}
+        if !self.overgrowth.armed || GetAnimationFrameIndex(&self.animation).map_or(0,|f|f as i32)<threshold {return Ok(())}
         self.overgrowth.armed=false;
         let [x,y,z]=self.position();
         if slot==1 {
-            self.objects.effects.push(p.effects[0].independent(now,[x+if self.right{45}else{-45},y,z],self.right)?);
+            self.objects.effects.push(p.effects[0].CreateDrawOnlyObject(now,[x+if self.right{45}else{-45},y,z],self.right)?);
             self.native.sounds.push("DEVILFLOWER_GROW");
         } else if slot==2 {self.native.sounds.push("OVERGROWTH_SEED");}
         else if slot==3 {
             self.native.sounds.push("OVERGROWTH_SUN");
-            self.objects.effects.push(p.effects[1].independent(now,[x,y,z],self.right)?);
+            self.objects.effects.push(p.effects[1].CreateDrawOnlyObject(now,[x,y,z],self.right)?);
         }
         if !party.controller {return Ok(())}
         self.objects.install_native_scene(self.identity(),self.objects.snapshot());
@@ -148,8 +150,7 @@ impl Monster {
                 let target=self.control.target.and_then(|key|self.overgrowth.scene.iter().find(|c|c.key==key)).map(|c|c.position);
                 let position=target.map(|[a,b,_]|[a,b,0]).or_else(|| {
                     let foot=self.footprint();
-                    CNRDMap::find_position_step([x,y],300,3,|a,b|map.can_place_character(
-                        &CollisionFootprint {position:[a,b,0],..foot},self.data.floating_height,&[])).map(|[a,b]|[a,b,0])
+                    CNRDMap::find_position_step([x,y],300,3,|a,b|IsMovablePosCollisionObject(map, &CollisionFootprint {position:[a,b,0],..foot},self.data.floating_height,&[])).map(|[a,b]|[a,b,0])
                 });
                 if let Some(position)=position {self.native_stationary(player,party,now,self.identity(),p.flower.clone(),position,self.right.into(),0,false)?;}
             }

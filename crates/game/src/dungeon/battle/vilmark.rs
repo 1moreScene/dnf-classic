@@ -1,4 +1,7 @@
 //! 7C22C0 派生类的怪物参数和实例状态。模板只持有资源，换装、计时和目标均属于实例。
+use crate::global::animation::{GetAnimationFrameIndex, ProcAnimation};
+use crate::global::object::{GetYPos, IsBoss};
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::{
     character::{active_status::ActiveStatus, temporary_equipment::TemporaryEquipment},
@@ -79,7 +82,7 @@ impl Parameters {
         }
         let cow = if id == 17 {
             Some(Cow {
-                fire: GraphicSource::load(pvf, "monster/tau/particle/firebreath.ptl")?,
+                fire: crate::global::particle::CreateParticleCreater(pvf, "monster/tau/particle/firebreath.ptl")?,
                 circle: EffectClip::load(
                     pvf,
                     "monster/tau/metacowanimation/laserattackmagiccircle.ani",
@@ -145,7 +148,7 @@ impl Monster {
                 .chain(apcs.iter().map(|a| &a.player))
                 .any(|p| {
                     p.runtime.network_identity == Some(id)
-                        && p.runtime.has_active_status(ActiveStatus::Bleeding)
+                        && IsValidActiveStatus(&p.runtime, ActiveStatus::Bleeding)
                 }),
             crate::action::Key::Monster(id) => party.before.iter().chain(party.after).any(|m| {
                 m.identity() == id
@@ -220,8 +223,7 @@ impl Monster {
             e.install(&mut current, self.attack_motion.started);
         }
         if let Some(element) = element {
-            current.elemental_properties.clear();
-            current.elemental_properties.insert(element);
+            current.setElement(element);
         }
         Some(current)
     }
@@ -299,7 +301,7 @@ impl Monster {
         } else {
             // 8488CD 的三个双精度常量来自 E7ABB8、D2CA48、E7ABB0。
             let age = self.last.unwrap_or(self.created).wrapping_sub(self.created);
-            (60. + (f64::from(age) * 0.012566368).sin() * 25.) as u8
+            (60. + crate::global::math::Sin(f64::from(age) * 0.012566368) * 25.) as u8
         };
         Some(([0; 2], [255, 0, 0, alpha]))
     }
@@ -352,12 +354,11 @@ impl Monster {
                 self.change_native_ai_mode(7, now)?;
                 // 848D1C 按对象类型跳过父类计时。84907E 对全部类型设置模式七。
                 let kind = self.info.monster_type;
-                self.ador.frenzy_since =
-                    if crate::combat::is_boss(kind) || crate::combat::is_champion(kind) {
-                        self.created
-                    } else {
-                        now
-                    };
+                self.ador.frenzy_since = if IsBoss(kind) || crate::combat::is_champion(kind) {
+                    self.created
+                } else {
+                    now
+                };
                 self.native.sounds.push("GOBLIN_SUICIDAL");
             }
             14 => self.ador.explode = true,
@@ -689,7 +690,7 @@ impl Monster {
     /// 842917 和 7C9A81 都把随机点传给 +BC，按当前地图轮廓找可放置位置。
     fn summon_at(&mut self, map: &CNRDMap, id: u16, level: u8, point: [i32; 2]) -> Result<()> {
         let foot = self.footprint();
-        if let Some([x, y]) = CNRDMap::find_position(point, 320, |x, y| {
+        if let Some([x, y]) = crate::global::motion::SimpleMoveToNearMovablePos(point, 320, |x, y| {
             let mut f = foot;
             f.position = [x, y, 0];
             map.can_place_instance(&f, self.data.floating_height, &[], &self.passage)
@@ -724,10 +725,10 @@ impl Monster {
             if v.shield.is_none() {
                 // 8448BF 的 AD7B20 直接指定两轴倍率，8448EB 的节点纵偏移固定为 -20。
                 let mut shield = cow.shield.start(now)?;
-                shield.image_rate = Some([self.data.motion_scale; 2]);
+                shield.setImageRate([self.data.motion_scale; 2]);
                 v.shield = Some(shield);
             }
-            v.shield.as_mut().unwrap().advance(now)?;
+            ProcAnimation(v.shield.as_mut().unwrap(), now)?;
         } else {
             v.shield = None;
         }
@@ -752,7 +753,7 @@ impl Monster {
             )?;
             self.native.sounds.push("STONE_LASER_FIRE");
         }
-        let frame = self.animation.frame.unwrap_or_default();
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or_default();
         match slot {
             Some(0 | 2) if frame >= 4 && !v.fired => {
                 v.fired = true;
@@ -871,7 +872,7 @@ impl Monster {
                     .map(crate::action::Key::Character)
                     == self.control.target
             })
-            .map_or(1, |a| if a.runtime.position()[1] > y { 1 } else { -1 });
+            .map_or(1, |a| if GetYPos(&a.runtime) > y { 1 } else { -1 });
         self.native.sounds.push("BEFORE_THUNDER");
         for d in [0, dy, -dy] {
             let mut foot = self.footprint();

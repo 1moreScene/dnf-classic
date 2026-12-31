@@ -7,7 +7,7 @@ use anyhow::{Result, anyhow};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct SkillInputCollection {
+pub struct CNRDSkillManager {
     /// 原管理器记录顺序，编号不等于槽位下标；重复引用也按首个匹配项处理。
     pub entries: Vec<Option<i32>>,
     /// 原 +27 的六个快捷键按下标记。
@@ -16,7 +16,13 @@ pub struct SkillInputCollection {
     pub extended_shortcuts_pressed: [bool; 6],
     /// 原 +3C=-1 表示无请求；只有找到允许的技能记录才消费。
     pub pending_skill: Option<i32>,
+    /// 离开学习表的句柄只供同一角色重学，不能送到其它检查器或随输入快照传输。
+    #[serde(skip)]
+    pub(super) inactive_commands: std::collections::BTreeMap<i32, super::SkillCommandBindings>,
 }
+
+/// 现有输入环境使用的类型名，始终指向同一个管理器。
+pub type SkillInputCollection = CNRDSkillManager;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkillShortcutBank {
     Player,
@@ -41,7 +47,7 @@ pub trait SkillInputEnvironment {
         None
     }
 }
-impl SkillInputCollection {
+impl CNRDSkillManager {
     /// 原完整查询；可选输出向量仅在命中时更新，普通指令输出最后一组绑定，不清历史。
     pub fn match_skill(
         &mut self,
@@ -51,14 +57,14 @@ impl SkillInputCollection {
         mut matched_bindings: Option<&mut Vec<KeyBinding>>,
         environment: &mut impl SkillInputEnvironment,
     ) -> Result<Option<MovementDirection>> {
-        let Some(position) = self.entries.iter().position(|entry| *entry == Some(index)) else {
+        let Some(position) = self.getSlotNumber(index) else {
             return Ok(None);
         };
         let skill = skills
             .skills
             .get_mut(&index)
             .ok_or_else(|| anyhow!("skill input entry references absent skill {index}"))?;
-        if !skill.enabled_for_state {
+        if !skill.IsCommandEnable() {
             return Ok(None);
         }
         let mut direction = skill.match_commands(checker)?;
@@ -84,22 +90,26 @@ impl SkillInputCollection {
             skill.command_advantage =
                 skill.data.command_cool_time_reduction > 0 || skill.data.command_mp_reduction > 0;
         } else {
-            let shortcut = if position < 6 && self.shortcuts_pressed[position] {
-                Some((
-                    if matched_bindings.is_some() && environment.owner_is_ai() {
-                        SkillShortcutBank::Ai
+            let shortcut = self
+                .getQuickSlotNumber(index)
+                .filter(|&key| usize::from(dnf_protocol::skill::QUICK_SLOTS[key]) == position)
+                .and_then(|key| {
+                    if let Some(&pressed) = self.shortcuts_pressed.get(key) {
+                        if !pressed {
+                            return None;
+                        }
+                        let bank = if matched_bindings.is_some() && environment.owner_is_ai() {
+                            SkillShortcutBank::Ai
+                        } else {
+                            SkillShortcutBank::Player
+                        };
+                        Some((bank, key))
                     } else {
-                        SkillShortcutBank::Player
-                    },
-                    position,
-                ))
-            } else if (216..222).contains(&position)
-                && self.extended_shortcuts_pressed[position - 216]
-            {
-                Some((SkillShortcutBank::Extended, position - 216))
-            } else {
-                None
-            };
+                        let key = key - self.shortcuts_pressed.len();
+                        self.extended_shortcuts_pressed[key]
+                            .then_some((SkillShortcutBank::Extended, key))
+                    }
+                });
             if let Some((bank, position)) = shortcut {
                 direction = Some(MovementDirection::Stopped);
                 if let Some(bindings) = &mut matched_bindings {

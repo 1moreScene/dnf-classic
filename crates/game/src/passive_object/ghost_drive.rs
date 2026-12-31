@@ -1,4 +1,5 @@
 //! 640D80 的 CNGhostHardAttackCharge。主体、附层和攻击从同一个 OBJ 顺序取出。
+use crate::global::attack::SetCurrentAttackBonusRate;
 use super::*;
 use crate::character::active_status::ActiveStatus;
 
@@ -95,7 +96,7 @@ impl PassiveObject {
         let body = pair.body.clone();
         let layer = pair.layer.start(now, 0.)?;
         let mut attack = pair.attack.clone();
-        attack.damage_bonus = i32::from(strike.bonus);
+        SetCurrentAttackBonusRate(&mut attack, i32::from(strike.bonus));
         if strike.spirit != Spirit::Khazan {
             let [probability, level, duration] = strike.values;
             let status = &mut attack.active_status[0];

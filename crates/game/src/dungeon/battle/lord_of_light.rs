@@ -1,4 +1,6 @@
 //! E1CCFC，CNLordofLight 的状态、附层与两种创建入口。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::object::IsBoss;
 use super::*;
 use crate::passive_object::EffectClip;
 use dnf_protocol::peer::{MonsterMessagePacket, StationaryObjectPacket};
@@ -56,7 +58,7 @@ impl Monster {
     /// 809A12 仅本体收到自己的移除回调时检查任务快照。
     pub(super) fn lord_reveal(&self) -> Option<[u16; 2]> {
         let s = self.lord.as_ref()?;
-        if s.quest_active || !crate::combat::is_boss(self.info.monster_type) {
+        if s.quest_active || !IsBoss(self.info.monster_type) {
             return None;
         }
         s.copy_id
@@ -87,7 +89,7 @@ impl Battle {
                 .lord
                 .as_ref()
                 .is_some_and(|s| !s.copy && s.copy_id.is_none())
-                || !crate::combat::is_boss(m.info.monster_type)
+                || !IsBoss(m.info.monster_type)
                 || m.master() != Some(controller)
                 || m.acknowledged
                 || m.hp <= 0
@@ -131,7 +133,7 @@ impl Battle {
                 && m.lord
                     .as_ref()
                     .is_some_and(|s| !s.copy && s.copy_id.is_none())
-                && crate::combat::is_boss(m.info.monster_type)
+                && IsBoss(m.info.monster_type)
                 && m.hp > 0
                 && !m.acknowledged
         }) else {
@@ -251,11 +253,11 @@ impl Parameters {
             blast: Arc::new(crate::passive_object::ObjectDefinition::load(pvf, 48001)?),
             death: EffectClip::load(pvf, "monster/lordoflight/lol/die.ani")?,
             fragments: [
-                crate::particle_scene::GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     pvf,
                     "monster/lordoflight/lolparticle/diearmorparticle.ptl",
                 )?,
-                crate::particle_scene::GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     pvf,
                     "monster/lordoflight/lolparticle/diehikari.ptl",
                 )?,
@@ -296,7 +298,7 @@ impl Monster {
     /// +274 → 8098D0 在 50A220 之前只检查护盾，含 STUCK 和观察席，在目标 Y+1 处创建跟随效果。
     pub(super) fn lord_contact(&mut self, now: i32) -> Result<()> {
         if self.lord_shield() {
-            let effect = self.data.lord.as_ref().unwrap().guard.following(
+            let effect = self.data.lord.as_ref().unwrap().guard.AddDrawOnlyAniFromParent(
                 now,
                 self.position(),
                 [0, 1, 0],
@@ -310,7 +312,7 @@ impl Monster {
     /// 808F27 在基类装入原槽前检查实际目标距离。接收端只回放已确定的槽。
     pub(super) fn lord_attack(&mut self, i: usize, target: [i32; 3], now: i32) -> Result<()> {
         let i = if self.data.skills[i].index == 1
-            && object_distance(self.position(), target) < self.data.attack_kinds[2].ranges[0][0]
+            && crate::global::motion::GetDistanceObject(self.position(), target, false) < self.data.attack_kinds[2].ranges[0][0]
         {
             self.data.attack_slot(2).context("missing Nova")?
         } else {
@@ -439,7 +441,7 @@ impl Monster {
         controller: bool,
         now: i32,
     ) -> Result<()> {
-        let frame = self.animation.frame.unwrap_or(0);
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
         let s = self.lord.as_mut().unwrap();
         if frame == s.bolt && !s.warned && s.bolt <= 10 {
             s.warned = true;
@@ -464,7 +466,7 @@ impl Monster {
             s.bolt += 1;
             s.warned = false;
         }
-        if controller && self.animation.finished {
+        if controller && IsEnd(&self.animation) {
             self.switch(State::Waiting, now)?;
         }
         Ok(())
@@ -525,7 +527,7 @@ impl Monster {
             }
             return Ok(());
         };
-        let frame = self.animation.frame.unwrap_or(0);
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
         let slot = self.data.skills[i].index;
         let bit = match (slot, frame) {
             (0, 3..) | (2, 4) | (1, 2) => 1,
@@ -563,7 +565,7 @@ impl Monster {
                 let index = if frame == 2 {
                     self.objects
                         .effects
-                        .push(p.charge.independent(now, pos, self.right)?);
+                        .push(p.charge.CreateDrawOnlyObject(now, pos, self.right)?);
                     48029
                 } else {
                     self.native.sounds.push("ZIEG_LASER_FIRE");
@@ -603,7 +605,7 @@ impl Monster {
         player
             .objects
             .effects
-            .push(p.death.independent(now, pos, self.right)?);
+            .push(p.death.CreateDrawOnlyObject(now, pos, self.right)?);
         pos[2] += 50;
         for source in &p.fragments {
             scene.emit_at_position(source, pos, self.right, now);

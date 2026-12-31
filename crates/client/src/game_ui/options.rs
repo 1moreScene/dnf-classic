@@ -1,4 +1,5 @@
 //! CNRDOptionWindow 的两种入口以及 CNKeyMapper 编辑副本。
+use crate::global::window::SetEnableControl;
 mod repeat;
 #[cfg(not(mobile_platform))]
 mod hud_scale;
@@ -990,7 +991,11 @@ impl CNRDOptionWindow {
                 [x + dx, y + 276],
                 12,
             )?;
-            scene.set_disabled(id, self.cooldown.is_some_and(|(button, _)| button == name))?;
+            SetEnableControl(
+                scene,
+                id,
+                !(self.cooldown.is_some_and(|(button, _)| button == name)),
+            )?;
         }
         Ok(())
     }

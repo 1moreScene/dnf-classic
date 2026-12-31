@@ -206,12 +206,12 @@ fn main() -> Result<()> {
         let body = motions
             .body_motion(ActionMotion::NormalAttack, 0)
             .context("attack")?;
-        motions.select_body(Some(body))?;
+        motions.setCurrentAnimation(Some(body))?;
         motions.restart(0)?;
         motions.seek_frame(a.int_data[2], 0)?;
         motions.advance(0)?;
         ensure!(
-            motions.current().and_then(|(_, ani)| ani.frame) == Some(a.int_data[2].try_into()?),
+            motions.getCurrentAnimation().and_then(|(_, ani)| ani.frame) == Some(a.int_data[2].try_into()?),
             "attack frame mismatch {id}"
         );
         player

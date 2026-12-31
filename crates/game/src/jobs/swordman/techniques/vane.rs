@@ -1,11 +1,17 @@
 //! 78572B、79740A、7890B6。裂波斩的试探、上挑、下劈和独立剑气。
+use crate::global::animation::{GetAnimationFrameIndex, GetCustomAni, IsEnd};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::{
     character::{action_entry::ActionEntryEnvironment, grab::Grab},
     collision::CollisionBox,
     jobs::player::PlayerCharacter,
     numeric::truncate_i32,
-    random::{interpolate_curve, interpolate_range},
+    random::interpolate_curve,
     world::CNRDMap,
 };
 
@@ -47,7 +53,7 @@ impl SwordmanGrab {
 
     /// 79020C 喷发后仍须等待技能静态列零指定的动作时间。
     pub(super) fn blood_done(&self, res: &CharacterResources) -> bool {
-        self.release.is_some() && res.now_ms.wrapping_sub(res.state_started_ms) >= self.rest
+        self.release.is_some() && res.GetStateTimer() >= self.rest
     }
 
     /// 在退出旧状态前核验抓取确认，重复的第二段不能撤销本次受击保护或重置攻击。
@@ -57,7 +63,7 @@ impl SwordmanGrab {
                 [0, 31] => true,
                 &[1, 31, key] => {
                     self.blood
-                        && r.action.state == request.state
+                        && GetState(&r.action) == request.state
                         && self.previous.is_none()
                         && self.selected == Some(key as u32)
                 }
@@ -67,7 +73,7 @@ impl SwordmanGrab {
         match request.arguments.as_slice() {
             [0] => true,
             &[1, key, ms, _, _] => {
-                r.action.state == request.state
+                GetState(&r.action) == request.state
                     && self.selected == Some(key as u32)
                     && self.previous.is_none()
                     && !self.smash
@@ -91,7 +97,7 @@ impl SwordmanGrab {
     /// 试探只有第一次非 STUCK、可抓取的接触能申请下一段。
     pub(crate) fn trying(&self, r: &CharacterRuntime) -> bool {
         matches!(
-            r.action.state.job::<State>(),
+            GetState(&r.action).job::<State>(),
             Some(State::VaneSlash | State::BloodLust)
         ) && self.selected.is_none()
             && !self.struck
@@ -106,10 +112,11 @@ impl SwordmanGrab {
         };
         let elapsed = a.frame_start_ms + a.frame_elapsed_ms();
         let [x, _, z] = bounds.center();
-        let key = (u32::from(id[0]) << 16) | u32::from(id[1]);
-        if !r.controlling
-            || r.queue.request(
-                r.action.state,
+        let key = crate::global::network::GetObjectId(id);
+        if !IsMyControlObject(r)
+            || AddSetStatePacketActiveObject(
+                &mut r.queue,
+                GetState(&r.action),
                 if self.blood {
                     vec![1, 31, key as i32]
                 } else {
@@ -117,7 +124,6 @@ impl SwordmanGrab {
                 },
                 4,
                 true,
-                false,
             )
         {
             self.selected = Some(key);
@@ -125,7 +131,7 @@ impl SwordmanGrab {
     }
     /// 79772B、79626F 以确认通知中的组合身份查找对象。接触时的动作可能已经被强制取消。
     pub(crate) fn bind_peer(&mut self, r: &CharacterRuntime, key: u32) -> bool {
-        if r.controlling || self.previous.is_some() || self.struck {
+        if IsMyControlObject(r) || self.previous.is_some() || self.struck {
             return false;
         }
         self.selected = Some(key);
@@ -172,7 +178,7 @@ impl SwordmanGrab {
         let [x, y, z] = r.position();
         let [dx, dz] = self.offset;
         [
-            x + if r.resources.facing == Direction::Right {
+            x + if GetDirection(&r.resources) == Direction::Right {
                 dx
             } else {
                 -dx
@@ -201,7 +207,7 @@ impl SwordmanGrab {
         let [x, y, z] = r.position();
         if self.blood {
             // 5C4FD0 在目标身高变化后保持手部贴合，最低离地十个单位。
-            let dx = if r.resources.facing == Direction::Right {
+            let dx = if GetDirection(&r.resources) == Direction::Right {
                 43
             } else {
                 -43
@@ -230,12 +236,7 @@ impl SwordmanGrab {
             interpolate_curve(peak as f32, high as f32, time - half, half, false)
         };
         Some([
-            x + truncate_i32(interpolate_range(
-                (origin[0] - x) as f32,
-                (end - x) as f32,
-                time,
-                total,
-            )),
+            x + GetUniformVelocity((origin[0] - x) as f32, (end - x) as f32, time, total),
             y - 1,
             truncate_i32(lift),
         ])
@@ -247,11 +248,11 @@ impl SwordmanGrab {
         key: u32,
         y: i32,
     ) -> Option<CollisionBox> {
-        if !r.controlling || self.selected != Some(key) {
+        if !IsMyControlObject(r) || self.selected != Some(key) {
             return None;
         }
         let [x, z] = self.pending.take()?;
-        Some(CollisionBox::from_bounds([x, y, z, 0, 0, 0]))
+        Some(crate::global::attack::GetBoundRect(x, y, z))
     }
     /// 角色走公共状态九，抓取结束与打断都撤掉受击姿态。
     pub(crate) fn sync(
@@ -264,9 +265,10 @@ impl SwordmanGrab {
     ) -> Result<Option<CollisionBox>> {
         self.observe_status(
             id,
-            target
-                .runtime
-                .has_active_status(crate::character::active_status::ActiveStatus::Bleeding),
+            IsValidActiveStatus(
+                &target.runtime,
+                crate::character::active_status::ActiveStatus::Bleeding,
+            ),
         );
         if self.selected == Some(id)
             && self.previous.is_some()
@@ -283,12 +285,12 @@ impl SwordmanGrab {
             && let Some([x, y, z]) = self.follow(r, id, grab.origin, t.height)
         {
             let [ox, oy, oz] = r.position();
-            let dx = if r.resources.facing == Direction::Right {
+            let dx = if GetDirection(&r.resources) == Direction::Right {
                 x - ox
             } else {
                 ox - x
             };
-            if t.action.state == Action::Down {
+            if GetState(&t.action) == Action::Down {
                 Grab::follow(r, t, [dx, y - oy, z - oz])?;
             }
             return Ok(self.direct(r, id, y));
@@ -297,7 +299,7 @@ impl SwordmanGrab {
         // 6417A0 的喷发包可能晚于本地动画结束。保留确认身份供校验，不再重复绑定。
         let [push, lift] = self.release_speed();
         grab.release(map, r, t, push, lift)?;
-        if t.controlling {
+        if IsMyControlObject(t) {
             target.apply_state_notification(out)?;
         }
         Ok(None)
@@ -337,23 +339,26 @@ impl Techniques {
         basic::begin_motion(r, 14, self.attacks[&if caught { 17 } else { 16 }])?;
         r.action.current_attack_skill = ID;
         if caught {
-            r.resources.motions.attack.damage_bonus = Values {
-                skills: &r.skills,
-                modifier,
-            }
-            .percent(ID, 0)
-                - 100;
+            SetCurrentAttackBonusRate(
+                &mut r.resources.motions.attack,
+                Values {
+                    skills: &r.skills,
+                    modifier,
+                }
+                .percent(ID, 0)
+                    - 100,
+            );
         }
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
-        r.action.set_gravity(
+        r.action.SetZAccel(
             GravityMode::WeightAdjusted,
             0,
             &mut r.physics,
             &mut r.resources,
         )?;
         r.movement
-            .set_rates([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::finish_motion(
             r,
             ActionEntryRequest {
@@ -384,7 +389,7 @@ impl Techniques {
             self.attach(res, fx, name, i as i32 + 1, [0; 2])?;
             let e = &mut fx.animations[self.layers[*name]];
             if i == 0 {
-                e.animation.image_rate = Some([self.grab.scales[0]; 2]);
+                e.animation.setImageRate([self.grab.scales[0]; 2]);
             }
             if caught {
                 e.animation.seek_elapsed(elapsed, res.now_ms)?;
@@ -408,7 +413,9 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::VaneSlash) || self.grab.previous.is_none() {
+        if GetState(&r.action).job::<State>() != Some(State::VaneSlash)
+            || self.grab.previous.is_none()
+        {
             return Ok(());
         }
         let a = r
@@ -418,11 +425,11 @@ impl Techniques {
             .1;
         if self.grab.smash {
             let e = &mut fx.animations[self.layers[LAYERS[2]]];
-            if e.animation.frame.is_some_and(|i| i >= 3) {
+            if GetAnimationFrameIndex(&e.animation).is_some_and(|i| i >= 3) {
                 let rate = self.grab.scales[1];
-                e.animation.image_rate = Some([rate, rate * 0.8]);
+                e.animation.setImageRate([rate, rate * 0.8]);
             }
-            if !self.grab.struck && a.frame.is_some_and(|i| i >= 3) {
+            if !self.grab.struck && GetAnimationFrameIndex(a).is_some_and(|i| i >= 3) {
                 self.grab.struck = true;
                 let [x, _, z] = self.grab.center(r);
                 self.grab.pending = Some([x, z]);
@@ -430,34 +437,30 @@ impl Techniques {
             }
             return Ok(());
         }
-        if !a.finished {
+        if !IsEnd(a) {
             return Ok(());
         }
         self.grab.smash = true;
         self.grab.direct_received = false;
         let now = r.resources.now_ms;
-        let body = r
-            .resources
-            .motions
-            .body_motion(ActionMotion::Extra, 15)
-            .context("missing vane body")?;
-        r.resources.motions.select_body(Some(body))?;
+        let body = GetCustomAni(&r.resources.motions, 15).context("missing vane body")?;
+        r.resources.motions.setCurrentAnimation(Some(body))?;
         r.resources.motions.seek_frame(0, now)?;
         r.resources.motions.change_speed(100., now)?;
         r.movement
-            .set_rates([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         r.resources.install_attack_info(Some(self.attacks[&18]))?;
         let mut v = Values {
             skills: &r.skills,
             modifier,
         };
-        r.resources.motions.attack.damage_bonus = v.percent(ID, 1) - 100;
+        SetCurrentAttackBonusRate(&mut r.resources.motions.attack, v.percent(ID, 1) - 100);
         self.attach(&r.resources, fx, LAYERS[2], 1, [0; 2])?;
-        fx.animations[self.layers[LAYERS[2]]].animation.image_rate = Some([self.grab.scales[0]; 2]);
+        fx.animations[self.layers[LAYERS[2]]].animation.setImageRate([self.grab.scales[0]; 2]);
         r.resources.play("SM_YEOLPA_DOWN");
-        if r.controlling {
+        if IsMyControlObject(r) {
             let (parameter, data) = SwordmanGrab::data(r, &mut v)?;
-            let right = r.resources.facing == Direction::Right;
+            let right = GetDirection(&r.resources) == Direction::Right;
             let mut pos = self.grab.center(r);
             pos[1] += 1;
             let id = world.create_at_level(
@@ -511,7 +514,7 @@ impl Techniques {
         let p = StationaryObjectPacket::<7>::decode_with_secondary(body, owner)?;
         let mut pos = self.grab.center(r);
         pos[1] += 1;
-        if r.controlling
+        if IsMyControlObject(r)
             || self.grab.previous.is_none()
             || self.grab.received
             || p.owner != Some(owner)
@@ -519,7 +522,7 @@ impl Techniques {
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || !p.direction.horizontal()
-            || p.direction.initial_right() != (r.resources.facing == Direction::Right)
+            || p.direction.initial_right() != (GetDirection(&r.resources) == Direction::Right)
             || p.position.map(i32::from) != pos
             || world
                 .instances

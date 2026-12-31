@@ -1,4 +1,6 @@
 //! CNNaias 的 827450 读取当前目标，824350 在目标受击回调中按来源和朝向创建冰冻气体。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::character::{equipment_effects::Restore, recovery::RecoveryVisual};
 use crate::passive_object::EffectClip;
@@ -91,7 +93,7 @@ impl Monster {
         self.naias_clock.until = now.wrapping_sub(self.created).wrapping_add(heal.interval);
         // 82755C…827599 只接受 111h 友方角色。4BE060 只让受体控制端写 HP。
         let r = &mut player.runtime;
-        if !r.controlling || r.hp.dead || self.attacks_team(r.combat_team(), 0x111) {
+        if !IsMyControlObject(r) || r.hp.dead || self.attacks_team(r.combat_team(), 0x111) {
             return Ok(());
         }
         let maximum = r.attributes.integer("[hp max]")?;
@@ -143,7 +145,7 @@ impl Monster {
         if !party.controller
             || self.attack_motion.emitted != 0
             || !matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
-            || !self.animation.frame.is_some_and(|frame| frame > 0)
+            || !GetAnimationFrameIndex(&self.animation).is_some_and(|frame| frame > 0)
         {
             return Ok(());
         }

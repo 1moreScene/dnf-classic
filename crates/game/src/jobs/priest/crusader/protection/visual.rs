@@ -1,11 +1,15 @@
 //! 5DD690、5DCBE0、5DEED0 的角色前后两趟及 51F090 独立粒子。ANI 始终使用实例时钟。
+use crate::global::animation::{
+    AnimationProc, GetAnimationFrameIndex, GetFrameStartTime, IsEnd,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::{
     action::Number::Fixed,
     numeric::degree_sin_cos,
     particle_scene::GraphicSource,
     passive_object::{EffectClip, MonsterWarning, ObjectDefinition},
-    random::interpolate_range,
 };
 
 /// 原目录与相对地址共同作为素材扫描入口，避免依赖用户本机的解包文件。
@@ -103,10 +107,10 @@ impl Resources {
         Ok(Self {
             clips,
             burst: [
-                GraphicSource::load(a, "character/priest/effect/particle/divinelight.ptl")?,
-                GraphicSource::load(a, "character/priest/effect/particle/healwind.ptl")?,
+                crate::global::particle::CreateParticleCreater(a, "character/priest/effect/particle/divinelight.ptl")?,
+                crate::global::particle::CreateParticleCreater(a, "character/priest/effect/particle/healwind.ptl")?,
             ],
-            life: GraphicSource::load(
+            life: crate::global::particle::CreateParticleCreater(
                 a,
                 "character/priest/effect/particle/fountainoflifeparticle.ptl",
             )?,
@@ -309,12 +313,11 @@ impl Layers {
         self.clear(START..START + 3);
         for slot in START..START + 2 {
             self.start(res, slot, now, 0, false)?;
-            self.active
-                .last_mut()
-                .unwrap()
-                .visual
-                .animation
-                .seek_to_frame(4, now)?;
+            SetAnimationCurrentTimeByFrame(
+                &mut self.active.last_mut().unwrap().visual.animation,
+                4,
+                now,
+            )?;
         }
         self.diamond += 1;
         Ok(())
@@ -371,11 +374,11 @@ impl Layers {
         }
         if let Some(start) = a.landed {
             // 5DF123…5DF1B3 同时为主体和装扮写入 FFFF93C4，白色遮罩在 500 毫秒内减至零。
-            a.flash = truncate_i32(interpolate_range(255., 0., now.wrapping_sub(start), 500)) as u8;
+            a.flash = GetUniformVelocity(255., 0., now.wrapping_sub(start), 500) as u8;
         } else {
             let elapsed = a.landing.map_or(0, |t| now.wrapping_sub(t).clamp(0, 1000));
             let fall = if pos[2] <= 0 {
-                truncate_i32(interpolate_range(0., 130., elapsed, 1000))
+                GetUniformVelocity(0., 130., elapsed, 1000)
             } else {
                 0
             };
@@ -384,7 +387,7 @@ impl Layers {
                 a.ready = true;
             } else {
                 let angle = -(now.wrapping_sub(a.begin) % 2000) * 360 / 2000;
-                let radius = f64::from(truncate_i32(interpolate_range(60., 10., elapsed, 1000)));
+                let radius = f64::from(GetUniformVelocity(60., 10., elapsed, 1000));
                 let z = 130 - fall;
                 let mut offsets = [[0; 3]; 2];
                 for (i, offset) in offsets.iter_mut().enumerate() {
@@ -417,7 +420,7 @@ impl Layers {
                             .rem_euclid(2000);
                         v.visual.animation.seek_elapsed(phase, now)?;
                         // 5DE1DF 定位后，5DF242 在本趟 AD9230 之前立即采样当前帧。
-                        v.visual.animation.advance_visual(now)?;
+                        AnimationProc(&mut v.visual.animation, now)?;
                     }
                     v.visual.offset = offsets[index.saturating_sub(1).min(1)];
                 }
@@ -456,9 +459,9 @@ impl Layers {
         mut random: impl FnMut() -> u32,
     ) -> Result<()> {
         for row in &mut self.active {
-            row.visual.animation.advance_visual(now)?;
+            AnimationProc(&mut row.visual.animation, now)?;
         }
-        self.active.retain(|v| !v.visual.animation.finished);
+        self.active.retain(|v| !IsEnd(&v.visual.animation));
         if !emblem {
             self.clear(0..APPEAR);
         } else if !self.active.iter().any(|v| v.slot == 0) {
@@ -496,7 +499,7 @@ impl Layers {
                 {
                     clock.pending = Some((
                         first + 5 + (random() % 3) as usize,
-                        ((random() % 360) as f32).to_radians(),
+                        crate::global::math::ToRadian((random() % 360) as f32),
                         now.wrapping_add(100 + (random() % 300) as i32),
                     ));
                 }
@@ -531,7 +534,7 @@ impl Layers {
             {
                 self.start(res, START + 2, now, 0, false)?;
             }
-            if self.spark_timer.as_mut().is_some_and(|t| t.check(now)) {
+            if self.spark_timer.as_mut().is_some_and(|t| t.isOnEvent(now)) {
                 let spark = &res.clips[38 + (random() % 4) as usize];
                 let [x, z] = SPARKS[(random() % 14) as usize];
                 spark.emit(
@@ -570,7 +573,7 @@ impl CommonSkills {
                 .active
                 .iter()
                 // 5DFA50 为 ret 10h。三个复仇时钟重置但不参与 +14 绘制，仅提交独立火花。
-                .filter(move |v| v.slot < START && v.back == behind && !v.visual.animation.finished)
+                .filter(move |v| v.slot < START && v.back == behind && !IsEnd(&v.visual.animation))
                 .filter(move |v| v.slot != 4 || !guard_hit)
                 .filter(move |v| {
                     !(TARGET..ANGEL).contains(&v.slot)
@@ -597,15 +600,15 @@ impl CommonSkills {
             .find(|v| v.slot == 0)?
             .visual
             .animation;
-        let alpha = match clock.frame? {
+        let alpha = match GetAnimationFrameIndex(clock)? {
             3..=5 => 180,
             6..=8 => {
-                let start = clock.frame_time_ms(6);
+                let start = GetFrameStartTime(clock, 6);
                 let t = clock
                     .frame_start_ms
                     .wrapping_add(clock.frame_elapsed_ms())
                     .wrapping_sub(start);
-                truncate_i32(interpolate_range(180., 0., t, start + 100))
+                GetUniformVelocity(180., 0., t, start + 100)
             }
             _ => return None,
         };

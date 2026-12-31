@@ -1,4 +1,8 @@
 //! 魔法师的构造参数、职业状态与初始技能。
+use crate::global::attack::SetCurrentAttacknBackForce;
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetSkillLevel;
 use super::{
     JumpFrames,
     basic::{ActionTable, Launch, initial_job},
@@ -102,7 +106,7 @@ pub(super) const TABLE: ActionTable = ActionTable {
         fall: 8,
         landing: 14,
     },
-    combo: &[3, 4],
+    combo: crate::jobs::basic::AttackCancelFrames(&[3, 4]),
     dash: 3,
     death: "WZ_DIE",
     // 735DA3 起的职业构造字段。
@@ -120,6 +124,7 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [100, -300],
     forward: [200, -300],
 };
+mod callbacks;
 pub(super) mod missile;
 pub(crate) mod dark;
 pub(crate) mod storm;
@@ -188,7 +193,7 @@ pub(super) fn parameters(
     let percent = v.percent(0);
     let fixed = v.damage(4);
     let lift = v.level(2);
-    info.push_aside = v.level(3);
+    SetCurrentAttacknBackForce(info, v.level(3));
     (percent, fixed, lift, 1. + v.level(1) as f32 * 0.001)
 }
 /// 74755E..7475D1 保存纵轴输入，横轴始终沿角色面向。
@@ -196,13 +201,13 @@ pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
     r.resources.play("WZ_PRE_HEAVENHIT");
     r.resources.play("HEAVEN_HIT_MOVE");
     r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
-    if !r.controlling {
+    if !IsMyControlObject(r) {
         return Ok(LaunchPhase::Complete);
     }
     let vertical = r.resources.input_directions[1];
     super::basic::decelerate(r, 0, 360, -1800)?;
     super::basic::decelerate(r, 1, 300, -1500)?;
-    directions(r, [r.resources.facing, vertical])?;
+    directions(r, [GetDirection(&r.resources), vertical])?;
     Ok(LaunchPhase::UpperSwing(vertical))
 }
 /// 73C534..73C5F1 天击第 1 帧重新设置横向速度并反转初始纵向。
@@ -214,9 +219,12 @@ pub(super) fn swing(
     if frame < 1 {
         return Ok(false);
     }
-    if r.controlling {
+    if IsMyControlObject(r) {
         super::basic::decelerate(r, 0, 500, -1500)?;
-        directions(r, [r.resources.facing, vertical.opposite()])?;
+        directions(
+            r,
+            [GetDirection(&r.resources), GetOppositeDirection(vertical)],
+        )?;
     }
     // 72C2B0 初始武器没有粉末附加状态。
     r.resources.play("HEAVEN_HIT");
@@ -226,18 +234,18 @@ pub(super) fn swing(
 
 /// 原 +670 查询技能 1 的已学等级，普攻和冲刺攻击共用。初始 CHR 未学习。
 pub(super) fn finish_attack_enabled(r: &CharacterRuntime) -> bool {
-    r.skills.skills.get(&1).is_some_and(|skill| skill.level > 0)
+    GetSkillLevel(&r.skills, 1) > 0
 }
 
 /// 7495A8..749622、731547..731585，普通形态按本次状态参数重选位移，避免沿用第二击的参数。
 pub(super) fn normal_attack(r: &CharacterRuntime, index: i32) -> ActionTable {
     let mut table = TABLE;
     if battle_mage::teana::active(r) {
-        table.combo = &[4, 4];
+        table.combo = crate::jobs::basic::AttackCancelFrames(&[4, 4]);
         return table;
     }
     if finish_attack_enabled(r) {
-        table.combo = &[3, 8];
+        table.combo = crate::jobs::basic::AttackCancelFrames(&[3, 8]);
         if index == 1 {
             table.release = [400, -1000];
             table.forward = [500, -1000];
@@ -251,9 +259,9 @@ pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
     if battle_mage::teana::active(r) {return;}
     let learned = finish_attack_enabled(r);
     let res = &mut r.resources;
-    let frame = match r.action.state {
+    let frame = match GetState(&r.action) {
         CharacterState::NormalAttack => {
-            let index = r.action.attack_index;
+            let index = r.action.getAttackIndex();
             res.play(if index < 2 {
                 "R_WZ_ATK"
             } else {

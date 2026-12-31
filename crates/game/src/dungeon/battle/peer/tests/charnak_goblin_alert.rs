@@ -198,7 +198,7 @@ fn charnak_goblin_alert_observer() -> Result<()> {
             absolute_damage: damage,
             ..Default::default()
         };
-        let packet = hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             &mut attacker,
             [0x111, 11],
             m.identity(),

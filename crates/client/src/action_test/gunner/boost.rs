@@ -69,7 +69,7 @@ impl Boost {
         let r = &p.runtime;
         let female = p.skill_environment.job == 5;
         let state = r.action.state;
-        let kind = p.weapon_sub_type();
+        let kind = p.getWeaponSubType();
         let gun = p.gun_parameters().context("missing gun parameters")?;
         let s = r.skills.skills.get(&skill).context("missing buff skill")?;
         self.cast |= state

@@ -1,4 +1,5 @@
 //! 位移碰撞的 ACT 入口及当前动画帧的受力对象记录。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::world::{CNRDMap, CollisionFootprint};
 impl PassiveObject {
@@ -57,7 +58,10 @@ impl PassiveObject {
         if !target.alive || matches!(target.kind, Kind::Passive(_)) {
             return;
         }
-        let frame = self.animation.as_ref().and_then(|a| a.frame);
+        let frame = self
+            .animation
+            .as_ref()
+            .and_then(|a| GetAnimationFrameIndex(a));
         self.force_positions
             .push((frame, spec.bind(target.key, &mut self.random)));
     }
@@ -71,7 +75,7 @@ impl PassiveObject {
         let me = self.candidate();
         let (frame, elapsed, duration) = self.animation.as_ref().map_or((None, 0, 0), |a| {
             (
-                a.frame,
+                GetAnimationFrameIndex(a),
                 a.frame_elapsed_ms(),
                 a.frame_end_ms.wrapping_sub(a.frame_start_ms),
             )

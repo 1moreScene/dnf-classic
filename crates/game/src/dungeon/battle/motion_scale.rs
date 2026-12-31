@@ -1,4 +1,5 @@
 //! 470DA0 的参数由派生初始化提供。模板动作、装备框、首帧尺寸和绘制共用一次求值。
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 
 mod factory;
@@ -32,12 +33,11 @@ pub(super) fn initial(mob: &Doc, index: u16, summon_level: u8) -> Result<f32> {
         Some(Source::Summon(_)) if summon_level == 0 => return Ok(1.),
         Some(Source::Summon(first)) => {
             let ints = mob.field("[int data]")?;
-            crate::numeric::truncate_i32(crate::random::interpolate_range(
+            GetUniformVelocity(
                 ints.integer(first)? as f32,
                 ints.integer(first + 1)? as f32,
                 summon_level.into(),
-                30,
-            ))
+                30)
         }
     };
     Ok(percent as f32 * 0.01)
@@ -59,7 +59,7 @@ impl Monster {
         };
         let ratio = f64::from(self.hp) / f64::from(self.data.hp);
         let rate = ((ratio * f64::from(self.data.motion_scale)) as f32).max(minimum);
-        self.animation.image_rate = Some([rate; 2]);
+        self.animation.setImageRate([rate; 2]);
     }
 }
 
@@ -185,7 +185,7 @@ impl Battle {
             m.zombie.as_mut().unwrap().growth.pending = 0;
             m.refresh_instance_clip();
             if let Some(speed) = m.motion_speed(m.state) {
-                m.animation.change_speed(speed, now)?;
+                m.animation.setSpeedRate(speed, now)?;
             }
         }
         Ok(())

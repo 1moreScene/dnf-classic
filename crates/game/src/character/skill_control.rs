@@ -1,4 +1,5 @@
 //! 玩家技能输入与公共使用入口的连接；指令、MP、物品和通知仍由既有公共消费者执行。
+use crate::global::skill::{GetIntData, GetSkill};
 use super::movement::MovementDirection;
 use super::skill_use::{SkillUseEnvironment, SkillUseOptions, SkillUseState};
 use crate::{
@@ -44,10 +45,7 @@ impl<E: SkillInputEnvironment + SkillUseEnvironment + crate::skill::SkillValueMo
 {
     /// 使用同一活动技能和角色装备修正。
     fn casting_time(&mut self, index: i32) -> Result<i32> {
-        Ok(self
-            .skills
-            .skills
-            .get(&index)
+        Ok(GetSkill(self.skills, index)
             .ok_or_else(|| anyhow::anyhow!("missing skill {index}"))?
             .casting_time(self.environment))
     }
@@ -58,12 +56,9 @@ impl<E: SkillInputEnvironment + SkillUseEnvironment + crate::skill::SkillValueMo
 {
     /// 已有技能实例经所有者统一修正；缺失实例不能回退到另一个技能。
     fn static_skill_data(&mut self, index: i32, column: i32) -> Result<i32> {
-        let skill = self
-            .skills
-            .skills
-            .get(&index)
-            .ok_or_else(|| anyhow::anyhow!("skill {index} missing"))?;
-        Ok(skill.static_data(column, Some(self.environment)))
+        let skill =
+            GetSkill(self.skills, index).ok_or_else(|| anyhow::anyhow!("skill {index} missing"))?;
+        Ok(GetIntData(skill, column, Some(self.environment)))
     }
 }
 impl<E: SkillInputEnvironment + SkillUseEnvironment> PlayerSkillInput
@@ -78,7 +73,7 @@ impl<E: SkillInputEnvironment + SkillUseEnvironment> PlayerSkillInput
     fn use_skill(&mut self, index: i32, options: SkillUseOptions) -> Result<bool> {
         let used = self.usage.try_use_skill(
             index,
-            self.skills.skills.get(&index),
+            GetSkill(self.skills, index),
             options,
             self.environment,
         )?;

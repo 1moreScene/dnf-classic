@@ -199,7 +199,7 @@ fn priest_fountain_interrupted_landing() -> Result<()> {
             sent: true,
         })?;
         t.change_weapon(&a, &chr, (weapon + 1) % 5)?;
-        t.runtime.skill_effects.priest_13 = weapon % 2 == 0;
+        t.runtime.resources.motions.setCarryWeapon(weapon % 2 != 0);
         let mut requests = 0;
         let mut restored = false;
         for now in (20..=8000).step_by(10) {

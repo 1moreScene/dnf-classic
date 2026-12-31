@@ -1,4 +1,8 @@
 //! 4E8AED、4ED45F 的普通施法状态。控制端推进阶段，接收端按状态参数选择动作。
+use crate::global::animation::{GetAniFrameNumber, GetCurrentAnimation};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{
     action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState},
     movement::MovementDirection,
@@ -6,8 +10,7 @@ use super::{
     state::{CastingPhase, CharacterState, PauseKind},
 };
 use crate::{
-    jobs::player::FollowingEffect, numeric::truncate_i32, passive_object::EffectClip,
-    random::interpolate_range,
+    jobs::player::FollowingEffect, passive_object::EffectClip,
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
@@ -23,8 +26,8 @@ pub(crate) fn completion_offset(height: i32) -> [i32; 3] {
 }
 
 /// 4BAD20 角色和怪物均在累计到施法时长时填满相同宽度。
-pub(crate) fn gauge_width(elapsed:i32,duration:i32)->i32 {
-    truncate_i32(interpolate_range(0.,GAUGE_WIDTH as f32,elapsed,duration))
+pub(crate) fn gauge_width(elapsed: i32, duration: i32) -> i32 {
+    GetUniformVelocity(0., GAUGE_WIDTH as f32, elapsed, duration)
 }
 
 impl CharacterRuntime {
@@ -36,12 +39,13 @@ impl CharacterRuntime {
 
     /// 4BC220、7A6B30、4BAD20。普通施法的进度和准备动作一起开始、一起暂停。
     pub fn casting_gauge_width(&self) -> Option<i32> {
-        if self.action.state==CharacterState::NormalAttack
-            && let Some((start, duration))=self.skill_effects.shooting_cast {
-            let elapsed=self.resources.now_ms.wrapping_sub(start);
-            return (elapsed<duration).then(||gauge_width(elapsed,duration));
+        if GetState(&self.action) == CharacterState::NormalAttack
+            && let Some((start, duration)) = self.skill_effects.shooting_cast
+        {
+            let elapsed = self.resources.now_ms.wrapping_sub(start);
+            return (elapsed < duration).then(|| gauge_width(elapsed, duration));
         }
-        let duration = match self.action.state {
+        let duration = match GetState(&self.action) {
             CharacterState::Casting => self.casting.as_ref()?.gauge_ms?,
             // 4BC249 对登记为速率换算的动作每次取当前播放倍率。
             CharacterState::Buff | CharacterState::JobSpecific(_) => {
@@ -51,10 +55,7 @@ impl CharacterRuntime {
             }
             _ => return None,
         };
-        let elapsed = self
-            .resources
-            .now_ms
-            .wrapping_sub(self.resources.state_started_ms);
+        let elapsed = self.resources.GetStateTimer();
         Some(gauge_width(elapsed,duration))
     }
 }
@@ -74,7 +75,19 @@ pub struct Casting {
     rates: [i32; 2],
     gauge_ms: Option<i32>,
 }
+#[allow(non_snake_case)]
 impl Casting {
+    /// A192 7A8030 返回状态 10 保存的编号。物品投掷和放置保留物品编号。
+    pub(crate) fn getThrowIndex(&self) -> i32 {
+        self.skill
+    }
+
+    /// A193 7A8040 仅返回当前阶段，目标选择期间也保留原来的准备和出手时间。
+    pub(crate) fn getThrowState(&self) -> CastingPhase {
+        self.phase
+    }
+
+
     /// 7A6B10 在职业入口中撤掉即时技能的读条，保留公共状态计时。
     pub(crate) fn hide_gauge(&mut self) {
         self.gauge_ms = None;
@@ -148,11 +161,20 @@ impl Casting {
                 Self{skill:59,motion:1,item_style:0,phase:CastingPhase::Preparing,completion:None,
                     times:[prepare,release],rates:[0;2],fixed:[speed*10,1000],target_range:None,gauge_ms:None},
             // 74FEFD 出手端的速度来自本次请求第三项，两端应用相同的百分比。
-            &[1,0,speed] if native_mage && r.action.state==CharacterState::Casting && (1..=i32::MAX/10).contains(&speed) => {
-                let mut cast=r.casting.context("casting without preparation")?;
-                ensure!(cast.skill==59 && cast.phase==CastingPhase::Preparing && cast.rates==[0;2],"invalid ice field release");
-                cast.phase=CastingPhase::Casting;
-                cast.fixed[1]=speed*10;
+            &[1, 0, speed]
+                if native_mage
+                    && GetState(&r.action) == CharacterState::Casting
+                    && (1..=i32::MAX / 10).contains(&speed) =>
+            {
+                let mut cast = r.casting.context("casting without preparation")?;
+                ensure!(
+                    cast.getThrowIndex() == 59
+                        && cast.getThrowState() == CastingPhase::Preparing
+                        && cast.rates == [0; 2],
+                    "invalid ice field release"
+                );
+                cast.phase = CastingPhase::Casting;
+                cast.fixed[1] = speed * 10;
                 cast
             }
             // 740F21..740F47 等待钻孔车落地，最后一项是控制席已抽取的实验档位。
@@ -219,25 +241,31 @@ impl Casting {
                     && extra.first().is_none_or(|v|matches!(v,0|1)) =>
                 Self{skill:*skill,motion:motion as usize,item_style:0,phase:CastingPhase::Preparing,completion:None,
                     times:[*prepare,*release],rates:[4,*rate],fixed:[*a,*b],target_range:(*radius>=0).then_some(*radius),gauge_ms:None},
-            [2] if r.action.state==CharacterState::Casting => {
+            [2] if GetState(&r.action)==CharacterState::Casting => {
                 let mut cast=r.casting.context("target selection without preparation")?;
-                ensure!(cast.phase==CastingPhase::Preparing && cast.target_range.is_some(),"invalid target selection");
+                ensure!(cast.getThrowState()==CastingPhase::Preparing && cast.target_range.is_some(),"invalid target selection");
                 r.begin_personal_cast();
                 cast.phase=CastingPhase::Recovery;
                 cast.gauge_ms=None;
-                r.resources.state_started_ms=r.resources.now_ms;
+                r.resources.ResetStateTimer();
                 r.casting=Some(cast);
                 return Ok(cast);
             }
-            [1]|[1,_] if r.action.state == CharacterState::Casting
-                || native_mage && request.arguments.len()==2
-                    && matches!(r.action.state,CharacterState::Standing|CharacterState::Running)
-                    && r.casting.is_some() => {
+            [1] | [1, _]
+                if GetState(&r.action) == CharacterState::Casting
+                    || native_mage
+                        && request.arguments.len() == 2
+                        && matches!(
+                            GetState(&r.action),
+                            CharacterState::Standing | CharacterState::Running
+                        )
+                        && r.casting.is_some() =>
+            {
                 let mut cast = r.casting.context("casting without preparation")?;
                 ensure!(
-                    (cast.phase == CastingPhase::Preparing || cast.phase==CastingPhase::Recovery
+                    (cast.getThrowState() == CastingPhase::Preparing || cast.getThrowState()==CastingPhase::Recovery
                         // 740D27 只查雷击间隔。首次准星出现后的出手动作尚未播完时也允许首次落雷。
-                        || native_mage && cast.skill==55 && request.arguments==[1])
+                        || native_mage && cast.getThrowIndex()==55 && request.arguments==[1])
                     && (request.arguments.len()==1 || cast.target_range.is_some() || native_mage),
                     "duplicate cast release"
                 );
@@ -246,7 +274,7 @@ impl Casting {
             }
             _ => anyhow::bail!("unsupported casting parameters"),
         };
-        let index = cast.phase.native_code() as usize;
+        let index = cast.getThrowState().native_code() as usize;
         let action = if cast.item_style == 2 {
             ActionMotion::Waiting
         } else {
@@ -257,18 +285,18 @@ impl Casting {
             .motions
             .body_motion(action, cast.motion)
             .context("throw motion missing")?;
-        r.character.begin_common_entry(r.action.state, res);
+        r.character.begin_common_entry(GetState(&r.action), res);
         r.action.begin_common_entry(res);
         res.install_attack_info(None)?;
-        res.motions.select_body(Some(body))?;
+        res.motions.setCurrentAnimation(Some(body))?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        r.action.set_gravity(
+        r.action.SetZAccel(
             super::state::GravityMode::WeightAdjusted,
             0,
             &mut r.physics,
             res,
         )?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [cast.rates[index]; 2],
             [cast.fixed[index]; 2],
             [1.; 2],
@@ -287,9 +315,9 @@ impl Casting {
         // 4E8C7C..4E8CC9 在瞬发动作补时之前登记进度，倍率已在上面应用一次。
         cast.gauge_ms = (index == 0 && cast.rates[0] == 4).then_some(cast.times[0]);
         if index == 0 && cast.times[0] == 0 {
-            let (_, ani) = res.motions.current().context("empty casting motion")?;
+            let (_, ani) = GetCurrentAnimation(&res.motions).context("empty casting motion")?;
             res.motions
-                .seek_frame(ani.clip.frames.len() as i32 - 1, res.now_ms)?;
+                .seek_frame(GetAniFrameNumber(ani) as i32 - 1, res.now_ms)?;
             cast.times[0] = 70;
         }
         r.character
@@ -301,14 +329,14 @@ impl Casting {
     pub(crate) fn double_throw(r:&mut CharacterRuntime)->Result<()> {
         let Some(cast)=r.casting.as_mut().filter(|c|c.item_style==1) else {return Ok(())};
         let rates=[r.movement.movement_rate.wrapping_mul(2),r.movement.animation_rate.wrapping_mul(2)];
-        r.movement.set_rates([0;2],rates,[1.;2],&mut r.physics,&mut r.resources)?;
-        if cast.phase==CastingPhase::Preparing {cast.times=cast.times.map(|v|v/2);}
+        r.movement.SetStaticSpeedInfo([0;2],rates,[1.;2],&mut r.physics,&mut r.resources)?;
+        if cast.getThrowState()==CastingPhase::Preparing {cast.times=cast.times.map(|v|v/2);}
         Ok(())
     }
     /// 74E354 在普通施法已经按施放速度换算后读取准备时长，作为额外蓄力的起点。
-    pub(crate) fn preparation_ms(self)->i32 {self.times[0]}
+    pub(crate) fn getThrowChargeTime(&self)->i32 {self.times[0]}
     /// 6E32B9 取已按来源速度修正的出手时长，供动作同步的屏幕震动共用。
-    pub(crate) fn release_ms(self)->i32 {self.times[1]}
+    pub(crate) fn getThrowShootTime(&self)->i32 {self.times[1]}
     /// 74E37C 写入 -1 关闭公共自动出手，派生蓄力仍共用同一状态时钟与读条。
     pub(crate) fn hold_preparation(&mut self) {self.times[0]=-1;}
     /// 4C2948..4C2A33。两端各自消费一次完成效果，等待对端出手通知时也不能重复创建。
@@ -329,7 +357,10 @@ impl Casting {
                 mirrored: false,
                 offset: completion_offset(r.height),
             });
-            if matches!(r.action.state,CharacterState::Buff | CharacterState::JobSpecific(_)) {
+            if matches!(
+                GetState(&r.action),
+                CharacterState::Buff | CharacterState::JobSpecific(_)
+            ) {
                 r.common_skills.gauge_ms = None;
             } else if let Some(cast) = &mut r.casting {
                 cast.gauge_ms = None;
@@ -340,31 +371,46 @@ impl Casting {
     /// 4EA690 只向公共状态队列请求下一段，不在输入端生成攻击对象。
     pub fn update(r: &mut CharacterRuntime) {
         let Some(cast) = r.casting else { return };
-        if !r.controlling
-            || r.movement.pause_kind == PauseKind::Full
-            || r.action.state != CharacterState::Casting
+        if !IsMyControlObject(r)
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
+            || GetState(&r.action) != CharacterState::Casting
         {
             return;
         }
-        let elapsed = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms);
-        if cast.phase==CastingPhase::Recovery {
-            // 4ED896 等待选择十秒，超时对自身释放。
-            if elapsed>=10000 {r.queue.request(CharacterState::Casting,vec![1],0,true,false);}
-            return;
-        }
-        let duration=cast.times[cast.phase.native_code() as usize];
+        let elapsed = r.resources.GetStateTimer();
+        let phase = cast.getThrowState();
+        let duration = match phase {
+            CastingPhase::Preparing => cast.getThrowChargeTime(),
+            CastingPhase::Casting => cast.getThrowShootTime(),
+            CastingPhase::Recovery => {
+                // 4ED896 选择目标超时后对自身释放。该阶段不索引两项动作时长。
+                const TARGET_TIMEOUT_MS: i32 = 10_000;
+                if elapsed >= TARGET_TIMEOUT_MS {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Casting,
+                        vec![1],
+                        0,
+                        true,
+                    );
+                }
+                return;
+            }
+            CastingPhase::Unrecognized(_) => return,
+        };
         if duration>=0 && elapsed >= duration {
-            let (state, args) = if cast.phase == CastingPhase::Preparing {
+            let (state, args) = if phase == CastingPhase::Preparing {
                 let users=&r.common_skills.party_targets;
                 let args=if cast.target_range.is_some() && users.len()>1{vec![2]}else{vec![1]};
                 (CharacterState::Casting, args)
             } else {
                 (cast.completion.unwrap_or(CharacterState::Standing), vec![])
             };
-            r.queue.request(state, args, 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, state, args, 0, true);
         }
     }
 }
+
+#[cfg(test)]
+#[path = "casting_owners_test.rs"]
+mod owners_test;

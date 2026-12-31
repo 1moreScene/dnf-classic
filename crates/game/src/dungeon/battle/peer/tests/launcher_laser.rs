@@ -213,7 +213,8 @@ fn laser_room_hit(job: u8) -> Result<()> {
                 continue;
             };
             let uid = o.network_identity().context("缺少攻击物件身份")?;
-            let packet = hit::contact_packet(&mut p, uid, victim, bounds, false);
+            let packet =
+                crate::global::network::SendHitObjectPacketWithNoStuck(&mut p, uid, victim, bounds);
             let packet = HitPacket::decode_body(&packet.encode_body())?;
             for (side, actor) in [(&mut cast, &mut p), (&mut target, &mut q)] {
                 assert!(side.receive_hit(actor, packet.clone())?);

@@ -1,4 +1,5 @@
 //! MAP 与同伴召唤共用 NPC 拾取、原菜单和物品店。只在确认后提交耐久事务。
+use crate::global::window::{GetStateCashShop, IsPopupWindowOpened, OpenPopupWindow, SetEnableControl};
 use super::{
     GameUi, IRDWindow, WindowKind, item_info::ItemAddress, item_inventory::item_icon,
     stack_number::{CNRDStackNumberSet, StackAction}, window,
@@ -440,8 +441,13 @@ impl GameUi {
             || self.upgrade_active()
     }
     /// 副职业、数量和公会编辑框需要处理原生文本与输入法事件。
-    pub(crate) fn editing_npc(&self)->bool{
-        self.repeating()||self.cash_open()||self.npc.service.is_some()||self.guild_window.open||self.disjoint.modal()||self.npc.amount.is_some()
+    pub(crate) fn editing_npc(&self) -> bool {
+        self.repeating()
+            || GetStateCashShop(self)
+            || self.npc.service.is_some()
+            || self.guild_window.open
+            || self.disjoint.modal()
+            || self.npc.amount.is_some()
     }
     /// NPC 菜单和装备修理弹窗阻断下层窗口操作。
     pub(crate) fn npc_modal(&self) -> bool {
@@ -452,14 +458,14 @@ impl GameUi {
         self.repeating()
             || self.quest.confirm_giveup.is_some()
             || self.convert_modal()
-            || self.manager.find(WindowKind::Popup(55)).is_some()
-            || self.manager.find(WindowKind::Popup(58)).is_some()
-            || self.manager.find(WindowKind::Popup(179)).is_some()
+            || IsPopupWindowOpened(&self.manager, 55)
+            || IsPopupWindowOpened(&self.manager, 58)
+            || IsPopupWindowOpened(&self.manager, 179)
             || self.mail_modal()
-            || self.manager.find(WindowKind::Popup(100)).is_some()
+            || IsPopupWindowOpened(&self.manager, 100)
             || self.gift.pending.is_some()
             || self.disjoint.modal()
-            || self.cash_open()
+            || GetStateCashShop(self)
             || self.npc.service.is_some()
             || self.guild_window.open
             || self.quest.owner.is_some()
@@ -566,7 +572,7 @@ impl GameUi {
     /// 对话、确认与商店逐层退出，不让同一次 Escape 调出系统菜单。
     pub(super) fn npc_key(&mut self, key: &str) -> Result<bool> {
         if key=="Escape" && self.disjoint.escape(){return Ok(true)}
-        if self.cash_open(){
+        if GetStateCashShop(self){
             if key=="Escape"{self.escape_cash();}
             return Ok(true)
         }
@@ -811,7 +817,7 @@ impl GameUi {
                             });
                         } else if let Some(town) = menu.move_town {
                             self.close_enchant()?;
-                            self.manager.open(WindowKind::Popup(142), point)?;
+                            OpenPopupWindow(&mut self.manager, 142, point)?;
                             self.npc.travel = Some(town);
                         }
                     } else {
@@ -1502,7 +1508,7 @@ impl GameUi {
                 [x + 57 * (i as i32 + i32::from(!weapon)), y + 20 * 13 - 23],
                 12,
             )?;
-            scene.set_disabled(id, i == 0 && shop.script.only_buy)?;
+            SetEnableControl(scene, id, !(i == 0 && shop.script.only_buy))?;
         }
         frame.finish(scene, window.handle.generation, focused)
     }

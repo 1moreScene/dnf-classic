@@ -1,9 +1,11 @@
 //! 663910、664250、664AD0、665680。独立动画和轨迹不注册额外攻击物。
+use crate::global::animation::{GetAnimationFrameIndex, SetfRotateAngle};
+use crate::global::motion::{GetAccel, GetUniformVelocity};
 use super::*;
 use crate::{
     character::action_effects::FlashScreen,
     numeric::truncate_i32,
-    random::{interpolate_curve, interpolate_range, next_time_random},
+    random::{interpolate_curve, next_time_random},
 };
 
 /// 92B830 的空指针分支保留各次抽样，回放使用物件的测试时钟。
@@ -62,7 +64,7 @@ impl PassiveObject {
     /// 664250 由绘制前的时钟切换四个光层的原纵向位置。模拟更新和离屏回放共用同一个时钟。
     fn emp_nova(&mut self, res: &Resources, now: i32) {
         let s = self.additional.emp.as_mut().unwrap();
-        if !s.flicker.check(now) {
+        if !s.flicker.isOnEvent(now) {
             return;
         }
         let offset = if s.flicker.count() % 2 == 1 {
@@ -85,7 +87,11 @@ impl PassiveObject {
         effects: &mut Vec<WorldAnimation>,
     ) -> Result<()> {
         self.emp_nova(res, now);
-        let Some(frame) = self.animation.as_ref().and_then(|a| a.frame) else {
+        let Some(frame) = self
+            .animation
+            .as_ref()
+            .and_then(|a| GetAnimationFrameIndex(a))
+        else {
             return Ok(());
         };
         if frame >= 1
@@ -108,7 +114,7 @@ impl PassiveObject {
             return Ok(());
         }
         let s = self.additional.emp.as_mut().unwrap();
-        let flash = s.flash.check(now);
+        let flash = s.flash.isOnEvent(now);
         let changed = s.frame.replace(frame) != Some(frame);
         if flash {
             self.emp_flash(now, 50, [255, 255, 255, 25]);
@@ -121,8 +127,8 @@ impl PassiveObject {
                 let deg = [60f64, -80., 90., -110., 45., -60.]
                     [(draw(&mut self.random, now) % 6) as usize];
                 let k = (draw(&mut self.random, now) % 3) as usize;
-                let mut a = res.thunder[k].independent(now, [x, y + 1, 80], self.motion.right)?;
-                a.animation.rotation = deg.to_radians() as f32;
+                let mut a = res.thunder[k].CreateDrawOnlyObject(now, [x, y + 1, 80], self.motion.right)?;
+                SetfRotateAngle(&mut a.animation, crate::global::math::ToRadian(deg) as f32);
                 effects.push(a);
             }
         }
@@ -140,7 +146,7 @@ impl PassiveObject {
         let s = self.additional.emp.as_mut().unwrap();
         let elapsed = now.wrapping_sub(s.release.context("missing EMP release time")?);
         if elapsed <= 400 {
-            let offset = -truncate_i32(interpolate_curve(0., 95., elapsed, 400, true));
+            let offset = -GetAccel(0., 95., elapsed, 400, true);
             for layer in &mut self.attached {
                 if layer.layer == 20 || layer.layer == 21 {
                     layer.offset[1] = offset;
@@ -148,7 +154,7 @@ impl PassiveObject {
             }
             return Ok(false);
         }
-        if s.discharge.previous().is_none() {
+        if s.discharge.getLastEventTime().is_none() {
             for layer in &mut self.attached {
                 if layer.layer == 20 || layer.layer == 21 {
                     layer.offset[1] += 5;
@@ -156,7 +162,7 @@ impl PassiveObject {
             }
         }
         let count = draw(&mut self.random, now) % 3 + 1;
-        if s.discharge.check(now) {
+        if s.discharge.isOnEvent(now) {
             self.emp_shake([1, 100]);
             self.emp_flash(now, 80, [0, 0, 255, 60]);
             self.class_sound("R_EMPSTORM_ELEC");
@@ -173,7 +179,7 @@ impl PassiveObject {
             ];
             for _ in 0..count {
                 let k = (draw(&mut self.random, now) % 8) as usize;
-                effects.push(res.electric[k].independent(
+                effects.push(res.electric[k].CreateDrawOnlyObject(
                     now,
                     [x, y + 1, 104],
                     self.motion.right,
@@ -182,7 +188,7 @@ impl PassiveObject {
                     end[k][0] = -end[k][0];
                 }
                 let [dx, dy] = end[k];
-                effects.push(res.floor.independent(
+                effects.push(res.floor.CreateDrawOnlyObject(
                     now,
                     [x + dx, y + dy - 104, z],
                     self.motion.right,
@@ -190,7 +196,7 @@ impl PassiveObject {
             }
         }
         let s = self.additional.emp.as_mut().unwrap();
-        if s.discharge.count() < s.discharge.limit() {
+        if s.discharge.count() < s.discharge.getEventMaxCount() {
             return Ok(false);
         }
         if s.light.is_none() {
@@ -200,7 +206,7 @@ impl PassiveObject {
         Ok(self
             .attached
             .iter()
-            .any(|l| l.layer == 26 && l.clock.frame.is_some_and(|n| n >= 1)))
+            .any(|l| l.layer == 26 && GetAnimationFrameIndex(&l.clock).is_some_and(|n| n >= 1)))
     }
 
     /// 664720 的大火花和小火花只在主帧改变且帧号小于六时各生成一批。
@@ -210,7 +216,11 @@ impl PassiveObject {
         now: i32,
         effects: &mut Vec<WorldAnimation>,
     ) -> Result<()> {
-        let Some(frame) = self.animation.as_ref().and_then(|a| a.frame) else {
+        let Some(frame) = self
+            .animation
+            .as_ref()
+            .and_then(|a| GetAnimationFrameIndex(a))
+        else {
             return Ok(());
         };
         if frame >= 6 || self.next_visual.replace(frame as i32) == Some(frame as i32) {
@@ -239,8 +249,8 @@ impl PassiveObject {
                     )
                 };
                 let mut a =
-                    clip.independent(now, [x.wrapping_add(dx), y + 1, z], self.motion.right)?;
-                a.animation.rotation = deg.to_radians() as f32;
+                    clip.CreateDrawOnlyObject(now, [x.wrapping_add(dx), y + 1, z], self.motion.right)?;
+                SetfRotateAngle(&mut a.animation, crate::global::math::ToRadian(deg) as f32);
                 effects.push(a);
             }
         }
@@ -350,12 +360,11 @@ impl ObjectWorld {
         for piece in &mut self.emp_debris {
             let t = now.wrapping_sub(piece.start);
             let xy = |i: usize| {
-                truncate_i32(interpolate_range(
+                GetUniformVelocity(
                     piece.from[i] as f32,
                     piece.to[i] as f32,
                     t,
-                    piece.rise + piece.fall,
-                ))
+                    piece.rise + piece.fall)
             };
             let height = piece.height as f32;
             let z = truncate_i32(if t < piece.rise {

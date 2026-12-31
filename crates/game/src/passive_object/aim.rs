@@ -73,7 +73,7 @@ impl AimTarget {
 pub(crate) fn aim(targets: &[AimTarget], c: &Cone) -> (Option<usize>, [i32; 2]) {
     let mut nearest = None;
     for (i, t) in targets.iter().enumerate() {
-        let distance = t.position[0].wrapping_sub(c.origin[0]).wrapping_abs();
+        let distance = crate::global::math::Abs(t.position[0].wrapping_sub(c.origin[0]));
         if nearest.is_none_or(|(_, d)| distance < d) && t.accepts(c) {
             nearest = Some((i, distance));
         }
@@ -81,24 +81,12 @@ pub(crate) fn aim(targets: &[AimTarget], c: &Cone) -> (Option<usize>, [i32; 2]) 
     let Some((index, distance)) = nearest else {
         return (None, [0; 2]);
     };
-    if distance == 0 {
-        return (Some(index), [0; 2]);
-    }
     let t = targets[index];
-    let y = t.position[1].wrapping_sub(c.origin[1]);
-    let z = t.height.wrapping_mul(2) / 3 + t.position[2].wrapping_sub(c.origin[2]);
-    let wanted = [
-        (f64::from(y) * f64::from(crate::particle::SCALE[0])
-            / f64::from(crate::particle::SCALE[1])
-            / f64::from(distance))
-        .atan(),
-        (f64::from(z) / f64::from(distance)).atan(),
-    ]
-    .map(|v| truncate_i32(v * 57.29577951308232));
-    (
-        Some(index),
-        std::array::from_fn(|i| (wanted[i] - c.base[i]).clamp(-c.limits[i], c.limits[i])),
-    )
+    use crate::global::projectile::{GetShootingHorizonAngle, GetShootingVerticalAngle};
+    (Some(index), [
+        GetShootingHorizonAngle(t.position[1], c.origin[1], c.base[0], c.limits[0], distance),
+        GetShootingVerticalAngle(t.position[2], t.height, c.origin[2], c.base[1], c.limits[1], distance),
+    ])
 }
 
 /// 原水平辅助的兼容入口，零俯仰容差仍使用同一份三维筛选与截断。
@@ -112,7 +100,7 @@ pub(crate) fn aim_horizontal(
     size: [i32; 3],
 ) -> i32 {
     angle
-        + aim(
+        + crate::global::projectile::FindShootingTarget(
             targets,
             &Cone {
                 origin,

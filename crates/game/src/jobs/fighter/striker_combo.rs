@@ -1,4 +1,10 @@
 //! 6EC9B0 的 42、53、54。05 只携带阶段参数，重入不经第二次技能使用。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttacknUpForce};
+use crate::global::motion::SetZVelocityByHeight;
+use crate::global::object::{GetDirection, GetState, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::FighterState as State;
 use crate::{
     character::{
@@ -28,7 +34,7 @@ mod peer;
 mod tests;
 
 const DANCE: i32 = 68;
-const BEAT: i32 = 82;
+pub(in crate::jobs) const BEAT: i32 = 82;
 const RISING: i32 = 83;
 const RISING_LAYERS: [&str; 3] = [
     "character/fighter/effect/animation/risingupper/move.ani",
@@ -70,16 +76,15 @@ fn elapsed(r: &CharacterRuntime) -> i32 {
 
 /// 6EB165 等阶段通知不再次扣除道具和 MP。
 fn next(r: &mut CharacterRuntime, args: Vec<i32>, priority: i32) {
-    if r.controlling {
-        r.queue.request(r.action.state, args, priority, true, false);
+    if IsMyControlObject(r) {
+        AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), args, priority, true);
     }
 }
 
 /// 6EB407 结束时由控制者通过公共优先级零通知待机。
 fn finish(r: &mut CharacterRuntime) {
-    if r.controlling {
-        r.queue
-            .request(CharacterState::Standing, vec![], 0, true, false);
+    if IsMyControlObject(r) {
+        AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
     }
 }
 
@@ -218,27 +223,24 @@ impl StrikerCombo {
     ) -> Result<()> {
         let phase = match req.arguments.as_slice() {
             [0] => 0,
-            [1] if r.action.state == req.state && self.rising_start() => 1,
+            [1] if GetState(&r.action) == req.state && self.rising_start() => 1,
             _ => anyhow::bail!("invalid RisingUpper phase"),
         };
-        let skill = r
-            .skills
-            .skills
-            .get(&RISING)
+        let skill = GetSkill(&r.skills, RISING)
             .filter(|s| s.level > 0)
             .context("missing RisingUpper")?;
-        let rate = (f64::from(skill.level_data(3, skill.level, Some(m))) * f64::from(0.01_f32) + 1.)
-            as f32;
-        let speed = skill.static_data(0, Some(m));
-        let accel = skill.static_data(1, Some(m));
-        let height = skill.static_data(2, Some(m));
-        let hits = skill.static_data(3, Some(m));
+        let rate = (f64::from(GetLevelData(skill, 3, skill.level, Some(m))) * f64::from(0.01_f32)
+            + 1.) as f32;
+        let speed = GetIntData(skill, 0, Some(m));
+        let accel = GetIntData(skill, 1, Some(m));
+        let height = GetIntData(skill, 2, Some(m));
+        let hits = GetIntData(skill, 3, Some(m));
         ensure!(hits > 0, "invalid RisingUpper hit count");
-        let percent = skill.attack_percent(1, Some(m));
-        let lift = skill.level_data(2, skill.level, Some(m));
+        let percent = GetAttackBonusRate(skill, 1, Some(m));
+        let lift = GetLevelData(skill, 2, skill.level, Some(m));
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        basic::directions(r, [r.resources.facing, Direction::Stopped])?;
-        r.movement.set_rates(
+        basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
+        r.movement.SetStaticSpeedInfo(
             [2; 2],
             [1000; 2],
             [rate; 2],
@@ -265,25 +267,25 @@ impl StrikerCombo {
         } else {
             r.resources.play("FT_RISING_KNUCKLE_ATTACK");
             r.resources.play("YELLOWD_ATK");
-            r.resources.motions.attack.damage_bonus = percent.wrapping_sub(100);
-            r.resources.motions.attack.lift_up = lift;
-            r.action.set_gravity(
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, percent.wrapping_sub(100));
+            SetCurrentAttacknUpForce(&mut r.resources.motions.attack, lift);
+            r.action.SetZAccel(
                 GravityMode::Explicit,
                 -1500,
                 &mut r.physics,
                 &mut r.resources,
             )?;
-            r.physics.set_vertical_distance_velocity(height)?;
+            SetZVelocityByHeight(&mut r.physics, height)?;
             layer += 2;
         }
         basic::finish_motion(r, req)?;
         fx.attach_melee_range(r, 1., [0; 2], layer..layer + 2 - phase)?;
         let [x, y, _] = r.position();
         for dust in &self.dust[phase..1 + 2 * phase] {
-            self.independent.push(dust.independent(
+            self.independent.push(dust.CreateDrawOnlyObject(
                 r.resources.now_ms,
                 [x, y, 0],
-                r.resources.facing == Direction::Right,
+                GetDirection(&r.resources) == Direction::Right,
             )?);
         }
         Ok(())
@@ -300,13 +302,13 @@ impl StrikerCombo {
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        match r.action.state.job::<State>() {
+        match GetState(&r.action).job::<State>() {
             Some(State::RisingUpper) => {
                 if let Some(timer) = &mut self.upper {
-                    if timer.check(elapsed(r)) {
+                    if timer.isOnEvent(elapsed(r)) {
                         r.resources.motions.hit_history.reset_for_attack();
                     }
-                    if body.frame == 4 && r.position()[2] <= 0 {
+                    if GetCurrentFrameIndex(&body) == 4 && GetZPos(r) <= 0 {
                         finish(r);
                     }
                 } else if body.finished {
@@ -326,12 +328,12 @@ impl StrikerCombo {
         _fx: &mut PlayerEffects,
         stuck: bool,
     ) -> Result<()> {
-        let id = match r.action.state.job::<State>() {
+        let id = match GetState(&r.action).job::<State>() {
             Some(State::RandomKick) if self.beat.phase == 4 && !stuck => BEAT,
             Some(State::LightningDance) => DANCE,
             _ => return Ok(()),
         };
-        if let Some(s) = r.skills.skills.get(&id)
+        if let Some(s) = GetSkill(&r.skills, id)
             && let Some(rate) = s.data.durability_decrease_rate
         {
             r.skill_wear(rate, s.data.weapon_effect_type);
@@ -347,8 +349,8 @@ impl StrikerCombo {
         state: CharacterState,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if state != r.action.state {
-            match r.action.state.job::<State>() {
+        if state != GetState(&r.action) {
+            match GetState(&r.action).job::<State>() {
                 Some(State::LightningDance) => {
                     self.dance
                         .leave(r, state, modifier, &mut self.independent)?

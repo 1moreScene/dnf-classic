@@ -1,4 +1,7 @@
 //! 6E9489、6E9676 的施法与 6F9D5F 的变身。环绕与念气罩由原 15h 对象持有自己的期限。
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetPassiveObject, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::{
     action::Key,
     attack::AttackActiveStatus,
@@ -20,7 +23,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, StationaryObjectPacket};
-use dnf_pvf::{Archive, equipment::ChangeStatus, particle::ParticleDocument};
+use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::sync::Arc;
 #[cfg(test)]
 mod tests;
@@ -65,18 +68,14 @@ pub(crate) fn spiral_bonus(
         16 => 5,
         _ => return value,
     };
-    let Some(skill) = r.skills.skills.get(&SPIRAL).filter(|s| s.level > 0) else {
+    let Some(skill) = GetSkill(&r.skills, SPIRAL).filter(|s| s.level > 0) else {
         return value;
     };
-    let n = world
-        .owned_skill_objects(SPIRAL_NEN.into(), r.network_identity)
-        .count() as i32;
+    let n = GetPassiveObject(world, SPIRAL_NEN.into(), r.network_identity).count() as i32;
     if n == 0 {
         return value;
     }
-    let gain = skill
-        .level_data(column, skill.level, Some(m))
-        .wrapping_mul(n);
+    let gain = GetLevelData(skill, column, skill.level, Some(m)).wrapping_mul(n);
     if id == 11 {
         value.wrapping_add(gain.wrapping_mul(value) / 100)
     } else {
@@ -88,7 +87,7 @@ pub(crate) fn spiral_bonus(
 pub(crate) fn white_tiger(r: &CharacterRuntime) -> bool {
     r.common_skills.active(WHITE_TIGER)
         || (matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::NormalAttack | CharacterState::DashAttack | CharacterState::JumpAttack
         ) && r.resources.current_motion().is_some_and(|(body, _)| {
             body.action == ActionMotion::Extra && (47..=53).contains(&body.index)
@@ -99,7 +98,7 @@ pub(crate) fn white_tiger(r: &CharacterRuntime) -> bool {
 pub(in crate::jobs) fn normal_attack(r: &CharacterRuntime) -> ActionTable {
     let mut table = super::TABLE;
     if white_tiger(r) {
-        table.combo = &[1, 1, 4, 3];
+        table.combo = crate::jobs::basic::AttackCancelFrames(&[1, 1, 4, 3]);
     }
     table
 }
@@ -169,10 +168,7 @@ impl NenAura {
             .copied()
             .or_else(|| r.casting.map(|c| c.skill))
             .context("missing Nen cast")?;
-        let level = r
-            .skills
-            .skills
-            .get(&id)
+        let level = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned Nen skill")?
             .level;
@@ -184,7 +180,7 @@ impl NenAura {
         self.pending = Some(id);
         self.quality = quality;
         if id == SPIRAL {
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let mut origin = r.position();
                 origin[2] += 50;
                 let (doc, packet) = self.spiral_packet(r, m, origin, !self.right)?;
@@ -193,14 +189,14 @@ impl NenAura {
             r.resources.play("FT_SPIRAL_NEN");
             r.resources.play("BUFF_SPIRAL_NEN");
         } else {
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let packet = StationaryObjectPacket {
                     owner: r.network_identity,
                     identity: [u16::MAX, 0],
                     index: NEN_GUARD,
                     parameter: level,
                     position: r.position().map(|n| n as i16),
-                    direction: (r.resources.facing == MovementDirection::Right).into(),
+                    direction: (GetDirection(&r.resources) == MovementDirection::Right).into(),
                     data: [],
                 };
                 self.spawn_guard(r, world, m, packet)?;
@@ -218,24 +214,21 @@ impl NenAura {
         position: [i32; 3],
         right: bool,
     ) -> Result<(Arc<ParticleDocument>, PassiveObjectPacket<ParticleMovement>)> {
-        let s = r
-            .skills
-            .skills
-            .get(&SPIRAL)
+        let s = GetSkill(&r.skills, SPIRAL)
             .filter(|s| s.level > 0)
             .context("unlearned SpiralNen")?;
         let mut doc = self.motion.as_ref().clone();
-        doc.life = Some(s.level_data(1, s.level, Some(m)));
-        let mut data = vec![s.level_data(2, s.level, Some(m)) as u8];
-        data.extend((s.static_data(0, Some(m)) as u16).to_le_bytes());
-        data.extend((s.level_data(3, s.level, Some(m)) as u16).to_le_bytes());
+        doc.life = Some(GetLevelData(s, 1, s.level, Some(m)));
+        let mut data = vec![GetLevelData(s, 2, s.level, Some(m)) as u8];
+        data.extend((GetIntData(s, 0, Some(m)) as u16).to_le_bytes());
+        data.extend((GetLevelData(s, 3, s.level, Some(m)) as u16).to_le_bytes());
         let owner = r.network_identity.unwrap_or([u16::MAX, 0]);
         let packet = PassiveObjectPacket {
             owner,
             secondary: owner,
             identity: [u16::MAX, 0],
             index: SPIRAL_NEN,
-            parameter: s.attack_percent(0, Some(m)).wrapping_sub(100),
+            parameter: GetAttackBonusRate(s, 0, Some(m)).wrapping_sub(100),
             motion: moving::movement(&doc, position, right)?,
             data,
         };
@@ -251,10 +244,10 @@ impl NenAura {
         packet: PassiveObjectPacket<ParticleMovement>,
     ) -> Result<bool> {
         if self.pending != Some(SPIRAL)
-            || r.controlling
+            || IsMyControlObject(r)
             || packet.index != SPIRAL_NEN
             || packet.secondary != packet.owner
-            || !r.skills.skills.get(&SPIRAL).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, SPIRAL) <= 0
         {
             return Ok(false);
         }
@@ -288,7 +281,7 @@ impl NenAura {
             doc,
             packet,
             r.resources.now_ms,
-            !r.controlling,
+            !IsMyControlObject(r),
         )?;
         self.pending = None;
         self.refresh(r, world)?;
@@ -311,11 +304,8 @@ impl NenAura {
         {
             return Ok(false);
         }
-        let Some(s) = r
-            .skills
-            .skills
-            .get(&GUARD)
-            .filter(|s| s.level > 0 && s.level == packet.parameter)
+        let Some(s) =
+            GetSkill(&r.skills, GUARD).filter(|s| s.level > 0 && s.level == packet.parameter)
         else {
             return Ok(false);
         };
@@ -328,7 +318,7 @@ impl NenAura {
             packet.position.map(i32::from),
             packet.direction.initial_right(),
             r.resources.now_ms,
-            (!r.controlling).then_some((packet.identity[0], Some(packet.identity[1]))),
+            (!IsMyControlObject(r)).then_some((packet.identity[0], Some(packet.identity[1]))),
         )?;
         let o = world
             .instances
@@ -337,7 +327,7 @@ impl NenAura {
             .context("missing NenGuard")?;
         o.install_nen_guard(s, m, self.quality)?;
         o.team = r.pvp_group.map(i32::from);
-        if r.controlling && packet.owner.is_some() {
+        if IsMyControlObject(r) && packet.owner.is_some() {
             o.stationary_creation =
                 Some(Box::new(StationaryCreation::Additional(packet, Vec::new())));
         }
@@ -348,7 +338,7 @@ impl NenAura {
     /// 654E4C 物件各自保存创建时的物防，离场后不再参与同一角色的属性投影。
     fn refresh(&mut self, r: &mut CharacterRuntime, world: &ObjectWorld) -> Result<()> {
         let (mut n, mut defense) = (0_i32, 0_i32);
-        for o in world.owned_skill_objects(SPIRAL_NEN.into(), r.network_identity) {
+        for o in GetPassiveObject(world, SPIRAL_NEN.into(), r.network_identity) {
             if let Some(value) = o.spiral_defense() {
                 n += 1;
                 defense = defense.saturating_add(value);
@@ -357,11 +347,11 @@ impl NenAura {
         self.count = n;
         let current = &mut r.common_skills.object_defense;
         if current.as_ref().map(|c| c.value as i32).unwrap_or(0) != defense {
-            *current = (n > 0).then_some(ChangeStatus {
-                kind: 5,
-                percent: false,
-                value: defense as f32,
-            });
+            *current = (n > 0).then_some(crate::global::status::CreateChangeStatus(
+                5,
+                false,
+                defense as f32,
+            ));
             r.refresh_base_attributes()?;
         }
         Ok(())
@@ -403,7 +393,7 @@ impl NenAura {
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let i = match r.action.state {
+        let i = match GetState(&r.action) {
             CharacterState::NormalAttack => {
                 let Some((_, slot @ 47..=51, Some(_))) = r.resources.attack_motion.take() else {
                     return Ok(());
@@ -412,7 +402,7 @@ impl NenAura {
             }
             // 6F61BE、6F6437 在 4D16D0 结束后重选主体及攻击，先保留普通冲刺动作的原减速时长。
             CharacterState::DashAttack | CharacterState::JumpAttack if white_tiger(r) => {
-                let i = if r.action.state == CharacterState::DashAttack {
+                let i = if GetState(&r.action) == CharacterState::DashAttack {
                     5
                 } else {
                     6
@@ -423,24 +413,27 @@ impl NenAura {
             }
             _ => return Ok(()),
         };
-        let s = r
-            .skills
-            .skills
-            .get(&WHITE_TIGER)
-            .context("missing WhiteTiger skill")?;
+        let s = GetSkill(&r.skills, WHITE_TIGER).context("missing WhiteTiger skill")?;
         let a = &mut r.resources.motions.attack;
-        a.damage_bonus = s.attack_percent(i as i32, Some(m)).wrapping_sub(100);
+        SetCurrentAttackBonusRate(
+            a,
+            GetAttackBonusRate(s, i as i32, Some(m)).wrapping_sub(100),
+        );
         if i >= 4 {
             // 6F5FC1、6F626F、6F64E8 对末击、冲刺、跳攻各读独立的触发率。
             let chance = [8, 14, 15][i - 4];
-            a.active_status[0] = AttackActiveStatus {
-                status: ActiveStatus::Lightning as i32,
-                probability: (f64::from(s.level_data(chance, s.level, Some(m)))
-                    * f64::from(0.1_f32)) as f32,
-                level: s.level_data(9, s.level, Some(m)),
-                duration: s.level_data(10, s.level, Some(m)),
-                parameters: vec![s.level_data(11, s.level, Some(m))],
-            };
+            crate::global::attack::SetChangeStatusIntoAttackInfoWithEtc(
+                a,
+                0,
+                AttackActiveStatus {
+                    status: ActiveStatus::Lightning as i32,
+                    probability: (f64::from(GetLevelData(s, chance, s.level, Some(m)))
+                        * f64::from(0.1_f32)) as f32,
+                    level: GetLevelData(s, 9, s.level, Some(m)),
+                    duration: GetLevelData(s, 10, s.level, Some(m)),
+                    parameters: vec![GetLevelData(s, 11, s.level, Some(m))],
+                },
+            );
         }
         r.resources.play(if i == 4 {
             "NEN_RIGERATK_FIN"

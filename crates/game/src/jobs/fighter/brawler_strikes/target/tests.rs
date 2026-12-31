@@ -74,7 +74,7 @@ fn fighter_brawler_strikes_concurrent_web_callbacks() -> anyhow::Result<()> {
             assert_eq!(row["holds"], holds, "{name} {now}");
             let mut queue = StateRequestQueue::new(0x211);
             if let Some(prior) = row["previous"][0].as_i64() {
-                queue.request(
+                queue.addSetStatePacket(
                     CharacterState::from_native(prior as i32),
                     vec![],
                     row["previous"][1].as_i64().unwrap() as i32,

@@ -1,4 +1,5 @@
 //! 4D0840 和 4D0A20 共用坐标种子、候选顺序及角色气泡。每个角色只保留最后一次命中的发言。
+use crate::global::object::GetState;
 use super::*;
 use crate::random::SeededRandom;
 use dnf_pvf::{
@@ -85,7 +86,7 @@ impl SpeechState {
     }
     /// 4D1762 分派新状态；4D188D 的站立事件只从状态一返回时触发。
     pub(super) fn update(&mut self, c: &Character, p: &PlayerCharacter) {
-        let state = p.runtime.action.state.native_code();
+        let state = GetState(&p.runtime.action).native_code();
         let previous = std::mem::replace(&mut self.state, state);
         if state == previous {
             return;

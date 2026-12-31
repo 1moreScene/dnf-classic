@@ -227,7 +227,7 @@ impl Effects {
                 self.front = (horizontal != MovementDirection::Stopped)
                     .then_some(horizontal == MovementDirection::Left);
                 let degrees = (now as u32 / 5) % 360;
-                self.bob = (10.0 * (degrees as f32).to_radians().sin()).round() as i32;
+                self.bob = (10.0 * dnf_game::global::math::Sin(dnf_game::global::math::ToRadian(degrees as f32))).round() as i32;
             }
             _ => {}
         }

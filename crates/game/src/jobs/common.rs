@@ -1,4 +1,12 @@
 //! 4EE23D..4EE5F0 的公共技能输入、状态 14/15 和附加对象。
+use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation, IsEnd, ProcAnimation};
+use crate::global::attack::{GetAttackType, GetCurrentAttackBonusRate};
+use crate::global::input::{IsDownKey, IsEnterCommand};
+use crate::global::object::{GetCastSpeed, GetDirection, GetState, IsMyControlObject, getJob};
+use crate::global::skill::{
+    GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{basic, player::PlayerCharacter};
 use crate::{
     animation::CNRDAnimation,
@@ -52,7 +60,7 @@ pub struct CountedGauge {
 impl PlayerCharacter {
     /// 各职业按 +6AC 的调用顺序提交零至多个槽。角色持有装填和次数，界面只在本帧读取。
     pub fn counted_gauges(&self) -> impl Iterator<Item = CountedGauge> + '_ {
-        self.muscle_shift_gauge().into_iter().chain(self.candy_gauge()).chain(self.grenade_gauge()).chain(self.c4_gauge()).chain(self.gseries_gauge()).chain(self.dryout_gauge()).chain(self.fighting_aura_gauge())
+        crate::global::effects::GetStrikerSkillUi(self).into_iter().chain(self.candy_gauge()).chain(self.ammunition_gauges()).chain(self.gseries_gauge()).chain(self.dryout_gauge()).chain(self.fighting_aura_gauge())
     }
 }
 
@@ -87,14 +95,22 @@ pub(crate) struct RecoveryVisual {
 impl RecoveryVisual {
     /// 起始动画完成后的下一帧才推进循环层。
     fn current(&self) -> &Visual {
-        if self.initial.animation.finished { &self.repeat } else { &self.initial }
+        if IsEnd(&self.initial.animation) {
+            &self.repeat
+        } else {
+            &self.initial
+        }
     }
 
     /// 5B2022..5B2063 剩余不足五百毫秒时只覆盖实例透明度。
     fn advance(&mut self, now: i32) -> Result<()> {
         let remaining = self.end.wrapping_sub(now);
-        let layer = if self.initial.animation.finished { &mut self.repeat } else { &mut self.initial };
-        layer.animation.advance(now)?;
+        let layer = if IsEnd(&self.initial.animation) {
+            &mut self.repeat
+        } else {
+            &mut self.initial
+        };
+        ProcAnimation(&mut layer.animation, now)?;
         layer.alpha = (remaining < 500).then(|| (remaining.max(0) * 255 / 500) as u8);
         Ok(())
     }
@@ -294,7 +310,7 @@ impl PlayerCharacter {
         item: &dnf_pvf::equipment::ThrowItem,
     ) -> Result<bool> {
         if !self.can_throw_item()
-            || !self.runtime.controlling
+            || !IsMyControlObject(&self.runtime)
             || self.runtime.hp.dead
             || self.runtime.common_skills.preparing_item.is_some()
             || self.throw_pending()
@@ -320,14 +336,38 @@ impl PlayerCharacter {
     fn request_throw(&mut self, cell: dnf_protocol::avatar::Cell, item: &dnf_pvf::equipment::ThrowItem) -> bool {
         let [_, _, prepare, release, casting, percent] = item.values;
         let stats = &self.runtime.resources.attributes;
-        let speed = if casting == 1 { stats.cast_speed } else { stats.jump_attack_speed };
+        let speed = if casting == 1 {
+            GetCastSpeed(stats)
+        } else {
+            stats.jump_attack_speed
+        };
         let rate = speed.wrapping_mul(percent) / 100;
-        let args = vec![0, item.style, cell.id as i32, prepare, release, 0, 0, 0, rate, rate];
-        if rate <= 0 || !self.runtime.queue.request(CharacterState::Casting, args, 0, true, false) {
+        let args = vec![
+            0,
+            item.style,
+            cell.id as i32,
+            prepare,
+            release,
+            0,
+            0,
+            0,
+            rate,
+            rate,
+        ];
+        if rate <= 0
+            || !AddSetStatePacketActiveObject(
+                &mut self.runtime.queue,
+                CharacterState::Casting,
+                args,
+                0,
+                true,
+            )
+        {
             return false;
         }
         self.runtime.common_skills.preparing_item = Some(cell);
-        self.runtime.common_skills.throw_limit = 1 + usize::from(self.runtime.action.state == CharacterState::Casting);
+        self.runtime.common_skills.throw_limit =
+            1 + usize::from(GetState(&self.runtime.action) == CharacterState::Casting);
         true
     }
 
@@ -376,14 +416,14 @@ impl PlayerCharacter {
     /// 6E2D45..6E2E44 出手阶段结束时再次使用同一投掷物，下一次出手仍须通过频道库存检查。
     pub(super) fn repeat_throw(&mut self) {
         let r=&mut self.runtime;
-        if r.common_skills.repeat_throw.is_none() || !r.controlling {return;}
-        let Some(cast)=r.casting.filter(|c| r.action.state==CharacterState::Casting && c.item_style==1 && !r.hp.dead
+        if r.common_skills.repeat_throw.is_none() || !IsMyControlObject(r) {return;}
+        let Some(cast)=r.casting.filter(|c| GetState(&r.action)==CharacterState::Casting && c.item_style==1 && !r.hp.dead
             && r.common_skills.active(super::fighter::brawler::DOUBLE_THROW)) else {
             r.common_skills.repeat_throw=None;
             return;
         };
-        if cast.phase!=crate::character::state::CastingPhase::Casting || r.movement.pause_kind==PauseKind::Full
-            || r.resources.now_ms.wrapping_sub(r.resources.state_started_ms)<cast.release_ms() {return;}
+        if cast.phase!=crate::character::state::CastingPhase::Casting || crate::global::state::GetPauseType(&r.movement)==PauseKind::Full
+            || r.resources.GetStateTimer()<cast.getThrowShootTime() {return;}
         if let Some((id, item)) = r.common_skills.repeat_throw.take()
             && cast.skill == id as i32 && r.common_skills.preparing_item.is_none()
             && let Some((cell, _)) = self.skill_environment.inventory.throw_slot(id)
@@ -398,15 +438,15 @@ impl PlayerCharacter {
         let r = &mut self.runtime;
         let cell = r.common_skills.preparing_item?;
         if let Some(cast) = r.casting.filter(|cast| {
-            r.action.state == CharacterState::Casting && cast.skill == cell.id as i32 && !r.hp.dead
+            GetState(&r.action) == CharacterState::Casting
+                && cast.skill == cell.id as i32
+                && !r.hp.dead
         }) {
-            let (_, _, threshold) = throw_origin(self.skill_environment.job);
+            let (_, _, threshold) = throw_origin(getJob(&self.skill_environment));
             if cast.phase == CastingPhase::Preparing
                 || (cast.item_style == 1
-                    && r.resources
-                        .motions
-                        .current()
-                        .and_then(|(_, a)| a.frame)
+                    && GetCurrentAnimation(&r.resources.motions)
+                        .and_then(|(_, a)| GetAnimationFrameIndex(a))
                         .is_none_or(|i| i < threshold))
             {
                 return None;
@@ -419,7 +459,7 @@ impl PlayerCharacter {
                 return Some(slot);
             }
             r.common_skills.repeat_throw = None;
-            r.queue.request(CharacterState::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
             return None;
         }
         r.common_skills.preparing_item = None;
@@ -449,8 +489,12 @@ impl PlayerCharacter {
             .context("missing throw owner")?;
         let net = dnf_protocol::peer::passive_network(seat);
         let [index, level, ..] = item.values;
-        let (dx, dz, _) = if item.style == 0 { (0, 0, 0) } else { throw_origin(self.skill_environment.job) };
-        let right = self.runtime.resources.facing == MovementDirection::Right;
+        let (dx, dz, _) = if item.style == 0 {
+            (0, 0, 0)
+        } else {
+            throw_origin(getJob(&self.skill_environment))
+        };
+        let right = GetDirection(&self.runtime.resources) == MovementDirection::Right;
         let [x, y, z] = self.runtime.position();
         let pos = [
             x + if right { dx } else { -dx },
@@ -572,11 +616,11 @@ impl PlayerCharacter {
     pub fn can_throw_item(&self) -> bool {
         let r = &self.runtime;
         matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::Standing | CharacterState::Running
-        ) || (r.action.state == CharacterState::NormalAttack
+        ) || (GetState(&r.action) == CharacterState::NormalAttack
             && r.common_skills.cancel_requested
-            && r.skills.skills.get(&171).is_some_and(|s| s.level > 0))
+            && GetSkillLevel(&r.skills, 171) > 0)
     }
 
     /// 4E238A..4E23F6 对本次生成的实例使用投掷精通，远端只核对等级列，不再扣费。
@@ -594,7 +638,7 @@ impl PlayerCharacter {
         else {
             return Ok(None);
         };
-        let Some(skill) = self.runtime.skills.skills.get(&177).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&self.runtime.skills, 177).filter(|s| s.level > 0) else {
             return Ok(None);
         };
         if received.is_none()
@@ -611,11 +655,11 @@ impl PlayerCharacter {
         {
             return Ok(None);
         }
-        let bonus = skill.attack_percent(0, None) as i16;
+        let bonus = GetAttackBonusRate(skill, 0, None) as i16;
         if received.is_some_and(|v| v != bonus) {
             return Ok(None);
         }
-        attack.damage_bonus = attack.damage_bonus.wrapping_add(i32::from(bonus));
+        attack.damage_bonus = GetCurrentAttackBonusRate(attack).wrapping_add(i32::from(bonus));
         Ok(Some(dnf_protocol::peer::ThrowMasteryPacket {
             identity,
             bonus,
@@ -650,10 +694,10 @@ pub(super) fn stop_sustain(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironm
     if !r.common_skills.stop_sustain(id) {
         return Ok(());
     }
-    if env.job == 0 {
+    if getJob(env) == 0 {
         super::swordman::techniques::asura::stop(r, id);
     }
-    if r.skills.skills.get(&id).is_some_and(|s| s.level>0) {
+    if GetSkillLevel(&r.skills, id) > 0 {
         r.skills.start_cool_time(id, crate::skill::CoolTimeRequest {
             level:-1, multiplier:1., duration_override_ms:None, now_ms:r.resources.now_ms,
         }, Some(&mut env.owner()))?;
@@ -961,10 +1005,14 @@ impl CommonSkills {
     }
 
     /// 579990 → 5C7D60 在格挡覆盖前修改防御百分比。多次查询同一击不扣次数。
-    pub(crate) fn barrier_percent(&self, attack:&crate::attack::AttackInfo, percent:i32)->i32 {
-        let Some(b)=&self.barrier else { return percent; };
-        let Some(&ratio)=b.ratio.get(attack.attack_type as usize) else {return percent;};
-        crate::numeric::truncate_i32(f64::from(percent) * (1.-f64::from(ratio)))
+    pub(crate) fn barrier_percent(&self, attack: &crate::attack::AttackInfo, percent: i32) -> i32 {
+        let Some(b) = &self.barrier else {
+            return percent;
+        };
+        let Some(&ratio) = b.ratio.get(GetAttackType(attack) as usize) else {
+            return percent;
+        };
+        crate::numeric::truncate_i32(f64::from(percent) * (1. - f64::from(ratio)))
     }
 
     /// 5C8010 的 +24 回调只看 ATK 来源、STUCK 和当前受击类别，与扣除的 HP 无关。
@@ -1196,9 +1244,9 @@ impl CommonSkills {
             }
         }
         for v in &mut self.visuals {
-            v.animation.advance(now)?;
+            ProcAnimation(&mut v.animation, now)?;
         }
-        self.visuals.retain(|v| !v.animation.finished);
+        self.visuals.retain(|v| !IsEnd(&v.animation));
         if dead {
             self.meter=None;
             self.active.retain(|v|!v.clear_on_death);
@@ -1346,8 +1394,8 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
     let buff = request.state == CharacterState::Buff;
     // 7535A5 取向量第二项；中断或换动作不能在准备阶段提前解除跟随。
     let (id, close_follow) = match request.arguments.as_slice() {
-        [30, flag @ (0 | 1)] if buff && player.skill_environment.job==3 => (30,*flag==0),
-        &[id] if id!=30 || player.skill_environment.job!=3 => (id,false),
+        [30, flag @ (0 | 1)] if buff && getJob(&player.skill_environment) == 3 => (30, *flag == 0),
+        &[id] if id != 30 || getJob(&player.skill_environment) != 3 => (id, false),
         _ => anyhow::bail!("invalid common skill state"),
     };
     ensure!(
@@ -1362,10 +1410,7 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         "invalid common skill"
     );
     let r = &mut player.runtime;
-    let s = r
-        .skills
-        .skills
-        .get(&id)
+    let s = GetSkill(&r.skills, id)
         .filter(|s| s.level > 0)
         .context("unlearned common skill")?;
     let env = &mut player.skill_environment;
@@ -1380,17 +1425,15 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         .motions
         .body_motion(action, 0)
         .context("missing common skill motion")?;
-    r.character.begin_common_entry(r.action.state, res);
+    r.character.begin_common_entry(GetState(&r.action), res);
     r.action.begin_common_entry(res);
     res.install_attack_info(None)?;
-    res.motions.select_body(Some(body))?;
+    res.motions.setCurrentAnimation(Some(body))?;
     let c = &mut r.common_skills;
     if buff {
-        let ms = s.casting_time(env);
+        let ms = GetCastTime(s, env);
         ensure!(ms > 0, "invalid buff casting time");
-        let duration = res
-            .motions
-            .current()
+        let duration = GetCurrentAnimation(&res.motions)
             .context("missing buff animation")?
             .1
             .clip
@@ -1398,7 +1441,7 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
             .set_directions([MovementDirection::Stopped; 2], false, &mut r.physics, res)?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0, 4],
             [1000; 2],
             [1., duration as f32 / ms as f32],
@@ -1410,25 +1453,39 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         c.close_follow=close_follow;
         c.attached = Some(c.visual(0, now, r.height + ICON_SPACING, None)?);
         res.play("MOON_CURTAIN_LIGHT");
-        if env.job == 0 {
+        if getJob(env) == 0 {
             super::swordman::buff::start(id, res);
         }
-        if env.job==3 && !close_follow && let Some(voice)=super::mage::buffs::voice(id,c.substitute_hp.is_some()) {
+        if getJob(env) == 3
+            && !close_follow
+            && let Some(voice) = super::mage::buffs::voice(id, c.substitute_hp.is_some())
+        {
             res.play(voice);
         }
-        if env.job==1 {super::fighter::buff::start(id,res);}
-        if env.job == 2 && id == 62 {super::gunner::launcher::buff_layers(&mut player.effects,now,Some(res.animation_percent))?;}
-        if matches!(env.job, 2 | 5) {super::gunner::ammo::start(id, res, env.job == 5);}
-        if env.job==4 && matches!(id,47|48) {
-            let own=player.exorcist.as_ref().context("missing Chakra layers")?;
-            own.magic.start_chakra(r,&mut player.effects,id)?;
+        if getJob(env) == 1 {
+            super::fighter::buff::start(id, res);
+        }
+        if getJob(env) == 2 && id == 62 {
+            super::gunner::launcher::buff_layers(
+                &mut player.effects,
+                now,
+                Some(res.animation_percent),
+            )?;
+        }
+        if matches!(getJob(env), 2 | 5) {
+            super::gunner::ammo::start(id, res, getJob(env) == 5);
+        }
+        if getJob(env) == 4 && matches!(id, 47 | 48) {
+            let own = player.exorcist.as_ref().context("missing Chakra layers")?;
+            own.magic.start_chakra(r, &mut player.effects, id)?;
         }
     } else {
         c.hold = [
-            s.static_data(0, Some(env)),
-            s.level_data(0, s.level, Some(env)),
+            GetIntData(s, 0, Some(env)),
+            GetLevelData(s, 0, s.level, Some(env)),
         ];
-        r.damage_box_enabled = false;
+        r.setEnableDamageBox(false);
+        let c = &mut r.common_skills;
         c.attached = Some(c.visual(7, now, ICON_SPACING, None)?);
         c.attached.as_mut().unwrap().offset[0] = -ICON_SPACING;
     }
@@ -1447,7 +1504,7 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
 pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Result<()> {
     let next = request.state;
     // 4EA190 往非空列表加新技能前，按旧列表补齐不足一次扫描的时间。
-    if player.skill_environment.job == 0
+    if getJob(&player.skill_environment) == 0
         && (next == CharacterState::Standing
             && player.runtime.common_skills.preparing == Some(super::swordman::buff::DOT_AREA)
             || next == CharacterState::Casting && request.arguments == [1]
@@ -1458,65 +1515,67 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     let r = &mut player.runtime;
     let env = &mut player.skill_environment;
     let now = r.resources.now_ms;
-    if r.action.state == CharacterState::QuickStanding {
-        r.damage_box_enabled = true;
+    if GetState(&r.action) == CharacterState::QuickStanding {
+        r.setEnableDamageBox(true);
         r.common_skills.keys.clear();
         r.common_skills.attached = None;
-        if let Some(s) = r.skills.skills.get(&QUICK) {
+        if let Some(s) = GetSkill(&r.skills, QUICK) {
             use crate::character::runtime::DefenseEvent;
-            let event = if s.static_data(1, Some(env)) == 1 {
+            let event = if GetIntData(s, 1, Some(env)) == 1 {
                 DefenseEvent::DisableDamageBox
             } else {
                 DefenseEvent::SuperArmor
             };
-            let duration = s.level_data(1, s.level, Some(env));
+            let duration = GetLevelData(s, 1, s.level, Some(env));
             r.start_defense_event(event, duration)?;
         }
     }
     let c = &mut r.common_skills;
-    if r.action.state != CharacterState::Buff {
+    if GetState(&r.action) != CharacterState::Buff {
         return Ok(());
     }
     c.attached = None;
     c.gauge_ms = None;
     // 换房时准备技能号已先被清除。仅撤下已有槽，不依赖尚未完成的施放号。
-    if env.job == 2 {super::gunner::launcher::buff_layers(&mut player.effects,now,None)?;}
+    if getJob(env) == 2 {
+        super::gunner::launcher::buff_layers(&mut player.effects, now, None)?;
+    }
     let Some(id) = c.preparing.take() else {
         return Ok(());
     };
     if next != CharacterState::Standing || r.hp.dead {
         return Ok(());
     }
-    let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+    let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
         return Ok(());
     };
-    if env.job==4 && matches!(id,47|48) {
-        return super::priest::exorcist_magic::finish_chakra(r,env,id);
+    if getJob(env) == 4 && matches!(id, 47 | 48) {
+        return super::priest::exorcist_magic::finish_chakra(r, env, id);
     }
-    if env.job == 0 && id == super::swordman::buff::DOT_AREA {
+    if getJob(env) == 0 && id == super::swordman::buff::DOT_AREA {
         return super::swordman::techniques::asura::start_dot_area(r, env);
     }
-    if env.job==3 && id==30 {
+    if getJob(env) == 3 && id == 30 {
         c.follow_contact = None;
         if c.close_follow {
             c.remove_effect(30);
             return Ok(());
         }
     }
-    if env.job==3 && matches!(id,89|90) {
-        return super::mage::powder::finish_buff(r,id,&mut env.modifier);
+    if getJob(env) == 3 && matches!(id, 89 | 90) {
+        return super::mage::powder::finish_buff(r, id, &mut env.modifier);
     }
-    if env.job==1 && id==super::fighter::buff::SUPER_ARMOR {
-        super::fighter::buff::finish_armor(s,env,&mut c.super_armor,&mut r.resources)?;
+    if getJob(env) == 1 && id == super::fighter::buff::SUPER_ARMOR {
+        super::fighter::buff::finish_armor(s, env, &mut c.super_armor, &mut r.resources)?;
         player.flush_super_armor()?;
         super::fighter::buff::armor_sounds(&mut player.runtime.resources);
         return Ok(());
     }
-    if env.job == 1 && id == super::fighter::brawler::TAUNT {
+    if getJob(env) == 1 && id == super::fighter::brawler::TAUNT {
         return super::fighter::brawler::begin_taunt(player);
     }
     // 7375AE..7375BF 活动中的元素点燃重挂同一附加，保留本轮亮起的元素和当前能力行。
-    let refresh_chain = env.job == 3 && id == 29 && c.effect_clock(id, now).is_some();
+    let refresh_chain = getJob(env) == 3 && id == 29 && c.effect_clock(id, now).is_some();
     let mut effect = TimedEffect {
         order: crate::character::appendage_order(),
         status: None,
@@ -1537,40 +1596,39 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     };
     match id {
         175 | 176 => {
-            effect.duration = s.level_data(0, s.level, Some(env));
+            effect.duration = GetLevelData(s, 0, s.level, Some(env));
             let (kind, value, frame, sound) = if id == 175 {
-                (8, s.static_data(0, Some(env)), 4, "BUFF_LEAP")
+                (8, GetIntData(s, 0, Some(env)), 4, "BUFF_LEAP")
             } else {
-                (1, s.level_data(1, s.level, Some(env)), 5, "BUFF_INTUP")
+                (1, GetLevelData(s, 1, s.level, Some(env)), 5, "BUFF_INTUP")
             };
-            effect.changes.push(ChangeStatus {
-                kind,
-                value: value as f32,
-                percent: false,
-            });
+            effect.changes.push(crate::global::status::CreateChangeStatus(kind, false, value as f32));
             effect.icon = frame;
             effect.register_skill(0);
             r.resources.play(sound);
         }
         180 => {
-            effect.duration = s.level_data(1, s.level, Some(env));
-            effect.armor_percent = s.level_data(0, s.level, Some(env)) as f32 * 0.1;
+            effect.duration = GetLevelData(s, 1, s.level, Some(env));
+            effect.armor_percent = GetLevelData(s, 0, s.level, Some(env)) as f32 * 0.1;
             effect.icon = 0x15;
         }
-        _ if env.job == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
-        _ if env.job == 1 => super::fighter::buff::finish(s,env,&mut effect,&mut r.resources)?,
-        _ if matches!(env.job, 2 | 5) => {
+        _ if getJob(env) == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
+        _ if getJob(env) == 1 => super::fighter::buff::finish(s,env,&mut effect,&mut r.resources)?,
+        _ if matches!(getJob(env), 2 | 5) => {
             super::gunner::ammo::finish(s,env,&mut effect)?;
             // 728836…728878 仅在读条完成后读取四项，接收端不从自己的技能重算同伴增益。
             if id == 46 {
-                c.robotics = Some([1,2,3,4].map(|column|s.level_data(column,s.level,Some(env))));
+                c.robotics =
+                    Some([1, 2, 3, 4].map(|column| GetLevelData(s, column, s.level, Some(env))));
                 r.resources.play("POWER_UP");
             }
             if s.index == super::gunner::ranger::DEATH_BY_REVOLVER {r.resources.play("DEATH_BUFF");}
         }
-        _ if env.job==3 => {
-            if refresh_chain && let Some(previous)=c.active.iter_mut().find(|v|v.bound && v.skill==id) {
-                effect.changes=std::mem::take(&mut previous.changes);
+        _ if getJob(env) == 3 => {
+            if refresh_chain
+                && let Some(previous) = c.active.iter_mut().find(|v| v.bound && v.skill == id)
+            {
+                effect.changes = std::mem::take(&mut previous.changes);
             }
             super::mage::buffs::finish(s,env,&mut effect)?;
             if id==37 {c.held_effect=Some(id);}
@@ -1580,7 +1638,7 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     // 792379 的类别 36h 也受 FD63D8 的单份上限约束。其它职业的同号技能互不影响。
     c.active.retain(|v| !(v.bound && v.skill == id || effect.category != 0 && v.category == effect.category));
     let show_icon = !effect.ending;
-    if env.job == 1 && id == super::fighter::brawler::POISON {
+    if getJob(env) == 1 && id == super::fighter::brawler::POISON {
         super::fighter::brawler::enchant(r, &mut env.modifier, effect.order, effect.duration);
     }
     let c = &mut r.common_skills;
@@ -1589,10 +1647,12 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         c.icon(c.active.len() - 1, now, r.height, false)?;
         r.resources.play(ICON_SOUND);
     }
-    if matches!(env.job, 2 | 5) && id == 62 {
-        super::gunner::launcher::attach_buff(r, env.job == 5)?;
+    if matches!(getJob(env), 2 | 5) && id == 62 {
+        super::gunner::launcher::attach_buff(r, getJob(env) == 5)?;
     }
-    if env.job==3 && !refresh_chain {player.finish_mage_buff(id)?;} else if env.job==1 {
+    if getJob(env) == 3 && !refresh_chain {
+        player.finish_mage_buff(id)?;
+    } else if getJob(env) == 1 {
         player.finish_fighter_buff(id)?;
         if id==79 { super::fighter::nen_buff::begin_tiger(player)?; }
     }
@@ -1611,7 +1671,7 @@ pub(super) fn advance_maintain_mp(player: &mut PlayerCharacter, flush: bool) -> 
     }
     let mut rate = 0.;
     for &(id, _) in &mp.active {
-        if let Some(skill) = r.skills.skills.get(&id) {
+        if let Some(skill) = GetSkill(&r.skills, id) {
             rate += skill.maintain_mp(-1, Some(&mut env.owner()))?;
         }
     }
@@ -1626,8 +1686,8 @@ pub(super) fn advance_maintain_mp(player: &mut PlayerCharacter, flush: bool) -> 
             stop_sustain(r, env, id)?;
         }
     }
-    if r.controlling && cost > 0 && !r.hp.dead {
-        player.usage.mp.request((available - cost).max(0), false, env)?;
+    if IsMyControlObject(r) && cost > 0 && !r.hp.dead {
+        player.usage.mp.sendSetMpPacket((available - cost).max(0), false, env)?;
     }
     Ok(())
 }
@@ -1635,8 +1695,12 @@ pub(super) fn advance_maintain_mp(player: &mut PlayerCharacter, flush: bool) -> 
 /// 4EDAB1 按主体结束位请求站立，4EE3C5 先检查最短时间，再检查按键与最长时间。
 pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Result<()> {
     // 4CD500 的 +40 仅令杀意波动父子两项失效，波动刻印的生成器和已有印均为空回调。
-    let end_wave = player.runtime.hp.dead && player.skill_environment.job == 0
-        && player.runtime.common_skills.active(super::swordman::buff::DOT_AREA);
+    let end_wave = player.runtime.hp.dead
+        && getJob(&player.skill_environment) == 0
+        && player
+            .runtime
+            .common_skills
+            .active(super::swordman::buff::DOT_AREA);
     advance_maintain_mp(player, end_wave)?;
     if end_wave {
         stop_sustain(&mut player.runtime, &mut player.skill_environment, super::swordman::buff::DOT_AREA)?;
@@ -1653,7 +1717,7 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
         s.fraction = (total - f64::from(cost)) as f32;
         let skill = s.skill;
         let end = r.hp.dead || r.hp.value <= cost;
-        if r.controlling && !r.hp.dead && cost > 0 {
+        if IsMyControlObject(r) && !r.hp.dead && cost > 0 {
             r.request_hp((r.hp.value - cost).max(1), end)?;
         }
         if end {
@@ -1663,7 +1727,7 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
     let now = r.resources.now_ms;
     r.common_skills.tick(now, r.height, r.hp.dead)?;
     r.advance_protection(&mut player.objects, &mut player.particles)?;
-    if matches!(player.skill_environment.job, 2 | 5) {
+    if matches!(getJob(&player.skill_environment), 2 | 5) {
         super::gunner::launcher::advance_buff(r, &mut player.effects)?;
     }
     r.sync_weapon_effects();
@@ -1677,13 +1741,13 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
     }
     // 4EF2A4..4EF3A6 与头顶附加动画不同，霸体光效创建后留在命中地点。
     for (start, position, right, height) in c.armor_hits.drain(..) {
-        let mut effect = c.clips[8].place(start, position, right)?;
+        let mut effect = c.clips[8].CreatePooledObject(start, position, right)?;
         effect.scale = height as f32 * f32::from_bits(0x3bea0ea1);
         player.objects.effects.push(effect);
     }
     if let Some(v) = &mut c.attached {
-        v.animation.advance(now)?;
-        if v.animation.finished {
+        ProcAnimation(&mut v.animation, now)?;
+        if IsEnd(&v.animation) {
             c.attached = if c.preparing.is_some() {
                 Some(c.visual(1, now, r.height + ICON_SPACING, None)?)
             } else {
@@ -1691,17 +1755,17 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
             };
         }
     }
-    if !r.controlling || r.movement.pause_kind == PauseKind::Full {
+    if !r.controlling || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
         return Ok(());
     }
-    let done = match r.action.state {
+    let done = match GetState(&r.action) {
         CharacterState::Buff => r
             .resources
             .motions
             .motion_snapshot()
             .is_some_and(|m| m.finished),
         CharacterState::QuickStanding => {
-            let age = now.wrapping_sub(r.resources.state_started_ms);
+            let age = r.resources.GetStateTimer();
             age >= c.hold[0]
                 && (age >= c.hold[1]
                     || !player.skill_environment.bindings.all_down(
@@ -1713,8 +1777,7 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
         _ => false,
     };
     if done {
-        r.queue
-            .request(CharacterState::Standing, vec![], 0, true, false);
+        AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
     }
     Ok(())
 }
@@ -1889,16 +1952,19 @@ impl CharacterRuntime {
 
     /// 4E070D 按角色当前位置核算距离，界面和输入各自使用原指令的边界条件。
     pub fn personal_cast(&self) -> Option<PersonalCast> {
-        use crate::character::{equipment_effects::object_distance, state::CastingPhase};
+        use crate::character::state::CastingPhase;
         let cast = self.casting?;
-        if self.hp.dead || self.action.state != CharacterState::Casting || cast.phase != CastingPhase::Recovery {
+        if self.hp.dead
+            || GetState(&self.action) != CharacterState::Casting
+            || cast.phase != CastingPhase::Recovery
+        {
             return None;
         }
         let range = cast.target_range?;
         let targets = self.common_skills.cast_targets.map(|target| {
             let id = target?;
             let (_, pos) = self.common_skills.party_targets.iter().find(|(owner, _)| *owner == id)?;
-            Some((id, object_distance(self.position(), *pos)))
+            Some((id, crate::global::motion::GetDistanceObject(self.position(), *pos, false)))
         });
         Some(PersonalCast {skill: cast.skill, targets, range})
     }
@@ -1907,11 +1973,19 @@ impl CharacterRuntime {
 /// 4ED7DB 查询本次按下，4ED814 要求严格小于范围。攻击、增益及再次发动技能对自身释放。
 pub(super) fn select_party_target(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironment) -> Result<()> {
     let Some(cast) = r.personal_cast() else { return Ok(()) };
-    if !r.controlling || r.movement.pause_kind == PauseKind::Full {return Ok(());}
+    if !IsMyControlObject(r) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {return Ok(());}
     for (key, target) in [2, 3, 0, 1].into_iter().zip(cast.targets) {
-        if let Some((id, distance)) = target && r.checker.key_down(key, true) {
+        if let Some((id, distance)) = target
+            && IsDownKey(&r.checker, key, true)
+        {
             if distance < cast.range {
-                r.queue.request(CharacterState::Casting,vec![1,i32::from(id[1])],0,true,false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Casting,
+                    vec![1, i32::from(id[1])],
+                    0,
+                    true,
+                );
                 return Ok(());
             }
             // 4ED835 只提示本次按下对应的队员，选择阶段仍继续计时。
@@ -1919,9 +1993,14 @@ pub(super) fn select_party_target(r:&mut CharacterRuntime, env:&mut PlayerSkillE
             break;
         }
     }
-    if [r.bindings.attack, r.bindings.buff].into_iter().any(|i|r.checker.commands[i].matched())
-        || r.skill_input.match_skill(cast.skill,&mut r.skills,&r.checker,None,env)?.is_some() {
-        r.queue.request(CharacterState::Casting,vec![1],0,true,false);
+    if [r.bindings.attack, r.bindings.buff]
+        .into_iter()
+        .any(|i| IsEnterCommand(&r.checker.commands[i]))
+        || r.skill_input
+            .match_skill(cast.skill, &mut r.skills, &r.checker, None, env)?
+            .is_some()
+    {
+        AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Casting, vec![1], 0, true);
     }
     Ok(())
 }

@@ -21,7 +21,7 @@ fn wide_screen_particle_emitters() -> Result<()> {
     let (archive, mut scene, _) = fixture()?;
     for (name, area) in [("bigglass", 450), ("smallglass", 450), ("flash", 640)] {
         let path = format!("passiveobject/character/swordman/particle/waveeyefinish{name}.ptl");
-        let original = GraphicSource::load(&archive, &path)?;
+        let original = crate::global::particle::CreateParticleCreater(&archive, &path)?;
         let mut emitter = MotionEmitter::screen_centered(&original, 200, 0);
         scene.particles.clear();
         for width in [854, 1067, 854] {
@@ -76,8 +76,8 @@ fn wide_screen_particle_quality() -> Result<()> {
 #[ignore]
 fn particle_scene_lifetime_probe() -> Result<()> {
     let (archive, mut scene, mut world) = fixture()?;
-    let bits = GraphicSource::load(&archive, "monster/common/particle/monsterdiepiece.ptl")?;
-    let fire = GraphicSource::load(
+    let bits = crate::global::particle::CreateParticleCreater(&archive, "monster/common/particle/monsterdiepiece.ptl")?;
+    let fire = crate::global::particle::CreateParticleCreater(
         &archive,
         "passiveobject/common/particle/firemissileparticlefloor.ptl",
     )?;
@@ -156,7 +156,7 @@ fn particle_scene_lifetime_probe() -> Result<()> {
 #[test]
 fn particle_scene_zero_rate() -> Result<()> {
     let (archive, mut scene, mut world) = fixture()?;
-    let flash = GraphicSource::load(&archive, "monster/common/particle/monsterdieflashyoung.ptl")?;
+    let flash = crate::global::particle::CreateParticleCreater(&archive, "monster/common/particle/monsterdieflashyoung.ptl")?;
     assert_eq!(flash.document.life, Some(1000));
     let start = i32::MAX - 300;
     scene.quality = 0;
@@ -188,7 +188,7 @@ fn particle_scene_zero_rate() -> Result<()> {
 fn suppressed_landing_burst() -> Result<()> {
     let (archive, mut scene, mut world) = fixture()?;
     let path = "passiveobject/character/mage/particle/frostspinobjectdestroy.ptl";
-    let source = GraphicSource::load(&archive, path)?;
+    let source = crate::global::particle::CreateParticleCreater(&archive, path)?;
     let doc = &source.document;
     assert_eq!(doc.effect_rate, Some([0, 0, 100]));
     assert_eq!(doc.life.unwrap_or_default(), 0);
@@ -229,7 +229,7 @@ fn suppressed_landing_burst() -> Result<()> {
 #[test]
 fn particle_scene_long_frame() -> Result<()> {
     let (archive, mut scene, mut world) = fixture()?;
-    let fire = GraphicSource::load(
+    let fire = crate::global::particle::CreateParticleCreater(
         &archive,
         "passiveobject/common/particle/firemissileparticlefloor.ptl",
     )?;

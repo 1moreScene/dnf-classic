@@ -1,4 +1,7 @@
 //! 男女枪炮师共用。重火器的攻击倍率、命中率及拔枪判交与当前武器种类无关。
+use crate::global::animation::{CreateAnimation, ProcAnimation, Rewind};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::skill::{GetAttackBonusRate, GetPower, GetSkill, GetSkillLevel};
 use crate::{
     character::{
         action_entry::ActionEntryEnvironment, motion_player::AttackSelection,
@@ -60,7 +63,7 @@ impl DrawAttack {
         female: bool,
     ) -> Result<()> {
         self.female = female;
-        if self.handle.is_some() || !r.skills.skills.get(&34).is_some_and(|s| s.level > 0) {
+        if self.handle.is_some() || GetSkillLevel(&r.skills, 34) <= 0 {
             return Ok(());
         }
         let frames = crate::animation::bounds::BodyFrames::default();
@@ -106,15 +109,15 @@ pub(super) fn draw_attack(
     layers: [&EffectClip; 2],
 ) -> Result<()> {
     if id != 14
-        && let Some(s) = r.skills.skills.get(&34).filter(|s| s.level > 0)
+        && let Some(s) = GetSkill(&r.skills, 34).filter(|s| s.level > 0)
     {
         let rate = power_rate(r);
-        let percent = s.attack_percent(2, Some(m));
-        let fixed = s.fixed_damage(0, Some(m));
+        let percent = GetAttackBonusRate(s, 2, Some(m));
+        let fixed = GetPower(s, 0, Some(m));
         r.resources.install_attack_info(draw.handle)?;
         let atk = &mut r.resources.motions.attack;
         basic::set_skill_damage(atk, percent, fixed)?;
-        atk.damage_bonus = bonus(rate, percent);
+        SetCurrentAttackBonusRate(atk, bonus(rate, percent));
     }
     if id == 14 {
         return Ok(());
@@ -126,7 +129,7 @@ impl DrawAttack {
     /// 7083AC 切换方向只重算框，不能清空本次拔击的已命中目标。
     pub(super) fn rebuild(&self, r: &mut CharacterRuntime, layers: [&EffectClip; 2]) -> Result<()> {
         let mut boxes: [Vec<[i32; 6]>; 2] = Default::default();
-        if r.skills.skills.get(&34).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, 34) > 0 {
             for layer in layers {
                 let bounds = self
                     .bounds
@@ -159,7 +162,7 @@ pub(crate) use skill_power_rate as attack_rate;
 /// 71074F…7107BF 允许双轴移动，步行属性只乘 L3 的千分比，射击时钟仍按原速。
 pub(super) fn focus_movement(r: &mut CharacterRuntime, speed: i32) -> Result<()> {
     r.movement.set_walking_axes([1.; 2], &mut r.physics)?;
-    r.movement.set_rates(
+    r.movement.SetStaticSpeedInfo(
         [1, 0],
         [1000, 1000],
         [speed as f32 * 0.001, 1.],
@@ -179,7 +182,7 @@ fn buff_equipment(female: bool) -> &'static str {
 
 /// 4F7670 以共享装备缓存展开 LAY。学习表刷新时复用现有资源，不提前挂到角色身上。
 pub(super) fn cache_equipment(a: &Archive, r: &mut CharacterRuntime, female: bool) -> Result<()> {
-    if r.skills.skills.get(&62).is_some_and(|s| s.level > 0) {
+    if GetSkillLevel(&r.skills, 62) > 0 {
         r.resources.motions.temporary_equipment.cache(
             a,
             buff_equipment(female),
@@ -236,7 +239,7 @@ pub(in crate::jobs) fn load_buff(a: &Archive, e: &mut PlayerEffects, now: i32) -
             alpha: None,
             layer,
             path,
-            animation: crate::animation::CNRDAnimation::new(clip.into(), now)?,
+            animation: CreateAnimation(clip.into(), now)?,
             attached: false,
             offset: [0; 2],
             scale: 1.,
@@ -254,9 +257,9 @@ pub(in crate::jobs) fn buff_layers(
     if let Some(slots) = e.launcher_buff.clone() {
         for layer in &mut e.animations[slots] {
             if let Some(percent) = speed {
-                layer.animation.restart(now)?;
+                Rewind(&mut layer.animation, now)?;
                 layer.animation.set_speed(percent)?;
-                layer.animation.advance(now)?;
+                ProcAnimation(&mut layer.animation, now)?;
             }
             layer.attached = speed.is_some();
         }

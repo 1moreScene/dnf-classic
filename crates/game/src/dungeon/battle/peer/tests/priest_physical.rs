@@ -127,7 +127,7 @@ fn priest_physical_cross_seat_grab() -> Result<()> {
         assert!(o.history.objects.contains(&b.monsters[0].hit_key()));
         assert_eq!(o.body_target, Some(key));
         assert!(o.created_on_target_of(owner));
-        assert_eq!(o.locally_controlled(), b.roster.local == 11);
+        assert_eq!(o.isMyControlObject(), b.roster.local == 11);
         b.monsters[0].switch(State::Waiting, 40)?;
         b.sync_body_hits(p, true, 40)?;
         assert!(p.objects.instances[0].dead);
@@ -178,7 +178,7 @@ fn priest_physical_character_grab() -> Result<()> {
     for i in 0..9 {
         let placed = i == 5;
         p.change_weapon(&a, &chr, i % 5)?;
-        p.runtime.skill_effects.priest_13 = placed;
+        p.runtime.resources.motions.setCarryWeapon(!placed);
         p.receive_state(&standing)?;
         t.receive_state(&standing)?;
         stage(&mut p, vec![0])?;
@@ -307,7 +307,8 @@ fn priest_physical_apc_control() -> Result<()> {
             .sync_grab(&mut remote, &room.collision, true)?
             .is_none()
     );
-    let packet = hit::contact_packet(&mut remote, owner, victim, bounds, false);
+    let packet =
+        crate::global::network::SendHitObjectPacketWithNoStuck(&mut remote, owner, victim, bounds);
     host.hits.push(packet.clone());
     host.publish_smasher_apcs(&mut controller, std::iter::once(&mut remote), 0, 20)?;
     host.publish_smasher_apcs(&mut controller, std::iter::once(&mut remote), 0, 20)?;

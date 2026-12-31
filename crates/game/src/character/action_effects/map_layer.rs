@@ -1,4 +1,6 @@
 //! 64A420、64B580、649B10 按地图层共享屏幕动画，进出重叠区域时只绘一次。
+use crate::global::animation::{CreateAnimation, ProcAnimation};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use dnf_pvf::{ani::Animation, town::Layer};
 use std::collections::BTreeMap;
@@ -72,19 +74,17 @@ impl MonoLayer {
             return 0;
         }
         let Some((start, duration, _)) = self.fade else {
-            if let Some((start,duration))=self.fade_in {
-                return crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    0., self.maximum.into(), now.wrapping_sub(start), duration,
-                )) as u8;
+            if let Some((start, duration)) = self.fade_in {
+                return GetUniformVelocity(
+                    0.,
+                    self.maximum.into(),
+                    now.wrapping_sub(start),
+                    duration,
+                ) as u8;
             }
             return self.maximum;
         };
-        crate::numeric::truncate_i32(crate::random::interpolate_range(
-            self.maximum.into(),
-            0.,
-            now.wrapping_sub(start),
-            duration,
-        )) as u8
+        GetUniformVelocity(self.maximum.into(), 0., now.wrapping_sub(start), duration) as u8
     }
 }
 
@@ -100,7 +100,7 @@ impl MapLayerFade {
     /// 64A420 创建屏幕层动画。实例不参与攻击判定，不跟随镜头投影。
     pub(crate) fn load(a: &Archive, path: &'static str, layer: Layer, maximum: u8) -> Result<Self> {
         let source = Animation::parse(&a.read(path)?)?;
-        let clock = CNRDAnimation::new(Arc::new(AnimationClip::from_animation(&source)?), 0)?;
+        let clock = CreateAnimation(Arc::new(AnimationClip::from_animation(&source)?), 0)?;
         Ok(Self {
             path,
             layer,
@@ -137,7 +137,7 @@ impl MapLayerFade {
         self.viewers
             .retain(|_, (inside, start)| *inside || now.wrapping_sub(*start) < 500);
         if !self.viewers.is_empty() {
-            self.clock.advance(now)?;
+            ProcAnimation(&mut self.clock, now)?;
         }
         Ok(())
     }

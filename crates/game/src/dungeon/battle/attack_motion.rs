@@ -1,4 +1,11 @@
 //! 怪物在原攻击槽内换主体或定位帧。控制端负责速度和状态，接收端跟随 04 的高度、速度和 05。
+use crate::global::animation::{
+    AnimationProc, CreateAnimation, GetAniFrameNumber, GetAnimationFrameIndex, IsEnd,
+    ProcAnimation,
+};
+use crate::global::attack::IsGrabable;
+use crate::global::motion::{GetVelocity, SetVelocity, SetZVelocityByHeight};
+use crate::global::object::{GetState, GetXPos, GetZPos, getJob};
 use super::*;
 mod attached;
 mod tree_grab;
@@ -472,7 +479,7 @@ impl Parameters {
             // 850B48…850BB2 按当前等级和 MOB 等级上下限在整数 0、1 间插值。
             icicle_level: native_rtti::sharedo(id).then(|| scaled(0)).transpose()?,
             eye_smoke: native_rtti::evil_eye(id)
-                .then(|| crate::particle_scene::GraphicSource::load(pvf, death::SMOKE))
+                .then(|| crate::global::particle::CreateParticleCreater(pvf, death::SMOKE))
                 .transpose()?,
             skeleton: if native_rtti::skeleton_jump(id) {
                 let row = mob.field("[int data]")?;
@@ -494,7 +501,7 @@ impl Parameters {
             },
             effects: salvo::effects(pvf, id)?,
             // 820960…82099C 从 +1D8 依次读取四个整数。
-            lotus_smoke: (id == 3002).then(|| crate::particle_scene::GraphicSource::load(
+            lotus_smoke: (id == 3002).then(|| crate::global::particle::CreateParticleCreater(
                 pvf, "monster/lotus/particle/diesmoke.ptl")).transpose()?,
             lotus: if id == 3002 {
                 Some(mob.field("[int data]")?.numbers()?)
@@ -543,7 +550,7 @@ impl Monster {
             // 第七参为零，保留末帧到 50EFDC 或 50F945 显式摘除。
             for clip in layers {
                 let mut sub = clip.start(now, 0.)?;
-                sub.clock.change_speed(self.animation.speed_percent, now)?;
+                sub.clock.setSpeedRate(self.animation.speed_percent, now)?;
                 sub.clock.detach_on_finish = false;
                 self.attached.push((sub, [0; 2]));
             }
@@ -676,8 +683,8 @@ impl Monster {
         if height > 0 {
             let mut physics = self.attack_physics();
             physics.set_acceleration(2, jump.gravity)?;
-            physics.set_vertical_distance_velocity(height)?;
-            jump.vertical = physics.axes[2].velocity;
+            SetZVelocityByHeight(&mut physics, height)?;
+            jump.vertical = GetVelocity(&physics, 2);
         }
         Ok(Some(jump))
     }
@@ -722,7 +729,7 @@ impl Monster {
         }
         .resolve(facing(right), false, rate);
         let mut physics = self.attack_physics();
-        physics.set_velocity(0, motion.velocity)?;
+        SetVelocity(&mut physics, 0, motion.velocity)?;
         physics.set_acceleration(0, motion.acceleration)?;
         physics.stop_acceleration_at_zero_velocity(0)?;
         self.attack_motion.axes = Some(physics.axes);
@@ -796,10 +803,10 @@ impl Monster {
             self.set_extra(p.first + 1, now, entered)?;
             if controller {
                 let mut physics = self.attack_physics();
-                physics.set_velocity(0, (sign * p.speed) as f32)?;
+                SetVelocity(&mut physics, 0, (sign * p.speed) as f32)?;
                 if p.diagonal {
                     let dy = if random.next_value() % 2 == 0 { -1 } else { 1 };
-                    physics.set_velocity(1, (dy * (p.speed / 10)) as f32)?;
+                    SetVelocity(&mut physics, 1, (dy * (p.speed / 10)) as f32)?;
                 }
                 self.attack_motion.axes = Some(physics.axes);
                 self.attack_motion.dash_end =
@@ -855,9 +862,9 @@ impl Monster {
             None => self.data.motion(self.state),
         };
         let animation = if let Some(now) = restart {
-            let mut animation = CNRDAnimation::new(motion.clip.clone(), now)?;
+            let mut animation = CreateAnimation(motion.clip.clone(), now)?;
             animation.set_speed(self.animation.speed_percent)?;
-            animation.advance_visual(now)?;
+            AnimationProc(&mut animation, now)?;
             animation
         } else {
             self.animation.sample_equipment_layer(motion.clip.clone())?
@@ -881,7 +888,7 @@ impl Monster {
             .clone();
         self.attack_motion.extra = Some(slot);
         self.pending_body_frames.clear();
-        self.animation = CNRDAnimation::new(clip, now)?;
+        self.animation = CreateAnimation(clip, now)?;
         if slot == 0 && native_rtti::zombie(self.info.monster_index) {
             // 838532 的 +4BC 以攻击速度播放啃咬，松口仍用原速。
             self.animation.set_speed(crate::character::movement_control::animation_speed_percent(self.attack_rate()))?;
@@ -890,7 +897,7 @@ impl Monster {
         // 81E6E0 只换主体，巢穴的 +104 结点保留原时钟。
         if self.lotus.is_some() { self.retain_action_layers(); } else { self.attached.clear(); }
         self.next_attachment = 0;
-        *entered = self.animation.advance(now)?;
+        *entered = ProcAnimation(&mut self.animation, now)?;
         self.enter_triggers(entered, now, true)
     }
 
@@ -1044,9 +1051,11 @@ impl Monster {
             return Ok(false);
         }
         // 867920、86798A 两种抓取各有挥空截止帧；先前已经逐帧结算过接触。
-        if controller && self.bantu_grab_slot().is_some()
-            && self.animation.frame.is_some_and(|f|f>usize::from(index==1)) {
-            self.switch(State::Waiting,now)?;
+        if controller
+            && self.bantu_grab_slot().is_some()
+            && GetAnimationFrameIndex(&self.animation).is_some_and(|f| f > usize::from(index == 1))
+        {
+            self.switch(State::Waiting, now)?;
             return Ok(true);
         }
         if index == 3 && self.elite_counter().is_some() {
@@ -1054,10 +1063,12 @@ impl Monster {
         }
         if index==3 && let Some(a)=&self.data.avalanche {
             // 8627D0…8628BB 每次主体结束后才清命中、重设向前初速，按奇偶换原拳或附加上勾拳。
-            let punches=a.punches;
-            if self.attack_motion.axes.is_some(){self.fly(map,dt.min(elapsed))?;}
-            if self.animation.finished && self.attack_motion.emitted<punches{
-                self.consumed=false;
+            let punches = a.punches;
+            if self.attack_motion.axes.is_some() {
+                self.fly(map, dt.min(elapsed))?;
+            }
+            if IsEnd(&self.animation) && self.attack_motion.emitted < punches {
+                self.consumed = false;
                 self.champion_contacts.clear();
                 self.grass_history.reset_for_attack();
                 self.start_horizontal_slide(self.right,150,300)?;
@@ -1066,21 +1077,24 @@ impl Monster {
                 }else{
                     self.attack_motion.extra=None;
                     self.pending_body_frames.clear();
-                    self.animation=CNRDAnimation::new(self.data.skills[i].motion.clip.clone(),now)?;
+                    self.animation = CreateAnimation(self.data.skills[i].motion.clip.clone(), now)?;
                     self.refresh_instance_clip();
                     self.attached.clear();
-                    self.next_attachment=0;
-                    *entered=self.animation.advance(now)?;
-                    self.enter_triggers(entered,now,true)?;
+                    self.next_attachment = 0;
+                    *entered = ProcAnimation(&mut self.animation, now)?;
+                    self.enter_triggers(entered, now, true)?;
                 }
                 self.attack_motion.emitted+=1;
             }
             return Ok(false);
         }
         // 86DA00 帧号大于一时仅发起一次冲撞。两个速度读取同一项，反向加速度按 521A60 截止。
-        if (id,index)==(1031,0) {
-            if self.attack_motion.axes.is_some(){self.fly(map,dt.min(elapsed))?;}
-            else if self.animation.frame.is_some_and(|frame|frame>1) {self.start_toy_slide()?;}
+        if (id, index) == (1031, 0) {
+            if self.attack_motion.axes.is_some() {
+                self.fly(map, dt.min(elapsed))?;
+            } else if GetAnimationFrameIndex(&self.animation).is_some_and(|frame| frame > 1) {
+                self.start_toy_slide()?;
+            }
             return Ok(false);
         }
         // 81D990 在换态时安装两轴，当帧只推进换态后的时段。
@@ -1112,7 +1126,7 @@ impl Monster {
         if controller && let Some([speed, dash, wave, repeat]) = self.data.attack_motion.glaia {
             // 82C072、82A570 从准备动作切入持续动作，828556、8285BF 严格超过期限才退出。
             let next = match index {
-                2 | 4 if self.animation.finished => Some(index + 1),
+                2 | 4 if IsEnd(&self.animation) => Some(index + 1),
                 5 if elapsed > wave => Some(6),
                 5 => {
                     if elapsed > self.attack_motion.dash_end.unwrap_or_default() {
@@ -1143,10 +1157,10 @@ impl Monster {
                                 self.position(),
                                 target,
                             );
-                            let (sin, cos) = (angle as f32).to_radians().sin_cos();
+                            let (sin, cos) = crate::global::math::ToRadian(angle as f32).sin_cos();
                             self.right = cos > 0.;
-                            physics.set_velocity(0, (speed as f32 * cos).trunc())?;
-                            physics.set_velocity(1, (speed as f32 * sin).trunc())?;
+                            SetVelocity(&mut physics, 0, (speed as f32 * cos).trunc())?;
+                            SetVelocity(&mut physics, 1, (speed as f32 * sin).trunc())?;
                             self.attack_motion.axes = Some(physics.axes);
                             self.attack_motion.dash_end = Some(elapsed + 200);
                             None
@@ -1165,10 +1179,8 @@ impl Monster {
         // 806C12 在蓄力末帧显式请求原槽四，后续状态仍走 05。
         if controller
             && (id, index) == (3001, 1)
-            && self
-                .animation
-                .frame
-                .is_some_and(|f| f + 1 == self.animation.clip.frames.len())
+            && GetAnimationFrameIndex(&self.animation)
+                .is_some_and(|f| f + 1 == GetAniFrameNumber(&self.animation))
             && let Some(i) = self.data.attack_slot(4)
         {
             self.switch(State::Attack(i), now)?;
@@ -1179,7 +1191,10 @@ impl Monster {
             return Ok(true);
         }
         if id == 17 && self.attack_motion.bite.is_some() {
-            if controller && (self.animation.finished || self.animation.frame.is_some_and(|f| f >= 5)) {
+            if controller
+                && (IsEnd(&self.animation)
+                    || GetAnimationFrameIndex(&self.animation).is_some_and(|f| f >= 5))
+            {
                 self.switch(State::Waiting, now)?;
             }
             return Ok(true);
@@ -1220,7 +1235,9 @@ impl Monster {
             return Ok(false);
         };
         if self.attack_motion.axes.is_none() {
-            if !controller || !self.animation.frame.is_some_and(|f| f >= jump.start) {
+            if !controller
+                || !GetAnimationFrameIndex(&self.animation).is_some_and(|f| f >= jump.start)
+            {
                 return Ok(false);
             }
             let mut physics = self.attack_physics();
@@ -1231,7 +1248,7 @@ impl Monster {
                 .chain([jump.vertical])
                 .enumerate()
             {
-                physics.set_velocity(i, v)?;
+                SetVelocity(&mut physics, i, v)?;
             }
             self.attack_motion.axes = Some(physics.axes);
             return Ok(false);
@@ -1240,7 +1257,7 @@ impl Monster {
         if !controller && ((index == 2 && self.data.attack_motion.skeleton.is_some())
             || (matches!(index,0|2|6) && self.starfish_actor()))
             && self.attack_motion.axes.is_some_and(|a| a[2].velocity > 0.)
-            && self.animation.frame.is_some_and(|f| f < jump.start)
+            && GetAnimationFrameIndex(&self.animation).is_some_and(|f| f < jump.start)
         {
             self.seek_attack_frame(jump.start as i32, now, entered)?;
         }
@@ -1253,10 +1270,14 @@ impl Monster {
         let ground = z <= 0. && vz <= 0.;
         // 522E09 把 Z 轴阻挡结果 4 写入 +E4。7D8CAF 另要求高度下降且尚未到第 4 帧。
         // 7D8D37 的两端着地处理独立检查同一阻挡结果，不能仅因速度转负就提前定位。
-        if controller && ground && previous_height > self.position()[2]
-            && self.data.attack_motion.skeleton.is_some() && index == 2
-            && self.animation.frame.is_some_and(|f| f < 4) {
-            self.seek_attack_frame(4,now,entered)?;
+        if controller
+            && ground
+            && previous_height > self.position()[2]
+            && self.data.attack_motion.skeleton.is_some()
+            && index == 2
+            && GetAnimationFrameIndex(&self.animation).is_some_and(|f| f < 4)
+        {
+            self.seek_attack_frame(4, now, entered)?;
         }
         match jump.landing {
             Landing::Frame(frame) if ground => self.seek_attack_frame(frame, now, entered)?,
@@ -1302,16 +1323,19 @@ impl Monster {
         let Some(target) = player.runtime.network_identity else {
             return Ok(false);
         };
-        if self.direct_bite_actor() && player.runtime.position()[2]>0 {return Ok(false);}
-        if (id != 17 && player.runtime.action.state == crate::character::state::CharacterState::Down)
-            || !crate::character::grab::Grab::can_grab(player, self.identity()[1].into())?
+        if self.direct_bite_actor() && GetZPos(&player.runtime) > 0 {
+            return Ok(false);
+        }
+        if (id != 17
+            && GetState(&player.runtime.action) == crate::character::state::CharacterState::Down)
+            || !IsGrabable(player, self.identity()[1].into())?
         {
             return Ok(false);
         }
         // 843324…8433EF 命中后提交 17 和目标双标识，不将怪物移到目标所在格。
         if id==1039 {return self.sister_contact(player,true,now);}
         if self.tree.is_some() {
-            if player.runtime.position()[2]>50 {return Ok(false)}
+            if GetZPos(&player.runtime)>50 {return Ok(false)}
             self.start_tree_grab(target,now)?;
             self.bind_tree(player,map);
             return Ok(true);
@@ -1326,7 +1350,8 @@ impl Monster {
             self.bind_pounce(player,map);
             return Ok(true);
         }
-        let position = self.bite_position(player.runtime.position(), player.skill_environment.job);
+        let position =
+            self.bite_position(player.runtime.position(), getJob(&player.skill_environment));
         let mut foot = self.footprint();
         foot.position = position.map(crate::physics::round_coordinate);
         if map.can_place_instance(&foot, self.data.floating_height, &[], &self.passage) {
@@ -1371,7 +1396,7 @@ impl Monster {
         let (target, sent) = self.attack_motion.bite.as_mut()?;
         if *target != id || *sent != 0 { return None; }
         let mut result = act_target::ActControl::default();
-        if self.animation.frame == Some(0) {
+        if GetAnimationFrameIndex(&self.animation) == Some(0) {
             result.held = true;
             result.ground_x = Some((x, !self.right));
         } else {
@@ -1389,7 +1414,7 @@ impl Monster {
     pub fn biting(&self, id: [u16; 2]) -> bool {
         self.hp > 0
             && !self.acknowledged
-            && (self.info.monster_index != 17 || self.animation.frame == Some(0))
+            && (self.info.monster_index != 17 || GetAnimationFrameIndex(&self.animation) == Some(0))
             && self.attack_motion.bite.is_some_and(|(key, _)| key == id)
     }
 
@@ -1495,7 +1520,7 @@ impl Monster {
             // 7EED00 在进入 18 时改水平速度，7F03E0 的下次更新走 +67C。
             self.state_changed = true;
             let mut physics = self.attack_physics();
-            physics.set_velocity(0, if self.right { -200. } else { 200. })?;
+            SetVelocity(&mut physics, 0, if self.right { -200. } else { 200. })?;
             self.attack_motion.axes = Some(physics.axes);
             return Ok(());
         }
@@ -1509,8 +1534,8 @@ impl Monster {
         } else if !native_rtti::zombie(self.info.monster_index) {
             let mut physics = self.attack_physics();
             physics.set_acceleration(2, BASE_GRAVITY + self.reaction.map_adjustment)?;
-            physics.set_vertical_distance_velocity(10)?;
-            physics.set_velocity(0, if self.right { -200. } else { 200. })?;
+            SetZVelocityByHeight(&mut physics, 10)?;
+            SetVelocity(&mut physics, 0, if self.right { -200. } else { 200. })?;
             self.attack_motion.axes = Some(physics.axes);
         }
         Ok(())
@@ -1555,7 +1580,7 @@ impl Monster {
         if self.tiger_bound() {
             return self.tiger_hit(player, party, rules, effects, now, target, count);
         }
-        if !self.animation.finished {
+        if !IsEnd(&self.animation) {
             return Ok(false);
         }
         if count >= self.bite_count() {
@@ -1576,7 +1601,7 @@ impl Monster {
         let center = match self.info.monster_index {
             5001..=5005 | 5007 | 50000 | 50072 => [x + sign * 15, y, z + 45],
             _ => self
-                .bite_position(player.runtime.position(), player.skill_environment.job)
+                .bite_position(player.runtime.position(), getJob(&player.skill_environment))
                 .map(|x| x as i32),
         };
         let hit = Contact {
@@ -1588,7 +1613,7 @@ impl Monster {
                 hit_direction: attack.hit_direction,
                 attacker_flags: MONSTER,
                 attacker_x: x,
-                target_x: player.runtime.position()[0],
+                target_x: GetXPos(&player.runtime),
                 attacker_facing: facing(self.right),
                 attacker_horizontal_motion: 0,
             }
@@ -1640,7 +1665,7 @@ impl Monster {
         controller: bool,
     ) -> Result<bool> {
         if let Some((target, count)) = self.attack_motion.bite {
-            if self.animation.finished {
+            if IsEnd(&self.animation) {
                 let slot = self.attack_motion.extra.context("missing bite body")?;
                 let times = self.bite_count();
                 if count + 1 >= times {

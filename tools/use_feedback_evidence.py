@@ -1,6 +1,9 @@
 """复核本地 Citris-60 施放失败、物品冷却和频道入口，不执行来源程序。"""
 import hashlib
 import json
+import os
+from pathlib import Path
+from version_manifest import load_sources
 from exe_disasm import ROOT, load_pe
 from npk_img_probe import EXE_HASH
 
@@ -46,7 +49,10 @@ def evidence():
     raw, _, _, off = load_pe(ROOT / 'raw-exe/DNF.exe')
     assert hashlib.sha256(raw).hexdigest() == EXE_HASH
     assert int.from_bytes(raw[off(0x43871C):off(0x438720)], 'little') == 0x437093
-    with (ROOT / 'dnf-client/Script.pvf').open('rb') as pvf:
+    # 原版证据绑定来源 PVF。项目的运行时包另由真实回放验证。
+    configured = os.environ.get("CITRIS_TEST_PVF")
+    original = Path(configured) if configured else load_sources()["client"] / "Script.pvf"
+    with original.open("rb") as pvf:
         result = dict(exe=EXE_HASH, pvf=hashlib.file_digest(pvf, 'sha256').hexdigest())
     result['ranges'] = {k: [hex(a), hex(b), hashlib.sha256(raw[off(a):off(b)]).hexdigest()]
                         for k, (a, b) in RANGES.items()}

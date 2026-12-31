@@ -1,4 +1,5 @@
 //! 61937B → 5F1630 的 CNTrackingIceWave。预警给定目标，运动重设不会重启对象寿命。
+use crate::global::animation::{CreateAnimation, ProcAnimation};
 use super::*;
 use crate::world::CNRDMap;
 use dnf_protocol::peer::SetParticlePacket;
@@ -67,7 +68,7 @@ impl PassiveObject {
             .context("missing tracking PTL")?
             .clone();
         doc.rotation[0] = angle;
-        doc.axes[0].first = [state.speed; 2];
+        crate::global::particle::SetSpeedToMoveParticle(&mut doc, 0, state.speed);
         let m = moving::movement(&doc, position, true)?;
         Ok((Arc::new(doc), m))
     }
@@ -104,7 +105,7 @@ impl PassiveObject {
             return self.destroy();
         };
         let from = self.position();
-        let Some([x, y]) = CNRDMap::find_position([from[0], from[1]], 100, |x, y| {
+        let Some([x, y]) = crate::global::motion::SimpleMoveToNearMovablePos([from[0], from[1]], 100, |x, y| {
             self.can_move_to([x, y, 0], map, bodies, &mut None)
         }) else {
             return Ok(());
@@ -145,7 +146,7 @@ impl PassiveObject {
                 sound = true;
             }
             let layer = state.layer as i32;
-            if !self.attached.iter().any(|v| v.layer == layer) {
+            if AttachedAnimation::getLayerAnimation(&self.attached, layer).is_none() {
                 let clip = &clips[state.layer];
                 state.scales[state.layer] = if age < 500 {
                     age as f32 * 0.001
@@ -154,8 +155,8 @@ impl PassiveObject {
                 } else {
                     0.5
                 };
-                let mut clock = CNRDAnimation::new(clip.clip.clone(), now)?;
-                clock.advance(now)?;
+                let mut clock = CreateAnimation(clip.clip.clone(), now)?;
+                ProcAnimation(&mut clock, now)?;
                 self.attached.push(AttachedAnimation {
                     offset: [0; 2],
                     scale: 1.,

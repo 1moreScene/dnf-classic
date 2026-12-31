@@ -1,10 +1,9 @@
 //! 玩家施法声明和 15h/16h 的绑定。召唤物自身沿用 Battle 的装备召唤交付机制。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::summoner::{costs, count, spirit_effects};
 use crate::{
-    character::equipment_effects::{
-        object_distance,
-        summon::{SkillCircle, SummonRequest, Summons},
-    },
+    character::equipment_effects::summon::{SkillCircle, SummonRequest, Summons},
     jobs::player::PlayerCharacter,
     passive_object::ObjectWorld,
 };
@@ -32,7 +31,7 @@ fn media<'a>(
             continue;
         }
         let [x, y, _] = o.position();
-        let d = object_distance(pos, [x, y, 0]);
+        let d = crate::global::motion::GetDistanceObject(pos, [x, y, 0], false);
         if d > diameter / 2 {
             continue;
         }
@@ -56,28 +55,25 @@ impl PlayerCharacter {
             if s.skill_id == Some(95)
                 && s.summoner() == owner
                 && s.network.is_none()
-                && (!self.runtime.controlling || s.waiting.is_some())
+                && (!IsMyControlObject(&self.runtime) || s.waiting.is_some())
             {
                 s.refresh_inherited(self.runtime.attributes.primary_stats()?);
             }
             if s.summoner() != owner
                 || s.network.is_some()
                 || s.skill_parameters.is_none()
-                || (self.runtime.controlling && s.waiting.is_none())
+                || (IsMyControlObject(&self.runtime) && s.waiting.is_none())
             {
                 continue;
             }
-            let Some(skill) = s
-                .skill_id
-                .and_then(|id| self.runtime.skills.skills.get(&id))
-            else {
+            let Some(skill) = s.skill_id.and_then(|id| GetSkill(&self.runtime.skills, id)) else {
                 continue;
             };
             let mut modifier = self.skill_environment.modifier.clone();
             s.refresh_skill_delivery(
                 self.runtime.attributes.primary_stats()?,
                 std::array::from_fn(|i| {
-                    skill.level_data(i as i32 + 4, skill.level, Some(&mut modifier))
+                    GetLevelData(skill, i as i32 + 4, skill.level, Some(&mut modifier))
                 }),
             );
         }
@@ -116,7 +112,7 @@ impl PlayerCharacter {
         now: i32,
         worlds: &[&ObjectWorld],
     ) -> Result<Vec<[u16; 2]>> {
-        if !self.runtime.controlling {
+        if !IsMyControlObject(&self.runtime) {
             return Ok(vec![]);
         }
         let Some(SkillCircle {
@@ -176,8 +172,11 @@ impl PlayerCharacter {
                 }
             }
             if (1..=4).contains(&effect) || skill == 47 {
-                let span = self.runtime.skills.skills[&skill]
-                    .static_data(5, Some(&mut self.skill_environment.modifier));
+                let span = GetIntData(
+                    &self.runtime.skills.skills[&skill],
+                    5,
+                    Some(&mut self.skill_environment.modifier),
+                );
                 spirit_effects(
                     &self
                         .mage
@@ -210,7 +209,7 @@ impl PlayerCharacter {
         team: u16,
         now: i32,
     ) -> Result<bool> {
-        if self.runtime.controlling || self.runtime.hp.dead || p.identity[1] == u16::MAX {
+        if IsMyControlObject(&self.runtime) || self.runtime.hp.dead || p.identity[1] == u16::MAX {
             return Ok(false);
         }
         if self.receive_transform_circle(pvf, summons, p, data, team, now)? {

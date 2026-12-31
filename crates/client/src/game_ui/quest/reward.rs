@@ -1,4 +1,5 @@
 //! CNRDQuestRewardWindow 由命令 36 的普通物品响应创建，生命周期独立于 NPC 窗口。
+use crate::global::window::OpenPopupWindow;
 use super::*;
 use crate::game_ui::{IRDWindow, WindowKind, item_info, item_inventory::item_icon, window};
 use dnf_protocol::quest::Reward;
@@ -72,8 +73,9 @@ impl GameUi {
     pub(crate) fn open_tutorial_reward(&mut self, rows: Vec<[u32; 2]>) -> Result<()> {
         self.tutorial_rewards = rows;
         let [cols, rows] = self.tutorial_reward_cells();
-        self.manager.open(
-            WindowKind::Popup(179),
+        OpenPopupWindow(
+            &mut self.manager,
+            179,
             [(640 - cols * 12) / 2, (480 - rows * 13) / 2],
         )?;
         Ok(())
@@ -150,8 +152,9 @@ impl GameUi {
     /// 416EDA 在职业分支之前只为线格式零创建 55。先装入快照，再允许后续窗口切换。
     pub(crate) fn open_quest_reward(&mut self, id: u16, reward: Reward) -> Result<()> {
         let [cols, rows] = Self::reward_cells(&reward);
-        self.manager.open(
-            WindowKind::Popup(55),
+        OpenPopupWindow(
+            &mut self.manager,
+            55,
             [(640 - cols * 12) / 2, (480 - rows * 13) / 2],
         )?;
         self.quest.closed_reward = None;

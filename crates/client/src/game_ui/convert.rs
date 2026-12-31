@@ -1,4 +1,5 @@
 //! 达芙妮装扮转换的选择、155 确认与 156 结果。
+use crate::global::window::OpenPopupWindow;
 use super::{GameUi, IRDWindow, WindowKind, item_inventory::item_icon, window};
 use crate::{
     assets::Assets,
@@ -98,8 +99,7 @@ impl GameUi {
                 )
                 .is_ok()
             {
-                self.manager
-                    .open(WindowKind::Popup(155), scene.pointer.unwrap_or_default())?;
+                OpenPopupWindow(&mut self.manager, 155, scene.pointer.unwrap_or_default())?;
                 self.convert.target = Some(Cell {
                     slot: a.slot,
                     id: i.id,
@@ -138,7 +138,7 @@ impl GameUi {
                         *count = count.saturating_sub(i.additional);
                     }
                 }
-                self.manager.open(WindowKind::Popup(156), [180, 144])?;
+                OpenPopupWindow(&mut self.manager, 156, [180, 144])?;
                 self.convert.result = rows;
             }
             Err(e) => {

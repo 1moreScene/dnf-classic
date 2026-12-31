@@ -133,7 +133,7 @@ fn spirit_wave_chains() -> Result<()> {
                         assert_eq!(o.definition.index, 20002 + step as u32 % 6);
                         assert_eq!(o.level, (step << 16) | i32::from(rank));
                         assert_eq!(o.body_scale(), 1.5 + 0.075 * step as f32);
-                        assert_eq!(o.animation.as_ref().unwrap().frame_time_ms(2), 200);
+                        assert_eq!(o.animation.as_ref().unwrap().GetFrameStartTime(2), 200);
                         if rank == 1 {
                             assert_eq!(atk.damage, 184.);
                             let freeze = &atk.active_status[0];

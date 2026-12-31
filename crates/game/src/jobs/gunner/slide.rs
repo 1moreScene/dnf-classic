@@ -1,4 +1,8 @@
 //! CNGunner 的滑铲先保留跑步帧，再按起招时的物理速度进入减速阶段。
+use crate::global::attack::SetCurrentAttacknUpForce;
+use crate::global::motion::GetVelocity;
+use crate::global::object::GetDirection;
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::super::{
     basic::{decelerate, directions},
     player::{FollowingEffect,PlayerEffects},
@@ -64,9 +68,9 @@ impl Slide {
         let duration = res.motions.body_frame_time(
             ActionMotion::DashAttack,
             0,
-            res.dash_attack_deceleration_frame,
+            res.GetDashAttackSlideStopFrame(),
         )?;
-        let velocity = r.physics.axes[0].velocity;
+        let velocity = GetVelocity(&r.physics, 0);
         let speed = truncate_i32((f64::from(velocity) * f64::from(4.1_f32)).abs()).max(200);
         let acceleration = speed
             .wrapping_mul(-1000)
@@ -77,7 +81,7 @@ impl Slide {
             .motion_snapshot()
             .context("missing running animation")?
             .frame;
-        r.movement.set_axis_parameters(
+        r.movement.SetStaticMoveInfo(
             0,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -101,8 +105,13 @@ impl Slide {
     /// 7178F2..717929。公共入口已安装攻击资料，准备期间主体仍停在原来的跑步帧。
     pub fn hold(&self, r: &mut CharacterRuntime, modifier:&mut crate::skill::SkillModifierChain) -> Result<()> {
         // 7178A0..7178F2 只覆盖本次 DashAttack 的浮空力。
-        if r.common_skills.active(super::ammo::SLIDE) && let Some(s)=r.skills.skills.get(&super::ammo::SLIDE) {
-            r.resources.motions.attack.lift_up=s.level_data(1,s.level,Some(modifier));
+        if r.common_skills.active(super::ammo::SLIDE)
+            && let Some(s) = GetSkill(&r.skills, super::ammo::SLIDE)
+        {
+            SetCurrentAttacknUpForce(
+                &mut r.resources.motions.attack,
+                GetLevelData(s, 1, s.level, Some(modifier)),
+            );
         }
         let res = &mut r.resources;
         let dash = res.body_motion(ActionMotion::Dash, 0);
@@ -121,7 +130,7 @@ impl Slide {
         elapsed: i32,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let right = facing == MovementDirection::Right;
         if self.last_dust.is_none() {
             if elapsed < 150 {
@@ -134,7 +143,7 @@ impl Slide {
                 .wrapping_sub(resources.base);
             let rate = truncate_i32(f64::from(delta) * f64::from(resources.revision))
                 .wrapping_add(resources.base);
-            r.movement.set_rates(
+            r.movement.SetStaticSpeedInfo(
                 [0, 2],
                 [rate, 1000],
                 [1., 1.],
@@ -148,7 +157,7 @@ impl Slide {
             directions(r, [facing, MovementDirection::Stopped])?;
             world
                 .effects
-                .push(resources.start.place(now, r.position(), right)?);
+                .push(resources.start.CreatePooledObject(now, r.position(), right)?);
             r.resources.play("SLIDING");
             if r.common_skills.active(super::ammo::SLIDE) { super::ammo::attach(r,fx,true)?; }
         }

@@ -1,4 +1,6 @@
 //! 61592D 的五个 CNPriest 工厂。角色只负责生成，主体碰撞、附层和退场都在物件世界推进。
+use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
 use super::*;
 mod judgement;
 mod spear;
@@ -51,7 +53,7 @@ impl Template {
         let particles = ptl
             .iter()
             .map(|n| {
-                GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     a,
                     &format!("passiveobject/character/priest/particle/{n}.ptl"),
                 )
@@ -119,7 +121,7 @@ impl Template {
     /// 额外攻击信息另装固定值。重置命中历史，使爆炸可以独立命中。
     fn explosion(&self, o: &mut PassiveObject, damage: i32) -> Result<()> {
         let mut atk = self.second.clone().context("missing CNPriest finish ATK")?;
-        atk.damage = damage as f32 * o.fixed_damage_scale;
+        SetCurrentAttackPower(&mut atk, damage as f32 * o.fixed_damage_scale);
         o.attack = Some(atk);
         o.attack_enabled = true;
         o.history.reset_for_attack();
@@ -193,7 +195,7 @@ impl PassiveObject {
             CNDeflectWall if data.len() == 18 => long(14),
             CNFlashGlobe if data.len() == 24 => self.level,
             CNSpearOfVictory if data.len() == 11 => {
-                atk.damage_bonus = word(1) as i16 as i32;
+                SetCurrentAttackBonusRate(atk, word(1) as i16 as i32);
                 if data[0] >= 100 {
                     atk.hit_wav = "R_SQUARESWDC_HIT".into();
                 }
@@ -203,7 +205,7 @@ impl PassiveObject {
             CNJudgement if data.len() == 14 => self.level,
             _ => anyhow::bail!("invalid CNPriest object data"),
         };
-        atk.damage = damage as f32 * self.fixed_damage_scale;
+        SetCurrentAttackPower(atk, damage as f32 * self.fixed_damage_scale);
         let phase = match self.definition.class {
             CNDeflectWall => {
                 // 6A7AD8、6A7ADF 清除移动碰撞销毁和中心边界位，消失由时间及盾的耐久决定。
@@ -432,9 +434,9 @@ impl Instance {
         let frame = o
             .animation
             .as_ref()
-            .and_then(|a| a.frame)
+            .and_then(|a| GetAnimationFrameIndex(a))
             .unwrap_or_default();
-        let finished = o.animation.as_ref().is_some_and(|a| a.finished);
+        let finished = o.animation.as_ref().is_some_and(|a| IsEnd(a));
         let pos = o.position();
         match &mut self.phase {
             Phase::Wall {
@@ -481,12 +483,12 @@ impl Instance {
                     }
                 } else {
                     if !*broken && frame >= 1 {
-                        o.motion_emitters.push(MotionEmitter::new(
+                        crate::global::particle::AddParticleObject(MotionEmitter::new(
                             &t.particles[0],
                             [pos[0], pos[1], pos[2] + 70],
                             1.,
                             now,
-                        ));
+                        ), &mut o.motion_emitters);
                         *broken = true;
                     }
                     if finished {
@@ -503,7 +505,7 @@ impl Instance {
                 ..
             } => {
                 if o.received_state == Some(2) {
-                    if hits.check(elapsed) {
+                    if hits.isOnEvent(elapsed) {
                         o.history.reset_for_attack();
                     }
                     if frame >= 2 && o.particle.is_none() {
@@ -519,10 +521,11 @@ impl Instance {
                             .animation
                             .as_mut()
                             .context("missing FlashGlobe animation")?;
-                        clock.seek_elapsed(clock.frame_time_ms(2), now)?;
+                        clock.seek_elapsed(GetFrameStartTime(clock, 2), now)?;
                         if let Some(sub) = o.attached.iter_mut().find(|a| t.clips[0].owns(&a.clock))
                         {
-                            sub.clock.seek_elapsed(sub.clock.frame_time_ms(2), now)?;
+                            sub.clock
+                                .seek_elapsed(GetFrameStartTime(&sub.clock, 2), now)?;
                         }
                     }
                     if elapsed >= *duration {
@@ -574,7 +577,7 @@ impl Instance {
                 circle.advance(o, t, now, elapsed, o.received_state == Some(3))?;
                 *ended |= !live;
                 if o.received_state == Some(2) {
-                    if !t.sub(o, 2).is_some_and(|a| a.finished) {
+                    if !t.sub(o, 2).is_some_and(|a| IsEnd(a)) {
                         return Ok(None);
                     }
                     let ended = *ended;
@@ -587,7 +590,7 @@ impl Instance {
                 match o.received_state {
                     Some(2 | 3) => {
                         let age = now.wrapping_sub(self.started).clamp(0, *duration);
-                        if hits.check(age) {
+                        if hits.isOnEvent(age) {
                             o.attack_enabled = true;
                             o.history.reset_for_attack();
                         }
@@ -598,12 +601,12 @@ impl Instance {
                             for i in start..start + 2 {
                                 t.layer(o, i, now, i as i32, true, false, *scale, [0; 2])?;
                             }
-                            o.motion_emitters.push(MotionEmitter::new(
+                            crate::global::particle::AddParticleObject(MotionEmitter::new(
                                 &t.particles[0],
                                 pos,
                                 *scale,
                                 now,
-                            ));
+                            ), &mut o.motion_emitters);
                             *broken += 1;
                         }
                         if finish {
@@ -612,11 +615,11 @@ impl Instance {
                     }
                     Some(4)
                         if t.sub(o, 18)
-                            .is_some_and(|a| a.frame.is_some_and(|f| f >= 17) || a.finished) =>
+                            .is_some_and(|a| GetAnimationFrameIndex(a).is_some_and(|f| f >= 17) || IsEnd(a)) =>
                     {
                         return self.request(o, 5, &[], now);
                     }
-                    Some(5) if t.sub(o, 56).is_some_and(|a| a.finished) => {
+                    Some(5) if t.sub(o, 56).is_some_and(|a| IsEnd(a)) => {
                         o.request_native_removal()?
                     }
                     _ => {}
@@ -769,7 +772,7 @@ impl Instance {
                 t.main(o, 0, now, *scale)?;
                 o.received_state = Some(3);
                 o.attack_enabled = false;
-                hits.start(200);
+                hits.resetInstant(200);
                 circle.advance(o, t, now, 0, true)?;
             }
             (
@@ -790,8 +793,7 @@ impl Instance {
                     for i in start..start + 2 {
                         t.layer(o, i, now, i as i32, true, false, *scale, [0; 2])?;
                     }
-                    o.motion_emitters
-                        .push(MotionEmitter::new(&t.particles[0], pos, *scale, now));
+                    crate::global::particle::AddParticleObject(MotionEmitter::new(&t.particles[0], pos, *scale, now), &mut o.motion_emitters);
                     *broken += 1;
                 }
                 o.received_state = Some(4);
@@ -837,8 +839,7 @@ impl Instance {
                     };
                     t.layer(o, i, now, layer, i >= 56, i == 56, *scale, [0, dy])?;
                 }
-                o.motion_emitters
-                    .push(MotionEmitter::new(&t.particles[1], pos, *scale, now));
+                crate::global::particle::AddParticleObject(MotionEmitter::new(&t.particles[1], pos, *scale, now), &mut o.motion_emitters);
                 if o.native_controls() {
                     return Ok(shake.take());
                 }

@@ -1,12 +1,16 @@
 //! 原 CNSwordman 的职业机制组件；公共输入、物理、状态请求和命中消费者不放在此处。
+use crate::global::object::GetState;
 pub mod defense;
 pub(super) mod buff;
 pub(crate) use buff::passive_defense;
 pub(super) mod techniques;
 pub mod runtime;
 pub mod state;
-pub mod upper_slash;
-pub(super) const HARD_ATTACK: i32 = 5;
+mod callbacks;
+mod attack;
+pub use attack::Swordman;
+pub mod common;
+pub use common::upper_slash;
 use super::{CharacterJob, JumpFrames};
 use crate::character::skill_availability::{
     BasicCommand, SkillAvailabilityAccess, SkillAvailabilityState,
@@ -15,7 +19,6 @@ use crate::character::state::{CastingPhase, CastingStyle, CharacterState, JumpMo
 use crate::character::{
     StateRequestQueue, actions::CommonActionControl,
     player_skill_environment::PlayerSkillEnvironment, skill_control::PlayerSkillControl,
-    skill_control::PlayerSkillInput,
 };
 use anyhow::Result;
 use crate::character::weapon::SwordmanWeapon;
@@ -59,7 +62,7 @@ pub struct SwordmanInputState {
 #[derive(Clone, Debug)]
 pub struct CNSwordman {
     jump_frames: JumpFrames,
-    combo_accept_frames: Vec<i32>,
+    combo_accept_frames: super::basic::AttackCancelFrames,
     pub input_state: SwordmanInputState,
 }
 impl CNSwordman {
@@ -67,7 +70,7 @@ impl CNSwordman {
     pub(super) fn action_table(&self) -> super::basic::ActionTable {
         super::basic::ActionTable {
             jump: self.jump_frames(),
-            combo: &[],
+            combo: crate::jobs::basic::AttackCancelFrames(&[]),
             dash: 4,
             release: [100, -300],
             forward: [200, -300],
@@ -93,47 +96,11 @@ impl CNSwordman {
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         queue: &mut StateRequestQueue,
     ) -> Result<()> {
-        if super::basic::ground_skill_allowed(control)
-            && input
-                .skills
-                .skills
-                .get(&6)
-                .is_none_or(|skill| skill.level == 0)
-            && super::basic::request_skill(
-                input,
-                queue,
-                HARD_ATTACK,
-                CharacterState::for_job(SwordmanState::HardAttack),
-                &[0, 0],
-            )?
-        {
+        if common::hard_attack::checkExecutableSkill_HardAttack(control, input, queue)? {
             return Ok(());
         }
-        self.process_upper_slash(control, attack_state, input, queue)?;
+        self.checkExecutableSkill_UpperSlash(control, attack_state, input, queue)?;
         Ok(())
-    }
-    /// 原 78FF63..790063，处于上挑期间不再次查询；成功使用后才请求职业状态入口。
-    pub fn process_upper_slash(
-        &self,
-        control: &CommonActionControl,
-        attack_state: SwordmanAttackState,
-        input: &mut impl PlayerSkillInput,
-        queue: &mut StateRequestQueue,
-    ) -> Result<bool> {
-        if !super::basic::ground_skill_allowed(control)
-            || attack_state == SwordmanAttackState::UpperSlash
-        {
-            return Ok(false);
-        }
-        // 编号由同版本 swordmanskill.lst 的 Swordman/UpperSlash.skl 声明确认。
-        const UPPER_SLASH_SKILL: i32 = 46;
-        super::basic::request_skill(
-            input,
-            queue,
-            UPPER_SLASH_SKILL,
-            CharacterState::for_job(SwordmanState::NormalAttackSkill),
-            &SwordmanAttackState::UpperSlash.arguments(2),
-        )
     }
     /// 原 784232..7842ED 初始化跳跃 1/8/15 及普通连段接受帧 5/4。
     pub fn new() -> Self {
@@ -144,11 +111,12 @@ impl CNSwordman {
                 fall: 8,
                 landing: 15,
             },
-            combo_accept_frames: vec![5, 4],
+            combo_accept_frames: super::basic::AttackCancelFrames(&[5, 4]),
         }
     }
     /// 原 77EA80：返回后续转换数，不能把这个值误当作整套攻击动作数。
-    fn combo_frames(&self, context: SwordmanComboContext) -> Result<&[i32]> {
+    fn combo_frames(&self, context: SwordmanComboContext) -> super::basic::AttackCancelFrames {
+        use super::basic::AttackCancelFrames;
         // 原 DEA088 的六行四列与 DEA0E8 的各行长度，原 781950 按武器索引选取。
         const SKILL_FRAMES: [[i32; 4]; 6] = [
             [4, 5, -1, -1],
@@ -161,14 +129,14 @@ impl CNSwordman {
         const SKILL_LENGTHS: [usize; 6] = [2, 3, 3, 1, 0, 2];
         if context.attack_skill == SwordmanAttackState::WeaponCombo {
             let index = context.weapon_kind.index();
-            Ok(&SKILL_FRAMES[index][..SKILL_LENGTHS[index]])
+            AttackCancelFrames(&SKILL_FRAMES[index][..SKILL_LENGTHS[index]])
         } else if context.attack_skill == SwordmanAttackState::UpperSlash {
-            Ok(&[])
+            AttackCancelFrames(&[])
         } else if context.alternate_combo {
             // 原 78198F 读取 DEA120 的三帧表。
-            Ok(&[5, 3, 4])
+            AttackCancelFrames(&[5, 3, 4])
         } else {
-            Ok(&self.combo_accept_frames)
+            self.combo_accept_frames
         }
     }
 }
@@ -200,7 +168,7 @@ impl CharacterJob for CNSwordman {
             (8, 26),
             (5, 28),
             (1, 45),
-            (46, 48),
+            (upper_slash::SKILL, upper_slash::CANCEL),
             (31, 54),
             (58, 59),
             (65, 66),
@@ -228,7 +196,7 @@ impl CharacterJob for CNSwordman {
         match state.state {
             CharacterState::Standing | CharacterState::Running => {
                 for index in [
-                    1, 5, 8, 9, 20, 21, 22, 23, 24, 25, 30, 36, 38, 40, 18, 41, 44, 46, 31, 32, 50,
+                    1, 5, 8, 9, 20, 21, 22, 23, 24, 25, 30, 36, 38, 40, 18, 41, 44, upper_slash::SKILL, 31, 32, 50,
                     52, 57, 58, 64, 65, 3, 67, 47, 68, 2, 72, 73, 74, 76, 75, 77, 79, 81, 82,
                 ] {
                     access.set_skill_enabled(index, true)?;
@@ -328,11 +296,7 @@ impl CharacterJob for CNSwordman {
         context: SwordmanComboContext,
         attack_index: i32,
     ) -> Result<Option<i32>> {
-        let frames = self.combo_frames(context)?;
-        Ok(usize::try_from(attack_index)
-            .ok()
-            .and_then(|index| frames.get(index))
-            .copied())
+        Ok(self.combo_frames(context).GetAttackCancelStartFrame(attack_index))
     }
 }
 
@@ -341,7 +305,7 @@ pub(super) fn attack_sounds(r: &mut crate::character::runtime::CharacterRuntime,
     if upper {
         r.resources.play("UPPER_SLASH_01");
     }
-    match r.action.state {
+    match GetState(&r.action) {
         CharacterState::NormalAttack | CharacterState::JumpAttack => {
             r.resources.weapon_attack(0, 2)
         }

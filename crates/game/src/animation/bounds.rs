@@ -1,4 +1,5 @@
 //! 供逻辑端读取主体和装备帧的几何信息。使用客户端已重封的 IMG，不解压像素。
+use crate::global::animation::GetAnimationFrameIndex;
 use crate::passive_object::visibility::FrameBounds;
 use anyhow::{Context, Result, ensure};
 use dnf_npk::{Archive as Package, img::Image, normalize_path};
@@ -77,7 +78,7 @@ impl Sprite {
         if self.empty {
             return FrameBounds::default();
         }
-        FrameBounds::new(
+        crate::global::animation::GetAniRealImageSize(
             position,
             self.trim.map(i32::from),
             self.size.map(i32::from),
@@ -156,7 +157,7 @@ impl BodyMotion {
         clock: &super::CNRDAnimation,
         motion_scale: f32,
     ) -> Result<Option<FrameBounds>> {
-        let index = clock.frame.unwrap_or(0);
+        let index = GetAnimationFrameIndex(clock).unwrap_or(0);
         let Some(frame) = self.frames.get(index) else {
             return Ok(None);
         };

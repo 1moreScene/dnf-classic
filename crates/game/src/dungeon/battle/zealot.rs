@@ -1,4 +1,7 @@
 //! 623150 只广播给同队存活的 CNZealot。目标使用钟声响起时的位置。
+use crate::global::animation::{CreateAnimation, ProcAnimation};
+use crate::global::object::IsMyControlObject;
+use crate::global::status::{IsValidActiveStatus, sendSetActiveStatusPacket};
 use super::*;
 mod ai;
 pub(super) mod aura;
@@ -202,7 +205,7 @@ impl Monster {
             let clip = self.data.native.as_ref()
                 .and_then(|n| n.end_of_casting.as_ref())
                 .context("missing EndOfCasting")?;
-            self.objects.effects.push(clip.following(
+            self.objects.effects.push(clip.AddDrawOnlyAniFromParent(
                 now,
                 self.position(),
                 crate::character::casting::completion_offset(self.hit_height()),
@@ -287,9 +290,9 @@ impl Monster {
         speed: f32,
         instance_scale: f32,
     ) -> Result<()> {
-        let mut clock = CNRDAnimation::new(m.clip.clone(), now)?;
+        let mut clock = CreateAnimation(m.clip.clone(), now)?;
         clock.set_speed(speed)?;
-        clock.advance(now)?;
+        ProcAnimation(&mut clock, now)?;
         layers.push((
             crate::passive_object::AttachedAnimation {
                 offset: [0; 2],
@@ -1156,7 +1159,7 @@ impl Battle {
             }
             20015
                 if m.native.shower.as_mut().is_some_and(|s| {
-                    m.objects.instances.iter().any(|o| o.id == s.id && !o.dead)
+                    crate::global::object::IsExistObject(&m.objects, s.id)
                         && s.accept(def, pos)
                 }) =>
             {
@@ -1366,18 +1369,16 @@ impl Monster {
         let Some(id) = r.network_identity else {
             return Ok(());
         };
-        if !r.controlling
+        if !IsMyControlObject(r)
             || r.hp.dead
-            || lotus::MIND
-            .iter()
-            .any(|&s| r.has_active_status(s))
+            || lotus::MIND.iter().any(|&s| IsValidActiveStatus(r, s))
         {
             return Ok(());
         }
         if let Some(t) = self.native.mind.chunks_exact(3).find(|t| t[..2] == id.map(i32::from)) {
             let kind = ActiveStatus::from_id(t[2])?;
             let slot = kind.parameters(&r.resources.statuses.table, 8, r.queue.object_flags);
-            r.request_active_status(&slot, self.status_source())?;
+            sendSetActiveStatusPacket(r, &slot, self.status_source())?;
         }
         Ok(())
     }
@@ -1395,7 +1396,7 @@ impl Monster {
         let [network_id, object_id] = self.identity();
         for t in targets.iter().chain(party.map_targets) {
             if self.team() == t.team
-                || object_distance(self.position(), t.position) > 300
+                || crate::global::motion::GetDistanceObject(self.position(), t.position, false) > 300
                 || draw() % 100 < 50
             {
                 continue;

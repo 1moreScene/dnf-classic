@@ -1,4 +1,8 @@
 //! 495313、7ACFA5、7AD4A0 的 CNAIMonster 入场。模板共享，触发与播放进度归各实例。
+use crate::global::animation::{
+    AnimationSetPause, CreateAnimation, GetAnifRotateAngle, GetAnimationFrameIndex, IsEnd,
+    IsPause, ProcAnimation, Rewind,
+};
 use super::*;
 use crate::combat::relation::{EnemyRelationContext, in_enemy_rectangle};
 use crate::passive_object::AttachedAnimation;
@@ -98,14 +102,14 @@ pub(super) struct Object {
 impl Object {
     /// 临时对象的主体与附层都按自身创建时刻推进，不受入场首帧暂停影响。
     fn advance(&mut self, motion: &Motion, now: i32) -> Result<()> {
-        let frames = self.body.clock.advance(now)?;
+        let frames = ProcAnimation(&mut self.body.clock, now)?;
         Motion::advance_layers(&mut self.subs, now)?;
         motion.attach_frames(
             &mut self.subs,
             &mut self.next,
             &frames,
             now,
-            self.body.clock.rotation,
+            GetAnifRotateAngle(&self.body.clock),
         )
     }
 }
@@ -135,16 +139,16 @@ impl Monster {
     pub(super) fn prepare_entrance(&mut self, now: i32) -> Result<()> {
         if self.rising() {
             self.right = true;
-            self.animation.advance(now)?;
+            ProcAnimation(&mut self.animation, now)?;
         }
-        self.animation.set_paused(true, now)?;
+        AnimationSetPause(&mut self.animation, true, now)?;
         if let Some(motion) = self.data.come_in.as_ref().and_then(|e| e.object.as_ref()) {
             let body = AttachedAnimation {
                 offset: [0; 2],
                 scale: 1.,
                 ground: false,
                 path: motion.body.clone(),
-                clock: CNRDAnimation::new(motion.clip.clone(), now)?,
+                clock: CreateAnimation(motion.clip.clone(), now)?,
                 layer: 0,
             };
             let mut object = Box::new(Object {
@@ -244,14 +248,14 @@ impl Monster {
         {
             object.advance(motion, now)?;
         }
-        if self.animation.is_paused() {
+        if IsPause(&self.animation) {
             if party.controller || self.rising() {
                 self.right = true;
             }
             if !self.in_entrance_range(self.data.come_in.as_ref().unwrap().area, player, party, apcs) {
                 return Ok(());
             }
-            self.animation.restart(now)?;
+            Rewind(&mut self.animation, now)?;
             if let Some(rise) = self.data.come_in.as_ref().and_then(|e| e.rise.as_ref()) {
                 for (layer, motion) in &rise.layers {
                     Self::attach_layer(&mut self.attached, motion, *layer, [0; 2], now)?;
@@ -259,13 +263,13 @@ impl Monster {
                 self.native.sounds.push("BORROW_UP");
             }
         }
-        let frames = self.animation.advance(now)?;
+        let frames = ProcAnimation(&mut self.animation, now)?;
         self.advance_layers(&frames, now)?;
         // 7AD712…7AD751 首帧结束或整段播完时移除临时对象。
-        if self.animation.frame != Some(0) || self.animation.finished {
+        if GetAnimationFrameIndex(&self.animation) != Some(0) || IsEnd(&self.animation) {
             self.entrance_object = None;
         }
-        if self.animation.finished {
+        if IsEnd(&self.animation) {
             self.switch(State::Waiting, now)?;
         }
         Ok(())

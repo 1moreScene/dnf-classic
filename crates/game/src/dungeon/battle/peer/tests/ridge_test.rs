@@ -840,8 +840,8 @@ fn ridge_slam_gate() -> Result<()> {
         score: &mut b.score,
     };
     let motions = &mut local.runtime.resources.motions;
-    motions.select_body(motions.body_motion(ActionMotion::DamageDown, 0))?;
-    let last = motions.current().unwrap().1.clip.frames.len() as i32 - 1;
+    motions.setCurrentAnimation(motions.body_motion(ActionMotion::DamageDown, 0))?;
+    let last = motions.getCurrentAnimation().unwrap().1.clip.frames.len() as i32 - 1;
     local.runtime.action.state = CharacterState::Damage;
     m.control.target = Some(crate::action::Key::Character([0x111, 11]));
     for (dx, dy, frame, now, draw, eligible) in [

@@ -1,4 +1,10 @@
 //! 状态 37。控制端决定出手方向和连按频率，观察席消费 05、04、1A 和 15。
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackeDamageAct};
+use crate::global::motion::{GetUniformVelocity, GetVelocity, SetZVelocity};
+use crate::global::object::{GetDirection, GetObjectTime, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetPower};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::IsSetActiveStatus;
 use super::*;
 use crate::character::{equipment_effects::Restore, recovery::RecoveryVisual};
 
@@ -80,10 +86,10 @@ impl Broom {
             "BroomSpin landing without attack"
         );
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let pos = r.position();
-        let x = r.physics.axes[0].velocity.abs() as i32;
-        let facing = r.resources.facing;
+        let x = GetVelocity(&r.physics, 0).abs() as i32;
+        let facing = GetDirection(&r.resources);
         self.detach(fx);
         self.expected_crash = None;
         let mut spin = Spin {
@@ -101,18 +107,18 @@ impl Broom {
             (stage == 1).then(|| self.attacks[&26]),
         )?;
         r.movement
-            .set_rates([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if stage < 2 {
             r.action
-                .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
+                .SetZAccel(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
         }
         match stage {
             0 => {
                 CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
                 basic::directions(r, [MovementDirection::Stopped; 2])?;
-                r.physics.set_velocity(2, 0.)?;
+                SetZVelocity(&mut r.physics, 0.)?;
                 w.effects
-                    .push(self.clips[READY].independent(now, pos, right)?);
+                    .push(self.clips[READY].CreateDrawOnlyObject(now, pos, right)?);
             }
             1 => {
                 let col = if previous.is_none() {
@@ -124,17 +130,19 @@ impl Broom {
                 } else {
                     7
                 };
-                let (dx, dz) = if r.controlling {
+                let (dx, dz) = if IsMyControlObject(r) {
                     velocity(value(r, m, 98, 6), value(r, m, 98, col))
                 } else {
                     (0, 0.)
                 };
                 axis(r, 0, [dx; 2], false)?;
                 axis(r, 1, [0; 2], false)?;
-                r.physics.set_velocity(2, -dz.trunc())?;
+                SetZVelocity(&mut r.physics, -dz.trunc())?;
                 basic::directions(r, [facing, MovementDirection::Stopped])?;
-                r.resources.motions.attack.damage_bonus =
-                    r.skills.skills[&98].attack_percent(0, Some(m)) - 100;
+                SetCurrentAttackBonusRate(
+                    &mut r.resources.motions.attack,
+                    GetAttackBonusRate(&r.skills.skills[&98], 0, Some(m)) - 100,
+                );
                 if learned(r, 86) {
                     let [probability, base, duration, power] =
                         [4, 5, 6, 7].map(|col| level(r, m, 86, col));
@@ -155,7 +163,7 @@ impl Broom {
                     }
                 }
                 self.attach(r, fx, ATTACK, 1, [0, 0], None, false)?;
-                spin.repeat.reset(r.elapsed_ms());
+                spin.repeat.reset(GetObjectTime(r));
             }
             _ => {
                 spin.timer = IntervalTimer::new(100, -1, true, true);
@@ -165,15 +173,15 @@ impl Broom {
                 // 74A0D9 的 +88(2,0) 先落到地面，再从脚底放置冲击。
                 r.physics.axes[2].position = 0.;
                 let pos = r.position();
-                r.physics.set_velocity(2, 0.)?;
-                r.action.set_gravity(
+                SetZVelocity(&mut r.physics, 0.)?;
+                r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,
                     &mut r.resources,
                 )?;
-                let damage = r.skills.skills[&98].fixed_damage(1, Some(m));
-                if r.controlling {
+                let damage = GetPower(&r.skills.skills[&98], 1, Some(m));
+                if IsMyControlObject(r) {
                     Spells::stationary(
                         self.crash.as_ref().context("missing BroomSpinCrash")?,
                         r,
@@ -193,7 +201,7 @@ impl Broom {
                         );
                         status.probability = value(r, m, 98, 4) as f32 * 0.1;
                         status.duration = value(r, m, 98, 5);
-                        r.try_active_status(&status, ActiveStatusSource::character(r)?)?;
+                        IsSetActiveStatus(r, &status, ActiveStatusSource::character(r)?)?;
                     }
                 } else {
                     self.expected_crash = Some((damage, right));
@@ -228,8 +236,8 @@ impl Broom {
             return Ok(false);
         }
         r.resources.motions.hit_history.reset_for_attack();
-        spin.timer.configure(ms, -1, false, false);
-        r.movement.set_rates(
+        spin.timer.setParameter(ms, -1, false, false);
+        r.movement.SetStaticSpeedInfo(
             [0; 2],
             [1000; 2],
             [1., base as f32 / ms as f32],
@@ -257,27 +265,26 @@ impl Broom {
             .is_some_and(|s| s.finished);
         match spin.stage {
             0 if finished => {
-                r.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::for_job(MageState::BroomSpin),
                     vec![1],
                     1,
                     r.controlling,
-                    false,
                 );
             }
             1 => {
                 if spin.attacking() {
-                    let due = spin.timer.check(now) && r.controlling;
-                    let delay = now.wrapping_sub(r.resources.state_started_ms) >= spin.duration;
+                    let due = spin.timer.isOnEvent(now) && IsMyControlObject(r);
+                    let delay = r.resources.GetStateTimer() >= spin.duration;
                     if due {
-                        let rate = spin.repeat.integer(r.elapsed_ms(), 1000.);
+                        let rate = spin.repeat.integer(GetObjectTime(r), 1000.);
                         let [base, min, max] = [1, 2, 3].map(|i| value(r, m, 98, i));
-                        let ms = crate::numeric::truncate_i32(crate::random::interpolate_range(
+                        let ms = GetUniformVelocity(
                             base as f32,
                             min as f32,
                             rate,
-                            max.wrapping_mul(1000),
-                        ));
+                            max.wrapping_mul(1000));
                         if self.interval(r, m, ms)? {
                             self.notify(r, 98, (ms as u16).to_le_bytes());
                         }
@@ -287,25 +294,25 @@ impl Broom {
                         basic::select_extra_motion(r, 36)?;
                         self.attach(r, fx, DELAY, 1, [0, 0], Some(4), false)?;
                         r.resources.play("WZ_BROOM_SPIN_DIZZY");
-                        r.resources.motions.attack.damage_reaction = 2;
+                        SetCurrentAttackeDamageAct(&mut r.resources.motions.attack, 2);
                         r.resources.motions.hit_history.reset_for_attack();
                     }
                 }
-                if r.position()[2] <= 15 {
-                    r.queue.request(
+                if GetZPos(r) <= 15 {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
                         CharacterState::for_job(MageState::BroomSpin),
                         vec![2],
                         1,
                         r.controlling,
-                        false,
                     );
                 }
             }
             2 => {
                 // 73DFDB 仅在滑动时读取 4BAB70(2) 的地形粒子。第一次立即发射。
-                if r.movement.directions[0] != MovementDirection::Stopped && spin.timer.check(now) {
+                if r.movement.directions[0] != MovementDirection::Stopped && spin.timer.isOnEvent(now) {
                     let [x, y, z] = r.position();
-                    let right = r.resources.facing == MovementDirection::Right;
+                    let right = GetDirection(&r.resources) == MovementDirection::Right;
                     fx.bursts.push((
                         r.resources.surface.movement_particle(),
                         [x + if right { -15 } else { 15 }, y + 5, z],
@@ -357,8 +364,13 @@ impl Broom {
                     }
                 }
                 if finished {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        r.controlling,
+                    );
                 }
             }
             _ => (),
@@ -378,7 +390,7 @@ impl Broom {
         let Some((damage, right)) = self.expected_crash else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || N != 0
             || p.index != 23040

@@ -180,7 +180,7 @@ fn fighter_grappler_weapons() -> Result<()> {
         let before = &p.runtime.resources.motions.attack;
         let snapshot = (before.hit_integer, before.hit_wav.clone(), before.hit_scale);
         p.change_weapon(&a, &doc, eq.weapon_index()?)?;
-        assert_eq!(p.weapon_sub_type(), kind);
+        assert_eq!(p.getWeaponSubType(), kind);
         p.runtime.attributes = p.runtime.growth_attributes(&a, 60, 4)?;
         eq.install_modifiers(&mut p.skill_environment.modifier);
         p.install_skills_with_equipment(&a, &[[81, 1], [57, 1], [54, 1]], &eq.common.skills)?;
@@ -273,7 +273,7 @@ fn fighter_grappler_weapon_matrix() -> Result<()> {
         ] {
             let mut p = grappler(&a, skill, true)?;
             p.change_weapon(&a, &doc, eq.weapon_index()?)?;
-            assert_eq!(p.weapon_sub_type(), kind);
+            assert_eq!(p.getWeaponSubType(), kind);
             p.runtime.attributes = p.runtime.growth_attributes(&a, 60, 4)?;
             eq.install_modifiers(&mut p.skill_environment.modifier);
             p.install_skills_with_equipment(
@@ -730,15 +730,15 @@ fn fighter_grappler_commands() -> Result<()> {
             "skill {id} {log:#?}"
         );
         if id == 49 {
-            assert!(!p.runtime.skills.skills[&49].is_in_cool_time(200));
+            assert!(!p.runtime.skills.skills[&49].isInCoolTime(200));
             for now in (210..1500).step_by(10) {
                 frame(&mut p, now, false)?;
             }
             assert_eq!(p.runtime.action.state, CharacterState::Standing);
-            assert!(p.runtime.skills.skills[&49].is_in_cool_time(1500));
+            assert!(p.runtime.skills.skills[&49].isInCoolTime(1500));
         } else {
             assert!(
-                p.runtime.skills.skills[&i32::from(id)].is_in_cool_time(200),
+                p.runtime.skills.skills[&i32::from(id)].isInCoolTime(200),
                 "skill {id}"
             );
         }
@@ -867,9 +867,9 @@ fn fighter_grappler_throw_directions() -> Result<()> {
         touch(&mut p, true)?;
         p.apply_local_notifications()?;
         assert_eq!(p.grab_target(), Some(KEY));
-        assert!(!p.runtime.skills.skills[&49].is_in_cool_time(1));
+        assert!(!p.runtime.skills.skills[&49].isInCoolTime(1));
         p.receive_state(&request(CharacterState::from_native(50), vec![1, 0, dir]))?;
-        assert!(p.runtime.skills.skills[&49].is_in_cool_time(1));
+        assert!(p.runtime.skills.skills[&49].isInCoolTime(1));
         let end = p.runtime.skills.skills[&49].cool_time_end_ms;
         assert_eq!(p.fighter_release(), Some(v));
         assert_eq!(p.grab_release_mode(), if dir == 3 { 3 } else { 1 });
@@ -1501,7 +1501,7 @@ fn fighter_grappler_spike_finish() -> Result<()> {
                     && clock.frame == Some(13)
                 {
                     due = Some(
-                        now + clock.frame_time_ms(14)
+                        now + clock.GetFrameStartTime(14)
                             - clock.frame_start_ms
                             - clock.frame_elapsed_ms(),
                     );

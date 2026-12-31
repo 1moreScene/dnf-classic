@@ -1,4 +1,14 @@
 //! CNPriest 75CCD0、766022、7678DB、76A8F8、778303。角色施法与定点对象共用有效等级。
+use crate::global::animation::{
+    GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
+    IsEnd, ProcAnimation, Rewind, SetfRotateAngle,
+};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower, setAttackInfoType};
+use crate::global::input::IsEnterCommand;
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::object::{GetState, IsMyControlObject, getJob};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::PriestState as State;
 use crate::{
     character::{
@@ -27,7 +37,7 @@ use crate::{
     },
 };
 use anyhow::{Context, Result, ensure};
-use dnf_pvf::{Archive, equipment::ChangeStatus};
+use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
 const HOT: i32 = 47;
@@ -113,14 +123,10 @@ pub(in crate::jobs) fn finish_chakra(
     env: &mut PlayerSkillEnvironment,
     id: i32,
 ) -> Result<()> {
-    let s = r.skills.skills.get(&id).context("missing Chakra")?;
-    let mut level = |c| s.level_data(c, s.level, Some(&mut env.modifier));
+    let s = GetSkill(&r.skills, id).context("missing Chakra")?;
+    let mut level = |c| GetLevelData(s, c, s.level, Some(&mut env.modifier));
     let duration = level(0);
-    let row = |kind, value| ChangeStatus {
-        kind,
-        percent: false,
-        value,
-    };
+    let row = |kind, value| crate::global::status::CreateChangeStatus(kind, false, value);
     let (icon, element, rows) = match id {
         HOT => (
             47,
@@ -243,7 +249,13 @@ impl ExorcistMagic {
             && let Some((repeat, _)) = &mut self.birds
         {
             if cmd.jump {
-                return Ok(q.request(CharacterState::Standing, vec![], 0, true, false));
+                return Ok(AddSetStatePacketActiveObject(
+                    q,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                ));
             }
             if cmd.attack || input.match_skill(BIRDS)?.is_some() {
                 repeat.press(now);
@@ -302,7 +314,7 @@ impl ExorcistMagic {
         r.action.current_attack_skill = id;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [rate; 2],
             [1000; 2],
             [factor; 2],
@@ -329,15 +341,12 @@ impl ExorcistMagic {
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&CUT)
+        let s = GetSkill(&r.skills, CUT)
             .filter(|s| s.level > 0)
             .context("unlearned CuttingDarkness")?;
         match entry.arguments.as_slice() {
             [0] => {
-                let limit = s.static_data(0, Some(&mut env.modifier));
+                let limit = GetIntData(s, 0, Some(&mut env.modifier));
                 ChargeTime::fixed(limit)?;
                 self.cut = Some(Cut {
                     start: None,
@@ -349,7 +358,7 @@ impl ExorcistMagic {
                 Self::motion(r, entry, CUT, 69, None, 4, 1.)?;
                 self.show(r, fx, 2..4)
             }
-            &[1, elapsed] if elapsed >= 0 && r.action.state == entry.state => {
+            &[1, elapsed] if elapsed >= 0 && GetState(&r.action) == entry.state => {
                 let c = self
                     .cut
                     .as_mut()
@@ -357,8 +366,8 @@ impl ExorcistMagic {
                     .context("missing charge")?;
                 let (percent, full) = ChargeTime::fixed(c.limit)?.resolve(
                     elapsed,
-                    s.attack_percent(0, Some(&mut env.modifier)),
-                    s.attack_percent(1, Some(&mut env.modifier)),
+                    GetAttackBonusRate(s, 0, Some(&mut env.modifier)),
+                    GetAttackBonusRate(s, 1, Some(&mut env.modifier)),
                 )?;
                 c.ready = full;
                 c.released = true;
@@ -374,7 +383,10 @@ impl ExorcistMagic {
                     4,
                     1.,
                 )?;
-                r.resources.motions.attack.damage_bonus = percent.wrapping_sub(100);
+                SetCurrentAttackBonusRate(
+                    &mut r.resources.motions.attack,
+                    percent.wrapping_sub(100),
+                );
                 self.show(r, fx, 4..6)?;
                 self.show(r, fx, if full { 7..9 } else { 6..7 })?;
                 r.resources.play(if full { "PR_4ATK0" } else { "PR_3ATK" });
@@ -392,10 +404,7 @@ impl ExorcistMagic {
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&BLUE)
+        let s = GetSkill(&r.skills, BLUE)
             .filter(|s| s.level > 0)
             .context("unlearned BlueDragon")?;
         let phase = match entry.arguments.as_slice() {
@@ -403,25 +412,24 @@ impl ExorcistMagic {
                 self.dragon = Some(Dragon {
                     phase: 0,
                     physical: kind == 0,
-                    height: s.static_data(0, Some(&mut env.modifier)),
+                    height: GetIntData(s, 0, Some(&mut env.modifier)),
                     spin: false,
                     roar: false,
                     flight: Default::default(),
                     lights: std::array::from_fn(|_| {
                         let angle = (r.damage.random_value() % 360) as f32;
-                        let shift = crate::numeric::truncate_i32(crate::random::interpolate_range(
+                        let shift = GetUniformVelocity(
                             -10.,
                             10.,
                             (r.damage.random_value() % 100) as i32,
-                            99,
-                        ));
-                        [angle.to_radians(), (angle + shift as f32).to_radians()]
+                            99);
+                        [crate::global::math::ToRadian(angle), crate::global::math::ToRadian(angle + shift as f32)]
                     }),
                 });
                 0
             }
             &[p @ 1..=2]
-                if entry.state == r.action.state
+                if entry.state == GetState(&r.action)
                     && self.dragon.as_ref().is_some_and(|v| v.phase + 1 == p) =>
             {
                 p
@@ -433,9 +441,9 @@ impl ExorcistMagic {
         let (rate, factor) = if d.physical {
             (3, 1.)
         } else {
-            (4, s.static_data(5, Some(&mut env.modifier)) as f32 * 0.01)
+            (4, GetIntData(s, 5, Some(&mut env.modifier)) as f32 * 0.01)
         };
-        let damage = s.fixed_damage(0, Some(&mut env.modifier));
+        let damage = GetPower(s, 0, Some(&mut env.modifier));
         Self::motion(
             r,
             entry,
@@ -447,12 +455,11 @@ impl ExorcistMagic {
         )?;
         r.hit_pause_enabled = phase != 0;
         if phase == 0 {
-            r.resources.motions.attack.damage = damage as f32;
-            r.resources.motions.attack.attack_type = i32::from(!d.physical);
+            SetCurrentAttackPower(&mut r.resources.motions.attack, damage as f32);
+            setAttackInfoType(&mut r.resources.motions.attack, i32::from(!d.physical));
             // 773EF7 每道光的首帧延迟属于本次实例，不改共享剪辑。
             for layer in &mut fx.animations[self.base + 25..self.base + 32] {
-                std::sync::Arc::make_mut(&mut layer.animation.clip).frames[0].delay_ms =
-                    (r.damage.random_value() % 200) as i32;
+                crate::global::animation::SetFrameDelayTime(&mut std::sync::Arc::make_mut(&mut layer.animation.clip).frames[0], (r.damage.random_value() % 200) as i32);
             }
             self.show(r, fx, 14..17)?;
         } else if phase == 1 {
@@ -460,7 +467,7 @@ impl ExorcistMagic {
             let physical = d.physical;
             self.objects.expect(r, env, BLUE, Some(physical))?;
             self.show(r, fx, 17..22)?;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let [x, y, z] = r.position();
                 fx.zoom(r.resources.now_ms, 1.4, 80, 3000, [x, y, z + 50], [true; 3]);
             }
@@ -495,7 +502,7 @@ impl ExorcistMagic {
                     repeat.reset(r.resources.now_ms);
                     self.birds = Some((
                         repeat,
-                        r.skills.skills[&BIRDS].static_data(0, Some(&mut env.modifier)),
+                        GetIntData(&r.skills.skills[&BIRDS], 0, Some(&mut env.modifier)),
                     ));
                     self.objects.expect(r, env, BIRDS, None)?;
                     self.objects.cast(r, env, w, BIRDS, None)?;
@@ -519,7 +526,7 @@ impl ExorcistMagic {
 
     /// 破魔符的持有时间决定飞行距离，不借用另一个技能的蓄力上限。
     pub(crate) fn nirvana_hold(&self, r: &CharacterRuntime) -> Option<SkillHold> {
-        (r.action.state.job::<State>() == Some(State::ThrowTalisman))
+        (GetState(&r.action).job::<State>() == Some(State::ThrowTalisman))
             .then(|| SkillHold::active(0, 0))
     }
 
@@ -575,11 +582,11 @@ impl ExorcistMagic {
             if c.start.is_none() {
                 c.start = Some(now);
                 let layer = &mut fx.animations[self.base + 9];
-                layer.animation.restart(r.resources.now_ms)?;
+                Rewind(&mut layer.animation, r.resources.now_ms)?;
                 layer.animation.set_speed(100.)?;
-                let speed = layer.animation.frame_time_ms(12) as f32 * 100. / c.limit as f32;
+                let speed = GetFrameStartTime(&layer.animation, 12) as f32 * 100. / c.limit as f32;
                 layer.animation.set_speed(speed)?;
-                layer.animation.advance(r.resources.now_ms)?;
+                ProcAnimation(&mut layer.animation, r.resources.now_ms)?;
                 layer.attached = true;
                 r.resources.play("JAM_GET_01");
             }
@@ -591,19 +598,29 @@ impl ExorcistMagic {
                 }
                 fx.motion_color = ChargeTime::pulse_color(elapsed - c.limit)?;
             }
-            if r.controlling && !self.keys.held_by(&env.bindings, held, &r.resources) {
-                r.queue
-                    .request(r.action.state, vec![1, elapsed], 1, true, false);
+            if IsMyControlObject(r) && !self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources) {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    GetState(&r.action),
+                    vec![1, elapsed],
+                    1,
+                    true,
+                );
             }
         } else {
             // 观察端仅在相同附层结束时保留当时的参数，创建仍须由控制席 15h 确认。
-            if c.ready && !c.emitted && fx.animations[self.base + 8].animation.finished {
+            if c.ready && !c.emitted && IsEnd(&fx.animations[self.base + 8].animation) {
                 self.objects.cast(r, env, w, CUT, None)?;
                 c.emitted = true;
             }
-            if r.controlling && finished {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            if IsMyControlObject(r) && finished {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
         }
         Ok(())
@@ -625,25 +642,16 @@ impl ExorcistMagic {
         if d.phase == 0 {
             self.objects.fly(&mut d.flight, w, r, frame)?;
             if frame >= 21 {
-                let body = r
-                    .resources
-                    .motions
-                    .current()
+                let body = GetCurrentAnimation(&r.resources.motions)
                     .context("missing BlueDragon motion")?
                     .1;
-                let from = body.frame_time_ms(21);
-                let duration = body.frame_time_ms(22) - from;
+                let from = GetFrameStartTime(body, 21);
+                let duration = GetFrameStartTime(body, 22) - from;
                 let elapsed = body.frame_start_ms + body.frame_elapsed_ms() - from;
                 r.physics.axes[2].position = if frame >= 22 {
                     d.height as f32
                 } else {
-                    crate::numeric::truncate_i32(crate::random::interpolate_curve(
-                        0.,
-                        d.height as f32,
-                        elapsed,
-                        duration,
-                        true,
-                    )) as f32
+                    GetAccel(0., d.height as f32, elapsed, duration, true) as f32
                 };
             }
             if frame >= 22 && !d.spin {
@@ -663,12 +671,12 @@ impl ExorcistMagic {
                     .iter_mut()
                     .zip(&d.lights)
                 {
-                    if let Some(i @ 1..=2) = layer.animation.frame {
-                        layer.animation.rotation = angles[i - 1];
+                    if let Some(i @ 1..=2) = GetAnimationFrameIndex(&layer.animation) {
+                        SetfRotateAngle(&mut layer.animation, angles[i - 1]);
                     }
                 }
             }
-            if d.spin && !d.roar && fx.animations[self.base + 16].animation.finished {
+            if d.spin && !d.roar && IsEnd(&fx.animations[self.base + 16].animation) {
                 d.roar = true;
                 PlayerEffects::start(
                     &mut fx.animations[self.base + 23..self.base + 25],
@@ -682,20 +690,25 @@ impl ExorcistMagic {
         } else {
             r.physics.axes[2].position = d.height as f32;
         }
-        if r.controlling && finished {
+        if IsMyControlObject(r) && finished {
             if d.phase == 1 {
                 self.objects.cast(r, env, w, BLUE, Some(d.physical))?;
             }
             if d.phase < 2 {
-                r.queue
-                    .request(r.action.state, vec![d.phase + 1], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    GetState(&r.action),
+                    vec![d.phase + 1],
+                    0,
+                    true,
+                );
             } else {
-                r.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::Jump,
                     JumpPhase::Airborne.arguments(JumpMode::Normal, 50),
                     0,
                     true,
-                    false,
                 );
             }
         }
@@ -711,24 +724,19 @@ impl ExorcistMagic {
         w: &mut ObjectWorld,
         held: &BTreeSet<i32>,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             let rate = if let Some((repeat, limit)) = &mut self.birds {
                 let n = repeat.integer(r.resources.now_ms, 1000.);
-                crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    0.,
-                    100.,
-                    n,
-                    limit.saturating_mul(1000),
-                )) as u8
+                GetUniformVelocity(0., 100., n, limit.saturating_mul(1000)) as u8
             } else {
                 0
             };
             self.objects.input(
                 w,
-                self.nirvana_keys.held_by(&env.bindings, held, &r.resources),
+                self.nirvana_keys.isDownSkillLastKey(&env.bindings, held, &r.resources),
                 rate,
                 r.resources.input_directions[1],
             );
@@ -736,19 +744,24 @@ impl ExorcistMagic {
         let Some(m) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        match r.action.state.job::<State>() {
+        match GetState(&r.action).job::<State>() {
             Some(State::CuttingDarkness) => self.advance_cut(r, env, fx, w, held, m.finished)?,
-            Some(State::BlueDragon) => self.advance_dragon(r, env, fx, w, m.frame, m.finished)?,
-            _ if r.action.state == CharacterState::Casting
+            Some(State::BlueDragon) => self.advance_dragon(r, env, fx, w, GetCurrentFrameIndex(&m), m.finished)?,
+            _ if GetState(&r.action) == CharacterState::Casting
                 && r.casting.is_some_and(|c| c.skill == BIRDS) =>
             {
-                if r.controlling
+                if IsMyControlObject(r)
                     && r.casting.is_some_and(|c| c.phase == CastingPhase::Casting)
-                    && (r.checker.commands[r.bindings.jump].matched()
+                    && (IsEnterCommand(&r.checker.commands[r.bindings.jump])
                         || !self.objects.channeling(w))
                 {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
                 }
             }
             _ => {}
@@ -767,25 +780,25 @@ impl ExorcistMagic {
         for l in &mut fx.animations[self.base..self.base + LAYERS.len()] {
             l.attached = false;
         }
-        if r.action.state.job::<State>() == Some(State::CuttingDarkness) {
+        if GetState(&r.action).job::<State>() == Some(State::CuttingDarkness) {
             fx.motion_color = None;
-            if next != r.action.state {
+            if next != GetState(&r.action) {
                 self.cut = None;
             }
         }
-        if r.action.state.job::<State>() == Some(State::BlueDragon) {
+        if GetState(&r.action).job::<State>() == Some(State::BlueDragon) {
             if let Some(d) = &mut self.dragon {
                 d.flight.clear(w);
             }
             r.hit_pause_enabled = true;
-            if next != r.action.state {
+            if next != GetState(&r.action) {
                 self.dragon = None;
             }
         }
-        if next != r.action.state {
+        if next != GetState(&r.action) {
             self.objects.finish_action(next);
         }
-        if r.action.state == CharacterState::Casting && next != CharacterState::Casting {
+        if GetState(&r.action) == CharacterState::Casting && next != CharacterState::Casting {
             self.birds = None;
             self.objects.end_channel(w);
         }
@@ -826,10 +839,10 @@ impl PlayerCharacter {
     pub fn nirvana_kill(&mut self) -> Result<Option<dnf_protocol::peer::SkillEffectPacket<0>>> {
         use crate::character::equipment_effects::Restore;
         let r = &mut self.runtime;
-        if self.skill_environment.job != 4 || r.hp.dead {
+        if getJob(&self.skill_environment) != 4 || r.hp.dead {
             return Ok(None);
         }
-        let Some(skill) = r.skills.skills.get(&38).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, 38).filter(|s| s.level > 0) else {
             return Ok(None);
         };
         let Some(x) = &self.exorcist else {
@@ -837,11 +850,11 @@ impl PlayerCharacter {
         };
         let modifier = &mut self.skill_environment.modifier;
         let now = r.resources.now_ms;
-        let duration = skill.static_data(2, Some(modifier));
+        let duration = GetIntData(skill, 2, Some(modifier));
         // 760BF8、760BFA 的两项一分别选择 5AEB64 的 Heal 及 5AEC8E 的场景修正。
         // 760C64 的一选择 5AFEAA 的 MpUp。两者只在正数恢复时登记各自的动画与第四帧事件。
         for (hp, col) in [(true, 6), (false, 7)] {
-            let amount = skill.level_data(col, skill.level, Some(modifier));
+            let amount = GetLevelData(skill, col, skill.level, Some(modifier));
             r.damage
                 .delayed
                 .push(Restore::attached_recovery(hp, amount, duration, now));

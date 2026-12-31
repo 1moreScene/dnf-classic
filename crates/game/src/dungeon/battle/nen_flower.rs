@@ -1,4 +1,11 @@
 //! CNNenFlower DF6634 使用 16h 召唤物槽；17 飞行、18 吸收、19 引爆是同一个实例的 05 状态。
+use crate::global::animation::{
+    GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind,
+    SetAnimationCurrentTimeByFrame, SetfRotateAngle,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::IsMyControlObject;
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::character::state::CharacterState;
 use crate::{
@@ -61,7 +68,7 @@ impl Parameters {
             load("[etc motion]", 11, Some(rapid))?.context("missing NenFlower HitRapid")?,
         );
         Ok(Some(Box::new(Self {
-            petals: crate::particle_scene::GraphicSource::load(
+            petals: crate::global::particle::CreateParticleCreater(
                 pvf,
                 "passiveobject/character/fighter/particle/nenflowerdisappear.ptl",
             )?,
@@ -84,8 +91,8 @@ impl Instance {
             interpolate_curve((z + 20) as f32, 0., t - 166, 334, false)
         };
         [
-            truncate_i32(interpolate_range(x as f32, tx as f32, t, 500)),
-            truncate_i32(interpolate_range(y as f32, ty as f32, t, 500)),
+            GetUniformVelocity(x as f32, tx as f32, t, 500),
+            GetUniformVelocity(y as f32, ty as f32, t, 500),
             truncate_i32(height),
         ]
     }
@@ -136,7 +143,7 @@ impl Battle {
         player: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
-        if !player.runtime.controlling {
+        if !IsMyControlObject(&player.runtime) {
             return Ok(());
         }
         let Some(mut cast) = player.nen_cast().and_then(|slot| slot.get()) else {
@@ -323,7 +330,7 @@ impl Monster {
                 r.combat_team(),
                 self.team(),
                 &r.damage,
-                r.has_active_status(crate::character::active_status::ActiveStatus::Confuse),
+                IsValidActiveStatus(r, crate::character::active_status::ActiveStatus::Confuse),
             )
     }
 
@@ -386,16 +393,16 @@ impl Monster {
         if let Some((a, _)) = self.attached.last_mut() {
             // 7D614B、7D61C6 把第零帧空图延迟写成 70 或 0。默认 ANI 已是零，不能污染下一次连击。
             if first {
-                std::sync::Arc::make_mut(&mut a.clock.clip).frames[0].delay_ms = 70;
-                a.clock.restart(now)?;
-                a.clock.advance(now)?;
+                crate::global::animation::SetFrameDelayTime(&mut std::sync::Arc::make_mut(&mut a.clock.clip).frames[0], 70);
+                Rewind(&mut a.clock, now)?;
+                ProcAnimation(&mut a.clock, now)?;
             }
             // 7D61D1…7D6281 连取四次随机数。AD8080 保留每帧 alpha，AD8EB0 给旋转叠加弧度。
             let mut sample = |lo, hi| interpolate_range(lo, hi, (random() % 100) as i32, 99);
             let green = truncate_i32(sample(0., 255.)) as u8;
             let blue = truncate_i32(sample(0., f32::from(green))) as u8;
             a.clock.rgb_override = Some([255, green, blue]);
-            a.clock.rotation = sample(0., f32::from_bits(0x40c8f5c3)) as f32;
+            SetfRotateAngle(&mut a.clock, sample(0., f32::from_bits(0x40c8f5c3)) as f32);
             a.scale = sample(0.8, 1.2) as f32;
         }
         Ok(())
@@ -443,10 +450,10 @@ impl Monster {
         self.nen_layer(9, 1, [0; 2], 0, false, now)?;
         let path = &self.data.extra_motion(9).unwrap().body;
         if let Some((a, _)) = self.attached.iter_mut().find(|(a, _)| &a.path == path) {
-            a.clock.image_rate = Some([scale; 2]);
-            a.clock
-                .seek_to_frame(index % a.clock.clip.frames.len() as i32, now)?;
-            a.clock.advance(now)?;
+            a.clock.setImageRate([scale; 2]);
+            let frame = index % GetAniFrameNumber(&a.clock) as i32;
+            SetAnimationCurrentTimeByFrame(&mut a.clock, frame, now)?;
+            ProcAnimation(&mut a.clock, now)?;
         }
         Ok(())
     }
@@ -518,7 +525,7 @@ impl Monster {
             18 => {
                 // 7D64A9 在读下一道门槛前先检查当前 Flower.ani 的结束位。
                 if controller
-                    && self.animation.finished
+                    && IsEnd(&self.animation)
                     && f.stage < 3
                     && f.charge >= f.cast.thresholds[f.stage as usize]
                 {
@@ -541,8 +548,8 @@ impl Monster {
                 self.set_extra(slot, now, &mut Vec::new())?;
                 self.animation.set_flip_type(1);
                 self.animation.seek_elapsed(age, now)?;
-                self.animation.advance(now)?;
-                if self.animation.frame == Some(0)
+                ProcAnimation(&mut self.animation, now)?;
+                if GetAnimationFrameIndex(&self.animation) == Some(0)
                     && let Some(spark) = spark
                 {
                     self.attached.push(spark);
@@ -551,11 +558,11 @@ impl Monster {
                     self.nen_layer(slot + i, 1, [0; 2], if i == 1 { 1 } else { 3 }, i == 2, now)?;
                     let clock = &mut self.attached.last_mut().unwrap().0.clock;
                     clock.seek_elapsed(if i == 1 { age } else { 0 }, now)?;
-                    clock.advance(now)?;
+                    ProcAnimation(clock, now)?;
                 }
                 self.native.sounds.push("NENWHA_EXPLOSION_READY");
             }
-            19 if f.blasting && self.animation.finished && !f.emitted => {
+            19 if f.blasting && IsEnd(&self.animation) && !f.emitted => {
                 let event = (f.stage, f.group, f.last);
                 self.nen_flower.as_mut().unwrap().emitted = true;
                 if player.runtime.network_identity == self.source() {
@@ -566,7 +573,10 @@ impl Monster {
                     self.hp = 0;
                 }
             }
-            19 if f.blasting && f.spark && self.animation.frame.is_some_and(|frame| frame >= 1) => {
+            19 if f.blasting
+                && f.spark
+                && GetAnimationFrameIndex(&self.animation).is_some_and(|frame| frame >= 1) =>
+            {
                 self.nen_flower.as_mut().unwrap().spark = false;
                 if let Some(m) = self.data.extra_motion(9) {
                     self.attached.retain(|(a, _)| a.path != m.body);
@@ -587,12 +597,12 @@ impl Monster {
         let f = self.nen_flower.as_ref().context("missing CNNenFlower")?;
         // 7D6B94…7D6C4C 两层共用一份图形对象，按当前花的档位分别定位首帧。
         let first = [14, 10, 5, 0][f.stage as usize];
-        let mut effect = data.disappear[1].independent(now, point, self.right)?;
+        let mut effect = data.disappear[1].CreateDrawOnlyObject(now, point, self.right)?;
         let mut back = data.disappear[0].start(now)?;
         for clock in [&mut back, &mut effect.animation] {
             clock.set_flip_type(1);
-            clock.seek_to_frame(first, now)?;
-            clock.advance(now)?;
+            SetAnimationCurrentTimeByFrame(clock, first, now)?;
+            ProcAnimation(clock, now)?;
         }
         effect
             .attached

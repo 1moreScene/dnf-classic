@@ -56,7 +56,7 @@ impl Parameters {
                 e.try_into()?,
                 f.try_into()?,
             ],
-            debris: GraphicSource::load(pvf, "monster/cityhallgate/particle/destroy.ptl")?,
+            debris: crate::global::particle::CreateParticleCreater(pvf, "monster/cityhallgate/particle/destroy.ptl")?,
         }))
     }
 
@@ -201,7 +201,7 @@ impl Monster {
         self.native.hall.as_ref()?.damage_at?;
         self.attached
             .iter()
-            .any(|(layer, _)| layer.layer == -100 && std::ptr::eq(clock, &layer.clock))
+            .any(|(layer, _)| layer.layer == -100 && crate::global::animation::IsSameAni(clock, &layer.clock))
             .then_some([0x50, 0, 0x50, 0xff])
     }
 

@@ -1,4 +1,10 @@
 //! 602D59、600768、600858 的三种枪炮师物件。飞行和爆炸使用同一个网络身份。
+use crate::global::animation::{GetAnifRotateAngle, IsEnd};
+use crate::global::attack::{
+    SetCurrentAttackBonusRate, SetCurrentAttackPower, SetCurrentAttacknUpForce,
+};
+use crate::global::object::GetZPos;
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::{attack::AttackActiveStatus, skill::SkillSource};
 use factory::Class;
@@ -189,9 +195,9 @@ impl PassiveObject {
             Class::CNStingerSub(c) => {
                 ensure!(matches!(data.len(), 8 | 12), "invalid StingerSub arguments");
                 let atk = self.attack.as_mut().context("missing StingerSub ATK")?;
-                atk.damage = u32::from_le_bytes(data[..4].try_into()?) as f32;
-                atk.damage_bonus = i16::from_le_bytes(data[4..6].try_into()?).into();
-                atk.lift_up = i16::from_le_bytes(data[6..8].try_into()?).into();
+                SetCurrentAttackPower(atk, u32::from_le_bytes(data[..4].try_into()?) as f32);
+                SetCurrentAttackBonusRate(atk, i16::from_le_bytes(data[4..6].try_into()?).into());
+                SetCurrentAttacknUpForce(atk, i16::from_le_bytes(data[6..8].try_into()?).into());
                 if data.len() == 12 {
                     atk.stuck = f32::from_le_bytes(data[8..12].try_into()?)
                 }
@@ -252,8 +258,12 @@ impl PassiveObject {
         match (&def.class, self.launcher_bomb.as_deref_mut()) {
             (Class::CNStinger(c), Some(Flight::Main { split, .. })) => {
                 *split = Some(now);
-                let mut layer =
-                    c.clips[1].start(now, self.animation.as_ref().map_or(0., |a| a.rotation))?;
+                let mut layer = c.clips[1].start(
+                    now,
+                    self.animation
+                        .as_ref()
+                        .map_or(0., |a| GetAnifRotateAngle(a)),
+                )?;
                 layer.clock.detach_on_finish = false;
                 self.attached.push(layer);
             }
@@ -290,21 +300,21 @@ impl PassiveObject {
         let Class::CNUraniumBomb(c) = &def.class else {
             anyhow::bail!("invalid UraniumBomb explosion")
         };
-        let skill = source
-            .skills
-            .skills
-            .get(&45)
-            .context("missing UraniumBomb skill")?;
-        let mut col = |n| skill.level_data(n, self.level, Some(source.modifier));
+        let skill = GetSkill(source.skills, 45).context("missing UraniumBomb skill")?;
+        let mut col = |n| GetLevelData(skill, n, self.level, Some(source.modifier));
         let mut atk = c.explosion.clone();
-        atk.damage = damage as f32;
-        atk.active_status[0] = AttackActiveStatus {
-            status: 6,
-            probability: col(1) as f32 * 0.1,
-            level: col(2),
-            duration: col(3),
-            parameters: vec![col(4)],
-        };
+        SetCurrentAttackPower(&mut atk, damage as f32);
+        crate::global::attack::SetChangeStatusIntoAttackInfoWithEtc(
+            &mut atk,
+            0,
+            AttackActiveStatus {
+                status: 6,
+                probability: col(1) as f32 * 0.1,
+                level: col(2),
+                duration: col(3),
+                parameters: vec![col(4)],
+            },
+        );
         self.history.reset_for_attack();
         self.attack = Some(atk);
         let body = &c.clips[1];
@@ -335,9 +345,9 @@ impl PassiveObject {
         source: Option<&mut SkillSource<'_>>,
     ) -> Result<()> {
         let controlling = self.native_controls();
-        let z = self.position()[2];
+        let z = GetZPos(self);
         let def = self.definition.clone();
-        let done = self.animation.as_ref().is_some_and(|a| a.finished);
+        let done = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         match (self.launcher_bomb.as_deref_mut(), &def.class) {
             (
                 Some(Flight::Main {
@@ -356,7 +366,7 @@ impl PassiveObject {
                         && self
                             .attached
                             .iter()
-                            .any(|s| s.layer == 2 && s.clock.finished)
+                            .any(|s| s.layer == 2 && IsEnd(&s.clock))
                     {
                         *emitted = true;
                         *pending = true;
@@ -407,7 +417,7 @@ impl PassiveObject {
                 1 if self
                     .attached
                     .iter()
-                    .any(|v| v.layer == 1 && v.clock.finished) =>
+                    .any(|v| v.layer == 1 && IsEnd(&v.clock)) =>
                 {
                     *phase = 2;
                     let (damage, scale) = (*damage, *scale);

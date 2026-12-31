@@ -26,16 +26,16 @@ impl Parameters {
     ) -> Result<Option<Box<Self>>> {
         let (radius, change) = match id {
             1050 | 61425 => (300,None),
-            1051 | 61426 => (300, Some(ChangeStatus {
-                kind: 10,
-                percent: true,
-                value: doc.field("[int data]")?.integer(0)? as f32,
-            })),
-            1052 | 61427 => (doc.field("[int data]")?.integer(7)?, Some(ChangeStatus {
-                kind: 29,
-                percent: false,
-                value: -100.,
-            })),
+            1051 | 61426 => (300, Some(crate::global::status::CreateChangeStatus(
+                10,
+                true,
+                doc.field("[int data]")?.integer(0)? as f32,
+            ))),
+            1052 | 61427 => (doc.field("[int data]")?.integer(7)?, Some(crate::global::status::CreateChangeStatus(
+                29,
+                false,
+                -100.,
+            ))),
             _ => return Ok(None),
         };
         let fire=change.is_none();

@@ -1,4 +1,7 @@
 //! 7113B7 机器人设置动作、70979E 受击时的追击者、708C36 充能通知。
+use crate::global::animation::{GetCurrentAnimation, GetDelaySum};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject, getJob};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
 use super::{
     super::{
         GunnerState,
@@ -24,8 +27,11 @@ use dnf_protocol::peer::SkillEffectPacket;
 use dnf_pvf::Archive;
 use std::cell::Cell;
 
+/// 7113B7 设置动作与 70979E 受击设置共用追击者的 SKL 号。
+pub(in crate::jobs::gunner) const RX78: i32 = 27;
+
 /// 722D1B 从 DDACBC 依次查询。男枪的最后一项指向 60018。
-pub(crate) const SET_SKILLS: [i32; 4] = [27, 28, 29, 63];
+pub(crate) const SET_SKILLS: [i32; 4] = [RX78, 28, 29, 63];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Model {
@@ -78,11 +84,11 @@ impl Control {
             release: None,
             crisis: Cell::new(None),
             power: [
-                crate::particle_scene::GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     pvf,
                     "common/commoneffect/particle/powerspeedhpup.ptl",
                 )?,
-                crate::particle_scene::GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     pvf,
                     "character/gunner/effect/particle/robotics.ptl",
                 )?,
@@ -116,7 +122,7 @@ impl Control {
     }
     /// AD8720 按主体当前速度扣除整个起手，余下部分以状态计时器计算。
     fn elapsed(r: &CharacterRuntime) -> Option<i32> {
-        let duration = r.resources.motions.current()?.1.scaled_duration_ms();
+        let duration = GetDelaySum(GetCurrentAnimation(&r.resources.motions)?.1);
         Some(
             ChargeTime::elapsed(&r.resources)
                 .saturating_sub(duration)
@@ -132,7 +138,7 @@ impl Control {
         if !matches!(self.setup, Some((28, ..))) {
             return SkillHold::default();
         }
-        let limit = r.skills.skills[&28].static_data(0, Some(m));
+        let limit = GetIntData(&r.skills.skills[&28], 0, Some(m));
         SkillHold::active(Self::elapsed(r).unwrap_or_default(), limit)
     }
 }
@@ -171,41 +177,37 @@ impl Robot {
         origin: [i32; 2],
         charge: i32,
     ) -> Result<Self> {
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned robot")?;
         let mut fixed = 0;
         let (model, lifetime, scale, bonus) = match id {
-            27 => {
-                let percent = s.attack_percent(1, Some(m));
-                fixed = s
-                    .fixed_damage(3, Some(m))
+            RX78 => {
+                let percent = GetAttackBonusRate(s, 1, Some(m));
+                fixed = GetPower(s, 3, Some(m))
                     .wrapping_mul(100)
                     .checked_div(percent)
                     .context("invalid RX78 attack")?;
                 (
                     Model::Runner,
-                    s.level_data(2, s.level, Some(m)),
-                    s.static_data(1, Some(m)),
+                    GetLevelData(s, 2, s.level, Some(m)),
+                    GetIntData(s, 1, Some(m)),
                     percent - 100,
                 )
             }
             28 => {
-                let limit = s.static_data(0, Some(m));
+                let limit = GetIntData(s, 0, Some(m));
                 ensure!((0..=limit).contains(&charge), "invalid Ez-8 charge");
                 let (delay, _) = ChargeTime::fixed(limit)?.resolve(
                     charge,
-                    s.level_data(4, s.level, Some(m)),
-                    s.level_data(5, s.level, Some(m)),
+                    GetLevelData(s, 4, s.level, Some(m)),
+                    GetLevelData(s, 5, s.level, Some(m)),
                 )?;
                 (
                     Model::Countdown { delayed: delay > 0 },
-                    s.level_data(2, s.level, Some(m)).wrapping_add(delay),
-                    s.level_data(3, s.level, Some(m)),
-                    s.attack_percent(1, Some(m)) - 100,
+                    GetLevelData(s, 2, s.level, Some(m)).wrapping_add(delay),
+                    GetLevelData(s, 3, s.level, Some(m)),
+                    GetAttackBonusRate(s, 1, Some(m)) - 100,
                 )
             }
             29 => {
@@ -219,17 +221,17 @@ impl Robot {
                     }
                 };
                 let v = Model::Viper {
-                    bullet: adjust(s.attack_percent(1, Some(m))),
-                    interval: s.static_data(0, Some(m)),
-                    burst: s.static_data(1, Some(m)),
-                    rest: s.static_data(2, Some(m)),
-                    angles: [s.static_data(3, Some(m)), s.static_data(4, Some(m))],
+                    bullet: adjust(GetAttackBonusRate(s, 1, Some(m))),
+                    interval: GetIntData(s, 0, Some(m)),
+                    burst: GetIntData(s, 1, Some(m)),
+                    rest: GetIntData(s, 2, Some(m)),
+                    angles: [GetIntData(s, 3, Some(m)), GetIntData(s, 4, Some(m))],
                 };
                 (
                     v,
-                    s.level_data(3, s.level, Some(m)),
+                    GetLevelData(s, 3, s.level, Some(m)),
                     100,
-                    adjust(s.attack_percent(2, Some(m))),
+                    adjust(GetAttackBonusRate(s, 2, Some(m))),
                 )
             }
             63 => (Model::Tempester(air::tempester(r, m)?), 0, 0, 0),
@@ -244,7 +246,7 @@ impl Robot {
             fixed,
             data: [a, b, c, d],
             origin,
-            right: r.resources.facing == Direction::Right,
+            right: GetDirection(&r.resources) == Direction::Right,
             double: false,
             second: false,
             launch: None,
@@ -274,19 +276,14 @@ impl Ordnance {
                 },
             "invalid robot placement"
         );
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned robot")?;
-        let level = s
-            .level_data(0, s.level, Some(&mut env.modifier))
-            .try_into()?;
+        let level = GetLevelData(s, 0, s.level, Some(&mut env.modifier)).try_into()?;
         Self::begin(r, env, entry, id, 34)?;
-        let female = env.job == 5;
+        let female = getJob(env) == 5;
         let (set, voice) = match id {
-            27 => (
+            RX78 => (
                 Some("ROBOT_SET_01"),
                 if female {
                     "R_FG_LRUNNER"
@@ -315,7 +312,7 @@ impl Ordnance {
         r.resources.play(voice);
         self.pending.set(None);
         self.mechanic.setup = Some((id, [x, y], level));
-        if !r.controlling && id != 28 {
+        if !IsMyControlObject(r) && id != 28 {
             self.prepare_robot(r, &mut env.modifier, 0)?;
         }
         Ok(())
@@ -332,11 +329,11 @@ impl Ordnance {
             return Ok(());
         };
         let mut robot = Robot::snapshot(r, m, id, level, origin, charge)?;
-        if id == 27
-            && let Some(s) = r.skills.skills.get(&42).filter(|s| s.level > 0)
+        if id == RX78
+            && let Some(s) = GetSkill(&r.skills, 42).filter(|s| s.level > 0)
         {
-            let rate = s.level_data(1, s.level, Some(m));
-            robot.double = if r.controlling {
+            let rate = GetLevelData(s, 1, s.level, Some(m));
+            robot.double = if IsMyControlObject(r) {
                 ((r.damage.random_value() % 1000) as i32) < rate
             } else {
                 rate > 0
@@ -356,7 +353,7 @@ impl Ordnance {
     ) -> Result<bool> {
         let mut charge = 0;
         if matches!(self.mechanic.setup, Some((28, ..))) {
-            let limit = r.skills.skills[&28].static_data(0, Some(m));
+            let limit = GetIntData(&r.skills.skills[&28], 0, Some(m));
             ensure!(limit > 0, "invalid Ez-8 charge time");
             charge = Control::elapsed(r)
                 .context("missing robot motion")?
@@ -364,7 +361,7 @@ impl Ordnance {
             if down {
                 if !self.mechanic.shown && charge >= limit {
                     // 723073…7230E5 经 449870 反向，世界坐标的 Y 前移一像素、Z 向上二十七。
-                    let right = r.resources.facing == Direction::Right;
+                    let right = GetDirection(&r.resources) == Direction::Right;
                     for clip in &self.mechanic.charge_fx {
                         fx.following.push(FollowingEffect {
                             variation: [0; 2],
@@ -394,21 +391,21 @@ impl Ordnance {
 impl PlayerCharacter {
     /// 708C36 的 WORD 不由观察席按其本地延迟推算。无对应动作、超限和重放不消费。
     pub fn receive_ez8_charge(&mut self, p: SkillEffectPacket<2>) -> Result<bool> {
-        let Some(o) = &mut self.ordnance else {
+        let Some(o) = &mut self.gunner_actions.ordnance else {
             return Ok(false);
         };
         let r = &mut self.runtime;
-        if r.controlling
+        if IsMyControlObject(r)
             || Some(p.identity) != r.network_identity
             || p.skill != 28
-            || r.action.state.job::<GunnerState>() != Some(GunnerState::Robot)
+            || GetState(&r.action).job::<GunnerState>() != Some(GunnerState::Robot)
             || !matches!(o.mechanic.setup, Some((28, ..)))
         {
             return Ok(false);
         }
         let charge = i32::from(u16::from_le_bytes(p.data));
         let m = &mut self.skill_environment.modifier;
-        if charge > r.skills.skills[&28].static_data(0, Some(m)) {
+        if charge > GetIntData(&r.skills.skills[&28], 0, Some(m)) {
             return Ok(false);
         }
         o.prepare_robot(r, m, charge)?;
@@ -417,20 +414,20 @@ impl PlayerCharacter {
 
     /// 70979E…709963。被击使用 42 自己的冷却，27 只提供召唤等级与攻击资料。
     pub(in crate::jobs) fn crisis_hit(&mut self, attack: &crate::attack::AttackInfo) -> Result<()> {
-        let Some(o) = &mut self.ordnance else {
+        let Some(o) = &mut self.gunner_actions.ordnance else {
             return Ok(());
         };
         let r = &mut self.runtime;
-        if !r.controlling || !attack.has_damage() || o.mechanic.crisis.get().is_some() {
+        if !IsMyControlObject(r) || !attack.has_damage() || o.mechanic.crisis.get().is_some() {
             return Ok(());
         }
-        let Some(s) = r.skills.skills.get(&42).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, 42).filter(|s| s.level > 0) else {
             return Ok(());
         };
-        let Some(rx) = r.skills.skills.get(&27).filter(|s| s.level > 0) else {
+        let Some(rx) = GetSkill(&r.skills, RX78).filter(|s| s.level > 0) else {
             return Ok(());
         };
-        let rate = s.level_data(0, s.level, Some(&mut self.skill_environment.modifier));
+        let rate = GetLevelData(s, 0, s.level, Some(&mut self.skill_environment.modifier));
         if (r.damage.random_value() % 100) as i32 >= rate
             || !self.usage.try_use_skill(
                 42,
@@ -446,8 +443,8 @@ impl PlayerCharacter {
         }
         let [x, y, z] = r.position();
         let m = &mut self.skill_environment.modifier;
-        let level = rx.level_data(0, rx.level, Some(m)).try_into()?;
-        let mut robot = Robot::snapshot(r, m, 27, level, [x, y], 0)?;
+        let level = GetLevelData(rx, 0, rx.level, Some(m)).try_into()?;
+        let mut robot = Robot::snapshot(r, m, RX78, level, [x, y], 0)?;
         let data = launch_data(|| r.damage.random_value());
         robot.launch = Some((z as i16, data));
         o.mechanic.crisis.set(Some(robot));
@@ -456,26 +453,26 @@ impl PlayerCharacter {
 
     /// 观察端收到 42 的 19h 后登记一次动作一召唤。随机方向与初速由发起席提供。
     pub(in crate::jobs) fn crisis_used(&mut self) -> Result<()> {
-        let Some(o) = &mut self.ordnance else {
+        let Some(o) = &mut self.gunner_actions.ordnance else {
             return Ok(());
         };
         let r = &self.runtime;
-        if r.controlling {
+        if IsMyControlObject(r) {
             return Ok(());
         }
-        let Some(rx) = r.skills.skills.get(&27).filter(|s| s.level > 0) else {
+        let Some(rx) = GetSkill(&r.skills, RX78).filter(|s| s.level > 0) else {
             return Ok(());
         };
-        let Some(s) = r.skills.skills.get(&42).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, 42).filter(|s| s.level > 0) else {
             return Ok(());
         };
         let m = &mut self.skill_environment.modifier;
-        if s.level_data(0, s.level, Some(m)) <= 0 {
+        if GetLevelData(s, 0, s.level, Some(m)) <= 0 {
             return Ok(());
         }
         let [x, y, z] = r.position();
-        let level = rx.level_data(0, rx.level, Some(m)).try_into()?;
-        let mut robot = Robot::snapshot(r, m, 27, level, [x, y], 0)?;
+        let level = GetLevelData(rx, 0, rx.level, Some(m)).try_into()?;
+        let mut robot = Robot::snapshot(r, m, RX78, level, [x, y], 0)?;
         robot.launch = Some((z as i16, [0; 8]));
         o.mechanic.crisis.set(Some(robot));
         Ok(())

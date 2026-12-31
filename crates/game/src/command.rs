@@ -1,4 +1,5 @@
 //! 原 CNCommandChecker（虚表 0xD0A68C）的历史、指令匹配与优先级。
+use crate::global::input::GetKeyxEnable;
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -121,11 +122,11 @@ impl KeyCommand {
     }
     /// 原 0xB472E0 查询只接受状态 1；状态 2 是按住后的锁存，不能作为第二次触发。
     pub fn matched(&self) -> bool {
-        self.enabled && self.state == 1
+        GetKeyxEnable(self) && self.state == 1
     }
     /// 原 0xB46990：使用公共历史匹配整条指令，包含按住、松开、一次触发与锁存生命周期。
     pub fn evaluate(&mut self, history: &[STKeyHistoryUnit], now_ms: i32) {
-        if !self.enabled && self.state == 0 {
+        if !GetKeyxEnable(self) && self.state == 0 {
             return;
         }
         let Some(last_unit) = self.units.last() else {
@@ -154,7 +155,7 @@ impl KeyCommand {
                 }
                 KeyTrigger::DownOnce => {
                     self.state = if last_keys_held() {
-                        if self.enabled { 2 } else { 3 }
+                        if GetKeyxEnable(self) { 2 } else { 3 }
                     } else {
                         0
                     };
@@ -173,7 +174,7 @@ impl KeyCommand {
             }
         }
         if self.state == 2 || self.state == 3 {
-            if !self.enabled {
+            if !GetKeyxEnable(self) {
                 self.state = 3;
             }
             if self.trigger == KeyTrigger::DownOnce && !last_keys_held() {

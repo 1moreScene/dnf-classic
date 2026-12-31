@@ -1,5 +1,6 @@
 //! 4FA8F0 的发射时刻允许穿戴和技能等级变化。频道穿戴与房间 15h 独立交付。
 //! 动作内保存同次穿戴的完整参数。正常收招只转交已收到的原始创建，未使用的出手资格立即失效。
+use crate::global::object::IsMyControlObject;
 use super::ObjectWorld;
 use crate::character::runtime::CharacterRuntime;
 use dnf_protocol::peer::{
@@ -16,7 +17,7 @@ pub(crate) trait CreationPacket: PartialEq {
     /// 原创建者与房间身份必须在登记和重验时同时有效。
     fn available(&self, r: &CharacterRuntime, w: &ObjectWorld, seat: u8) -> bool {
         let (owner, id) = self.identities();
-        !r.controlling
+        !IsMyControlObject(r)
             && !r.hp.dead
             && owner.is_some()
             && r.network_identity == owner
@@ -110,7 +111,7 @@ impl<P: CreationPacket, M: Copy> EquipmentCreation<P, M> {
 
     /// 出手归属不能跨越角色身份变更或控制席交接。失效的记录不能在身份恢复后继续使用。
     pub(crate) fn belongs_to(&self, r: &CharacterRuntime) -> bool {
-        !r.controlling
+        !IsMyControlObject(r)
             && !r.hp.dead
             && r.network_identity.is_some()
             && r.network_identity == self.worn.0.identities().0

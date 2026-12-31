@@ -1,4 +1,6 @@
 //! AE4013、AE40E6。拘束关系随 ACT 销毁，坐标只在声明帧有效。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::object::{GetXPos, IsMyControlObject};
 use super::*;
 use crate::action::{Candidate, Command, Identity, Key, PositionBinding};
 
@@ -58,7 +60,7 @@ impl Targets {
     ) -> Option<[i32; 3]> {
         let mut updated = None;
         self.source_bindings.retain(|(frame, binding)| {
-            if animation.frame != Some(*frame as usize) {
+            if GetAnimationFrameIndex(animation) != Some(*frame as usize) {
                 return false;
             }
             let Some(&target) = scene.iter().find(|t| t.key == binding.target && t.alive) else {
@@ -171,7 +173,7 @@ impl Monster {
                         .map(|a| &mut a.player),
                 )
                 .find(|a| {
-                    a.runtime.controlling
+                    IsMyControlObject(&a.runtime)
                         && a.runtime.network_identity == Some(id)
                         && !a.runtime.hp.dead
                 })
@@ -188,7 +190,7 @@ impl Monster {
                 hit_direction: attack.hit_direction,
                 attacker_flags: MONSTER,
                 attacker_x: self.position()[0],
-                target_x: target.runtime.position()[0],
+                target_x: GetXPos(&target.runtime),
                 attacker_facing: facing,
                 attacker_horizontal_motion: 0,
             }
@@ -235,7 +237,7 @@ impl Monster {
             ..Default::default()
         };
         if let Some((frame, binding, destination)) = &target.binding
-            && self.animation.frame == Some(*frame as usize)
+            && GetAnimationFrameIndex(&self.animation) == Some(*frame as usize)
         {
             result.position = Some(
                 binding.position(

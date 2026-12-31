@@ -224,7 +224,28 @@ fn at_launcher_overheat_toggle_and_gear() -> Result<()> {
         assert_eq!(out.len(), 1);
         let packet = out[0].clone();
         assert_eq!((packet.skill, packet.data), (93, [u8::from(sealed)]));
-        assert!(q.receive_skill_effect(packet.clone())?);
+        use crate::jobs::player::dispatch_character_effect;
+        let wrong = SkillEffectPacket { identity: packet.identity, skill: packet.skill, data: [0, 0] };
+        assert_eq!(dispatch_character_effect(&wrong.message().body, |_| Some(&mut q))?, Some(false));
+        let other = SkillEffectPacket { identity: packet.identity, skill: packet.skill, data: [0; 4] };
+        assert_eq!(dispatch_character_effect(&other.message().body, |_| panic!("未知四字节通知"))?, None);
+        // 同为四字节，蓝拳机枪刺拳与枪手尼尔狙击共号，斗神挥击与空战机械也不能交叉解释。
+        for skill in [
+            crate::jobs::priest::monk::MACHINE_GUN_JAB,
+            crate::jobs::mage::battle_mage::teana::TEANA,
+            crate::jobs::mage::witch::broom::BLACK_MANTLE,
+            crate::jobs::fighter::striker_combo::BEAT,
+        ] {
+            let foreign = SkillEffectPacket { skill: skill as u8, ..other };
+            let mut calls = 0;
+            assert_eq!(dispatch_character_effect(&foreign.message().body, |id| {
+                calls += 1;
+                assert_eq!(id, packet.identity);
+                Some(&mut q)
+            })?, Some(false));
+            assert_eq!(calls, 1);
+        }
+        assert_eq!(dispatch_character_effect(&packet.message().body, |_| Some(&mut q))?, Some(true));
         assert!(!p.receive_skill_effect(packet.clone())?);
         assert!(!q.receive_skill_effect(SkillEffectPacket {
             identity: [0; 2],

@@ -95,7 +95,7 @@ pub(super) fn picture(
             "{}-{}-{}-{phase}.png",
             c.skill,
             full.width,
-            owner.player.weapon_sub_type()
+            owner.player.getWeaponSubType()
         )))?;
     }
     Ok(())
@@ -206,7 +206,7 @@ fn replay_personal(cases: &[(u32, i32, u8, bool)]) -> Result<()> {
         let c = load(&a, 9)?.0;
         source.view = ActorView::prepare(&mut a, &mut owner.player, c)?;
         for caster in [&mut owner, &mut peer.others[0].active] {
-            assert_eq!(caster.player.weapon_sub_type(), kind, "装备 {item}");
+            assert_eq!(caster.player.getWeaponSubType(), kind, "装备 {item}");
             caster.player.runtime.resources.facing = if mobile {
                 MovementDirection::Left
             } else {
@@ -270,7 +270,7 @@ fn replay_personal(cases: &[(u32, i32, u8, bool)]) -> Result<()> {
                 assert_ne!(id, 52);
                 if id == 21 {
                     assert!(!owner.player.usage.use_counts.contains_key(&21));
-                    assert!(!owner.player.runtime.skills.skills[&21].is_in_cool_time(now));
+                    assert!(!owner.player.runtime.skills.skills[&21].isInCoolTime(now));
                     assert!(owner.player.shortcut_status(21, 0).reason.is_none());
                 }
                 picture(
@@ -342,7 +342,7 @@ fn replay_personal(cases: &[(u32, i32, u8, bool)]) -> Result<()> {
                 // 19h、05h 准备和选人均不能提早提交次数或冷却。
                 let copy = &peer.others[0].active.player;
                 assert!(!copy.usage.use_counts.contains_key(&21));
-                assert!(!copy.runtime.skills.skills[&21].is_in_cool_time(now));
+                assert!(!copy.runtime.skills.skills[&21].isInCoolTime(now));
             }
         }
         if id == 21 {
@@ -378,7 +378,7 @@ fn replay_personal(cases: &[(u32, i32, u8, bool)]) -> Result<()> {
             assert_eq!(skill.remaining_cool_time(now), cd);
             assert_eq!(caster.shortcut_status(21, 0).reason, Some("cooldown"));
             let copy = &peer.others[0].active.player;
-            assert!(!copy.runtime.skills.skills[&21].is_in_cool_time(now));
+            assert!(!copy.runtime.skills.skills[&21].isInCoolTime(now));
             for player in [&*caster, copy] {
                 assert_eq!(player.usage.use_counts.get(&21), Some(&1));
                 assert!(player.runtime.fountain_aura().is_none());

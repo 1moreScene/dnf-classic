@@ -1,4 +1,9 @@
 //! CNFighter 状态 35、43、44。05 共用角色入口，13 只在实际碰撞源为本体时触发派生。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::FighterState as State;
 use crate::{
     action::{Command, Key},
@@ -175,29 +180,35 @@ impl BrawlerStrikes {
         r.action.current_attack_skill = id;
         let skill = &r.skills.skills[&id];
         let atk = &mut r.resources.motions.attack;
-        let slot = &mut atk.active_status[0];
         match id {
             BLOCK => {
-                atk.damage_bonus = skill.level_data(0, skill.level, Some(m)).wrapping_sub(100);
-                self.brick_probability = skill.level_data(1, skill.level, Some(m)) as f32 * 0.1;
+                SetCurrentAttackBonusRate(
+                    atk,
+                    GetLevelData(skill, 0, skill.level, Some(m)).wrapping_sub(100),
+                );
+                self.brick_probability = GetLevelData(skill, 1, skill.level, Some(m)) as f32 * 0.1;
+                let slot = &mut atk.active_status[0];
                 slot.probability = self.brick_probability;
-                slot.level = skill.level_data(2, skill.level, Some(m));
-                slot.duration = skill.level_data(3, skill.level, Some(m));
+                slot.level = GetLevelData(skill, 2, skill.level, Some(m));
+                slot.duration = GetLevelData(skill, 3, skill.level, Some(m));
                 self.brick_hit = false;
                 self.pending = None;
                 r.resources.play("FT_BLOCKBUSTER");
                 r.resources.play("FT_LEAP_BUFF");
             }
             WEB => {
-                atk.damage = skill.fixed_damage(2, Some(m)) as f32;
-                slot.probability = skill.level_data(0, skill.level, Some(m)) as f32;
-                slot.level = skill.level_data(1, skill.level, Some(m));
-                slot.duration = skill.level_data(4, skill.level, Some(m));
+                SetCurrentAttackPower(atk, GetPower(skill, 2, Some(m)) as f32);
+                let slot = &mut atk.active_status[0];
+                slot.probability = GetLevelData(skill, 0, skill.level, Some(m)) as f32;
+                slot.level = GetLevelData(skill, 1, skill.level, Some(m));
+                slot.duration = GetLevelData(skill, 4, skill.level, Some(m));
                 self.web_sounds = [false; 2];
-                self.web = Some(Rc::new(Cell::new(Web::new(
-                    skill.attack_percent(5, Some(m)),
-                ))));
-                r.action.set_gravity(
+                self.web = Some(Rc::new(Cell::new(Web::new(GetAttackBonusRate(
+                    skill,
+                    5,
+                    Some(m),
+                )))));
+                r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,
@@ -205,20 +216,24 @@ impl BrawlerStrikes {
                 )?;
             }
             _ => {
-                atk.damage = skill.fixed_damage(0, Some(m)) as f32;
-                *slot = AttackActiveStatus {
-                    status: ActiveStatus::Bleeding as i32,
-                    probability: (skill.level_data(2, skill.level, Some(m)) / 10) as f32,
-                    level: skill.level_data(5, skill.level, Some(m)),
-                    duration: skill.level_data(3, skill.level, Some(m)),
-                    parameters: vec![skill.attack_percent(4, Some(m))],
-                };
+                SetCurrentAttackPower(atk, GetPower(skill, 0, Some(m)) as f32);
+                crate::global::attack::SetChangeStatusIntoAttackInfoWithEtc(
+                    atk,
+                    0,
+                    AttackActiveStatus {
+                        status: ActiveStatus::Bleeding as i32,
+                        probability: (GetLevelData(skill, 2, skill.level, Some(m)) / 10) as f32,
+                        level: GetLevelData(skill, 5, skill.level, Some(m)),
+                        duration: GetLevelData(skill, 3, skill.level, Some(m)),
+                        parameters: vec![GetAttackBonusRate(skill, 4, Some(m))],
+                    },
+                );
                 r.resources.play("HS_ATK");
             }
         }
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [rate; 2],
             [1000; 2],
             [1.; 2],
@@ -244,24 +259,26 @@ impl BrawlerStrikes {
             return Ok(());
         };
         if body.finished {
-            if r.controlling {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            if IsMyControlObject(r) {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
         } else if let Some(web) = &self.web {
             if let Some((_, clock)) = r.resources.current_motion() {
-                let percent = r
-                    .skills
-                    .skills
-                    .get(&WEB)
-                    .map_or(0, |s| s.attack_percent(5, Some(m)));
+                let percent =
+                    GetSkill(&r.skills, WEB).map_or(0, |s| GetAttackBonusRate(s, 5, Some(m)));
                 web.set(Web::motion(clock, percent));
             }
-            if body.frame >= 2 && !self.web_sounds[0] {
+            if GetCurrentFrameIndex(&body) >= 2 && !self.web_sounds[0] {
                 self.web_sounds[0] = true;
                 r.resources.play("FT_NET");
                 r.resources.play("NET_OUT");
-            } else if body.frame >= 5 && !self.web_sounds[1] {
+            } else if GetCurrentFrameIndex(&body) >= 5 && !self.web_sounds[1] {
                 self.web_sounds[1] = true;
                 r.resources.play("FT_NET_PULL");
                 r.resources.play("NET_IN");
@@ -273,11 +290,7 @@ impl BrawlerStrikes {
     /// 6ECC33 在离开时按静态列 0 启动已束缚目标的独立计时。动作被打断也走这里。
     pub(super) fn leave(&mut self, r: &CharacterRuntime, m: &mut SkillModifierChain) {
         if let Some(web) = self.web.take() {
-            let delay = r
-                .skills
-                .skills
-                .get(&WEB)
-                .map_or(0, |s| s.static_data(0, Some(m)));
+            let delay = GetSkill(&r.skills, WEB).map_or(0, |s| GetIntData(s, 0, Some(m)));
             web.set(web.get().exit(r.resources.now_ms, delay));
             if Rc::strong_count(&web) > 1 {
                 self.retired.push(Rc::downgrade(&web));
@@ -294,12 +307,13 @@ impl BrawlerStrikes {
     ) -> StationaryObjectPacket<12> {
         let s = &r.skills.skills[&BLOCK];
         let mut data = [0; 12];
-        data[..4].copy_from_slice(&(s.level_data(5, s.level, Some(m)) as f32 * 0.1).to_le_bytes());
-        data[4..8].copy_from_slice(&s.level_data(6, s.level, Some(m)).to_le_bytes());
-        data[8..].copy_from_slice(&s.level_data(7, s.level, Some(m)).to_le_bytes());
+        data[..4]
+            .copy_from_slice(&(GetLevelData(s, 5, s.level, Some(m)) as f32 * 0.1).to_le_bytes());
+        data[4..8].copy_from_slice(&GetLevelData(s, 6, s.level, Some(m)).to_le_bytes());
+        data[8..].copy_from_slice(&GetLevelData(s, 7, s.level, Some(m)).to_le_bytes());
         StationaryObjectPacket {
             index: BRICK_SUB,
-            parameter: s.fixed_damage(4, Some(m)),
+            parameter: GetPower(s, 4, Some(m)),
             owner: r.network_identity,
             identity: [u16::MAX, 0],
             position: bounds.center().map(|v| v as i16),
@@ -315,7 +329,7 @@ impl BrawlerStrikes {
         w: &mut ObjectWorld,
         p: StationaryObjectPacket<12>,
     ) -> Result<()> {
-        let binding = (!r.controlling).then_some((p.identity[0], Some(p.identity[1])));
+        let binding = (!IsMyControlObject(r)).then_some((p.identity[0], Some(p.identity[1])));
         let id = w.stationary_with_binding(
             ObjectSpawn {
                 definition: self.template.clone(),
@@ -333,7 +347,7 @@ impl BrawlerStrikes {
             .find(|o| o.id == id)
             .context("missing CNBlockBusterSub")?;
         obj.apply_creation_data(&p.data)?;
-        if r.controlling && p.owner.is_some() {
+        if IsMyControlObject(r) && p.owner.is_some() {
             obj.stationary_creation = Some(Box::new(StationaryCreation::Additional(
                 StationaryObjectPacket {
                     index: p.index,
@@ -360,8 +374,8 @@ impl BrawlerStrikes {
         let Some(expected) = &self.pending else {
             return Ok(false);
         };
-        if r.controlling
-            || r.action.state.job::<State>() != Some(State::BlockBuster)
+        if IsMyControlObject(r)
+            || GetState(&r.action).job::<State>() != Some(State::BlockBuster)
             || p.index != BRICK_SUB
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -385,7 +399,7 @@ impl BrawlerStrikes {
 impl PlayerCharacter {
     /// 只为当前状态真正使用 +268 附加效果的角色查询额外防御响应。
     pub(crate) fn brawler_striking(&self) -> bool {
-        self.fighter.is_some() && BrawlerStrikes::handles(self.runtime.action.state)
+        self.fighter.is_some() && BrawlerStrikes::handles(GetState(&self.runtime.action))
     }
     /// 6DF0D4 对本次目标重设眩晕概率，6E0BE8、6E0FE8、6E10BD 分别执行同一 +268 的三段回调。
     pub(crate) fn brawler_contact(
@@ -402,7 +416,7 @@ impl PlayerCharacter {
         let r = &mut self.runtime;
         let m = &mut self.skill_environment.modifier;
         let now = r.resources.now_ms;
-        let id = match r.action.state.job::<State>() {
+        let id = match GetState(&r.action).job::<State>() {
             Some(State::BlockBuster) => {
                 let back = target.as_ref().is_some_and(|t| {
                     HitDirectionContext::back_attack(
@@ -412,7 +426,8 @@ impl PlayerCharacter {
                     )
                 });
                 let scale = if back {
-                    f64::from(r.skills.skills[&BLOCK].static_data(0, Some(m))) * f64::from(0.01_f32)
+                    f64::from(GetIntData(&r.skills.skills[&BLOCK], 0, Some(m)))
+                        * f64::from(0.01_f32)
                 } else {
                     1.
                 };
@@ -422,7 +437,7 @@ impl PlayerCharacter {
                     return Ok(());
                 }
                 let packet = BrawlerStrikes::brick_packet(r, m, bounds);
-                if r.controlling {
+                if IsMyControlObject(r) {
                     if self
                         .objects
                         .permits_creation(packet.owner.map(Key::Character), BRICK_SUB.into())
@@ -447,7 +462,7 @@ impl PlayerCharacter {
                     && let Some(web) = &b.web
                 {
                     let [x, y, _] = r.position();
-                    let dx = if r.resources.facing == Direction::Right {
+                    let dx = if GetDirection(&r.resources) == Direction::Right {
                         50
                     } else {
                         -50
@@ -466,7 +481,7 @@ impl PlayerCharacter {
                 self.effects
                     .attach_melee_range(r, 1., [0; 2], b.first + 6..b.first + 7)?;
                 let s = &r.skills.skills[&STING];
-                let duration = s.attack_percent(1, Some(m));
+                let duration = GetAttackBonusRate(s, 1, Some(m));
                 let column = match kind {
                     TargetKind::Hell | TargetKind::Boss => Some(2),
                     TargetKind::Special => Some(1),
@@ -474,11 +489,11 @@ impl PlayerCharacter {
                     _ => None,
                 };
                 let duration = column.map_or(duration, |i| {
-                    duration.wrapping_mul(s.static_data(i, Some(m))) / 100
+                    duration.wrapping_mul(GetIntData(s, i, Some(m))) / 100
                 });
                 damage
                     .brawler
-                    .attach_sting(s.static_data(0, Some(m)), duration, now);
+                    .attach_sting(GetIntData(s, 0, Some(m)), duration, now);
                 STING
             }
             _ => return Ok(()),
@@ -487,7 +502,7 @@ impl PlayerCharacter {
             self.objects.outputs.push((
                 0,
                 r.position(),
-                r.resources.facing == Direction::Right,
+                GetDirection(&r.resources) == Direction::Right,
                 Command::Shake(shake),
             ));
         }

@@ -1,4 +1,7 @@
 //! 7F32D0 常驻攻击资料与 7F11C0 附着。受体和来源分别由各自控制席更新。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::attack::IsGrabable;
+use crate::global::object::{GetDirection, GetState, GetXPos, GetZPos, getJob};
 use super::*;
 mod rebirth;
 use crate::character::{
@@ -62,12 +65,16 @@ impl Monster {
                 self.request_speech(24,Some((roll%2) as usize),false);
             }
             let origin = actor.position();
-            self.position = self.bite_position(origin, target.skill_environment.job);
+            self.position = self.bite_position(origin, getJob(&target.skill_environment));
             self.attack_motion.attachment = Some(Box::new(Binding {
                 hold: Suspension {
                     origin,
                     position: origin,
-                    facing: if cat || zombie {actor.resources.facing} else {facing(!self.right)},
+                    facing: if cat || zombie {
+                        GetDirection(&actor.resources)
+                    } else {
+                        facing(!self.right)
+                    },
                     impulse: Some([200, 200]),
                     shakeable: true,
                     protect_target: zombie,
@@ -118,17 +125,17 @@ impl Monster {
         else {
             return Ok(true);
         };
-        if self.attack_motion.attachment.is_none() && actor.runtime.position()[2] > 0 {
+        if self.attack_motion.attachment.is_none() && GetZPos(&actor.runtime) > 0 {
             if party.controller {
                 self.release_bite(now)?;
             }
             return Ok(true);
         }
         self.bind_pounce(actor, map);
-        if actor.runtime.action.state != CharacterState::Down {
+        if GetState(&actor.runtime.action) != CharacterState::Down {
             return Ok(true);
         }
-        if !self.animation.finished || (!party.controller && count >= self.bite_count()) {
+        if !IsEnd(&self.animation) || (!party.controller && count >= self.bite_count()) {
             return Ok(false);
         }
         if self.jungle_lugaru() {
@@ -145,10 +152,18 @@ impl Monster {
         } else if native_rtti::zombie(self.info.monster_index) {
             // 8381BE 用受体高度的一半定位，挣脱导致的 X 位移沿用抓取者当前坐标。
             let [x, y, z] = self.position();
-            [(x + if self.right { 40 } else { -40 }) as f32, y as f32, (z + actor.runtime.height / 2) as f32]
-        } else {self.bite_position(actor.runtime.position(), actor.skill_environment.job)};
-        if count==0 { self.king_first_bite(||player.runtime.damage.random_value()); }
-        self.bound_target_hit(player,party,rules,effects,now,target,count,origin)?;
+            [
+                (x + if self.right { 40 } else { -40 }) as f32,
+                y as f32,
+                (z + actor.runtime.height / 2) as f32,
+            ]
+        } else {
+            self.bite_position(actor.runtime.position(), getJob(&actor.skill_environment))
+        };
+        if count == 0 {
+            self.king_first_bite(|| player.runtime.damage.random_value());
+        }
+        self.bound_target_hit(player, party, rules, effects, now, target, count, origin)?;
         // 8381F0…838207 在本轮 4FAF50 返回后立即读受体 HP。致死一击不再播放续咬声。
         if self.zombie.is_some() && player.runtime.network_identity == Some(target) && player.runtime.hp.value <= 0 {
             self.release_bite(now)?;
@@ -171,12 +186,12 @@ impl Monster {
             hit_direction: attack.hit_direction,
             attacker_flags: MONSTER,
             attacker_x: self.position()[0],
-            target_x: r.position()[0],
+            target_x: GetXPos(r),
             attacker_facing: facing(self.right),
             attacker_horizontal_motion: 0,
         }
         .direction();
-        let back = HitDirectionContext::back_attack(attack, direction, r.resources.facing);
+        let back = HitDirectionContext::back_attack(attack, direction, GetDirection(&r.resources));
         let chance = StuckAttackValues::from(attack).chance(
             count + 1,
             r.damage.last_hit.recent_other(now, self.identity()),
@@ -190,7 +205,13 @@ impl Monster {
             size: [0.; 3],
         };
         let stuck = StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
-        let packet = hit::contact_packet(player, self.identity(), target, bounds, stuck);
+        let packet = crate::global::network::SendHitObjectPacket(
+            player,
+            self.identity(),
+            target,
+            bounds,
+            stuck,
+        );
         self.champion_actor_hit(player, &mut [], party.others, party.summons, target)?;
         if self.huntress.is_some(){self.native.sounds.push("WRAITH_KISS");}
         if self.starfish_actor() {self.native.sounds.push("ZGM_ATTACK");}
@@ -251,7 +272,7 @@ impl Monster {
                 hold: Suspension {
                     origin: actor.position(),
                     position: actor.position(),
-                    facing: actor.resources.facing,
+                    facing: GetDirection(&actor.resources),
                     impulse: Some([200, 200]),
                     shakeable: true,
                     protect_target: false,
@@ -262,7 +283,7 @@ impl Monster {
             })
         });
         binding.hold.position = actor.position();
-        binding.hold.facing = actor.resources.facing;
+        binding.hold.facing = GetDirection(&actor.resources);
         binding.shake.advance(
             actor,
             &self.animation,
@@ -286,7 +307,7 @@ impl Monster {
         rules: &DamageRules,
         effects: &mut Vec<HitEffect>,
     ) -> Result<()> {
-        let Some(frame) = self.animation.frame else {
+        let Some(frame) = GetAnimationFrameIndex(&self.animation) else {
             return Ok(());
         };
         self.contact_body_frame(player, party, map, now, rules, effects, frame)
@@ -347,7 +368,7 @@ impl Monster {
                 self.right,
                 &body.damage_boxes,
                 r.position(),
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
             ) else {
                 continue;
             };
@@ -355,12 +376,13 @@ impl Monster {
                 hit_direction: attack.hit_direction,
                 attacker_flags: MONSTER,
                 attacker_x: self.position()[0],
-                target_x: r.position()[0],
+                target_x: GetXPos(r),
                 attacker_facing: facing(self.right),
                 attacker_horizontal_motion: 0,
             }
             .direction();
-            let back = HitDirectionContext::back_attack(attack, direction, r.resources.facing);
+            let back =
+                HitDirectionContext::back_attack(attack, direction, GetDirection(&r.resources));
             let chance = StuckAttackValues::from(attack).chance(
                 1,
                 r.damage.last_hit.recent_other(now, self.identity()),
@@ -373,8 +395,8 @@ impl Monster {
                 id,
                 bounds,
                 chance,
-                tiger.is_some() || r.position()[2] <= if tree.is_some() {50} else {0},
-                r.action.state != CharacterState::Down && Grab::eligible(r),
+                tiger.is_some() || GetZPos(r) <= if tree.is_some() { 50 } else { 0 },
+                GetState(&r.action) != CharacterState::Down && Grab::eligible(r),
             ));
             break;
         }
@@ -384,11 +406,12 @@ impl Monster {
         let local = Some(id) == player.runtime.network_identity;
         eligible &= in_range;
         if eligible && local {
-            eligible = Grab::can_grab(player, self.identity()[1].into())?;
+            eligible = IsGrabable(player, self.identity()[1].into())?;
         }
         let stuck = StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
-        let packet = hit::contact_packet(player, self.identity(), id, bounds, stuck);
-        self.champion_actor_hit(player,&mut [],party.others,party.summons,id)?;
+        let packet =
+            crate::global::network::SendHitObjectPacket(player, self.identity(), id, bounds, stuck);
+        self.champion_actor_hit(player, &mut [], party.others, party.summons, id)?;
         if local {
             self.apply_body_hit(&packet, player, party.equipment_hits, rules, effects)?;
         }
@@ -486,7 +509,7 @@ impl Monster {
             return Ok(());
         };
         self.bind_character(target, map);
-        if target.runtime.action.state == CharacterState::Down && self.animation.finished {
+        if GetState(&target.runtime.action) == CharacterState::Down && IsEnd(&self.animation) {
             let limit = self.attack_motion.attachment.as_ref().unwrap().limit;
             if count + 1 >= limit {
                 if party.controller {

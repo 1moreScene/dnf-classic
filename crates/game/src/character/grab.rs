@@ -1,4 +1,9 @@
 //! 抓取关系只保存对等对象身份。场景每帧提供活的角色，避免对象离场后继续持有指针。
+use crate::global::animation::GetCurrentAnimation;
+use crate::global::attack::SetCustomDamageType;
+use crate::global::motion::{GetOppositeDirection, IsMovablePosCollisionObject, SetZVelocity};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{
     action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState},
     movement::MovementDirection,
@@ -39,22 +44,28 @@ impl Suspension {
                 return (self.position, None);
             }
             // 8222DA 只试当前位置向上一格，失败时恢复抓取前原点。
-            let [x,y,z] = self.position;
-            let point = [x,y-1,z];
-            let valid = map.can_place_character(
-                &crate::world::CollisionFootprint {position: point, ..foot}, floating_height, &[]);
-            return (if valid {point} else {self.origin}, None);
+            let [x, y, z] = self.position;
+            let point = [x, y - 1, z];
+            let valid = IsMovablePosCollisionObject(
+                map,
+                &crate::world::CollisionFootprint {
+                    position: point,
+                    ..foot
+                },
+                floating_height,
+                &[],
+            );
+            return (if valid { point } else { self.origin }, None);
         };
         let position = if let Some([x,y,_]) = self.attached_at {
             let [ox,oy,z] = self.origin;
-            let valid = |a,b| map.can_place_character(
-                &crate::world::CollisionFootprint { position:[a,b,0], ..foot }, floating_height, &[]);
+            let valid = |a,b| IsMovablePosCollisionObject(map, &crate::world::CollisionFootprint { position:[a,b,0], ..foot }, floating_height, &[]);
             if valid(ox,oy) {self.origin} else {
-                let [a,b] = crate::world::CNRDMap::find_position([x,y],300,valid).unwrap_or([x,y]);
+                let [a,b] = crate::global::motion::SimpleMoveToNearMovablePos([x,y],300,valid).unwrap_or([x,y]);
                 [a,b,z]
             }
         } else {
-            map.release_position(foot, floating_height, self.origin, 200)
+            crate::global::motion::MoveToNearMovablePos(map, foot, floating_height, self.origin, 200)
         };
         let phase = if position[2] <= 0 && lift <= 0 { 2 } else { 0 };
         (position, Some([MovementDirection::Stopped as i32, phase, 1, push, lift]))
@@ -156,7 +167,9 @@ impl Grab {
         target: &mut dyn crate::combat::character_hit::HitCharacter,
         attacker: u32,
     ) -> Result<bool> {
-        Ok(owner.controlling && owner.queue.pending.is_none() && Self::can_grab(target, attacker)?)
+        Ok(IsMyControlObject(owner)
+            && owner.queue.pending.is_none()
+            && Self::can_grab(target, attacker)?)
     }
 
     /// 5C5110、78ABA1、763AF0 持续检查已确认目标。仅首次记录原点，起身后仍可申请状态九。
@@ -178,16 +191,23 @@ impl Grab {
         out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
     ) -> Result<()> {
         let r = &mut target.runtime;
-        if r.hp.dead || r.action.state == CharacterState::Dead {
+        if r.hp.dead || GetState(&r.action) == CharacterState::Dead {
             return Ok(());
         }
         let grab = held.get_or_insert_with(|| Self {
             target: id,
             origin: r.position(),
         });
-        if grab.target == id && r.controlling && r.action.state != CharacterState::Down {
+        if grab.target == id && IsMyControlObject(r) && GetState(&r.action) != CharacterState::Down
+        {
             // +2A0 按公共优先级判定，+2A4 立即提交胜出的请求。已成立的关系不重新求交。
-            r.queue.request(CharacterState::Down, arguments.to_vec(), 3, true, false);
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::Down,
+                arguments.to_vec(),
+                3,
+                true,
+            );
             target.apply_state_notification(out)?;
         }
         Ok(())
@@ -215,7 +235,7 @@ impl Grab {
             && target.hit_enabled
             && !target.hp.dead
             && matches!(target.hit_damage_type(), 0 | 1)
-            && target.action.state != CharacterState::Dead
+            && GetState(&target.action) != CharacterState::Dead
             && !target.resources.statuses.frozen()
             && target
                 .resources
@@ -233,28 +253,28 @@ impl Grab {
         let res = &mut target.resources;
         target
             .character
-            .begin_common_entry(target.action.state, res);
+            .begin_common_entry(GetState(&target.action), res);
         target.action.begin_common_entry(res);
         CommonActionState::zero_axes(&mut target.movement, &mut target.physics)?;
         target
             .movement
-            .set_rates([0; 2], [1000; 2], [1.; 2], &mut target.physics, res)?;
+            .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut target.physics, res)?;
         target.movement.set_directions(
             [MovementDirection::Stopped; 2],
             false,
             &mut target.physics,
             res,
         )?;
-        target.action.set_gravity(
+        target.action.SetZAccel(
             super::state::GravityMode::WeightAdjusted,
             0,
             &mut target.physics,
             res,
         )?;
-        target.physics.set_velocity(2, 0.)?;
+        SetZVelocity(&mut target.physics, 0.)?;
         res.install_attack_info(None)?;
         let body = res.motions.body_motion(ActionMotion::Damage1, 0);
-        res.motions.select_body(body)?;
+        res.motions.setCurrentAnimation(body)?;
         target.action.finish_common_entry(request, res)?;
         res.motions.set_paused(true, res.now_ms)?;
         target
@@ -263,11 +283,11 @@ impl Grab {
     }
     /// AEB4D0 仅在状态九切换主体，依次尝试翻转、两种受击与倒地。
     pub fn overturn(target:&mut CharacterRuntime)->Result<()>{
-        if target.action.state!=CharacterState::Down{return Ok(())}
+        if GetState(&target.action)!=CharacterState::Down{return Ok(())}
         let motions=&mut target.resources.motions;
         if let Some(body)=[ActionMotion::Overturn,ActionMotion::Damage1,ActionMotion::Damage2,ActionMotion::DamageDown].into_iter().find_map(|a|motions.body_motion(a,0))
-            && motions.current().is_none_or(|(current,_)|current!=body){
-            motions.select_body(Some(body))?;
+            && GetCurrentAnimation(motions).is_none_or(|(current,_)|current!=body){
+            motions.setCurrentAnimation(Some(body))?;
             motions.seek_frame(0,target.resources.now_ms)?;
             motions.set_paused(true,target.resources.now_ms)?;
         }
@@ -281,9 +301,9 @@ impl Grab {
     ) -> Result<()> {
         let [x, y, z] = owner.position();
         let [dx, dy, dz] = offset;
-        target.resources.facing = owner.resources.facing.opposite();
+        target.resources.facing = GetOppositeDirection(GetDirection(&owner.resources));
         for (axis, value) in target.physics.axes.iter_mut().zip([
-            if owner.resources.facing == MovementDirection::Right {
+            if GetDirection(&owner.resources) == MovementDirection::Right {
                 x + dx
             } else {
                 x - dx
@@ -294,10 +314,11 @@ impl Grab {
             axis.position = value as f32;
             axis.velocity = 0.;
         }
-        target
-            .resources
-            .motions
-            .set_damage_type_override(Some(1), target.resources.now_ms)?;
+        SetCustomDamageType(
+            &mut target.resources.motions,
+            Some(1),
+            target.resources.now_ms,
+        )?;
         Ok(())
     }
     /// 75DC17 先发状态四的冲击参数，正常抛出再经独立命中通知结算。
@@ -317,7 +338,14 @@ impl Grab {
         self, map: &crate::world::CNRDMap, owner: &CharacterRuntime, target: &mut CharacterRuntime,
         release: [i32; 3],
     ) -> Result<()> {
-        self.release_at(map, owner.resources.facing.opposite(), target, release, 1, None)
+        self.release_at(
+            map,
+            GetOppositeDirection(GetDirection(&owner.resources)),
+            target,
+            release,
+            1,
+            None,
+        )
     }
 
     /// 6DDA34 指定落点再搜索通行位置。未指定时，沿用抓取结束当帧的受体坐标。
@@ -325,16 +353,12 @@ impl Grab {
         self, map: &crate::world::CNRDMap, facing: MovementDirection, target: &mut CharacterRuntime,
         [phase, push, lift]: [i32; 3], mode:i32, point: Option<[i32; 3]>,
     ) -> Result<()> {
-        target
-            .resources
-            .motions
-            .set_damage_type_override(None, target.resources.now_ms)?;
+        SetCustomDamageType(&mut target.resources.motions, None, target.resources.now_ms)?;
         // 78543F 只要求目标控制权。致死时同样要离开状态九，4CBEF6 不会替它请求倒地。
-        if target.controlling && target.action.state == CharacterState::Down {
+        if IsMyControlObject(target) && GetState(&target.action) == CharacterState::Down {
             let mut foot = target.collision_footprint();
             if let Some(position) = point { foot.position = position; }
-            let position = map.release_position(
-                foot,
+            let position = crate::global::motion::MoveToNearMovablePos(map, foot,
                 target.floating_height,
                 self.origin,
                 200,
@@ -342,12 +366,12 @@ impl Grab {
             for (axis, value) in target.physics.axes.iter_mut().zip(position) {
                 axis.position = value as f32;
             }
-            target.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut target.queue,
                 CharacterState::Damage,
                 vec![facing as i32, phase, mode, push, lift],
                 3,
                 target.controlling,
-                false,
             );
         }
         Ok(())

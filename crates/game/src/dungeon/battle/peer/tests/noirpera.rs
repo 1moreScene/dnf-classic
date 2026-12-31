@@ -309,7 +309,7 @@ fn noirpera_native_update_order() -> Result<()> {
         "522D60","AD8290",{"callback":"194","position":[425,275,0],"frame":4}]));
     let mut world = ObjectWorld::default();
     world.create_at_level(Arc::new(ObjectDefinition::load(&pvf,30351)?),[400.,250.,0.],true,0,0)?;
-    let end = world.instances[0].animation.as_ref().unwrap().frame_time_ms(2);
+    let end = world.instances[0].animation.as_ref().unwrap().GetFrameStartTime(2);
     world.advance(0,[400,250,0],true)?;
     assert_eq!(world.instances.len(),1);
     world.advance(end,[400,250,0],true)?;
@@ -324,7 +324,7 @@ fn noirpera_native_update_order() -> Result<()> {
     let m = &mut battle.monsters[0];
     m.set_master(Some(11),0);
     m.switch(State::Attack(m.data.attack_slot(2).unwrap()),0)?;
-    let end = m.animation.frame_time_ms(4)+1;
+    let end = m.animation.GetFrameStartTime(4)+1;
     let mut p = actor(&pvf,11,[500,300,0])?;
     p.runtime.hit_enabled = false;
     battle.update(&mut p,&room.collision,0,&[])?;

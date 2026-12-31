@@ -1,4 +1,5 @@
 //! 普通召唤的创建者、控制席位和对象号。召唤阵和实际召唤物分别占用编号。
+use crate::global::object::{GetDirection, IsMyControlObject};
 use super::*;
 use crate::passive_object::ObjectWorld;
 use anyhow::ensure;
@@ -168,11 +169,11 @@ impl Summons {
         rule: dnf_pvf::equipment::ItemSummon, owner: Identity, source: Identity,
         seat: u8, team: i32, now: i32,
     ) -> Result<()> {
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let mut target = r.position();
         target[0] += if right {75} else {-75};
         let [low,high] = rule.levels(i32::from(r.level));
-        let level = if r.controlling && rule.levels != [-1; 2] {
+        let level = if IsMyControlObject(r) && rule.levels != [-1; 2] {
             crate::random::interpolate_range(low as f32, high as f32, (r.damage.random_value()%99) as i32,100) as i32
         } else { low };
         let kind = if rule.apc {Kind::Apc} else {Kind::Monster};
@@ -180,7 +181,14 @@ impl Summons {
         let stats = r.attributes.primary_stats()?;
         if self.create_at(pvf, req, now, team, true)? {
             let s = self.0.last_mut().context("missing item summon")?;
-            s.bind_summon(passive_network(seat), !r.controlling, source, SummonOptions::equipment(rule.duration), [stats[0],stats[1]], None)?;
+            s.bind_summon(
+                passive_network(seat),
+                !IsMyControlObject(r),
+                source,
+                SummonOptions::equipment(rule.duration),
+                [stats[0], stats[1]],
+                None,
+            )?;
             s.equipment = owner == source;
             if let Some(link) = &mut s.link { link.item_levels = Some([low,high]); }
         }

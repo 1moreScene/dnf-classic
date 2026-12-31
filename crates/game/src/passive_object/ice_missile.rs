@@ -11,11 +11,11 @@ impl Resources {
     pub(super) fn load(pvf: &Archive) -> Result<Box<Self>> {
         Ok(Box::new(Self {
             streams: [
-                GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     pvf,
                     "passiveobject/common/particle/icemissileparticlelight.ptl",
                 )?,
-                GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     pvf,
                     "passiveobject/common/particle/icemissileparticletail.ptl",
                 )?,
@@ -40,8 +40,7 @@ impl PassiveObject {
         factory::interpolate_attack(attack, self.level, &self.definition.document.int_data);
         let point = self.ice_missile_origin();
         for source in &resources.streams {
-            self.motion_emitters
-                .push(MotionEmitter::new(source, point, 1., self.motion.spawn.at));
+            crate::global::particle::AddParticleObject(MotionEmitter::new(source, point, 1., self.motion.spawn.at), &mut self.motion_emitters);
         }
         Ok(())
     }
@@ -54,7 +53,7 @@ impl PassiveObject {
         }
         let point = self.ice_missile_origin();
         for stream in &mut self.motion_emitters {
-            stream.point = point;
+            crate::global::particle::SetCNRDObjectParticlePos(stream, point);
         }
     }
 }
@@ -119,7 +118,7 @@ mod tests {
                 let mut world = ObjectWorld::default();
                 let mut scene = ParticleScene::default();
                 world.remote = remote;
-                world.spawn_registered(
+                crate::global::projectile::AddObject(&mut world,
                     ObjectSpawn {
                         definition: def.clone(),
                         level: 40,

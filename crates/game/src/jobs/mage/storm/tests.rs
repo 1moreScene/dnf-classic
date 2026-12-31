@@ -393,15 +393,15 @@ fn mage_elementalist_storm_pillar_clock() -> Result<()> {
     ]) {
         assert!(path.contains(kind), "{path} {kind}");
     }
-    effect.animation.set_paused(true, start)?;
+    effect.animation.SetPause(true, start)?;
     for layer in &mut effect.attached {
-        layer.clock.set_paused(true, start)?;
+        layer.clock.SetPause(true, start)?;
     }
     world.advance(start + 100, actor, true)?;
     let effect = &mut world.effects[0];
-    effect.animation.set_paused(false, start + 100)?;
+    effect.animation.SetPause(false, start + 100)?;
     for layer in &mut effect.attached {
-        layer.clock.set_paused(false, start + 100)?;
+        layer.clock.SetPause(false, start + 100)?;
     }
     let mut sounds = Vec::new();
     for elapsed in [1299, 1300, 1301, duration - 1, duration] {

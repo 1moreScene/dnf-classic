@@ -16,7 +16,7 @@ fn noirpera_mage_decoy_parameters()->Result<()> {
     for row in evidence()?["decoy_contact"].as_array().unwrap().iter().filter(|v|v["controls"]==true && v["character"]==true && v["same_team"]==true && v["stuck"]==false) {
         let rank=row["level"].as_i64().unwrap() as i32;let mut world=ObjectWorld::default();
         world.create_at_level(definition.clone(),[321.,230.,50.],true,0,rank)?;let o=&mut world.instances[0];o.install_mage_parameters(&source.runtime,&mut source.skill_environment.modifier,&[])?;
-        assert!(o.particle.is_none());assert_eq!(o.motion.velocity[2],200.);assert_eq!(o.z_acceleration,Some(-800));assert!(o.animation.as_ref().unwrap().is_paused());
+        assert!(o.particle.is_none());assert_eq!(o.motion.velocity[2],200.);assert_eq!(o.z_acceleration,Some(-800));assert!(o.animation.as_ref().unwrap().IsPause());
         assert!((0..3).contains(&o.animation.as_ref().unwrap().frame.unwrap()));
         let expected=&row["outputs"];let s=&o.decoy.as_ref().unwrap().slot;
         assert_eq!(s.status,expected[1]["status"].as_i64().unwrap() as i32);assert_eq!(s.level,expected[1]["level"].as_i64().unwrap() as i32);

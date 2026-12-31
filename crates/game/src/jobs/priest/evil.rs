@@ -1,4 +1,6 @@
 //! 777ABF、7785E9。普通施法读表，出手产生一份有独立生命周期的定点对象。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetPower, GetSkill};
 use crate::{
     character::{movement::MovementDirection, runtime::CharacterRuntime},
     jobs::{
@@ -104,29 +106,26 @@ pub(in crate::jobs) fn leave(effects: &mut PlayerEffects) {
 impl Creation {
     /// 777CBD、778646 分开用 4D9B00 攻击参数和 562690 普通列，决斗场绝不重复折算。
     fn read(r: &CharacterRuntime, id: i32, m: &mut SkillModifierChain) -> Result<Self> {
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("missing priest spell")?;
         let mut data = Vec::new();
         let (index, parameter, dx, dz) = match id {
             HAND => {
-                let first = s.fixed_damage(0, Some(m));
-                data.extend(s.fixed_damage(1, Some(m)).to_le_bytes());
-                data.extend((s.level_data(2, s.level, Some(m)) as f32 * 0.1).to_le_bytes());
-                data.extend((s.level_data(3, s.level, Some(m)) as f32).to_le_bytes());
-                data.extend(s.level_data(4, s.level, Some(m)).to_le_bytes());
+                let first = GetPower(s, 0, Some(m));
+                data.extend(GetPower(s, 1, Some(m)).to_le_bytes());
+                data.extend((GetLevelData(s, 2, s.level, Some(m)) as f32 * 0.1).to_le_bytes());
+                data.extend((GetLevelData(s, 3, s.level, Some(m)) as f32).to_le_bytes());
+                data.extend(GetLevelData(s, 4, s.level, Some(m)).to_le_bytes());
                 (GRASP, first, 60, 60)
             }
             AREA => {
                 let (bonus, fixed) = basic::skill_damage_parts(
-                    s.attack_percent(0, Some(m)),
-                    s.fixed_damage(1, Some(m)),
+                    GetAttackBonusRate(s, 0, Some(m)),
+                    GetPower(s, 1, Some(m)),
                 )?;
-                let lift = s.level_data(2, s.level, Some(m));
-                let diameter = s.level_data(3, s.level, Some(m));
+                let lift = GetLevelData(s, 2, s.level, Some(m));
+                let diameter = GetLevelData(s, 3, s.level, Some(m));
                 data.extend((bonus as i16).to_le_bytes());
                 data.extend(fixed.to_le_bytes());
                 data.extend((lift as u16).to_le_bytes());
@@ -136,7 +135,7 @@ impl Creation {
             _ => anyhow::bail!("invalid priest spell"),
         };
         // 4FA927 方向 4 在这里换成角色当前朝向，X 偏移也随之取正负。
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let [x, y, z] = r.position();
         Ok(Self {
             packet: StationaryObjectPacket {
@@ -168,7 +167,7 @@ impl Evil {
             _ => None,
         }
         .context("missing priest OBJ")?;
-        world.spawn_skill_stationary(definition.clone(), c.packet, c.data, now, controlling)?;
+        crate::global::projectile::SendCreatePassiveObjectPacketPos(world, definition.clone(), c.packet, c.data, now, controlling)?;
         Ok(())
     }
 
@@ -183,7 +182,7 @@ impl Evil {
         let Some(c) = &self.pending else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -232,7 +231,7 @@ pub(in crate::jobs) fn enter(
     }
     if releasing {
         let creation = Creation::read(r, id, modifier)?;
-        if r.controlling {
+        if IsMyControlObject(r) {
             cache.create(world, creation, r.resources.now_ms, true)?;
         } else {
             cache.pending = Some(creation);

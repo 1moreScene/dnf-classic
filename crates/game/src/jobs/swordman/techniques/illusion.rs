@@ -1,8 +1,12 @@
 //! 78EF8F、798D2D 和 78688B。状态 40 只在起手与收尾切换，连斩使用角色 1A。
+use crate::global::animation::GetCustomAni;
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::action_entry::ActionEntryEnvironment, numeric::truncate_i32,
-    random::interpolate_range,
 };
 use dnf_protocol::peer::{PassiveObjectPacket, SkillEffectPacket, StraightParticle};
 use dnf_pvf::particle::ParticleDocument;
@@ -57,7 +61,7 @@ impl Techniques {
                 illusion.count = 0;
                 illusion.step = 0;
                 illusion.finish = None;
-                illusion.pending = r.controlling.then_some(0x4e0e + MOTIONS[0] as u16);
+                illusion.pending = IsMyControlObject(r).then_some(0x4e0e + MOTIONS[0] as u16);
                 r.resources.play("SM_HOANYOUNG_START");
                 let sound = r.resources.weapon_sound(0);
                 r.resources.play(&sound);
@@ -72,14 +76,14 @@ impl Techniques {
                     0 => 0.85,
                     _ => 0.9,
                 };
-                r.resources.motions.attack.damage_bonus = damage - 100;
+                SetCurrentAttackBonusRate(&mut r.resources.motions.attack, damage - 100);
             }
             _ => anyhow::bail!("invalid illusion slash arguments"),
         }
         r.action.current_attack_skill = SKILL;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         basic::finish_motion(
             r,
@@ -116,7 +120,7 @@ impl Techniques {
                     skills: input.skills,
                     modifier: &mut input.environment.modifier,
                 };
-                res.motions.attack.damage_bonus = v.percent(SKILL, 0) - 100;
+                SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(SKILL, 0) - 100);
                 self.illusion.pending = c.controlling.then_some(20037);
                 res.play("SM_HOANYOUNG_FIN");
                 self.illusion.stage = 2;
@@ -125,7 +129,7 @@ impl Techniques {
                 && c.pause_kind != PauseKind::Full
                 && res.motions.motion_snapshot().is_some_and(|s| s.finished)
             {
-                queue.request(Action::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
             }
             return Ok(true);
         }
@@ -145,7 +149,7 @@ impl Techniques {
         };
         let (limit, power) = self.illusion.combo(now, kind, &mut v)?;
         if self.illusion.count >= limit - 1 {
-            queue.request(c.state, vec![1, power], 0, true, false);
+            AddSetStatePacketActiveObject(queue, c.state, vec![1, power], 0, true);
         } else {
             let next = (self.illusion.step + 1) % MOTIONS.len();
             self.illusion.change(res, next, true)?;
@@ -162,8 +166,7 @@ impl Illusion {
 
     /// 43F720 的整数插值，控制端和回放端使用同一份实时等级列与静态列。
     fn wave_values(v: &mut Values<'_>, power: i32) -> (i32, i32, u8) {
-        let value =
-            |a: i32, b: i32| truncate_i32(interpolate_range(a as f32, b as f32, power, 100));
+        let value = |a: i32, b: i32| GetUniformVelocity(a as f32, b as f32, power, 100);
         (
             value(v.percent(SKILL, 1), v.percent(SKILL, 2)) - 100,
             value(v.fixed(SKILL, 13), v.fixed(SKILL, 14)),
@@ -216,7 +219,7 @@ impl Illusion {
             modifier,
         };
         let mut pos = r.position();
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let now = r.resources.now_ms;
         let def = defs[&index].clone();
         if index == 20037 {
@@ -308,9 +311,9 @@ impl Illusion {
             skills: &r.skills,
             modifier,
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || self.received
-            || r.action.state.job::<State>() != Some(State::IllusionSlash)
+            || GetState(&r.action).job::<State>() != Some(State::IllusionSlash)
             || (h.index != 20037
                 && (self.finish.is_some() || h.index != 0x4e0e + MOTIONS[self.step] as u16))
             || v.rank(SKILL) <= 0
@@ -386,9 +389,7 @@ impl Illusion {
 
     /// 789FAF 指向角色目录下的运动 PTL，和 OBJ 下的显示粒子同名。
     pub(super) fn load(&mut self, a: &Archive) -> Result<()> {
-        self.wave = Some(Arc::new(ParticleDocument::parse_for_playback(
-            &a.read("character/swordman/particle/illusionslash.ptl")?,
-        )?));
+        self.wave = Some(Arc::new(crate::global::particle::GetParticleInfo(a, "character/swordman/particle/illusionslash.ptl")?));
         Ok(())
     }
 
@@ -406,12 +407,11 @@ impl Illusion {
         ensure!(elapsed > 0 && max > 0, "invalid illusion input period");
         let rate = truncate_i32(self.presses.len() as f64 * 1_000_000. / f64::from(elapsed));
         let col = kind.index() as i32 * 2 + 1;
-        let count = truncate_i32(interpolate_range(
+        let count = GetUniformVelocity(
             v.fixed(SKILL, col) as f32,
             v.fixed(SKILL, col + 1) as f32,
             rate,
-            max,
-        ));
+            max);
         Ok((
             count,
             ((i64::from(rate) * 100 / i64::from(max)).min(100)) as i32,
@@ -420,11 +420,8 @@ impl Illusion {
 
     /// 78688B 从 1A 取一个字节，替换主体并从第一帧重播，不再使用一次技能。
     fn change(&mut self, res: &mut CharacterResources, step: usize, local: bool) -> Result<()> {
-        let body = res
-            .motions
-            .body_motion(ActionMotion::Extra, MOTIONS[step])
-            .context("missing illusion body")?;
-        res.motions.select_body(Some(body))?;
+        let body = GetCustomAni(&res.motions, MOTIONS[step]).context("missing illusion body")?;
+        res.motions.setCurrentAnimation(Some(body))?;
         res.motions.seek_frame(0, res.now_ms)?;
         res.motions
             .change_speed(res.animation_percent, res.now_ms)?;
@@ -448,7 +445,7 @@ impl Illusion {
     ) -> Result<bool> {
         let step = usize::from(p.data[0]);
         if i32::from(p.skill) != SKILL
-            || r.action.state.job::<State>() != Some(State::IllusionSlash)
+            || GetState(&r.action).job::<State>() != Some(State::IllusionSlash)
             || self.finish.is_some()
             || step != (self.step + 1) % MOTIONS.len()
         {

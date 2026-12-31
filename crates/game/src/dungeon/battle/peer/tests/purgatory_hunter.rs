@@ -350,7 +350,7 @@ fn purgatory_hunter_spit() -> Result<()> {
                         assert!(guest.receive_native_throw(11, &p, &room.collision, now)?);
                         assert!(!guest.receive_native_throw(11, &p, &room.collision, now)?);
                         let o = guest.monsters[0].objects.instances.last().unwrap();
-                        assert!(!o.locally_controlled());
+                        assert!(!o.isMyControlObject());
                         let attack = o.attack.as_ref().unwrap();
                         assert_eq!(
                             (

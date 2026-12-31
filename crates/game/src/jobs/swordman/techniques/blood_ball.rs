@@ -1,10 +1,13 @@
 //! 786B41、786C26 以三项短坐标创建移动物件。血球抵达后才交付能力变化或恢复量。
+use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation, SetfRotateAngle};
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
     character::equipment_effects::Restore,
     jobs::player::StationaryEffect,
     numeric::truncate_i32,
-    random::{interpolate_curve, interpolate_range, next_time_random},
+    random::next_time_random,
 };
 use dnf_protocol::peer::SkillEffectPacket;
 
@@ -47,7 +50,7 @@ impl BloodBalls {
     }
     /// 639FF0、63A0C0 由物件控制端写入目标死亡一刻的三个短坐标。
     pub(crate) fn soul_kill(&mut self, r: &CharacterRuntime, [x, y, z]: [i32; 3], height: i32) {
-        if !r.controlling || r.hp.dead || self.remaining_souls <= 0 {
+        if !IsMyControlObject(r) || r.hp.dead || self.remaining_souls <= 0 {
             return;
         }
         let mut data = [0; 6];
@@ -66,7 +69,7 @@ impl BloodBalls {
 
     /// 786CF6..786DBD 的余量在创建时扣减，不等待回收。消息不得替别的施法者发球。
     pub(crate) fn receive_soul(&mut self, r: &CharacterRuntime, p: SkillEffectPacket<6>) -> bool {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || self.remaining_souls <= 0
             || p.skill != 87
@@ -99,7 +102,7 @@ impl BloodBalls {
         now: i32,
         list: impl Iterator<Item = [u16; 2]>,
     ) {
-        if !r.controlling || !r.common_skills.active(76) || r.hp.dead {
+        if !IsMyControlObject(r) || !r.common_skills.active(76) || r.hp.dead {
             self.last_scan = None;
             self.bleeding.clear();
             return;
@@ -120,7 +123,7 @@ impl BloodBalls {
         pos: [i32; 3],
         max_hp: i32,
     ) {
-        if !r.controlling || !r.common_skills.active(76) || !self.bleeding.remove(&id) {
+        if !IsMyControlObject(r) || !r.common_skills.active(76) || !self.bleeding.remove(&id) {
             return;
         }
         let mut v = Values {
@@ -162,7 +165,7 @@ impl BloodBalls {
 
     /// 786B41 非控制端不能借技能消息写入本地 HP。
     pub(crate) fn receive_heal(&mut self, r: &CharacterRuntime, p: SkillEffectPacket<10>) -> bool {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.skill != 76
             || r.network_identity != Some(p.identity)
@@ -210,11 +213,11 @@ impl BloodBalls {
 
 /// 43F720 的整数坐标插值。
 fn linear(a: i32, b: i32, t: i32, d: i32) -> i32 {
-    truncate_i32(interpolate_range(a as f32, b as f32, t, d))
+    GetUniformVelocity(a as f32, b as f32, t, d)
 }
 /// 4D9B30 的加速或减速曲线。
 fn curve(a: i32, b: i32, t: i32, d: i32, slow: bool) -> i32 {
-    truncate_i32(interpolate_curve(a as f32, b as f32, t, d, slow))
+    GetAccel(a as f32, b as f32, t, d, slow)
 }
 
 impl Techniques {
@@ -295,7 +298,7 @@ impl Techniques {
                         clip_ground: false,
                         variation: [0; 2],
                         path: e.path.clone(),
-                        animation: CNRDAnimation::new(e.animation.clip.clone(), b.start)?,
+                        animation: CreateAnimation(e.animation.clip.clone(), b.start)?,
                         mirrored: false,
                         position: b.origin,
                     });
@@ -305,8 +308,8 @@ impl Techniques {
             if b.reward == Reward::Soul {
                 // 63A1ED 以首段动画结束标志为准，跨帧时扣掉 AD8720 的原长。
                 let head = &mut b.effects[0].animation;
-                head.advance(now)?;
-                t = if head.finished {
+                ProcAnimation(head, now)?;
+                t = if IsEnd(head) {
                     if !b.launched {
                         b.launched = true;
                         r.resources.play("FLENSE_GET");
@@ -318,7 +321,7 @@ impl Techniques {
             }
             let (pos, alpha) = if let Reward::Heal(hp) = b.reward {
                 if t >= 1030 {
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         r.damage
                             .delayed
                             .push(Restore::new(true, false, hp, 0, 500, now));
@@ -356,11 +359,11 @@ impl Techniques {
                         };
                         if v.rank(87) > 0 {
                             let duration = v.fixed(87, 1);
-                            let change = dnf_pvf::equipment::ChangeStatus {
-                                kind: 1,
-                                percent: false,
-                                value: v.level(87, 2) as f32,
-                            };
+                            let change = crate::global::status::CreateChangeStatus(
+                                1,
+                                false,
+                                v.level(87, 2) as f32,
+                            );
                             // 783D08 和 578F40 的图像参数为零，回收仅叠加能力和独立期限。
                             r.common_skills
                                 .append_projection(87, now, duration, vec![change])
@@ -399,9 +402,9 @@ impl Techniques {
             };
             let first = fx.flying.len();
             for (n, e) in b.effects.iter_mut().enumerate() {
-                e.animation.advance(now)?;
+                ProcAnimation(&mut e.animation, now)?;
                 let creation = n == 0 && matches!(b.reward, Reward::Heal(_));
-                if creation && e.animation.finished {
+                if creation && IsEnd(&e.animation) {
                     continue;
                 }
                 if !creation {
@@ -428,9 +431,9 @@ impl Techniques {
                 tail.advance(pos);
                 for (slot, opacity, point, angle) in tail.rotated_samples() {
                     let e = &fx.animations[slot];
-                    let mut animation = CNRDAnimation::new(e.animation.clip.clone(), b.start)?;
-                    animation.advance(now)?;
-                    animation.rotation = angle;
+                    let mut animation = CreateAnimation(e.animation.clip.clone(), b.start)?;
+                    ProcAnimation(&mut animation, now)?;
+                    SetfRotateAngle(&mut animation, angle);
                     fx.flying.push((
                         StationaryEffect {
                             behind_body: false,

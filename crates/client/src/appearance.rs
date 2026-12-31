@@ -1,4 +1,5 @@
 //! 公共角色外观组合：从角色档案、服务端装备行、LAY 和 ANI 创建有序的独立播放实例。
+use dnf_game::global::animation::{CreateAnimation, ProcAnimation};
 use crate::{
     assets::{Assets, normalize},
     scene::Scene,
@@ -365,10 +366,9 @@ impl AppearanceMotion {
             assets,
         )?;
         if let Some(now) = dungeon_time {
-            let mut clock =
-                dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?, 0)?;
+            let mut clock = CreateAnimation(assets.game_animation(path)?, 0)?;
             clock.seek_elapsed(now, now)?;
-            clock.advance(now)?;
+            ProcAnimation(&mut clock, now)?;
             scene.sync_game_animation(id, &clock, false, 1.)?;
         } else {
             scene.use_game_animation(id, assets, false)?;
@@ -1052,9 +1052,7 @@ fn upgrade_weapon_layers() -> Result<()> {
         )?;
         motion.add(&mut scene, &mut assets, &actor, [320, 240], true, left)?;
         scene.advance(217);
-        let mut clock = dnf_game::animation::CNRDAnimation::new(
-            assets.game_animation(&motion.timing_path)?, 0,
-        )?;
+        let mut clock = CreateAnimation(assets.game_animation(&motion.timing_path)?, 0)?;
         clock.advance(217)?;
         let mut draw = |scene: &mut Scene, grade| -> Result<_> {
             assets.options.game.0[3] = grade;

@@ -57,18 +57,18 @@ fn force_motion_and_armor() -> Result<()> {
     let a = archive()?;
     let (_, chr) = Document::for_job(&a, 4)?;
     let mut p = actor(&a, 0, false, &[[67, 1]])?;
-    assert_eq!(force_table().combo, &[7, 6]);
+    assert_eq!(force_table().combo.0, &[7, 6]);
     for kind in 0..5 {
         p.change_weapon(&a, &chr, kind)?;
-        p.runtime.skill_effects.priest_13 = true;
+        p.runtime.resources.motions.setCarryWeapon(false);
         assert!(!force_active(&p.runtime));
-        p.runtime.skill_effects.priest_13 = false;
+        p.runtime.resources.motions.setCarryWeapon(true);
         assert!(force_active(&p.runtime));
         for i in 0..3 {
             state(&mut p, CharacterState::NormalAttack, &[i])?;
             let r = &mut p.runtime;
             assert_eq!(p.exorcist_mastery.stage, Some(i as usize));
-            let (motion, _) = r.resources.motions.current().context("驱魔震慑动作缺失")?;
+            let (motion, _) = r.resources.motions.getCurrentAnimation().context("驱魔震慑动作缺失")?;
             assert_eq!(motion.action, ActionMotion::Extra);
             assert_eq!(motion.index, 45 + i as usize);
             let atk = &r.resources.motions.attack;
@@ -523,7 +523,7 @@ fn equipped_types_and_empty_slot() -> Result<()> {
             p.change_weapon(&a, &chr, bonuses.weapon_index()?)?;
             bonuses.refresh_mastery(&mut p)?;
             bonuses.install_attacks(&mut p.runtime.resources);
-            assert_eq!(p.weapon_sub_type(), kind);
+            assert_eq!(p.getWeaponSubType(), kind);
             let mut attack = crate::attack::AttackInfo::default();
             let mastery = p.runtime.resources.weapon_mastery;
             mastery.install(&mut attack);

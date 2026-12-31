@@ -1,4 +1,5 @@
 //! CNGunnerSubWeaponBullet 的 +194 生命周期。火焰使用主体的碰撞帧，光晕仅绘制。
+use crate::global::animation::IsEnd;
 use super::{AttachedAnimation, EffectClip, PassiveObject};
 use anyhow::{Result, ensure};
 use dnf_pvf::Archive;
@@ -137,7 +138,7 @@ impl PassiveObject {
     pub(crate) fn follow_flame(&mut self, parent: [i32; 3]) {
         let point = self.position();
         if let Some(Bullet::Flame { offset, .. }) = self.sub_weapon.as_deref_mut() {
-            *offset = Some(crate::physics::RelativePosition::bind(point, parent));
+            *offset = Some(crate::global::motion::moveWithParent(point, parent));
         }
     }
     /// 67C210 的来源动作门只在退出时关闭，之后由火焰自身的末段负责注销。
@@ -210,7 +211,7 @@ impl PassiveObject {
                     *next = next.wrapping_add(*interval);
                 }
                 *firing &= alive;
-                let finished = self.animation.as_ref().is_some_and(|a| a.finished);
+                let finished = self.animation.as_ref().is_some_and(|a| IsEnd(a));
                 let new_phase = match *phase {
                     0 if finished => {
                         if *firing {

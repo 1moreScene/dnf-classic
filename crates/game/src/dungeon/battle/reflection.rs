@@ -1,4 +1,5 @@
 //! CNAIMonster 的受击事件先于 7ACDE1。按原槽反射已命中的独立 PTL 物件。
+use crate::global::attack::GetAttackType;
 use super::*;
 use crate::{
     action::Key,
@@ -93,7 +94,8 @@ impl Monster {
                 // 82D330 只反射物理攻击。50A585 在抽取前先排除了非 PTL 来源。
                 if !self.can_reflect_projectile()
                     || !object.as_ref().is_some_and(|o| {
-                        o.is_projectile() && o.attack.as_ref().is_some_and(|a| a.attack_type == 0)
+                        o.is_projectile()
+                            && o.attack.as_ref().is_some_and(|a| GetAttackType(a) == 0)
                     })
                 {
                     return Ok(false);

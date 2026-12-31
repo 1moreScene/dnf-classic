@@ -64,7 +64,7 @@ fn monster_packet(source: &PassiveObject, m: &MapMonster, position: [i16; 3]) ->
 fn apc_packet(source: &PassiveObject, a: &Apc, position: [i16; 3]) -> MapApcPacket {
     MapApcPacket {
         source: source.local_identity(),
-        index: a.info.monster_index,
+        index: a.getAICharacterIndex(),
         team: a.team,
         level: a.info.monster_level,
         uid: a.identity()[1],
@@ -264,7 +264,7 @@ impl Battle {
             });
         runtime.physics.axes[0].position = x as f32;
         runtime.physics.axes[1].position = y as f32;
-        actor.control(self.roster.host, self.roster.local);
+        actor.setMaster(self.roster.host, self.roster.local);
         self.target_registry.register(crate::action::Key::Character(actor.identity()));
         self.apcs.push(actors.remove(i));
         self.installed_hell_member();

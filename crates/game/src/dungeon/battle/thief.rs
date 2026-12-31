@@ -156,7 +156,7 @@ impl Monster {
         let target = self.live_target(player, party, apcs).map(|(_, p)| p);
         if let Some(t) = start {
             // 87BA22 在超时之前执行，408580 对 Y 使用场景纵深换算。
-            if target.is_some_and(|p| object_distance(self.position(), p) < 50) {
+            if target.is_some_and(|p| crate::global::motion::GetDistanceObject(self.position(), p, false) < 50) {
                 self.finish_thief_chase(now, false)?;
                 if party.controller {
                     self.start_native_slot(2, now)?;

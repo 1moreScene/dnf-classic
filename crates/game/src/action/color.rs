@@ -1,6 +1,7 @@
 //! AF20B8 的颜色附加对象和 AE331C 的动作着色都通过 AD7F30 设置主体 ANI。
+use crate::global::motion::GetUniformVelocity;
 use super::*;
-use crate::{numeric::truncate_i32, random::interpolate_range};
+use crate::random::interpolate_range;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ColorChange {
@@ -108,12 +109,11 @@ impl ColorEffect {
             return None;
         }
         let rgba = std::array::from_fn(|k| {
-            truncate_i32(interpolate_range(
+            GetUniformVelocity(
                 self.channels[0][k] as f32,
                 self.channels[1][k] as f32,
                 age,
-                self.change,
-            )) as u8
+                self.change) as u8
         });
         Some((
             rgba,

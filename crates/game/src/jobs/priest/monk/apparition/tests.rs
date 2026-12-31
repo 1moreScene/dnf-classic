@@ -21,7 +21,7 @@ fn archive() -> Result<Archive> {
 
 /// 由实际持有标志触发职业允许表重算。
 fn placed(p: &mut PlayerCharacter, yes: bool) -> Result<()> {
-    p.runtime.skill_effects.priest_13 = yes;
+    p.runtime.resources.motions.setCarryWeapon(!yes);
     p.runtime.refresh_availability(&CNPriest)
 }
 
@@ -289,12 +289,14 @@ fn hurricane_peers() -> Result<()> {
         let o = &mut p.objects.instances[0];
         assert_eq!(o.attached.len(), 5);
         let normal = o.attack.as_ref().unwrap().damage_rate_percent;
-        o.hurricane_contact(true, true, true);
+        use crate::combat::{hit_receive::AttackModifierPhase, target_kind::HitTarget};
+        let target = HitTarget::Monster(&[7, 8, 9]);
+        o.contact_modifiers(AttackModifierPhase::Before, target, |_| true);
         assert_eq!(
             o.attack.as_ref().unwrap().damage_rate_percent,
             normal * (u16::from_le_bytes([msg.data[6], msg.data[7]]) as f32 * 0.01)
         );
-        o.hurricane_contact(true, true, false);
+        o.contact_modifiers(AttackModifierPhase::After, target, |_| true);
         assert_eq!(o.attack.as_ref().unwrap().damage_rate_percent, normal);
         for t in [now + 160, now + 260] {
             p.objects.advance(t, p.runtime.position(), true)?;
@@ -462,7 +464,7 @@ fn corkscrew_by_skill() -> Result<()> {
             assert!(effect.path.ends_with("corkscrewmastery/hit.ani"));
             assert_eq!(effect.position, [490, p.runtime.position()[1].max(214), 41]);
             let base = if attack == 58 { 90. } else { 0. };
-            let angle = effect.animation.rotation.to_degrees() - base;
+            let angle = crate::global::math::ToDegree(effect.animation.rotation) - base;
             assert!((-20.001..=19.001).contains(&angle));
             assert!((angle - angle.round()).abs() < 0.001);
         }
@@ -602,6 +604,6 @@ fn interrupted_and_changed_room() -> Result<()> {
     assert_eq!(p.runtime.action.state, CharacterState::Standing);
     p.clear_object_effects()?;
     assert!(!p.runtime.common_skills.active(BOXER));
-    assert!(!p.runtime.skill_effects.priest_13);
+    assert!(p.runtime.resources.motions.isCarryWeapon());
     Ok(())
 }

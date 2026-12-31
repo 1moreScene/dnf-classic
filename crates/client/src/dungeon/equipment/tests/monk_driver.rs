@@ -98,7 +98,7 @@ fn monk_driver_udp() -> Result<()> {
                 }
                 let remote = &peer.others[0].active.player.runtime;
                 assert_eq!(
-                    p.runtime.skill_effects.priest_13, remote.skill_effects.priest_13,
+                    !p.runtime.resources.motions.isCarryWeapon(), !remote.resources.motions.isCarryWeapon(),
                     "{weapon} {now}"
                 );
             }
@@ -123,10 +123,10 @@ fn monk_driver_udp() -> Result<()> {
                 for target in [&*local, &room.others[0].active] {
                     let field = (base < 24100 && change == 11).then_some(amount);
                     if target.actor_id == 9 {
-                        assert_eq!(target.player.runtime.skill_effects.priest_13, base < 24100);
+                        assert_eq!(!target.player.runtime.resources.motions.isCarryWeapon(), base < 24100);
                         technical::driver_speed(target, initial, 10, field)?;
                     } else {
-                        assert!(!target.player.runtime.skill_effects.priest_13);
+                        assert!(target.player.runtime.resources.motions.isCarryWeapon());
                         technical::driver_speed(target, ally_initial, 0, field)?;
                     }
                     let rows = room
@@ -150,7 +150,7 @@ fn monk_driver_udp() -> Result<()> {
                 for level in [11, 10] {
                     for target in [&mut owner, &mut peer.others[0].active] {
                         target.install_details(&a.pvf, &c, &outfit, true)?;
-                        assert!(target.player.runtime.skill_effects.priest_13);
+                        assert!(!target.player.runtime.resources.motions.isCarryWeapon());
                         technical::driver_speed(target, initial, level, field)?;
                     }
                     technical::driver_speed(&teammate, ally_initial, 0, field)?;

@@ -1,4 +1,6 @@
 //! 811330、83BD40、7F4620。召唤模板只保存原字段，个人计时与成员保留在各自的附加对象中。
+use crate::global::animation::{GetAnimationFrameIndex, ProcAnimation};
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::character::{
     equipment_effects::{AuraActor, Restore, scan_members},
@@ -60,11 +62,7 @@ pub(super) struct Instance {
 
 /// 4770B0 和 5E5770 都写入原有的能力种类、百分比标志及浮点值。
 fn change(kind: i32, percent: bool, value: i32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        percent,
-        value: value as f32,
-    }
+    crate::global::status::CreateChangeStatus(kind, percent, value as f32)
 }
 
 impl Monster {
@@ -130,7 +128,9 @@ impl Monster {
     ) {
         let State::Attack(i) = self.state else { return };
         let id = self.info.monster_index;
-        if self.hp <= 0 || self.animation.frame.unwrap_or_default() < if id == 901 { 4 } else { 3 }
+        if self.hp <= 0
+            || GetAnimationFrameIndex(&self.animation).unwrap_or_default()
+                < if id == 901 { 4 } else { 3 }
         {
             return;
         }
@@ -162,10 +162,11 @@ impl Monster {
                     s.armed = true;
                     return;
                 };
-                let Some(sandor) = master.runtime.skills.skills.get(&44) else {
+                let Some(sandor) = GetSkill(&master.runtime.skills, 44) else {
                     return;
                 };
-                let percent = sandor.level_data(
+                let percent = GetLevelData(
+                    sandor,
                     11,
                     sandor.level,
                     Some(&mut master.skill_environment.modifier.clone()),
@@ -234,7 +235,7 @@ impl Monster {
             }
             // E69BFC +18 → 5BF5B0 → 577B40 在前景直接推进并绘制 +8C，直到附加注销。
             for (sub, _) in &mut s.layers {
-                sub.clock.advance(now)?;
+                ProcAnimation(&mut sub.clock, now)?;
             }
         }
         Ok(())

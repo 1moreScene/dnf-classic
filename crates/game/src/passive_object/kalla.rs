@@ -1,4 +1,7 @@
 //! CNKallaShadow 的命中通知与 CNKallaFire 的附身、直击和动画。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetSkillLevel;
 use super::*;
 use crate::character::{
     action_entry::ActionMotion, movement::MovementDirection, runtime::CharacterRuntime,
@@ -65,7 +68,7 @@ impl CharacterRuntime {
         bounds: CollisionBox,
         position: [i32; 3],
     ) {
-        if !self.controlling {
+        if !IsMyControlObject(self) {
             return;
         }
         let (right, shadow) = if let Some(o) = object {
@@ -74,8 +77,8 @@ impl CharacterRuntime {
             };
             (o.motion.right, Some(*params))
         } else {
-            if self.action.state.job::<SwordmanState>() != Some(SwordmanState::Kalla)
-                || !self.skills.skills.get(&82).is_some_and(|s| s.level > 0)
+            if GetState(&self.action).job::<SwordmanState>() != Some(SwordmanState::Kalla)
+                || GetSkillLevel(&self.skills, 82) <= 0
                 || !self
                     .resources
                     .current_motion()
@@ -83,7 +86,10 @@ impl CharacterRuntime {
             {
                 return;
             }
-            (self.resources.facing == MovementDirection::Right, None)
+            (
+                GetDirection(&self.resources) == MovementDirection::Right,
+                None,
+            )
         };
         let [x, _, z] = bounds.center();
         self.kalla_contacts.push(Contact {
@@ -152,7 +158,7 @@ impl ObjectWorld {
         let (Some(def), Some(owner)) = (def, r.network_identity) else {
             return Ok(false);
         };
-        if r.controlling || !r.skills.skills.get(&82).is_some_and(|s| s.level > 0) {
+        if IsMyControlObject(r) || GetSkillLevel(&r.skills, 82) <= 0 {
             return Ok(false);
         }
         let p = StationaryObjectPacket::<7>::decode_body(body)?;
@@ -253,7 +259,7 @@ impl PassiveObject {
             as usize
             & 1;
         self.contact_effects
-            .push(clips[i].place(now, self.position(), self.motion.right)?);
+            .push(clips[i].CreatePooledObject(now, self.position(), self.motion.right)?);
         self.class_emitted = true;
         Ok(())
     }
@@ -273,7 +279,7 @@ impl PassiveObject {
             return None;
         }
         let [x, y, z] = self.position();
-        Some(CollisionBox::from_bounds([x, y, z, 0, 0, 0]))
+        Some(crate::global::attack::GetBoundRect(x, y, z))
     }
 
     /// 646960 跟随目标，646DB3 按间隔开放一次直击。主层及后两层分别重启，不复用上次的时钟。
@@ -326,26 +332,26 @@ impl PassiveObject {
         }
         let looping = target.is_some() && *remaining > 0;
         let body = self.animation.as_mut().context("missing Kalla fire ANI")?;
-        if !self.class_emitted && body.frame.is_some_and(|n| n >= 5) {
+        if !self.class_emitted && GetAnimationFrameIndex(body).is_some_and(|n| n >= 5) {
             self.class_emitted = true;
             for clip in &clips[1..] {
                 self.attached.push(clip.start(now, 0.)?);
             }
         }
-        if body.finished {
+        if IsEnd(body) {
             if !looping && !*due {
                 return self.destroy();
             }
             if looping {
-                body.restart(now)?;
-                body.advance(now)?;
-                self.attached.retain(|a| a.layer != 1);
+                Rewind(body, now)?;
+                ProcAnimation(body, now)?;
+                AttachedAnimation::removeLayerAnimation(&mut self.attached, 1);
                 self.attached.push(clips[0].start(now, 0.)?);
                 self.attached.sort_by_key(|a| a.layer);
             }
         }
-        if self.class_emitted && looping && !self.attached.iter().any(|a| a.layer == 2) {
-            self.attached.retain(|a| a.layer != 3);
+        if self.class_emitted && looping && AttachedAnimation::getLayerAnimation(&self.attached, 2).is_none() {
+            AttachedAnimation::removeLayerAnimation(&mut self.attached, 3);
             for clip in &clips[1..] {
                 self.attached.push(clip.start(now, 0.)?);
             }
@@ -401,9 +407,9 @@ mod tests {
     fn data(p: &mut PlayerCharacter) -> Vec<u8> {
         let s = &p.runtime.skills.skills[&82];
         let m = &mut p.skill_environment.modifier;
-        let mut out = vec![s.level_data(5, s.level, Some(m)) as u8];
-        out.extend((s.level_data(6, s.level, Some(m)) as u16).to_le_bytes());
-        out.extend(s.fixed_damage(7, Some(m)).to_le_bytes());
+        let mut out = vec![crate::global::skill::GetLevelData(s, 5, s.level, Some(m)) as u8];
+        out.extend((crate::global::skill::GetLevelData(s, 6, s.level, Some(m)) as u16).to_le_bytes());
+        out.extend(crate::global::skill::GetPower(s, 7, Some(m)).to_le_bytes());
         out
     }
 
@@ -424,8 +430,7 @@ mod tests {
             let data = data(&mut p);
             let params = Parameters::parse(&data)?;
             let shadow = Arc::new(ObjectDefinition::load(&a, index)?);
-            let attack = p.runtime.skills.skills[&82]
-                .fixed_damage(1, Some(&mut p.skill_environment.modifier));
+            let attack = crate::global::skill::GetPower(&p.runtime.skills.skills[&82], 1, Some(&mut p.skill_environment.modifier));
             p.objects
                 .create_at_level(shadow.clone(), [390., 180., 50.], true, 0, attack)?;
             let mut obj = p.objects.instances.pop().unwrap();

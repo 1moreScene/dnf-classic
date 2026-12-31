@@ -1,10 +1,13 @@
 //! 600AF0、600C10 的狙击准星与独立命中物件。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation};
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::object::GetYPos;
 use super::*;
 use crate::{
     character::movement::MovementDirection as Direction,
     numeric::truncate_i32,
     physics::MotionAxis,
-    random::{interpolate_curve, interpolate_range},
+    random::interpolate_curve,
     world::CNRDMap,
 };
 
@@ -347,7 +350,7 @@ impl PassiveObject {
             if !self.class_emitted
                 && let Some(map) = map
             {
-                let y = self.position()[1];
+                let y = GetYPos(self);
                 if let Some(ani) = &mut self.animation {
                     for frame in &mut Arc::make_mut(&mut ani.clip).frames {
                         project(&mut frame.attack_boxes, h.step, y, map.rows() as i32 * 12);
@@ -359,7 +362,7 @@ impl PassiveObject {
                 && self
                     .animation
                     .as_ref()
-                    .and_then(|a| a.frame)
+                    .and_then(|a| GetAnimationFrameIndex(a))
                     .is_some_and(|f| f >= 4)
             {
                 self.class_sound(
@@ -372,7 +375,7 @@ impl PassiveObject {
                 );
                 self.visual_index = 2;
             }
-            if control && self.attached.first().is_none_or(|a| a.clock.finished) {
+            if control && self.attached.first().is_none_or(|a| IsEnd(&a.clock)) {
                 self.destroy()?;
             }
             return Ok(true);
@@ -385,23 +388,23 @@ impl PassiveObject {
         };
         if let Some((_, layers)) = &mut s.shot {
             for layer in layers {
-                layer.clock.advance(now)?;
+                ProcAnimation(&mut layer.clock, now)?;
             }
         }
         let age = now.wrapping_sub(self.last_class_reset);
         let mut next = None;
         let arc = |h: i32, t: i32, n: i32| {
             if t <= n / 2 {
-                truncate_i32(interpolate_curve(0., h as f32, t, n / 2, true))
+                GetAccel(0., h as f32, t, n / 2, true)
             } else {
-                truncate_i32(interpolate_curve(h as f32, 0., t - n / 2, n / 2, false))
+                GetAccel(h as f32, 0., t - n / 2, n / 2, false)
             }
         };
         match self.received_state {
             Some(2) => {
                 let [dx, dy, ms] = d.appear;
                 self.motion.position[0] =
-                    (s.origin[0] - truncate_i32(interpolate_range(dx as f32, 0., age, ms))) as f32;
+                    (s.origin[0] - GetUniformVelocity(dx as f32, 0., age, ms)) as f32;
                 self.motion.position[1] = (s.origin[1] - arc(dy, age, ms)) as f32;
                 if age >= ms {
                     next = Some(1);
@@ -422,10 +425,9 @@ impl PassiveObject {
             }
             Some(5) => {
                 let [dy, delay, time] = d.vanish;
-                self.motion.position[1] = (s.origin[1]
-                    + truncate_i32(interpolate_range(0., dy as f32, age - delay, time)))
-                    as f32;
-                s.alpha = truncate_i32(interpolate_range(255., 0., age - delay, time)) as u8;
+                self.motion.position[1] =
+                    (s.origin[1] + GetUniformVelocity(0., dy as f32, age - delay, time)) as f32;
+                s.alpha = GetUniformVelocity(255., 0., age - delay, time) as u8;
                 if age >= delay + time && control {
                     self.destroy()?;
                 }

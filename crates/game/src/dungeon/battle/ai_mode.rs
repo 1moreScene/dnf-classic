@@ -1,4 +1,6 @@
 //! 50B180、5009D0 和 5086C0 的公共 AI 模式；动作状态与移动模式分别保存。
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::IsBoss;
 use super::*;
 mod goblin;
 mod pursuit;
@@ -98,7 +100,7 @@ pub(super) fn source_follow(mode:i32,state:u8,target:bool,sight:i32,distance:Opt
 
 /// 5086C0 的模式25以当前点选方向，但十像素停止门比较保存的起点与终点。
 pub(super) fn destination_axes(origin:[i32;2],goal:[i32;2],here:[i32;2])->[i32;2] {
-    std::array::from_fn(|i|if origin[i].wrapping_sub(goal[i]).wrapping_abs()<11 {0}
+    std::array::from_fn(|i|if crate::global::math::Abs(origin[i].wrapping_sub(goal[i]))<11 {0}
         else if here[i]<goal[i] {1}else{-1})
 }
 
@@ -220,7 +222,7 @@ impl Monster {
     /// 50B180 只做基础模式转移，具体怪物的 +60C 策略随后继续读取同一实例字段。
     pub(super) fn advance_native_ai_mode_base(&mut self,target:bool,now:i32)->Result<()> {
         self.native_ai_mode.active=true;
-        let distance=self.native_active_source().map(|s|object_distance(self.position(),s.position));
+        let distance=self.native_active_source().map(|s|crate::global::motion::GetDistanceObject(self.position(),s.position, false));
         if self.rx78.is_none() && source_follow(self.native_ai_mode.mode,self.state_packet().state,target,self.sight.unwrap_or(0),distance) {
             return self.change_native_ai_mode(24,now)
         }
@@ -230,8 +232,15 @@ impl Monster {
     }
 
     /// 500D20 按普通/领主标志初始化；其显式局部随机返回被丢弃，不改共享全局序列。
-    pub(super) fn initialize_native_ai_mode(&mut self,now:i32)->Result<()> {
-        self.change_native_ai_mode(if crate::combat::is_boss(self.info.monster_type){15}else{13},now)
+    pub(super) fn initialize_native_ai_mode(&mut self, now: i32) -> Result<()> {
+        self.change_native_ai_mode(
+            if IsBoss(self.info.monster_type) {
+                15
+            } else {
+                13
+            },
+            now,
+        )
     }
 
     /// 501A10 只改变横轴，地图最右边界取原图宽；边界内保留调用者的停止输入。
@@ -274,7 +283,7 @@ impl Monster {
 
     /// 50B1D3/508F23 以原视野的一半和对象公共平面距离作严格比较。
     fn outside_source_distance(&self,source:[i32;3])->bool {
-        f64::from(self.sight.unwrap_or(0))*0.5<f64::from(object_distance(self.position(),source))
+        f64::from(self.sight.unwrap_or(0))*0.5<f64::from(crate::global::motion::GetDistanceObject(self.position(),source, false))
     }
 
     /// 50634B 只在寻路目标为敌方时比较好战性，500990 豁免的模式不取随机数。
@@ -337,12 +346,20 @@ impl Monster {
             11=>target.map_or([0;2],|p| [if self.position()[0]<p[0] {1} else {-1},0]),
             23 if self.rx78.is_some()=>[if self.right {1} else {-1},0],
             // 7CBE37 反转的是 +E8 当前运动方向，原地受阻时仍为 4。
-            21 if self.rx78.is_some()=>{
-                let [x,_]=crate::character::ground_motion::ground_velocity_directions(self.walking_velocity);
-                let dx=match x.opposite() {
-                    MovementDirection::Right=>{self.right=true;1},
-                    MovementDirection::Left=>{self.right=false;-1},
-                    _=>0,
+            21 if self.rx78.is_some() => {
+                let [x, _] = crate::character::ground_motion::ground_velocity_directions(
+                    self.walking_velocity,
+                );
+                let dx = match GetOppositeDirection(x) {
+                    MovementDirection::Right => {
+                        self.right = true;
+                        1
+                    }
+                    MovementDirection::Left => {
+                        self.right = false;
+                        -1
+                    }
+                    _ => 0,
                 };
                 [dx,if roll()%2==0 {1} else {-1}]
             },

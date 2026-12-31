@@ -24,7 +24,7 @@ fn noirpera_fighter_ai_natural_actions()->Result<()> {
         let info=MapMonster {prefix:0,list_index:0,monster_unique_id:10000,monster_index:index,
             monster_level:scripts.character.profile.identity.level,monster_type:5,is_box_monster:0,box_index:0};
         let mut actor=Apc::from_scripts(&pvf,&catalog,&rules,scripts,info,[300,300,0],100,0)?;
-        actor.control(11,11);actor.player.runtime.damage.clock=||0;
+        actor.setMaster(11,11);actor.player.runtime.damage.clock=||0;
         actor.player.update(0,&Default::default(),Some(&collision))?;
         for id in &cool {
             actor.player.runtime.skills.start_cool_time(*id,crate::skill::CoolTimeRequest {level:-1,multiplier:1.,duration_override_ms:None,now_ms:0},
@@ -75,7 +75,7 @@ fn noirpera_fighter_super_armor_actual_room()->Result<()> {
     let info=MapMonster{prefix:0,list_index:0,monster_unique_id:10000,monster_index:5609,
         monster_level:scripts.character.profile.identity.level,monster_type:5,is_box_monster:0,box_index:0};
     let mut a=Apc::from_scripts(&pvf,&catalog,&rules,scripts,info,[300,300,0],100,0)?;
-    a.control(11,11);
+    a.setMaster(11,11);
     a.player.receive_state(&StateRequest{state:CharacterState::Buff,arguments:vec![20],priority:1,sent:false})?;
     let mut now=0;
     while a.player.runtime.action.state==CharacterState::Buff {

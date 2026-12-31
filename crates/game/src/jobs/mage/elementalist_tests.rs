@@ -97,10 +97,10 @@ fn elementalist_cast_vectors() -> Result<()> {
             .with_context(|| format!("cast {id}"))?;
         assert_eq!(p.runtime.casting.unwrap().skill, id);
         if expected.len() == 12 {
-            assert!(!p.runtime.skills.skills[&id].is_in_cool_time(10));
+            assert!(!p.runtime.skills.skills[&id].isInCoolTime(10));
             enter(&mut p, CharacterState::Knockback, vec![4, 100, 0, 0, 1000])?;
             assert!(
-                p.runtime.skills.skills[&id].is_in_cool_time(10),
+                p.runtime.skills.skills[&id].isInCoolTime(10),
                 "interrupt {id}"
             );
         }
@@ -190,7 +190,7 @@ fn elementalist_mobile_charge_inputs() -> Result<()> {
             assert_eq!((mobile, full), (!early, !early));
             assert_eq!(p.runtime.casting.unwrap().phase, CastingPhase::Casting);
             assert_eq!(p.modify_damage_percent(79), 79);
-            assert!(p.runtime.skills.skills[&26].is_in_cool_time(p.runtime.resources.now_ms));
+            assert!(p.runtime.skills.skills[&26].isInCoolTime(p.runtime.resources.now_ms));
             assert_eq!(
                 p.objects
                     .instances
@@ -409,7 +409,7 @@ fn elementalist_weapons_mastery() -> Result<()> {
         )?;
         assert_eq!(attrs.action_speed("[cast speed]")?, before + 250);
         p.apply_growth_attributes(attrs)?;
-        assert_eq!(p.weapon_sub_type(), kind as i32);
+        assert_eq!(p.getWeaponSubType(), kind as i32);
         for &[skill, _, command, mp, cool] in costs.iter().filter(|v| v[1] == kind as i32) {
             let s = p.runtime.skills.skills.get_mut(&skill).unwrap();
             let mut owner = p.skill_environment.owner();

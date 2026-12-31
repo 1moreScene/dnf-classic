@@ -1,4 +1,6 @@
 //! 石巨人的 +168、+60C、+194 与 +238。控制端负责请求，附层和属性按实例更新。
+use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation};
+use crate::global::attack::GetAttackType;
 use super::*;
 use crate::action::Key;
 use dnf_protocol::peer::SummonPacket;
@@ -101,7 +103,7 @@ impl Parameters {
             76 | 78 => Some("Particle/GreateStonePiece.ptl"),
             _ => None,
         }
-        .map(|name| crate::particle_scene::GraphicSource::load(pvf, &relative(path, name)?))
+        .map(|name| crate::global::particle::CreateParticleCreater(pvf, &relative(path, name)?))
         .transpose()?;
         Ok(Some(Arc::new(Self {
             ints,
@@ -270,7 +272,7 @@ impl Monster {
         if self.golem.is_none() || matches!(id, 75 | 76 | 78) {
             return self.knight_damage_percent(attack);
         }
-        let rate = match (id, attack.attack_type) {
+        let rate = match (id, GetAttackType(attack)) {
             (33 | 61123, 0) => 0.7f32,
             (32 | 34 | 61124, 0) => 0.6f32,
             _ => 1.,
@@ -287,7 +289,7 @@ impl Monster {
             return;
         }
         let offset = match self.info.monster_index {
-            75 => match (self.state, self.animation.frame) {
+            75 => match (self.state, GetAnimationFrameIndex(&self.animation)) {
                 (State::Attack(_), Some(1..=4)) => 70,
                 (State::Attack(_), Some(5)) => 150,
                 (State::Attack(_), Some(6)) => 200,
@@ -333,9 +335,9 @@ impl Monster {
             .independent_layers
             .iter()
             .map(|(i, clip)| {
-                let mut clock = CNRDAnimation::new(clip.clone(), now)?;
+                let mut clock = CreateAnimation(clip.clone(), now)?;
                 clock.set_speed(self.animation.speed_percent)?;
-                clock.advance(now)?;
+                ProcAnimation(&mut clock, now)?;
                 Ok((*i, clock))
             })
             .collect::<Result<Vec<_>>>()?;
@@ -392,15 +394,15 @@ impl Monster {
         let mut changed = false;
         let mut weapon = None;
         for (index, clock) in &mut g.tracks {
-            let previous = clock.frame;
+            let previous = GetAnimationFrameIndex(clock);
             clock.seek_elapsed(elapsed, now)?;
-            clock.advance(now)?;
-            changed |= previous != clock.frame;
+            ProcAnimation(clock, now)?;
+            changed |= previous != GetAnimationFrameIndex(clock);
             if let Some(slot) = self.data.motion(self.state).equipment_slots[*index]
                 && dnf_pvf::equipment::TYPES[slot] == "[weapon]"
                 && !self.removed_equipment.contains(&slot)
             {
-                weapon = clock.frame;
+                weapon = GetAnimationFrameIndex(clock);
             }
         }
         if changed {
@@ -464,7 +466,7 @@ impl Monster {
             }
             if party.controller
                 && self.golem.as_ref().unwrap().terminal
-                && self.animation.finished
+                && IsEnd(&self.animation)
                 && matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
             {
                 let def = self.data.attack_motion.stationary[&30055].clone();
@@ -495,7 +497,7 @@ impl Monster {
             }
         }
         let frame = if self.golem.as_ref().unwrap().tracks.is_empty() {
-            self.animation.frame
+            GetAnimationFrameIndex(&self.animation)
         } else {
             self.advance_weapon_layers(now)?
         };
@@ -638,7 +640,7 @@ impl Monster {
                 }
                 return Ok(true);
             }
-            if self.animation.finished
+            if IsEnd(&self.animation)
                 && matches!(self.state,State::Attack(i) if self.data.skills[i].index==1)
             {
                 self.switch(State::Custom(0), now)?;
@@ -651,7 +653,7 @@ impl Monster {
                 State::Waiting | State::Moving | State::Custom(0) | State::Attack(_)
             )
         {
-            if matches!(self.state, State::Attack(_)) && !self.animation.finished {
+            if matches!(self.state, State::Attack(_)) && !IsEnd(&self.animation) {
                 return Ok(true);
             }
             if self.state != State::Custom(0) {
@@ -668,7 +670,7 @@ impl Monster {
             let g = self.golem.as_mut().unwrap();
             if age > g.next_check {
                 g.next_check = age + p.ints[1];
-                if control::distance(g.origin, self.position.map(|v| v as i32)) > g.distance {
+                if crate::global::motion::GetDistanceObject(g.origin, self.position.map(|v| v as i32), false) > g.distance {
                     self.switch(State::Attack(0), now)?;
                     return Ok(true);
                 }

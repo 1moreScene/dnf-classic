@@ -298,7 +298,8 @@ fn witch_gravity_duel() -> Result<()> {
             .shock_contact(id, t.runtime.position(), t.runtime.height)
             .context("missing 23047 contact")?;
         let identity = source.local_identity();
-        let hit = hit::contact_packet(&mut p, identity, id, contact, false);
+        let hit =
+            crate::global::network::SendHitObjectPacketWithNoStuck(&mut p, identity, id, contact);
         let lift = p
             .skill_source()
             .gravity_launch(t.runtime.resources.attributes.weight)?;

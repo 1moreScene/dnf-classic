@@ -186,7 +186,7 @@ impl Scene {
                     [x - 23, y - 32],
                     SpriteStyle {
                         effect: 2,
-                        rgba: [255, 255, 255, alpha],
+                        rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                         ..Default::default()
                     },
                 );
@@ -255,7 +255,7 @@ impl Scene {
                     &assets.sprite(path, frame)?,
                     position,
                     SpriteStyle {
-                        rgba: [255, 255, 255, alpha],
+                        rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                         ..Default::default()
                     },
                 );

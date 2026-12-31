@@ -1,4 +1,9 @@
 //! 7111A2 → 72A510 的角色附加对象。5D1E80 只写入六条武器轨迹，没有攻击框和对象编号。
+use crate::global::animation::{
+    GetCurrentAnimation, GetFrameStartTime, ProcAnimation, Rewind, SetfRotateAngle,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetDirection;
 use super::*;
 use crate::animation::CNRDAnimation;
 
@@ -21,12 +26,7 @@ impl Key {
         let mut k = *path.get(n.checked_sub(1)?)?;
         if let Some(next) = path.get(n).filter(|_| k.tween) {
             let (elapsed, total) = (now - k.time, next.time - k.time);
-            k.alpha = truncate_i32(interpolate_range(
-                k.alpha as f32,
-                next.alpha as f32,
-                elapsed,
-                total,
-            ));
+            k.alpha = GetUniformVelocity(k.alpha as f32, next.alpha as f32, elapsed, total);
             for (i, out) in k.position.iter_mut().enumerate() {
                 let (a, b) = (*out as f32, next.position[i] as f32);
                 *out = truncate_i32(
@@ -85,14 +85,15 @@ impl Guns {
 
     /// 5D1E80 在每一段 33 的入口重新抽取自转周期。AD6F00 从这一段已安装攻速的主体累计帧时长。
     pub(super) fn start(&mut self, part: usize, r: &mut CharacterRuntime) -> Result<()> {
-        let (_, body) = r
-            .resources
-            .motions
-            .current()
-            .context("missing Desperado motion")?;
-        self.animation.restart(r.resources.now_ms)?;
-        self.animation.advance(r.resources.now_ms)?;
-        self.build(part, |f| body.frame_time_ms(f), || r.damage.random_value());
+        let (_, body) =
+            GetCurrentAnimation(&r.resources.motions).context("missing Desperado motion")?;
+        Rewind(&mut self.animation, r.resources.now_ms)?;
+        ProcAnimation(&mut self.animation, r.resources.now_ms)?;
+        self.build(
+            part,
+            |f| GetFrameStartTime(body, f),
+            || r.damage.random_value(),
+        );
         Ok(())
     }
 
@@ -100,7 +101,7 @@ impl Guns {
     fn build(&mut self, part: usize, frame: impl Fn(i32) -> i32, mut random: impl FnMut() -> u32) {
         for t in &mut self.tracks {
             t.points.clear();
-            t.period = truncate_i32(interpolate_range(150., 250., (random() % 99) as i32, 100));
+            t.period = GetUniformVelocity(150., 250., (random() % 99) as i32, 100);
         }
         let high = [500, 480, 470, 490];
         if part == 0 {
@@ -148,7 +149,7 @@ impl Guns {
                     },
                     Key::end(a + 300),
                 ]);
-                t.period = truncate_i32(interpolate_range(500., 700., (random() % 99) as i32, 100));
+                t.period = GetUniformVelocity(500., 700., (random() % 99) as i32, 100);
             }
             let b = frame(3);
             if part == 1 {
@@ -211,12 +212,12 @@ impl PlayerCharacter {
         behind: bool,
     ) -> impl Iterator<Item = (usize, [i32; 3], &'static str, CNRDAnimation, bool)> + '_ {
         let now = ChargeTime::elapsed(&self.runtime.resources);
-        let sign = if self.runtime.resources.facing == MovementDirection::Right {
+        let sign = if GetDirection(&self.runtime.resources) == MovementDirection::Right {
             1
         } else {
             -1
         };
-        self.desperado
+        self.gunner_actions.desperado
             .iter()
             .filter(|s| matches!(s.stage, Stage::Ready(_)))
             .flat_map(move |s| {
@@ -228,7 +229,10 @@ impl PlayerCharacter {
                     }
                     let [a, b, c] = s.origin;
                     let mut clock = s.guns.animation.clone();
-                    clock.rotation = interpolate_range(0., 6.28, now % t.period, t.period) as f32;
+                    SetfRotateAngle(
+                        &mut clock,
+                        interpolate_range(0., 6.28, now % t.period, t.period) as f32,
+                    );
                     clock.alpha_override = Some(key.alpha as u8);
                     Some((i, [a + sign * x, b + y, c + z], GUN, clock, key.red))
                 })

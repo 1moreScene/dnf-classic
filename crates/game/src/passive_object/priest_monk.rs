@@ -1,7 +1,13 @@
 //! 615A65、615A9F 的定点物件。幻影仅在指定受体走 4FAF50，飓风保留 OBJ 的普通碰撞。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager, SetCurrentAttackeHitStunTime};
+use crate::global::animation::{GetAniFrameNumber, SetAnimationCurrentTimeByFrame};
+use crate::global::attack::{
+    GetCurrentAttackeDamageAct, SetCurrentAttackBonusRate, SetCurrentAttackDirection,
+    SetCurrentAttackPower, SetCurrentAttackeDamageAct, SetCurrentAttacknBackForce,
+    SetCurrentAttacknUpForce,
+};
 use super::*;
 use crate::{
-    character::equipment_effects::object_distance,
     collision::CollisionBox,
     interval_timer::IntervalTimer,
     particle_scene::{GraphicSource, ParticleScene},
@@ -66,7 +72,7 @@ impl HurricaneResources {
     pub(crate) fn load(a: &Archive, sd: &dnf_pvf::sd::Document) -> Result<Arc<Self>> {
         let owner = "passiveobject/character/priest/hurricaneofjudgement.obj";
         let source = |n| {
-            GraphicSource::load(
+            crate::global::particle::CreateParticleCreater(
                 a,
                 &format!("passiveobject/character/priest/particle/hurricaneofjudgement{n}.ptl"),
             )
@@ -92,7 +98,7 @@ impl HurricaneResources {
                 )?,
                 AttachedClip::load(a, owner, "animation/hurricaneofjudgement/dustup.ani", 0, 3)?,
             ],
-            dust_move: GraphicSource::load(a, "common/commoneffect/particle/dustmove.ptl")?,
+            dust_move: crate::global::particle::CreateParticleCreater(a, "common/commoneffect/particle/dustmove.ptl")?,
             sources: [source(1)?, source(2)?, source(3)?],
             turn_ms,
             retarget,
@@ -135,19 +141,26 @@ impl PassiveObject {
             "invalid shadow attack queue"
         );
         let atk = self.attack.as_mut().context("missing ShadowBoxerHit ATK")?;
-        atk.damage = hit.strikes[0].0 as f32;
-        atk.damage_bonus = i32::from(hit.strikes[0].1);
-        atk.damage_reaction = if hit.react { source.damage_reaction } else { 0 };
-        atk.push_aside = source.push_aside;
-        atk.lift_up = source.lift_up;
+        SetCurrentAttackPower(atk, hit.strikes[0].0 as f32);
+        SetCurrentAttackBonusRate(atk, i32::from(hit.strikes[0].1));
+        SetCurrentAttackeDamageAct(
+            atk,
+            if hit.react {
+                GetCurrentAttackeDamageAct(source)
+            } else {
+                0
+            },
+        );
+        SetCurrentAttacknBackForce(atk, source.push_aside);
+        SetCurrentAttacknUpForce(atk, source.lift_up);
         atk.knuck_back = source.knuck_back;
         atk.bounce = source.bounce;
         atk.hit_wav.clone_from(&source.hit_wav);
-        atk.attack_direction = source.attack_direction;
+        SetCurrentAttackDirection(atk, source.attack_direction);
         atk.hit_attack_type = source.hit_attack_type;
         atk.blood = source.blood;
-        atk.hit_integer = source.hit_integer;
-        atk.hit_scale = source.hit_scale;
+        SetCurrentAttackeHitStunTime(atk, source.hit_integer);
+        SetAttackInfoHitDelayRateDamager(atk, GetAttackInfoHitDelayRateDamager(source));
         let delay = i32::from(hit.delay);
         self.shadow = Some(Box::new(Pursuit {
             offset: std::array::from_fn(|i| i32::from(hit.position[i] as u16) - target[i]),
@@ -187,8 +200,8 @@ impl PassiveObject {
             let mut layer = clips.spin.start(now, 0.)?;
             layer.scale = scale;
             layer.offset[1] = dy;
-            let frame = self.random.next_value() as usize % layer.clock.clip.frames.len();
-            layer.clock.seek_to_frame(frame as i32, now)?;
+            let frame = self.random.next_value() as usize % GetAniFrameNumber(&layer.clock);
+            SetAnimationCurrentTimeByFrame(&mut layer.clock, frame as i32, now)?;
             self.attached.push(layer);
         }
         for dust in &clips.dust {
@@ -218,14 +231,14 @@ impl PassiveObject {
             return;
         };
         if before {
-            h.saved = Some((a.damage_rate_percent, a.damage_reaction));
+            h.saved = Some((a.damage_rate_percent, GetCurrentAttackeDamageAct(a)));
             if bonus_target {
                 a.damage_rate_percent *= h.bonus;
             }
-            a.damage_reaction = i32::from(h.reaction && counter);
+            SetCurrentAttackeDamageAct(a, i32::from(h.reaction && counter));
         } else if let Some((rate, reaction)) = h.saved.take() {
             a.damage_rate_percent = rate;
-            a.damage_reaction = reaction;
+            SetCurrentAttackeDamageAct(a, reaction);
         }
     }
 
@@ -240,7 +253,7 @@ impl PassiveObject {
             return Ok(());
         };
         let age = now.wrapping_sub(self.motion.spawn.at);
-        if age >= 160 && h.dust.check(age) {
+        if age >= 160 && h.dust.isOnEvent(age) {
             scene.emit_at_position(&h.clips.dust_move, [x, y, z], self.motion.right, now);
         }
         for (source, clock) in h.clips.sources.iter().zip(&mut h.emitters) {
@@ -264,7 +277,7 @@ impl PassiveObject {
             if p.timer.count() as usize >= p.hit.strikes.len() {
                 return self.destroy();
             }
-            if !p.timer.check(age) {
+            if !p.timer.isOnEvent(age) {
                 return Ok(());
             }
         }
@@ -281,8 +294,8 @@ impl PassiveObject {
         if pending {
             return Ok(());
         }
-        if object_distance(p.last, t.position) >= p.max_distance
-            && object_distance(pos, t.position) >= object_distance(pos, p.last)
+        if crate::global::motion::GetDistanceObject(p.last, t.position, false) >= p.max_distance
+            && crate::global::motion::GetDistanceObject(pos, t.position, false) >= crate::global::motion::GetDistanceObject(pos, p.last, false)
         {
             return Ok(());
         }
@@ -337,8 +350,8 @@ impl PassiveObject {
         let Some(a) = &mut self.attack else {
             return false;
         };
-        a.damage = fixed as f32;
-        a.damage_bonus = i32::from(bonus);
+        SetCurrentAttackPower(a, fixed as f32);
+        SetCurrentAttackBonusRate(a, i32::from(bonus));
         p.delivered.push(signature);
         true
     }
@@ -369,7 +382,7 @@ impl PassiveObject {
                 .filter(|x| *x > 0)
                 .zip(v.max)
                 .map_or(0, |(div, hp)| hp.wrapping_mul(h.clips.hp_bonus) / div);
-            let mut score = object_distance(me.position, v.position).wrapping_sub(bonus);
+            let mut score = crate::global::motion::GetDistanceObject(me.position, v.position, false).wrapping_sub(bonus);
             if best.is_some_and(|(_, key)| key == v.key) {
                 score = score.wrapping_sub(h.clips.retarget_bonus);
             }
@@ -389,10 +402,10 @@ impl PassiveObject {
             self.hurricane = Some(h);
             return self.destroy();
         }
-        if h.hits.check(age) {
+        if h.hits.isOnEvent(age) {
             self.history.reset_for_attack();
         }
-        if age >= 160 && h.turn.check(age) {
+        if age >= 160 && h.turn.isOnEvent(age) {
             if h.turn.count() == 1 {
                 self.play_motion_sound(10000, "HOJ_LOOP");
             }

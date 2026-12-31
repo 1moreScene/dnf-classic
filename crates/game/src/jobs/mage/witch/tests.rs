@@ -279,7 +279,7 @@ fn witch_candy_and_peer() -> Result<()> {
     }
     assert!(p.usage.mp.value < before);
     assert_eq!(p.candy_gauge().unwrap().stock, 1);
-    assert!(p.runtime.skills.skills[&97].is_in_cool_time(1700));
+    assert!(p.runtime.skills.skills[&97].isInCoolTime(1700));
     assert!(q.candy_gauge().is_none());
     assert_eq!(q.runtime.common_skills.remaining_stock(97, 0), 1);
     assert_eq!(p.runtime.status_changes(1700).count(), 0);
@@ -423,7 +423,7 @@ fn witch_weapons() -> Result<()> {
                 );
             }
         }
-        assert_eq!(p.weapon_sub_type(), kind as i32);
+        assert_eq!(p.getWeaponSubType(), kind as i32);
         for &[skill, _, command, mp, cd] in costs.iter().filter(|v| v[1] == kind as i32) {
             let s = p.runtime.skills.skills.get_mut(&skill).unwrap();
             let mut owner = p.skill_environment.owner();
@@ -480,7 +480,7 @@ fn witch_armor_and_pvp() -> Result<()> {
             skill[&109].start_cool_time_ms(-1),
             if duel { 90000 } else { 0 }
         );
-        assert_eq!(skill[&109].is_in_cool_time(51), duel);
+        assert_eq!(skill[&109].isInCoolTime(51), duel);
         assert_eq!(
             skill[&100].static_data(10, Some(m)),
             if duel { 70 } else { 200 }

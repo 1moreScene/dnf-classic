@@ -1,4 +1,6 @@
 //! 663070、5BA390 单帧主体快照。每个被动对象只保留当前寿命内的 ANI 帧，不复制碰撞或攻击历史。
+use crate::global::animation::{GetAnimationFrameIndex, SetAnimationFrameIndex};
+use crate::global::object::GetYPos;
 use super::*;
 use crate::character::action_effects::FrameAfterimageParameters;
 use std::collections::VecDeque;
@@ -25,7 +27,7 @@ impl Snapshot {
             && object
                 .animation
                 .as_ref()
-                .is_some_and(|clock| clock.frame == self.clock.frame)
+                .is_some_and(|clock| GetAnimationFrameIndex(clock) == GetAnimationFrameIndex(&self.clock))
     }
 }
 
@@ -59,7 +61,7 @@ impl Snapshots {
         let Some(source) = &object.animation else {
             return Ok(());
         };
-        let Some(frame) = source.frame else {
+        let Some(frame) = GetAnimationFrameIndex(source) else {
             return Ok(());
         };
         if self
@@ -70,7 +72,7 @@ impl Snapshots {
             self.frames.pop_back();
         }
         let mut clock = source.clone();
-        clock.set_frame(frame)?;
+        SetAnimationFrameIndex(&mut clock, frame)?;
         self.frames.push_back(Snapshot {
             path: object.animation_path().into(),
             clock,
@@ -91,7 +93,7 @@ impl PassiveObject {
         let Some(samples) = self.object_afterimages() else {
             return Ok(());
         };
-        let y = self.position()[1];
+        let y = GetYPos(self);
         let mut sorted = Vec::new();
         for (i, sample) in samples.frames.iter().enumerate() {
             if (sample.position[1] > y) != front

@@ -1,4 +1,5 @@
 //! 849A20 的普通过渡和 B48B70 收尾。+4 的最终覆盖决定能否消费 848CF0。
+use crate::global::object::IsBoss;
 use super::*;
 
 impl Monster {
@@ -70,7 +71,7 @@ impl Monster {
         }
         let kind = self.info.monster_type;
         match command {
-            15 if !crate::combat::is_boss(kind) && !crate::combat::is_champion(kind) => {
+            15 if !IsBoss(kind) && !crate::combat::is_champion(kind) => {
                 self.change_native_ai_mode(7, now)?;
                 self.ador.frenzy_since = now;
                 self.native.sounds.push("GOBLIN_SUICIDAL");

@@ -14,13 +14,40 @@ impl Key {
         Self::Object(GraphicObject::Network(id))
     }
 }
-pub(super) struct Entry {
+pub(crate) struct Entry {
     pub key: Key,
     pub layer: u8,
     pub depth: i32,
     pub registration: u64,
     pub reference: Option<GraphicReference>,
 }
+/// A1340 51E5E0 按场景本帧的实际对象层批量摘除和重挂，保持同层引用和登记顺序。
+#[allow(non_snake_case)]
+pub(crate) fn ChangeDrawLayer(nodes: &mut Vec<(u8, Key)>, entries: &[Entry]) {
+    let present: BTreeSet<_> = entries.iter().map(|e| (e.layer, e.key)).collect();
+    nodes.retain(|key| present.contains(key));
+    let known: BTreeSet<_> = nodes.iter().copied().collect();
+    let mut added: Vec<_> = entries
+        .iter()
+        .filter(|e| !known.contains(&(e.layer, e.key)))
+        .collect();
+    added.sort_by_key(|e| e.registration);
+    for entry in added {
+        if let Some(reference) = entry.reference
+            && let Some(at) = nodes
+                .iter()
+                .position(|&key| key == (entry.layer, Key::Object(reference.object)))
+        {
+            nodes.insert(
+                at + usize::from(!reference.before),
+                (entry.layer, entry.key),
+            );
+        } else {
+            nodes.push((entry.layer, entry.key));
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Order {
     nodes: Vec<(u8, Key)>,
@@ -43,30 +70,7 @@ impl Order {
             }
             return self.indices.clone();
         }
-        // 51E5E0 换层时从原队列摘除并在新层重新登记，不能沿用上一层的相对次序。
-        let present: BTreeSet<_> = entries.iter().map(|e| (e.layer, e.key)).collect();
-        self.nodes.retain(|key| present.contains(key));
-        let known: BTreeSet<_> = self.nodes.iter().copied().collect();
-        let mut added: Vec<_> = entries
-            .iter()
-            .filter(|e| !known.contains(&(e.layer, e.key)))
-            .collect();
-        added.sort_by_key(|e| e.registration);
-        for entry in added {
-            if let Some(reference) = entry.reference
-                && let Some(at) = self
-                    .nodes
-                    .iter()
-                    .position(|&key| key == (entry.layer, Key::Object(reference.object)))
-            {
-                self.nodes.insert(
-                    at + usize::from(!reference.before),
-                    (entry.layer, entry.key),
-                );
-            } else {
-                self.nodes.push((entry.layer, entry.key));
-            }
-        }
+        crate::global::draw::ChangeDrawLayer(&mut self.nodes, entries);
         let positions: BTreeMap<_, _> = self
             .nodes
             .iter()

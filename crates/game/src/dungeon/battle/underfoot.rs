@@ -1,4 +1,7 @@
 //! 暗黑城原生派生回调。状态 8、方向选择、命中历史与物件取号沿用公共战斗流程。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::attack::AddHitObject;
+use crate::global::motion::IsMovablePosCollisionObject;
 use super::*;
 use crate::{particle::Emitter, particle_scene::GraphicSource, passive_object::EffectClip};
 
@@ -31,7 +34,7 @@ impl Horse {
                     .context("missing dash")?,
             ),
             death: EffectClip::load(pvf, "monster/headlessknight/knight_animation/die.ani")?,
-            aura: GraphicSource::load(pvf, "monster/headlessknight/particle/aura.ptl")?,
+            aura: crate::global::particle::CreateParticleCreater(pvf, "monster/headlessknight/particle/aura.ptl")?,
             ints: mob.field("[int data]")?.numbers()?,
         })))
     }
@@ -433,7 +436,7 @@ impl Monster {
         let found = match id {
             50096 if (self.hp as f32) < self.max_hp() as f32 * 0.5 => visible.next(),
             1094 if self.removed_equipment.contains(&9) => {
-                visible.min_by_key(|c| object_distance(self.position(), c.position))
+                visible.min_by_key(|c| crate::global::motion::GetDistanceObject(self.position(), c.position, false))
             }
             _ => None,
         };
@@ -662,7 +665,7 @@ impl Monster {
                         let position = [x, y + dy, 0];
                         let mut foot = self.footprint();
                         foot.position = position;
-                        if map.can_place_character(&foot, self.data.floating_height, &[]) {
+                        if IsMovablePosCollisionObject(map, &foot, self.data.floating_height, &[]) {
                             self.queue_native_summon(index, level, true, position)?;
                         }
                     }
@@ -671,7 +674,7 @@ impl Monster {
         }
         if id == 50091
             && matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
-            && self.animation.frame.is_some_and(|f| f > 3)
+            && GetAnimationFrameIndex(&self.animation).is_some_and(|f| f > 3)
             && self.attack_motion.emitted == 0
         {
             self.attack_motion.emitted = 1;
@@ -734,7 +737,7 @@ impl Heal {
     pub(super) fn load(pvf: &Archive) -> Result<Box<Self>> {
         Ok(Box::new(Self {
             motion: crate::character::recovery::RecoveryVisual::clip(pvf, true)?,
-            particle: GraphicSource::load(pvf, "common/commoneffect/particle/healparticle.ptl")?,
+            particle: crate::global::particle::CreateParticleCreater(pvf, "common/commoneffect/particle/healparticle.ptl")?,
         }))
     }
 }
@@ -777,7 +780,7 @@ impl Monster {
                     .emit_at_position(particle, origin, true, now);
             }
         }
-        self.recovery.retain(|v| !v.effect.animation.finished);
+        self.recovery.retain(|v| !IsEnd(&v.effect.animation));
         if self.recovery.is_empty() { self.healing_particle = None; }
         Ok(())
     }
@@ -796,11 +799,13 @@ impl Monster {
         }
         let State::Attack(i) = self.state else { return Ok(false) };
         let Some(attack) = self.attack_skill(&self.data.skills, i).active_attack(
-            self.attack_body(), self.act_movement.as_deref(), self.animation.frame.unwrap_or_default(),
+            self.attack_body(), self.act_movement.as_deref(), GetAnimationFrameIndex(&self.animation).unwrap_or_default(),
         ) else { return Ok(false) };
         // 62EBC0 只让可切断攻击通过。命中历史跟随攻击者，不能在同一动作内连续切断三段。
-        let key = (u32::from(packet.target[0]) << 16) | u32::from(packet.target[1]);
-        if object.native_defense_response(attack).kind == 3 || !self.grass_history.objects.insert(key) {
+        let key = crate::global::network::GetObjectId(packet.target);
+        if object.native_defense_response(attack).kind == 3
+            || !AddHitObject(&mut self.grass_history, key)
+        {
             return Ok(false);
         }
         if self.info.monster_index == 50096 && object.definition.index == 799 {
@@ -830,7 +835,7 @@ impl Battle {
                 continue;
             }
             let State::Attack(i) = m.state else { continue };
-            let Some(frame) = m.animation.frame else {
+            let Some(frame) = GetAnimationFrameIndex(&m.animation) else {
                 continue;
             };
             let Some(atk) = m.attack_skill(&m.data.skills,i).active_attack(m.attack_body(),m.act_movement.as_deref(), frame) else {
@@ -869,11 +874,16 @@ impl Battle {
                 ) else {
                     continue;
                 };
-                let key = (u32::from(id[0]) << 16) | u32::from(id[1]);
+                let key = crate::global::network::GetObjectId(id);
                 if m.grass_history.objects.contains(&key) {
                     continue;
                 }
-                let packet = hit::contact_packet(player, m.identity(), id, bounds, false);
+                let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+                    player,
+                    m.identity(),
+                    id,
+                    bounds,
+                );
                 if m.hit_room_trap(o, &packet, &self.rules, self.room_seed, now)? {
                     hits.push(packet);
                 }

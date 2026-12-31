@@ -99,11 +99,7 @@ fn noirpera_fire_resistance_aura_actual_targets() -> Result<()> {
     let mut projection = crate::character::equipment_effects::StatusProjection::default();
     projection.sync(
         &mut p.runtime.attributes,
-        vec![dnf_pvf::equipment::ChangeStatus {
-            kind: 20,
-            percent: false,
-            value: 10.,
-        }],
+        vec![crate::global::status::CreateChangeStatus(20, false, 10.)],
     )?;
     assert_eq!(
         p.runtime.attributes.integer("[fire resistance]")?,
@@ -203,11 +199,7 @@ fn noirpera_fire_resistance_aura_control_and_defense() -> Result<()> {
     let key = Key::Character([0x111, 11]);
     p.runtime.appendages.set_native_change(
         key,
-        vec![dnf_pvf::equipment::ChangeStatus {
-            kind: 21,
-            percent: false,
-            value: 25.,
-        }],
+        vec![crate::global::status::CreateChangeStatus(21, false, 25.)],
     );
     assert!(p.runtime.appendages.remove_element_tolerance());
     p.runtime.refresh_base_attributes()?;

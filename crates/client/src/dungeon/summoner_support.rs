@@ -1,4 +1,5 @@
 //! 5D9BDB 检查被标记者的控制权。跨席即时物件保留原施法者，受体席生成 15 和 13。
+use dnf_game::global::object::GetDirection;
 use super::*;
 use crate::actor_hit::StatusHit;
 use dnf_game::{action::Key, character::movement::MovementDirection};
@@ -34,7 +35,7 @@ impl DungeonScene {
                     (
                         id,
                         r.position(),
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                         r.height,
                         true,
                     )

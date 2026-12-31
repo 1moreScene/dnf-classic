@@ -1,4 +1,8 @@
 //! 78E99C、7978FD、7893EE 和 5FC2B0。两次本体挥砍后另行创建十字剑气。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::action_entry::ActionEntryEnvironment, numeric::truncate_i32,
@@ -91,7 +95,7 @@ impl GoreCross {
             return Ok(false);
         }
         self.cost = cost;
-        queue.request(Action::for_job(State::GoreCross), vec![], 0, true, false);
+        AddSetStatePacketActiveObject(queue, Action::for_job(State::GoreCross), vec![], 0, true);
         Ok(true)
     }
 }
@@ -117,17 +121,17 @@ impl Techniques {
         self.gore.received = false;
         basic::begin_motion(r, 25, self.attacks[&24])?;
         r.action.current_attack_skill = SKILL;
-        r.resources.motions.attack.damage_bonus = bonus;
+        SetCurrentAttackBonusRate(&mut r.resources.motions.attack, bonus);
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
-        r.action.set_gravity(
+        r.action.SetZAccel(
             GravityMode::WeightAdjusted,
             0,
             &mut r.physics,
             &mut r.resources,
         )?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::finish_motion(
             r,
             ActionEntryRequest {
@@ -161,7 +165,7 @@ impl Techniques {
                 r.assign_hp(r.hp.value - cost, false);
             }
         }
-        if r.action.state.job::<State>() != Some(State::GoreCross) {
+        if GetState(&r.action).job::<State>() != Some(State::GoreCross) {
             return Ok(());
         }
         let mut v = Values {
@@ -172,18 +176,21 @@ impl Techniques {
         if self.gore.stage == 0
             && r.resources
                 .current_motion()
-                .and_then(|(_, m)| m.frame)
+                .and_then(|(_, m)| GetAnimationFrameIndex(m))
                 .is_some_and(|i| i >= 6)
         {
             r.resources.install_attack_info(Some(self.attacks[&24]))?;
-            r.resources.motions.attack.damage_bonus = GoreCross::bonus(&mut v, 0, active);
+            SetCurrentAttackBonusRate(
+                &mut r.resources.motions.attack,
+                GoreCross::bonus(&mut v, 0, active),
+            );
             r.resources.play("R_TSLASH");
             self.gore.stage = 1;
-        } else if self.gore.stage == 1 && fx.animations[self.layers[LAYERS[1]]].animation.finished {
+        } else if self.gore.stage == 1 && IsEnd(&fx.animations[self.layers[LAYERS[1]]].animation) {
             self.gore.stage = 2;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let (parameter, data) = GoreCross::values(&mut v, active)?;
-                let right = r.resources.facing == Direction::Right;
+                let right = GetDirection(&r.resources) == Direction::Right;
                 let mut pos = r.position();
                 pos[0] += if right { 85 } else { -85 };
                 pos[2] += 82;
@@ -232,13 +239,13 @@ impl Techniques {
             return Ok(false);
         };
         if self.gore.received
-            || r.controlling
+            || IsMyControlObject(r)
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || Some(p.owner) != r.network_identity
             || p.secondary != [u16::MAX, 0]
             || v.rank(SKILL) <= 0
-            || r.action.state.job::<State>() != Some(State::GoreCross)
+            || GetState(&r.action).job::<State>() != Some(State::GoreCross)
             || world
                 .instances
                 .iter()

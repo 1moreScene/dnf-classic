@@ -147,7 +147,9 @@ fn witch_devices_monster_hits() -> Result<()> {
             }
             .context("missing device contact")?;
             let attacker = o.peer_id.unwrap();
-            let packet = hit::contact_packet(&mut actor, attacker, target, bounds, false);
+            let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+                &mut actor, attacker, target, bounds,
+            );
             let packet = HitPacket::decode_body(&packet.encode_body())?;
             assert!(
                 host.receive_hit(&mut actor, packet.clone())?,

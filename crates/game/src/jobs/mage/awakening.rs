@@ -1,4 +1,12 @@
 //! CNMage 74 陨星幻灭。准备时只建立准星和法阵，释放后由控制席按两只计时器产生晶石。
+use crate::global::animation::{
+    CurrentAnimationProc, GetCurrentAnimation, IsPause, ProcAnimation, Rewind,
+};
+use crate::global::attack::SetCustomDamageType;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::spells::{Spells, Template};
 use crate::{
     character::{
@@ -66,15 +74,15 @@ fn threshold(mut weights: [i32; 4], minimum: i32) -> ([i32; 4], usize) {
 fn groups(r: &CharacterRuntime, m: &mut SkillModifierChain) -> ([i32; 4], usize) {
     let s = &r.skills.skills[&74];
     let mut weights = [0; 4];
-    for column in (14..s.data.static_data.len() as i32 - 1).step_by(2) {
-        let id = s.static_data(column, Some(m));
+    for column in (14..crate::global::skill::GetCustomIntDataSize(s) as i32 - 1).step_by(2) {
+        let id = GetIntData(s, column, Some(m));
         if let Some(group) = super::element_group(id)
-            && let Some(skill) = r.skills.skills.get(&id)
+            && let Some(skill) = GetSkill(&r.skills, id)
         {
-            weights[group] += skill.level * s.static_data(column + 1, Some(m));
+            weights[group] += skill.level * GetIntData(s, column + 1, Some(m));
         }
     }
-    threshold(weights, s.static_data(8, Some(m)))
+    threshold(weights, GetIntData(s, 8, Some(m)))
 }
 
 /// 72C1F0 按火、冰、暗、光的顺序逐项扣除本次余数。
@@ -110,17 +118,16 @@ fn diameter(
         .max()
         .unwrap_or(0);
     let velocity = distance * 1000 / (50 * 20);
-    truncate_i32(interpolate_range(
+    GetUniformVelocity(
         maximum as f32,
         minimum as f32,
         velocity,
-        truncate_i32(f64::from(speed) * f64::from(0.8f32)),
-    ))
+        truncate_i32(f64::from(speed) * f64::from(0.8f32)))
 }
 
 /// 73B780、73B8DC 的纵向投影沿用 102A120，末轮以减负值展开。
 fn scatter([x, y]: [i32; 2], radius: i32, angle: i32) -> [i32; 2] {
-    let (sin, cos) = (angle as f64).to_radians().sin_cos();
+    let (sin, cos) = crate::global::math::ToRadian(angle as f64).sin_cos();
     [
         x + truncate_i32(f64::from(cos as f32) * f64::from(radius)),
         y + truncate_i32(f64::from(sin as f32) * 29. * f64::from(radius) * f64::from(0.01_f32)),
@@ -137,7 +144,7 @@ fn payload(
     let s = &r.skills.skills[&74];
     let column = if finisher { 3 } else { 0 };
     let mut attack = |i| {
-        let value = s.fixed_damage(i, Some(m));
+        let value = GetPower(s, i, Some(m));
         SkillSource {
             skills: &r.skills,
             modifier: m,
@@ -149,7 +156,7 @@ fn payload(
     let mut data = [0; 7];
     data[..4].copy_from_slice(&explosion.to_le_bytes());
     data[4..6]
-        .copy_from_slice(&(s.static_data(12 + i32::from(finisher), Some(m)) as u16).to_le_bytes());
+        .copy_from_slice(&(GetIntData(s, 12 + i32::from(finisher), Some(m)) as u16).to_le_bytes());
     data[6] = finisher.into();
     (drop, data)
 }
@@ -162,8 +169,7 @@ impl Awakening {
         let [cx, cy] = if let Some(exit) = active.exit_at {
             let [tx, ty] = *active.history.back()?;
             let elapsed = r.resources.now_ms.wrapping_sub(exit).wrapping_add(500);
-            let pan =
-                |a: i32, b: i32| truncate_i32(interpolate_range(a as f32, b as f32, elapsed, 500));
+            let pan = |a: i32, b: i32| GetUniformVelocity(a as f32, b as f32, elapsed, 500);
             [pan(tx, x), pan(ty, y)]
         } else {
             r.cursor_position()?
@@ -200,11 +206,11 @@ impl Awakening {
         r: &CharacterRuntime,
         effects: &mut PlayerEffects,
     ) -> Result<()> {
-        if self.tolerance.is_empty() && r.skills.skills.get(&73).is_some_and(|s| s.level > 0) {
+        if self.tolerance.is_empty() && GetSkillLevel(&r.skills, 73) > 0 {
             self.tolerance = ["fire", "water", "dark", "light"]
                 .into_iter()
                 .map(|element| {
-                    crate::particle_scene::GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!(
                             "common/commoneffect/particle/elemental_tolerance_{element}_down.ptl"
@@ -213,7 +219,7 @@ impl Awakening {
                 })
                 .collect::<Result<_>>()?;
         }
-        if self.area.is_some() || !r.skills.skills.get(&74).is_some_and(|s| s.level > 0) {
+        if self.area.is_some() || GetSkillLevel(&r.skills, 74) <= 0 {
             return Ok(());
         }
         let doc = moving::load_motion(a, "character/mage/particle/elementalshower.ptl")?;
@@ -261,7 +267,7 @@ impl Awakening {
         let now = r.resources.now_ms;
         let s = &r.skills.skills[&74];
         if cast.phase == CastingPhase::Preparing {
-            let [radius, sx, sy, diameter] = [2, 3, 4, 5].map(|i| s.static_data(i, Some(m)));
+            let [radius, sx, sy, diameter] = [2, 3, 4, 5].map(|i| GetIntData(s, i, Some(m)));
             let (weights, strongest) = groups(r, m);
             let [x, y, _] = r.position();
             let apc = world
@@ -269,13 +275,13 @@ impl Awakening {
                 .iter()
                 .any(|c| c.kind == crate::action::Kind::Apc && c.network == r.network_identity);
             if !apc {
-                r.start_target_cursor(x, y, sx, sy, radius)?;
+                r.AddAimPointMark(x, y, sx, sy, radius)?;
             }
             r.set_target_cursor_size(diameter)?;
             let area =
                 &mut effects.animations[self.area.context("ElementalShower area not loaded")?];
-            area.animation.restart(now)?;
-            area.animation.advance(now)?;
+            Rewind(&mut area.animation, now)?;
+            ProcAnimation(&mut area.animation, now)?;
             area.animation.rgb_override =
                 Some([[255, 30, 30], [35, 35, 255], [150, 0, 255], [100, 100, 255]][strongest]);
             area.scale = radius as f32 * (1. / 302.);
@@ -306,14 +312,14 @@ impl Awakening {
                 .as_mut()
                 .context("ElementalShower without preparation")?;
             active.drop = IntervalTimer::new(
-                s.static_data(0, Some(m)),
-                s.level_data(2, s.level, Some(m)),
+                GetIntData(s, 0, Some(m)),
+                GetLevelData(s, 2, s.level, Some(m)),
                 false,
                 true,
             );
             // +30C → 72DB30，技能类 0、74 且阶段 1 时直接拒绝抓取，准备段仍走 4BC280。
             r.skill_effects.ungrabbable = true;
-            r.resources.motions.set_damage_type_override(Some(1), now)?;
+            SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
         }
         Ok(())
     }
@@ -335,7 +341,7 @@ impl Awakening {
                 .and_then(|a| a.exit_at)
                 .is_some_and(|t| res.now_ms >= t)
         {
-            q.request(CharacterState::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(q, CharacterState::Standing, vec![], 0, true);
             return true;
         }
         false
@@ -352,12 +358,10 @@ impl Awakening {
                 effects.animations[i].attached = false;
             }
             effects.mono_layer = None;
-            r.clear_target_cursor();
+            r.RemoveAimPointMark();
             r.skill_effects.ungrabbable = false;
             r.resources.stop_sound_group(24);
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
         Ok(())
     }
@@ -366,10 +370,10 @@ impl Awakening {
     fn pose(active: &mut Shower, r: &mut CharacterRuntime, thresholds: [i32; 2]) -> Result<()> {
         let now = r.resources.now_ms;
         let motions = &mut r.resources.motions;
-        let Some((body, clock)) = motions.current() else {
+        let Some((body, clock)) = GetCurrentAnimation(motions) else {
             return Ok(());
         };
-        if clock.is_paused() {
+        if IsPause(clock) {
             return Ok(());
         }
         let prepare = body.action == ActionMotion::ThrowPrepare;
@@ -387,9 +391,9 @@ impl Awakening {
         let next = motions
             .body_motion(action, 2)
             .context("missing ElementalShower throw motion")?;
-        motions.select_body(Some(next))?;
+        motions.setCurrentAnimation(Some(next))?;
         motions.restart(now)?;
-        motions.advance(now)?;
+        CurrentAnimationProc(motions, now)?;
         Ok(())
     }
 
@@ -475,7 +479,7 @@ impl Awakening {
             return Ok(());
         }
         Self::pose(active, r, self.times)?;
-        if !r.controlling || active.exit_at.is_some() {
+        if !IsMyControlObject(r) || active.exit_at.is_some() {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -497,13 +501,13 @@ impl Awakening {
             r.cursor_position()
         };
         let s = &r.skills.skills[&74];
-        if active.sample.check(now)
+        if active.sample.isOnEvent(now)
             && let Some(point) = point
         {
             active.diameter = diameter(
                 point,
                 &active.history,
-                [4, 5, 6, 7].map(|i| s.static_data(i, Some(m))),
+                [4, 5, 6, 7].map(|i| GetIntData(s, i, Some(m))),
             );
             r.set_target_cursor_size(active.diameter)?;
             if active.history.len() == 20 {
@@ -520,7 +524,7 @@ impl Awakening {
             if now < at {
                 return Ok(());
             }
-            let [delay, count, radius] = [1, 10, 11].map(|i| s.static_data(i, Some(m)));
+            let [delay, count, radius] = [1, 10, 11].map(|i| GetIntData(s, i, Some(m)));
             ensure!(count > 0, "invalid final ElementalShower count");
             for i in 0..count {
                 let at = scatter(point, radius, 90 + i * (360 / count));
@@ -538,20 +542,20 @@ impl Awakening {
             let exit = now.wrapping_add(delay);
             active.exit_at = Some(exit);
             active.history.push_back(point);
-            r.clear_target_cursor();
+            r.RemoveAimPointMark();
             if let Some(fade) = effects.mono_layer.as_mut() {
                 fade.fade(exit.wrapping_sub(300), 300, Layer::Bottom, 0, 128, true);
             }
-        } else if active.drop.check(now) {
+        } else if active.drop.isOnEvent(now) {
             let radius_limit = active.diameter / 2 - 30;
             ensure!(radius_limit > 0, "invalid ElementalShower radius");
             let radius = (r.damage.random_value() % radius_limit as u32) as i32 + 1;
             let angle = (r.damage.random_value() % 360) as i32;
-            if active.drop.count() == active.drop.limit() {
+            if active.drop.count() == active.drop.getEventMaxCount() {
                 active.final_at = active
                     .drop
-                    .previous()
-                    .map(|at| at.wrapping_add(s.static_data(9, Some(m))));
+                    .getLastEventTime()
+                    .map(|at| at.wrapping_add(GetIntData(s, 9, Some(m))));
             }
             Self::spawn_at(
                 &self.templates,
@@ -577,7 +581,7 @@ impl Awakening {
         seat: u8,
         quality: usize,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || Some(p.owner) != r.network_identity
             || p.secondary != [u16::MAX, 0]
             || p.identity[0] != passive_network(seat)
@@ -587,7 +591,7 @@ impl Awakening {
                 .instances
                 .iter()
                 .any(|o| o.peer_id == Some(p.identity))
-            || !r.skills.skills.get(&74).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, 74) <= 0
             || !(23033..=23036).contains(&p.index)
             || p.data.len() != 7
             || p.data[6] > 1
@@ -657,10 +661,10 @@ impl Awakening {
         let attack = o.attack.as_ref().filter(|a| a.has_damage())?;
         let group = *attack.elemental_properties.first()? as usize;
         let source = self.tolerance.get(group)?.clone();
-        let s = r.skills.skills.get(&73).filter(|s| s.level > 0)?;
-        let [points, floor, duration] = [0, 1, 2].map(|i| s.level_data(i, s.level, Some(m)));
+        let s = GetSkill(&r.skills, 73).filter(|s| s.level > 0)?;
+        let [points, floor, duration] = [0, 1, 2].map(|i| GetLevelData(s, i, s.level, Some(m)));
         Some(Target {
-            limit: s.static_data(0, Some(m)),
+            limit: GetIntData(s, 0, Some(m)),
             start: now,
             duration,
             source,

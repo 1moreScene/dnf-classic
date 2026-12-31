@@ -1,4 +1,5 @@
 //! CNRDCoinVendingMachineWindow 常驻窗口 19 和 CNRDCokeCoinUseConfirmWindow 100。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, IRDWindow, WindowKind, item_inventory::item_icon, window};
 use crate::{
     assets::Assets,
@@ -347,7 +348,7 @@ impl GameUi {
         ] {
             let handle =
                 layout::numbered_button(scene, assets, font, name, id, [x + dx, y + 237], 12)?;
-            scene.set_disabled(handle, disabled)?;
+            SetEnableControl(scene, handle, !(disabled))?;
         }
         frame.finish(scene, window.handle.generation, focused)
     }

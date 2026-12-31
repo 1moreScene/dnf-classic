@@ -1,5 +1,7 @@
 //! 67657F → 707670 在已死亡目标上挂接 9 [0,0,1]。归属由本次 13 和同一弹体的 14 确认。
 //! 709B20 恢复时只有受体控制席发布 4 或 5。角色和怪物之间不保存相互的强引用。
+use crate::global::animation::IsEnd;
+use crate::global::object::IsBoss;
 mod display;
 use super::*;
 use crate::jobs::gunner::ranger_awakening::Targets;
@@ -107,7 +109,7 @@ impl Monster {
     /// 503E40…503EDF。CNAIMonster 的 +38 查模板编号，非空末动作先于领主和倒地资源决定状态五。
     fn desperado_air_death(&self) -> bool {
         (self.info.monster_index == 0 || !self.data.has_last_action)
-            && crate::combat::is_boss(self.info.monster_type)
+            && IsBoss(self.info.monster_type)
             && self.data.down.is_some()
             && !self.dummy_boss
     }
@@ -167,7 +169,7 @@ impl Monster {
     /// 4CCBCB 本体已死，状态四的恢复动作完成时进入状态五，不能起身后回待机。
     pub(super) fn land_desperado(&mut self, now: i32) -> Result<()> {
         if self.damage_phase() == Some(crate::character::state::DamagePhase::Recovery)
-            && self.animation.finished
+            && IsEnd(&self.animation)
         {
             return self.end_desperado(now, 1);
         }

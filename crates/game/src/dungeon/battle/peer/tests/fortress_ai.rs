@@ -95,7 +95,7 @@ pub(super) fn place_player(
     point: [i32; 2],
 ) -> Result<[i32; 3]> {
     let foot = player.runtime.collision_footprint();
-    let [x, y] = CNRDMap::find_position(point, 100, |x, y| {
+    let [x, y] = crate::global::motion::SimpleMoveToNearMovablePos(point, 100, |x, y| {
         room.collision.can_place_character(
             &crate::world::CollisionFootprint {
                 position: [x, y, 0],

@@ -230,7 +230,7 @@ fn at_ranger_twin_weapon_and_ending() -> Result<()> {
         assert_eq!(observed, right);
         assert_eq!(p.runtime.action.state, C::Standing);
         assert!(!p.runtime.common_skills.active(ID));
-        assert!(p.runtime.skills.skills[&ID].is_in_cool_time(t));
+        assert!(p.runtime.skills.skills[&ID].isInCoolTime(t));
         assert!(p.objects.instances.is_empty());
     }
     Ok(())
@@ -767,7 +767,7 @@ fn at_ranger_twin_walk_peer() -> Result<()> {
             };
             assert!(p.receive_object(ObjectMessage::Motion(packet), 0, &map, &mut motion)?);
             p.update(now, &Default::default(), None)?;
-            assert_eq!(p.runtime.resources.motions.current().unwrap().0.index, 74 + pose);
+            assert_eq!(p.runtime.resources.motions.getCurrentAnimation().unwrap().0.index, 74 + pose);
             for (base, layer) in [("walkshoot/atbody", 2), ("attwingunblade/attackgun", 1)] {
                 let suffix = format!("{base}{}.ani", GUN_POSES[pose]);
                 assert!(p.effects.animations.iter().any(|v| {
@@ -789,7 +789,7 @@ fn at_ranger_twin_walk_peer() -> Result<()> {
         // 两份静止 ANI 都只有一帧。透明度降到零时不卸下身体线条，枪身也必须继续显示。
         for dt in [100, 130] {
             p.update(fire + dt, &Default::default(), None)?;
-            assert_eq!(p.runtime.resources.motions.current().unwrap().0.index, 80);
+            assert_eq!(p.runtime.resources.motions.getCurrentAnimation().unwrap().0.index, 80);
             for (suffix, layer) in [("/atbodyrightstay.ani", 2), ("/attackgunrightstay.ani", 1)] {
                 let fx = p.effects.animations.iter().find(|v| v.path.ends_with(suffix))
                     .with_context(|| format!("missing {suffix}"))?;

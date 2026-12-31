@@ -1,4 +1,5 @@
 //! 角色 +F8 的镜头目标在地图边界限制之前计算，保持世界坐标与角色物理位置独立。
+use crate::global::motion::GetUniformVelocity;
 pub(super) struct Return {
     origin: [i32; 3],
     start: i32,
@@ -22,12 +23,11 @@ impl Return {
             return body;
         }
         std::array::from_fn(|axis| {
-            crate::numeric::truncate_i32(crate::random::interpolate_range(
+            GetUniformVelocity(
                 self.origin[axis] as f32,
                 body[axis] as f32,
                 elapsed,
-                self.duration,
-            ))
+                self.duration)
         })
     }
 }

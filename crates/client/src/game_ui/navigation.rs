@@ -1,4 +1,5 @@
 //! 95681F、A4E810、954010。底部按钮和子菜单共用一次命中、模式检查与动作映射。
+use crate::global::window::SetEnableControl;
 use super::{
     GameUi, WindowKind,
     mobile_hud::{EMBLEM_STEP, Emblem, GOLD, MENU_INSET, Skin},
@@ -243,7 +244,7 @@ impl Menu {
             let enabled = self.enabled(name, ui, dungeon);
             let id = scene.touch_button(assets, name, [x, y, 129, 36])?;
             scene.touch_sprite(id, Skin::Slot.sprite(129, 36)?);
-            scene.set_disabled(id, !enabled)?;
+            SetEnableControl(scene, id, !(!enabled))?;
             let path = format!("interface/globalnavigation/{group}menu.img");
             let label = if enabled { frame } else { frame + 3 };
             let [w, h] = assets.sprite(&path, label)?.canvas;
@@ -313,7 +314,7 @@ impl Menu {
                 assets,
             )?;
             let enabled = self.enabled(name, ui, dungeon);
-            scene.set_disabled(id, !enabled)?;
+            SetEnableControl(scene, id, !(!enabled))?;
             if enabled && let Some(action) = key {
                 let label = window::title(assets, 21166, assets.key_name(action)?)?;
                 scene.register_help_text(id, [0, 0, w, 26], [120, 25], label)?;

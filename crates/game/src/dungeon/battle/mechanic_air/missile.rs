@@ -1,4 +1,5 @@
 //! 7D10D0 风暴发射。命中发生于被动对象 22225，喷焰只进入场景 ANI。
+use crate::global::animation::{GetAnimationFrameIndex, SetAnimationCurrentTimeByFrame};
 use super::*;
 use crate::passive_object::EffectClip;
 
@@ -56,7 +57,7 @@ impl Launcher {
         skill: Tempester,
         target: Option<([i32; 3], i32)>,
     ) -> Result<()> {
-        if m.animation.frame == Some(4) && self.timer.check(now) {
+        if GetAnimationFrameIndex(&m.animation) == Some(4) && self.timer.isOnEvent(now) {
             let (position, span) =
                 Self::muzzle(skill, m.position(), m.right, self.timer.count() - 1);
             m.native.sounds.push("TEMPESTER_MISSILE");
@@ -108,8 +109,8 @@ impl Launcher {
                     );
                 }
             }
-            if self.timer.count() == self.timer.limit() {
-                m.animation.seek_to_frame(5, now)?;
+            if self.timer.count() == self.timer.getEventMaxCount() {
+                SetAnimationCurrentTimeByFrame(&mut m.animation, 5, now)?;
             }
         }
         Ok(())

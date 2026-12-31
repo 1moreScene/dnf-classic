@@ -1,4 +1,5 @@
 //! 23067，D879AC+194 先等攻击动作完整结束，+238 的状态五才拆除装置。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use super::*;
 use crate::character::active_status::{ActiveStatus, ActiveStatuses};
 
@@ -73,12 +74,17 @@ impl PassiveObject {
             }
         } else if s.phase == 4 {
             self.attached
-                .retain(|a| !a.clock.detach_on_finish || !a.clock.finished);
-            if !s.signalled && self.animation.as_ref().is_some_and(|a| a.frame >= Some(2)) {
+                .retain(|a| !a.clock.detach_on_finish || !IsEnd(&a.clock));
+            if !s.signalled
+                && self
+                    .animation
+                    .as_ref()
+                    .is_some_and(|a| GetAnimationFrameIndex(a) >= Some(2))
+            {
                 s.signalled = true;
                 s.event = Some(23067);
             }
-            if self.animation.as_ref().is_some_and(|a| a.finished) {
+            if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                 self.pluto_exit(s, now)?;
             }
         }
@@ -293,8 +299,7 @@ fn witch_pluto_hit() -> Result<()> {
             p.runtime.network_identity = Some(owner);
             p.skill_environment.network_identity = Some(owner);
             p.runtime.controlling = !local;
-            let attack = p.runtime.skills.skills[&109]
-                .fixed_damage(7, Some(&mut p.skill_environment.modifier));
+            let attack = crate::global::skill::GetPower(&p.runtime.skills.skills[&109], 7, Some(&mut p.skill_environment.modifier));
             p.objects.install_scene(owner, local, [].into());
             p.objects.create_stationary(
                 template.clone(),

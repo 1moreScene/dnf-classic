@@ -1721,8 +1721,7 @@ impl Session {
             let rules=dnf_pvf::town::hellparty::HellParty::load(&store.archive)?;
             let highest=levels.into_iter().flatten().max().context("missing party levels")?;
             let difference=entry.script().basis_level.context("missing basis")?.abs_diff(i32::from(highest));
-            let ancient=entry.script().parameters.iter().any(|(tag,param)|tag=="[ancient dungeon]"
-                && matches!(param,dnf_pvf::town::dungeon::Parameter::Integer(flag) if *flag!=0));
+            let ancient=dnf_game::global::stage::IsAncientDungeon(entry.script());
             let difficulty=entry.difficulty();
             let value=store.parties.hell_progress.entry(p.id).or_insert_with(||rules.initial());
             *value=rules.grown(*value,members,difficulty,difference,ancient);

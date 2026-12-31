@@ -1,4 +1,7 @@
 //! 5DA180、5E4AA0、751249：由直接来源选择召唤物，控制者只决定 HP 和对象的结算权。
+use crate::global::animation::IsEnd;
+use crate::global::object::{GetDirection, IsMyControlObject, getJob};
+use crate::global::skill::{GetLevelData, GetSkill, GetSkillLevel};
 use super::*;
 use crate::{
     action::{Identity, Key},
@@ -82,11 +85,11 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let current = owner
-            .filter(|p| p.skill_environment.job == 3)
+            .filter(|p| getJob(&p.skill_environment) == 3)
             .and_then(|p| {
                 let r = &p.runtime;
                 let (age, life) = r.common_skills.effect_clock(30, now)?;
-                let s = r.skills.skills.get(&30).filter(|s| s.level > 0)?;
+                let s = GetSkill(&r.skills, 30).filter(|s| s.level > 0)?;
                 Some((s, life - age, r.common_skills.follow_contact))
             });
         if orders.follow.is_some_and(|(_, end)| {
@@ -104,7 +107,7 @@ impl Monster {
         let Some((s, left, contact)) = current else {
             return Ok(());
         };
-        let level = |col| s.level_data(col, s.level, None);
+        let level = |col| GetLevelData(s, col, s.level, None);
         let clips = owner.and_then(|p| p.summon_layers().0);
         if orders.follow.is_none() {
             self.attach_stat_group(
@@ -121,10 +124,10 @@ impl Monster {
             if let Some(clips) = clips {
                 // 5DBB10 启动的图形独立于头顶旗帜。缩放常数 D49580=1/105。
                 let height = self.hit_height();
-                let mut a = clips[2].following(now, self.position(), [0, 1, 0], true)?;
+                let mut a = clips[2].AddDrawOnlyAniFromParent(now, self.position(), [0, 1, 0], true)?;
                 a.scale = (height + 30 + self.position()[2]) as f32 * (1. / 105.);
                 self.objects.effects.push(a);
-                let flag = clips[0].following(now, self.position(), [0, 0, height], true)?;
+                let flag = clips[0].AddDrawOnlyAniFromParent(now, self.position(), [0, 0, height], true)?;
                 orders.flag = Some((flag.registration, false));
                 self.objects.effects.push(flag);
             }
@@ -134,9 +137,9 @@ impl Monster {
                 .objects
                 .effects
                 .iter()
-                .all(|fx| fx.registration != id || fx.animation.finished)
+                .all(|fx| fx.registration != id || IsEnd(&fx.animation))
         {
-            let flag = clips[1].following(now, self.position(), [0, 0, self.hit_height()], true)?;
+            let flag = clips[1].AddDrawOnlyAniFromParent(now, self.position(), [0, 0, self.hit_height()], true)?;
             orders.flag = Some((flag.registration, true));
             self.objects.effects.push(flag);
         }
@@ -252,7 +255,7 @@ impl Battle {
                         (
                             id,
                             p.runtime.position(),
-                            p.runtime.resources.facing
+                            GetDirection(&p.runtime.resources)
                                 == crate::character::movement::MovementDirection::Right,
                             p.runtime.height,
                         )
@@ -261,7 +264,7 @@ impl Battle {
             };
             if let Some((identity, mut pos, right, height)) = found {
                 marks.push((p.runtime.network_identity, mark.target, pos, mark.radius));
-                if std::ptr::eq(p, &*player)
+                if crate::global::object::IsMyCharacter(p, player)
                     && matches!(mark.target, Key::Monster(_))
                     && self
                         .monsters
@@ -300,20 +303,20 @@ impl Battle {
                 orders.marked = marked;
             }
             orders.target = mark
-                .filter(|(_, _, pos, radius)| object_distance(m.position(), *pos) <= *radius)
+                .filter(|(_, _, pos, radius)| crate::global::motion::GetDistanceObject(m.position(), *pos, false) <= *radius)
                 .map(|v| v.1);
             m.sync_follow(&mut orders, owner, now)?;
             let frenzy = owner.and_then(|p| {
                 p.summoner_orders()
                     .1
-                    .filter(|f| object_distance(p.runtime.position(), m.position()) <= f.radius)
+                    .filter(|f| crate::global::motion::GetDistanceObject(p.runtime.position(), m.position(), false) <= f.radius)
             });
             if orders.frenzy.is_none()
                 && frenzy.is_some()
                 && let Some(clips) = owner.and_then(|p| p.summon_layers().1)
             {
                 for clip in clips {
-                    m.objects.effects.push(clip.following(
+                    m.objects.effects.push(clip.AddDrawOnlyAniFromParent(
                         now,
                         m.position(),
                         [0, 0, m.hit_height()],
@@ -435,12 +438,7 @@ impl Battle {
             _ => return Ok(false),
         };
         let levels = [49, id].map(|skill| {
-            player
-                .runtime
-                .skills
-                .skills
-                .get(&skill)
-                .map_or(0, |s| s.level)
+            GetSkillLevel(&player.runtime.skills, skill)
         });
         // 预警未传受体 ID，允许两席看到略有差异的位置，但次数不能超过房间可选敌方数。
         let targets = (id == 54).then(|| {
@@ -506,7 +504,7 @@ fn enemies(
                 && !m.acknowledged
                 && m.hp > 0
                 && m.team() != team
-                && object_distance(sac.center, m.position()) <= sac.radius
+                && crate::global::motion::GetDistanceObject(sac.center, m.position(), false) <= sac.radius
         })
         .map(|m| m.identity())
         .chain(
@@ -515,7 +513,7 @@ fn enemies(
                 .filter(|p| {
                     !p.runtime.hp.dead
                         && p.runtime.combat_team() != team
-                        && object_distance(sac.center, p.runtime.position()) <= sac.radius
+                        && crate::global::motion::GetDistanceObject(sac.center, p.runtime.position(), false) <= sac.radius
                 })
                 .filter_map(|p| p.runtime.network_identity),
         )
@@ -555,7 +553,7 @@ pub(super) fn deliver(
                 let Some(sac) = release else { continue };
                 if m.hp <= 0
                     || m.state_packet().state == 9
-                    || object_distance(sac.center, m.position()) > sac.radius
+                    || crate::global::motion::GetDistanceObject(sac.center, m.position(), false) > sac.radius
                 {
                     continue;
                 }
@@ -606,10 +604,10 @@ pub(super) fn deliver(
             let right = monsters[slot].right;
             let change = flat(20 + col, -sac.resist[col as usize]);
             let thunder = (id == 54 && controls)
-                .then(|| players[i].runtime.skills.skills.get(&id))
+                .then(|| GetSkill(&players[i].runtime.skills, id))
                 .flatten()
                 .filter(|s| s.level > 0)
-                .map(|s| s.level_data(0, s.level, None));
+                .map(|s| GetLevelData(s, 0, s.level, None));
             let mut strikes = Vec::new();
             for target in monsters
                 .iter_mut()
@@ -624,7 +622,7 @@ pub(super) fn deliver(
                         Some((19 + col, sac.limit)),
                     );
                 }
-                if thunder.is_some_and(|r| object_distance(pos, target.position()) <= r) {
+                if thunder.is_some_and(|r| crate::global::motion::GetDistanceObject(pos, target.position(), false) <= r) {
                     strikes.push(target.position());
                 }
             }
@@ -645,13 +643,13 @@ pub(super) fn deliver(
                         vec![change.clone()],
                     );
                 }
-                if thunder.is_some_and(|r| object_distance(pos, p.runtime.position()) <= r) {
+                if thunder.is_some_and(|r| crate::global::motion::GetDistanceObject(pos, p.runtime.position(), false) <= r) {
                     strikes.push(p.runtime.position());
                 }
             }
             pos[2] += monsters[slot].hit_height() / 2;
             if controls && sac.derivatives[col as usize] > 0 {
-                if players[i].runtime.controlling {
+                if IsMyControlObject(&players[i].runtime) {
                     players[i].sacrifice_attack(id, pos, right, &strikes)?;
                 } else if let Some(seat) = seat
                     && let Some(j) = players

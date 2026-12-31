@@ -1,4 +1,7 @@
 //! CNAcidCloud、CNAcidCloudThunder、CNLavaPotionPassive 和 CNLavaPotionThrowPassive。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::skill::{GetIntData, GetSkill, GetSkillLevel};
 use super::*;
 use crate::{
     character::equipment_effects::{AuraActor, AuraChanges, AuraSource, CNRDAuraModule},
@@ -51,7 +54,7 @@ impl PotionDefinition {
                 "acidraindrop",
                 "smoke",
             ] {
-                d.emitters.push(GraphicSource::load(
+                d.emitters.push(crate::global::particle::CreateParticleCreater(
                     a,
                     &format!("passiveobject/character/mage/particle/{name}.ptl"),
                 )?);
@@ -119,17 +122,13 @@ pub(in crate::passive_object) enum Potion {
 
 /// 原 4770B0 / 477160 用负的点数改变攻击、移动或抗性。
 fn loss(kind: i32, value: i32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        percent: false,
-        value: -value as f32,
-    }
+    crate::global::status::CreateChangeStatus(kind, false, -value as f32)
 }
 
 /// 69C108…69C3E4 落地回查技能和亲和。原生命中频率、伤害和三列范围附加不随投掷器档位重新抽签。
 fn lava_data(src: &mut SkillSource<'_>, grade: u8) -> Result<Vec<u8>> {
-    let s = src.skills.skills.get(&101).context("missing lava source")?;
-    let extra = if src.skills.skills.get(&88).is_some_and(|s| s.level > 0) {
+    let s = GetSkill(src.skills, 101).context("missing lava source")?;
+    let extra = if GetSkillLevel(src.skills, 88) > 0 {
         src.level(88, 6)
     } else {
         0
@@ -137,14 +136,14 @@ fn lava_data(src: &mut SkillSource<'_>, grade: u8) -> Result<Vec<u8>> {
     let mut bytes = Vec::new();
     for v in [
         src.level(101, 0).wrapping_add(extra),
-        s.static_data(7, Some(src.modifier)),
+        GetIntData(s, 7, Some(src.modifier)),
         src.level(101, 1),
     ] {
         bytes.extend((v as u16).to_le_bytes());
     }
     bytes.push(grade);
     let size = if grade == 1 {
-        s.static_data(8, Some(src.modifier))
+        GetIntData(s, 8, Some(src.modifier))
     } else {
         src.level(101, 3)
     };
@@ -206,7 +205,7 @@ impl PassiveObject {
                 let bounds = [i32::from(r.u16()?), i32::from(r.u16()?)];
                 let search = IntervalTimer::new(r.u16()?.into(), -1, true, false);
                 let attack = self.attack.as_mut().context("missing cloud ATK")?;
-                attack.damage = f32::from(r.u16()?);
+                SetCurrentAttackPower(attack, f32::from(r.u16()?));
                 let hit = IntervalTimer::new(r.u16()?.into(), -1, true, false);
                 let grade = r.u8()?;
                 ensure!(grade <= 2, "invalid cloud grade");
@@ -236,7 +235,7 @@ impl PassiveObject {
                 let duration = i32::from(r.u16()?);
                 let timer = IntervalTimer::new(r.u16()?.into(), -1, true, false);
                 let attack = self.attack.as_mut().context("missing lava ATK")?;
-                attack.damage = f32::from(r.u16()?);
+                SetCurrentAttackPower(attack, f32::from(r.u16()?));
                 let grade = r.u8()?;
                 ensure!(matches!(grade, 1 | 2), "invalid lava grade");
                 let size = i32::from(r.u16()?);
@@ -467,7 +466,7 @@ impl PassiveObject {
         let d = d.clone();
         let controls = self.native_controls();
         let age = now.wrapping_sub(self.motion.spawn.at);
-        let finished = self.animation.as_ref().is_some_and(|a| a.finished);
+        let finished = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         let pos = self.position();
         let mut state = self.mage_potion.take().unwrap();
         match state.as_mut() {
@@ -502,12 +501,12 @@ impl PassiveObject {
                         .enumerate()
                     {
                         let z = if i == 0 { pos[2] - height } else { 0 };
-                        self.motion_emitters.push(MotionEmitter::new(
+                        crate::global::particle::AddParticleObject(MotionEmitter::new(
                             emitter,
                             [pos[0], pos[1], z],
                             1.,
                             now,
-                        ));
+                        ), &mut self.motion_emitters);
                     }
                 } else if *running {
                     if let Some((point, slot)) = *spark {
@@ -515,7 +514,7 @@ impl PassiveObject {
                             if !self
                                 .attached
                                 .iter()
-                                .any(|l| d.etc[i].owns(&l.clock) && !l.clock.finished)
+                                .any(|l| d.etc[i].owns(&l.clock) && !IsEnd(&l.clock))
                             {
                                 *flash = Some(now);
                                 self.class_sound("THUNDERC_LIGHTNING");
@@ -533,7 +532,7 @@ impl PassiveObject {
                             *spark = None;
                         }
                     } else {
-                        if search.check(age)
+                        if search.isOnEvent(age)
                             && *grade == 2
                             && let Some(target) = self.cloud_target(*bounds)
                         {
@@ -547,7 +546,7 @@ impl PassiveObject {
                             self.class_sound("THUNDERC_ELEC_HIT");
                             *spark = Some((target, slot));
                         }
-                        if hit.check(age) {
+                        if hit.isOnEvent(age) {
                             self.history.reset_for_attack();
                         }
                     }
@@ -574,7 +573,7 @@ impl PassiveObject {
                         && self
                             .animation
                             .as_ref()
-                            .and_then(|a| a.frame)
+                            .and_then(|a| GetAnimationFrameIndex(a))
                             .is_some_and(|i| i > 2)
                     {
                         *phase = 1;
@@ -594,7 +593,7 @@ impl PassiveObject {
                     self.class_sound("LAVA_MEDICINE_DISAPPEARANCE");
                     d.phase(self, Some(5), &[(6, 1), (7, -2), (8, -1)], *scale, now)?;
                 }
-                2 if timer.check(age) => self.history.reset_for_attack(),
+                2 if timer.isOnEvent(age) => self.history.reset_for_attack(),
                 3 if controls && finished => self.destroy()?,
                 _ => {}
             },

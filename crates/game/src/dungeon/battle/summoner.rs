@@ -1,4 +1,5 @@
 //! CNMage 直接召唤的怪物。+164 从施法者取技能参数，+664 则读 16h 保存的技能等级。
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
 use super::*;
 pub(super) mod casillas;
 mod contracts;
@@ -140,14 +141,14 @@ impl Template {
             match (id, slot) {
                 // 828C35、828E51、8290A9 写 +244，比例 100 对应零加成。
                 (60020, 1) => {
-                    attack.damage_bonus = columns[3] - 100;
+                    SetCurrentAttackBonusRate(attack, columns[3] - 100);
                     attack.active_status[0].probability = columns[4] as f32 * 0.1;
                     attack.active_status[0].level = columns[5];
                 }
-                (60021 | 60023, 0..=1) => attack.damage_bonus = columns[slot + 2] - 100,
+                (60021 | 60023, 0..=1) => SetCurrentAttackBonusRate(attack, columns[slot + 2] - 100),
                 // 860C66、860CFE 写 +234 固定伤害。针和火球由独立 OBJ 取 L8、L9。
-                (60030, 0) => attack.damage = columns[3] as f32,
-                (60030, 3) => attack.damage = columns[6] as f32,
+                (60030, 0) => SetCurrentAttackPower(attack, columns[3] as f32),
+                (60030, 3) => SetCurrentAttackPower(attack, columns[6] as f32),
                 _ => {}
             }
         }

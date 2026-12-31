@@ -1,4 +1,5 @@
 //! 4DEBA0、46BC10、46B7D0 的职业默认装备、实例属性和穿戴追加。
+use crate::global::object::getJob;
 mod gravity;
 mod repair;
 pub use repair::RepairQuote;
@@ -119,7 +120,7 @@ impl EquipmentRules {
         let (id, upgrade, amplification, kind) = if let Some(item) = worn.iter().find(|item| item.slot == 9) {
             (item.id, item.attribute & 31, item.enhance_type, weapon.and_then(|p| p.sub_type))
         } else {
-            let id = default_weapon(player.skill_environment.job.try_into()?)?;
+            let id = default_weapon(getJob(&player.skill_environment).try_into()?)?;
             (id, 0, 0, catalog.get(id)?.parameters.as_deref().and_then(|p| p.sub_type))
         };
         player.runtime.resources.worn_weapon = kind.and_then(|value| {

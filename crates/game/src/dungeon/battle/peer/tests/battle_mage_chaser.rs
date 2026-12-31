@@ -49,7 +49,7 @@ fn battle_mage_chaser_monster_replay() -> Result<()> {
             hit_direction: 2,
             ..Default::default()
         }));
-        let packet = hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             &mut p,
             owner,
             t.identity(),
@@ -93,7 +93,7 @@ fn battle_mage_chaser_monster_replay() -> Result<()> {
         .take_native_contact_for(key)
         .context("缺少真实怪物炫纹直击")?;
     let oid = p.objects.instances[0].network_identity().unwrap();
-    let packet = hit::contact_packet(p, oid, id, bounds, false);
+    let packet = crate::global::network::SendHitObjectPacketWithNoStuck(p, oid, id, bounds);
     let hp = battle.monsters[0].hp;
     for (b, who, local) in [(&mut battle, &mut *p, true), (&mut replica, &mut *q, false)] {
         let target = &mut b.monsters[0];

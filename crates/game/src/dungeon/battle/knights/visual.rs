@@ -1,4 +1,6 @@
 //! 80A2E0、80D5C0、80AA20 与 812B20 的显示消费者，共用原 ANI、PTL 和场景绘制器。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation};
+use crate::global::attack::GetAttackType;
 use super::*;
 use crate::character::super_armor;
 use crate::particle_scene::ParticleParent;
@@ -56,12 +58,12 @@ impl Resources {
                 .then(|| EffectClip::load(pvf, "common/activestatus/animation/haste.ani"))
                 .transpose()?,
             ground: (id == 50064)
-                .then(|| GraphicSource::load(pvf, "monster/soldier/particle/trackingfire.ptl"))
+                .then(|| crate::global::particle::CreateParticleCreater(pvf, "monster/soldier/particle/trackingfire.ptl"))
                 .transpose()?,
-            dust: GraphicSource::load(pvf, "common/commoneffect/particle/dustmove.ptl")?,
+            dust: crate::global::particle::CreateParticleCreater(pvf, "common/commoneffect/particle/dustmove.ptl")?,
             // 813C94 清空 +3104，80E3EF 按需构造的 CNSuperArmor 使用 5BBC07 的原资源。
             attack_armor: (id == 701)
-                .then(|| GraphicSource::load(pvf, super_armor::BREAK_PARTICLE).map(|source| (2, source)))
+                .then(|| crate::global::particle::CreateParticleCreater(pvf, super_armor::BREAK_PARTICLE).map(|source| (2, source)))
                 .transpose()?,
             spark: EffectClip::load(pvf, "character/swordman/effect/animation/guard/spark.ani")?,
             quake: if id == 711 {
@@ -73,7 +75,7 @@ impl Resources {
                 None
             },
             // 80C501、80CB31 的斧兵和勒格恩都指定 E6C3A0，天之驱逐者 80C6B1 指定 E6C3E8。
-            broken: GraphicSource::load(pvf, match id {
+            broken: crate::global::particle::CreateParticleCreater(pvf, match id {
                 701 | 704 => "monster/soldier/particle/axeexpellerbrokenparts.ptl",
                 702 => "monster/soldier/particle/heavenexpellerbrokenparts.ptl",
                 _ => "monster/soldier/particle/expellerbrokenparts.ptl",
@@ -212,7 +214,7 @@ impl Monster {
             return Ok(());
         };
         let slot = self.data.skills[i].index;
-        if self.animation.frame == Some(1) && !self.soldier_legs_broken() {
+        if GetAnimationFrameIndex(&self.animation) == Some(1) && !self.soldier_legs_broken() {
             let hammer = self.info.monster_index == 711;
             let speed = match slot {
                 // 811924、811970 为父类两槽赋值。80F7E6 只在天之驱逐者的槽 1 调用 +704。
@@ -244,7 +246,7 @@ impl Monster {
                 if slot <= 1 {
                     let rate = self.attack_rate();
                     let percent = crate::character::movement_control::animation_speed_percent(rate);
-                    entered.extend(self.animation.change_speed(percent, now)?);
+                    entered.extend(self.animation.setSpeedRate(percent, now)?);
                     if controller {
                         self.start_horizontal_slide_at_rate(self.right, speed, deceleration, rate)?;
                     }
@@ -271,13 +273,13 @@ impl Monster {
             v.hidden = k.camouflaged;
         }
         if let Some((_, clock)) = &mut v.transition {
-            clock.advance(now)?;
-            if clock.finished {
+            ProcAnimation(clock, now)?;
+            if IsEnd(clock) {
                 v.transition = None;
             }
         }
         for clock in v.title.iter_mut().chain(v.haste.iter_mut()) {
-            clock.advance(now)?;
+            ProcAnimation(clock, now)?;
         }
         if self.info.monster_index == 50065 {
             v.traces.sample(now, position, p.ints[2], p.ints[1] as usize);
@@ -296,10 +298,10 @@ impl Monster {
             || self.data.skills[i].index == 1
             || self.data.skills[i].index == 0 && self.info.monster_index != 702)
         {
-            if self.animation.frame == Some(0) {
+            if GetAnimationFrameIndex(&self.animation) == Some(0) {
                 v.attack_dust = true;
             }
-            if self.animation.frame == Some(1) && v.attack_dust {
+            if GetAnimationFrameIndex(&self.animation) == Some(1) && v.attack_dust {
                 v.attack_dust = false;
                 let mut point = position;
                 point[0] += if self.right { -20 } else { 20 };
@@ -424,7 +426,7 @@ impl Monster {
                     return None;
                 }
                 let now = self.last.unwrap_or(self.created) as u32;
-                let a = (f64::from(now) * 6.283184 / f64::from(period)).sin()
+                let a = crate::global::math::Sin(f64::from(now) * 6.283184 / f64::from(period))
                     * f64::from(p.ints[5] / 2)
                     + f64::from(p.ints[4]);
                 (a > 0. && a < 255.).then_some(([0; 2], [255, 0, 0, a as u8]))
@@ -449,7 +451,7 @@ impl Monster {
         if age <= 0 || age >= width || width <= 0 {
             return 0;
         }
-        (((width + age) as f64 * f64::from(6.283184051513672_f32) / (4 * width) as f64).sin()
+        (crate::global::math::Sin((width + age) as f64 * f64::from(6.283184051513672_f32) / (4 * width) as f64)
             * 250.) as u8
     }
 
@@ -510,7 +512,7 @@ impl Monster {
         };
         if controller
             && native_rtti::expeller(self.info.monster_index)
-            && (attack.attack_type != 0 || behind)
+            && (GetAttackType(attack) != 0 || behind)
         {
             self.change_native_ai_mode(13, now)?;
             self.knight.as_mut().unwrap().release_defense = true;

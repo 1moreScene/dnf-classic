@@ -1,4 +1,7 @@
 //! CNGunner 的 G 系对象。男女枪手共用 79/80/81 施法、改装、攻击、收发及计时，女枪另调 95。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::jobs::at_gunner::at_mechanic_gseries::GExtension;
 use crate::{
     action::{Identity, Key},
@@ -37,9 +40,9 @@ mod packet;
 mod tests;
 pub(crate) use at_mechanic::{can_start_g0, start_g0};
 
-const CORONA: i32 = 79;
-const THUNDER: i32 = 80;
-const RAPTOR: i32 = 81;
+pub(in crate::jobs::gunner) const CORONA: i32 = 79;
+pub(in crate::jobs::gunner) const THUNDER: i32 = 80;
+pub(in crate::jobs::gunner) const RAPTOR: i32 = 81;
 type Stationary = StationaryObjectPacket<0>;
 type Bullet = PassiveObjectPacket<ParticleMovement>;
 
@@ -149,8 +152,8 @@ fn transform_state(old: i32, new: i32) -> u8 {
 fn args(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
     Casting::arguments(
         skill.index,
-        skill.casting_time(env),
-        skill.static_data(0, Some(env)),
+        GetCastTime(skill, env),
+        GetIntData(skill, 0, Some(env)),
         1,
     )
 }
@@ -187,8 +190,7 @@ impl GSeries {
             overhead: sd.int("g3 over head height")?,
             max_height: sd.int("g3 max height")?,
             tangent: f64::from(
-                f64::from(sd.int("g3 max angle")?.rem_euclid(360))
-                    .to_radians()
+                crate::global::math::ToRadian(f64::from(sd.int("g3 max angle")?.rem_euclid(360)))
                     .tan() as f32,
             ),
             max_radius: sd.int("g3 max radius")?,
@@ -258,8 +260,8 @@ impl GSeries {
         if id != CORONA || self.active.as_ref()?.skill == CORONA {
             return None;
         }
-        let skill = skills.skills.get(&id)?;
-        let cost = skill.level_data(5, skill.level, Some(m));
+        let skill = GetSkill(skills, id)?;
+        let cost = GetLevelData(skill, 5, skill.level, Some(m));
         Some(self.extension.return_mp(skills, m, cost))
     }
 
@@ -274,7 +276,7 @@ impl GSeries {
         w: &mut ObjectWorld,
     ) -> Result<bool> {
         for id in CORONA..=RAPTOR {
-            if !input.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+            if GetSkillLevel(input.skills, id) <= 0
                 || matches!(self.shortcut(id, now, w), Some(SkillShortcut::Disabled))
             {
                 continue;
@@ -313,10 +315,10 @@ impl GSeries {
                         input.environment.show_failure_message(SkillUseFailure::Mp);
                     }
                     input.environment.signal_mp_or_item_failure();
-                    input.environment.finish_failed_use();
+                    input.environment.startCantUseSkillWarning();
                     return Ok(false);
                 }
-                if !mp.request(
+                if !mp.sendSetMpPacket(
                     mp.value - amount,
                     input.environment.network_identity.is_some(),
                     input.environment,
@@ -327,7 +329,13 @@ impl GSeries {
                 return Ok(false);
             }
             let request = args(&input.skills.skills[&id], input.environment);
-            return Ok(q.request(CharacterState::Casting, request.to_vec(), 1, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                q,
+                CharacterState::Casting,
+                request.to_vec(),
+                1,
+                true,
+            ));
         }
         Ok(false)
     }
@@ -353,10 +361,7 @@ impl GSeries {
             }
             _ => return Ok(false),
         };
-        let skill = r
-            .skills
-            .skills
-            .get(&id)
+        let skill = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0 && !r.hp.dead)
             .context("unavailable G skill")?;
         if entry.arguments[0] == 0 {
@@ -389,13 +394,13 @@ impl GSeries {
         let m = &mut env.modifier;
         let now = r.resources.now_ms;
         self.extension.on_cast(&mut r.skills, m, old.is_none());
-        let Some(corona) = r.skills.skills.get(&CORONA) else {
+        let Some(corona) = GetSkill(&r.skills, CORONA) else {
             return Ok(true);
         };
         let duration = if let Some(form) = &mut self.active {
-            let interval = corona.static_data(3, Some(m));
+            let interval = GetIntData(corona, 3, Some(m));
             self.next_change = now.wrapping_add(self.extension.cooldown(&r.skills, m, interval));
-            if r.controlling
+            if IsMyControlObject(r)
                 && let Some(manager) = object_mut(w, form.manager)
             {
                 manager.g_command(transform_state(form.skill, id), vec![], now)?;
@@ -403,9 +408,9 @@ impl GSeries {
             form.duration
         } else {
             self.next_change = now;
-            corona.level_data(1, corona.level, Some(m))
+            GetLevelData(corona, 1, corona.level, Some(m))
         };
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             self.expected = Some((id, duration, old));
         } else if old.is_none() {
             self.create(r, m, w, id, duration, None, 0, None)?;
@@ -417,11 +422,11 @@ impl GSeries {
 impl PlayerCharacter {
     /// 7051AD…7052E1 在三种形态之间共用一个图标位置与改装冷却。
     pub(in crate::jobs) fn gseries_gauge(&self) -> Option<CountedGauge> {
-        let g = self.gseries.as_ref()?;
+        let g = self.gunner_actions.gseries.as_ref()?;
         let f = g.active.as_ref()?;
         let now = self.runtime.resources.now_ms;
-        self.runtime.controlling.then(|| CountedGauge {
-            slot: self.grenade_gauge().count() as i32 + i32::from(self.c4_gauge().is_some()),
+        IsMyControlObject(&self.runtime).then(|| CountedGauge {
+            slot: self.ammunition_gauges().count() as i32,
             icon: 16 + 2 * (f.skill - CORONA),
             elapsed: f.elapsed(now),
             duration: f.duration,

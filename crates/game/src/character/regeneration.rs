@@ -114,32 +114,31 @@ fn amount(rate: i32, elapsed: f32, coefficient: f32) -> f32 {
 #[derive(Clone, Copy, Debug)]
 pub struct RegenerationClock {
     last_ms: i32,
-    elapsed_ms: i32,
-    paused: bool,
+    timer: crate::timer::CNTimer,
 }
 impl RegenerationClock {
     /// 对象构造时从零开始计时，不把进程绝对时刻当作首次恢复量。
     pub fn new(now_ms: i32) -> Self {
-        Self {
-            last_ms: now_ms,
-            elapsed_ms: 0,
-            paused: false,
-        }
+        let mut timer = crate::timer::CNTimer::default();
+        timer.SetEnable(true);
+        timer.Start(0, 0, now_ms);
+        Self { last_ms: now_ms, timer }
     }
     /// 按原计时器有符号整数回绕前进，完全暂停的时间不进入累计值。
     pub fn advance(&mut self, now_ms: i32) -> Result<i32> {
         let elapsed = now_ms.wrapping_sub(self.last_ms);
         ensure!(elapsed >= 0, "regeneration clock moved backwards");
-        if !self.paused {
-            self.elapsed_ms = self.elapsed_ms.wrapping_add(elapsed);
-        }
         self.last_ms = now_ms;
-        Ok(self.elapsed_ms)
+        Ok(self.timer.Get(now_ms))
     }
     /// 原 4A7960 的第二层暂停门；先结算旧状态，跨越完全暂停边界时再停表或续表。
     pub fn set_pause(&mut self, kind: super::state::PauseKind, now_ms: i32) -> Result<()> {
         self.advance(now_ms)?;
-        self.paused = kind.native_code() >= 2;
+        if kind.native_code() >= super::state::PauseKind::Full.native_code() {
+            self.timer.Suspend(now_ms);
+        } else {
+            self.timer.resume(now_ms);
+        }
         Ok(())
     }
 }

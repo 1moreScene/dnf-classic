@@ -1,4 +1,5 @@
 //! CNRDStorageWindow 个人金库。物品由会话列表持有，窗口仅保存滚动位置。
+use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow, SetEnableControl};
 use super::{
     GameUi, IRDWindow, WindowKind, item_info::ItemAddress, item_inventory::item_icon, window,
 };
@@ -30,7 +31,7 @@ fn dimensions(capacity: u16) -> (u16, i32) {
 impl GameUi {
     /// 只允许可见的个人金库改变右键动作。
     pub(crate) fn storage_open(&self) -> bool {
-        self.manager.find(WindowKind::Popup(24)).is_some()
+        IsPopupWindowOpened(&self.manager, 24)
     }
 
     /// A26A10 贴齐底边、滚至首行并打开物品栏。
@@ -49,8 +50,7 @@ impl GameUi {
             self.close_emblem()?;
             self.manager.open(WindowKind::Resident(0), [334, 40])?;
         }
-        self.manager
-            .open(WindowKind::Popup(24), [50, 400 - rows * 13])?;
+        OpenPopupWindow(&mut self.manager, 24, [50, 400 - rows * 13])?;
         Ok(())
     }
 
@@ -222,7 +222,7 @@ impl GameUi {
             [x + 171, footer + 29],
             90,
         )?;
-        scene.set_disabled(upgrade, tier == 7)?;
+        SetEnableControl(scene, upgrade, !(tier == 7))?;
         let bottom = y + rows * 13 - 23;
         layout::numbered_button(
             scene,

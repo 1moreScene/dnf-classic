@@ -484,7 +484,7 @@ fn recovery(
                 .player
                 .runtime
                 .queue
-                .request(CharacterState::Dead, vec![0], 3, true, false)
+                .addSetStatePacket(CharacterState::Dead, vec![0], 3, true, false)
         );
         owner.player.apply_state_notification(Some(&mut out))?;
     } else {

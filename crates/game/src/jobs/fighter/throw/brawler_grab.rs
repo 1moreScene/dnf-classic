@@ -1,4 +1,10 @@
 //! CNFighter 的擒月炎与伏虎霸王拳。抓取身份、姿势、解抓和 13 的消费仍走公用抓取入口。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackBonusRate};
+use crate::global::motion::IsMovablePosCollisionObject;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     action::Command,
@@ -100,7 +106,7 @@ fn grip_offset(frame: i32, height: i32) -> [i32; 3] {
 fn point(r: &CharacterRuntime, [dx, dy, dz]: [i32; 3]) -> [i32; 3] {
     let [x, y, z] = r.position();
     [
-        x + if r.resources.facing == MovementDirection::Right {
+        x + if GetDirection(&r.resources) == MovementDirection::Right {
             dx
         } else {
             -dx
@@ -201,8 +207,12 @@ impl BrawlerGrab {
         active: &[crate::world::PassiveObjectCollision],
     ) {
         if self.mounted() {
-            self.run.blocked =
-                !map.can_place_character(&r.collision_footprint(), r.floating_height, active);
+            self.run.blocked = !IsMovablePosCollisionObject(
+                map,
+                &r.collision_footprint(),
+                r.floating_height,
+                active,
+            );
         }
     }
 
@@ -219,18 +229,18 @@ impl BrawlerGrab {
         facing: MovementDirection,
         offset: Option<i32>,
     ) -> Result<()> {
-        if !self.trying() || r.controlling && r.queue.pending.is_some() {
+        if !self.trying() || IsMyControlObject(r) && r.queue.pending.is_some() {
             return Ok(());
         }
-        let key = u32::from(id[0]) << 16 | u32::from(id[1]);
+        let key = crate::global::network::GetObjectId(id);
         let (state, args) = if self.run.stage == Stage::TryGrip {
             (GrabExplosion, vec![1, id[0].into(), id[1].into()])
         } else {
-            let skill = r.skills.skills.get(&CRAZY).filter(|s| s.level > 0);
+            let skill = GetSkill(&r.skills, CRAZY).filter(|s| s.level > 0);
             let candidate = count > 0 && skill.is_some();
-            let crazy = if r.controlling && candidate {
+            let crazy = if IsMyControlObject(r) && candidate {
                 env.now_ms = r.resources.now_ms;
-                env.controlling = r.controlling;
+                env.controlling = IsMyControlObject(r);
                 usage.try_use_skill(
                     CRAZY,
                     skill,
@@ -243,10 +253,10 @@ impl BrawlerGrab {
             } else {
                 false
             };
-            if !damage && !crazy && (r.controlling || !candidate) {
+            if !damage && !crazy && (IsMyControlObject(r) || !candidate) {
                 return Ok(());
             }
-            self.run.crazy = if r.controlling {
+            self.run.crazy = if IsMyControlObject(r) {
                 Some(crazy)
             } else if !damage {
                 Some(true)
@@ -258,9 +268,14 @@ impl BrawlerGrab {
             self.run.initial = offset.map(|dx| (position, facing, dx));
             (Mount, vec![0, key as i32, i32::from(crazy)])
         };
-        if !r.controlling
-            || r.queue
-                .request(CharacterState::for_job(state), args, 4, true, false)
+        if !IsMyControlObject(r)
+            || AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::for_job(state),
+                args,
+                4,
+                true,
+            )
         {
             self.run.selected = Some(key);
             self.run.count = count;
@@ -289,7 +304,7 @@ impl BrawlerGrab {
                 .resources
                 .motions
                 .mount_offset()
-                .map(|dx| (target.position(), target.resources.facing, dx));
+                .map(|dx| (target.position(), GetDirection(&target.resources), dx));
         }
     }
 
@@ -303,20 +318,20 @@ impl BrawlerGrab {
     ) {
         if matches!(self.run.stage, Stage::TryGrip | Stage::Grip)
             && let Some(states) = statuses
-            && let Some(s) = r.skills.skills.get(&GRIP)
+            && let Some(s) = GetSkill(&r.skills, GRIP)
         {
             let count = states.abnormal_count();
             if count == 0 {
                 return;
             }
-            let per = s.attack_percent(3, Some(&mut modifier.clone()));
-            atk.damage_bonus = enhanced(atk.damage_bonus + 100, per, count) - 100;
+            let per = GetAttackBonusRate(s, 3, Some(&mut modifier.clone()));
+            atk.damage_bonus = enhanced(GetCurrentAttackBonusRate(atk) + 100, per, count) - 100;
         }
     }
 
     /// 6EF67A 的普通续拳只携带 [1,FFFF,0]，不能在试探、已达上限或派生中追加。
     pub(super) fn accepts(&self, r: &CharacterRuntime, req: &StateRequest) -> bool {
-        let learned = |id| r.skills.skills.get(&id).is_some_and(|s| s.level > 0);
+        let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         let run = &self.run;
         match (req.state.job::<FighterState>(), req.arguments.as_slice()) {
             (Some(GrabExplosion), [0]) => learned(GRIP),
@@ -361,12 +376,12 @@ impl BrawlerGrab {
         let confirm = state == GrabExplosion && req.arguments[0] == 1;
         if confirm {
             r.character
-                .begin_common_entry(r.action.state, &mut r.resources);
+                .begin_common_entry(GetState(&r.action), &mut r.resources);
             r.action.begin_common_entry(&mut r.resources);
             req.reset_body_motion = false;
             self.run.stage = Stage::Grip;
-            self.run.protect = r.skills.skills[&GRIP].static_data(0, Some(m));
-            r.damage_box_enabled = false;
+            self.run.protect = GetIntData(&r.skills.skills[&GRIP], 0, Some(m));
+            r.setEnableDamageBox(false);
             r.resources.play("SKYRADE_SWING");
         } else {
             self.reset();
@@ -379,12 +394,15 @@ impl BrawlerGrab {
                 self.run.stage = Stage::TryGrip;
                 r.action.current_attack_skill = GRIP;
                 let s = &r.skills.skills[&GRIP];
-                r.resources.motions.attack.damage_bonus = s.attack_percent(0, Some(m)) - 100;
+                SetCurrentAttackBonusRate(
+                    &mut r.resources.motions.attack,
+                    GetAttackBonusRate(s, 0, Some(m)) - 100,
+                );
                 r.resources.play("R_FT_ATK");
                 r.resources.play(&r.resources.weapon_sound(1));
                 r.resources.play("FT_GRIP");
             }
-            r.movement.set_rates(
+            r.movement.SetStaticSpeedInfo(
                 if state == MountTry { [0, 0] } else { [1, 2] },
                 [1000; 2],
                 [1.; 2],
@@ -395,7 +413,7 @@ impl BrawlerGrab {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         if state == GrabExplosion {
-            r.action.set_gravity(
+            r.action.SetZAccel(
                 GravityMode::WeightAdjusted,
                 0,
                 &mut r.physics,
@@ -424,7 +442,7 @@ impl BrawlerGrab {
             return Ok(());
         }
         if matches!(
-            r.action.state.job::<FighterState>(),
+            GetState(&r.action).job::<FighterState>(),
             Some(Mount | GrabExplosion)
         ) && !matches!(self.run.stage, Stage::Idle | Stage::TryGrip)
         {
@@ -434,13 +452,15 @@ impl BrawlerGrab {
                     axis.position = v as f32;
                 }
             }
-            self.released_skill = Some(if r.action.state.job::<FighterState>() == Some(Mount) {
-                RIDE
-            } else {
-                GRIP
-            });
+            self.released_skill = Some(
+                if GetState(&r.action).job::<FighterState>() == Some(Mount) {
+                    RIDE
+                } else {
+                    GRIP
+                },
+            );
             if self.released_skill == Some(GRIP) {
-                r.damage_box_enabled = true;
+                r.setEnableDamageBox(true);
             }
             r.start_defense_event(DefenseEvent::DisableDamageBox, self.run.protect)?;
         }
@@ -478,7 +498,7 @@ impl BrawlerGrab {
     /// 切房不触发退出保护，但须撤销 6F05A7 关闭的受击框。
     pub(super) fn leave_room(&mut self, r: &mut CharacterRuntime) {
         if matches!(self.run.stage, Stage::Grip | Stage::Burn | Stage::Exploded) {
-            r.damage_box_enabled = true;
+            r.setEnableDamageBox(true);
         }
         self.reset();
     }
@@ -557,7 +577,7 @@ impl BrawlerGrab {
     pub(super) fn pose(&self, r: &CharacterRuntime, height: i32) -> Option<GrabPose> {
         Some(GrabPose {
             rotation: 0.,
-            down: r.action.state.job::<FighterState>() == Some(Mount),
+            down: GetState(&r.action).job::<FighterState>() == Some(Mount),
             landing: self.follow(r, self.target()?, height)?,
             release_facing: Some(MovementDirection::Stopped),
             clear_status: Some(crate::character::active_status::ActiveStatus::Stun),
@@ -567,7 +587,7 @@ impl BrawlerGrab {
     /// 6E805E 与 6EFD24 都在本人前方 53、高度 17 提交 4FAF50。
     pub(super) fn contact_point(&self, r: &CharacterRuntime) -> CollisionBox {
         let [x, y, z] = point(r, [53, 0, 17]);
-        CollisionBox::from_bounds([x, y, z, 0, 0, 0])
+        crate::global::attack::GetBoundRect(x, y, z)
     }
 
     /// 直击按每次换拳单独登记，接收端允许 13 早于本地动画到帧。
@@ -603,10 +623,10 @@ impl BrawlerGrab {
         };
         let done = match self.run.stage {
             Stage::Idle => false,
-            Stage::TryGrip => body.frame >= 8 || body.finished,
+            Stage::TryGrip => GetCurrentFrameIndex(&body) >= 8 || body.finished,
             Stage::TryMount => body.finished,
             Stage::Grip | Stage::Burn | Stage::Exploded => {
-                if self.run.stage == Stage::Grip && body.frame == 8 {
+                if self.run.stage == Stage::Grip && GetCurrentFrameIndex(&body) == 8 {
                     if self.run.selected.is_none() {
                         Self::stand(r);
                         return Ok(());
@@ -614,8 +634,8 @@ impl BrawlerGrab {
                     self.run.stage = Stage::Burn;
                     r.resources.motions.seek_frame(9, r.resources.now_ms)?;
                     basic::decelerate(r, 0, 1000, -10000)?;
-                    basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
-                    r.movement.set_rates(
+                    basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
+                    r.movement.SetStaticSpeedInfo(
                         [1, 3],
                         [1000; 2],
                         [1.; 2],
@@ -625,12 +645,12 @@ impl BrawlerGrab {
                     fx.attach_melee_range(r, 1., [0; 2], self.layer..self.layer + 3)?;
                     r.resources.play(&r.resources.weapon_sound(1));
                 }
-                if body.frame >= 12 && !self.run.burn_sound {
+                if GetCurrentFrameIndex(&body) >= 12 && !self.run.burn_sound {
                     r.resources.play("BURN_ATK");
                     self.run.burn_sound = true;
                 }
-                if self.run.stage != Stage::Exploded && body.frame == 13 {
-                    if r.controlling {
+                if self.run.stage != Stage::Exploded && GetCurrentFrameIndex(&body) == 13 {
+                    if IsMyControlObject(r) {
                         self.create(r, m, w, 21014)?;
                     }
                     r.resources.play("FT_BAST");
@@ -641,7 +661,7 @@ impl BrawlerGrab {
                 }
                 body.finished
             }
-            _ => self.advance_mount(r, m, w, fx, body.frame, body.finished)?,
+            _ => self.advance_mount(r, m, w, fx, GetCurrentFrameIndex(&body), body.finished)?,
         };
         if done {
             Self::stand(r);
@@ -651,9 +671,8 @@ impl BrawlerGrab {
 
     /// 6EAEB1 动作结束只由控制端转回站立。
     fn stand(r: &mut CharacterRuntime) {
-        if r.controlling {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
     }
 
@@ -663,7 +682,7 @@ impl BrawlerGrab {
             w.outputs.push((
                 0,
                 r.position(),
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
                 Command::Shake(shake),
             ));
         }

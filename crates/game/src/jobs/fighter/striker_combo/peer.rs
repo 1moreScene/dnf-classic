@@ -1,4 +1,7 @@
 //! 6E23B1 读取连打参数。6F21F5 发起本体直击，接收者只消费已有的 05 与 13。
+use crate::global::input::IsEnterCommand;
+use crate::global::object::{GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetSkill};
 use super::*;
 use crate::{
     character::player_skill_environment::PlayerSkillEnvironment, collision::CollisionBox,
@@ -15,16 +18,16 @@ impl StrikerCombo {
         world: &ObjectWorld,
         map: Option<&CNRDMap>,
     ) -> Result<()> {
-        match r.action.state.job::<State>() {
+        match GetState(&r.action).job::<State>() {
             Some(State::RandomKick)
-                if r.controlling && r.movement.pause_kind != PauseKind::Full =>
+                if IsMyControlObject(r) && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full =>
             {
-                if r.checker.commands[r.bindings.attack].matched()
+                if IsEnterCommand(&r.checker.commands[r.bindings.attack])
                     || r.skill_input
                         .match_skill(BEAT, &mut r.skills, &r.checker, None, env)?
                         .is_some()
                 {
-                    self.beat.press(r.elapsed_ms());
+                    self.beat.press(GetObjectTime(r));
                 }
             }
             Some(State::LightningDance) => self.dance.advance(r, world, map),
@@ -51,7 +54,7 @@ impl PlayerCharacter {
     pub(in crate::jobs) fn repeating_random_kick(&self, id: i32) -> bool {
         id == BEAT
             && self.fighter.is_some()
-            && self.runtime.action.state.job::<State>() == Some(State::RandomKick)
+            && GetState(&self.runtime.action).job::<State>() == Some(State::RandomKick)
     }
 
     /// 6E41AE 仅控制端产生四字节数据，纳入现有可靠队列。
@@ -65,10 +68,10 @@ impl PlayerCharacter {
             return Ok(false);
         };
         let r = &mut self.runtime;
-        if r.controlling
+        if IsMyControlObject(r)
             || packet.skill != BEAT as u8
             || r.network_identity != Some(packet.identity)
-            || r.action.state.job::<State>() != Some(State::RandomKick)
+            || GetState(&r.action).job::<State>() != Some(State::RandomKick)
             || f.combo.beat.phase != 1
         {
             return Ok(false);
@@ -76,12 +79,12 @@ impl PlayerCharacter {
         let [a, b, c, d] = packet.data;
         let speed = i32::from(u16::from_le_bytes([a, b]));
         let limit = i32::from(u16::from_le_bytes([c, d]));
-        let Some(s) = r.skills.skills.get(&BEAT) else {
+        let Some(s) = GetSkill(&r.skills, BEAT) else {
             return Ok(false);
         };
         let m = &mut self.skill_environment.modifier;
-        if !(100..=s.static_data(1, Some(m))).contains(&speed)
-            || !(s.static_data(2, Some(m))..=s.static_data(3, Some(m))).contains(&limit)
+        if !(100..=GetIntData(s, 1, Some(m))).contains(&speed)
+            || !(GetIntData(s, 2, Some(m))..=GetIntData(s, 3, Some(m))).contains(&limit)
         {
             return Ok(false);
         }
@@ -108,7 +111,7 @@ impl PlayerCharacter {
 
     /// 6F21E8..6F21EB 两个检查开关均为真。空跳也关闭普通碰撞，接收端必须拒绝无目标直击。
     pub fn dance_striking(&self) -> bool {
-        self.runtime.action.state.job::<State>() == Some(State::LightningDance)
+        GetState(&self.runtime.action).job::<State>() == Some(State::LightningDance)
             && self.fighter.is_some()
             && !self.runtime.attack_enabled
     }

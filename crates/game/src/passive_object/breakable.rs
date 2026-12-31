@@ -1,4 +1,7 @@
 //! 610710 工厂、61C110 草地局部判交和 61EB00 地图物件分段耐久。
+use crate::global::animation::IsEnd;
+use crate::global::attack::GetAttackType;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 mod devices;
 mod monster_sources;
@@ -234,7 +237,7 @@ impl Definition {
                 1045 => Some("Particle/FlameThrowerVertical.ptl"),
                 _ => None,
             }
-            .map(|file| crate::particle_scene::GraphicSource::load(a, &relative(path, file)?))
+            .map(|file| crate::global::particle::CreateParticleCreater(a, &relative(path, file)?))
             .transpose()?,
             // 6308F8 直接从 PVF 根目录加载，独立于销毁粒子。
             movement: if kind == Breakable::Spiner {
@@ -351,7 +354,7 @@ impl PassiveObject {
     fn start_map_emitter(&mut self, point: [i32; 3], now: i32) -> Result<()> {
         let source = self.definition.breakable.as_ref()
             .and_then(|d| d.motion_particle.as_ref()).context("missing MAP emitter")?;
-        self.motion_emitters.push(crate::particle_scene::MotionEmitter::new(source, point, 1., now));
+        crate::global::particle::AddParticleObject(crate::particle_scene::MotionEmitter::new(source, point, 1., now), &mut self.motion_emitters);
         Ok(())
     }
 
@@ -476,14 +479,14 @@ impl PassiveObject {
         if !self.dead && self.fairy().is_some_and(|f| f.deathmatch()) {
             let data = &self.definition.document.int_data;
             let phase = now.wrapping_sub(self.motion.spawn.at) as f32 * std::f32::consts::TAU / data[7] as f32;
-            self.motion.position[2] = self.motion.spawn.position[2] + (phase.sin() * data[8] as f32).trunc();
+            self.motion.position[2] = self.motion.spawn.position[2] + (crate::global::math::Sin(phase) * data[8] as f32).trunc();
         }
         if let Some(at) = self.stage.fairy_hint
             && now.wrapping_sub(at) >= 0
         {
             self.stage.fairy_hint = Some(now.wrapping_add(10000));
         }
-        if self.stage.ringing && !self.dead && self.animation.as_ref().is_some_and(|a| a.finished) {
+        if self.stage.ringing && !self.dead && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
             self.stage.ringing = false;
             if self.stage.hits >= self.definition.document.int_data[7] {
                 self.transition_particle();
@@ -496,8 +499,7 @@ impl PassiveObject {
             }
             self.attach_slots(now, &[(2, 0)])?;
         }
-        if self.stage.returning && !self.dead && self.animation.as_ref().is_some_and(|a| a.finished)
-        {
+        if self.stage.returning && !self.dead && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
             if self.kind() == Some(Breakable::Bunker) {
                 self.bunker_motion(now, false)?;
             } else {
@@ -692,8 +694,8 @@ impl PassiveObject {
     /// 5EE230登记CNStickAttackObject，耐久、61EB00分段及释放仍复用已有基类消费者。
     pub(crate) fn stick_attack_object(&self)->bool {self.kind()==Some(Breakable::StickAttackObject)}
     /// 61F0E0在目标+274直接跳过攻击类型一的基类回调；13仍完成其余五回调。
-    pub(crate) fn accepts_object_damage_callback(&self,attack:&AttackInfo)->bool {
-        !self.stick_attack_object() || attack.attack_type!=1
+    pub(crate) fn accepts_object_damage_callback(&self, attack: &AttackInfo) -> bool {
+        !self.stick_attack_object() || GetAttackType(attack) != 1
     }
 
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
@@ -722,8 +724,11 @@ impl PassiveObject {
             Some(Breakable::Bunker | Breakable::GrenselosBunker)
         ) {
             let data = &self.definition.document.int_data;
-            return Some(crate::numeric::truncate_i32(
-                crate::random::interpolate_range(data[7] as f32, data[8] as f32, self.level, 99),
+            return Some(GetUniformVelocity(
+                data[7] as f32,
+                data[8] as f32,
+                self.level,
+                99,
             ));
         }
         self.definition.durability()

@@ -1,4 +1,8 @@
 //! CNFighter 6EF128、6E6917、6DEB00。动作负责投种，怪物负责受击开花，施放者负责爆炸物件。
+use crate::global::animation::{GetCurrentFrameIndex, SetfRotateAngle};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::FighterState;
 use crate::{
     character::{
@@ -27,6 +31,7 @@ use dnf_protocol::{
 use dnf_pvf::Archive;
 use std::{cell::Cell, sync::Arc};
 mod shield;
+pub(in crate::jobs) use shield::ID as NEN_SHIELD;
 
 pub(crate) const MONSTER: u16 = 60012;
 pub(crate) const BLAST: u16 = 21021;
@@ -58,7 +63,7 @@ pub(crate) struct Cast {
 /// 6D8FC0 先整除角步长，再从角色面向展开；纵深投影直到加上脚底坐标后才截断。
 fn project(origin: [i32; 3], right: bool, count: i32, index: i32, radius: i32, z: i32) -> [i32; 3] {
     let degree = 90 - 360 / count * (index + 2);
-    let (sin, cos) = f64::from(degree).to_radians().sin_cos();
+    let (sin, cos) = crate::global::math::ToRadian(f64::from(degree)).sin_cos();
     let dx = truncate_i32(f64::from(cos as f32) * f64::from(radius));
     let y = truncate_i32(
         f64::from(sin as f32) * 29. * f64::from(radius) * f64::from(0.01_f32)
@@ -253,24 +258,24 @@ impl NenFlower {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         r.movement
-            .set_rates([4, 4], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([4, 4], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         let s = &r.skills.skills[&SKILL];
-        let count = s.static_data(1, Some(m));
+        let count = GetIntData(s, 1, Some(m));
         ensure!(count > 0, "invalid NenFlower count");
         let power = truncate_i32(
-            f64::from(s.level_data(1, s.level, Some(m))) * f64::from(r.attack_damage_rate),
+            f64::from(GetLevelData(s, 1, s.level, Some(m))) * f64::from(r.attack_damage_rate),
         );
         self.cast.set(Some(Cast {
             quality,
             origin: r.position(),
-            right: r.resources.facing == MovementDirection::Right,
+            right: GetDirection(&r.resources) == MovementDirection::Right,
             count,
             skill_level: s.level.try_into()?,
-            level: s.level_data(0, s.level, Some(m)).try_into()?,
-            duration: s.static_data(2, Some(m)),
+            level: GetLevelData(s, 0, s.level, Some(m)).try_into()?,
+            duration: GetIntData(s, 2, Some(m)),
             thresholds: [
-                power * s.static_data(3, Some(m)) / 100,
-                power * s.static_data(4, Some(m)) / 100,
+                power * GetIntData(s, 3, Some(m)) / 100,
+                power * GetIntData(s, 4, Some(m)) / 100,
                 power,
             ],
             distances: self.distances,
@@ -330,30 +335,32 @@ impl NenFlower {
             self.release_flash(fx, r.resources.now_ms);
             return Ok(());
         }
-        if r.action.state.job::<FighterState>() != Some(FighterState::NenFlower) {
-            if r.controlling && cast.created == 0 {
+        if GetState(&r.action).job::<FighterState>() != Some(FighterState::NenFlower) {
+            if IsMyControlObject(r) && cast.created == 0 {
                 self.cast.set(None);
                 self.release_flash(fx, r.resources.now_ms);
             }
             return Ok(());
         }
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        while cast.created < cast.count && cast.created <= body.frame - 2 {
+        while cast.created < cast.count && cast.created <= GetCurrentFrameIndex(&body) - 2 {
             let p = cast.point(cast.created, false);
-            let mut effect = self.throw.independent(r.resources.now_ms, p, cast.right)?;
-            effect.animation.rotation = (r.damage.random_value() % 100) as f32 * 6.28 / 99.;
+            let mut effect = self.throw.CreateDrawOnlyObject(r.resources.now_ms, p, cast.right)?;
+            SetfRotateAngle(
+                &mut effect.animation,
+                (r.damage.random_value() % 100) as f32 * 6.28 / 99.,
+            );
             w.effects.push(effect);
             cast.created += 1;
         }
         self.cast.set(Some(cast));
-        if r.controlling && body.finished {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if IsMyControlObject(r) && body.finished {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -398,7 +405,8 @@ impl PlayerCharacter {
             return false;
         };
         let pressed = std::mem::take(&mut f.flower.detonate);
-        if !live && self.runtime.action.state.job::<FighterState>() != Some(FighterState::NenFlower)
+        if !live
+            && GetState(&self.runtime.action).job::<FighterState>() != Some(FighterState::NenFlower)
         {
             f.flower.cast.set(None);
             f.flower
@@ -413,7 +421,7 @@ impl PlayerCharacter {
             f.flower
                 .release_flash(&mut self.effects, self.runtime.resources.now_ms);
             self.runtime.resources.play("FT_NEN_FLOWER_EXPLOSION");
-            if self.runtime.controlling
+            if IsMyControlObject(&self.runtime)
                 && let Some(identity) = self.runtime.network_identity
             {
                 f.flower.notifications.push(
@@ -429,7 +437,7 @@ impl PlayerCharacter {
     }
     /// 原 6E2431 空正文来自当前施放者。观察端从已核销的位置建立后续 15 的一次性验证列表。
     pub fn receive_nen_blast(&mut self, p: SkillEffectPacket<0>) -> bool {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || self.runtime.hp.dead
             || Some(p.identity) != self.runtime.network_identity
             || i32::from(p.skill) != SKILL
@@ -471,13 +479,13 @@ fn blast_parameters(
     stage: i32,
 ) -> (i32, [u8; 3]) {
     let s = &r.skills.skills[&SKILL];
-    let mut damage = s.fixed_damage(2, Some(m));
+    let mut damage = GetPower(s, 2, Some(m));
     let mut scale = 100;
     if stage < 3 {
-        damage = damage.wrapping_mul(s.static_data(stage + 4, Some(m))) / 100;
-        scale = s.static_data(stage + 6, Some(m));
+        damage = damage.wrapping_mul(GetIntData(s, stage + 4, Some(m))) / 100;
+        scale = GetIntData(s, stage + 6, Some(m));
     }
-    let [lo, hi] = (s.level_data(3, s.level, Some(m)) as u16).to_le_bytes();
+    let [lo, hi] = (GetLevelData(s, 3, s.level, Some(m)) as u16).to_le_bytes();
     (damage, [lo, hi, scale as u8])
 }
 
@@ -489,7 +497,7 @@ impl NenFlower {
         w: &mut ObjectWorld,
         p: StationaryObjectPacket<3>,
     ) -> Result<()> {
-        let binding = (!r.controlling).then_some((p.identity[0], Some(p.identity[1])));
+        let binding = (!IsMyControlObject(r)).then_some((p.identity[0], Some(p.identity[1])));
         let id = w.stationary_with_binding(
             ObjectSpawn {
                 definition: self.blast.clone(),
@@ -507,7 +515,7 @@ impl NenFlower {
             .find(|o| o.id == id)
             .context("missing CNNenFlowerBlast")?;
         o.apply_creation_data(&p.data)?;
-        if r.controlling && p.owner.is_some() {
+        if IsMyControlObject(r) && p.owner.is_some() {
             o.stationary_creation = Some(Box::new(StationaryCreation::Additional(
                 StationaryObjectPacket {
                     owner: p.owner,
@@ -532,13 +540,13 @@ impl NenFlower {
         w: &mut ObjectWorld,
         p: StationaryObjectPacket<N>,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.index != BLAST
             || !p.direction.horizontal()
-            || !r.skills.skills.get(&SKILL).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, SKILL) <= 0
         {
             return Ok(false);
         }
@@ -585,7 +593,7 @@ impl PlayerCharacter {
             return Ok(());
         };
         let r = &self.runtime;
-        if !r.skills.skills.get(&SKILL).is_some_and(|s| s.level > 0) || r.hp.dead {
+        if GetSkillLevel(&r.skills, SKILL) <= 0 || r.hp.dead {
             return Ok(());
         }
         if group > f.flower.last_group {
@@ -607,7 +615,7 @@ impl PlayerCharacter {
                     layer: dnf_pvf::town::Layer::Bottom,
                 });
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             let (parameter, data) =
                 blast_parameters(r, &mut self.skill_environment.modifier, stage);
             f.flower.create_blast(

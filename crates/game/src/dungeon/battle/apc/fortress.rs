@@ -391,7 +391,13 @@ fn check_vine(pvf: &Archive, room: &Room, battle: &mut Battle) -> Result<()> {
         origin: [x as f32, y as f32, 0.],
         size: [1.; 3],
     };
-    let p = super::super::hit::contact_packet(source, vine.local_identity(), victim, bounds, true);
+    let p = crate::global::network::SendHitObjectPacket(
+        source,
+        vine.local_identity(),
+        victim,
+        bounds,
+        true,
+    );
     assert!(receive_attack_hit(&p, source, &mut player, &battle.rules, Some(vine))?.received);
     source.objects.instances = objs;
     battle.resolve_apc_target_commands(&mut player, &room.collision, 0)?;

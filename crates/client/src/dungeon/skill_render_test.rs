@@ -82,7 +82,7 @@ fn status_icon_priest_weapon_return() -> Result<()> {
         for now in (0..=1200).step_by(10) {
             step(&mut active.player, &mut keys, now, now == 20)?;
         }
-        assert!(active.player.runtime.skill_effects.priest_13);
+        assert!(!active.player.runtime.resources.motions.isCarryWeapon());
         let hidden = room.scene(&mut assets, &mut font, &active)?;
         for &n in &layers.weapon_layers {
             assert!(!hidden.state(hidden.find(&name(n))?)?.visible);
@@ -90,7 +90,7 @@ fn status_icon_priest_weapon_return() -> Result<()> {
         let mut start = None;
         for now in (12000..=12900).step_by(10) {
             step(&mut active.player, &mut keys, now, true)?;
-            if !active.player.runtime.skill_effects.priest_13 {
+            if active.player.runtime.resources.motions.isCarryWeapon() {
                 start = Some(now);
                 break;
             }

@@ -119,17 +119,17 @@ fn breakable_seal_guardians() -> Result<()> {
     r.resources.install_attack_info(handle)?;
     let motions = &mut r.resources.motions;
     let body = motions.body_motion(ActionMotion::NormalAttack, 0).context("normal motion")?;
-    motions.select_body(Some(body))?;
+    motions.setCurrentAnimation(Some(body))?;
     // 4DBD90 由武器 C 层提供攻击框，帧时长来自主体。
     let blade = dnf_pvf::ani::Animation::parse_for_playback(&pvf.read(
         "equipment/character/swordman/weapon/katana/katanac/attack1.ani",
     )?)?;
     let mut clip = crate::animation::AnimationClip::from_animation(&blade)?;
-    for (frame, timing) in clip.frames.iter_mut().zip(&motions.current().unwrap().1.clip.frames) {
+    for (frame, timing) in clip.frames.iter_mut().zip(&motions.getCurrentAnimation().unwrap().1.clip.frames) {
         frame.delay_ms = timing.delay_ms;
     }
     motions.install_additional_bodies(body, vec![clip.into()])?;
-    for i in 0..motions.current().unwrap().1.clip.frames.len() {
+    for i in 0..motions.getCurrentAnimation().unwrap().1.clip.frames.len() {
         motions.seek_frame(i.try_into()?, 0)?;
         motions.advance(0)?;
         if let Some([dx, dy, _, w, d, _]) = motions.current_attack_boxes().first().copied() {

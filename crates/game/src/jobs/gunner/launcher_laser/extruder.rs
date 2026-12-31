@@ -1,4 +1,10 @@
 //! 711CDA 与 7245A3。准备完成时创建球，发射时仅向原物件提交一次状态三。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::effects::flashScreen;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 const SKILL: i32 = 71;
 const BALL: u16 = 22237;
@@ -27,17 +33,14 @@ pub(super) struct Extruder {
 
 /// 724684…724708 依次序列化球体最小及最大尺寸、半径、高度和各轴速度。
 fn creation(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<(i32, Vec<u8>)> {
-    let s = r
-        .skills
-        .skills
-        .get(&SKILL)
+    let s = GetSkill(&r.skills, SKILL)
         .filter(|s| s.level > 0)
         .context("missing Extruder")?;
-    let limit = s.static_data(0, Some(m));
+    let limit = GetIntData(s, 0, Some(m));
     ChargeTime::fixed(limit)?;
     let mut data = Vec::with_capacity(12);
     for index in [6, 7, 10, 11, 12, 13] {
-        let v = s.static_data(index, Some(m));
+        let v = GetIntData(s, index, Some(m));
         data.extend_from_slice(&u16::try_from(if index == 10 { v / 2 } else { v })?.to_le_bytes());
     }
     Ok((limit, data))
@@ -46,31 +49,27 @@ fn creation(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<(i32, Ve
 /// 7124F3…7126DB 状态三重新查询蓄力上限和伤害，方向仅在发射这一刻取值。
 fn fire(r: &CharacterRuntime, m: &mut SkillModifierChain, elapsed: i32) -> Result<Vec<i32>> {
     let s = &r.skills.skills[&SKILL];
-    let time = ChargeTime::fixed(s.static_data(0, Some(m)))?;
-    let (power, full) = time.resolve(
-        elapsed,
-        s.fixed_damage(0, Some(m)),
-        s.fixed_damage(1, Some(m)),
-    )?;
+    let time = ChargeTime::fixed(GetIntData(s, 0, Some(m)))?;
+    let (power, full) = time.resolve(elapsed, GetPower(s, 0, Some(m)), GetPower(s, 1, Some(m)))?;
     let damage = truncate_i32(f64::from(power) * launcher::attack_rate(r, m, SKILL));
     let mut range = |i| {
         time.resolve(
             elapsed,
-            s.static_data(i, Some(m)),
-            s.static_data(i + 1, Some(m)),
+            GetIntData(s, i, Some(m)),
+            GetIntData(s, i + 1, Some(m)),
         )
         .map(|v| v.0)
     };
     let (ball, explosion, speed) = (range(6)?, range(8)?, range(3)?);
     let angle = match r.resources.input_directions[1] {
-        MovementDirection::Up => -s.static_data(5, Some(m)),
-        MovementDirection::Down => s.static_data(5, Some(m)),
+        MovementDirection::Up => -GetIntData(s, 5, Some(m)),
+        MovementDirection::Down => GetIntData(s, 5, Some(m)),
         _ => 0,
     };
     let mut args = vec![
         ball,
         explosion,
-        s.static_data(2, Some(m)),
+        GetIntData(s, 2, Some(m)),
         damage,
         speed,
         angle,
@@ -148,11 +147,18 @@ impl Extruder {
             ([0, 30, 0], [255, 255, 255, 50], 2, Layer::Cover),
             ([30, 30, 80], [0, 0, 0, 100], 0, Layer::Bottom),
         ] {
-            e.flash_screen(false, crate::character::action_effects::FlashScreen {
-                origin: r.position(),
-                start: r.resources.now_ms,
-                spans, rgba, effect, layer,
-            });
+            flashScreen(
+                e,
+                false,
+                crate::character::action_effects::FlashScreen {
+                    origin: r.position(),
+                    start: r.resources.now_ms,
+                    spans,
+                    rgba,
+                    effect,
+                    layer,
+                },
+            );
         }
     }
 
@@ -201,12 +207,12 @@ impl Extruder {
             }
             _ => return Ok(false),
         };
-        Ok(queue.request(
+        Ok(AddSetStatePacketActiveObject(
+            queue,
             CharacterState::for_job(GunnerState::Extruder),
             args,
             1,
             true,
-            false,
         ))
     }
 
@@ -270,10 +276,7 @@ impl Extruder {
         e: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&SKILL)
+        let s = GetSkill(&r.skills, SKILL)
             .filter(|s| s.level > 0)
             .context("unlearned Extruder")?;
         match entry.arguments.as_slice() {
@@ -281,7 +284,7 @@ impl Extruder {
                 self.phase = Phase::Ready;
                 self.object = None;
                 self.lit = false;
-                self.limit = s.static_data(0, Some(m));
+                self.limit = GetIntData(s, 0, Some(m));
                 ChargeTime::fixed(self.limit)?;
                 motion(r, entry, 37, 1000, 3)?;
                 self.attach(r, e, 0, 1, [0; 2])?;
@@ -291,8 +294,8 @@ impl Extruder {
                 self.attach(r, e, 3, 3, [0; 2])?;
             }
             [1] if self.phase == Phase::Ready => {
-                self.limit = s.static_data(0, Some(m));
-                self.extension = s.static_data(1, Some(m));
+                self.limit = GetIntData(s, 0, Some(m));
+                self.extension = GetIntData(s, 1, Some(m));
                 ensure!(
                     self.limit > 0 && self.extension >= 0,
                     "invalid Extruder charge"
@@ -333,7 +336,7 @@ impl Extruder {
                         )?;
                     }
                 }
-                if r.controlling
+                if IsMyControlObject(r)
                     && let Some(o) = w
                         .instances
                         .iter_mut()
@@ -347,7 +350,7 @@ impl Extruder {
                         w.outputs.push((
                             0,
                             r.position(),
-                            r.resources.facing == MovementDirection::Right,
+                            GetDirection(&r.resources) == MovementDirection::Right,
                             Command::Shake(shake),
                         ));
                     }
@@ -367,7 +370,8 @@ impl Extruder {
         data: Vec<u8>,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let id = w.spawn_skill_stationary(self.definition.clone(), p, data, now, r.controlling)?;
+        let id =
+            crate::global::projectile::SendCreatePassiveObjectPacketPos(w, self.definition.clone(), p, data, now, IsMyControlObject(r))?;
         let o = w
             .instances
             .iter_mut()
@@ -389,7 +393,7 @@ impl Extruder {
     ) -> Result<bool> {
         let (_, right) = muzzle(r, 188, 71);
         if N != 12
-            || r.controlling
+            || IsMyControlObject(r)
             || !matches!(self.phase, Phase::Ready | Phase::Charge)
             || self.object.is_some()
             || p.index != BALL
@@ -445,9 +449,7 @@ impl Extruder {
         match self.phase {
             Phase::Ready => {
                 if !self.lit
-                    && e.animations[base + 3]
-                        .animation
-                        .frame
+                    && GetAnimationFrameIndex(&e.animations[base + 3].animation)
                         .is_some_and(|f| f >= 7)
                 {
                     for i in 4..if self.quality == 0 { 6 } else { 8 } {
@@ -457,10 +459,15 @@ impl Extruder {
                     r.resources.play("EXTRUDER_BLACK_READY");
                     self.lit = true;
                 }
-                if r.controlling && body.finished && self.object.is_none() {
+                if IsMyControlObject(r) && body.finished && self.object.is_none() {
                     if !w.permits_creation(r.network_identity.map(Key::Character), BALL.into()) {
-                        r.queue
-                            .request(CharacterState::Standing, vec![], 0, true, false);
+                        AddSetStatePacketActiveObject(
+                            &mut r.queue,
+                            CharacterState::Standing,
+                            vec![],
+                            0,
+                            true,
+                        );
                         return Ok(());
                     }
                     let (limit, data) = creation(r, m)?;
@@ -487,7 +494,7 @@ impl Extruder {
                     self.lit = true;
                 } else if self.lit
                     && e.animations[base + 10].attached
-                    && e.animations[base + 10].animation.finished
+                    && IsEnd(&e.animations[base + 10].animation)
                 {
                     self.charge(r, e, 8)?;
                 }
@@ -496,16 +503,16 @@ impl Extruder {
                 if e.animations[base + 19].attached {
                     let clock = &mut e.animations[base + 19];
                     clock.offset[0] = 117
-                        + truncate_i32(interpolate_range(
-                            0.,
-                            30.,
-                            elapsed,
-                            clock.animation.clip.duration_ms(),
-                        ));
+                        + GetUniformVelocity(0., 30., elapsed, clock.animation.clip.duration_ms());
                 }
-                if body.finished && r.controlling {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, true, false);
+                if body.finished && IsMyControlObject(r) {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
                 }
             }
             Phase::Idle => {}

@@ -1,4 +1,5 @@
 //! 原物理记录的控制端写入、同步标记与减速截止时间；积分本身复用公共 MotionAxis。
+use crate::global::motion::{SetZVelocity, SetZVelocityByHeight};
 use super::MotionAxis;
 use crate::numeric::truncate_i32;
 use anyhow::{Result, ensure};
@@ -94,7 +95,7 @@ impl PhysicsControlState {
     /// 4CA289 和 808A34 从当前高度接近指定悬浮高度，正反向加速度取相反符号。
     pub(crate) fn floating_axis(&mut self, distance: i32) -> Result<MotionAxis> {
         self.set_acceleration(2, -distance.signum() * 1000)?;
-        self.set_vertical_distance_velocity(distance)?;
+        SetZVelocityByHeight(self, distance)?;
         self.stop_acceleration_at_zero_velocity(2)?;
         Ok(self.axes[2])
     }
@@ -104,7 +105,7 @@ impl PhysicsControlState {
             .acceleration
             .wrapping_mul(distance)
             .wrapping_mul(-2);
-        let magnitude = (product.wrapping_abs() as f32).sqrt();
-        self.set_velocity(2, if distance < 0 { -magnitude } else { magnitude })
+        let magnitude = (crate::global::math::Abs(product) as f32).sqrt();
+        SetZVelocity(self, if distance < 0 { -magnitude } else { magnitude })
     }
 }

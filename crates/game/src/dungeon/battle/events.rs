@@ -1,4 +1,6 @@
 //! 546030、5462A0 的事件变量与 7AB530 的累计伤害窗口。按实例保存，房间切换时释放。
+use crate::global::object::GetState;
+use crate::global::status::IsValidActiveStatus;
 use super::ai::Actor;
 use super::*;
 
@@ -151,9 +153,10 @@ impl Battle {
             crate::combat::relation::EnemyRelationContext::dungeon(
                 team.into(),
                 other.into(),
-                source
-                    .runtime
-                    .has_active_status(crate::character::active_status::ActiveStatus::Confuse),
+                IsValidActiveStatus(
+                    &source.runtime,
+                    crate::character::active_status::ActiveStatus::Confuse,
+                ),
                 false,
                 flags,
             )
@@ -221,8 +224,8 @@ impl AttackTarget {
         let r = &p.runtime;
         if r.hp.dead
             || p.effects.camouflaged
-            || r.action.state.native_code() == 4
-                && !r.has_active_status(crate::character::active_status::ActiveStatus::ALL[8])
+            || GetState(&r.action).native_code() == 4
+                && !IsValidActiveStatus(r, crate::character::active_status::ActiveStatus::ALL[8])
         {
             return None;
         }
@@ -298,7 +301,7 @@ impl Battle {
         let traps: Arc<[_]> = traps.into();
         for m in &mut self.monsters {
             m.victim_protected = !victims.is_empty() && m.team()==100 && victims.iter()
-                .any(|&(pos,radius)| control::distance(pos,m.position())<=radius);
+                .any(|&(pos,radius)| crate::global::motion::GetDistanceObject(pos,m.position(), false)<=radius);
             if m.object_goal_state() == Some(17) {
                 m.native_ai_mode.traps = traps.clone();
             }

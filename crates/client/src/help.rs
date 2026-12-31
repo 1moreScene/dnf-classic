@@ -1,4 +1,5 @@
 //! 原 A52420 → A41240 的公共文字提示，不创建焦点或输入命中窗口。
+use crate::global::draw::releaseClip;
 use crate::{
     assets::Assets,
     canvas::Canvas,
@@ -158,7 +159,7 @@ impl Scene {
         };
         let (left, bottom) = match help.anchor {
             HelpAnchor::ActiveStatus { .. } => {
-                let clip = canvas.clip(None);
+                let clip = releaseClip(canvas, None);
                 let rect = crate::game_ui::draw_active_status_popup(
                     assets,
                     font,
@@ -166,7 +167,7 @@ impl Scene {
                     self.hud_point(index, [x, y]),
                     &help.text,
                 );
-                canvas.clip(clip);
+                releaseClip(canvas, clip);
                 return Ok(Some(HelpReport {
                     control: help.owner,
                     rect: rect?,
@@ -182,9 +183,9 @@ impl Scene {
             }
         };
         let top = bottom - box_height;
-        let previous_clip = canvas.clip(None);
+        let previous_clip = releaseClip(canvas, None);
         let result = popup.draw(assets, font, canvas, [left, top], [255; 4]);
-        canvas.clip(previous_clip);
+        releaseClip(canvas, previous_clip);
         result?;
         Ok(Some(HelpReport {
             control: help.owner,

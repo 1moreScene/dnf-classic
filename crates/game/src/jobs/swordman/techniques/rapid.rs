@@ -1,4 +1,7 @@
 //! 78ED0B 和 798304 的猛龙断空斩，准备和移动两段共享一次攻击计数。
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetState};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 
 impl Techniques {
@@ -26,7 +29,7 @@ impl Techniques {
             "invalid rapid move"
         );
         let light = v.unlocked(kind, &[(LightSword, 2)]);
-        let start = r.action.state != request.state;
+        let start = GetState(&r.action) != request.state;
         if phase == 0 {
             self.limit = v.fixed(72, 0) + i32::from(v.unlocked(kind, &[(ShortSword, 0)]));
             self.rapid_index = if start { 0 } else { self.rapid_index + 1 };
@@ -49,8 +52,8 @@ impl Techniques {
                 "R_SM_MENGRYONG"
             });
             match dir {
-                0 => r.resources.facing = Direction::Left,
-                1 => r.resources.facing = Direction::Right,
+                0 => crate::global::motion::SetCurrentDirection(Direction::Left, &r.movement, &mut r.resources.facing),
+                1 => crate::global::motion::SetCurrentDirection(Direction::Right, &r.movement, &mut r.resources.facing),
                 _ => {}
             }
         } else {
@@ -60,7 +63,7 @@ impl Techniques {
                 modifier,
             };
             let attack = &mut r.resources.motions.attack;
-            attack.damage_bonus = v.percent(72, n as i32) - 100;
+            SetCurrentAttackBonusRate(attack, v.percent(72, n as i32) - 100);
             self.rapid_hits = v.fixed(72, 1);
             if light && let Some(slot) = attack.active_status.iter_mut().find(|a| a.status == 18) {
                 *slot = crate::attack::AttackActiveStatus {
@@ -73,7 +76,7 @@ impl Techniques {
             }
             r.resources.weapon_attack(0, 2);
             r.resources.play("MENGRYOUNG_ATK");
-            axes[0] = r.resources.facing;
+            axes[0] = GetDirection(&r.resources);
             axes[1] = match dir {
                 2 => Direction::Up,
                 3 => Direction::Down,
@@ -93,7 +96,7 @@ impl Techniques {
             }
         }
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, axes)?;
         basic::finish_motion(
             r,
@@ -147,20 +150,20 @@ impl Techniques {
     ) -> Result<()> {
         if self.phase == 0 {
             if finished {
-                queue.request(
+                AddSetStatePacketActiveObject(
+                    queue,
                     c.state,
                     vec![1, res.input_directions[1] as i32],
                     0,
                     true,
-                    false,
                 );
             }
         } else if let Some(dir) = input.match_skill(72)?
             && input.use_skill(72, SkillUseOptions::MP_ONLY)?
         {
-            queue.request(c.state, vec![0, dir as i32], 1, true, false);
+            AddSetStatePacketActiveObject(queue, c.state, vec![0, dir as i32], 1, true);
         } else if finished {
-            queue.request(Action::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
         }
         Ok(())
     }

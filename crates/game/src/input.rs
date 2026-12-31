@@ -1,4 +1,5 @@
 //! 原 B46FB0 的设备绑定与输入门；位于公共输入层，不绑定职业或动作状态。
+use crate::global::input::{IsKey, IsKeyDown};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -63,7 +64,7 @@ impl KeyboardState {
     }
     /// 原 BCE7B0 同时要求当前按住而上一帧未按住，不以系统自动重复事件判定单次按下。
     pub fn down_once(&self, index: i32) -> bool {
-        self.down(index) && !self.was_down(index)
+        IsKey(self, index) && !self.was_down(index)
     }
     /// 上一帧扫描码供多设备合并边沿使用；负编号和关闭的扩展槽没有对应扫描码。
     pub(crate) fn was_down(&self, index: i32) -> bool {
@@ -141,14 +142,14 @@ impl BindingInputContext {
                 pressed = self.virtual_source_present && self.virtual_keys.contains(&binding.key);
             } else {
                 pressed = match binding.kind {
-                    0 => self.primary.down(binding.key),
-                    1 => self.primary.down(binding.key) && self.primary.down(7),
-                    2 => self.primary.down(binding.key) && self.primary.down_once(10),
-                    3 => self.primary.down(binding.key) && self.primary.down_once(4),
+                    0 => IsKey(&self.primary, binding.key),
+                    1 => IsKey(&self.primary, binding.key) && IsKey(&self.primary, 7),
+                    2 => IsKey(&self.primary, binding.key) && IsKeyDown(&self.primary, 10),
+                    3 => IsKey(&self.primary, binding.key) && IsKeyDown(&self.primary, 4),
                     _ => false,
                 };
                 if !pressed && let Some(secondary) = &self.secondary {
-                    pressed = secondary.down(binding.key);
+                    pressed = IsKey(secondary, binding.key);
                     if !(0..=3).contains(&binding.key) {
                         pressed |= secondary.extended_down(binding.key);
                     }

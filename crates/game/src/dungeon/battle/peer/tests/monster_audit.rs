@@ -700,7 +700,7 @@ fn monster_salvo_peer() -> Result<()> {
                         _ => {}
                     }
                     if matches!(child.definition.index, 48029 | 30301 | 30304 | 30305) {
-                        assert!(!child.locally_controlled());
+                        assert!(!child.isMyControlObject());
                     }
                 }
                 if child.definition.index == 30305 {
@@ -1751,7 +1751,7 @@ fn lotus_grab_case(escape: bool, interrupt: bool) -> Result<()> {
             o.hit_grabbing_leg(false, now)?;
             assert_eq!(o.leg_target(), Some(target));
             assert!(!o.damage_boxes().is_empty());
-            let packet = hit::contact_packet(
+            let packet = crate::global::network::SendHitObjectPacket(
                 &mut rescuer,
                 [0x111, 22],
                 o.peer_id.unwrap(),
@@ -2342,7 +2342,7 @@ fn monster_salvo_leg_peer() -> Result<()> {
         0,
         (owner[0], Some(owner[1])),
     )?;
-    let p = hit::contact_packet(
+    let p = crate::global::network::SendHitObjectPacket(
         &mut other,
         owner,
         target,
@@ -2534,8 +2534,12 @@ fn monster_salvo_throw_landing() -> Result<()> {
                     {
                         // 直接交付真实相交处的非 STUCK 命中，受体角色走组队伤害消费者。
                         let source = o.local_identity();
-                        let packet =
-                            hit::contact_packet(&mut thrown, source, [0x111, 22], contact, false);
+                        let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+                            &mut thrown,
+                            source,
+                            [0x111, 22],
+                            contact,
+                        );
                         let mut objects = std::mem::take(&mut thrown.objects.instances);
                         let body = objects
                             .iter_mut()

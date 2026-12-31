@@ -505,3 +505,30 @@ fn visible_tile_columns() -> Result<()> {
     }
     Ok(())
 }
+
+/// 51BEA0、51BEE0 在宽屏两端及中间机位反投影，鼠标先撤销镜头缩放再换算地面坐标。
+#[test]
+fn field_position_roundtrip() -> Result<()> {
+    let canvas = Canvas::desktop()?;
+    assert_eq!([canvas.width, canvas.height], [854, 480]);
+    let mut assets = map_assets()?;
+    let path = "map/mirkwooddeep/409.map";
+    let map = Map::parse(&assets.pvf.read(path)?)?;
+    let mut world = MapScene::load(&mut assets, path.into(), map, vec![], None)?;
+    world.enable_mobile_view(&mut assets)?;
+    assert!(world.mobile_wide);
+    let width = world.tiles.len() as i32 * TILE_WIDTH;
+    let last = width - VIEW_WIDTH;
+    for x in [0, last / 2, last] {
+        world.camera = [x, 17];
+        for point in [[0, 0], [width / 2, 231], [width - 1, 309]] {
+            let projected = world.screen_position([point[0], point[1], 0], Layer::Normal);
+            world.camera_zoom = None;
+            assert_eq!(world.ground_position(projected), point);
+            let zoom = crate::canvas::CameraZoom { center: [207, 123], scale: 2. };
+            world.camera_zoom = Some(zoom);
+            assert_eq!(world.ground_position(zoom.point(projected)), point);
+        }
+    }
+    Ok(())
+}

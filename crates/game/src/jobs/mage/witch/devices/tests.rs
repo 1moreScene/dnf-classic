@@ -460,10 +460,10 @@ fn witch_devices_drill_control() -> Result<()> {
             )?;
             let speed = row["speed"].as_f64().unwrap() as f32;
             let mut t = d.drill_hits.clone().unwrap();
-            t.start(0);
+            t.resetInstant(0);
             let expected = row["interval"].as_i64().unwrap() as i32;
-            assert!(!t.check(expected - 1));
-            assert!(t.check(expected));
+            assert!(!t.isOnEvent(expected - 1));
+            assert!(t.isOnEvent(expected));
             let pull = d
                 .pull
                 .as_ref()
@@ -587,10 +587,10 @@ fn witch_devices_furnace_control() -> Result<()> {
         assert_eq!(o.animation.as_ref().unwrap().speed_percent, speed);
         assert!(o.attached.iter().all(|a| a.clock.speed_percent == speed));
         let mut t = d.furnace.volley.clone().unwrap();
-        t.start(0);
+        t.resetInstant(0);
         let expected = row["interval"].as_i64().unwrap() as i32;
-        assert!(!t.check(expected - 1));
-        assert!(t.check(expected));
+        assert!(!t.isOnEvent(expected - 1));
+        assert!(t.isOnEvent(expected));
     }
     Ok(())
 }
@@ -783,7 +783,7 @@ fn witch_fusion_sound_exit() -> Result<()> {
             }
             p.apply_local_notifications()?;
             if p.runtime.action.state == CharacterState::Damage
-                && let Some((_, motion)) = p.runtime.resources.motions.current()
+                && let Some((_, motion)) = p.runtime.resources.motions.getCurrentAnimation()
                 && motion.rotation > 0.
             {
                 assert_eq!(
@@ -994,7 +994,7 @@ fn witch_devices_input() -> Result<()> {
                 }
             );
             p.apply_local_notifications()?;
-            assert!(p.runtime.skills.skills[&i32::from(id)].is_in_cool_time(10));
+            assert!(p.runtime.skills.skills[&i32::from(id)].isInCoolTime(10));
             p.leave_room_objects(10)?;
             assert!(
                 !p.effects

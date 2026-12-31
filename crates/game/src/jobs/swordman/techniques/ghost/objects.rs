@@ -1,4 +1,11 @@
 //! 4FA8F0、4FA3A0 的创建参数和 944CEE 接收端共用的对象初始化。
+use crate::global::animation::{GetAnimationFrameIndex, GetCurrentFrameIndex, GetCustomAni, IsEnd};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
+use crate::global::effects::SetShake;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetLevelData, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::action_entry::ActionEntryEnvironment;
 use crate::numeric::truncate_i32;
@@ -60,7 +67,7 @@ impl Techniques {
                     });
                     [
                         ChangeStatus { value: slow.value * rate, ..slow.clone() },
-                        ChangeStatus { kind: 33, percent: false, value: s.penalty * rate },
+                        crate::global::status::CreateChangeStatus(33, false, s.penalty * rate),
                     ]
                 });
         }
@@ -74,7 +81,7 @@ fn spirits(
     center: [i32; 3],
     radius: i32,
 ) -> impl Iterator<Item = (i32, Option<u32>)> {
-    let inside = move |p| (0..=radius).contains(&object_distance(center, p));
+    let inside = move |p| (0..=radius).contains(&crate::global::motion::GetDistanceObject(center, p, false));
     let fields = w.instances.iter().filter_map(move |o| {
         if !o.active_field() || !inside(o.position()) {
             return None;
@@ -138,8 +145,8 @@ pub(in crate::jobs::swordman::techniques) fn fire_data(v: &mut Values<'_>) -> Ve
 impl Techniques {
     /// 状态退出只清掉动作自身的挂起标志。鬼神持续时间不由换招重启。
     pub(crate) fn exit_ghost(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects, new: Action) -> Result<()> {
-        if r.action.state != new {
-            if r.action.state.job::<State>() == Some(State::GhostStepSlash) {
+        if GetState(&r.action) != new {
+            if GetState(&r.action).job::<State>() == Some(State::GhostStepSlash) {
                 self.ghost.slash.exit(fx, r.resources.now_ms);
                 r.common_skills.delayed_hits = Default::default();
                 self.leave_slash_step(r, fx)?;
@@ -160,7 +167,7 @@ impl Techniques {
         peer: Option<PassiveObjectPacket>,
     ) -> Result<bool> {
         let phase = usize::from(index == 20046);
-        if r.action.state.job::<State>() != Some(State::Kalla)
+        if GetState(&r.action).job::<State>() != Some(State::Kalla)
             || self.ghost.phase != phase as i32
             || self.ghost.shoot
             || v.rank(82) <= 0
@@ -168,7 +175,7 @@ impl Techniques {
             return Ok(false);
         }
         let doc = &self.ghost.projectiles[phase];
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
         let dx = if phase == 0 { 110 } else { 81 };
         position[0] += if right { dx } else { -dx };
@@ -231,11 +238,8 @@ impl Techniques {
         }
         let now = r.resources.now_ms;
         let res = &mut r.resources;
-        let body = res
-            .motions
-            .body_motion(ActionMotion::Extra, 71 + n)
-            .context("missing Kalla finisher")?;
-        res.motions.select_body(Some(body))?;
+        let body = GetCustomAni(&res.motions, 71 + n).context("missing Kalla finisher")?;
+        res.motions.setCurrentAnimation(Some(body))?;
         res.motions.restart(now)?;
         res.motions.change_speed(res.animation_percent, now)?;
         res.motions.seek_frame(0, now)?;
@@ -244,7 +248,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        res.motions.attack.damage_bonus = v.percent(82, 2 + n as i32) - 100;
+        SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(82, 2 + n as i32) - 100);
         res.play(if n < 2 { "KALA_ATK_12" } else { "KALA_ATK_3" });
         // 78A3D5、78A4C0、78A5B3 先卸下上一段的四层。层号零留给角色主体。
         let old = ["finishready", "finish1-", "finish2-"][n];
@@ -257,7 +261,7 @@ impl Techniques {
         }
         // 78A61A..78A6D2 每次换段重新读本端方向。对端只接收公共运动通知。
         if r.controlling {
-            let facing = res.facing;
+            let facing = GetDirection(res);
             let (speed, acceleration) = match res.input_directions[0] {
                 Direction::Stopped => (v.fixed(82, 1), v.fixed(82, 2)),
                 direction if direction == facing => (v.fixed(82, 3), v.fixed(82, 4)),
@@ -265,7 +269,7 @@ impl Techniques {
             };
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             basic::decelerate(r, 0, speed, acceleration)?;
-            r.movement.set_rates([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            r.movement.SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
             basic::directions(r, [facing, Direction::Stopped])?;
         }
         self.ghost.finisher += 1;
@@ -284,7 +288,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
         let dx = match index {
             20040 => 122,
@@ -333,7 +337,7 @@ impl Techniques {
             return Ok(false);
         };
         let index = h.index;
-        if r.controlling
+        if IsMyControlObject(r)
             || h.owner != Some(owner)
             || h.identity[0] != passive_network(seat)
             || h.identity[1] == u16::MAX
@@ -356,10 +360,10 @@ impl Techniques {
                 Some(PassiveObjectPacket::decode_body(body)?),
             );
         }
-        let state = r.action.state.job::<State>();
+        let state = GetState(&r.action).job::<State>();
         let casting = |id| {
             !self.cast_received
-                && r.action.state == Action::Casting
+                && GetState(&r.action) == Action::Casting
                 && r.casting
                     .is_some_and(|c| c.skill == id && c.phase == CastingPhase::Casting)
         };
@@ -475,8 +479,11 @@ impl Techniques {
                 let atk = o.attack.as_mut().context("missing TombStone attack")?;
                 // 648CE4..648F42 使用子对象的创建参数，仍经过原来的能力修正与决斗场换算。
                 let skill = &v.skills.skills[&44];
-                atk.damage = skill.damage_data(3, parameter, true, Some(v.modifier)) as f32;
-                let mut read = |column| skill.level_data(column, parameter, Some(v.modifier));
+                SetCurrentAttackPower(
+                    atk,
+                    skill.damage_data(3, parameter, true, Some(v.modifier)) as f32,
+                );
+                let mut read = |column| GetLevelData(skill, column, parameter, Some(v.modifier));
                 let status = &mut atk.active_status[0];
                 status.level = read(4);
                 status.probability = read(5) as f32 * 0.1;
@@ -503,7 +510,11 @@ impl Techniques {
                         start: now,
                         aura: CNRDAuraModule::new(ItemAura {
                             radius: parameter,
-                            change: ChangeStatus { kind: 11, percent: false, value: -v.level(87, 0) as f32 },
+                            change: crate::global::status::CreateChangeStatus(
+                                11,
+                                false,
+                                -v.level(87, 0) as f32,
+                            ),
                         }, None, None),
                         penalty: v.level(87, 1) as f32 * 0.1,
                         rates: [16, 17, 18].map(|col| v.fixed(87, col) as f32 * 0.01),
@@ -580,24 +591,24 @@ impl Techniques {
         }
         self.advance_rasa(r, w, modifier)?;
         if let Some(s) = &mut self.ghost.shower {
-            let casting = r.action.state == Action::Casting
+            let casting = GetState(&r.action) == Action::Casting
                 && r.casting
                     .is_some_and(|c| c.skill == 44 && c.phase == CastingPhase::Casting);
             // 4E831A 将逻辑键 6 登记在 +2308，78DCCB 只允许出手期间用跳跃中止。
             let cancel = casting
-                && r.controlling
-                && r.movement.pause_kind != PauseKind::Full
+                && IsMyControlObject(r)
+                && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
                 && crate::character::actions::CommonCommandMatches::from_checker(
                     &r.checker,
                     &r.bindings,
                 )
                 .jump;
             if cancel {
-                r.queue.request(Action::Standing, vec![], 1, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, Action::Standing, vec![], 1, true);
             }
             // 649280..649411 先给到期的落碑一次生成机会，再处理超时、跳跃取消或施法中断。
             let rain = self.ghost.rain.as_ref().context("missing rain")?;
-            let (next, expired) = if r.controlling && let Some(map) = map {
+            let (next, expired) = if IsMyControlObject(r) && let Some(map) = map {
                 s.advance(
                     rain,
                     now,
@@ -639,9 +650,14 @@ impl Techniques {
                 o.destroy()?;
             }
         }
-        if r.action.state.job::<State>() == Some(State::GhostStepSlash) {
+        if GetState(&r.action).job::<State>() == Some(State::GhostStepSlash) {
             match self.ghost.phase {
-                0 if r.controlling && r.resources.motions.motion_snapshot().is_some_and(|m| m.finished) => {
+                0 if IsMyControlObject(r)
+                    && r.resources
+                        .motions
+                        .motion_snapshot()
+                        .is_some_and(|m| m.finished) =>
+                {
                     self.prepare_slash_move(r, w, map, modifier);
                 }
                 1 => self.ghost.slash.refresh_targets(r, w),
@@ -649,22 +665,29 @@ impl Techniques {
                 _ => {}
             }
         }
-        if r.action.state.job::<State>() == Some(State::Kalla)
+        if GetState(&r.action).job::<State>() == Some(State::Kalla)
             && let Some(m) = r.resources.motions.motion_snapshot()
         {
             match self.ghost.phase {
                 // 78A6D8..78A894 主体 73 到第 2 帧后独立创建一次爆炸，不附加攻击框。
-                2 if self.ghost.finisher == 3 && m.frame >= 2 && !self.ghost.shoot => {
-                    let right = r.resources.facing == Direction::Right;
+                2 if self.ghost.finisher == 3
+                    && GetCurrentFrameIndex(&m) >= 2
+                    && !self.ghost.shoot =>
+                {
+                    let right = GetDirection(&r.resources) == Direction::Right;
                     let [x, y, z] = r.position();
                     let origin = [x + if right { 89 } else { -89 }, y, z + 96];
                     for clip in &self.ghost.kalla_exp {
-                        w.effects.push(clip.independent(now, origin, right)?);
+                        w.effects.push(clip.CreateDrawOnlyObject(now, origin, right)?);
                     }
                     self.ghost.shoot = true;
                 }
                 2 if m.finished => self.kalla_finish(r, fx, modifier)?,
-                phase @ (0 | 1) if r.controlling && !self.ghost.shoot && m.frame >= 3 - phase => {
+                phase @ (0 | 1)
+                    if IsMyControlObject(r)
+                        && !self.ghost.shoot
+                        && GetCurrentFrameIndex(&m) >= 3 - phase =>
+                {
                     self.kalla_shadow(
                         20045 + phase as u16,
                         r,
@@ -680,15 +703,28 @@ impl Techniques {
                 _ => {}
             }
             // 78F7EA..78F8F0。触地优先于动画结束，未落地则回到原跳跃且不再施加起跳力。
-            if self.ghost.phase == 1 && r.controlling && r.movement.pause_kind != PauseKind::Full {
+            if self.ghost.phase == 1
+                && IsMyControlObject(r)
+                && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
+            {
                 let landed = r.vertical_motion == crate::physics::AxisMotionState::Blocked;
                 if landed || m.finished {
-                    let phase = if landed { JumpPhase::Landing } else { JumpPhase::Airborne };
-                    r.queue.request(Action::Jump, phase.arguments(JumpMode::Normal, 0), 0, true, false);
+                    let phase = if landed {
+                        JumpPhase::Landing
+                    } else {
+                        JumpPhase::Airborne
+                    };
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        Action::Jump,
+                        phase.arguments(JumpMode::Normal, 0),
+                        0,
+                        true,
+                    );
                 }
             }
         }
-        if self.loaded.contains(&87) && r.skills.skills.get(&87).is_some_and(|s| s.level > 0) {
+        if self.loaded.contains(&87) && GetSkillLevel(&r.skills, 87) > 0 {
             self.update_blache(r, w, modifier, now)?;
         }
         Ok(())
@@ -705,11 +741,20 @@ impl Techniques {
             return Ok(());
         };
         let assets = self.ghost.blache.as_ref().context("missing Blache")?;
-        let surfaced = swamp.spawned && self.ghost.body.is_none_or(|(id,_)| {
-            world.instances.iter().find(|o| o.id == id && !o.dead)
-                .and_then(|o| o.animation.as_ref()).is_none_or(|a| a.frame >= Some(2))
-        });
-        if let Some(o) = world.instances.iter_mut().find(|o| o.id == swamp.id && !o.dead) {
+        let surfaced = swamp.spawned
+            && self.ghost.body.is_none_or(|(id, _)| {
+                world
+                    .instances
+                    .iter()
+                    .find(|o| o.id == id && !o.dead)
+                    .and_then(|o| o.animation.as_ref())
+                    .is_none_or(|a| GetAnimationFrameIndex(a) >= Some(2))
+            });
+        if let Some(o) = world
+            .instances
+            .iter_mut()
+            .find(|o| o.id == swamp.id && !o.dead)
+        {
             if !swamp.visuals.started {
                 assets.spread(o, scene, now)?;
                 swamp.visuals.started = true;
@@ -732,7 +777,7 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         now: i32,
     ) -> Result<()> {
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut center = r.position();
         center[0] += if right {
             self.ghost.center_offset
@@ -789,7 +834,7 @@ impl Techniques {
             swamp.progress = (f64::from(swamp.progress)
                 + f64::from(now.wrapping_sub(last)) * 100. / f64::from(v.fixed(87, 5))
                 * f64::from(swamp.factor)) as f32;
-            if r.controlling && swamp.progress >= 100. {
+            if IsMyControlObject(r) && swamp.progress >= 100. {
                 let mut position = center;
                 position[1] += 15;
                 let parameter = v.damage(87, 3);
@@ -814,10 +859,13 @@ impl Techniques {
         {
             let [threshold, initial, final_degree] = self.ghost.shake;
             if s.progress >= threshold as f32 {
-                let degree = truncate_i32(interpolate_range(
-                    initial as f32, final_degree as f32, s.progress as i32 - threshold, 100 - threshold,
-                ));
-                w.shake_in_view(s.center, [degree, 250]);
+                let degree = GetUniformVelocity(
+                    initial as f32,
+                    final_degree as f32,
+                    s.progress as i32 - threshold,
+                    100 - threshold,
+                );
+                SetShake(w, s.center, [degree, 250]);
             }
         }
         let Some((id, mut stage)) = self.ghost.body else {
@@ -833,8 +881,8 @@ impl Techniques {
             return Ok(());
         };
         let clock = body.animation.as_ref().context("missing Blache body")?;
-        let finished = clock.finished;
-        let frame = clock.frame.unwrap_or_default();
+        let finished = IsEnd(clock);
+        let frame = GetAnimationFrameIndex(clock).unwrap_or_default();
         // 63B43E 的阶段与 +8A4、+8A5 两次攻击换算分离，跨过多帧时每次只推进一段。
         if let Some(s) = &mut self.ghost.swamp
             && let Some(phase) = crate::passive_object::blache::surface_stage(&mut s.shake_stage, frame)

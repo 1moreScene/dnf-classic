@@ -1,4 +1,7 @@
 //! CNSunkenRock 的 6BE760/6BE570/6BE4F0，三份 OBJ 共用原类和创建者分派。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::IsBoss;
 use super::*;
 use native_rtti::Class;
 
@@ -26,7 +29,7 @@ impl ObjectWorld {
                 continue;
             };
             if native_rtti::sunken_rock(parent.index) != Some(Class::CNMasterDogri)
-                || !crate::combat::is_boss(parent.role)
+                || !IsBoss(parent.role)
             {
                 continue;
             }
@@ -98,8 +101,10 @@ impl PassiveObject {
         };
         self.attached.push(r.back.start(self.motion.spawn.at, 0.)?);
         if let Some(attack) = &mut self.attack {
-            attack.damage =
-                factory::level_value(&self.definition.document.int_data, self.level, 1) as f32;
+            SetCurrentAttackPower(
+                attack,
+                factory::level_value(&self.definition.document.int_data, self.level, 1) as f32,
+            );
         }
         self.sunken = Some(Instance::default());
         self.class_sound("DOLL_STONE_READY");
@@ -126,8 +131,10 @@ impl PassiveObject {
             };
             self.attack = r.attacks.get(slot).cloned();
             if let Some(attack) = &mut self.attack {
-                attack.damage =
-                    factory::level_value(&self.definition.document.int_data, self.level, 1) as f32;
+                SetCurrentAttackPower(
+                    attack,
+                    factory::level_value(&self.definition.document.int_data, self.level, 1) as f32,
+                );
             }
         }
         self.sunken.as_mut().unwrap().selected = true;
@@ -138,19 +145,22 @@ impl PassiveObject {
         let Some(state) = &self.sunken else {
             return Ok(());
         };
-        let frame = self.animation.as_ref().and_then(|a| a.frame);
+        let frame = self
+            .animation
+            .as_ref()
+            .and_then(|a| GetAnimationFrameIndex(a));
         if !state.stone && frame.is_some_and(|f| f > 6) {
             self.sunken.as_mut().unwrap().stone = true;
             self.class_sound("DOLL_STONE");
         }
-        if self.dead || !self.animation.as_ref().is_some_and(|a| a.finished) {
+        if self.dead || !self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
             return Ok(());
         }
         let controls = !self.remote || self.peer_id.is_none();
         if controls
             && let Some(parent) = self.native_monster_creator()
             && native_rtti::sunken_rock(parent.index) == Some(Class::CNMasterDogri)
-            && crate::combat::is_boss(parent.role)
+            && IsBoss(parent.role)
         {
             let factory::Class::CNSunkenRock(r) = &self.definition.class else {
                 unreachable!()

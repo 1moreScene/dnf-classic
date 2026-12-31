@@ -54,7 +54,7 @@ fn snapshot(actor: &SwordmanCharacter) -> Value {
     json!({"hp":base.hp,"state":base.action.state.native_code(),"phase":base.action.damage_phase.native_code(),
         "pending":base.queue.pending.as_ref().map(|v|json!({"state":v.state.native_code(),"arguments":v.arguments})),
         "motion":base.resources.motions.current_path(),"frame":base.resources.motions.motion_snapshot().map(|v|v.frame),
-        "paused":base.resources.motions.current().is_some_and(|(_,clock)|clock.is_paused()),
+        "paused":base.resources.motions.getCurrentAnimation().is_some_and(|(_,clock)|clock.IsPause()),
         "hit_enabled":base.hit_enabled,"attack_enabled":base.attack_enabled,
         "position":base.physics.axes.map(|v|v.position),"velocity":base.physics.axes.map(|v|v.velocity),
         "hp_outputs":base.hp_outputs,"death_outputs":base.death_outputs})

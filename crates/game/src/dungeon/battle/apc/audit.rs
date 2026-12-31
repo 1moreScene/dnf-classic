@@ -28,7 +28,7 @@ fn play(
     key: Option<usize>,
     follow: bool,
 ) -> Result<Value> {
-    a.control(11, 11);
+    a.setMaster(11, 11);
     a.player.runtime.damage.clock = || 0;
     a.player.update(0, &Default::default(), Some(map))?;
     if let Some(k) = key {
@@ -109,7 +109,7 @@ fn activate(a: &mut Apc, key: i32, now: i32, manual: bool) -> Result<()> {
 
 /// 测试用的快捷键独立对照。只按角色自己的键位，撤掉决策目标，不生成或修改 KEY。
 fn shortcut_probe(a: &mut Apc, map: &CNRDMap, slot: usize) -> Result<Value> {
-    a.control(11, 11);
+    a.setMaster(11, 11);
     a.player.runtime.damage.clock = || 0;
     a.player.update(0, &Default::default(), Some(map))?;
     press_slot(a, slot, 1);
@@ -462,7 +462,7 @@ fn apc_followup_keys() -> Result<()> {
                 0,
                 mode,
             )?;
-            a.control(11, 11);
+            a.setMaster(11, 11);
             a.player.runtime.damage.clock = || 0;
             a.player.update(0, &Default::default(), Some(&map))?;
             let job = a.player.skill_environment.job;
@@ -573,7 +573,7 @@ fn apc_followup_keys() -> Result<()> {
                 if expected == [190]
                     && !launched
                     && a.player.runtime.action.state == CharacterState::Damage
-                    && a.player.runtime.action.damage_phase
+                    && crate::global::state::GetDownState(&a.player.runtime.action)
                         == crate::character::state::DamagePhase::Recovery
                 {
                     activate(&mut a, keys[0].1, now, manual)?;

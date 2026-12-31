@@ -1,4 +1,8 @@
 //! 814DE0 的 CNSoldier、驱逐者、五守卫与锤王。原生状态、动画、对象与命中分别交给现有公共消费者。
+use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
+use crate::global::attack::GetAttackType;
+use crate::global::object::{GetDirection, GetXPos, GetZPos, IsMyControlObject};
+use crate::global::status::sendSetActiveStatusPacket;
 use super::*;
 use crate::passive_object::ObjectDefinition;
 use dnf_protocol::peer::{SetStatePacket, StationaryObjectPacket, passive_network};
@@ -133,8 +137,8 @@ impl Monster {
         self.attack_motion.extra = None;
         self.attack_motion.axes = None;
         self.walking_velocity = [0.; 2];
-        self.animation = CNRDAnimation::new(self.data.idle.clip.clone(), now)?;
-        self.animation.advance(now)?;
+        self.animation = CreateAnimation(self.data.idle.clip.clone(), now)?;
+        ProcAnimation(&mut self.animation, now)?;
         self.refresh_instance_clip();
         Ok(())
     }
@@ -148,7 +152,7 @@ impl Monster {
             return Ok(());
         }
         if self.knight.as_ref().unwrap().release_defense
-            || self.native_ai_mode_due(now) && self.animation.finished
+            || self.native_ai_mode_due(now) && IsEnd(&self.animation)
         {
             self.end_knight_defense(now)?;
             self.state_changed = true;
@@ -208,7 +212,7 @@ impl Monster {
         if k.mode != Some(17) {
             return 100;
         }
-        let rate = if attack.attack_type == 1 {
+        let rate = if GetAttackType(attack) == 1 {
             0.5_f32
         } else {
             match attack.hit_attack_type {
@@ -422,7 +426,7 @@ impl Monster {
                     .chain(party.others.iter().copied())
                     .chain(apcs.iter().map(|a| &a.player))
                 {
-                    if !target.runtime.hp.dead && target.runtime.position()[2] <= height {
+                    if !target.runtime.hp.dead && GetZPos(&target.runtime) <= height {
                         let [x, y, _] = target.runtime.position();
                         let mut clock = target.runtime.damage.clock;
                         let dx = (next_time_random(
@@ -450,23 +454,23 @@ impl Monster {
             let x = self.position()[0];
             for target in std::iter::once(&mut *player).chain(
                 apcs.iter_mut()
-                    .filter(|a| a.player.runtime.controlling)
+                    .filter(|a| IsMyControlObject(&a.player.runtime))
                     .map(|a| &mut a.player),
             ) {
                 let r = &mut target.runtime;
-                if r.hp.dead || !r.controlling {
+                if r.hp.dead || !IsMyControlObject(r) {
                     continue;
                 }
-                let faces = (r.position()[0] <= x
-                    && r.resources.facing == MovementDirection::Right)
-                    || (r.position()[0] > x && r.resources.facing == MovementDirection::Left);
+                let faces = (GetXPos(r) <= x
+                    && GetDirection(&r.resources) == MovementDirection::Right)
+                    || (GetXPos(r) > x && GetDirection(&r.resources) == MovementDirection::Left);
                 if faces {
                     let slot = ActiveStatus::Stun.parameters(
                         &r.resources.statuses.table,
                         level,
                         r.queue.object_flags,
                     );
-                    r.request_active_status(&slot, source)?;
+                    sendSetActiveStatusPacket(r, &slot, source)?;
                 }
                 let mut slot = ActiveStatus::Lightning.parameters(
                     &r.resources.statuses.table,
@@ -476,7 +480,7 @@ impl Monster {
                 slot.parameters = vec![
                     ActiveStatus::Lightning.powers(&r.resources.statuses.table, level)[0] as i32,
                 ];
-                r.request_active_status(&slot, source)?;
+                sendSetActiveStatusPacket(r, &slot, source)?;
             }
             if party.controller {
                 let def = self.data.knight.as_ref().unwrap().objects[&30311].clone();
@@ -599,7 +603,7 @@ impl Monster {
         self.update_knight_rates();
         if let Some(speed) = self.motion_speed(self.state) {
             self.pending_body_frames
-                .extend(self.animation.change_speed(speed, now)?);
+                .extend(self.animation.setSpeedRate(speed, now)?);
         }
         Ok(true)
     }
@@ -610,7 +614,7 @@ impl Monster {
             && self
                 .knight
                 .as_ref()
-                .is_some_and(|k| k.awake && k.mode == Some(attack.attack_type as u8))
+                .is_some_and(|k| k.awake && k.mode == Some(GetAttackType(attack) as u8))
     }
 
     /// 811AD0 初始关闭原槽三；812C19 在生命低于 60% 且三连独立冷却结束时开放。
@@ -646,7 +650,7 @@ impl Monster {
             return;
         }
         let indices: Vec<_> = if self.knight_absorbs(attack) {
-            if attack.attack_type == 0 || attack.elemental_properties.is_empty() {
+            if GetAttackType(attack) == 0 || attack.elemental_properties.is_empty() {
                 vec![48011]
             } else {
                 attack
@@ -884,7 +888,10 @@ impl Monster {
             self.fly(map, dt)?;
         }
         if self.knight.as_ref().unwrap().mode == Some(17) {
-            if self.animation.finished && party.controller && !native_rtti::expeller(self.info.monster_index) {
+            if IsEnd(&self.animation)
+                && party.controller
+                && !native_rtti::expeller(self.info.monster_index)
+            {
                 self.end_knight_defense(now)?;
                 self.state_changed = true;
             } else {
@@ -912,7 +919,7 @@ impl Monster {
             self.update_knight_rates();
             if let Some(speed) = self.motion_speed(self.state) {
                 self.pending_body_frames
-                    .extend(self.animation.change_speed(speed, now)?);
+                    .extend(self.animation.setSpeedRate(speed, now)?);
             }
         }
         if !party.controller {
@@ -949,7 +956,7 @@ impl Monster {
             if let Some((position, state, character, right)) = self.guard_target_facing(player, party, apcs)
                 && self.right != right
                 && (matches!(state, 7 | 8) || character && state == 12)
-                && object_distance(self.position(), position) < 150
+                && crate::global::motion::GetDistanceObject(self.position(), position, false) < 150
                 && player.runtime.damage.random_value() % 100 < chance as u32
             {
                 // 80AC10 进入模式 22 后请求 17。由公共 05 发布当前动作，换主补发也保留 17。

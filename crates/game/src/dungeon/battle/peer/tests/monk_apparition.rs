@@ -151,7 +151,7 @@ fn monk_apparition_corkscrew_combo() -> Result<()> {
         p.runtime.damage.clock = || 0;
         p.objects.install_scene(owner, !controls, [target].into());
         p.install_skills(&a, &[[16, 10], [31, 1], [35, 5], [36, 1]])?;
-        p.runtime.skill_effects.priest_13 = true;
+        p.runtime.resources.motions.setCarryWeapon(false);
         let skill = &p.runtime.skills.skills[&35];
         let args = Casting::arguments(
             35,

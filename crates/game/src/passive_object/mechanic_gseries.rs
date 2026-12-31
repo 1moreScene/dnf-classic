@@ -1,4 +1,8 @@
 //! 601470…601A50。G 系实例共享物件时钟、附层、命中表和控制席的创建与动作通知。
+use crate::global::attack::SetAttackInfoHitDelayRateDamager;
+use crate::global::animation::{AnimationProc, GetDelaySum, IsEnd};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackeDamageAct};
+use crate::global::object::{GetYPos, GetZPos};
 use super::*;
 use crate::interval_timer::IntervalTimer;
 use factory::Class;
@@ -350,7 +354,7 @@ impl PassiveObject {
             } => {
                 ensure!(period > 0, "invalid G3 interval");
                 let attack = self.attack.as_mut().context("missing G3 ATK")?;
-                attack.damage_bonus = bonus;
+                SetCurrentAttackBonusRate(attack, bonus);
                 inst.timer = Some(IntervalTimer::new(period, -1, false, false));
                 self.hp = Some(hp);
                 self.damage_box_enabled = true;
@@ -375,7 +379,7 @@ impl PassiveObject {
 
     /// 66E210 的飞行与爆炸是同一物件。接收方等待状态与注销消息。
     pub(super) fn advance_g_bullet(&mut self, now: i32, finished: bool) -> Result<()> {
-        if self.received_state == Some(2) && self.position()[2] <= 0 {
+        if self.received_state == Some(2) && GetZPos(self) <= 0 {
             self.g_bullet_contact(now)?;
         } else if self.received_state == Some(3) && finished && self.native_controls() {
             self.destroy()?;
@@ -396,16 +400,16 @@ impl PassiveObject {
             unreachable!()
         };
         let mut attack = res.extra.clone().context("missing G1Exp")?;
-        attack.damage_bonus = self.level;
-        attack.hit_scale = hit as f32 * 0.01;
+        SetCurrentAttackBonusRate(&mut attack, self.level);
+        SetAttackInfoHitDelayRateDamager(&mut attack, hit as f32 * 0.01);
         if !react {
-            attack.damage_reaction = 0;
+            SetCurrentAttackeDamageAct(&mut attack, 0);
         }
         self.particle = None;
         self.pending_impact = false;
         self.awaiting_removal = false;
         self.motion.velocity = [0.; 3];
-        self.g_motion(&[usize::from(self.position()[2] <= 0)], now)?;
+        self.g_motion(&[usize::from(GetZPos(self) <= 0)], now)?;
         let scale = size as f32 * 0.01;
         self.additional.scale = Some(scale);
         if let Some(clock) = &mut self.animation {
@@ -512,9 +516,9 @@ impl PassiveObject {
                     unreachable!()
                 };
                 let mut atk = self.definition.attack.clone().context("missing G2Body")?;
-                atk.damage_bonus = bonus[0];
+                SetCurrentAttackBonusRate(&mut atk, bonus[0]);
                 if !react {
-                    atk.damage_reaction = 0;
+                    SetCurrentAttackeDamageAct(&mut atk, 0);
                 }
                 self.attack = Some(atk);
                 let s = self.additional.gseries.as_mut().unwrap();
@@ -532,7 +536,7 @@ impl PassiveObject {
                     unreachable!()
                 };
                 let mut attack = def.extra.clone().context("missing G2Spark")?;
-                attack.damage_bonus = bonus[1];
+                SetCurrentAttackBonusRate(&mut attack, bonus[1]);
                 self.attack = Some(attack);
                 self.additional.gseries.as_mut().unwrap().charged = false;
                 self.g_motion(&[4, 5, 9, 8], now)?;
@@ -649,7 +653,7 @@ impl PassiveObject {
                 .timer
                 .as_mut()
                 .unwrap()
-                .check(now)
+                .isOnEvent(now)
         {
             self.history.reset_for_attack();
         }
@@ -657,7 +661,7 @@ impl PassiveObject {
 
     /// 组装、解体和放电均等待实际主体动画结束。
     pub(crate) fn g_finished(&self) -> bool {
-        self.animation.as_ref().is_some_and(|a| a.finished)
+        self.animation.as_ref().is_some_and(|a| IsEnd(a))
     }
 
     /// 671C30 的位置在动作更新前写入，使用与普通物件相同的世界坐标和方向。
@@ -761,7 +765,10 @@ impl PassiveObject {
             && reaction_interval != 0
             && let Some(attack) = &mut self.attack
         {
-            attack.damage_reaction = i32::from(count.is_multiple_of(usize::from(reaction_interval)));
+            SetCurrentAttackeDamageAct(
+                attack,
+                i32::from(count.is_multiple_of(usize::from(reaction_interval))),
+            );
         }
     }
 
@@ -812,7 +819,7 @@ impl PassiveObject {
         if enabled && !self.attack_enabled {
             // 671250 每次重新开始攻击时都按当前时钟和随机偏移重启，包括耐久恢复。
             let delay = (random() % 200) as i32;
-            s.timer.as_mut().unwrap().start(now.wrapping_add(delay));
+            s.timer.as_mut().unwrap().resetInstant(now.wrapping_add(delay));
         }
         if arrived {
             s.moving = false;
@@ -853,11 +860,11 @@ impl PassiveObject {
             let speed = clock.clip.duration_ms() as f32 * 100. / period as f32;
             if speed > 0. && clock.speed_percent != speed {
                 // install_motion 已启动实例，按 671E88 的 ADE170 更改速度。
-                clock.change_speed(speed, now)?;
+                clock.setSpeedRate(speed, now)?;
             }
-            clock.seek_elapsed(clock.scaled_duration_ms().wrapping_mul(angle) / 360, now)?;
+            clock.seek_elapsed(GetDelaySum(clock).wrapping_mul(angle) / 360, now)?;
             // Round 帧没有事件。立即定位受击框并避免后续重复分配过渡帧列表。
-            clock.advance_visual(now)?;
+            AnimationProc(clock, now)?;
         }
         let s = self.additional.gseries.as_mut().unwrap();
         s.target = target.map(|(key, _)| key);
@@ -865,15 +872,17 @@ impl PassiveObject {
         self.attack_enabled = enabled;
         let timer = s.timer.as_mut().unwrap();
         if self.attack_enabled
-            && timer.check(now)
+            && timer.isOnEvent(now)
             && let Some((key, pos)) = target
         {
             // 672D60…672D78 的 S5 是反应周期，零保留原 G3.atk，非零按 +10 触发计数取余。
             if reaction_interval != 0
                 && let Some(attack) = &mut self.attack
             {
-                attack.damage_reaction =
-                    i32::from(timer.count() % i32::from(reaction_interval) == 0);
+                SetCurrentAttackeDamageAct(
+                    attack,
+                    i32::from(timer.count() % i32::from(reaction_interval) == 0),
+                );
             }
             // 672BE1 每一轮攻击均有自己的命中历史，接收席只等 13，不重新排队。
             self.history.reset_for_attack();
@@ -908,7 +917,7 @@ impl PassiveObject {
         Some((
             aim,
             beam,
-            self.attack_enabled && (beam || self.position()[1] >= aim[1]),
+            self.attack_enabled && (beam || GetYPos(self) >= aim[1]),
         ))
     }
 }

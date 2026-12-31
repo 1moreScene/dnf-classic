@@ -1,4 +1,5 @@
 //! CNMonsterFlower：7D4470 重置发射标志，7D40B0 在共享更新器前检查已经推进的主体帧。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use dnf_protocol::peer::{
     ParticleMovement, PassiveObjectPacket, StationaryObjectPacket, WarningData,
@@ -131,7 +132,7 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(());
         };
-        let frame = self.animation.frame.unwrap_or(0);
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
         let slot = self.data.skills[i].index;
         if slot == 0 && frame > 3 && self.flower.armed & 1 != 0 {
             self.flower.armed &= !1;

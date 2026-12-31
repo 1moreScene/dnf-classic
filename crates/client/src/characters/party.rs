@@ -1,4 +1,5 @@
 //! 城镇交互、频道队伍名册和本机队伍状态。跨地图保存名册，虚拟角色仍归当前区域所有。
+use crate::global::window::SetEnableControl;
 use super::*;
 use crate::game_ui::{GaugeValue, PlayerStatus};
 use dnf_protocol::{
@@ -807,7 +808,7 @@ impl PartyUi {
                         .own
                         .is_some_and(|p| p.actors().count() > usize::from(i))
                 {
-                    scene.set_disabled(id, true)?;
+                    SetEnableControl(scene, id, false)?;
                 }
             }
         }
@@ -1056,7 +1057,7 @@ impl PartyUi {
             [x + (w - 56) / 2, y + h - 23],
             12,
         )?;
-        scene.set_disabled(join, self.own.is_some() || !self.joinable(p))?;
+        SetEnableControl(scene, join, !(self.own.is_some() || !self.joinable(p)))?;
         scene.register_window(scene.id(scene.modal_start)?, 7, [x, y, w, h], [0; 4], true)
     }
     /// 9B8E30 区分名册和本队两种尺寸，9B7DC0 每页七行或四个固定座位。
@@ -1247,7 +1248,7 @@ impl PartyUi {
                     )?,
                     assets,
                 )?;
-                scene.set_disabled(id, disabled)?;
+                SetEnableControl(scene, id, !(disabled))?;
             }
             layout::numbered_button(
                 scene,
@@ -1667,16 +1668,17 @@ impl CharacterFlow {
                             active.install_base_stats(&assets.pvf, character, data)?;
                             (31, 0x307 + result.effect as i32 - 2, result.gained / 10)
                         };
-                        self.game_ui.chatting.system_notice(category,
-                            assets.strings.getStr(key)?.replacen("%d", &amount.to_string(), 1));
+                        crate::global::window::AddMessagePrintf(
+                            &mut self.game_ui, assets, category, key, amount,
+                        )?;
                         continue;
                     }
                     // 415F93..416032 先显示实际增量并推进经验，再由通知 37 校正总量、等级和 SP。
                     let progress = data.progress.as_mut().context("missing character progress")?;
                     progress.experience = progress.experience.checked_add(result.gained).context("experience overflow")?;
-                    self.game_ui.chatting.system_notice(
-                        17, assets.strings.getStr(0x304)?.replacen("%d", &result.gained.to_string(), 1),
-                    );
+                    crate::global::window::AddMessagePrintf(
+                        &mut self.game_ui, assets, 17, 0x304, result.gained,
+                    )?;
                 }
                 dnf_protocol::inventory::COOLTIME_ITEM_INFO | dnf_protocol::inventory::EFFECT_ITEM_INFO if frame.kind == 0 => {
                     let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;

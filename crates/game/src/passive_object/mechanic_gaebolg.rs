@@ -1,13 +1,50 @@
 //! CNGaebolgPunch D6D79C。两层裂口与拳各有独立时钟，只有 ETC 3 的动态攻击框参与命中。
 use super::*;
-use crate::{
-    numeric::truncate_i32,
-    random::{interpolate_curve, interpolate_range},
+use crate::global::animation::{
+    AnimationSetPause, CreateAnimation, GetAnimationFrameIndex, IsEnd, IsPause, ProcAnimation,
+    Rewind, SetAnimationCurrentTimeByFrame, getAniLayerListObject,
 };
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::object::GetYPos;
+use crate::numeric::truncate_i32;
 use factory::Class;
 
+/// 6730E0…673AC0 的原生状态。未知字节仍保留在对象的 received_state 内。
+#[repr(u8)]
+enum Phase {
+    Opening = 2,
+    Punching = 3,
+    Retracting = 4,
+}
+
+/// 673C50 的 ETC 3 是碰撞主体，不占附层槽。下标按附层的实际登记顺序排列。
+#[derive(Clone, Copy)]
+#[repr(usize)]
+enum Layer {
+    Gate,
+    GateDodge,
+    Punch,
+    Electric,
+    Shoot,
+}
+
+const DODGE_LOOP_START: i32 = 6;
+const DODGE_LOOP_END: usize = 9;
+const DODGE_CLOSE: i32 = 10;
+const GATE_CLOSE: usize = 8;
+const GATE_SHAKE: usize = 7;
+const OUT_SOUND_FRAME: usize = 14;
+const PUNCH_ORDER: i32 = 1;
+// 673DE0…67400C 伸出前后使用不同的随机幅度，保留每次取样的位置。
+const SHOW_TRANSITION_MS: i32 = 100;
+const SHOW_JITTER_RANGE: u32 = 10;
+const PUNCH_JITTER_RANGE: u32 = 6;
+const JITTER_ORIGIN: i32 = 3;
+const BOX_UPDATE_DISTANCE: u32 = 5;
+
 pub(super) struct Resources {
-    motions: [AttachedClip; 6],
+    layers: [AttachedClip; 5],
+    punch_hit: AttachedClip,
     hit: EffectClip,
     scale: f32,
     show: i32,
@@ -40,16 +77,16 @@ impl Resources {
             m.scale_boxes(scale);
             Ok::<_, anyhow::Error>(m)
         };
-        let motions = [
+        let layers = [
             motion(0, -2)?,
             motion(1, -1)?,
-            motion(2, 1)?,
-            motion(3, 0)?,
+            motion(2, PUNCH_ORDER)?,
             motion(4, 2)?,
             motion(5, 3)?,
         ];
+        let punch_hit = motion(3, 0)?;
         ensure!(
-            motions[3]
+            punch_hit
                 .clip
                 .frames
                 .first()
@@ -57,7 +94,8 @@ impl Resources {
             "GaebolgPunchHit frame 0 has no attack box"
         );
         Ok(Box::new(Self {
-            motions,
+            layers,
+            punch_hit,
             hit: EffectClip::load(
                 a,
                 "passiveobject/character/gunner/animation/gaebolgpunchhiteffect.ani",
@@ -78,10 +116,10 @@ impl Resources {
 pub(super) struct Instance {
     lift: i32,
     push: i32,
-    pub(super) count: i32,
+    count: i32,
     resets: i32,
     length: i32,
-    pub(super) boxes: Vec<[i32; 6]>,
+    boxes: Vec<[i32; 6]>,
     shake: bool,
     zoom: Option<[i32; 3]>,
     zoomed: bool,
@@ -113,12 +151,17 @@ impl Instance {
             paused_ms: 0,
         }))
     }
+    /// 673100 在 15h 安装时登记 S2。观察席可能在门动画结束前收到第一轮 13h。
+    pub(super) fn install(&self, object: &mut PassiveObject) {
+        object.begin_contact_series(self.count as usize);
+    }
+
     /// 674170…6742BF 仅在伸长超过五像素或达到末端时从原始框重算，根部不得超过裁剪线。
     fn extend(&mut self, source: &[[i32; 6]], length: i32, edge: i32, end: i32) {
         if length == 0 {
             self.boxes.clear();
             self.length = 0;
-        } else if self.length.abs_diff(length) > 5 || length == end {
+        } else if self.length.abs_diff(length) > BOX_UPDATE_DISTANCE || length == end {
             self.boxes.clear();
             self.boxes
                 .extend(source.iter().map(|&[dx, y, z, width, height, depth]| {
@@ -138,27 +181,32 @@ impl Instance {
 }
 
 impl PassiveObject {
+    /// 673DE0 拳的伸缩框替换主体 ANI，空切片表示本帧没有攻击框。
+    pub(super) fn gaebolg_attack_boxes(&self) -> Option<&[[i32; 6]]> {
+        Some(&self.additional.gaebolg.as_ref()?.boxes)
+    }
+
     /// 6730E0 初始状态二只推进 Gate、GateDodge 和 Punch。其余槽按首次显示时刻启动。
     pub(super) fn start_gaebolg(&mut self) -> Result<()> {
         let Class::CNGaebolgPunch(res) = &self.definition.class else {
             return Ok(());
         };
-        self.received_state = Some(2);
+        self.received_state = Some(Phase::Opening as u8);
         self.attack_enabled = false;
         self.native_hit_pause = Some(false);
         self.attack
             .as_mut()
             .context("missing GaebolgPunch attack")?
             .damage = self.level as f32;
-        for i in [0, 1, 2, 4, 5] {
-            let mut layer = res.motions[i].start(self.last, 0.)?;
+        for (i, clip) in res.layers.iter().enumerate() {
+            let mut layer = clip.start(self.last, 0.)?;
             layer.clock.detach_on_finish = false;
             layer.scale = res.scale;
-            if i >= 2 {
+            if i >= Layer::Punch as usize {
                 layer.clock.alpha_override = Some(0);
             }
-            if i >= 4 {
-                layer.clock.set_paused(true, self.last)?;
+            if i >= Layer::Electric as usize {
+                AnimationSetPause(&mut layer.clock, true, self.last)?;
             }
             self.attached.push(layer);
         }
@@ -166,19 +214,42 @@ impl PassiveObject {
     }
     /// 674024…67408B 裁剪面相对裂口固定，传递给场景绘制器时换算成相对拳锚点的坐标。
     pub fn gaebolg_clip(&self, layer: i32) -> Option<i32> {
-        if layer != 1 {
+        if layer != PUNCH_ORDER {
             return None;
         }
         let Class::CNGaebolgPunch(res) = &self.definition.class else {
             return None;
         };
-        let dx = self.attached.get(2)?.offset[0];
+        let dx = getAniLayerListObject(&self.attached, Layer::Punch as usize)?.offset[0];
         Some(res.lengths[1] - dx)
     }
+    /// 674370…67444B 由独立物件决定是否请求浮空。只有有效命中才查询本席受体的防御。
+    pub(crate) fn launch_reaction(
+        &self,
+        controlling: bool,
+        stuck: bool,
+        direction: i32,
+        z: i32,
+        defense: impl FnOnce() -> Result<Option<crate::combat::defense_response::DefenseResponse>>,
+    ) -> Result<Option<Vec<i32>>> {
+        if !controlling || stuck {
+            return Ok(None);
+        }
+        let Some(args) = self.gaebolg_launch(direction, z) else {
+            return Ok(None);
+        };
+        Ok(defense()?
+            .filter(|&response| {
+                crate::character::grab::GrabCheck::Standard.accepts(response, false)
+            })
+            .map(|_| args))
+    }
+
     /// 67443E 在可抓取的普通受体上请求状态四，不挂拘束状态；霸体和无敌由公共受击许可检查。
     pub(crate) fn gaebolg_launch(&self, direction: i32, z: i32) -> Option<Vec<i32>> {
         let p = self.additional.gaebolg.as_ref()?;
-        Some(vec![direction, 0, 0, p.push, (p.lift - z).max(30)])
+        const MIN_LIFT: i32 = 30;
+        Some(vec![direction, 0, 0, p.push, (p.lift - z).max(MIN_LIFT)])
     }
     /// 674460、67456F 在受体半高、较大的 Y 值处播放独立命中特效。
     pub(super) fn gaebolg_contact(&mut self, target: &ContactTarget, now: i32) -> Result<()> {
@@ -186,9 +257,9 @@ impl PassiveObject {
             return Ok(());
         };
         let [x, y, z] = target.position;
-        let mut fx = res.hit.independent(
+        let mut fx = res.hit.CreateDrawOnlyObject(
             now,
-            [x, y.max(self.position()[1]), z + target.height / 2],
+            [x, y.max(GetYPos(self)), z + target.height / 2],
             !self.motion.right,
         )?;
         fx.scale = (target.height as f32 * 0.01).max(0.8);
@@ -198,10 +269,10 @@ impl PassiveObject {
     /// 673650 仅暂停拳伸出的局部时间，裂口和电弧各自的时钟继续运行。
     pub(super) fn gaebolg_pause(&mut self, now: i32) {
         if let (Some(p), Some(atk)) = (&mut self.additional.gaebolg, &self.attack)
-            && self.received_state == Some(3)
+            && self.received_state == Some(Phase::Punching as u8)
             && let Some(pause) =
                 crate::character::damage::HitPause::extend(p.pause, now, atk.hit_integer, || {
-                    self.attached[2].clock.is_paused()
+                    IsPause(&self.attached[Layer::Punch as usize].clock)
                 })
         {
             p.pause = Some(pause);
@@ -214,7 +285,7 @@ impl PassiveObject {
         {
             let frozen = pause.frozen_ms(self.last, elapsed);
             if frozen > 0 {
-                self.attached[2]
+                self.attached[Layer::Punch as usize]
                     .clock
                     .advance_frozen(self.last, self.last.wrapping_add(frozen))?;
                 p.paused_ms += frozen;
@@ -231,7 +302,7 @@ impl PassiveObject {
         bonus: Option<[i32; 2]>,
         source: Option<crate::combat::character_damage::InheritedAttack>,
     ) {
-        if self.received_state == Some(2)
+        if self.received_state == Some(Phase::Opening as u8)
             && let Some(p) = &mut self.additional.gaebolg
             && !p.attack_locked
         {
@@ -242,7 +313,9 @@ impl PassiveObject {
     /// 6736E0…673ABC 每次出拳只投影一次机械改良。若有效的 13h 先到，只确定攻击资料，
     /// 不抢先播放冲拳、重置碰撞历史或移动拳的位置。
     pub(super) fn lock_gaebolg_attack(&mut self) {
-        let Some(p) = &mut self.additional.gaebolg else { return };
+        let Some(p) = &mut self.additional.gaebolg else {
+            return;
+        };
         if !std::mem::replace(&mut p.attack_locked, true)
             && let (Some(a), Some(bonus)) = (&mut self.inherited_attack, p.bonus)
         {
@@ -280,61 +353,67 @@ impl PassiveObject {
         let position = self.position();
         let right = self.motion.right;
         let age = now.wrapping_sub(self.motion.spawn.at);
-        if self.received_state == Some(2) && age >= res.punch {
+        if self.received_state == Some(Phase::Opening as u8) && age >= res.punch {
             self.lock_gaebolg_attack();
         }
         let Some(p) = self.additional.gaebolg.as_mut() else {
             return Ok(());
         };
         let mut sounds = Vec::new();
-        if self.received_state == Some(2) {
+        if self.received_state == Some(Phase::Opening as u8) {
             let opening = [
-                (0, 0, "GPUNCH_APPEAR"),
-                (0, 3, "GPUNCH_MOVE"),
-                (1, 3, "GPUNCH_LIGHT"),
+                (Layer::Gate, 0, "GPUNCH_APPEAR"),
+                (Layer::Gate, 3, "GPUNCH_MOVE"),
+                (Layer::GateDodge, 3, "GPUNCH_LIGHT"),
             ];
             while let Some(&(slot, frame, tag)) = opening.get(p.next_sound) {
-                if self.attached[slot].clock.frame.is_none_or(|f| f < frame) {
+                if GetAnimationFrameIndex(&self.attached[slot as usize].clock)
+                    .is_none_or(|f| f < frame)
+                {
                     break;
                 }
                 sounds.push(tag);
                 p.next_sound += 1;
             }
             if age >= res.punch {
-                self.received_state = Some(3);
+                self.received_state = Some(Phase::Punching as u8);
                 self.last_class_reset = now;
                 self.attack_enabled = true;
-                self.motion_path = Some(res.motions[3].path.clone());
-                let mut clock = CNRDAnimation::new(res.motions[3].clip.clone(), now)?;
-                clock.advance(now)?;
+                self.motion_path = Some(res.punch_hit.path.clone());
+                let mut clock = CreateAnimation(res.punch_hit.clip.clone(), now)?;
+                ProcAnimation(&mut clock, now)?;
                 self.animation = Some(clock);
                 self.history.reset_for_attack();
-                for i in [2, 4] {
-                    self.attached[i].clock.restart(now)?;
-                    self.attached[i].clock.advance(now)?;
+                for i in [Layer::Punch as usize, Layer::Shoot as usize] {
+                    Rewind(&mut self.attached[i].clock, now)?;
+                    ProcAnimation(&mut self.attached[i].clock, now)?;
                 }
-                self.attached[4].clock.set_paused(false, now)?;
+                AnimationSetPause(&mut self.attached[Layer::Shoot as usize].clock, false, now)?;
                 p.next_sound = 0;
                 sounds.push("GPUNCH_ATK");
             }
         }
         let elapsed = now.wrapping_sub(self.last_class_reset) - p.paused_ms;
-        if self.received_state == Some(3) {
+        if self.received_state == Some(Phase::Punching as u8) {
             if elapsed >= res.hit_time {
                 self.attack_enabled = false;
                 self.animation = None;
                 p.boxes.clear();
             }
             if elapsed >= res.blow + res.stop {
-                self.received_state = Some(4);
+                self.received_state = Some(Phase::Retracting as u8);
                 self.last_class_reset = now;
                 self.attack_enabled = false;
                 self.animation = None;
                 p.boxes.clear();
-                self.attached[2].clock.restart(now)?;
-                self.attached[2].clock.advance(now)?;
-                self.attached[1].clock.seek_to_frame(10, now)?;
-                self.attached[1].clock.advance(now)?;
+                Rewind(&mut self.attached[Layer::Punch as usize].clock, now)?;
+                ProcAnimation(&mut self.attached[Layer::Punch as usize].clock, now)?;
+                SetAnimationCurrentTimeByFrame(
+                    &mut self.attached[Layer::GateDodge as usize].clock,
+                    DODGE_CLOSE,
+                    now,
+                )?;
+                ProcAnimation(&mut self.attached[Layer::GateDodge as usize].clock, now)?;
                 if p.shake {
                     self.outputs
                         .push((self.id, position, right, Command::Shake([0, 0])));
@@ -352,26 +431,43 @@ impl PassiveObject {
                 p.zoomed = true;
             }
         }
-        if self.received_state == Some(4) {
-            if self.attached[1].clock.frame.is_some_and(|f| f >= 14) && p.next_sound == 0 {
+        if self.received_state == Some(Phase::Retracting as u8) {
+            if GetAnimationFrameIndex(&self.attached[Layer::GateDodge as usize].clock)
+                .is_some_and(|f| f >= OUT_SOUND_FRAME)
+                && p.next_sound == 0
+            {
                 sounds.push("GPUNCH_OUT");
                 p.next_sound = 1;
             }
-            if self.attached[1].clock.finished
-                && self.attached[0].clock.frame.is_some_and(|f| f < 8)
+            if IsEnd(&self.attached[Layer::GateDodge as usize].clock)
+                && GetAnimationFrameIndex(&self.attached[Layer::Gate as usize].clock)
+                    .is_some_and(|f| f < GATE_CLOSE)
             {
-                self.attached[0].clock.seek_to_frame(8, now)?;
-                self.attached[0].clock.advance(now)?;
+                SetAnimationCurrentTimeByFrame(
+                    &mut self.attached[Layer::Gate as usize].clock,
+                    GATE_CLOSE as i32,
+                    now,
+                )?;
+                ProcAnimation(&mut self.attached[Layer::Gate as usize].clock, now)?;
             }
-            if self.attached[0].clock.finished && !self.remote {
+            if IsEnd(&self.attached[Layer::Gate as usize].clock) && !self.remote {
                 return self.destroy();
             }
         } else {
-            if self.attached[1].clock.frame == Some(9) {
-                self.attached[1].clock.seek_to_frame(6, now)?;
-                self.attached[1].clock.advance(now)?;
+            if GetAnimationFrameIndex(&self.attached[Layer::GateDodge as usize].clock)
+                == Some(DODGE_LOOP_END)
+            {
+                SetAnimationCurrentTimeByFrame(
+                    &mut self.attached[Layer::GateDodge as usize].clock,
+                    DODGE_LOOP_START,
+                    now,
+                )?;
+                ProcAnimation(&mut self.attached[Layer::GateDodge as usize].clock, now)?;
             }
-            if !p.shake && self.attached[0].clock.frame.is_some_and(|f| f >= 7) {
+            if !p.shake
+                && GetAnimationFrameIndex(&self.attached[Layer::Gate as usize].clock)
+                    .is_some_and(|f| f >= GATE_SHAKE)
+            {
                 self.outputs.push((
                     self.id,
                     position,
@@ -383,32 +479,22 @@ impl PassiveObject {
         }
         // 673DE0…67400C 的伸出曲线，同时驱动纹理锚点、判定框和重置命中记录的比例门。
         let length = match self.received_state {
-            Some(2) if age >= res.show => {
-                let t = truncate_i32(interpolate_range(
+            Some(n) if n == Phase::Opening as u8 && age >= res.show => {
+                let t = GetUniformVelocity(
                     edge as f32,
                     initial as f32,
                     age - res.show,
-                    100,
-                ));
+                    SHOW_TRANSITION_MS,
+                );
                 t + (crate::random::next_time_random(None, &mut self.random, &mut || now as u32)
-                    % 10) as i32
-                    - 3
+                    % SHOW_JITTER_RANGE) as i32
+                    - JITTER_ORIGIN
             }
-            Some(3) => {
-                let t = truncate_i32(interpolate_curve(
-                    initial as f32,
-                    end as f32,
-                    elapsed,
-                    res.blow,
-                    false,
-                ));
+            Some(n) if n == Phase::Punching as u8 => {
+                let t = GetAccel(initial as f32, end as f32, elapsed, res.blow, false);
                 if self.attack_enabled {
-                    let stage = truncate_i32(interpolate_range(
-                        0.,
-                        (p.count - 1) as f32,
-                        t - initial,
-                        end - initial,
-                    ));
+                    let stage =
+                        GetUniformVelocity(0., (p.count - 1) as f32, t - initial, end - initial);
                     if p.resets < stage {
                         p.resets += 1;
                         self.history.reset_for_attack();
@@ -416,32 +502,39 @@ impl PassiveObject {
                     let t = t
                         + (crate::random::next_time_random(None, &mut self.random, &mut || {
                             now as u32
-                        }) % 6) as i32
-                        - 3;
-                    p.extend(&res.motions[3].clip.frames[0].attack_boxes, t, edge, end);
+                        }) % PUNCH_JITTER_RANGE) as i32
+                        - JITTER_ORIGIN;
+                    p.extend(&res.punch_hit.clip.frames[0].attack_boxes, t, edge, end);
                     t
                 } else {
                     t
                 }
             }
-            Some(4) => truncate_i32(interpolate_curve(
+            Some(n) if n == Phase::Retracting as u8 => GetAccel(
                 end as f32,
                 edge as f32,
                 now.wrapping_sub(self.last_class_reset),
                 res.gather,
                 true,
-            )),
+            ),
             _ => edge,
         };
-        self.attached[2].offset = [length, 0];
-        self.attached[2].clock.alpha_override = (length <= edge).then_some(0);
-        if length > edge && self.attached[3].clock.is_paused() {
-            self.attached[3].clock.set_paused(false, now)?;
+        self.attached[Layer::Punch as usize].offset = [length, 0];
+        self.attached[Layer::Punch as usize].clock.alpha_override = (length <= edge).then_some(0);
+        if length > edge && IsPause(&self.attached[Layer::Electric as usize].clock) {
+            AnimationSetPause(
+                &mut self.attached[Layer::Electric as usize].clock,
+                false,
+                now,
+            )?;
         }
-        self.attached[3].clock.alpha_override = (length <= edge).then_some(0);
-        self.attached[4].clock.alpha_override =
-            (self.received_state != Some(3) || self.attached[4].clock.finished || length <= edge)
-                .then_some(0);
+        self.attached[Layer::Electric as usize].clock.alpha_override =
+            (length <= edge).then_some(0);
+        self.attached[Layer::Shoot as usize].clock.alpha_override = (self.received_state
+            != Some(Phase::Punching as u8)
+            || IsEnd(&self.attached[Layer::Shoot as usize].clock)
+            || length <= edge)
+            .then_some(0);
         for tag in sounds {
             self.class_sound(tag);
         }

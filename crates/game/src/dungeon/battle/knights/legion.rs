@@ -1,4 +1,5 @@
 //! 8120A0 将阿克雄的目标双标识交给本房勒格恩，80D7B0 在各自状态 23 入口解析。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 
 impl Monster {
@@ -13,7 +14,7 @@ impl Monster {
             || self.info.monster_index != 50063
             || self.hp <= 0
             || !matches!(self.state, State::Attack(i) if self.data.skills[i].index == 2)
-            || !self.animation.frame.is_some_and(|f| f >= 4)
+            || !GetAnimationFrameIndex(&self.animation).is_some_and(|f| f >= 4)
         {
             return None;
         }
@@ -57,7 +58,10 @@ impl Monster {
         player: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
-        if !controller || !self.legion_sliding() || self.animation.frame != Some(1) {
+        if !controller
+            || !self.legion_sliding()
+            || GetAnimationFrameIndex(&self.animation) != Some(1)
+        {
             return Ok(());
         }
         if self.attack_motion.emitted == 0 {

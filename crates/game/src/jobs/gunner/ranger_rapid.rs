@@ -1,4 +1,8 @@
 //! CNGunner 状态 27 的移动射击、状态 37 的多重爆头。状态和技能效果消息分别驱动动作与扣发。
+use crate::global::attack::{SetAttackInfoHitDelayRateDamager, SetCurrentAttackeHitStunTime};
+use crate::global::attack::GetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetSkillLevel};
 use super::{Gunner, GunnerState};
 use crate::{
     character::{
@@ -19,7 +23,6 @@ use crate::{
         basic,
         player::{EffectAnimation, FollowingEffect, PlayerEffects},
     },
-    numeric::truncate_i32,
     particle::Emitter,
     passive_object::{EffectClip, ObjectWorld, PassiveObject},
     skill::{CoolTimeRequest, SkillModifierChain},
@@ -35,10 +38,10 @@ mod walk;
 pub(super) use walk::{fire_walk, permits_walk_offset, start_walk, walk_motion};
 pub(in crate::jobs) use walk::{WalkTime, body, change_pose, shot_alpha, walk_adjustment, walk_frame};
 
-const WALK: i32 = 15;
+pub(super) const WALK: i32 = 15;
 const LIMITS: [i16; 2] = [4, 10];
 const MULTI: i32 = 72;
-const DESPERADO: i32 = 64;
+use super::ranger_awakening::DESPERADO;
 
 /// 702420 的基本键允许和 722A18、7248F2 的技能入口。移动射击允许再次施放以收招。
 pub(super) fn enable(
@@ -184,7 +187,7 @@ fn discharge(
     origin: [i32; 3],
     direction: Option<usize>,
 ) -> Result<()> {
-    let right = r.resources.facing == Direction::Right;
+    let right = GetDirection(&r.resources) == Direction::Right;
     let facing = right != (direction == Some(0));
     let now = r.resources.now_ms;
     let point = |dx: i32, dy: i32, dz: i32| {
@@ -227,8 +230,8 @@ fn discharge(
             let clip = &gun.rapid.dust[if direction == Some(2) { 2 } else { 1 }];
             world
                 .effects
-                .push(clip.independent(now, point(small, dy, dz), facing)?);
-            world.effects.push(gun.rapid.dust[0].independent(
+                .push(clip.CreateDrawOnlyObject(now, point(small, dy, dz), facing)?);
+            world.effects.push(gun.rapid.dust[0].CreateDrawOnlyObject(
                 now,
                 point(large, dy, if direction.is_none() { 5 } else { 0 }),
                 facing,
@@ -248,11 +251,11 @@ fn emit(
     origin: [i32; 3],
     skill: i32,
 ) -> Result<()> {
-    if !r.controlling {
+    if !IsMyControlObject(r) {
         return Ok(());
     }
     let now = r.resources.now_ms;
-    let right = r.resources.facing == Direction::Right;
+    let right = GetDirection(&r.resources) == Direction::Right;
     let source = &gun.emitters[0];
     let start = world.instances.len();
     let mut spawns = Emitter::new(now).advance(
@@ -273,7 +276,7 @@ fn emit(
             range: 480,
             size: [34; 3],
         };
-        let (_, offset) = crate::passive_object::aim(&gun.rapid.targets, &cone);
+        let (_, offset) = crate::global::projectile::FindShootingTarget(&gun.rapid.targets, &cone);
         for spawn in &mut spawns {
             for i in 0..2 {
                 spawn.rotation[i] += offset[i] as f32;
@@ -300,13 +303,12 @@ pub(super) fn install(
 ) -> Result<()> {
     let s = &r.skills.skills[&id];
     let a = o.attack.as_mut().context("missing rapid ATK")?;
-    a.damage_bonus = a
-        .damage_bonus
-        .wrapping_add(s.attack_percent(0, Some(m)) - 100);
+    a.damage_bonus =
+        GetCurrentAttackBonusRate(a).wrapping_add(GetAttackBonusRate(s, 0, Some(m)) - 100);
     if id == WALK {
         let kind = gun.ammo.kind;
-        a.hit_integer = s.static_data(kind.into(), Some(m));
-        a.hit_scale = s.static_data(i32::from(kind) + 5, Some(m)) as f32 * 0.01;
+        SetCurrentAttackeHitStunTime(a, GetIntData(s, kind.into(), Some(m)));
+        SetAttackInfoHitDelayRateDamager(a, GetIntData(s, i32::from(kind) + 5, Some(m)) as f32 * 0.01);
     }
     Ok(())
 }
@@ -412,9 +414,9 @@ impl Rapid {
         r: &CharacterRuntime,
         req: &crate::character::StateRequest,
     ) -> bool {
-        let learned = |id| r.skills.skills.get(&id).is_some_and(|s| s.level > 0);
+        let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         let ground = matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::Standing | CharacterState::Running
         );
         match req.state.job::<GunnerState>() {
@@ -469,7 +471,7 @@ impl Rapid {
         gun: &Gunner,
         next: CharacterState,
     ) -> Result<()> {
-        let old = r.action.state.job::<GunnerState>();
+        let old = GetState(&r.action).job::<GunnerState>();
         if matches!(old, Some(GunnerState::WalkShoot | GunnerState::TwinGun)) {
             walk::detach(fx, gun);
         }
@@ -502,7 +504,7 @@ impl Rapid {
         m: &mut SkillModifierChain,
         gun: &Gunner,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         if let Some(w) = &mut self.walk {
@@ -521,19 +523,19 @@ impl Rapid {
         m: &mut SkillModifierChain,
         p: SkillEffectPacket<0>,
     ) -> bool {
-        if r.controlling || p.skill != WALK as u8 || r.network_identity != Some(p.identity) {
+        if IsMyControlObject(r) || p.skill != WALK as u8 || r.network_identity != Some(p.identity) {
             return false;
         }
         self.walk.as_mut().is_some_and(|w| w.trigger(gun, r, m))
     }
     /// 710868 的状态 27 共用地面发射器，走射和觉醒分别由动作参数及当前技能确认。
     pub(in crate::jobs) fn walking_skill(&self, r: &CharacterRuntime) -> Option<i32> {
-        if r.action.state.job::<GunnerState>() != Some(GunnerState::WalkShoot) {
+        if GetState(&r.action).job::<GunnerState>() != Some(GunnerState::WalkShoot) {
             return None;
         }
         match r.action.first_state_argument {
             Some(WALK) if self.walk.is_some() => Some(WALK),
-            Some(DESPERADO) if r.skills.skills.get(&DESPERADO).is_some_and(|s| s.level > 0) => {
+            Some(DESPERADO) if GetSkillLevel(&r.skills, DESPERADO) > 0 => {
                 Some(DESPERADO)
             }
             _ => None,
@@ -551,7 +553,7 @@ impl Rapid {
     ) -> Result<bool> {
         let id = if let Some(id) = self.walking_skill(r) {
             id
-        } else if r.action.state.job::<GunnerState>() == Some(GunnerState::MultiHeadShot) {
+        } else if GetState(&r.action).job::<GunnerState>() == Some(GunnerState::MultiHeadShot) {
             ensure!(
                 self.multi.as_ref().is_some_and(|h| h.can_receive()),
                 "unexpected multi head shot emission"

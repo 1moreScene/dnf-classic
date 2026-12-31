@@ -1,5 +1,6 @@
 //! DDD05C 的 CNChangeWeaponColor。颜色作用于当前武器附加层，不修改角色原 ANI。
-use crate::{animation::triangle_phase,numeric::truncate_i32,random::interpolate_range};
+use crate::global::motion::GetUniformVelocity;
+use crate::animation::triangle_phase;
 
 #[derive(Clone,Copy,Debug)]
 pub struct WeaponColorPhase {
@@ -11,14 +12,20 @@ pub struct WeaponColorPhase {
 }
 impl WeaponColorPhase {
     /// 5B6790 按 ARGB 的每个字节分别插值，浮点结果通过 C5C294 向零截断。
-    fn sample(self,elapsed:i32)->[u8;4] {
-        let time=if self.triangle && self.duration>0 {
-            triangle_phase(elapsed.max(0) as u64,self.duration as u64).unwrap_or(0) as i32
-        }else{elapsed};
-        let bytes=std::array::from_fn::<_,4,_>(|i| {
-            let low=((self.colors[0]>>(i*8))&255) as f32;
-            let high=((self.colors[1]>>(i*8))&255) as f32;
-            if self.duration==0 {low as u8}else{truncate_i32(interpolate_range(low,high,time,self.duration)) as u8}
+    fn sample(self, elapsed: i32) -> [u8; 4] {
+        let time = if self.triangle && self.duration > 0 {
+            triangle_phase(elapsed.max(0) as u64, self.duration as u64).unwrap_or(0) as i32
+        } else {
+            elapsed
+        };
+        let bytes = std::array::from_fn::<_, 4, _>(|i| {
+            let low = ((self.colors[0] >> (i * 8)) & 255) as f32;
+            let high = ((self.colors[1] >> (i * 8)) & 255) as f32;
+            if self.duration == 0 {
+                low as u8
+            } else {
+                GetUniformVelocity(low, high, time, self.duration) as u8
+            }
         });
         [bytes[2],bytes[1],bytes[0],bytes[3]]
     }

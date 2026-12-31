@@ -25,7 +25,7 @@ impl Resources {
             tail: pvf
                 .find(&tail)
                 .ok()
-                .map(|_| crate::particle_scene::GraphicSource::load(pvf, &tail))
+                .map(|_| crate::global::particle::CreateParticleCreater(pvf, &tail))
                 .transpose()?,
             destroyed: relative(
                 owner,

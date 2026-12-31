@@ -1,4 +1,7 @@
 //! CNGrenade 5F7950。2 飞行、3 滚动、4 爆炸均保留同一个物件和创建时钟。
+use crate::global::animation::AnimationSetPause;
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::GetZPos;
 use super::*;
 use crate::{attack::AttackActiveStatus, character::active_status::ActiveStatus};
 
@@ -107,14 +110,14 @@ impl PassiveObject {
     pub(crate) fn grenade_transition(&self, state: u8) -> bool {
         matches!(self.definition.class, factory::Class::CNGrenade(_))
             && matches!(
-                (self.received_state, state),
+                (self.getState(), state),
                 (Some(2), 3 | 4) | (Some(3), 4)
             )
     }
 
     /// 675120 在 STUCK 检查之前处理短引信的直接接触，爆炸二次命中不再进入此分支。
     pub(super) fn short_fuse_contact(&self) -> bool {
-        self.received_state == Some(2)
+        self.getState() == Some(2)
             && self.additional.grenade.as_ref().is_some_and(|p| p.fuse < 1000)
     }
 
@@ -123,8 +126,8 @@ impl PassiveObject {
         let Some(mut doc) = self.particle.clone() else {
             return Ok(false);
         };
-        let axes = &mut Arc::make_mut(&mut doc).axes;
-        if !initial && axes[0].first[0] < 10 {
+        let block = Arc::make_mut(&mut doc);
+        if !initial && block.axes[0].first[0] < 10 {
             // 停滚分支不生成 09h，重放旧包不能提前把接收席的运动时钟截断。
             if received.is_some() {
                 return Ok(false);
@@ -132,13 +135,13 @@ impl PassiveObject {
             self.particle = None;
             self.motion.velocity = [0.; 3];
             if let Some(clock) = &mut self.animation {
-                clock.set_paused(true, now)?;
+                AnimationSetPause(clock, true, now)?;
             }
             return Ok(false);
         }
-        axes[0].first[0] /= 2;
-        let z = axes[2].first[0];
-        axes[2].first[0] = if initial || z <= 0 { 100 } else { z / 2 };
+        block.axes[0].first[0] /= 2;
+        let z = block.axes[2].first[0];
+        let speed = if initial || z <= 0 { 100 } else { z / 2 };
         // 09 在观察席运动更新前到达时按相同时刻重算弹跳点。只试算副本，错误块不能推进现场。
         let [x, y, _] = if received.is_some() && self.last < now {
             let mut sample = self.motion.clone();
@@ -147,7 +150,7 @@ impl PassiveObject {
         } else {
             self.position()
         };
-        let pos = [x, y, 1];
+        let pos = crate::global::particle::SetObjectBounding(block, [x, y], speed);
         if initial {
             let m = moving::movement(&doc, pos, self.motion.right)?;
             self.motion = moving::initial_motion(&m, now);
@@ -160,10 +163,10 @@ impl PassiveObject {
 
     /// 674C80 障碍只消去首段 X、Z，保留 PTL 重力。674B20 接收端以原运动块核验每次衰减。
     pub(super) fn grenade_particle(&mut self, bytes: &[u8; 103], now: i32) -> Result<bool> {
-        if self.received_state == Some(3) {
+        if self.getState() == Some(3) {
             return self.rebound(now, false, Some(bytes));
         }
-        if self.received_state != Some(2) {
+        if self.getState() != Some(2) {
             return Ok(false);
         }
         let Some(mut doc) = self.particle.clone() else {
@@ -192,7 +195,7 @@ impl PassiveObject {
         bodies: &[MovementBody],
         now: i32,
     ) -> Result<()> {
-        if self.received_state != Some(2) || !self.native_controls() {
+        if self.getState() != Some(2) || !self.native_controls() {
             return Ok(());
         }
         let Some(mut doc) = self.particle.clone() else {
@@ -231,7 +234,7 @@ impl PassiveObject {
             let body = &data.layers[0];
             self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
         } else {
-            let i = if self.position()[2] > 30 { 2 } else { 4 };
+            let i = if GetZPos(self) > 30 { 2 } else { 4 };
             let params = self
                 .additional
                 .grenade
@@ -253,7 +256,7 @@ impl PassiveObject {
             self.scale_motion(scale)?;
             self.class_sound(&data.sound);
             let mut attack = data.explosion.clone();
-            attack.damage = self.level as f32 * self.fixed_damage_scale;
+            SetCurrentAttackPower(&mut attack, self.level as f32 * self.fixed_damage_scale);
             if let Some(status) = params.status {
                 attack.active_status[0] = status;
             }
@@ -280,17 +283,17 @@ impl PassiveObject {
         if !matches!(self.definition.class, factory::Class::CNGrenade(_)) {
             return Ok(false);
         }
-        if self.received_state == Some(4) {
+        if self.getState() == Some(4) {
             if finished && self.native_controls() {
                 self.destroy()?;
             }
             return Ok(true);
         }
         let fuse = self.additional.grenade.as_ref().map_or(0, |p| p.fuse);
-        if self.position()[2] <= 0 {
-            if self.received_state == Some(2) && self.native_controls() {
+        if GetZPos(self) <= 0 {
+            if self.getState() == Some(2) && self.native_controls() {
                 self.request_action(ActionTarget::Custom(1), now)?;
-            } else if self.received_state == Some(3)
+            } else if self.getState() == Some(3)
                 && (self.native_controls()
                     || self
                         .particle

@@ -1,4 +1,10 @@
 //! 地下城独立构造器的受击、分段与控制端时钟。共用 13h、SET_STATE 和 17h。
+use crate::global::animation::{
+    AnimationSetPause, GetAniFrameNumber, GetAnimationFrameIndex, IsEnd, ProcAnimation,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::object::{GetXPos, GetZPos};
+use crate::global::status::IsSetActiveStatus;
 use super::*;
 use Breakable::*;
 
@@ -93,25 +99,27 @@ impl PassiveObject {
         let mut clock = self.animation.as_mut().context("missing rolling stone animation")?;
         if v == 0. {
             // 62E6F7、62E70E 停在当前画面，恢复 OBJ 的禁止通行，停车不换回左滚动作。
-            clock.set_paused(true, now)?;
+            AnimationSetPause(clock, true, now)?;
             self.pass_type.clone_from(&self.definition.document.pass_type);
             self.stop_object_loop();
             return Ok(());
         }
-        clock.set_paused(false, now)?;
-        clock.advance(now)?;
+        AnimationSetPause(clock, false, now)?;
+        ProcAnimation(clock, now)?;
         if (v > 0.) != rolling_right {
-            let reverse = clock.clip.frames.len() - 1 - clock.frame.context("missing stone frame")?;
+            let reverse = GetAniFrameNumber(clock)
+                - 1
+                - GetAnimationFrameIndex(clock).context("missing stone frame")?;
             // 62E7EC…62E808 两份 ANI 的 IMG 帧序相反，按旧帧的逆序下标定位。
             self.switch_map_motion((v > 0.).then_some(0), now)?;
             self.scale_motion(self.definition.document.int_data[7] as f32 * 0.01)?;
             clock = self.animation.as_mut().context("missing reversed stone animation")?;
-            clock.seek_to_frame(reverse.try_into()?, now)?;
-            self.pending_frames = clock.advance(now)?;
+            SetAnimationCurrentTimeByFrame(clock, reverse.try_into()?, now)?;
+            self.pending_frames = ProcAnimation(clock, now)?;
         }
         // 62E83F → 4A9DE0 改为 PASS ALL，62E864 → ADE170 直接以水平速率作为播放百分比。
         self.pass_type = None;
-        clock.change_speed(v.abs(), now)?;
+        clock.setSpeedRate(v.abs(), now)?;
         if !self.stage.looping {
             self.start_object_loop("TRAP_STONE_ROLLING_LOOP");
         }
@@ -253,11 +261,7 @@ impl PassiveObject {
                 Ok(false)
             }
             RollingStone => {
-                self.stage.mechanism.impact = if source_x <= self.position()[0] {
-                    1
-                } else {
-                    -1
-                };
+                self.stage.mechanism.impact = if source_x <= GetXPos(self) { 1 } else { -1 };
                 Ok(false)
             }
             _ => Ok(false),
@@ -474,7 +478,7 @@ impl PassiveObject {
                     self.switch_map_motion(Some(0), now)?;
                 } else if state == 3 {
                     let d = &self.definition.document.int_data;
-                    let x = self.position()[0];
+                    let x = GetXPos(self);
                     self.stage.device.targets = self
                         .device_targets(d[1], d[2])
                         .filter(|c| {
@@ -559,7 +563,7 @@ impl PassiveObject {
                             self.turn_spiner(self.position(), now)?;
                         }
                     }
-                    3 if !self.remote && self.animation.as_ref().is_some_and(|a| a.finished) => {
+                    3 if !self.remote && self.animation.as_ref().is_some_and(|a| IsEnd(a)) => {
                         self.turn_spiner(self.position(), now)?;
                     }
                     4 if !self.remote && elapsed > 5000 => self.stop_spiner(now)?,
@@ -568,9 +572,13 @@ impl PassiveObject {
                 // 630DF4 仅在旋转动作的当前帧为零时重启发射器，原点跟随移动中的机关。
                 let [x, y, _] = self.position();
                 if let Some(stream) = self.motion_emitters.first_mut() {
-                    stream.enabled = self.animation.as_ref().is_some_and(|a| a.frame == Some(0));
+                    stream.enabled = self
+                        .animation
+                        .as_ref()
+                        .is_some_and(|a| GetAnimationFrameIndex(a) == Some(0));
                     if stream.enabled {
-                        stream.restart_at([x, y, 0], now);
+                        crate::global::particle::RestartParticle(stream, now);
+                        crate::global::particle::SetCNRDObjectParticlePos(stream, [x, y, 0]);
                     }
                 }
             }
@@ -608,14 +616,14 @@ impl PassiveObject {
                     let facing = self
                         .device_targets(d[1], d[2])
                         .next()
-                        .map(|c| c.position[0] > self.position()[0]);
+                        .map(|c| c.position[0] > GetXPos(self));
                     if let Some(right) = facing {
                         self.motion.right = right;
                     }
                     self.stage.mechanism.started = true;
                 }
 
-                if self.position()[2] > 50 {
+                if GetZPos(self) > 50 {
                     self.motion.position[2] -= 10.;
                 }
                 if !self.remote && !self.stage.device.active && elapsed > d[3] {
@@ -628,7 +636,8 @@ impl PassiveObject {
                 if self.stage.device.active
                     && self.attached.is_empty()
                     && self.animation.as_ref().is_some_and(|a| {
-                        a.frame.is_some() && a.frame == a.clip.frames.len().checked_sub(2)
+                        GetAnimationFrameIndex(a).is_some()
+                            && GetAnimationFrameIndex(a) == GetAniFrameNumber(a).checked_sub(2)
                     })
                 {
                     self.attach_slots(now, &[(2, 0)])?;
@@ -638,7 +647,7 @@ impl PassiveObject {
                 }
                 if !self.remote
                     && self.stage.device.active
-                    && self.animation.as_ref().is_some_and(|a| a.finished)
+                    && self.animation.as_ref().is_some_and(|a| IsEnd(a))
                 {
                     self.device_state(3, vec![], now)?;
                     self.device_state(0, vec![], now)?;
@@ -697,7 +706,8 @@ impl ObjectWorld {
                 actor.queue.object_flags,
             );
             slot.probability = 100.;
-            actor.try_active_status(
+            IsSetActiveStatus(
+                actor,
                 &slot,
                 ActiveStatusSource {
                     identity: Some(o.local_identity()),

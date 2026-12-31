@@ -1,4 +1,5 @@
 //! 原 936790 的暴击消费者，使用公共随机序列并保持单精度存储与乘法顺序。
+use super::target_kind::ObjectFlags;
 use crate::random::SeededRandom;
 use serde::{Deserialize, Serialize};
 
@@ -27,7 +28,7 @@ impl CriticalHitContext {
         // D200F8 的固定基础概率为 3；以下每次赋值都保留原 f32 存储。
         let mut rate = self.attack_critical_hit + 3.0;
         if !self.attacker_is_passive {
-            if self.attacker_flags & 0x11 == 0x11 {
+            if ObjectFlags(self.attacker_flags).isObjectType(ObjectFlags::ACTIVE) {
                 match self.attack_type {
                     0 => rate += self.physical_critical_hit,
                     1 => rate += self.magical_critical_hit,
@@ -39,7 +40,7 @@ impl CriticalHitContext {
         }
         if self.back_attack {
             rate += self.extra_back_critical_hit;
-            if self.attacker_flags & 0x11 == 0x11 {
+            if ObjectFlags(self.attacker_flags).isObjectType(ObjectFlags::ACTIVE) {
                 match self.attack_type {
                     0 => rate += self.physical_back_critical_hit,
                     1 => rate += self.magical_back_critical_hit,
@@ -47,7 +48,7 @@ impl CriticalHitContext {
                 }
             }
         }
-        if self.defender_flags & 0x11 == 0x11 {
+        if ObjectFlags(self.defender_flags).isObjectType(ObjectFlags::ACTIVE) {
             rate -= self.defender_critical_resistance;
         }
         let roll = random.next_value() % 10000;
@@ -55,7 +56,7 @@ impl CriticalHitContext {
             return false;
         }
         let mut multiplier = f64::from(self.base_critical_multiplier);
-        if self.attacker_flags & 0x11 == 0x11 {
+        if ObjectFlags(self.attacker_flags).isObjectType(ObjectFlags::ACTIVE) {
             multiplier *= f64::from(self.critical_damage_rate);
         }
         *damage = (multiplier * f64::from(*damage)) as f32;

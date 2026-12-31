@@ -62,7 +62,7 @@ fn charnak_snowstorm_cooldown() -> Result<()> {
             absolute_damage: 1,
             ..Default::default()
         };
-        let packet = hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             &mut a.player,
             source,
             id,

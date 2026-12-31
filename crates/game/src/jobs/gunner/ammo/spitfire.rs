@@ -1,4 +1,6 @@
 //! 6771E0、677380、678B48 的属性弹、限时附层和主动技能之外的普通射击修正。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::*;
 use dnf_pvf::particle::ParticleDocument;
 
@@ -135,13 +137,13 @@ impl AmmoResources {
         if !matches!(skill, None | Some(11)) {
             return Ok(());
         }
-        let Some(s) = r.skills.skills.get(&69).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, 69).filter(|s| s.level > 0) else {
             return Ok(());
         };
         let Some(particle) = o.particle.as_mut() else {
             return Ok(());
         };
-        let rate = 1000i32.wrapping_add(s.level_data(0, s.level, Some(modifier)));
+        let rate = 1000i32.wrapping_add(GetLevelData(s, 0, s.level, Some(modifier)));
         *particle = Speed::scale(&mut self.boosts.speed.borrow_mut()[mode], particle, rate);
         if self.kind != GunnerWeapon::HandCannon {
             Self::attach(
@@ -167,9 +169,10 @@ impl AmmoResources {
             self.kind != GunnerWeapon::HandCannon && !matches!(skill, Some(6 | 9 | 64 | 72));
         if let Some([value, _]) = r.common_skills.parameters(DELAY) {
             if let Some(attack) = &mut o.attack {
-                attack.hit_scale = (f64::from(attack.hit_scale)
+                let rate = (f64::from(GetAttackInfoHitDelayRateDamager(attack))
                     * f64::from((1. + f64::from(value) * f64::from(0.01_f32)) as f32))
                     as f32;
+                SetAttackInfoHitDelayRateDamager(attack, rate);
             }
             if visible {
                 Self::attach(
@@ -246,7 +249,7 @@ impl AmmoResources {
         }
         // 6781BD 读取受援者这一发的 S2。该值乘以 679AC4 实际扣除的发数，普通投射物只扣一发。
         let limit = if element.id == FLAME {
-            r.skills.skills[&FLAME].static_data(2, Some(modifier))
+            GetIntData(&r.skills.skills[&FLAME], 2, Some(modifier))
         } else {
             0
         };
@@ -261,8 +264,7 @@ impl AmmoResources {
             if element.id == SILVER
                 && let Some(trails) = &self.trails
             {
-                o.motion_emitters
-                    .push(MotionEmitter::new(&trails[mode], o.position(), 1., now));
+                crate::global::particle::AddParticleObject(MotionEmitter::new(&trails[mode], o.position(), 1., now), &mut o.motion_emitters);
             }
         }
         self.enhance(o, r, skill)

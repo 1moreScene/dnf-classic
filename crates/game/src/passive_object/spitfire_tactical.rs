@@ -1,4 +1,6 @@
 //! 600910 CNFlashMine。角色创建的定点物件沿用 4FA3A0 与 94500B。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::{
     attack::AttackActiveStatus,
@@ -42,7 +44,7 @@ impl FlashMine {
             stun: ResourceCheck::default()
                 .attack(pvf, &path)?
                 .context("missing FlashMine stun")?,
-            debris: GraphicSource::load(pvf, &relative(owner, "Particle/FlashMineDestroy.ptl")?)?,
+            debris: crate::global::particle::CreateParticleCreater(pvf, &relative(owner, "Particle/FlashMineDestroy.ptl")?)?,
             explosion: Arc::new(ObjectDefinition::load(pvf, 22243)?),
             height: sd.int("fm exp z offset")?,
             alpha: sd.int("fm alpha")?.try_into()?,
@@ -155,7 +157,7 @@ impl PassiveObject {
             }
             self.additional.flashed = true;
         } else if matches!(self.definition.class, Class::CNNielSnipingHit(_))
-            && self.attached.first()?.clock.frame? >= 1
+            && GetAnimationFrameIndex(&self.attached.first()?.clock)? >= 1
         {
             self.additional.flashed = true;
             if !visible(origin, [200; 2]) {
@@ -225,7 +227,7 @@ impl PassiveObject {
         let age = self.last.wrapping_sub(self.last_class_reset);
         let alpha = match self.received_state {
             Some(3) if (0..=300).contains(&age) => {
-                crate::numeric::truncate_i32(crate::random::interpolate_range(255., 0., age, 300))
+                GetUniformVelocity(255., 0., age, 300)
                     as u8
             }
             _ => return None,
@@ -346,7 +348,7 @@ impl ObjectWorld {
                 && data == b.data
             {
                 o.additional.mine.as_mut().unwrap().published = true;
-                self.spawn_skill_stationary(b.def, p, b.data.to_vec(), now, false)?;
+                crate::global::projectile::SendCreatePassiveObjectPacketPos(self, b.def, p, b.data.to_vec(), now, false)?;
                 return Ok(true);
             }
         }
@@ -361,7 +363,7 @@ impl ObjectWorld {
     ) -> Result<()> {
         for e in explosions {
             if self.permits_creation(e.p.owner.map(Key::Character), e.def.index) {
-                self.spawn_skill_stationary(e.def, e.p, e.data.to_vec(), now, true)?;
+                crate::global::projectile::SendCreatePassiveObjectPacketPos(self, e.def, e.p, e.data.to_vec(), now, true)?;
             }
         }
         Ok(())

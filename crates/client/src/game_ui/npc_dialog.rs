@@ -1,4 +1,5 @@
 //! CNRDNewNPCDialogWindow 的教程、NPC 对话和任务分段。
+use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow, SetVisibleControl};
 use super::{GameUi, IRDWindow, WindowKind};
 use crate::{
     assets::Assets,
@@ -271,7 +272,7 @@ impl CNRDNewNPCDialogWindow {
         if self.module() == Some(USE_SKILL_TUTORIAL) {
             // A77F05..A77F8F 使用全局毫秒时钟，翻页时不重置快捷栏闪光。
             let degrees = (scene.elapsed_ms / 2 % 360) as f64;
-            let alpha = (191.0 + 64.0 * degrees.to_radians().sin()) as u8;
+            let alpha = (191.0 + 64.0 * dnf_game::global::math::Sin(dnf_game::global::math::ToRadian(degrees))) as u8;
             scene.set_alpha(scene.find("tutorial:skill-bar")?, alpha)?;
         }
         if self.module().is_some() {
@@ -315,7 +316,7 @@ impl CNRDNewNPCDialogWindow {
             && scene.find("npc-dialog:reward").is_err()
             && self.complete;
         for name in ["npc-dialog:light", "npc-dialog:arrow"] {
-            scene.set_visible(scene.find(name)?, show_arrow)?;
+            SetVisibleControl(scene, scene.find(name)?, show_arrow)?;
         }
         let phase = crate::animation::triangle_phase(elapsed.saturating_sub(duration), 400)?;
         scene.set_alpha(
@@ -330,7 +331,7 @@ impl GameUi {
         self.npc_dialog.as_ref()
             .and_then(CNRDNewNPCDialogWindow::module)
             .is_some_and(|module| matches!(module, 5..=9 | 33))
-            && self.manager.find(WindowKind::Popup(129)).is_none()
+            && !IsPopupWindowOpened(&self.manager, 129)
     }
 
     /// A0F0AE 同时处理跳过按钮与动作 48。
@@ -343,7 +344,7 @@ impl GameUi {
 
     /// A0F11A 保留发言窗，在其上方独立创建 129 号确认窗。
     pub(super) fn ask_tutorial_skip(&mut self) -> Result<()> {
-        self.manager.open(WindowKind::Popup(129), [0, 0])?;
+        OpenPopupWindow(&mut self.manager, 129, [0, 0])?;
         Ok(())
     }
 

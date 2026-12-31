@@ -1,4 +1,6 @@
 //! 分身 8 使用公共投掷状态，在出手时按 6F783D 生成 16h 的创建参数。
+use crate::global::object::GetDirection;
+use crate::global::skill::{GetLevelData, GetSkill};
 use crate::{
     character::{
         action_entry::ActionEntryRequest,
@@ -71,9 +73,7 @@ impl Pending {
             .or_else(|| r.casting.map(|v| v.skill))
             .context("missing illusion cast")?;
         let bomb_level = if id == EXPLOSION {
-            r.skills
-                .skills
-                .get(&id)
+            GetSkill(&r.skills, id)
                 .filter(|s| s.level > 0)
                 .context("unlearned IllusionBomb")?
                 .level
@@ -84,18 +84,18 @@ impl Pending {
         let cast = Casting::enter_with_rate(r, request, 4, 2)?;
         self.clear();
         if cast.phase == CastingPhase::Casting {
-            let s = r.skills.skills.get(&SKILL).context("missing Kensin")?;
-            let count = s.level_data(0, s.level, Some(modifier));
+            let s = GetSkill(&r.skills, SKILL).context("missing Kensin")?;
+            let count = GetLevelData(s, 0, s.level, Some(modifier));
             if count > 0 {
                 self.cast.set(Some(Cast {
                     origin: r.position(),
-                    right: r.resources.facing == MovementDirection::Right,
+                    right: GetDirection(&r.resources) == MovementDirection::Right,
                     level: r.level.try_into()?,
                     bomb_level,
-                    radius: s.level_data(2, s.level, Some(modifier)),
+                    radius: GetLevelData(s, 2, s.level, Some(modifier)),
                     count,
                     next: 0,
-                    duration: s.level_data(1, s.level, Some(modifier)),
+                    duration: GetLevelData(s, 1, s.level, Some(modifier)),
                 }));
             }
             r.resources.play("FT_KENSIN");
@@ -121,7 +121,7 @@ impl Cast {
         while self.next < self.count {
             let degree = self.next * 360 / self.count;
             self.next += 1;
-            let (sin, cos) = f64::from(degree).to_radians().sin_cos();
+            let (sin, cos) = crate::global::math::ToRadian(f64::from(degree)).sin_cos();
             let project = |v: f64| truncate_i32(f64::from(v as f32) * f64::from(self.radius));
             let dx = project(cos);
             let x = self.origin[0] + if self.right { dx } else { -dx };

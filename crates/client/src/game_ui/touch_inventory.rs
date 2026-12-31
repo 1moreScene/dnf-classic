@@ -1,4 +1,5 @@
 //! 移动端物品栏只改变窗口组合。所有格子都登记真实空间和槽号，操作仍由原业务窗口处理。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, IRDWindow, PlayerStatus, WindowKind, item_info::{self, ItemAddress}, item_inventory};
 use crate::{assets::Assets, cursor::CursorAction, font::Font, layout, scene::{ControlId, EventKind, Scene}};
 use anyhow::Result;
@@ -147,7 +148,7 @@ impl GameUi {
             let label = assets.strings.getStr(key)?.to_owned();
             let b = button(scene, assets, font, &format!("inventory:touch-page:{i}"), &label,
                 [x + w * i as i32 / 8, y + 49, w / 8 - 1, 37], page == i)?;
-            scene.set_disabled(b, inlay || self.convert.active)?;
+            SetEnableControl(scene, b, !(inlay || self.convert.active))?;
         }
         for index in 0..(4 * columns) {
             let slot = (first + row as i32 * columns + index) as u16;
@@ -249,7 +250,7 @@ impl GameUi {
         if equipment.is_some() && allowed {
             actions.push(("inventory:touch-use",if address.space==3 {"脱下"} else {"穿戴"}));
         } else if address.space==0 && catalog.1.stackables.get(&item.id).is_some_and(|s| {
-            s.recovery.is_some() || s.consumable.is_some() || s.projectile.is_some() || s.booster.is_some() || s.lottery_window().is_some()
+            dnf_game::global::status::IsItemRecover(s) || s.consumable.is_some() || s.projectile.is_some() || s.booster.is_some() || s.lottery_window().is_some()
                 || dnf_protocol::chat::Megaphone::from_item(item.id, item.slot).is_some()
                 || (town && self.disguise_source(item.id, address.slot, s).is_some())
                 || s.cera_voucher.is_some() || s.kind=="[recipe]" || dnf_game::inventory::permanent_item(item.id,s)

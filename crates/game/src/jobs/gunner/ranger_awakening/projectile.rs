@@ -1,4 +1,9 @@
 //! 6761B2、67880A 的范围弹。命中只来自一枚枪械 OBJ，另外两枚动画独立于主体生命周期。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager, SetCurrentAttackeHitStunTime};
+use crate::global::animation::SetfRotateAngle;
+use crate::global::attack::GetCurrentAttackBonusRate;
+use crate::global::object::GetState;
+use crate::global::skill::{GetAttackBonusRate, GetIntData};
 use super::*;
 
 pub(in crate::jobs::gunner) struct DesperadoBullet {
@@ -32,16 +37,17 @@ impl DesperadoBullet {
         m: &mut SkillModifierChain,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let aerial = r.action.state.job::<GunnerState>() == Some(GunnerState::Desperado);
+        let aerial = GetState(&r.action).job::<GunnerState>() == Some(GunnerState::Desperado);
         let s = &r.skills.skills[&DESPERADO];
         let a = o.attack.as_mut().context("missing Desperado bullet ATK")?;
-        a.damage_bonus = a
-            .damage_bonus
-            .wrapping_add(s.attack_percent(if aerial { 4 } else { 0 }, Some(m)) - 100);
-        a.human_damage_rate = s.static_data(5, Some(m)) as f32;
-        a.hit_integer = a.hit_integer.wrapping_mul(s.static_data(0, Some(m))) / 100;
-        let scale = s.static_data(1, Some(m)) as f32;
-        a.hit_scale = (f64::from(a.hit_scale) * f64::from(scale) * f64::from(0.01_f32)) as f32;
+        a.damage_bonus = GetCurrentAttackBonusRate(a)
+            .wrapping_add(GetAttackBonusRate(s, if aerial { 4 } else { 0 }, Some(m)) - 100);
+        a.human_damage_rate = GetIntData(s, 5, Some(m)) as f32;
+        let pause = a.hit_integer.wrapping_mul(GetIntData(s, 0, Some(m))) / 100;
+        SetCurrentAttackeHitStunTime(a, pause);
+        let scale = GetIntData(s, 1, Some(m)) as f32;
+        let rate = (f64::from(GetAttackInfoHitDelayRateDamager(a)) * f64::from(scale) * f64::from(0.01_f32)) as f32;
+        SetAttackInfoHitDelayRateDamager(a, rate);
         let rotation = if aerial {
             (r.damage.random_value() % 628) as f32 * 0.01
         } else {
@@ -67,12 +73,15 @@ impl DesperadoBullet {
             } else {
                 (0., 6.28)
             };
-            let mut effect = self.effect.independent(
+            let mut effect = self.effect.CreateDrawOnlyObject(
                 now,
                 [x + if right { dx } else { -dx }, y + dy, z + dz],
                 right,
             )?;
-            effect.animation.rotation = interpolate_range(lo, hi, draw(999), 1000) as f32;
+            SetfRotateAngle(
+                &mut effect.animation,
+                interpolate_range(lo, hi, draw(999), 1000) as f32,
+            );
             o.register_independent_effect(effect);
         }
         Ok(())

@@ -1,4 +1,7 @@
 //! 62D060、61E3A0、6D31D0 的地图派生对象。附件、创建和状态仍使用公共实例及原网络消息。
+use crate::global::animation::{IsEnd, ProcAnimation, Rewind};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::{GetXPos, GetZPos};
 use super::*;
 
 /// 610710 的明确派生分派，不以 OBJ 文件名或 HP 标签推断动态资格。
@@ -70,7 +73,7 @@ impl Definition {
         // 61FA28 的 DB8920 是发射器路径。OBJ 字符串槽 2 指向另一份不含图像的运动资料。
         let fume = matches!(index, 1058..=1060)
             .then(|| {
-                crate::particle_scene::GraphicSource::load(
+                crate::global::particle::CreateParticleCreater(
                     pvf,
                     "passiveobject/mapobject/trap/particle/fume.ptl",
                 )
@@ -140,7 +143,7 @@ impl PassiveObject {
             && flags & 0x111 == 0x111
             && let Some(attack) = &mut self.attack
         {
-            attack.damage = hp as f32 * 0.5;
+            SetCurrentAttackPower(attack, hp as f32 * 0.5);
         }
     }
 
@@ -164,7 +167,7 @@ impl PassiveObject {
             let mut stream =
                 crate::particle_scene::MotionEmitter::new(source, self.position(), 1., now);
             stream.enabled = false;
-            self.motion_emitters.push(stream);
+            crate::global::particle::AddParticleObject(stream, &mut self.motion_emitters);
         }
         match self.definition.index {
             // 60C660 → 634C60 首次等待和其后的重播使用相同的抽取区间。
@@ -209,10 +212,10 @@ impl PassiveObject {
     pub(super) fn update_water_drop(&mut self) -> Result<()> {
         let now = self.last;
         if self.stage.native.next.is_some_and(|end| now.wrapping_sub(end) > 0)
-            && let Some(clock) = self.animation.as_mut().filter(|a| a.finished)
+            && let Some(clock) = self.animation.as_mut().filter(|a| IsEnd(a))
         {
-            clock.restart(now)?;
-            self.pending_frames.extend(clock.advance(now)?);
+            Rewind(clock, now)?;
+            self.pending_frames.extend(ProcAnimation(clock, now)?);
             self.schedule_water_drop(now);
         }
         Ok(())
@@ -230,7 +233,8 @@ impl PassiveObject {
         let Some(stream) = self.motion_emitters.first_mut() else { return };
         stream.enabled = (7..14).contains(&frame);
         if stream.enabled {
-            stream.restart_at(point, self.last);
+            crate::global::particle::RestartParticle(stream, self.last);
+            crate::global::particle::SetCNRDObjectParticlePos(stream, point);
         }
     }
 
@@ -252,7 +256,7 @@ impl PassiveObject {
         }
         if self.definition.index == 344 {
             // 6CE3F0 在下降到 31 之前创建火花；不等 Z=0 的 PTL 消失分支。
-            if !self.remote && self.position()[2] < 31 && !self.stage.native.opened {
+            if !self.remote && GetZPos(self) < 31 && !self.stage.native.opened {
                 self.stage.native.opened = true;
                 let [x, y, _] = self.position();
                 self.map_child(30389, 0, [x, y, 0], String::new(), self.motion.right.into());
@@ -280,7 +284,7 @@ impl PassiveObject {
             self.stage.native.since = now;
         }
         if !self.remote
-            && self.position()[0] < -200
+            && GetXPos(self) < -200
             && now.wrapping_sub(self.stage.native.since) > self.definition.document.int_data[0]
         {
             self.device_state(2, vec![], now)?;
@@ -330,7 +334,7 @@ impl PassiveObject {
             return Ok(());
         }
         self.stage.native.opened = true;
-        self.attached.retain(|a| a.layer != 100);
+        AttachedAnimation::removeLayerAnimation(&mut self.attached, 100);
         let def = self.definition.clone();
         for (clip, layer) in def
             .map_native
@@ -378,7 +382,7 @@ impl PassiveObject {
             .marker
             .as_ref()
             .unwrap();
-        let animation = marker.independent(now, [target[0], target[1], 0], self.motion.right)?;
+        let animation = marker.CreateDrawOnlyObject(now, [target[0], target[1], 0], self.motion.right)?;
         self.scene_effects.push(animation);
         self.map_child(
             344,
@@ -465,7 +469,7 @@ impl PassiveObject {
                 .marker
                 .as_ref()
                 .unwrap();
-            self.scene_effects.push(marker.independent(
+            self.scene_effects.push(marker.CreateDrawOnlyObject(
                 now,
                 [pos[0], pos[1], 0],
                 self.motion.right,

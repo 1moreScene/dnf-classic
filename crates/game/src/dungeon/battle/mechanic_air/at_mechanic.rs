@@ -1,4 +1,6 @@
 //! 空战机械的原生炮口与推进器差异。战斗数据始终由施放人当时的技能实例提供。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::attack::SetCurrentAttackPower;
 use super::{MUZZLE, Monster, State, Tempester};
 use anyhow::{Context, Result};
 
@@ -36,7 +38,9 @@ impl Monster {
                 self.replace_motion_body((!forward).then_some(0), Some(now))?;
                 let base = if forward { 10 } else { 12 };
                 (
-                    base + usize::from(female || self.animation.frame.is_some_and(|f| f > 0)),
+                    base + usize::from(
+                        female || GetAnimationFrameIndex(&self.animation).is_some_and(|f| f > 0),
+                    ),
                     female.then_some(base),
                 )
             }
@@ -92,7 +96,7 @@ impl Rush {
             .context("missing Tempester dash attack")?
             .as_ref()
             .clone();
-        attack.damage = skill.blast as f32;
+        SetCurrentAttackPower(&mut attack, skill.blast as f32);
         Ok(Self {
             phase: Phase::Active,
             attack: std::sync::Arc::new(attack),
@@ -123,7 +127,7 @@ impl Monster {
 
     /// 7D1B3B…7D1B94 机身进入第二帧后更换后层，不重启独立的 ETC 2。
     pub(super) fn tempester_rush_frame(&mut self, now: i32) -> Result<()> {
-        if self.animation.frame.is_none_or(|f| f == 0) {
+        if GetAnimationFrameIndex(&self.animation).is_none_or(|f| f == 0) {
             return Ok(());
         }
         let old = self.data.extra_motion(10).context("missing rush boost")?;
@@ -178,7 +182,7 @@ impl Salvo {
                     .and_then(|id| self.assigned.get(&id))
                     .copied()
                     .unwrap_or(0);
-                (used, super::control::distance(center, c.position))
+                (used, crate::global::motion::GetDistanceObject(center, c.position, false))
             })?;
         // 7D129F、7D1CC0 只给选中的受体加一，发射本身不消耗受体的伤害次数。
         *self.assigned.entry(selected.network?).or_default() += 1;

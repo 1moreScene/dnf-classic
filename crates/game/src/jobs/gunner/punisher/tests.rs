@@ -1,7 +1,7 @@
 //! 真实 CHR 和 SKL 运行踏射。只在明确注明的地方注入首次接触，后续时钟和对象均由职业入口推进。
 use super::*;
 use crate::{
-    action::Key, input::BindingInputContext, jobs::player::PlayerCharacter, world::CNRDMap,
+    action::Key, collision::CollisionBox, input::BindingInputContext, jobs::player::PlayerCharacter, world::CNRDMap,
 };
 
 const TARGET: [u16; 2] = [0x211, 7];
@@ -432,7 +432,7 @@ fn gunner_punisher_lifecycle() -> Result<()> {
                 }
             }
             if let Some((id, born)) = shock
-                && !p.objects.instances.iter().any(|o| o.id == id && !o.dead)
+                && !crate::global::object::IsExistObject(&p.objects, id)
             {
                 elapsed.get_or_insert(now - born);
             }

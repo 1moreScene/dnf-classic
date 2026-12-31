@@ -62,7 +62,7 @@ fn main() -> Result<()> {
                 let entry_paused=actor.movement.pause_kind.native_code();
                 actor.restore_hit_pause_after_state(pause,state)?;
                 json!({"entry_paused":entry_paused,"paused":actor.hit_pause.is_some(),
-                       "motion_paused":actor.resources.motions.current().unwrap().1.is_paused()})
+                       "motion_paused":actor.resources.motions.getCurrentAnimation().unwrap().1.IsPause()})
             },
             Query::Entry {archive,position,old_state,old_phase,old_kind,seed,tracking,marked,current_attack_skill,temporary_skill_levels,request} => {
                 if !archives.contains_key(&archive) { archives.insert(archive.clone(),dnf_pvf::Archive::open(&archive,&Default::default())?); }

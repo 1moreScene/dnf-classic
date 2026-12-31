@@ -1,4 +1,6 @@
 //! 原 9373F0 的公共伤害计算链；对象资料由 4FD290 对应的所有者/属性消费者提供。
+use super::target_kind::ObjectFlags;
+use crate::global::attack::{GetAttackType, GetCurrentAttackBonusRate};
 use super::{
     critical::CriticalHitContext, defense::DefenseContext, independent::IndependentAttackContext,
     offense::OffenseContext,
@@ -197,7 +199,7 @@ impl DamageCalculationInput {
     /// 装备条件和实际命中使用同一套暴击输入。
     fn critical_context(&self) -> CriticalHitContext {
         CriticalHitContext {
-            attack_type: self.attack.attack_type,
+            attack_type: GetAttackType(&self.attack),
             attacker_flags: self.attacker.attribute_source_flags,
             defender_flags: self.defender.object_flags,
             attacker_is_passive: self.event.independent.independent_source,
@@ -230,7 +232,7 @@ impl DamageCalculationInput {
             6 => i32::from(self.event.mode6_level),
             7 => i32::from(self.event.mode7_level),
             _ if self.attack.weapon_damage_apply
-                && self.attacker.attribute_source_flags & 0x111 == 0x111 =>
+                && ObjectFlags(self.attacker.attribute_source_flags).isObjectType(ObjectFlags::CHARACTER) =>
             {
                 i32::from(self.attacker.level)
             }
@@ -255,18 +257,18 @@ impl DamageCalculationInput {
         }
         let mut scales = [1.0; 2];
         if self.event.mode != 4 {
-            if self.attack.attack_type == 0 {
+            if GetAttackType(&self.attack) == 0 {
                 scales[0] = environment.source_scaling(3);
-            } else if self.attack.attack_type == 1 {
+            } else if GetAttackType(&self.attack) == 1 {
                 scales[1] = environment.source_scaling(5);
             }
         }
         let base_scale = environment.source_scaling(0);
         OffenseContext {
             damage: self.attack.damage,
-            damage_bonus: self.attack.damage_bonus as f32,
+            damage_bonus: GetCurrentAttackBonusRate(&self.attack) as f32,
             weapon_damage_apply: self.attack.weapon_damage_apply,
-            attack_type: self.attack.attack_type,
+            attack_type: GetAttackType(&self.attack),
             mode: self.event.mode,
             physical_weapon_attack: self.attacker.weapon_attack[0],
             magical_weapon_attack: self.attacker.weapon_attack[1],
@@ -287,7 +289,7 @@ impl DamageCalculationInput {
     fn apply_defense(&self, damage: f32, environment: &mut impl DamageEnvironment) -> f32 {
         let scale = environment.target_scaling(1);
         let reduction = DefenseContext {
-            attack_type: self.attack.attack_type,
+            attack_type: GetAttackType(&self.attack),
             mode: self.event.mode,
             defender_level: self.defender.level,
             mode6_level: self.event.mode6_level,
@@ -309,10 +311,10 @@ impl DamageCalculationInput {
             - f64::from(reduction.flat_reduction)
                 * f64::from(self.event.defense_application_multiplier))
             * f64::from(damage)) as f32;
-        if self.attack.attack_type != 0 && self.attack.attack_type != 1 {
+        if GetAttackType(&self.attack) != 0 && self.attack.attack_type != 1 {
             return reduced;
         }
-        let stat = if self.attack.attack_type == 0 {
+        let stat = if GetAttackType(&self.attack) == 0 {
             self.defender.vitality
         } else {
             self.defender.spirit
@@ -320,12 +322,15 @@ impl DamageCalculationInput {
         let stat = if self.event.mode == 4 {
             stat
         } else {
-            (environment.target_scaling(if self.attack.attack_type == 0 { 4 } else { 6 })
-                * f64::from(stat)) as f32
+            (environment.target_scaling(if GetAttackType(&self.attack) == 0 {
+                4
+            } else {
+                6
+            }) * f64::from(stat)) as f32
         };
         (f64::from(reduced)
             - f64::from(stat)
-                / f64::from(if self.attack.attack_type == 0 {
+                / f64::from(if GetAttackType(&self.attack) == 0 {
                     self.rules.vitality_subtraction_divisor
                 } else {
                     self.rules.spirit_subtraction_divisor
@@ -338,13 +343,13 @@ impl DamageCalculationInput {
     ) -> Result<DamageCalculationResult> {
         let mut damage = self.initial_damage(environment);
         let elements = std::array::from_fn::<_, 4, _>(|index| {
-            self.attack.elemental_properties.contains(&(index as i32))
+            self.attack.isValidElement(index as i32)
         });
-        if self.event.elemental_affinity < 4 && elements[usize::from(self.event.elemental_affinity)]
+        if elements.get(usize::from(self.event.elemental_affinity)) == Some(&true)
         {
             damage = (f64::from(damage) * f64::from(1.05_f32)) as f32;
         }
-        if self.defender.object_flags & 0x11 == 0x11 && elements.iter().any(|value| *value) {
+        if ObjectFlags(self.defender.object_flags).isObjectType(ObjectFlags::ACTIVE) && elements.iter().any(|value| *value) {
             let mut best = -1.0_f32;
             for (index, enabled) in elements.into_iter().enumerate() {
                 if enabled {
@@ -361,7 +366,7 @@ impl DamageCalculationInput {
             damage = best;
         }
         let level = self.variance_level();
-        let mut variance = match self.attack.attack_type {
+        let mut variance = match GetAttackType(&self.attack) {
             0 => {
                 (f64::from(self.rules.physical_variance_per_level) * f64::from(level)
                     + f64::from(self.rules.physical_variance_base)) as f32
@@ -385,14 +390,14 @@ impl DamageCalculationInput {
             (random.next_value() % 1000) as i32,
             999,
         ) + f64::from(damage)) as f32;
-        if self.defender.object_flags & 0x11 == 0x11
+        if ObjectFlags(self.defender.object_flags).isObjectType(ObjectFlags::ACTIVE)
             && self.attack.attack_type != 2
             && !self.attack.ignore_defense
         {
             damage = self.apply_defense(damage, environment);
         }
-        if self.attack.attack_type == 0 || self.attack.attack_type == 1 {
-            let kind = self.attack.attack_type as usize;
+        if GetAttackType(&self.attack) == 0 || GetAttackType(&self.attack) == 1 {
+            let kind = GetAttackType(&self.attack) as usize;
             let stat = if kind == 0 {
                 self.attacker.strength
             } else {
@@ -420,7 +425,8 @@ impl DamageCalculationInput {
                 absolute += f64::from(self.attacker.armor_ignore_attack[kind])
                     * f64::from(self.event.armor_ignore_attack_multiplier);
             }
-            let absolute = ((f64::from(self.attack.damage_bonus as f32) * f64::from(0.01_f32)
+            let absolute = ((f64::from(GetCurrentAttackBonusRate(&self.attack) as f32)
+                * f64::from(0.01_f32)
                 + 1.0)
                 * absolute
                 * (f64::from(self.attacker.attack_bonus_percent[kind]) * f64::from(0.01_f32) + 1.0))
@@ -428,7 +434,7 @@ impl DamageCalculationInput {
             damage = (environment.source_scaling(if kind == 0 { 7 } else { 9 })
                 * f64::from(absolute)
                 + f64::from(damage)) as f32;
-            if self.defender.object_flags & 0x11 == 0x11 && !self.attack.ignore_defense {
+            if ObjectFlags(self.defender.object_flags).isObjectType(ObjectFlags::ACTIVE) && !self.attack.ignore_defense {
                 let defense = (f64::from(self.defender.armor_ignore_defense[kind])
                     * f64::from(self.event.defense_application_multiplier)
                     + f64::from(self.defender.additional_armor_ignore_defense[kind]))
@@ -469,7 +475,7 @@ impl DamageCalculationInput {
             value = 1.0;
         }
         let mut snapshot = value as f32;
-        if self.defender.attribute_source_flags & 0x111 == 0x111 {
+        if ObjectFlags(self.defender.attribute_source_flags).isObjectType(ObjectFlags::CHARACTER) {
             for multiplier in if critical {
                 self.defender.critical_appendage_multipliers
             } else {
@@ -479,7 +485,7 @@ impl DamageCalculationInput {
             }
             snapshot = value as f32;
         }
-        if self.attacker.attribute_source_flags & 0x11 == 0x11
+        if ObjectFlags(self.attacker.attribute_source_flags).isObjectType(ObjectFlags::ACTIVE)
             && self.attacker.attribute_damage_multiplier.to_bits() != 1.0_f32.to_bits()
         {
             value *= f64::from(self.attacker.attribute_damage_multiplier);
@@ -487,14 +493,14 @@ impl DamageCalculationInput {
         }
         if environment.live_mode() == 4 {
             let target = environment.pvp_target();
-            if target.object_flags & 0x11 == 0x11 {
+            if ObjectFlags(target.object_flags).isObjectType(ObjectFlags::ACTIVE) {
                 if target.active.is_some_and(|target| {
                     target.state == CharacterState::Damage && target.height > 0
                 }) {
                     snapshot = ((1.0 - f64::from(self.rules.pvp_aerial_reduction))
                         * f64::from(snapshot)) as f32;
                 }
-                if target.object_flags & 0x111 == 0x111 {
+                if ObjectFlags(target.object_flags).isObjectType(ObjectFlags::CHARACTER) {
                     let character = target
                         .character
                         .context("PvP character type has no HP consumer")?;
@@ -532,14 +538,14 @@ impl DamageCalculationInput {
             }
         }
         value *= f64::from(self.attacker.final_damage_multiplier);
-        if self.event.counter_attack && self.attacker.attribute_source_flags & 0x111 == 0x111 {
+        if self.event.counter_attack && ObjectFlags(self.attacker.attribute_source_flags).isObjectType(ObjectFlags::CHARACTER) {
             value += f64::from(truncate_i32(value * f64::from(0.25_f32)));
         }
         if let Some(addition) = self.event.hp_damage_addition {
             value += f64::from(addition);
         }
         if let Some(multiplier) = self.event.stage_damage_multiplier.or(self.attacker.exorcism_multiplier)
-            && self.attacker.attribute_source_flags & 0x111 == 0x111
+            && ObjectFlags(self.attacker.attribute_source_flags).isObjectType(ObjectFlags::CHARACTER)
         {
             value *= f64::from(multiplier);
         }

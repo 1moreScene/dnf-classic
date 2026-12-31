@@ -96,7 +96,12 @@ fn monster_damage() -> Result<()> {
                 continue;
             };
             let before = target.hp;
-            let packet = hit::contact_packet(&mut p, attacker, target.identity(), bounds, false);
+            let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+                &mut p,
+                attacker,
+                target.identity(),
+                bounds,
+            );
             let packet = HitPacket::decode_body(&packet.encode_body())?;
             assert!(host.receive_hit(&mut p, packet.clone())?);
             assert!(!host.receive_hit(&mut p, packet)?);

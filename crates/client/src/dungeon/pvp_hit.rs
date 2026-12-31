@@ -1,4 +1,5 @@
 //! 51D8C0 的角色碰撞、944608 的命中回调与受击端结算。对等消息保持原 05、13、14。
+use dnf_game::global::object::{IsMyControlObject, getJob};
 use super::*;
 use crate::actor_hit::{HitTiming, attempt_player_hit};
 use dnf_game::{
@@ -108,7 +109,7 @@ impl Defense {
         let mut context = equipment::attack_context(remote, attack);
         if object.is_none() {
             context.record_character(
-                remote.player.skill_environment.job,
+                getJob(&remote.player.skill_environment),
                 remote.player.runtime.action.current_attack_skill,
             );
         }
@@ -498,7 +499,7 @@ impl DungeonScene {
             && (!enemy || !actor.receive_smasher_direct(packet)){return Ok(false);}
         let wall=enemy && !body && actor.receive_palm_wall(packet,&target.player);
         #[cfg(debug_assertions)]
-        let trace = (body && actor.runtime.controlling)
+        let trace = (body && IsMyControlObject(&actor.runtime))
             .then(|| crate::characters::pvp_delay::contact(actor, packet))
             .flatten();
         // 本体 +268 会查询待机炫纹并创建新物件。只在物件本身接触时移出持有表。
@@ -539,7 +540,7 @@ impl DungeonScene {
         self.impacts.pending.extend(hit.effect);
         member.last_hit = Some(now);
         // 6769F1 由弹体控制席创建光属性临时命中。目标席只回放随后携带真实接触点的 13。
-        if enemy && actor.runtime.controlling && !packet.stuck && !body
+        if enemy && IsMyControlObject(&actor.runtime) && !packet.stuck && !body
             && let Some(parent)=actor.objects.instances.iter().position(|o|o.local_identity()==packet.attacker && o.gunner_contact_pending())
             && let Some(child)=actor.objects.shoot_gunner_contact(parent,packet.target,now,&mut self.outgoing)? {
             let teams=[i32::from(p.team(source.actor_id)?),i32::from(p.team(id)?)];

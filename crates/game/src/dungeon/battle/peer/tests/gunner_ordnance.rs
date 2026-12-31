@@ -56,7 +56,7 @@ fn gunner_ordnance_grab_flag() -> Result<()> {
             b.install_control(11, None, 0);
             let m = &mut b.monsters[0];
             m.animation.advance(0)?;
-            m.grab_disabled = true;
+            crate::global::state::SetGrabable(&mut m.grab_disabled, false);
             let eligibility = m.hold_target().context("missing monster")?;
             assert!(
                 eligibility.hittable
@@ -77,7 +77,7 @@ fn gunner_ordnance_grab_flag() -> Result<()> {
                 priority: 1,
                 sent: true,
             })?;
-            let packet = hit::contact_packet(
+            let packet = crate::global::network::SendHitObjectPacket(
                 &mut p,
                 [0x111, 11],
                 m.identity(),
@@ -511,7 +511,7 @@ fn rx78_peer(job: u8, scale: u8, gear: Option<(&crate::character::equipment::Equ
     }
     assert_eq!(b.monsters.len(), 2);
     assert_eq!(p.runtime.action.state, CharacterState::Standing);
-    assert!(p.runtime.skills.skills[&27].is_in_cool_time(601));
+    assert!(p.runtime.skills.skills[&27].isInCoolTime(601));
     let mut out = Vec::new();
     b.collect_peer([0x111, 11], [0; 2], 601, &mut out)?;
     for msg in transfer(0, out)?

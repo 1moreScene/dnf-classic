@@ -1,8 +1,8 @@
 //! 54EFE2 → 54B540。沿用 Combo.img，按受击目标分别投影，不依赖评分面板开关。
+use dnf_game::global::motion::GetAccel;
 use super::{ActiveCharacter, Assets, DungeonScene, Scene, gauge::COMBO};
 use crate::layout::image;
 use anyhow::Result;
-use dnf_game::{numeric::truncate_i32, random::interpolate_curve};
 use dnf_pvf::town::Layer;
 
 /// 54B69C..54B75A 按画布宽度滑入、停留、滑出。透明度由取整后的位移反算。
@@ -14,7 +14,7 @@ fn sample(width: i32, age: i32) -> (i32, u8) {
         200..700 => return (rest, 255),
         _ => (rest, width, age - 700, true),
     };
-    let travel = truncate_i32(interpolate_curve(0., distance as f32, elapsed, 200, true));
+    let travel = GetAccel(0., distance as f32, elapsed, 200, true);
     let alpha = (255 * travel / distance) as u8;
     (origin - travel, if leaving { 255 - alpha } else { alpha })
 }

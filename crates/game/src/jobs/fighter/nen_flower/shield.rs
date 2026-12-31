@@ -1,9 +1,10 @@
 //! 乱舞千叶花 6D9320、6E1BF0、6E1FD0。护盾计时和本击减伤相互独立。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::character::runtime_resources::ActionOutput;
-use dnf_pvf::equipment::ChangeStatus;
 
-const ID: i32 = 72;
+pub(in crate::jobs) const ID: i32 = 72;
 
 pub(in crate::jobs) struct Shield {
     layer: usize,
@@ -16,11 +17,9 @@ pub(in crate::jobs) struct Shield {
 
 /// 6DD956 失去被动时停用护盾，重新装备和等级变化重新读取有效技能列。
 fn interval(r: &CharacterRuntime, m: &mut SkillModifierChain) -> i32 {
-    r.skills
-        .skills
-        .get(&ID)
+    GetSkill(&r.skills, ID)
         .filter(|s| s.level > 0)
-        .map_or(0, |s| s.level_data(0, s.level, Some(m)))
+        .map_or(0, |s| GetLevelData(s, 0, s.level, Some(m)))
 }
 
 impl Shield {
@@ -96,7 +95,7 @@ impl Shield {
                 fx.melee_layer_mut(i)
                     .context("missing NenShield layer")?
                     .animation
-                    .change_speed(100., r.resources.now_ms)?;
+                    .setSpeedRate(100., r.resources.now_ms)?;
             }
             if stage == 2 {
                 r.resources
@@ -120,7 +119,7 @@ impl Shield {
             return self.draw(r, fx, 0);
         }
         let now = r.resources.now_ms;
-        if r.controlling && self.start.is_some_and(|t| now.wrapping_sub(t) >= cd) {
+        if IsMyControlObject(r) && self.start.is_some_and(|t| now.wrapping_sub(t) >= cd) {
             self.start = None;
             if let Some(identity) = r.network_identity {
                 queue.push(
@@ -151,10 +150,10 @@ impl Shield {
         self.start = Some(r.resources.now_ms);
         self.draw(r, fx, 0)?;
         for clip in &self.bombs {
-            w.effects.push(clip.independent(
+            w.effects.push(clip.CreateDrawOnlyObject(
                 r.resources.now_ms,
                 r.position(),
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
             )?);
         }
         r.resources.play("NEN_SHIELD_DMG");
@@ -183,10 +182,10 @@ impl Shield {
         m: &mut SkillModifierChain,
     ) {
         if std::mem::take(&mut self.shorten)
-            && r.action.state == CharacterState::Damage
-            && let Some(s) = r.skills.skills.get(&ID)
+            && GetState(&r.action) == CharacterState::Damage
+            && let Some(s) = GetSkill(&r.skills, ID)
         {
-            let reduce = s.level_data(1, s.level, Some(m)) as f32 * 0.001;
+            let reduce = GetLevelData(s, 1, s.level, Some(m)) as f32 * 0.001;
             r.damage.knockback_duration_ms =
                 truncate_i32(f64::from(r.damage.knockback_duration_ms) * (1. - f64::from(reduce)));
         }
@@ -217,7 +216,7 @@ impl PlayerCharacter {
         f.shield
             .break_shield(r, &mut self.effects, &mut self.objects)?;
         f.shield.blocked = true;
-        if r.controlling
+        if IsMyControlObject(r)
             && let Some(identity) = r.network_identity
         {
             f.notifications.push(
@@ -230,15 +229,15 @@ impl PlayerCharacter {
             );
         }
         let s = &r.skills.skills[&ID];
-        let duration = s.level_data(2, s.level, Some(m));
+        let duration = GetLevelData(s, 2, s.level, Some(m));
         let changes = [(3, 1, false), (4, 12, true), (5, 11, true)]
             .into_iter()
-            .map(|(column, kind, percent)| ChangeStatus {
+            .map(|(column, kind, percent)| crate::global::status::CreateChangeStatus(
                 kind,
                 percent,
-                value: s.level_data(column, s.level, Some(m)) as f32
+                GetLevelData(s, column, s.level, Some(m)) as f32
                     * if percent { 0.1 } else { 1. },
-            })
+            ))
             .collect();
         r.common_skills
             .timed_changes(ID, r.resources.now_ms, duration, changes);
@@ -252,7 +251,7 @@ impl PlayerCharacter {
         };
         let shield = &mut f.flower.shield;
         let r = &mut self.runtime;
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || Some(p.identity) != r.network_identity
             || i32::from(p.skill) != ID

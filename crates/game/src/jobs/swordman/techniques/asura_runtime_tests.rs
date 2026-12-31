@@ -186,7 +186,7 @@ fn wave_switches_and_damage() -> Result<()> {
         step(&mut p, &mut device, time, Some(slot))?;
         step(&mut p, &mut device, time + 100, None)?;
         assert!(!p.runtime.common_skills.active(id), "still on {id}");
-        assert!(p.runtime.skills.skills[&id].is_in_cool_time(time + 100));
+        assert!(p.runtime.skills.skills[&id].isInCoolTime(time + 100));
     }
     assert_eq!(p.runtime.common_skills.wave_mark_count(), 2);
     step(&mut p, &mut device, 50000, None)?;
@@ -212,7 +212,7 @@ fn interruption_and_mind_flash() -> Result<()> {
     let mut device = Default::default();
     step(&mut p, &mut device, 10, Some(0))?;
     enter(&mut p, Action::Standing, &[])?;
-    assert!(p.runtime.skills.skills[&47].is_in_cool_time(10));
+    assert!(p.runtime.skills.skills[&47].isInCoolTime(10));
     assert!(!p.runtime.common_skills.active(47));
     for stuck in [true, false, false, false, false] {
         p.before_defense(DefenseHit {
@@ -415,7 +415,7 @@ fn maintain_and_room_change() -> Result<()> {
         assert!(!p.runtime.common_skills.active(47));
         assert!(!p.runtime.common_skills.active(52));
         assert_eq!(p.runtime.common_skills.wave_mark_count(), 1);
-        assert!(p.runtime.skills.skills[&52].is_in_cool_time(3500));
+        assert!(p.runtime.skills.skills[&52].isInCoolTime(3500));
     }
     Ok(())
 }
@@ -472,7 +472,7 @@ fn swordman_dispel_wave() -> Result<()> {
         assert_eq!(r.common_skills.wave_mark_count(), 1);
         assert!(!r.common_skills.has_dispellable());
         assert!(!r.common_skills.active(52));
-        assert!(r.skills.skills[&52].is_in_cool_time(2501));
+        assert!(r.skills.skills[&52].isInCoolTime(2501));
         for group in [7, 8] {
             assert_eq!(r.resources.outputs.iter().filter(|e| matches!(
                 e, ActionOutput::StopSoundGroup(id) if *id == group

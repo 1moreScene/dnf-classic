@@ -1,4 +1,7 @@
 //! 51D8C0 的活动目标包含已创建的召唤物。挂接、地刺计时和命中记录各自随实例回收。
+use crate::global::attack::AddHitObject;
+use crate::global::object::{IsBoss, IsInCategory};
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::{
     character::active_status::{ActiveStatus, ActiveStatusSource},
@@ -51,7 +54,7 @@ impl Battle {
             Some(PlantTarget {
                 id: p.runtime.network_identity?,
                 camouflaged: p.effects.camouflaged,
-                held: p.runtime.has_active_status(ActiveStatus::Hold),
+                held: IsValidActiveStatus(&p.runtime, ActiveStatus::Hold),
                 foot: p.runtime.collision_footprint(),
             })
         };
@@ -161,10 +164,17 @@ impl Battle {
     }
     /// 61E9E0 按房间对象顺序选首个 3/8 领主，已死亡但未回收的本体仍保留身份。
     pub fn map_boss_states(&self) -> Vec<([u16; 2], bool)> {
-        self.monsters.iter().filter(|m| crate::combat::is_boss(m.info.monster_type))
+        self.monsters
+            .iter()
+            .filter(|m| IsBoss(m.info.monster_type))
             .map(|m| (m.identity(), m.hp <= 0))
-            .chain(self.apcs.iter().filter(|a| crate::combat::is_boss(a.info.monster_type))
-                .map(|a| (a.identity(), a.player.runtime.hp.dead))).collect()
+            .chain(
+                self.apcs
+                    .iter()
+                    .filter(|a| IsBoss(a.info.monster_type))
+                    .map(|a| (a.identity(), a.player.runtime.hp.dead)),
+            )
+            .collect()
     }
     /// 632710 沿用沼泽扫描。6315C0 排除 CNStarFish 及其派生类，普通地图怪物也参与。
     pub fn advance_egg_fields(
@@ -283,7 +293,7 @@ impl Battle {
                 if !timer(&mut target.field, now) {
                     continue;
                 }
-            } else if !o.history.objects.insert(key) {
+            } else if !AddHitObject(&mut o.history, key) {
                 continue;
             }
             let attack = o.attack.as_ref().context("missing device attack")?;
@@ -297,8 +307,13 @@ impl Battle {
                 now,
             );
             let stuck = StuckAttackValues::roll(rate, || player.runtime.damage.random_value());
-            let p =
-                hit::contact_packet(player, o.local_identity(), target.identity(), bounds, stuck);
+            let p = crate::global::network::SendHitObjectPacket(
+                player,
+                o.local_identity(),
+                target.identity(),
+                bounds,
+                stuck,
+            );
             if target.receive_device(player, o, &p, true, now, &self.rules, &mut self.effects)? {
                 self.hits.push(p);
             }
@@ -326,7 +341,7 @@ impl Battle {
             || p.attacker != o.local_identity()
             || !bounds.origin[0].is_finite()
             || bounds.size.iter().any(|v| *v < 0.)
-            || (o.field_timer().is_none() && !o.history.objects.insert(target.hit_key()))
+            || (o.field_timer().is_none() && !AddHitObject(&mut o.history, target.hit_key()))
         {
             return Ok(false);
         }
@@ -337,7 +352,7 @@ impl Battle {
 impl Monster {
     /// 6316C0 排除 lugaru，6315C0 排除 CNStarFish，631600 仅排除 CNBurningHela。
     fn scan_fields(&mut self, world: &ObjectWorld, live: bool, now: i32) {
-        let lugaru = self.display().categories.contains(&23);
+        let lugaru = IsInCategory(&self.display().categories, 23);
         let starfish = native_rtti::starfish(self.info.monster_index);
         let hela = native_rtti::hela(self.info.monster_index);
         let foot = self.footprint();

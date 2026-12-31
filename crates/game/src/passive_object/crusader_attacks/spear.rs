@@ -47,7 +47,7 @@ impl PassiveObject {
     fn spear_offset(height: i32, random: i32) -> [i32; 2] {
         let z = -(height / 2).min(50);
         [
-            (z as f32 / 20f32.to_radians().tan() + random as f32) as i32,
+            (z as f32 / crate::global::math::ToRadian(20f32).tan() + random as f32) as i32,
             z,
         ]
     }

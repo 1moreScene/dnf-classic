@@ -1,4 +1,8 @@
 //! 702420、7214DC 和 7271D8 的输入仲裁。绑定键和快捷键共用 56B360。
+use crate::global::animation::{GetCurrentAnimation, GetDelaySum};
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 
 /// 跳转表只登记女枪的双枪刃动作，同编号不能用于其他职业。
@@ -35,12 +39,12 @@ fn allowed(state: C, phase: i32, id: i32) -> bool {
 impl TwinGunblade {
     /// 70246D、702C37…702DFB 变身限制叠加在正式技能表刷新之后。
     pub(in crate::jobs) fn refresh(&self, r: &mut Runtime) -> Result<()> {
-        if !r.controlling || !r.common_skills.active(ID) {
+        if !IsMyControlObject(r) || !r.common_skills.active(ID) {
             return Ok(());
         }
-        let state = r.action.state;
+        let state = GetState(&r.action);
         for (&id, s) in r.skills.skills.range_mut(1..=100) {
-            s.set_enabled_for_state(allowed(state, self.phase, id), &mut r.checker)?;
+            s.setCommandEnable(allowed(state, self.phase, id), &mut r.checker)?;
         }
         let air = state == C::Jump && r.action.jump_phase == JumpPhase::Airborne;
         let ground = matches!(state, C::Standing | C::Running);
@@ -63,7 +67,7 @@ impl TwinGunblade {
         }
         match id {
             100 => Some(SkillShortcut::InputOnly),
-            6 if r.action.state.job::<G>() == Some(TwinThrow) => Some(SkillShortcut::InputOnly),
+            6 if GetState(&r.action).job::<G>() == Some(TwinThrow) => Some(SkillShortcut::InputOnly),
             3 | 6 | 7 => Some(SkillShortcut::Use(SkillUseOptions::NO_COST)),
             _ => None,
         }
@@ -71,20 +75,16 @@ impl TwinGunblade {
 
     /// 727EAE 检查整组按键，充满取决于准备动作结束，不另设计时常数。
     pub(in crate::jobs) fn hold(&self, r: &Runtime) -> SkillHold {
-        if r.action.state.job::<G>() != Some(TwinSomersault) || self.phase != 0 {
+        if GetState(&r.action).job::<G>() != Some(TwinSomersault) || self.phase != 0 {
             return SkillHold::default();
         }
-        let length = r
-            .resources
-            .motions
-            .current()
-            .map_or(0, |(_, a)| a.scaled_duration_ms());
+        let length = GetCurrentAnimation(&r.resources.motions).map_or(0, |(_, a)| GetDelaySum(a));
         SkillHold::active(ChargeTime::elapsed(&r.resources), length)
     }
 
     /// 对本地和收包共用同一段号检查。远端允许动画相对控制端晚一帧，但不能从任意状态跳入末段。
     pub(in crate::jobs) fn accepts(&self, r: &Runtime, q: &StateRequest) -> bool {
-        let current = r.action.state;
+        let current = GetState(&r.action);
         let old = current.job::<G>();
         let Some(g) = q.state.job::<G>() else {
             return false;
@@ -92,7 +92,7 @@ impl TwinGunblade {
         let ground = matches!(current, C::Standing | C::Running);
         let air = current == C::Jump && r.action.jump_phase == JumpPhase::Airborne;
         let active = r.common_skills.active(ID);
-        if !r.skills.skills.get(&ID).is_some_and(|s| s.level > 0) || r.hp.dead {
+        if GetSkillLevel(&r.skills, ID) <= 0 || r.hp.dead {
             return false;
         }
         match (g, q.arguments.as_slice()) {
@@ -112,9 +112,7 @@ impl TwinGunblade {
                 } else {
                     7
                 };
-                active
-                    && allowed(current, self.phase, id)
-                    && r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+                active && allowed(current, self.phase, id) && GetSkillLevel(&r.skills, id) > 0
             }
             (TwinFinish, [0]) => active && (ground || matches!(old, Some(TwinKnife | TwinGun))),
             (TwinFinish, [n]) => {
@@ -142,7 +140,7 @@ impl TwinGunblade {
         let frame = c.animation_frame;
         let elapsed = ChargeTime::elapsed(res);
         let ask = |q: &mut StateRequestQueue, g: G, args: Vec<i32>| {
-            q.request(C::for_job(g), args, 1, true, false)
+            AddSetStatePacketActiveObject(q, C::for_job(g), args, 1, true)
         };
         if !active && !handles(c.state) {
             return Ok(matches!(c.state, C::Standing | C::Running)
@@ -195,7 +193,8 @@ impl TwinGunblade {
                 ask(queue, TwinKnife, vec![self.phase + 1]);
             }
             Some(TwinGun) if self.phase == 0 && active && keys.attack && elapsed >= self.next => {
-                if self.shots >= input.skills.skills[&ID].static_data(11, Some(input.environment)) {
+                if self.shots >= GetIntData(&input.skills.skills[&ID], 11, Some(input.environment))
+                {
                     ask(queue, TwinGun, vec![1]);
                 } else {
                     self.arm(res, elapsed)?;
@@ -207,7 +206,7 @@ impl TwinGunblade {
                     && frame >= 1
                     && keys.attack
                     && self.shots
-                        < input.skills.skills[&ID].static_data(1, Some(input.environment)) =>
+                        < GetIntData(&input.skills.skills[&ID], 1, Some(input.environment)) =>
             {
                 ask(queue, TwinJumpGun, vec![]);
             }

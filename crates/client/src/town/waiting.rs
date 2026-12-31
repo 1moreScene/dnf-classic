@@ -1,4 +1,6 @@
 //! 场景 4 的待机酒馆使用职业角色的三轴物理、公共按键与对等动作。
+use dnf_game::global::animation::{CreateAnimation, GetCurrentAnimation, IsEnd, ProcAnimation};
+use dnf_game::global::object::GetDirection;
 use super::*;
 use crate::active_character::ActiveCharacter;
 use dnf_game::{animation::CNRDAnimation, particle::Emitter, particle_scene::GraphicSource};
@@ -38,8 +40,8 @@ impl LevelNormalize {
     /// 4ECA91、4ECB6A 通过 PVF 的原路径装载两份资源，首帧从登记时刻开始。
     fn new(assets: &mut Assets, actor: &mut PlayerCharacter, start: i32) -> Result<Self> {
         assets.mount("pvp-normalize-resources.json")?;
-        let mut libra = CNRDAnimation::new(assets.game_animation(LIBRA)?, start)?;
-        libra.advance(start)?;
+        let mut libra = CreateAnimation(assets.game_animation(LIBRA)?, start)?;
+        ProcAnimation(&mut libra, start)?;
         Ok(Self {
             start,
             libra,
@@ -56,7 +58,7 @@ impl LevelNormalize {
         now: i32,
         audio: &mut crate::audio::SceneAudio,
     ) -> Result<bool> {
-        self.libra.advance(now)?;
+        ProcAnimation(&mut self.libra, now)?;
         let elapsed = now.wrapping_sub(self.start);
         const CUES: [(i32, &str); 2] = [(300, "LEVELING_OFF"), (1920, "LEVELING_FLASH")];
         while let Some(&(time, sound)) = CUES.get(self.cues) {
@@ -99,7 +101,7 @@ impl Fighter {
             )?;
         }
         if let Some(effect) = &self.normalize
-            && !effect.libra.finished
+            && !IsEnd(&effect.libra)
         {
             let id = scene.add_control(
                 Control::new(
@@ -119,7 +121,8 @@ impl Serialize for Fighter {
     /// 回放只读取物理和状态，不复制职业对象及其资源。
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let r = &self.active.player.runtime;
-        let motion = r.resources.motions.current().map(|(key, _)| format!("{:?}", key.action));
+        let motion =
+            GetCurrentAnimation(&r.resources.motions).map(|(key, _)| format!("{:?}", key.action));
         serde_json::json!({
             "position": r.position(), "state": format!("{:?}", r.action.state),
             "seat": self.seat, "motion": motion, "hp": r.hp.value,
@@ -279,7 +282,7 @@ impl TownScene {
                 continue;
             };
             target.axes.copy_from_slice(&r.physics.axes[..2]);
-            target.facing = r.resources.facing;
+            target.facing = GetDirection(&r.resources);
             if mine && network {
                 f.active.motion_packet(f.room.to_le_bytes())?.collect(
                     &mut f.previous,

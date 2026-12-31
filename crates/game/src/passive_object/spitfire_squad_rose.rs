@@ -1,4 +1,8 @@
 //! 65F1C0、660680、660D70、661220。每一队由一个管理者和四个各有网络身份的 CNBlackRose 组成。
+use crate::global::animation::{GetAnimationFrameIndex, GetDelaySum, IsEnd, ProcAnimation};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetZPos, IsMyControlObject};
 use super::*;
 use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, StationaryObjectPacket};
@@ -340,7 +344,7 @@ impl PassiveObject {
         self.attached.push(layer);
         self.class_sound("BL_SHELL_CRASH");
         let mut attack = grenade.attack.clone();
-        attack.damage = self.level as f32 * self.fixed_damage_scale;
+        SetCurrentAttackPower(&mut attack, self.level as f32 * self.fixed_damage_scale);
         self.attack = Some(attack);
         self.attack_enabled = true;
         self.history.reset_for_attack();
@@ -355,7 +359,7 @@ impl PassiveObject {
             if finished && self.native_controls() {
                 self.destroy()?;
             }
-        } else if self.position()[2] <= 0 {
+        } else if GetZPos(self) <= 0 {
             self.rose_grenade_contact(now)?;
         }
         Ok(true)
@@ -403,7 +407,7 @@ impl Slot {
             o.animation
                 .as_mut()
                 .context("missing BlackRose attack motion")?
-                .change_speed(self.speed as f32, now)?;
+                .setSpeedRate(self.speed as f32, now)?;
         }
         if i == 0 {
             o.class_sound("BL_IN");
@@ -447,13 +451,12 @@ impl Slot {
             o.motion.right = self.from[0] < target[0];
         }
         for axis in 0..2 {
-            o.motion.position[axis] =
-                crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    self.from[axis] as f32,
-                    target[axis] as f32,
-                    now - start,
-                    end - start,
-                )) as f32;
+            o.motion.position[axis] = GetUniformVelocity(
+                self.from[axis] as f32,
+                target[axis] as f32,
+                now - start,
+                end - start,
+            ) as f32;
         }
         if now >= end {
             self.segment = None;
@@ -485,11 +488,11 @@ impl Slot {
         {
             let mut layer = clip.start(now, 0.)?;
             layer.layer = 1 + layers.len() as i32;
-            duration = duration.max(layer.clock.scaled_duration_ms());
+            duration = duration.max(GetDelaySum(&layer.clock));
             layers.push(layer);
         }
         let mut effect =
-            EffectClip::empty_body(duration).independent(now, [x, y + 1, z + 1], o.motion.right)?;
+            EffectClip::empty_body(duration).CreateDrawOnlyObject(now, [x, y + 1, z + 1], o.motion.right)?;
         effect.attached = layers;
         o.contact_effects.push(effect);
         o.class_sound(["BL_SHOTCUN", "BL_RIFLE_001", "BL_RIFLE_002", "BL_SHELL"][i]);
@@ -519,8 +522,10 @@ impl Slot {
             .animation
             .as_ref()
             .context("missing CNBlackRose fire motion")?;
-        let fire = !self.spent && clock.frame.is_some_and(|f| f >= 1) && self.shots < self.burst;
-        let finished = clock.finished;
+        let fire = !self.spent
+            && GetAnimationFrameIndex(clock).is_some_and(|f| f >= 1)
+            && self.shots < self.burst;
+        let finished = IsEnd(clock);
         if fire {
             self.flash(o, d, i, focus, now)?;
             self.shots += 1;
@@ -554,16 +559,16 @@ impl Slot {
             }
         }
         for layer in &mut self.count {
-            layer.clock.advance(now)?;
+            ProcAnimation(&mut layer.clock, now)?;
         }
-        if leader && self.last_frame != self.count[0].clock.frame {
-            self.last_frame = self.count[0].clock.frame;
+        if leader && self.last_frame != GetAnimationFrameIndex(&self.count[0].clock) {
+            self.last_frame = GetAnimationFrameIndex(&self.count[0].clock);
             o.class_sound("BL_COUNT");
         }
         o.attached
             .retain(|a| a.path != d.motions[9].path && a.path != d.motions[10].path);
         o.attached
-            .extend(self.count.iter().filter(|a| !a.clock.finished).cloned());
+            .extend(self.count.iter().filter(|a| !IsEnd(&a.clock)).cloned());
         Ok(())
     }
 }
@@ -622,7 +627,7 @@ impl ObjectWorld {
         {
             return Ok(false);
         }
-        let id = self.spawn_skill_stationary(def.members[slot].clone(), p, vec![], now, false)?;
+        let id = crate::global::projectile::SendCreatePassiveObjectPacketPos(self, def.members[slot].clone(), p, vec![], now, false)?;
         self.instances[mi].additional.rose.as_mut().unwrap().slots[slot].id = Some(id);
         Ok(true)
     }
@@ -779,7 +784,7 @@ impl ObjectWorld {
         let age = now.wrapping_sub(self.instances[mi].motion.spawn.at);
         // 65EB64…65EB79 把 Gunner.SD 的出场时间加到 L0，倒计时和到期共用此值。
         let duration = self.instances[mi].level.wrapping_add(d.appear);
-        let controller = r.controlling && self.instances[mi].native_controls();
+        let controller = IsMyControlObject(r) && self.instances[mi].native_controls();
         if t.speed == 0 {
             t.speed = 286 * r.resources.attributes.movement_speed / 1000;
         }
@@ -789,7 +794,7 @@ impl ObjectWorld {
             }
             for i in 0..4 {
                 let p = self.instances[mi].rose_packet(d, i, r.network_identity);
-                t.slots[i].id = Some(self.spawn_skill_stationary(
+                t.slots[i].id = Some(crate::global::projectile::SendCreatePassiveObjectPacketPos(self,
                     d.members[i].clone(),
                     p,
                     vec![],
@@ -803,7 +808,7 @@ impl ObjectWorld {
             self.instances[mi].received_state = Some(2);
         }
         let [x, y, _] = r.position();
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let gap = t.slots[0]
             .id
             .and_then(|id| self.instances.iter().find(|o| o.id == id))

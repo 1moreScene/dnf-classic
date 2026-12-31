@@ -1,4 +1,5 @@
 //! 547560 过滤候选后用 546650 计算权重，偏好相同时保留先登记的对象。
+use crate::global::object::{getGrowType, getJob};
 use super::*;
 use crate::character::{attributes::CharacterAttributes, grab::Grab};
 use crate::random::interpolate_range;
@@ -65,9 +66,9 @@ impl Target<'_> {
     /// 4DB4D0 按职业和转职取分类；怪物从 MOB 的同名属性读取。
     fn kind(self) -> i32 {
         match self {
-            Self::Actor(p) => match p.skill_environment.job {
+            Self::Actor(p) => match getJob(&p.skill_environment) {
                 2 | 5 => 1,
-                3 => i32::from(p.runtime.attributes.grow_type != 3),
+                3 => i32::from(getGrowType(&p.runtime.attributes) != 3),
                 _ => 0,
             },
             Self::Monster(m) => {
@@ -128,7 +129,7 @@ impl Apc {
         let mut compared = None;
         for (i, &weight) in weights.iter().enumerate().filter(|(_, w)| **w != 0) {
             let bonus = match i {
-                0 => near(weight, object_distance(from, to), 640),
+                0 => near(weight, crate::global::motion::GetDistanceObject(from, to, false), 640),
                 1 if self.last_attacker.is_some() && self.last_attacker == t.id() => weight,
                 3 | 4 if t.kind() == i as i32 - 3 => weight,
                 5..=12 => {

@@ -1,4 +1,11 @@
 //! 944433 对本机和队友使用同一 0x13 接收路径。碰撞源、角色属性所有者与目标控制者分开处理。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::attack::{
+    AddHitObject, GetAttackType, GetCurrentAttackBonusRate, GetCurrentAttackeDamageAct,
+    SetCurrentAttackDirection, SetCurrentAttackPower, SetCurrentAttackeDamageAct,
+};
+use crate::global::object::{GetDirection, GetState, GetXPos, IsInCategory, IsMyControlObject, getJob};
+use crate::global::status::{IsSetActiveStatus, IsValidActiveStatus};
 use super::*;
 use crate::combat::{
     character_hit::{HitCharacter, passive_attacker_hit},
@@ -29,6 +36,17 @@ struct Collision<'a> {
 }
 
 impl Monster {
+    /// 身体接触时才读取当前模型的高度和分类，保留精英与 12h 标签并存的情况。
+    fn body_target(&self) -> Option<crate::combat::target_kind::BodyTarget> {
+        use crate::combat::target_kind::{BodyTarget, has_human_armor};
+        (self.hp > 0).then(|| BodyTarget {
+            key: crate::action::Key::Monster(self.identity()),
+            at: self.position(),
+            height: self.hit_height(),
+            kind: self.target_kind(),
+            armor: has_human_armor(&self.display().categories),
+        })
+    }
     /// 4C1BC7 和 4BE4D2 各自调用 +32C。848850 在进入 5067A0 前直接返回 1，保留初值 100。
     pub(super) fn monster_defense(&self, attack: &AttackInfo, special: bool) -> DefenseResponse {
         if self.absorbs_light(attack){return DefenseResponse{kind:2,damage_percent:0}}
@@ -68,7 +86,7 @@ impl Monster {
             + if self.native.barrier > 0 { 100000 } else { 0 }
             + if self.praying() { 100 } else { 0 };
         let defense = crate::combat::stuck_defense::base_modifier(points, 1.);
-        let bonus = if attack.attack_type == 0 {
+        let bonus = if GetAttackType(attack) == 0 {
             self.data.physical_stuck_bonus[usize::from(active_source)]
         } else {
             0
@@ -123,22 +141,24 @@ impl Monster {
                 || !self.accepts_nen_attack(&r.resources.motions.attack,same_flower)
                 || r.resources.motions.hit_history.objects.contains(&key)
                 // 763622、763917 的 4FAF50(1,0) 均检查受体 +308，指定受体不再抽 STUCK。
-                || !r.controlling && player.home_run_confirmation(packet.target)
+                || !IsMyControlObject(r) && player.home_run_confirmation(packet.target)
                     && (packet.stuck || !self.has_damage_box() || !player.receive_direct(packet.target))
-                || !player.runtime.controlling && (player.checked_direct_hit() || player.poke_throw_direct()) && !player.receive_direct(packet.target)
+                || !IsMyControlObject(&player.runtime) && (player.checked_direct_hit() || player.poke_throw_direct()) && !player.receive_direct(packet.target)
             {
                 return Ok(false);
             }
             // 13 重传先查同一攻击的历史，不能提前用掉下一拳的接收次数。
-            player.runtime.resources.motions.hit_history.objects.insert(key);
+            AddHitObject(&mut player.runtime.resources.motions.hit_history, key);
             None
         } else {
             let instances = &mut player.objects.instances;
             let matches = |o: &crate::passive_object::PassiveObject| {
                 // 9446C3 已受理的本机 13h 复查原实例，不受前一份回调关闭碰撞框的影响。
-                !o.dead && (o.accepts_notified_attack() || index.is_some() && r.controlling && o.stopping())
+                !o.dead
+                    && (o.accepts_notified_attack()
+                        || index.is_some() && IsMyControlObject(r) && o.stopping())
                     && (o.peer_id == Some(packet.attacker)
-                    || (r.controlling && o.local_identity() == packet.attacker))
+                        || (IsMyControlObject(r) && o.local_identity() == packet.attacker))
             };
             let Some(i) = index.or_else(|| instances.iter().position(matches)) else {
                 return Ok(false);
@@ -337,10 +357,10 @@ impl crate::passive_object::PassiveObject {
         self.nirvana_category_attack(&mut attack, categories);
         if self.gunner_bullet {
             let bonus = self.gunner_bullet_bonus(weapon, categories.contains(&7));
-            attack.damage_bonus = attack.damage_bonus.wrapping_add(bonus);
+            attack.damage_bonus = GetCurrentAttackBonusRate(&attack).wrapping_add(bonus);
         }
         if self.suppress_blast_reaction(target) {
-            attack.damage_reaction = 0;
+            SetCurrentAttackeDamageAct(&mut attack, 0);
         }
         Ok(attack)
     }
@@ -403,7 +423,7 @@ impl Collision<'_> {
                 Contact {
                     bounds,
                     direction: r.hit_direction_at(x),
-                    facing: r.resources.facing,
+                    facing: GetDirection(&r.resources),
                     custom: None,
                 },
             )
@@ -448,17 +468,15 @@ impl HitReceiveEnvironment for Collision<'_> {
             self.player.objects.instances[i].adjust_contact_distance(contact);
             self.player.objects.instances[i].before_contact(|| self.player.runtime.damage.random_value());
         }
-        if matches!(callback,HitCallback::AttackerBefore|HitCallback::AttackerAfter)
-            && let Some(i)=self.object {
-            self.player.objects.instances[i].ancient_dragon(self.monster.display().categories.contains(&10),
-                callback == HitCallback::AttackerBefore);
-            if self.player.objects.instances[i].definition.index == 24008 {
-                let bonus = crate::combat::target_kind::is_undead_devil_or_spirit(&self.monster.display().categories);
-                let counter = self.player.objects.instances[i].attack.as_ref()
-                    .is_some_and(|a| self.monster.counter_attack(a));
-                self.player.objects.instances[i].hurricane_contact(bonus, counter, callback == HitCallback::AttackerBefore);
-            }
-            self.player.objects.instances[i].contact_human_armor(self.monster.display().categories.contains(&18),callback==HitCallback::AttackerBefore);
+        if let Some(phase) = callback.attack_modifier_phase()
+            && let Some(i) = self.object
+        {
+            let monster = &self.monster;
+            self.player.objects.instances[i].contact_modifiers(
+                phase,
+                crate::combat::target_kind::HitTarget::Monster(&monster.display().categories),
+                |attack| monster.counter_attack(attack),
+            );
         }
         if callback == HitCallback::TargetAfter {
             self.monster.guard_contact();
@@ -495,15 +513,19 @@ impl HitReceiveEnvironment for Collision<'_> {
             }
             if self.monster.data.attack_motion.king.is_some() {
                 let (attack,_)=self.source(*contact)?;
-                self.monster.king_contact(stuck, self.controller, attack.attack_type, ||self.player.runtime.damage.random_value());
+                self.monster.king_contact(stuck, self.controller, GetAttackType(&attack), ||self.player.runtime.damage.random_value());
             }
             self.monster.vehicle_hit(&mut self.player.particles, now)?;
             self.monster.soldier_hit(self.player, stuck, now);
             self.monster.target_hit_sound();
             self.monster.hit_hakudo(self.player, self.controller, now)?;
             if self.object.is_none() && self.immediate.is_none() {
-                let r=&mut self.player.runtime;
-                self.monster.naias_counter(r.resources.facing==MovementDirection::Right,self.controller,||r.damage.random_value());
+                let r = &mut self.player.runtime;
+                self.monster.naias_counter(
+                    GetDirection(&r.resources) == MovementDirection::Right,
+                    self.controller,
+                    || r.damage.random_value(),
+                );
             }
             if (self.monster.rider.is_some() || self.monster.hunter.is_some())
                 && self.object.is_some_and(|i|self.player.objects.instances[i].is_projectile()) {
@@ -517,7 +539,7 @@ impl HitReceiveEnvironment for Collision<'_> {
                 if self.controller {
                     let r=&mut self.player.runtime;
                     self.monster.jungle_hit(&attack,now,hit.direction,
-                        r.network_identity.filter(|&id|self.monster.control.target==Some(crate::action::Key::Character(id))).map(|_|r.position()[0]),
+                        r.network_identity.filter(|&id|self.monster.control.target==Some(crate::action::Key::Character(id))).map(|_|GetXPos(r)),
                         self.object.and(r.network_identity).map(|_|r.position()),||r.damage.random_value())?;
                 }
             }
@@ -525,8 +547,8 @@ impl HitReceiveEnvironment for Collision<'_> {
             if self.monster.golem.is_some(){self.monster.golem_contact(&attack,stuck,now);}
             if !stuck && self.monster.knight_defending() {
                 let x = self.immediate.map(|(p, _)| i32::from(p.position[0]))
-                    .or_else(|| self.object.map(|i| self.player.objects.instances[i].position()[0]))
-                    .unwrap_or_else(|| self.player.runtime.position()[0]);
+                    .or_else(|| self.object.map(|i| GetXPos(&self.player.objects.instances[i])))
+                    .unwrap_or_else(|| GetXPos(&self.player.runtime));
                 self.monster.knight_guard_hit(self.player, &attack, x, self.controller, *contact, now)?;
             }
         }
@@ -548,43 +570,73 @@ impl HitReceiveEnvironment for Collision<'_> {
                     && !self.monster.super_armor() && self.monster.monster_defense(&self.player.runtime.resources.motions.attack,false).kind==0 {
                     self.player.tackle_body(self.monster.identity())?;
                 }
-                if !stuck && self.monster.hp>0 {
-                    let m=&*self.monster;
-                    self.player.c4_contact(crate::action::Key::Monster(m.identity()),m.position(),m.hit_height(),m.target_kind(),
-                        m.display().categories.contains(&18),*contact)?;
-                }
+                self.player.gunner_body_contact(|| self.monster.body_target(), *contact, stuck)?;
                 if !stuck && self.player.crusader_attacks.is_some() && self.monster.hp>0 {
                     let m=&mut *self.monster;
                     let grounded=m.state!=State::Damage && (m.data.floating_height>0 || m.position()[2]<=0);
                     self.player.crusader_impact(m.identity(),m.position(),m.hit_height(),m.target_kind(),
                         grounded.then_some(m.reaction.runtime.recovery),&mut m.reaction.runtime)?;
                 }
-                if self.player.neck_active() && !stuck && self.monster.hp>0 && self.monster.has_damage_box() {
-                    let m=&mut *self.monster;
-                    self.player.neck_contact(m.identity(),m.position(),m.hit_height(),m.target_kind(),
-                        m.display().categories.contains(&24),m.state==State::Damage || m.data.floating_height<=0 && m.position()[2]>0,facing(m.right),&mut m.reaction.runtime)?;
+                if self.player.neck_active()
+                    && !stuck
+                    && self.monster.hp > 0
+                    && self.monster.has_damage_box()
+                {
+                    let m = &mut *self.monster;
+                    self.player.neck_contact(
+                        m.identity(),
+                        m.position(),
+                        m.hit_height(),
+                        m.target_kind(),
+                        crate::global::object::IsFixture(&m.display().categories),
+                        m.state == State::Damage
+                            || m.data.floating_height <= 0 && m.position()[2] > 0,
+                        facing(m.right),
+                        &mut m.reaction.runtime,
+                    )?;
                 }
                 if self.player.brawler_striking() {
                     use crate::combat::target_kind::TargetKind;
-                    let m=&mut *self.monster;
-                    let response=m.monster_defense(&self.player.runtime.resources.motions.attack,false);
-                    let accepts=m.hp>0 && m.has_damage_box() && response.kind!=2;
-                    let pull=!m.display().categories.contains(&24);
-                    let mut kind=m.target_kind();
-                    if kind==TargetKind::Champion && m.display().categories.contains(&18){kind=TargetKind::HumanArmor;}
-                    let x=m.position()[0];
-                    self.player.brawler_contact(*contact,stuck,response.damage_percent,
-                        Some(crate::jobs::fighter::brawler_strikes::Contact{
-                            damage:&mut m.reaction.runtime,kind,can_pull:pull,accepts,x,facing:facing(m.right),
-                        }))?;
+                    let m = &mut *self.monster;
+                    let response =
+                        m.monster_defense(&self.player.runtime.resources.motions.attack, false);
+                    let accepts = m.hp > 0 && m.has_damage_box() && response.kind != 2;
+                    let pull = !crate::global::object::IsFixture(&m.display().categories);
+                    let mut kind = m.target_kind();
+                    if kind == TargetKind::Champion && IsInCategory(&m.display().categories, 18) {
+                        kind = TargetKind::HumanArmor;
+                    }
+                    let x = m.position()[0];
+                    self.player.brawler_contact(
+                        *contact,
+                        stuck,
+                        response.damage_percent,
+                        Some(crate::jobs::fighter::brawler_strikes::Contact {
+                            damage: &mut m.reaction.runtime,
+                            kind,
+                            can_pull: pull,
+                            accepts,
+                            x,
+                            facing: facing(m.right),
+                        }),
+                    )?;
                 }
             }
         }
         // 679D96 → 6795E0。13 双方使用同一种子，4A8E70 只允许受体控制席提交零 HP。
         if callback == HitCallback::Attacker && !stuck && self.immediate.is_none()
-            && self.player.desperado.is_some()
-            && self.player.sudden_death_contact(self.object,self.monster.identity(),self.monster.position(),
-                self.monster.max_hp(),self.monster.display().categories.contains(&18),self.seed,*contact)? && self.controller {
+            && self.player.gunner_actions.desperado.is_some()
+            && self.player.sudden_death_contact(
+                self.object,
+                self.monster.identity(),
+                self.monster.position(),
+                self.monster.max_hp(),
+                IsInCategory(&self.monster.display().categories, 18),
+                self.seed,
+                *contact,
+            )?
+            && self.controller
+        {
             self.request_zero = true;
         }
         // 944751 的目标回调只有控制端进入 7ACCE0 的事件。普通投射物取发射者，
@@ -597,7 +649,7 @@ impl HitReceiveEnvironment for Collision<'_> {
             let r = &mut self.player.runtime;
             if self.monster.hit_event(
                 r.position(),
-                r.action.state.native_code(),
+                GetState(&r.action).native_code(),
                 ai::Event::Hit(stuck),
                 r.resources.now_ms,
                 || r.damage.random_value(),
@@ -646,15 +698,23 @@ impl HitReceiveEnvironment for Collision<'_> {
                     self.player.objects.instances[i].release_extruder(self.monster.identity());
                     // 6B221F…6B229C 在非 STUCK 后检查受击资格、固定物、死亡、霸体和防御类别。
                     if self.player.objects.instances[i].spear_accepts_contact(stuck)
-                        && self.monster.has_damage_box() && !self.monster.display().categories.contains(&24)
-                        && self.monster.hp>0 && !self.monster.super_armor()
-                        && crate::character::grab::GrabCheck::Unarmored.accepts(self.monster.monster_defense(&attack,false),false) {
+                        && self.monster.has_damage_box()
+                        && !crate::global::object::IsFixture(&self.monster.display().categories)
+                        && self.monster.hp > 0
+                        && !self.monster.super_armor()
+                        && crate::character::grab::GrabCheck::Unarmored
+                            .accepts(self.monster.monster_defense(&attack, false), false)
+                    {
                         self.player.objects.instances[i].pin_spear_target(self.monster.identity());
                     }
                     // 666C00 对敌方活体只查 +310 和类别 24，登记跟随以 1A 为准。
-                    if self.player.objects.instances[i].collecting_extruder(self.monster.identity(),stuck)
-                        && self.monster.has_damage_box() && !self.monster.display().categories.contains(&24)
-                        && crate::character::grab::GrabCheck::Hittable.accepts(self.monster.monster_defense(&attack,false),false) {
+                    if self.player.objects.instances[i]
+                        .collecting_extruder(self.monster.identity(), stuck)
+                        && self.monster.has_damage_box()
+                        && !crate::global::object::IsFixture(&self.monster.display().categories)
+                        && crate::character::grab::GrabCheck::Hittable
+                            .accepts(self.monster.monster_defense(&attack, false), false)
+                    {
                         self.player.objects.instances[i].extruder_hit(self.monster.identity());
                     }
                     // 657C2D 在 +268 先查 +310。普通受体和固定物都须通过本次攻击的防御检查。
@@ -663,14 +723,35 @@ impl HitReceiveEnvironment for Collision<'_> {
                         && crate::character::grab::GrabCheck::Hittable.accepts(self.monster.monster_defense(&attack, false), false)
                     {
                         use crate::combat::target_kind::TargetKind::{Boss, Special, Hell};
-                        self.player.objects.instances[i].typhoon_hit(self.monster.identity(),
-                            self.monster.display().categories.contains(&24), matches!(self.monster.target_kind(), Boss | Special | Hell));
+                        self.player.objects.instances[i].typhoon_hit(
+                            self.monster.identity(),
+                            crate::global::object::IsFixture(&self.monster.display().categories),
+                            matches!(self.monster.target_kind(), Boss | Special | Hell),
+                        );
                     }
-                    self.player.objects.instances[i].ancient_pull_hit(self.monster.identity(), stuck,
-                        self.monster.display().categories.contains(&24), self.player.runtime.resources.now_ms);
-                    self.player.target_it_contact(i,crate::action::Key::Monster(self.monster.identity()),stuck,self.monster.hit_height())?;
-                    if !stuck && let Some((duration,changes,category))=self.player.objects.instances[i].acid_changes(){
-                        self.monster.attach_stat_group(changes,duration,self.player.runtime.resources.now_ms,false,Some(category));
+                    self.player.objects.instances[i].ancient_pull_hit(
+                        self.monster.identity(),
+                        stuck,
+                        crate::global::object::IsFixture(&self.monster.display().categories),
+                        self.player.runtime.resources.now_ms,
+                    );
+                    self.player.target_it_contact(
+                        i,
+                        crate::action::Key::Monster(self.monster.identity()),
+                        stuck,
+                        self.monster.hit_height(),
+                    )?;
+                    if !stuck
+                        && let Some((duration, changes, category)) =
+                            self.player.objects.instances[i].acid_changes()
+                    {
+                        self.monster.attach_stat_group(
+                            changes,
+                            duration,
+                            self.player.runtime.resources.now_ms,
+                            false,
+                            Some(category),
+                        );
                     }
                     if !stuck && self.player.objects.instances[i].definition.index==23054 && self.monster.eligible_for_grab(){
                         self.player.objects.instances[i].collider_hold(self.monster.identity(),self.player.runtime.resources.now_ms);
@@ -695,11 +776,11 @@ impl HitReceiveEnvironment for Collision<'_> {
                             o.release_pluto_monster(states, id, stuck, self.player.runtime.resources.now_ms)?;
                         }
                     }
-                    // 674370…67444B 调用 +30C 复核受体后请求状态四，不能仅凭 ATK 的 [none] 忽略它。
-                    if !stuck && self.controller
-                        && let Some(args) = o.gaebolg_launch(hit.direction as i32, self.monster.position()[2])
-                        && self.monster.eligible_for_grab()
-                        && crate::character::grab::GrabCheck::Standard.accepts(self.monster.monster_defense(&attack,false), false) {
+                    // 怪物使用本轮攻击副本查询防御，由受体控制席执行受击动作。
+                    if let Some(args) = o.launch_reaction(
+                        self.controller, stuck, hit.direction as i32, self.monster.position()[2],
+                        || Ok(self.monster.eligible_for_grab().then(|| self.monster.monster_defense(&attack, false))),
+                    )? {
                         self.monster.enter_reaction(State::Damage, args, self.player.runtime.resources.now_ms)?;
                     }
                     if let Some(inside)=o.column_contact(*contact) {
@@ -739,12 +820,26 @@ impl HitReceiveEnvironment for Collision<'_> {
                     )?;
                 } else {
                     if !stuck {
-                        self.player.mage_melee_contact(*contact,self.monster.position(),Some(self.monster.identity()))?;
-                        if self.local.is_none() && self.player.runtime.controlling && self.player.mage_chasers_enabled()
-                            && self.monster.enemy_of_character(self.player,self.player.runtime.combat_team()){
-                            let back=self.monster.scoring_hit(&attack,hit.direction).back;
-                            self.player.chaser_character_hit(self.monster.identity(),back)?;
-                            self.player.teana_hit(self.monster.identity(),self.monster.position(),self.monster.hit_height())?;
+                        self.player.mage_melee_contact(
+                            *contact,
+                            self.monster.position(),
+                            Some(self.monster.identity()),
+                        )?;
+                        if self.local.is_none()
+                            && IsMyControlObject(&self.player.runtime)
+                            && self.player.mage_chasers_enabled()
+                            && self
+                                .monster
+                                .enemy_of_character(self.player, self.player.runtime.combat_team())
+                        {
+                            let back = self.monster.scoring_hit(&attack, hit.direction).back;
+                            self.player
+                                .chaser_character_hit(self.monster.identity(), back)?;
+                            self.player.teana_hit(
+                                self.monster.identity(),
+                                self.monster.position(),
+                                self.monster.hit_height(),
+                            )?;
                         }
                         if let Some(params)=self.player.palm_hit()
                             && let Some(actor)=self.player.runtime.network_identity
@@ -755,11 +850,21 @@ impl HitReceiveEnvironment for Collision<'_> {
                             && let Some(effect)=self.player.whip_effect(true) {
                             self.monster.attach_whip(effect,self.player.runtime.resources.now_ms);
                         }
-                        self.player.draw_contact_effect(*contact,self.monster.position()[1],
-                            !self.monster.display().categories.contains(&24))?;
-                        self.player.twin_contact(self.monster.identity(), self.monster.position(),
-                            !self.monster.display().categories.contains(&24));
-                        self.player.draw_contact(self.monster.identity(),self.monster.target_kind(),self.monster.hit_key());
+                        self.player.draw_contact_effect(
+                            *contact,
+                            self.monster.position()[1],
+                            !crate::global::object::IsFixture(&self.monster.display().categories),
+                        )?;
+                        self.player.twin_contact(
+                            self.monster.identity(),
+                            self.monster.position(),
+                            !crate::global::object::IsFixture(&self.monster.display().categories),
+                        );
+                        self.player.draw_contact(
+                            self.monster.identity(),
+                            self.monster.target_kind(),
+                            self.monster.hit_key(),
+                        );
                         if self.player.probing_grab() {
                             self.monster.grab_contact(self.player, &attack, *contact, self.controller)?;
                         }
@@ -794,7 +899,7 @@ impl HitReceiveEnvironment for Collision<'_> {
                         ctx.target_statuses = self.monster.status_kinds();
                         ctx.back_attack = back_attack;
                         ctx.counter = counter;
-                        ctx.distance = Some(object_distance(r.position(), self.monster.position()));
+                        ctx.distance = Some(crate::global::motion::GetDistanceObject(r.position(), self.monster.position(), false));
                         // 4FB1F3 → 4BBBF0 先于 13，944736 → 4BEAC0 在本地命中通知时执行。
                         if self.object.is_none() {
                             local.equipment.push((EquipmentEvent::EventAttackSuccess, ctx.clone()));
@@ -839,7 +944,7 @@ impl HitReceiveEnvironment for Collision<'_> {
                 if self.monster.drake.is_some(){self.monster.drake_hit_color(&attack,now);}
                 if self.immediate.is_none() && let Some(i)=self.object
                     && self.player.objects.instances[i].desperado
-                    && let Some(targets)=self.player.desperado.as_ref().and_then(|s|s.targets()) {
+                    && let Some(targets)=self.player.gunner_actions.desperado.as_ref().and_then(|s|s.targets()) {
                     self.monster.note_desperado(targets,self.player.objects.instances[i].local_identity());
                 }
                 let result = self.monster.apply_hit_request(
@@ -866,7 +971,7 @@ impl HitReceiveEnvironment for Collision<'_> {
                     self.effects,
                     false, self.request_zero,
                 )?;
-                if self.immediate.is_none() && self.object.is_none() && let Some(s) = self.player.desperado.as_mut() {
+                if self.immediate.is_none() && self.object.is_none() && let Some(s) = self.player.gunner_actions.desperado.as_mut() {
                     if self.controller && let Some(lift) = s.crash_lift(&self.player.runtime,
                         &mut self.player.skill_environment.modifier, self.monster.position()[2])
                         && self.monster.eligible_for_grab_with(crate::character::grab::GrabCheck::IgnoreGrabFlag) {
@@ -880,10 +985,18 @@ impl HitReceiveEnvironment for Collision<'_> {
                         None => self.player.runtime.network_identity,
                     };
                     if let Some(source) = source {
-                        let projectile = self.object.map(|i| &self.player.objects.instances[i])
-                            .filter(|o| o.is_projectile()).map(|o| o.definition.index);
-                        self.monster.ivan_hit(self.player.runtime.position()[0], source,
-                            self.player.skill_environment.job, projectile, now)?;
+                        let projectile = self
+                            .object
+                            .map(|i| &self.player.objects.instances[i])
+                            .filter(|o| o.is_projectile())
+                            .map(|o| o.definition.index);
+                        self.monster.ivan_hit(
+                            GetXPos(&self.player.runtime),
+                            source,
+                            getJob(&self.player.skill_environment),
+                            projectile,
+                            now,
+                        )?;
                     }
                 }
                 if self.monster.drake.is_some() && self.object.is_none() && self.immediate.is_none()
@@ -905,7 +1018,7 @@ impl HitReceiveEnvironment for Collision<'_> {
                 }
                 // 461D76 和 461DE9 在扣血前分别查询伤害阈值和严格击杀条件。
                 if self.immediate.is_none()
-                    && self.player.runtime.controlling
+                    && IsMyControlObject(&self.player.runtime)
                     && let Some(value) = result
                     && let Some(local) = &mut self.local
                     && let Some((EquipmentEvent::AttackSuccess, ctx)) = local.equipment.last_mut()
@@ -941,7 +1054,7 @@ impl HitReceiveEnvironment for Collision<'_> {
         }
         let r=&self.player.runtime;
         let now=r.resources.now_ms;
-        let local=r.controlling;
+        let local=IsMyControlObject(r);
         let index=self.monster.info.monster_index;
         if self.immediate.is_some() || stuck || self.monster.data.braze.is_none()
             || (local && !r.appendages.revenge.eligible(now,index,stuck)) || index!=0x41a {return Ok(())}
@@ -951,7 +1064,7 @@ impl HitReceiveEnvironment for Collision<'_> {
         let height=r.height;
         let event=MonsterHit{object:None,immediate:None,attacker:owner,
             attack:r.resources.motions.attack.clone(),hit:Contact{bounds:*contact,direction:r.hit_direction_at(self.monster.position()[0]),
-                facing:r.resources.facing,custom:None},now,controller:false,seed:self.seed};
+                facing:GetDirection(&r.resources),custom:None},now,controller:false,seed:self.seed};
         if let Some(v)=self.monster.apply_hit(self.player,self.rules,event,self.effects,true)? {
             self.player.runtime.appendages.revenge.record(now,local,owner,target,v.damage,position,height);
         }
@@ -977,9 +1090,19 @@ impl HitReceiveEnvironment for Collision<'_> {
                 self.monster.object_hit_effects(self.packet,o.index.into(),now,self.controller);
             }
         }
-        let active=(self.object.is_none() && self.immediate.is_none() && r.controlling).then_some(r.queue.object_flags);
-        if let Some(slot)=self.monster.chilling_contact(r.resources.now_ms,self.controller,active,self.player)? {
-            self.player.runtime.try_active_status(&slot,self.monster.status_source())?;
+        let active = (self.object.is_none() && self.immediate.is_none() && IsMyControlObject(r))
+            .then_some(r.queue.object_flags);
+        if let Some(slot) = self.monster.chilling_contact(
+            r.resources.now_ms,
+            self.controller,
+            active,
+            self.player,
+        )? {
+            IsSetActiveStatus(
+                &mut self.player.runtime,
+                &slot,
+                self.monster.status_source(),
+            )?;
         }
         Ok(())
     }
@@ -1002,11 +1125,20 @@ impl Monster {
     }
     /// 友方召唤物可被敌方 MOB 选中，双方共用相同的队伍和存活判定。
     pub(super) fn enemy_of_character(&self, p: &PlayerCharacter, team: u16) -> bool {
-        p.runtime.damage.enemy_relation(team,self.team(),crate::combat::relation::EnemyRelationContext::dungeon(
-            team.into(), self.team().into(),
-            p.runtime.has_active_status(crate::character::active_status::ActiveStatus::Confuse),
-            false, MONSTER,
-        ))
+        p.runtime.damage.enemy_relation(
+            team,
+            self.team(),
+            crate::combat::relation::EnemyRelationContext::dungeon(
+                team.into(),
+                self.team().into(),
+                IsValidActiveStatus(
+                    &p.runtime,
+                    crate::character::active_status::ActiveStatus::Confuse,
+                ),
+                false,
+                MONSTER,
+            ),
+        )
     }
 
     /// 4FB700 按实例和队伍判断，控制席相同不代表同一个对象。
@@ -1060,15 +1192,21 @@ impl Monster {
     /// +1A8 先查特殊冲锋，再取本体 ACT 当前帧。703AB8 的临时相交和 13 的实际伤害共用。
     pub(super) fn current_body_attack(&self) -> Option<&AttackInfo> {
         let attack = if let Some(rush) = self.tempester_rush_attack() {
-            let frame = self.animation.frame.and_then(|i| self.animation.clip.frames.get(i));
-            frame.filter(|a| !a.attack_boxes.is_empty()).map(|_| rush.as_ref())
-        } else { match self.state {
-            State::Attack(i) => self.attack_skill(&self.data.skills,i).active_attack(
-                self.attack_body(),self.act_movement.as_deref(),
-                self.animation.frame.unwrap_or_default(),
-            ),
-            _ => self.data.extra_contact(self.state),
-        }};
+            let frame = GetAnimationFrameIndex(&self.animation)
+                .and_then(|i| self.animation.clip.frames.get(i));
+            frame
+                .filter(|a| !a.attack_boxes.is_empty())
+                .map(|_| rush.as_ref())
+        } else {
+            match self.state {
+                State::Attack(i) => self.attack_skill(&self.data.skills, i).active_attack(
+                    self.attack_body(),
+                    self.act_movement.as_deref(),
+                    GetAnimationFrameIndex(&self.animation).unwrap_or_default(),
+                ),
+                _ => self.data.extra_contact(self.state),
+            }
+        };
         self.air_heading().or(attack)
     }
 
@@ -1124,41 +1262,18 @@ impl Monster {
                 true, 0., r.resources.now_ms,
             );
             let stuck = StuckAttackValues::roll(rate, || r.damage.random_value());
-            contacts.push(contact_packet(player, self.identity(), m.identity(), bounds, stuck));
-            if !attack.attack_friend { break; }
+            contacts.push(crate::global::network::SendHitObjectPacket(
+                player,
+                self.identity(),
+                m.identity(),
+                bounds,
+                stuck,
+            ));
+            if !attack.attack_friend {
+                break;
+            }
         }
         contacts
-    }
-}
-
-/// 13 正文始终使用引发碰撞的对象标识，角色归属在目标控制端根据对象链计算。
-pub(super) fn contact_packet(
-    player: &mut PlayerCharacter,
-    attacker: [u16; 2],
-    target: [u16; 2],
-    bounds: CollisionBox,
-    stuck: bool,
-) -> HitPacket {
-    collision_packet(&mut player.runtime.damage, attacker, target, bounds, stuck)
-}
-
-/// 4FB215 只借用本机随机源。独立机关不借用提供随机源的角色身份和装备。
-pub(super) fn collision_packet(
-    damage: &mut crate::character::damage::DamageRuntime,
-    attacker: [u16; 2],
-    target: [u16; 2],
-    bounds: CollisionBox,
-    stuck: bool,
-) -> HitPacket {
-    let (contact_x_bits, contact_remaining) = quantize_hit_contact(bounds);
-    HitPacket {
-        attacker,
-        target,
-        contact_x_bits,
-        contact_remaining,
-        stuck,
-        random_seed: next_time_random(None, &mut damage.random.borrow_mut(), &mut damage.clock)
-            as u16,
     }
 }
 
@@ -1178,14 +1293,14 @@ impl Battle {
     /// 63DFE0 每帧只出队一次。无碰撞动作的 20029 按 4FAF50 单独检查 STUCK，
     /// 继续使用 13 的目标控制端扣血、伤害反馈、死亡及装备事件。
     pub(super) fn advance_dual_hit(&mut self, player: &mut PlayerCharacter, now: i32, network: bool) -> Result<()> {
-        if !player.runtime.controlling || player.runtime.hp.dead {
+        if !IsMyControlObject(&player.runtime) || player.runtime.hp.dead {
             return Ok(());
         }
         let Some(o) = player.objects.instances.iter_mut()
             .find(|o| !o.dead && o.dual_hits.is_some()) else { return Ok(()) };
         let attacker = o.local_identity();
         let registered = o.peer_id.is_some();
-        let attacker_x = o.position()[0];
+        let attacker_x = GetXPos(o);
         let attacker_facing = facing(o.motion.right);
         let Some((m, event)) = o.next_dual(now, |id| {
             self.monsters
@@ -1232,7 +1347,8 @@ impl Battle {
             now,
         );
         let stuck = StuckAttackValues::roll(rate, || player.runtime.damage.random_value());
-        let packet = contact_packet(player, attacker, target, contact, stuck);
+        let packet =
+            crate::global::network::SendHitObjectPacket(player, attacker, target, contact, stuck);
         let before = m.hp;
         if m.receive_attack(player, &packet, m.master() == Some(self.roster.local), &self.rules,
             &mut self.effects, Some(LocalHit { score: &mut self.score, equipment: &mut self.equipment_hits, now }))? {
@@ -1254,7 +1370,7 @@ impl Battle {
         if player.runtime.hp.dead {
             return Ok(());
         }
-        let local = player.runtime.controlling;
+        let local = IsMyControlObject(&player.runtime);
         let team = player.runtime.combat_team();
         for i in 0..player.objects.instances.len() {
             if !player.objects.instances[i].area_due() {
@@ -1280,7 +1396,8 @@ impl Battle {
                         team,
                         m.team(),
                         &player.runtime.damage,
-                        player.runtime.has_active_status(
+                        IsValidActiveStatus(
+                            &player.runtime,
                             crate::character::active_status::ActiveStatus::Confuse,
                         ),
                     )
@@ -1292,8 +1409,10 @@ impl Battle {
                 // 4FAF85 与 4FAFAB 两个开关相互独立，按原调用点决定受击资格和 STUCK。
                 let [check_target, check_stuck] = o.area_contact_flags(m.identity());
                 if check_target {
-                    if m.animation.current_frame().is_none() { m.animation.advance(now)?; }
-                    if !m.has_damage_box() { continue; }
+                    m.animation.GetCurrentFrame(now)?;
+                    if !m.has_damage_box() {
+                        continue;
+                    }
                 }
                 let stuck = if !check_stuck {
                     false
@@ -1309,7 +1428,13 @@ impl Battle {
                     );
                     StuckAttackValues::roll(chance, || player.runtime.damage.random_value())
                 };
-                let packet = contact_packet(player, id, m.identity(), bounds, stuck);
+                let packet = crate::global::network::SendHitObjectPacket(
+                    player,
+                    id,
+                    m.identity(),
+                    bounds,
+                    stuck,
+                );
                 let before = m.hp;
                 let events = local.then_some(LocalHit {
                     score: &mut self.score,
@@ -1346,7 +1471,7 @@ impl Battle {
         let Some(i) = owner.objects.instances.iter().position(|o| o.peer_id == Some(packet.attacker)
             && o.target_controls_contact(packet.target)) else { return Ok(false); };
         if !m.enemy_of_character(owner, owner.runtime.combat_team()) { return Ok(false); }
-        let events = owner.runtime.controlling.then_some(LocalHit {
+        let events = IsMyControlObject(&owner.runtime).then_some(LocalHit {
             score: &mut self.score,
             equipment: &mut self.equipment_hits,
             now: owner.runtime.resources.now_ms,
@@ -1394,8 +1519,21 @@ impl Battle {
                     origin.source().unwrap_or(origin.identity()), false, 0., now,
                 );
                 let stuck = StuckAttackValues::roll(rate, || player.runtime.damage.random_value());
-                let packet = contact_packet(player, id, m.identity(), bounds, stuck);
-                if self.monster_hit_at(player, self.roster.local, &packet, now, Some((source, index, target)))? && network {
+                let packet = crate::global::network::SendHitObjectPacket(
+                    player,
+                    id,
+                    m.identity(),
+                    bounds,
+                    stuck,
+                );
+                if self.monster_hit_at(
+                    player,
+                    self.roster.local,
+                    &packet,
+                    now,
+                    Some((source, index, target)),
+                )? && network
+                {
                     self.hits.push(packet);
                 }
             }
@@ -1490,7 +1628,7 @@ impl Battle {
             (
                 o.attack.as_ref(),
                 o.motion.right,
-                o.position()[0],
+                GetXPos(o),
                 Some(o.direction(target.position()[0])),
             )
         } else {
@@ -1548,8 +1686,8 @@ impl Battle {
             o.bomb_monster_contact(&mut attack);
             if o.rock_contact(Some(info)) {
                 let adjusted = o.attack.as_ref().context("missing DroppingRock ATK")?;
-                attack.damage = adjusted.damage;
-                attack.damage_reaction = adjusted.damage_reaction;
+                SetCurrentAttackPower(&mut attack, adjusted.damage);
+                SetCurrentAttackeDamageAct(&mut attack, GetCurrentAttackeDamageAct(adjusted));
             }
         }
         let mut pair = MonsterCollision {
@@ -1594,7 +1732,7 @@ impl Battle {
             if let Some((_, i)) = projectile {
                 let position = pair.target.position();
                 let o = pair.origin.projectile_mut(pair.target, i);
-                o.history.objects.insert(key);
+                AddHitObject(&mut o.history, key);
                 if o.definition.index==267 && o.bind_cage(p.target,position,now)? {
                     o.record_monster_hit(p.target);
                     return Ok(true);
@@ -1622,7 +1760,7 @@ impl Battle {
                 }
                 // 4FED50 的友方命中按对象登记，不能用一次相交封死余下的吞噬目标。
                 if pair.attack.attack_friend {
-                    source.grass_history.objects.insert(key);
+                    AddHitObject(&mut source.grass_history, key);
                     if !p.stuck && source.devourer_contact(pair.target, pair.controls_ai, now)? {
                         source.consumed = true;
                     }
@@ -1752,10 +1890,14 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
         stuck: bool,
     ) -> Result<()> {
         // 6D0D90 在 +264 只重抽剑雨当前接触的攻击方向，不重建 OBJ 或命中历史。
-        if callback==HitCallback::AttackerBefore && let Some(i)=self.projectile {
-            let o=self.origin.projectile_mut(self.target,i);
-            o.before_contact(||self.player.runtime.damage.random_value());
-            if let Some(attack)=&o.attack {self.attack.attack_direction=attack.attack_direction;}
+        if callback == HitCallback::AttackerBefore
+            && let Some(i) = self.projectile
+        {
+            let o = self.origin.projectile_mut(self.target, i);
+            o.before_contact(|| self.player.runtime.damage.random_value());
+            if let Some(attack) = &o.attack {
+                SetCurrentAttackDirection(&mut self.attack, attack.attack_direction);
+            }
         }
         if callback == HitCallback::TargetAfter {
             self.target.guard_contact();
@@ -1768,7 +1910,12 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
         if callback==HitCallback::Target {
             self.target.lord_contact(self.now)?;
             if self.target.data.attack_motion.king.is_some() {
-                self.target.king_contact(stuck, self.controller, self.attack.attack_type, ||self.player.runtime.damage.random_value());
+                self.target.king_contact(
+                    stuck,
+                    self.controller,
+                    GetAttackType(&self.attack),
+                    || self.player.runtime.damage.random_value(),
+                );
             }
             if self.controller && self.target.dragon.is_some() {
                 let projectile = self.origin.moving(self.projectile);
@@ -1889,7 +2036,8 @@ impl HitReceiveEnvironment for MonsterCollision<'_> {
                 if self.projectile.is_none() && self.attack.attack_friend {
                     exec.confirmed_hits.insert(self.target.identity());
                 }
-                exec.successes.push((hit,source.animation.frame));
+                exec.successes
+                    .push((hit, GetAnimationFrameIndex(&source.animation)));
             }
         }
         if callback == HitCallback::Target && self.target.elite_counter().is_some()
@@ -2011,9 +2159,11 @@ impl MonsterCollision<'_> {
         }
         if !stuck && self.target.knight_defending() {
             let x = match &self.origin {
-                CollisionOrigin::Device(o) => o.position()[0],
+                CollisionOrigin::Device(o) => GetXPos(*o),
                 CollisionOrigin::OwnProjectile { position, .. } => position[0],
-                CollisionOrigin::Actor(m) => self.projectile.map_or_else(|| m.position()[0], |i| m.objects.instances[i].position()[0]),
+                CollisionOrigin::Actor(m) => self
+                    .projectile
+                    .map_or_else(|| m.position()[0], |i| GetXPos(&m.objects.instances[i])),
             };
             self.target.knight_guard_hit(self.player, &self.attack, x, self.controller, *contact, self.now)?;
         }
@@ -2043,9 +2193,11 @@ impl MonsterCollision<'_> {
         }
         if target.dragon.is_some() && response.kind != 2 {
             let x = match &self.origin {
-                CollisionOrigin::Device(o) => o.position()[0],
+                CollisionOrigin::Device(o) => GetXPos(*o),
                 CollisionOrigin::OwnProjectile { position, .. } => position[0],
-                CollisionOrigin::Actor(m) => self.projectile.map_or_else(||m.position()[0],|i|m.objects.instances[i].position()[0]),
+                CollisionOrigin::Actor(m) => self
+                    .projectile
+                    .map_or_else(|| m.position()[0], |i| GetXPos(&m.objects.instances[i])),
             };
             target.dragon_guard(attack, x, *contact, &mut response, self.controller, self.now)?;
         }
@@ -2086,7 +2238,7 @@ impl MonsterCollision<'_> {
         event.hp_damage_addition = attack.weakness_damage(
             self.player.runtime.resources.statuses.room_seed,
             target.hp,
-            Some((target.info.monster_type, target.data.hell_monster)),
+            Some((target.info.monster_type, crate::global::object::IsHellMonster(target))),
         );
         event.additional_hit_bonus = target.sync.last_hit.record(
             self.now,
@@ -2130,8 +2282,8 @@ impl MonsterCollision<'_> {
         }
         if target.knight_damage_percent(attack)==0 {value.damage=0;}
         let fort = target.data.szak_guard.is_some() && match &self.origin {
-            CollisionOrigin::Actor(m) => m.display().categories.contains(&19),
-            CollisionOrigin::OwnProjectile { .. } => target.display().categories.contains(&19),
+            CollisionOrigin::Actor(m) => IsInCategory(&m.display().categories, 19),
+            CollisionOrigin::OwnProjectile { .. } => IsInCategory(&target.display().categories, 19),
             CollisionOrigin::Device(o) => o.definition.document.categories.iter().any(|c| c == Doc::CATEGORIES[19]),
         };
         value.damage=target.source_guard_damage(value.damage, fort);

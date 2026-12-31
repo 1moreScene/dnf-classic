@@ -143,7 +143,7 @@ fn battle_mage_teana_input_and_interrupt() -> Result<()> {
         if n >= 4 {
             assert_eq!(steps, [0, 1, 2]);
             assert!(p.usage.mp.value < before);
-            assert!(p.runtime.skills.skills[&83].is_in_cool_time(6500));
+            assert!(p.runtime.skills.skills[&83].isInCoolTime(6500));
             assert!(active(&p.runtime) && active(&other.runtime));
             assert_eq!(p.runtime.position()[2], 0);
             assert_eq!(p.mage.as_ref().unwrap().chaser.count(), n - 4);

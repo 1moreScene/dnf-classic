@@ -1,4 +1,8 @@
 //! 同一次射击的入口、动作附层与武器修正。状态 28 的第二项是输入技能，发射时 20 已转换为 5。
+use crate::global::animation::CreateAnimation;
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState};
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::{GunnerState, HEAD_SHOT, LIFT_SHOT};
 use crate::{
     character::{
@@ -88,11 +92,9 @@ pub(super) fn revolver_column(
     if kind != GunnerWeapon::Revolver {
         return 0;
     }
-    r.skills
-        .skills
-        .get(&id)
+    GetSkill(&r.skills, id)
         .filter(|s| s.level > 0)
-        .map_or(0, |s| s.level_data(column, s.level, Some(modifier)))
+        .map_or(0, |s| GetLevelData(s, column, s.level, Some(modifier)))
 }
 
 /// 6FF1D0 → 6FDBD0 在命中时查当前武器、附加对象以及攻击方的真实类型。
@@ -102,7 +104,7 @@ pub(crate) fn critical_rate(r: &CharacterRuntime, object: Option<&PassiveObject>
     }
     let applicable = match object {
         Some(o) => o.gunner_bullet || o.definition.index == 22254,
-        None => r.action.state.job::<GunnerState>() == Some(GunnerState::CounterShoot),
+        None => GetState(&r.action).job::<GunnerState>() == Some(GunnerState::CounterShoot),
     };
     if applicable && let Some([bonus, ..]) = r.common_skills.parameters(DEATH_BY_REVOLVER) {
         return (1. + f64::from(bonus) * f64::from(0.01_f32)) as f32;
@@ -145,10 +147,7 @@ pub(in crate::jobs) fn load(
             alpha: None,
             layer: if i == 6 { 2 } else { 1 },
             path,
-            animation: crate::animation::CNRDAnimation::new(
-                std::sync::Arc::new(clip),
-                r.resources.now_ms,
-            )?,
+            animation: CreateAnimation(std::sync::Arc::new(clip), r.resources.now_ms)?,
             attached: false,
             offset: [0; 2],
             scale: 1.,
@@ -185,7 +184,7 @@ pub(super) fn attach(
 
 /// 717018 仅在第一次准备时翻转角色。普通射击方向通知和 15 都不能再次转身。
 pub(super) fn turn(r: &mut CharacterRuntime, fx: &mut PlayerEffects, female: bool) -> Result<()> {
-    r.resources.facing = r.resources.facing.opposite();
+    crate::global::motion::SetCurrentDirection(GetOppositeDirection(GetDirection(&r.resources)), &r.movement, &mut r.resources.facing);
     attach(fx, r, 5, 0)?;
     attach(fx, r, 6, if female { 25 } else { 0 })?;
     r.resources.play(if female {

@@ -1,4 +1,5 @@
 //! 4839E0 的格子命中与 42、119 号无焦点说明窗。格子不依赖图标控件存在。
+use crate::global::draw::releaseClip;
 mod content;
 pub(super) use content::{armor_type, gem_text, part, weapon_type};
 pub(crate) use content::{instance_name, name_color, rarity, skill_name};
@@ -527,9 +528,9 @@ impl Scene {
             self.slot_help_anchor(hit.after, hit.position),
             self.pointer.context("missing pointer")?,
         );
-        let clip = canvas.clip(None);
+        let clip = releaseClip(canvas, None);
         let result = report.draw(assets, font, canvas);
-        canvas.clip(clip);
+        releaseClip(canvas, clip);
         result?;
         Ok(Some(report.clone()))
     }

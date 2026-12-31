@@ -1,0 +1,14 @@
+[
+  {"name": "gaebolg_2_screen_right", "stage": "Screen", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 40, "end": 7600, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "gaebolg_2_screen_left", "stage": "Screen", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 40, "end": 7600, "left": true, "keys": [["KeyA", 40, 80]]},
+  {"name": "gaebolg_2_room_right", "stage": "Room", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 20, "end": 7600, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "gaebolg_2_action_right", "stage": "Action", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 20, "end": 7600, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "gaebolg_2_target", "stage": "Character", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 40, "end": 7600, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "gaebolg_2_early", "stage": "Action", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 20, "end": 1200, "left": false, "keys": [["KeyA", 40, 80]], "events": [[960, "Stop"]]},
+  {"name": "gaebolg_2_late", "stage": "Action", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 20, "end": 7600, "left": false, "keys": [["KeyA", 40, 80]], "events": [[1000, "Stop"]]},
+  {"name": "gaebolg_2_room_change", "stage": "Action", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 20, "end": 1200, "left": false, "keys": [["KeyA", 40, 80]], "events": [[100, "ChangeRoom"]]},
+  {"name": "gaebolg_2_spirit", "stage": "Room", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 20, "end": 5000, "left": false, "keys": [["KeyA", 40, 80]], "events": [[1000, "LowHp"]]},
+  {"name": "gaebolg_2_command", "stage": "Action", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 20, "end": 1600, "left": false, "keys": [["ArrowUp", 20, 40], ["ArrowUp", 60, 80], ["ArrowDown", 100, 120], ["ArrowDown", 140, 160], ["KeyZ", 180, 200]]},
+  {"name": "gaebolg_2_skip", "stage": "Action", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 600, "end": 7800, "left": false, "keys": [["KeyA", 600, 1200]]},
+  {"name": "gaebolg_2_screen_interrupt", "stage": "Screen", "job": 2, "growth": 3, "skill": "Gaebolg", "rank": 1, "step": 40, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]], "events": [[960, "Stop"]]}
+]

@@ -1,4 +1,6 @@
 //! 67E940 的本机准星显示。只借用 22245，余量和装填时间始终来自该物件。
+use crate::global::animation::IsEnd;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 
 pub struct SnipingHud<'a> {
@@ -33,12 +35,7 @@ impl PassiveObject {
                 interpolate_curve(30., 0., elapsed - turn, time / 4, false)
             };
             y -= truncate_i32(shift);
-            total = truncate_i32(interpolate_range(
-                0.,
-                total as f32,
-                elapsed - time / 2,
-                time / 2,
-            ));
+            total = GetUniformVelocity(0., total as f32, elapsed - time / 2, time / 2);
         }
         // 67ED02 耗尽后清空进度，CD 结束前按同一个绝对截止时间折算已过毫秒。
         let elapsed = if aim.count >= self.level {
@@ -49,7 +46,7 @@ impl PassiveObject {
         let mut shell = None;
         let mut flash = None;
         if let Some((at, [bullet, effect])) = &aim.shot {
-            if !effect.clock.finished {
+            if !IsEnd(&effect.clock) {
                 flash = Some(effect);
             }
             let t = self.last.wrapping_sub(*at);

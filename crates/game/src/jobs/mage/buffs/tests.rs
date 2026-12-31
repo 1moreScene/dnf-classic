@@ -156,7 +156,7 @@ fn mage_shield_native() -> Result<()> {
         }
         used(&mut p, 37)?;
         assert!(!p.runtime.common_skills.active(37));
-        assert!(p.runtime.skills.skills[&37].is_in_cool_time(0));
+        assert!(p.runtime.skills.skills[&37].isInCoolTime(0));
         assert!(
             !p.effects
                 .animations
@@ -309,7 +309,7 @@ fn mage_shield_toggle_shortcut() -> Result<()> {
     p.apply_local_notifications()?;
     assert!(!p.runtime.common_skills.active(37));
     assert_eq!(p.runtime.action.state, CharacterState::Standing);
-    assert!(p.runtime.skills.skills[&37].is_in_cool_time(10));
+    assert!(p.runtime.skills.skills[&37].isInCoolTime(10));
     Ok(())
 }
 /// 远古魔法书的恢复实例与智力附加分开到期。驱散的独立图形在收招后仍按 ANI 消失。
@@ -512,7 +512,7 @@ fn mage_equipment_levels_and_speed() -> Result<()> {
         bonuses.install_attacks(&mut p.runtime.resources);
         bonuses.install_wear(&mut p.runtime, &doc)?;
         p.apply_growth_attributes(attributes)?;
-        assert_eq!(p.weapon_sub_type(), kind, "{id}");
+        assert_eq!(p.getWeaponSubType(), kind, "{id}");
         let rates = &p.runtime.resources.attributes;
         assert_eq!(
             rates.attack_speed.cmp(&rates.jump_attack_speed),

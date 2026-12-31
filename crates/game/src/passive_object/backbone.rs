@@ -1,4 +1,6 @@
 //! 62B0F0、633420 控制端按命中结果触发。地图持有重力和横扫互斥信息，创建物仍归原控制席。
+use crate::global::animation::{IsEnd, ProcAnimation, Rewind};
+use crate::global::object::{GetXPos, GetYPos};
 use super::*;
 use crate::random::{interpolate_range, next_time_random};
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
@@ -91,15 +93,15 @@ impl PassiveObject {
         if !self.class_emitted {
             self.class_emitted = true;
             self.motion.position[0] = if right { -50. } else { width as f32 + 50. };
-            if self.position()[1] == 0 {
+            if GetYPos(self) == 0 {
                 self.motion.position[1] = source_y as f32;
             }
             self.motion.position[2] = 0.;
             self.motion.velocity[0] = if right { 500. } else { -500. };
             self.start_object_loop("LOTUS_SWEEP_LOOP");
         }
-        if self.animation.as_ref().is_some_and(|a| a.finished) && !self.stage.native.opened {
-            let x = self.position()[0];
+        if self.animation.as_ref().is_some_and(|a| IsEnd(a)) && !self.stage.native.opened {
+            let x = GetXPos(self);
             let exit = if right { x > width + 100 } else { x < 100 };
             let shake = if exit { [0, 0] } else { [2, 1000] };
             self.outputs
@@ -110,8 +112,8 @@ impl PassiveObject {
                     self.destroy()?;
                 }
             } else if let Some(clock) = &mut self.animation {
-                clock.restart(now)?;
-                clock.advance(now)?;
+                Rewind(clock, now)?;
+                ProcAnimation(clock, now)?;
             }
         }
         Ok(())
@@ -154,7 +156,7 @@ impl PassiveObject {
 
     /// 63351C 在正中线上仍取朝右。
     fn sweep_right(&self) -> bool {
-        self.position()[0] <= self.stage.native.map_width / 2
+        GetXPos(self) <= self.stage.native.map_width / 2
     }
 }
 
@@ -193,11 +195,7 @@ impl ObjectWorld {
     /// 63329A 在父物件销毁前保留直接来源的 Y，线上的 15h 仍是 (0,0,1000)。
     fn bind_sweep(&mut self, source: &PassiveObject) -> Result<()> {
         let child = self.instances.last_mut().context("missing Lotus sweep")?;
-        child.advance_sweeping_leg(
-            child.last,
-            source.position()[1],
-            source.stage.native.map_width,
-        )
+        child.advance_sweeping_leg(child.last, GetYPos(source), source.stage.native.map_width)
     }
 
     /// 命中回调完成时立即消费 13h 登记。空房间和副本均不再次判定或生成。
@@ -264,7 +262,7 @@ impl ObjectWorld {
                         .wrapping_add(clock());
                     if ((SeededRandom { seed }.next_value() % 100) as i32) < d[0] {
                         let n = actor.messages.len();
-                        actor.send_child(
+                        crate::global::projectile::SendCreatePassiveObjectPacketFromPassivePos(actor,
                             o.local_identity(),
                             passive_network(seat),
                             o.sweep_spawn(pvf)?,
@@ -286,11 +284,11 @@ impl ObjectWorld {
                         .get(4)
                         .context("invalid gravity parameters")?;
                     if room.gravity.adjustment == 0
-                        && ((next_time_random(None, &mut o.random, &mut clock) % 100) as i32)
+                        && (crate::global::math::getRandom(0, 99, || next_time_random(None, &mut o.random, &mut clock)))
                             < chance
                     {
                         let ratio =
-                            (next_time_random(None, &mut o.random, &mut clock) % 100) as i32;
+                            crate::global::math::getRandom(0, 99, || next_time_random(None, &mut o.random, &mut clock));
                         let args = o.gravity_pair(ratio);
                         let state = room.gravity.next_state();
                         o.device_state(state, args.to_vec(), now)?;
@@ -438,7 +436,7 @@ mod tests {
         for (index, right, start, dx) in [(1025, true, -50, 105), (1072, false, 1170, -105)] {
             let mut w = ObjectWorld::default();
             w.install_scene([0x111, 11], false, Arc::from([]));
-            w.send_child(
+            crate::global::projectile::SendCreatePassiveObjectPacketFromPassivePos(&mut w,
                 [MAP_OBJECT_NETWORK, 8],
                 passive_network(0),
                 ObjectSpawn {
@@ -559,7 +557,7 @@ mod tests {
             (GravityMode::Explicit, -600, -777),
         ] {
             r.action
-                .set_gravity(mode, -777, &mut r.physics, &mut r.resources)?;
+                .SetZAccel(mode, -777, &mut r.physics, &mut r.resources)?;
             r.set_map_gravity(adjustment)?;
             assert_eq!(r.physics.axes[2].acceleration, expected);
             assert_eq!(r.physics.axes[2].velocity, 250.);

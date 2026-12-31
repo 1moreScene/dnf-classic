@@ -1,4 +1,5 @@
 //! 暗月降临。施法者只在出手时查询一次范围，接收端按本次 1A 的完整双标识分派。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::jobs::common::AreaChange;
 use dnf_protocol::peer::SkillTargetPacket;
@@ -63,7 +64,7 @@ impl Techniques {
             let anim = &mut fx.animations[self.layers[name]];
             anim.ground = layer == -3;
             if resize {
-                anim.animation.image_rate = Some([scale; 2]);
+                anim.animation.setImageRate([scale; 2]);
             }
         }
         self.ghost.moon = Moon {
@@ -85,7 +86,7 @@ impl Techniques {
         if !std::mem::take(&mut moon.pending) {
             return Ok(());
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             // 79EEC0 只有控制端执行范围查询，另一端等待相同施放的 1A。
             moon.awaiting_targets = true;
             return Ok(());
@@ -122,7 +123,7 @@ impl Techniques {
     ) -> Result<bool> {
         let moon = &mut self.ghost.moon;
         if !moon.awaiting_targets
-            || r.controlling
+            || IsMyControlObject(r)
             || r.network_identity != Some(packet.identity)
             || i32::from(packet.skill) != SKILL
             || !packet.targets.contains(&packet.identity)
@@ -183,7 +184,7 @@ fn dark_moon_same_number() -> Result<()> {
     }
     let skill = &p.runtime.skills.skills[&SKILL];
     let moon = Moon {
-        values: [0, 1, 2].map(|col| skill.level_data(col, skill.level, None)),
+        values: [0, 1, 2].map(|col| crate::global::skill::GetLevelData(skill, col, skill.level, None)),
         ..Default::default()
     };
     let own_clock = other.runtime.common_skills.effect_clock(30, 0);

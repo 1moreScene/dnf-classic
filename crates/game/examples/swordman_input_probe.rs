@@ -55,7 +55,7 @@ fn main() -> Result<()> {
             allowed: case.allowed,
             calls: Vec::new(),
         };
-        job.process_upper_slash(
+        job.checkExecutableSkill_UpperSlash(
             &case.control,
             case.attack_state,
             &mut input,

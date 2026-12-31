@@ -1,4 +1,5 @@
 //! 5F54AA → 4BFA06 的攻击方 0E 走 943F99 安装，复核实际武器、命中对象和原表数值。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{character::active_status::ActiveStatus, passive_object::PassiveObject};
 use dnf_protocol::peer::ActiveStatusPacket;
@@ -42,7 +43,7 @@ impl Battle {
         let flags = victim.map_or(MONSTER, |i| participants[i].runtime.queue.object_flags);
         let Some(actor) = participants
             .iter_mut()
-            .find(|a| a.runtime.network_identity == Some(identity) && !a.runtime.controlling)
+            .find(|a| a.runtime.network_identity == Some(identity) && !IsMyControlObject(&a.runtime))
         else {
             return Ok(None);
         };

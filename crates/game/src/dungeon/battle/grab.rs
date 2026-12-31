@@ -1,4 +1,10 @@
 //! 4BC280 的可抓取门和 785410 的释放。持续期间仅停止目标自身动作，已投出的物件保持独立。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, ProcAnimation, SetAnimationCurrentTimeByFrame,
+    SetfRotateAngle,
+};
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::GetDirection;
 use super::*;
 use crate::character::grab::{GrabCheck, GrabFrame};
 #[derive(Clone, Copy)]
@@ -29,9 +35,17 @@ impl Battle {
                 if let Some(id)=o.hyunmoo_target(){targets.held.entry(id).or_default().push(o.local_identity());}
             }
         }
-        for m in self.monsters.iter().filter(|m|m.active()&&!m.acknowledged) {
-            let fixed=m.display().categories.contains(&24);
-            let damage=m.animation.current_frame().and_then(|f|f.damage_type).unwrap_or(0);
+        for m in self
+            .monsters
+            .iter()
+            .filter(|m| m.active() && !m.acknowledged)
+        {
+            let fixed = crate::global::object::IsFixture(&m.display().categories);
+            let damage = m
+                .animation
+                .current_frame()
+                .and_then(|f| f.damage_type)
+                .unwrap_or(0);
             // 仅实际受体需要投影碰撞足迹。未抓住目标时不为整张地图分配坐标表。
             if targets.held.contains_key(&m.identity()) && m.data.down.is_some() && m.data.damage[0].is_some() {
                 targets.monsters.insert(m.identity(),m.footprint());
@@ -183,18 +197,19 @@ impl Monster {
             self.retain_action_layers();
         }
         if let Some(frame) = frame {
-            let at = frame.index(self.animation.clip.frames.len(), self.reaction.runtime.frames.landing_start);
-            if self.animation.frame != Some(at as usize) {
-                self.animation.seek_to_frame(at, now)?;
-                self.animation.advance(now)?;
+            let at = frame.index(
+                GetAniFrameNumber(&self.animation),
+                self.reaction.runtime.frames.getDownBounceUpFrame(),
+            );
+            if GetAnimationFrameIndex(&self.animation) != Some(at as usize) {
+                SetAnimationCurrentTimeByFrame(&mut self.animation, at, now)?;
+                ProcAnimation(&mut self.animation, now)?;
             }
         }
         if let Some(pose) = pose {
             // 夹持期间不会推进通常的主体动画，翻转换到倒地动作后也要安装首帧供绘制与受击读取。
-            if self.animation.current_frame().is_none() {
-                self.animation.advance(now)?;
-            }
-            self.animation.rotation = pose.rotation;
+            self.animation.GetCurrentFrame(now)?;
+            SetfRotateAngle(&mut self.animation, pose.rotation);
         }
         self.column_hit = self.column_hit.filter(|hit| hit.age(now).is_some());
         Ok(())
@@ -202,8 +217,8 @@ impl Monster {
 
     /// 783362、5C6703 共用原始 MOB 类别和出生时确定的怪物类型。
     pub(super) fn target_kind(&self)->crate::combat::target_kind::TargetKind {
-        crate::combat::target_kind::TargetKind::monster(self.info.monster_index.into(), self.info.monster_type,
-            self.data.hell_monster, &self.display().categories)
+        crate::global::object::GetGrade(self.info.monster_index.into(), self.info.monster_type,
+            crate::global::object::IsHellMonster(self), &self.display().categories)
     }
     /// 与普通角色相同，必须有受击和倒地动作。冻结、死亡和已被抓取的目标不可重复绑定。
     pub(super) fn eligible_for_grab(&self) -> bool {
@@ -241,7 +256,7 @@ impl Monster {
         if !check.accepts(self.monster_defense(attack, false), armor) {
             return Ok(());
         }
-        let fixture = self.display().categories.contains(&24);
+        let fixture = crate::global::object::IsFixture(&self.display().categories);
         // 6DFBB4 把固定物交给风暴的对应类别，6E1740、737222 排除固定物。
         // 5D7F30 的枪尖在绑定后才停止移动，仍需登记这一次受体。
         let fixed = check == GrabCheck::Hittable && fixture && !player.holds_until_release();
@@ -328,7 +343,7 @@ impl Monster {
             MovementDirection::Left
         };
         let [domain, uid] = self.identity();
-        let target = (u32::from(domain) << 16) | u32::from(uid);
+        let target = crate::global::network::GetObjectId([domain, uid]);
         for p in actors {
             let Some(id) = p.runtime.network_identity else {
                 continue;
@@ -347,11 +362,13 @@ impl Monster {
                 p.grab_impact(target, at);
             }
             if held.is_some() {
-                if g.pose.is_none() { facing=p.runtime.resources.facing.opposite(); }
-                if let Some(release)=p.fighter_release() {
-                    g.release=release;
-                    g.mode=p.grab_release_mode();
-                    self.held=Some(g);
+                if g.pose.is_none() {
+                    facing = GetOppositeDirection(GetDirection(&p.runtime.resources));
+                }
+                if let Some(release) = p.fighter_release() {
+                    g.release = release;
+                    g.mode = p.grab_release_mode();
+                    self.held = Some(g);
                 }
             }
             if held.is_some() && let Some(end)=p.grab_landing(target) {
@@ -376,7 +393,9 @@ impl Monster {
                 g.frame = frame;
                 self.held = Some(g);
                 // 5D7F30 对 [fixture] 停止枪尖位移，仍保留 5D7EA0 的致死延迟。
-                if g.deferred_death.is_none() || !self.display().categories.contains(&24) {
+                if g.deferred_death.is_none()
+                    || !crate::global::object::IsFixture(&self.display().categories)
+                {
                     self.position = pos.map(|v| v as f32);
                     self.right = p.held_facing() == MovementDirection::Right;
                 }
@@ -401,12 +420,11 @@ impl Monster {
             }
             let mut foot = self.footprint();
             if let Some(pose) = g.pose {
-                self.animation.rotation = 0.;
+                SetfRotateAngle(&mut self.animation, 0.);
                 foot.position = pose.landing;
                 facing = pose.release_facing.unwrap_or(facing);
             }
-            self.position = map
-                .release_position(foot, 0, g.origin, 200)
+            self.position = crate::global::motion::MoveToNearMovablePos(map, foot, 0, g.origin, 200)
                 .map(|v| v as f32);
             let [phase, push, lift] = g.release;
             self.enter_reaction(State::Damage, vec![facing as i32, phase, g.mode, push, lift], now)?;
@@ -428,7 +446,7 @@ impl Monster {
         let Some(pull)=pull.filter(|_| self.hp>0 && !self.acknowledged && self.held.is_none()) else{self.suction=None;return};
         let f=self.footprint();
         let owner=pull.owner;
-        let fixture=self.display().categories.contains(&24);
+        let fixture=crate::global::object::IsFixture(&self.display().categories);
         let remaining=self.suction.get_or_insert(Suction{owner,fraction:[0.;2]});
         if remaining.owner!=owner { *remaining=Suction{owner,fraction:[0.;2]}; }
         if fixture {return;}

@@ -1,4 +1,10 @@
 //! CNMage 生产者提供的原生物件附加数据；每类在完成原入口验证后接入同一受检入口。
+use crate::global::attack::{
+    GetCurrentAttackeDamageAct, SetCurrentAttackBonusRate, SetCurrentAttackPower,
+    SetCurrentAttackeDamageAct,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::{character::runtime::CharacterRuntime,skill::SkillModifierChain};
 #[cfg(test)]
@@ -28,12 +34,20 @@ pub(super) use flame::{Flame,FlameDefinition};
 
 impl PassiveObject {
     /// 5F4A20 在human armor目标前置回调暂改倒地反应，5F4A60在攻击后置恢复。
-    pub(crate) fn contact_human_armor(&mut self,human:bool,before:bool) {
-        if !human || !(matches!(self.definition.class,factory::Class::LaunchFluorescent)
-            || self.mage_shower.as_ref().is_some_and(|s| !s.finisher)) {return;}
-        if let Some(attack)=&mut self.attack {
-            if before {self.mage_reaction=Some(attack.damage_reaction);attack.damage_reaction=0;}
-            else if let Some(reaction)=self.mage_reaction.take() {attack.damage_reaction=reaction;}
+    pub(crate) fn contact_human_armor(&mut self, human: bool, before: bool) {
+        if !human
+            || !(matches!(self.definition.class, factory::Class::LaunchFluorescent)
+                || self.mage_shower.as_ref().is_some_and(|s| !s.finisher))
+        {
+            return;
+        }
+        if let Some(attack) = &mut self.attack {
+            if before {
+                self.mage_reaction = Some(GetCurrentAttackeDamageAct(attack));
+                SetCurrentAttackeDamageAct(attack, 0);
+            } else if let Some(reaction) = self.mage_reaction.take() {
+                SetCurrentAttackeDamageAct(attack, reaction);
+            }
         }
     }
     /// 94500B 将原附加字节交派生类；来源技能、装备和AI修正共用正式数据读取入口。
@@ -70,26 +84,48 @@ impl PassiveObject {
     }
 
     /// 5F4AA0 先插值百分比和固定伤害，再以原百分比归一化固定值，最后叠元素精通。
-    fn install_fluorescent(&mut self,source:&CharacterRuntime,modifier:&mut SkillModifierChain,data:&[u8])->Result<()> {
-        let mut bytes=dnf_protocol::Reader::new(data);
-        let fraction=i32::from(bytes.u16()?);bytes.finish()?;
-        ensure!((0..=1000).contains(&fraction),"invalid fluorescent charge");
-        let skill=source.skills.skills.get(&17).context("missing fluorescent skill")?;
-        let rank=self.level;
-        let percent=crate::numeric::truncate_i32(crate::random::interpolate_range(
-            skill.damage_data(0,rank,false,Some(modifier)) as f32,
-            skill.damage_data(1,rank,false,Some(modifier)) as f32,fraction,1000));
-        let fixed=crate::numeric::truncate_i32(crate::random::interpolate_range(
-            skill.damage_data(6,rank,true,Some(modifier)) as f32,
-            skill.damage_data(7,rank,true,Some(modifier)) as f32,fraction,1000));
-        ensure!(percent!=0,"invalid fluorescent percentage");
-        let scale=(crate::random::interpolate_range(
-            skill.level_data(4,rank,Some(modifier)) as f32,
-            skill.level_data(5,rank,Some(modifier)) as f32,fraction,1000)*f64::from(0.001_f32)) as f32;
-        let bonus=crate::skill::SkillSource{skills:&source.skills,modifier}.element_mastery(3,17,percent.wrapping_sub(100));
-        let attack=self.attack.as_mut().context("missing fluorescent attack")?;
-        attack.damage_bonus=bonus;
-        attack.damage=(f64::from(fixed as f32)*100./f64::from(percent)) as f32;
+    fn install_fluorescent(
+        &mut self,
+        source: &CharacterRuntime,
+        modifier: &mut SkillModifierChain,
+        data: &[u8],
+    ) -> Result<()> {
+        let mut bytes = dnf_protocol::Reader::new(data);
+        let fraction = i32::from(bytes.u16()?);
+        bytes.finish()?;
+        ensure!((0..=1000).contains(&fraction), "invalid fluorescent charge");
+        let skill = GetSkill(&source.skills, 17).context("missing fluorescent skill")?;
+        let rank = self.level;
+        let percent = GetUniformVelocity(
+            skill.damage_data(0, rank, false, Some(modifier)) as f32,
+            skill.damage_data(1, rank, false, Some(modifier)) as f32,
+            fraction,
+            1000,
+        );
+        let fixed = GetUniformVelocity(
+            skill.damage_data(6, rank, true, Some(modifier)) as f32,
+            skill.damage_data(7, rank, true, Some(modifier)) as f32,
+            fraction,
+            1000,
+        );
+        ensure!(percent != 0, "invalid fluorescent percentage");
+        let scale = (crate::random::interpolate_range(
+            GetLevelData(skill, 4, rank, Some(modifier)) as f32,
+            GetLevelData(skill, 5, rank, Some(modifier)) as f32,
+            fraction,
+            1000,
+        ) * f64::from(0.001_f32)) as f32;
+        let bonus = crate::skill::SkillSource {
+            skills: &source.skills,
+            modifier,
+        }
+        .element_mastery(3, 17, percent.wrapping_sub(100));
+        let attack = self.attack.as_mut().context("missing fluorescent attack")?;
+        SetCurrentAttackBonusRate(attack, bonus);
+        SetCurrentAttackPower(
+            attack,
+            (f64::from(fixed as f32) * 100. / f64::from(percent)) as f32,
+        );
         self.scale_motion(scale)?;
         for layer in &mut self.attached {layer.scale=scale;}
         Ok(())

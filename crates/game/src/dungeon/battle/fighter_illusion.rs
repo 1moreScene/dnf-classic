@@ -1,4 +1,7 @@
 //! CNFighterIllusion DF5F44。16h 仍走房间召唤工厂，附层和独立消失动画各自回收。
+use crate::global::animation::IsEnd;
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetSkill};
 use super::*;
 use crate::{
     jobs::fighter::illusion::{BOMB, MONSTER},
@@ -75,7 +78,7 @@ impl Monster {
             self.hp = 0;
             return Ok(());
         }
-        if self.animation.finished && self.attack_motion.extra.is_none() {
+        if IsEnd(&self.animation) && self.attack_motion.extra.is_none() {
             self.set_extra(1, now, &mut Vec::new())?;
             let glow = self
                 .data
@@ -92,7 +95,7 @@ impl Monster {
         if p.runtime.network_identity != Some(owner) || self.illusion_rank <= 0 {
             return None;
         }
-        let skill = p.runtime.skills.skills.get(&69)?;
+        let skill = GetSkill(&p.runtime.skills, 69)?;
         let m = &mut p.skill_environment.modifier;
         let mut pos = self.position();
         pos[2] += 50;
@@ -103,7 +106,7 @@ impl Monster {
             parameter: skill.damage_data(0, self.illusion_rank, true, Some(m)),
             direction: self.right.into(),
             position: pos.map(|v| v as i16),
-            data: (skill.static_data(0, Some(m)) as u16).to_le_bytes(),
+            data: (GetIntData(skill, 0, Some(m)) as u16).to_le_bytes(),
         })
     }
 
@@ -169,7 +172,7 @@ impl Monster {
         for clip in &data.destroy {
             self.objects
                 .effects
-                .push(clip.independent(now, self.position(), self.right)?);
+                .push(clip.CreateDrawOnlyObject(now, self.position(), self.right)?);
         }
         self.native.sounds.push("KENSIN_DISAPPEAR");
         if let Some(death) = &mut self.death {
@@ -189,7 +192,7 @@ impl Battle {
         packet: StationaryObjectPacket<2>,
         now: i32,
     ) -> Result<bool> {
-        if p.runtime.controlling
+        if IsMyControlObject(&p.runtime)
             || packet.identity[0] != passive_network(seat)
             || packet.identity[1] == u16::MAX
             || p.objects
@@ -224,7 +227,7 @@ impl Battle {
         player: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
-        if !player.runtime.controlling {
+        if !IsMyControlObject(&player.runtime) {
             return Ok(());
         }
         let Some(mut cast) = player.fighter_illusions.cast.take() else {

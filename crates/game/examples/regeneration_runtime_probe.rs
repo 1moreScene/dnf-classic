@@ -106,15 +106,21 @@ fn synchronization() -> Result<Value> {
         trace.push(json!({"elapsed":sender.runtime.elapsed_ms(),"sender":sender.usage.mp,
             "receiver":receiver.usage.mp,"packets":packets,"feedback":receiver.skill_environment.outputs.len()}));
     }
-    // 立即请求也产生同一类型通知，本地接收必须实际消费它而非丢弃。
-    let value = sender.usage.mp.value;
+    // 4BED6A 在请求内完成本体写入。帧尾发布的旧 0D 不得覆盖之后的扣费。
+    let value = sender.usage.mp.getMp();
+    sender.usage.mp.value = 0;
     sender
         .usage
         .mp
-        .request(value, true, &mut sender.skill_environment)?;
+        .sendSetMpPacket(value, true, &mut sender.skill_environment)?;
+    let immediate = sender.usage.mp.getMp();
+    let pending = sender.skill_environment.outputs.iter().filter_map(|output| match output {
+        PlayerSkillOutput::Mp(packet) => Some(packet.value),
+        _ => None,
+    }).collect::<Vec<_>>();
     sender.usage.mp.value = 0;
     sender.apply_local_notifications()?;
-    let local = json!({"mp":sender.usage.mp,"outputs":sender.skill_environment.outputs.len()});
+    let local = json!({"immediate":immediate,"pending":pending,"mp":sender.usage.mp,"outputs":sender.skill_environment.outputs.len()});
     let before = receiver.usage.mp;
     let malformed = receiver.receive_mp_body(&[0; 7]).is_err();
     let wrong = dnf_protocol::peer::MpPacket {

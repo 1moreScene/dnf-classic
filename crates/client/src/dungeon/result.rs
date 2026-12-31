@@ -1,4 +1,6 @@
 //! 42C27F 启动通关评分。时间推进、绘制和 74 的席位确认彼此独立，场景重建不会重领。
+use crate::global::window::SetEnableControl;
+use dnf_game::global::object::GetDuegonIndex;
 use super::*;
 use crate::{
     font::Font,
@@ -55,7 +57,7 @@ struct Actions {
     submitted: Option<u8>,
 }
 
-pub(super) struct ResultWindow {
+pub(crate) struct ResultWindow {
     pub(super) reward: ClearReward,
     layout: dnf_pvf::sd::Document,
     seat: u8,
@@ -295,12 +297,19 @@ impl ResultWindow {
     }
 
     /// 离屏脚本使用和鼠标一致的窗口阶段，时间取自系统时钟组。
-    pub(super) fn stage(&self) -> &'static str {
+    pub(crate) fn stage(&self) -> &'static str {
         match self.elapsed {
             t if t < OPEN => "waiting",
             t if t < RANK => "score",
             t if t < EXPERIENCE => "rank",
             _ if !self.dealing => "experience",
+            _ => crate::global::stage::GetRewardState(self),
+        }
+    }
+
+    /// 发牌后分别由服务器资格、翻牌归属和窗口关闭时钟决定领奖阶段。
+    pub(crate) fn reward_stage(&self) -> &'static str {
+        match self.elapsed {
             _ if self.actions.rights.is_none() => "deal",
             t if t >= self.fade_at() + EPLP_DELAY => "finished",
             _ if self.owners.contains(&self.seat) => "revealed",
@@ -341,7 +350,7 @@ impl DungeonScene {
             return Some((&mut w.actions,w.elapsed));
         }
         let w=self.combat.window.as_mut()?;
-        if w.stage()!="finished" {return None;}
+        if crate::global::stage::GetResultState(w)!="finished" {return None;}
         Some((&mut w.actions,w.elapsed))
     }
 
@@ -372,7 +381,7 @@ impl DungeonScene {
     /// 保存普通重试的地下城和难度，回城重开选图后再次通过入场检查。
     pub(crate) fn retry_request(&self) -> Option<dnf_protocol::dungeon::SelectDungeon> {
         Some(dnf_protocol::dungeon::SelectDungeon {
-            dungeon_index: self.entry.dungeon_index()?,
+            dungeon_index: GetDuegonIndex(&self.entry)?,
             dungeon_difficulty: self.entry.difficulty(),
             mode: 0,
         })
@@ -446,7 +455,7 @@ impl DungeonScene {
                 players[usize::from(member.seat)] = members.get(&member.active.actor_id);
             }
             panel.cards(w, font, players, gold)?;
-        } else if w.stage() == "finished" {
+        } else if crate::global::stage::GetResultState(w) == "finished" {
             panel.eplp(&w.actions, leader)?;
         }
         Ok(())
@@ -703,9 +712,10 @@ impl Panel<'_> {
                 )?,
                 self.assets,
             )?;
-            self.scene.set_disabled(
+            SetEnableControl(
+                self.scene,
                 id,
-                !leader || w.submitted.is_some() || (i < 2 && w.rights != Some(true)),
+                !(!leader || w.submitted.is_some() || (i < 2 && w.rights != Some(true))),
             )?;
         }
         Ok(())

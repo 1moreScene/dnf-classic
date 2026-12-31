@@ -1,9 +1,16 @@
 //! CNMage 的贝亚娜变身、派生动作和斗神意志。31、32 的阶段由控制端提交，两端共用动作入口。
+use crate::global::animation::{GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
+use crate::global::attack::{SetCurrentAttackPower, SetCurrentAttacknUpForce};
+use crate::global::input::{GetKeyxEnable, IsEnterCommand, SetKeyxEnable};
+use crate::global::motion::{GetUniformVelocity, SetZVelocity};
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetPower};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{MageState, chaser::Chasers, learned, load_attack, phase, show};
 use crate::{
     character::{
         StateRequestQueue,
-        action_effects::{FlashScreen, FrameAfterimageParameters, FrameAfterimages},
+        action_effects::{FlashScreen, FrameAfterimageParameters},
         action_entry::{
             ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState,
         },
@@ -26,12 +33,11 @@ use crate::{
     numeric::truncate_i32,
     particle_scene::{GraphicSource, ParticleScene},
     passive_object::{EffectClip, ObjectDefinition, ObjectWorld},
-    random::interpolate_range,
     skill::SkillModifierChain,
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::SkillEffectPacket;
-use dnf_pvf::{Archive, equipment::ChangeStatus};
+use dnf_pvf::Archive;
 use std::sync::Arc;
 
 mod combat;
@@ -40,7 +46,7 @@ mod tests;
 use combat::Swing;
 
 pub(in crate::jobs) const TEANA: i32 = 83;
-const GROOVE: i32 = 84;
+pub(in crate::jobs) const GROOVE: i32 = 84;
 
 /// 74006E 按当前静态列零计算缺少的待机炫纹，只有真正输入技能时才发出提示。
 pub(in crate::jobs) fn missing_chasers(
@@ -48,7 +54,7 @@ pub(in crate::jobs) fn missing_chasers(
     modifier: &mut SkillModifierChain,
     chaser: &Chasers,
 ) -> Result<usize> {
-    let required = usize::try_from(skill.static_data(0, Some(modifier)))?;
+    let required = usize::try_from(GetIntData(skill, 0, Some(modifier)))?;
     Ok(required.saturating_sub(chaser.count()))
 }
 
@@ -97,10 +103,10 @@ pub(in crate::jobs) fn active(r: &CharacterRuntime) -> bool {
 
 /// 72D03B 跳到 72D39C。换装或升级触发的全表刷新同样受变身许可限制。
 pub(in crate::jobs) fn refresh_skills(r: &mut CharacterRuntime) -> Result<()> {
-    if active(r) && r.controlling {
+    if active(r) && IsMyControlObject(r) {
         for (&id, s) in r.skills.skills.range_mut(1..=110) {
             if !matches!(id, 2 | 29 | 37 | 40 | 41 | 89 | 90 | 97 | 103 | 105 | 106) {
-                s.set_enabled_for_state(false, &mut r.checker)?;
+                s.setCommandEnable(false, &mut r.checker)?;
             }
         }
     }
@@ -109,7 +115,7 @@ pub(in crate::jobs) fn refresh_skills(r: &mut CharacterRuntime) -> Result<()> {
 
 /// 743AC8、743C03 都在退出时发送消息零，延迟 S6 恢复受击框。
 fn protect(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
-    let delay = r.skills.skills[&TEANA].static_data(6, Some(m));
+    let delay = GetIntData(&r.skills.skills[&TEANA], 6, Some(m));
     r.start_defense_event(
         crate::character::runtime::DefenseEvent::DisableDamageBox,
         delay,
@@ -127,7 +133,7 @@ impl PlayerCharacter {
         let commands = t.loaded.as_ref()?.commands;
         Some(std::array::from_fn(|i| {
             let remaining = t.ready[i].wrapping_sub(r.resources.now_ms);
-            let enabled = r.checker.commands[commands[i]].enabled && remaining <= 0;
+            let enabled = GetKeyxEnable(&r.checker.commands[commands[i]]) && remaining <= 0;
             ContextCommand {
                 handle: commands[i],
                 path: "character/mage/effect/skillicon.img",
@@ -145,8 +151,8 @@ impl PlayerCharacter {
             return None;
         }
         let time =
-            crate::animation::triangle_phase(self.runtime.elapsed_ms() as u64, 500).ok()? as i32;
-        Some(truncate_i32(interpolate_range(130., 255., time, 500)) as u8)
+            crate::animation::triangle_phase(GetObjectTime(&self.runtime) as u64, 500).ok()? as i32;
+        Some(GetUniformVelocity(130., 255., time, 500) as u8)
     }
 
     /// 755F60 在剩余五秒起调用 4A2510。按挂接自身的时钟往返，AD7F30 末参零只覆盖主体。
@@ -171,7 +177,7 @@ impl PlayerCharacter {
 fn commands(r: &mut CharacterRuntime) -> [usize; 3] {
     [&[4][..], &[2, 3, 4], &[3, 2, 4]].map(|keys| {
         let mut cmd = KeyCommand::new();
-        cmd.enabled = false;
+        SetKeyxEnable(&mut cmd, false);
         cmd.units = keys
             .iter()
             .map(|&key| STKeyCommandUnit {
@@ -244,7 +250,7 @@ fn activate(
 ) -> Result<()> {
     let resources = t.loaded.as_ref().context("missing Bellatrix resources")?;
     let skill = &r.skills.skills[&TEANA];
-    let mut level = |col| skill.level_data(col, skill.level, Some(m));
+    let mut level = |col| GetLevelData(skill, col, skill.level, Some(m));
     t.duration = level(0);
     let scale = skill.registered_rate(2).unwrap_or_else(|| {
         r.attributes
@@ -253,7 +259,7 @@ fn activate(
     });
     let hp = truncate_i32(f64::from(level(1)) * f64::from(scale));
     let defense = skill.scaled_level_data(2, i32::from(r.level), 1, Some(m));
-    let mut level = |col| skill.level_data(col, skill.level, Some(m));
+    let mut level = |col| GetLevelData(skill, col, skill.level, Some(m));
     let changes = [
         (5, defense),
         (32, defense),
@@ -261,13 +267,9 @@ fn activate(
         (11, level(4)),
         (8, level(5)),
     ]
-    .map(|(kind, value)| ChangeStatus {
-        kind,
-        percent: false,
-        value: value as f32,
-    });
-    t.minimum = skill.static_data(5, Some(m));
-    t.cooldown = [2, 3].map(|col| skill.static_data(col, Some(m)));
+    .map(|(kind, value)| crate::global::status::CreateChangeStatus(kind, false, value as f32));
+    t.minimum = GetIntData(skill, 5, Some(m));
+    t.cooldown = [2, 3].map(|col| GetIntData(skill, col, Some(m)));
     t.start = Some(r.resources.now_ms);
     t.ready = [r.resources.now_ms; 2];
     r.common_skills.substitute_hp = Some(hp);
@@ -372,7 +374,7 @@ impl Teana {
             particles: ["", "spiral", "exp", "glass"]
                 .into_iter()
                 .map(|suffix| {
-                    GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("character/mage/effect/particle/bellatrix{suffix}.ptl"),
                     )
@@ -419,12 +421,12 @@ impl Teana {
             if !input.use_skill(TEANA, SkillUseOptions::STANDARD)? {
                 return Ok(true);
             }
-            return Ok(queue.request(
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
                 CharacterState::for_job(MageState::ChangeBellatrix),
                 vec![0],
                 0,
                 true,
-                false,
             ));
         }
         if !basic::ground_skill_allowed(c) {
@@ -433,8 +435,8 @@ impl Teana {
         // 实际键序列优先。两种横扫指令共用第二个按钮，点按不改变人物朝向。
         let handles = resources.commands;
         let tap = input.environment.bindings.take_context_command();
-        let Some(index) = handles.iter().position(|&h| input.checker.commands[h].matched())
-            .or_else(|| handles.iter().position(|&h| Some(h) == tap && input.checker.commands[h].enabled))
+        let Some(index) = handles.iter().position(|&h| IsEnterCommand(&input.checker.commands[h]))
+            .or_else(|| handles.iter().position(|&h| Some(h) == tap && GetKeyxEnable(&input.checker.commands[h])))
         else {
             return Ok(false);
         };
@@ -447,11 +449,17 @@ impl Teana {
             }
             input.environment.play_alert();
             input.environment.signal_cool_time_failure();
-            input.environment.finish_failed_use();
+            input.environment.startCantUseSkillWarning();
             return Ok(true);
         }
         let state = [MageState::BellatrixUpper, MageState::BellatrixSwing][selected];
-        Ok(queue.request(CharacterState::for_job(state), vec![], 1, true, false))
+        Ok(AddSetStatePacketActiveObject(
+            queue,
+            CharacterState::for_job(state),
+            vec![],
+            1,
+            true,
+        ))
     }
 
     /// 743170 职业状态入口。进入变身阶段二后才替换主体，返还阶段一撤销挂接。
@@ -496,20 +504,20 @@ impl Teana {
                 basic::directions(r, [MovementDirection::Stopped; 2])?;
                 let (source, rate) = if stage == 0 {
                     let skill = &r.skills.skills[&TEANA];
-                    self.required = skill.static_data(0, Some(m)).try_into()?;
+                    self.required = GetIntData(skill, 0, Some(m)).try_into()?;
                     let duration = r
                         .resources
                         .motions
                         .body_duration(ActionMotion::Extra, motion)?;
-                    let cast = skill.casting_time(m);
+                    let cast = GetCastTime(skill, m);
                     ensure!(cast > 0, "invalid Bellatrix casting time");
                     r.common_skills.gauge_ms = Some(duration);
                     self.flash = 0;
                     (4, duration as f32 / cast as f32)
                 } else {
                     r.common_skills.gauge_ms = None;
-                    r.physics.set_velocity(2, 0.)?;
-                    r.action.set_gravity(
+                    SetZVelocity(&mut r.physics, 0.)?;
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         0,
                         &mut r.physics,
@@ -517,7 +525,7 @@ impl Teana {
                     )?;
                     (0, 1.)
                 };
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [source; 2],
                     [1000; 2],
                     [rate; 2],
@@ -533,7 +541,10 @@ impl Teana {
                             .current_motion()
                             .context("missing ChangeBellatrix cast")?
                             .1;
-                        chaser.begin_bellatrix(clock.frame_time_ms(clock.clip.frames.len() as i32));
+                        chaser.begin_bellatrix(GetFrameStartTime(
+                            clock,
+                            GetAniFrameNumber(clock) as i32,
+                        ));
                         show(r, fx, first)?;
                         fx.animations[first].inherit_speed(r)?;
                         r.resources.play("WZ_TEANA");
@@ -546,7 +557,10 @@ impl Teana {
                             .current_motion()
                             .context("missing ChangeBellatrix up")?
                             .1;
-                        chaser.gather_bellatrix([clock.frame_time_ms(9), clock.frame_time_ms(11)]);
+                        chaser.gather_bellatrix([
+                            GetFrameStartTime(clock, 9),
+                            GetFrameStartTime(clock, 11),
+                        ]);
                         for i in [1, 2] {
                             show(r, fx, first + i)?;
                         }
@@ -578,7 +592,7 @@ impl Teana {
                     restore(r, chaser);
                     r.damage_box_enabled = true;
                     if let Some(trail) = &mut fx.frame_afterimages {
-                        trail.stop();
+                        trail.endCreateSpectrum();
                     }
                     basic::begin_extra(r, 20, None)?;
                     let mut pos = r.position();
@@ -589,7 +603,7 @@ impl Teana {
                 }
                 CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
                 basic::directions(r, [MovementDirection::Stopped; 2])?;
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [0; 2],
                     [1000; 2],
                     [1.; 2],
@@ -612,22 +626,23 @@ impl Teana {
                 CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
                 let skill = &r.skills.skills[&TEANA];
                 let attack = &mut r.resources.motions.attack;
-                attack.damage = skill.fixed_damage(12 + i as i32 * 2, Some(m)) as f32;
+                SetCurrentAttackPower(attack, GetPower(skill, 12 + i as i32 * 2, Some(m)) as f32);
                 if i == 0 {
-                    attack.lift_up = skill.level_data(13, skill.level, Some(m));
-                    let col =
-                        if r.controlling && r.resources.input_directions[0] == r.resources.facing {
-                            9
-                        } else {
-                            7
-                        };
+                    SetCurrentAttacknUpForce(attack, GetLevelData(skill, 13, skill.level, Some(m)));
+                    let col = if IsMyControlObject(r)
+                        && r.resources.input_directions[0] == GetDirection(&r.resources)
+                    {
+                        9
+                    } else {
+                        7
+                    };
                     basic::decelerate(
                         r,
                         0,
-                        skill.static_data(col, Some(m)),
-                        skill.static_data(col + 1, Some(m)),
+                        GetIntData(skill, col, Some(m)),
+                        GetIntData(skill, col + 1, Some(m)),
                     )?;
-                    basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+                    basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
                     r.resources.play("WZ_TEANA_FLY_ATK");
                     r.resources.play("TEANA_FLYATK");
                 } else {
@@ -636,7 +651,7 @@ impl Teana {
                     r.resources.play("WZ_TEANA_WIDE_ATK");
                     r.resources.play("DRAWING_SWORD");
                 }
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [3; 2],
                     [1000; 2],
                     [1.; 2],
@@ -661,17 +676,20 @@ impl Teana {
         let Some(resources) = &self.loaded else {
             return Ok(());
         };
-        let enabled = active(r) && r.controlling && !r.hp.dead;
+        let enabled = active(r) && IsMyControlObject(r) && !r.hp.dead;
         for handle in resources.commands {
             let cmd = &mut r.checker.commands[handle];
-            cmd.enabled = enabled
-                && matches!(
-                    r.action.state,
-                    CharacterState::Standing
-                        | CharacterState::Running
-                        | CharacterState::NormalAttack
-                );
-            if !cmd.enabled {
+            SetKeyxEnable(
+                cmd,
+                enabled
+                    && matches!(
+                        GetState(&r.action),
+                        CharacterState::Standing
+                            | CharacterState::Running
+                            | CharacterState::NormalAttack
+                    ),
+            );
+            if !GetKeyxEnable(cmd) {
                 cmd.state = 0;
             }
         }
@@ -693,7 +711,7 @@ impl Teana {
             restore(r, chaser);
             r.damage_box_enabled = true;
             if let Some(trail) = &mut fx.frame_afterimages {
-                trail.stop();
+                trail.endCreateSpectrum();
             }
         }
     }
@@ -706,7 +724,7 @@ impl Teana {
         fx: &mut PlayerEffects,
         chaser: &mut Chasers,
     ) -> Result<()> {
-        if r.action.state == CharacterState::Dead || r.hp.dead {
+        if GetState(&r.action) == CharacterState::Dead || r.hp.dead {
             self.clear(r, fx, chaser)?;
             return Ok(());
         }
@@ -714,7 +732,7 @@ impl Teana {
             return Ok(());
         };
         let first = resources.first;
-        let state = r.action.state;
+        let state = GetState(&r.action);
         let branch = state.job::<MageState>();
         if branch != Some(MageState::ChangeBellatrix)
             && let Some(stage) = self.change.take()
@@ -727,7 +745,7 @@ impl Teana {
             }
             r.common_skills.gauge_ms = None;
             if stage > 0 {
-                r.action.set_gravity(
+                r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,
@@ -757,7 +775,7 @@ impl Teana {
         self.second_hit = false;
         if active(r) {
             let slot = match state {
-                CharacterState::NormalAttack => Some(usize::try_from(r.action.attack_index)?),
+                CharacterState::NormalAttack => Some(usize::try_from(r.action.getAttackIndex())?),
                 CharacterState::DashAttack => Some(3),
                 CharacterState::JumpAttack => Some(4),
                 _ => None,
@@ -771,9 +789,11 @@ impl Teana {
                 let attack = resources.attacks[[0, 1, 2, 4, 3][slot]];
                 r.resources.install_attack_info(Some(attack))?;
                 let skill = &r.skills.skills[&TEANA];
-                r.resources.motions.attack.damage =
-                    skill.fixed_damage(6 + slot as i32, Some(m)) as f32;
-                r.movement.set_rates(
+                SetCurrentAttackPower(
+                    &mut r.resources.motions.attack,
+                    GetPower(skill, 6 + slot as i32, Some(m)) as f32,
+                );
+                r.movement.SetStaticSpeedInfo(
                     [if slot < 3 { 3 } else { 1 }, 3],
                     [1000; 2],
                     [1.; 2],
@@ -794,16 +814,16 @@ impl Teana {
                         .current_motion()
                         .context("missing Bellatrix dash")?
                         .1;
-                    let start = clock.frame_time_ms(2);
-                    let count = skill.static_data(1, Some(m));
+                    let start = GetFrameStartTime(clock, 2);
+                    let count = GetIntData(skill, 1, Some(m));
                     ensure!(count > 0, "invalid Bellatrix dash count");
                     let mut timer = IntervalTimer::new(
-                        (clock.frame_time_ms(6) - start) / count,
+                        (GetFrameStartTime(clock, 6) - start) / count,
                         count - 1,
                         false,
                         false,
                     );
-                    timer.start(start);
+                    timer.resetInstant(start);
                     self.dash = Some(timer);
                     r.resources.sound_at_frame(2, "CHASERP_SWING");
                 } else {
@@ -819,7 +839,7 @@ impl Teana {
     /// 7468E0…74697C 三档的间隔分别为关闭、100、50 毫秒，5BA570 按动作快照取样。
     fn afterimages(&self, fx: &mut PlayerEffects) {
         if self.quality > 0 {
-            fx.frame_afterimages = Some(FrameAfterimages::new(FrameAfterimageParameters {
+            fx.frame_afterimages = Some(crate::global::animation::SetParameterOcularSpectrum(FrameAfterimageParameters {
                 duration: 500,
                 interval: if self.quality == 1 { 100 } else { 50 },
                 rgb_ms: 500,
@@ -853,16 +873,16 @@ impl Teana {
         } else {
             (resources.heights[1], 0, 3)
         };
-        r.physics.axes[2].position = truncate_i32(interpolate_range(
+        r.physics.axes[2].position = GetUniformVelocity(
             from as f32,
             to as f32,
             elapsed,
-            clock.frame_time_ms(last),
-        )) as f32;
+            GetFrameStartTime(clock, last),
+        ) as f32;
         let point = r.position();
         if self.flash == 2 && (stage == 2 || frame >= 12) {
             // 73D53E → 600F60 的前两个参数 80、100 是视口尺寸。其后才是三个时段。
-            fx.flashes.push(FlashScreen {
+            crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
                 origin: point,
                 start: now,
                 spans: [150, 0, 150],
@@ -876,18 +896,18 @@ impl Teana {
             if self.flash < 2 && frame >= [2, 4][self.flash] {
                 world
                     .effects
-                    .push(resources.flashes[self.flash].independent(
+                    .push(resources.flashes[self.flash].CreateDrawOnlyObject(
                         now,
                         point,
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                     )?);
                 self.flash += 1;
             }
         } else if frame >= 3 && self.flash < 4 {
-            let mut ring = resources.flashes[2].independent(
+            let mut ring = resources.flashes[2].CreateDrawOnlyObject(
                 now,
                 point,
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
             )?;
             ring.ground = true;
             world.effects.push(ring);
@@ -937,11 +957,11 @@ impl Teana {
         world: &mut ObjectWorld,
         chaser: &mut Chasers,
     ) -> Result<()> {
-        if r.hp.dead || r.action.state == CharacterState::Dead {
+        if r.hp.dead || GetState(&r.action) == CharacterState::Dead {
             self.clear(r, fx, chaser)?;
             return Ok(());
         }
-        if r.controlling && (self.groove != 0 || learned(r, GROOVE)) {
+        if IsMyControlObject(r) && (self.groove != 0 || learned(r, GROOVE)) {
             self.update_combo(r, m, chaser.combo_count())?;
         }
         let Some(t) = &self.loaded else { return Ok(()) };
@@ -950,18 +970,18 @@ impl Teana {
             return Ok(());
         };
         let elapsed = clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms());
-        let frame = clock.frame.unwrap_or_default() as i32;
-        let finished = clock.finished;
-        let state = r.action.state;
+        let frame = GetAnimationFrameIndex(clock).unwrap_or_default() as i32;
+        let finished = IsEnd(clock);
+        let state = GetState(&r.action);
         if state.job::<MageState>() != Some(MageState::BellatrixSwing) {
             self.swing.flush(t, r, m, world)?;
         }
         if self.returning == Some(1) && self.flash == 4 {
             self.flash = 5;
-            world.effects.push(t.flashes[3].independent(
+            world.effects.push(t.flashes[3].CreateDrawOnlyObject(
                 now,
                 r.position(),
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
             )?);
         }
         if self.start.is_none()
@@ -972,7 +992,7 @@ impl Teana {
             return Ok(());
         }
         let return_ms = t.return_ms;
-        self.floor(r, fx, frame, now.wrapping_sub(r.resources.state_started_ms))?;
+        self.floor(r, fx, frame, r.resources.GetStateTimer())?;
         if let Some(stage) = self.change {
             if stage > 0 {
                 self.change_frame(r, world, fx, stage, frame, elapsed)?;
@@ -988,7 +1008,7 @@ impl Teana {
             if stage == 0 {
                 // 73D69F 每次推进 32[0] 调用 +2F4(0)，743BEF 在退出这个阶段时恢复。
                 r.damage_box_enabled = false;
-                if now.wrapping_sub(r.resources.state_started_ms) >= return_ms {
+                if r.resources.GetStateTimer() >= return_ms {
                     phase(r, state, vec![1]);
                 }
             } else if stage == 1 && finished {
@@ -998,25 +1018,25 @@ impl Teana {
             let reset = match state {
                 CharacterState::Standing | CharacterState::Running => {
                     let time = now.wrapping_sub(start);
-                    if r.controlling
+                    if IsMyControlObject(r)
                         && time >= self.minimum
                         && (time >= self.duration || r.common_skills.substitute_hp == Some(0))
                     {
-                        r.queue.request(
+                        AddSetStatePacketActiveObject(
+                            &mut r.queue,
                             CharacterState::for_job(MageState::ReturnBellatrix),
                             vec![0],
                             4,
                             true,
-                            false,
                         );
                     }
                     false
                 }
                 CharacterState::DashAttack => {
-                    self.dash.as_mut().is_some_and(|timer| timer.check(elapsed))
+                    self.dash.as_mut().is_some_and(|timer| timer.isOnEvent(elapsed))
                 }
                 CharacterState::NormalAttack
-                    if r.action.attack_index == 0 && !self.second_hit && frame >= 2 =>
+                    if r.action.getAttackIndex() == 0 && !self.second_hit && frame >= 2 =>
                 {
                     self.second_hit = true;
                     true
@@ -1047,14 +1067,14 @@ impl Teana {
     ) -> Result<()> {
         let Some(t) = &self.loaded else { return Ok(()) };
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         for (i, position) in self.emitters.drain(..) {
             scene.emit_at_position(&t.particles[i], position, right, now);
         }
         if self.change == Some(1)
             && let Some((_, a)) = r.resources.current_motion()
         {
-            let frame = a.frame.unwrap_or(0);
+            let frame = GetAnimationFrameIndex(a).unwrap_or(0);
             let mut position = r.position();
             position[2] += if frame <= 3 { 80 } else { 50 };
             for (i, show) in [
@@ -1089,7 +1109,7 @@ impl Teana {
                 r.resources.stop_sound_group(25);
             }
             if stage > 0 {
-                r.action.set_gravity(
+                r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,

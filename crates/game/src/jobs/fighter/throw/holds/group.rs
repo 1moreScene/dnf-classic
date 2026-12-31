@@ -1,4 +1,8 @@
 //! 6DFC46、6E1778 的目标列表。1A 保存组合身份与抓取类别，移动沿用状态九消费者。
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetPower;
 use super::*;
 use crate::character::grab::Suspension;
 use crate::passive_object::{GraphicObject, GraphicReference};
@@ -7,7 +11,7 @@ use dnf_protocol::peer::SkillEffectPacket;
 impl Run {
     /// 6E1E90 将全部目标写入 +3494，仅 1A 末字节非零的目标进入 6DC200 查询的 +3830。
     fn add_victim(&mut self, id: [u16; 2], pos: [i32; 3], kind: u8) {
-        self.victims.insert(key(id), (pos, kind));
+        self.victims.insert(GetObjectId(id), (pos, kind));
         if kind != 0
             && let Some(targets) = &self.spike_targets
         {
@@ -26,7 +30,7 @@ impl Holds {
     ) {
         if self.run.skill != SPIKE
             || !matches!(self.run.phase, 2 | 3)
-            || r.action.state.job::<FighterState>() != Some(WildCannonSpike)
+            || GetState(&r.action).job::<FighterState>() != Some(WildCannonSpike)
         {
             return;
         }
@@ -35,8 +39,9 @@ impl Holds {
             .spike_targets
             .as_ref()
             .is_some_and(|targets| targets.lock().unwrap().contains(&id));
-        let base = r.skills.skills[&SPIKE].fixed_damage(if area { 3 } else { 2 }, Some(m));
-        r.resources.motions.attack.damage = grappler::power(r, m, base, area, true, false) as f32;
+        let base = GetPower(&r.skills.skills[&SPIKE], if area { 3 } else { 2 }, Some(m));
+        let power = grappler::power(r, m, base, area, true, false) as f32;
+        SetCurrentAttackPower(&mut r.resources.motions.attack, power);
     }
 
     /// 6EEBC0 排除不能抓住的受体，6EED10…6EED89 只在进入状态 24 时按最高受体计算两层的绝对倍率。
@@ -50,7 +55,7 @@ impl Holds {
                 else {
                     return None;
                 };
-                let (_, kind) = self.run.victims.get(&key(id))?;
+                let (_, kind) = self.run.victims.get(&GetObjectId(id))?;
                 (*kind == 0).then_some(body.height)
             })
             .max()
@@ -78,16 +83,16 @@ impl Holds {
             w.effects.push(self.spire_hit.referenced(
                 r.resources.now_ms,
                 [x, pos[1], z],
-                r.hit_direction_at(pos[0]).opposite() == MovementDirection::Right,
+                GetOppositeDirection(r.hit_direction_at(pos[0])) == MovementDirection::Right,
                 Some(GraphicReference {
                     object: GraphicObject::Network(id),
                     before: false,
                 }),
             )?);
         }
-        if !r.controlling
+        if !IsMyControlObject(r)
             || kind == GrabKind::Fixture && t.skill == SPIKE
-            || t.victims.contains_key(&key(id))
+            || t.victims.contains_key(&GetObjectId(id))
         {
             return Ok(true);
         }
@@ -97,7 +102,8 @@ impl Holds {
             kind as u8
         };
         if t.skill == SPIKE {
-            t.displacement.insert(key(id), Self::spike_offset(r));
+            t.displacement
+                .insert(GetObjectId(id), Self::spike_offset(r));
         }
         t.add_victim(id, pos, kind);
         if let Some(identity) = r.network_identity {
@@ -134,15 +140,15 @@ impl Holds {
         id: [u16; 2],
     ) -> Option<Suspension> {
         let t = &self.run;
-        let &(origin, kind) = t.victims.get(&key(id))?;
+        let &(origin, kind) = t.victims.get(&GetObjectId(id))?;
         let frame = r.resources.motions.motion_snapshot()?.frame;
         let h=w.hold_targets.iter().find(|b|matches!(b.key,crate::action::Key::Character(k)|crate::action::Key::Monster(k) if k==id))?.height;
         let z = (65 - h).max(0);
-        let mut facing = r.resources.facing.opposite();
+        let mut facing = GetOppositeDirection(GetDirection(&r.resources));
         let offset = match (t.skill, t.phase, kind) {
             (SPIRE, TRY, 0 | 1) => match frame {
                 3 | 4 => {
-                    facing = r.resources.facing;
+                    facing = GetDirection(&r.resources);
                     [
                         if frame == 3 { 0 } else { -60 },
                         if frame == 3 { -1 } else { 1 },
@@ -160,14 +166,14 @@ impl Holds {
                     [55 - n, -1, 25 + n]
                 }
                 5 => {
-                    facing = r.resources.facing;
+                    facing = GetDirection(&r.resources);
                     [15, -1, -6]
                 }
                 4 | 6 => [-4, -1, -6],
                 _ => return None,
             },
             (SPIKE, TRY | 1 | 2, _) => {
-                let [x, y] = t.displacement[&key(id)];
+                let [x, y] = t.displacement[&GetObjectId(id)];
                 if t.phase == TRY {
                     let n = ((100 - h).max(0) as f32 * f32::from_bits(0x3eb50bf3)) as i32;
                     [x - 20 + n, y - 1, -20 - n]
@@ -216,7 +222,7 @@ impl Holds {
             targets
                 .lock()
                 .unwrap()
-                .retain(|&id| self.run.victims.contains_key(&key(id)));
+                .retain(|&id| self.run.victims.contains_key(&GetObjectId(id)));
         }
         self.run
             .displacement
@@ -259,14 +265,14 @@ impl PlayerCharacter {
         let Some(f) = &mut self.fighter else {
             return Ok(());
         };
-        if self.runtime.action.state.job::<FighterState>() == Some(TryGrab)
+        if GetState(&self.runtime.action).job::<FighterState>() == Some(TryGrab)
             && f.suplex.trying()
-            && matches!(self.runtime.action.current_attack_skill, ID | THROW)
+            && matches!(self.runtime.action.getCurrentSkillIndex(), ID | THROW)
         {
             f.suplex.holds.try_cannon(
                 &mut self.runtime,
                 &mut self.skill_environment.modifier,
-                key(id),
+                GetObjectId(id),
                 pos,
             );
             return Ok(());
@@ -298,7 +304,7 @@ impl PlayerCharacter {
         };
         let r = &self.runtime;
         let t = &mut f.suplex.holds.run;
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || r.network_identity != Some(p.identity)
             || t.skill != i32::from(p.skill)
@@ -310,7 +316,7 @@ impl PlayerCharacter {
         let id = [u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d])];
         if id == p.identity
             || kind > if t.skill == SPIRE { 2 } else { 1 }
-            || t.victims.contains_key(&key(id))
+            || t.victims.contains_key(&GetObjectId(id))
         {
             return false;
         }
@@ -335,7 +341,7 @@ impl PlayerCharacter {
         }
         if t.skill == SPIKE {
             t.displacement
-                .insert(key(id), Holds::spike_offset(&mut self.runtime));
+                .insert(GetObjectId(id), Holds::spike_offset(&mut self.runtime));
         }
         t.add_victim(id, v.position, kind);
         true

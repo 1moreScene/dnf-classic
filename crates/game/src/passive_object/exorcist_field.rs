@@ -1,8 +1,10 @@
 //! 76620C、778749 的 15h 定点对象，受体和父子关系由每个物件自己维护。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
 use super::*;
 use crate::{
     character::{
-        equipment_effects::{AuraActor, AuraChanges, AuraSource, CNRDAuraModule, object_distance},
+        equipment_effects::{AuraActor, AuraChanges, AuraSource, CNRDAuraModule},
         player_skill_environment::PlayerSkillEnvironment,
         runtime::CharacterRuntime,
     },
@@ -65,80 +67,84 @@ impl PriestFields {
         env: &mut PlayerSkillEnvironment,
         skill: i32,
     ) -> Result<Delivery> {
-        let s = r
-            .skills
-            .skills
-            .get(&skill)
+        let s = GetSkill(&r.skills, skill)
             .filter(|s| s.level > 0)
             .context("missing Priest field skill")?;
         let m = &mut env.modifier;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let mut bytes = Vec::new();
         let word = |out: &mut Vec<u8>, v: i32| out.extend((v as u16).to_le_bytes());
         let (index, parameter, direction) = match skill {
             39 => {
-                word(&mut bytes, s.static_data(1, Some(m)));
-                bytes.extend(s.level_data(4, s.level, Some(m)).to_le_bytes());
+                word(&mut bytes, GetIntData(s, 1, Some(m)));
+                bytes.extend(GetLevelData(s, 4, s.level, Some(m)).to_le_bytes());
                 for c in 1..=3 {
-                    word(&mut bytes, s.level_data(c, s.level, Some(m)));
+                    word(&mut bytes, GetLevelData(s, c, s.level, Some(m)));
                 }
                 for c in 2..=4 {
-                    bytes.push(s.static_data(c, Some(m)) as u8);
+                    bytes.push(GetIntData(s, c, Some(m)) as u8);
                 }
                 (
                     OPPRESSION,
-                    s.level_data(0, s.level, Some(m)),
+                    GetLevelData(s, 0, s.level, Some(m)),
                     ObjectDirection::Neutral,
                 )
             }
             40 => {
-                word(&mut bytes, s.static_data(1, Some(m)));
-                bytes.extend(s.level_data(3, s.level, Some(m)).to_le_bytes());
+                word(&mut bytes, GetIntData(s, 1, Some(m)));
+                bytes.extend(GetLevelData(s, 3, s.level, Some(m)).to_le_bytes());
                 for c in 2..=3 {
-                    word(&mut bytes, s.static_data(c, Some(m)));
+                    word(&mut bytes, GetIntData(s, c, Some(m)));
                 }
-                word(&mut bytes, s.attack_percent(1, Some(m)).wrapping_sub(100));
-                bytes.push(s.level_data(2, s.level, Some(m)) as u8);
-                (THUNDER, s.level_data(0, s.level, Some(m)), right.into())
+                word(
+                    &mut bytes,
+                    GetAttackBonusRate(s, 1, Some(m)).wrapping_sub(100),
+                );
+                bytes.push(GetLevelData(s, 2, s.level, Some(m)) as u8);
+                (THUNDER, GetLevelData(s, 0, s.level, Some(m)), right.into())
             }
             69 => {
                 for c in 1..=5 {
-                    word(&mut bytes, s.static_data(c, Some(m)));
+                    word(&mut bytes, GetIntData(s, c, Some(m)));
                 }
                 for c in 6..=10 {
-                    bytes.push(s.static_data(c, Some(m)) as u8);
+                    bytes.push(GetIntData(s, c, Some(m)) as u8);
                 }
-                bytes.push((s.static_data(11, Some(m)) / 3) as u8);
-                bytes.extend(s.level_data(0, s.level, Some(m)).to_le_bytes());
+                bytes.push((GetIntData(s, 11, Some(m)) / 3) as u8);
+                bytes.extend(GetLevelData(s, 0, s.level, Some(m)).to_le_bytes());
                 for c in [1, 3] {
-                    word(&mut bytes, s.level_data(c, s.level, Some(m)));
+                    word(&mut bytes, GetLevelData(s, c, s.level, Some(m)));
                 }
                 for c in [4, 5] {
-                    let base = s.level_data(c, s.level, Some(m)) as f32;
+                    let base = GetLevelData(s, c, s.level, Some(m)) as f32;
                     let value =
                         crate::numeric::truncate_i32(f64::from(base) * r.attributes.scaling(1));
                     bytes.extend(value.to_le_bytes());
                 }
                 (
                     HYUNMOO,
-                    s.level_data(2, s.level, Some(m)),
+                    GetLevelData(s, 2, s.level, Some(m)),
                     ObjectDirection::Neutral,
                 )
             }
             70 => {
                 for c in 2..=5 {
-                    word(&mut bytes, s.static_data(c, Some(m)));
+                    word(&mut bytes, GetIntData(s, c, Some(m)));
                 }
-                bytes.push(s.static_data(6, Some(m)) as u8);
+                bytes.push(GetIntData(s, 6, Some(m)) as u8);
                 for c in 7..=13 {
-                    word(&mut bytes, s.static_data(c, Some(m)));
+                    word(&mut bytes, GetIntData(s, c, Some(m)));
                 }
-                bytes.extend(s.level_data(0, s.level, Some(m)).to_le_bytes());
-                word(&mut bytes, s.level_data(2, s.level, Some(m)));
-                bytes.extend(s.attack_percent(3, Some(m)).wrapping_sub(100).to_le_bytes());
+                bytes.extend(GetLevelData(s, 0, s.level, Some(m)).to_le_bytes());
+                word(&mut bytes, GetLevelData(s, 2, s.level, Some(m)));
+                bytes.extend(
+                    GetAttackBonusRate(s, 3, Some(m))
+                        .wrapping_sub(100)
+                        .to_le_bytes(),
+                );
                 (
                     BAEKHO,
-                    s.level_data(1, s.level, Some(m)),
+                    GetLevelData(s, 1, s.level, Some(m)),
                     ObjectDirection::Neutral,
                 )
             }
@@ -236,7 +242,7 @@ impl PriestFields {
 
     /// 771CDF 的第二段进入即允许接收 15h，动画第二帧晚到不能再授予第二次创建许可。
     pub(crate) fn expect_talisman(&mut self, r: &CharacterRuntime, skill: i32) {
-        self.expected = (!r.controlling && matches!(skill, 39 | 40)).then_some(skill);
+        self.expected = (!IsMyControlObject(r) && matches!(skill, 39 | 40)).then_some(skill);
     }
 
     /// 施放者在出手点请求创建，式神在双方同一个 [1] 施法状态提交。
@@ -247,7 +253,7 @@ impl PriestFields {
         w: &mut ObjectWorld,
         skill: i32,
     ) -> Result<()> {
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             if matches!(skill, 69 | 70) {
                 self.expected = Some(skill);
             }
@@ -272,7 +278,7 @@ impl PriestFields {
     fn create(&self, w: &mut ObjectWorld, d: Delivery, now: i32, control: bool) -> Result<()> {
         let res = self.sources[&d.packet.index].clone();
         let instance = Field::read(res.clone(), &d, now)?;
-        w.spawn_skill_stationary_with(res.def.clone(), d.packet, d.bytes, now, control, |o, _| {
+        crate::global::projectile::SendCreatePassiveObjectPacket(w, res.def.clone(), d.packet, d.bytes, now, control, |o, _| {
             o.hp = Some(instance.max_hp);
             o.attack_enabled = false;
             o.additional.priest_field = Some(Box::new(instance));
@@ -296,7 +302,7 @@ impl PassiveObject {
 impl PlayerCharacter {
     /// 944CEE 核实施法者、控制席和创建参数，位置使用控制端量化值，禁止重放。
     pub fn receive_priest_field(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
-        if self.runtime.controlling {
+        if IsMyControlObject(&self.runtime) {
             return Ok(false);
         }
         let Some(ex) = self.exorcist.as_mut() else {
@@ -395,11 +401,7 @@ enum Mode {
 
 /// 能力行种类及百分比位来自对应的范围附加回调。
 fn change(kind: i32, percent: bool, value: f32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        percent,
-        value,
-    }
+    crate::global::status::CreateChangeStatus(kind, percent, value)
 }
 
 impl Field {

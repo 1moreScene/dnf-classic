@@ -1,4 +1,8 @@
 //! CNHalloweenBuster及CNHalloweenBusterSub的来源参数、落地后继和公共图形发射器。
+use crate::global::animation::IsEnd;
+use crate::global::attack::GetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::particle_scene::{GraphicSource,MotionEmitter};
 
@@ -17,9 +21,9 @@ impl HalloweenDefinition {
 impl HalloweenSubDefinition {
     /// 695550使用同一三份公共爆炸PTL，首个OBJ主体继续作为实际碰撞消费者。
     pub(in crate::passive_object) fn load(pvf:&Archive)->Result<Arc<Self>> {
-        Ok(Arc::new(Self{particles:[GraphicSource::load(pvf,"passiveobject/common/particle/shootingstarexpsmoke.ptl")?,
-            GraphicSource::load(pvf,"passiveobject/common/particle/shootingstarexp.ptl")?,
-            GraphicSource::load(pvf,"passiveobject/common/particle/shootingstarexpetc.ptl")?]}))
+        Ok(Arc::new(Self{particles:[crate::global::particle::CreateParticleCreater(pvf,"passiveobject/common/particle/shootingstarexpsmoke.ptl")?,
+            crate::global::particle::CreateParticleCreater(pvf,"passiveobject/common/particle/shootingstarexp.ptl")?,
+            crate::global::particle::CreateParticleCreater(pvf,"passiveobject/common/particle/shootingstarexpetc.ptl")?]}))
     }
 }
 impl PassiveObject {
@@ -29,12 +33,12 @@ impl PassiveObject {
             factory::Class::HalloweenBuster(definition)=>{
                 for layer in &definition.layers {self.attached.push(layer.start(self.motion.spawn.at,0.)?);}
                 let mut stream=MotionEmitter::new(&definition.fire,self.position(),1.,self.motion.spawn.at.wrapping_sub(500));
-                stream.enabled=false;self.motion_emitters.push(stream);
+                stream.enabled=false;crate::global::particle::AddParticleObject(stream, &mut self.motion_emitters);
             }
             factory::Class::HalloweenBusterSub(definition)=>{
                 for source in &definition.particles {
                     let mut stream=MotionEmitter::new(source,self.position(),1.,self.motion.spawn.at);
-                    stream.enabled=false;self.motion_emitters.push(stream);
+                    stream.enabled=false;crate::global::particle::AddParticleObject(stream, &mut self.motion_emitters);
                 }
             }
             _=>return Ok(()),
@@ -45,17 +49,17 @@ impl PassiveObject {
     pub(in crate::passive_object) fn install_halloween(&mut self,source:&CharacterRuntime,modifier:&mut SkillModifierChain,data:&[u8])->Result<()> {
         let mut r=dnf_protocol::Reader::new(data);let fraction=r.u16()?;r.finish()?;
         ensure!(fraction<=1000,"invalid Halloween charge");
-        let skill=source.skills.skills.get(&27).context("missing Halloween skill")?;let rank=self.level;
+        let skill=GetSkill(&source.skills, 27).context("missing Halloween skill")?;let rank=self.level;
         let sub=matches!(self.definition.class,factory::Class::HalloweenBusterSub(_));
         let column=if sub {2}else{0};
-        let percent=crate::numeric::truncate_i32(crate::random::interpolate_range(skill.damage_data(column,rank,false,Some(modifier)) as f32,
-            skill.damage_data(column+1,rank,false,Some(modifier)) as f32,fraction.into(),1000));
+        let percent=GetUniformVelocity(skill.damage_data(column,rank,false,Some(modifier)) as f32,
+            skill.damage_data(column+1,rank,false,Some(modifier)) as f32,fraction.into(),1000);
         let scale_column=if sub {6}else{4};
-        let scale=crate::random::interpolate_range(skill.level_data(scale_column,rank,Some(modifier)) as f32,
-            skill.level_data(scale_column+1,rank,Some(modifier)) as f32,fraction.into(),1000);
+        let scale=crate::random::interpolate_range(GetLevelData(skill, scale_column,rank,Some(modifier)) as f32,
+            GetLevelData(skill, scale_column+1,rank,Some(modifier)) as f32,fraction.into(),1000);
         let scale=if sub {crate::numeric::truncate_i32(scale) as f64}else{scale};
         let scale=(scale*f64::from(0.001_f32)) as f32;
-        let initial=self.attack.as_ref().map_or(0,|a|a.damage_bonus);
+        let initial=self.attack.as_ref().map_or(0,|a|GetCurrentAttackBonusRate(a));
         let bonus=if sub {percent.wrapping_sub(100)}else{initial.wrapping_add(percent.wrapping_sub(100))};
         let bonus=crate::skill::SkillSource{skills:&source.skills,modifier}.element_mastery(0,27,bonus);
         self.attack.as_mut().context("missing Halloween attack")?.damage_bonus=bonus;
@@ -65,7 +69,7 @@ impl PassiveObject {
                 let mut source=source.as_ref().clone();let doc=source.parameters();
                 for axis in &mut doc.area[..2] {*axis=crate::numeric::truncate_i32(f64::from(*axis as f32)*f64::from(scale));}
                 let mut stream=MotionEmitter::new(&Arc::new(source),self.position(),scale,self.motion.spawn.at);
-                stream.enabled=false;self.motion_emitters.push(stream);
+                stream.enabled=false;crate::global::particle::AddParticleObject(stream, &mut self.motion_emitters);
             }
         }else {
             self.scale_motion(scale)?;for layer in &mut self.attached {layer.scale=scale;}
@@ -87,7 +91,7 @@ impl PassiveObject {
         if matches!(self.definition.class,factory::Class::HalloweenBuster(_)) {
             let position=self.position();
             let scale=self.mage_halloween.as_ref().context("missing Halloween parameters")?.scale;
-            for stream in &mut self.motion_emitters {stream.enabled=position[2]>30;stream.point=position;stream.scale=scale;}
+            for stream in &mut self.motion_emitters {stream.enabled=position[2]>30;crate::global::particle::SetCNRDObjectParticlePos(stream, position);stream.scale=scale;}
             if position[2]<=0 && !self.mage_halloween.as_ref().context("missing Halloween parameters")?.emitted {
                 if !self.remote || self.peer_id.is_none() {
                     self.source_children.push(self.halloween_creation().context("missing Halloween creation")?);
@@ -95,10 +99,15 @@ impl PassiveObject {
                 self.mage_halloween.as_mut().unwrap().emitted=true;
                 self.outputs.push((self.id,position,self.motion.right,Command::Shake([4,400])));self.destroy()?;
             }
-        }else if matches!(self.definition.class,factory::Class::HalloweenBusterSub(_)) {
-            let position=self.position();
-            for stream in &mut self.motion_emitters {stream.enabled=true;stream.point=position;}
-            if self.animation.as_ref().is_some_and(|a|a.finished) {self.destroy()?;}
+        } else if matches!(self.definition.class, factory::Class::HalloweenBusterSub(_)) {
+            let position = self.position();
+            for stream in &mut self.motion_emitters {
+                stream.enabled = true;
+                crate::global::particle::SetCNRDObjectParticlePos(stream, position);
+            }
+            if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
+                self.destroy()?;
+            }
         }
         Ok(())
     }

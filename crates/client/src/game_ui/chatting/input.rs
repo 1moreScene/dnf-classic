@@ -1,4 +1,5 @@
 //! CNRDChatting 的发言编辑框和频道选择。草稿由公共 CNEdit 编辑，通知统一由频道回传。
+use crate::global::window::SetEnableControl;
 use super::{CNRDChatting, IMAGE};
 use crate::{
     assets::Assets,
@@ -160,7 +161,7 @@ impl ChatInput {
                 let [x, y, w, h] = Self::row(index, menu);
                 let hit = CNRDChatting::button(scene, assets, name, [x, y], [-1; 4])?;
                 scene.set_size(hit, [w, h])?;
-                scene.set_disabled(hit, index == 2 && !in_party)?;
+                SetEnableControl(scene, hit, !(index == 2 && !in_party))?;
                 if self.hover == Some(index) {
                     let mark = layout::image(
                         scene,

@@ -43,7 +43,7 @@ fn noirpera_fighter_dash_native_entries() -> Result<()> {
             sent: false,
         })?;
         let r = &actor.runtime;
-        assert_eq!(r.resources.motions.current().unwrap().0.index, 54);
+        assert_eq!(r.resources.motions.getCurrentAnimation().unwrap().0.index, 54);
         assert_eq!(
             r.resources.motions.attack.damage_bonus + 100,
             row["percent"].as_i64().unwrap() as i32,
@@ -171,7 +171,6 @@ fn noirpera_fighter_dash_native_movement() -> Result<()> {
 #[test]
 fn noirpera_fighter_public_hit_pause_attribute() -> Result<()> {
     use crate::{attack::AttackInfo, character::equipment_effects::StatusProjection};
-    use dnf_pvf::equipment::ChangeStatus;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let pvf = Archive::open(
         root.join("dnf-client/Script.pvf"),
@@ -194,11 +193,11 @@ fn noirpera_fighter_public_hit_pause_attribute() -> Result<()> {
         let mut projection = StatusProjection::default();
         projection.sync(
             &mut attributes,
-            vec![ChangeStatus {
-                kind: 30,
-                percent: row["percent"].as_bool().unwrap(),
-                value: row["value"].as_f64().unwrap() as f32,
-            }],
+            vec![crate::global::status::CreateChangeStatus(
+                30,
+                row["percent"].as_bool().unwrap(),
+                row["value"].as_f64().unwrap() as f32,
+            )],
         )?;
         assert_eq!(
             attributes.attack_hit_pause_attribute.to_bits(),
@@ -275,7 +274,7 @@ fn noirpera_fighter_strongfist_native_and_lifecycle() -> Result<()> {
             assert_eq!(actual.value, native["value"].as_f64().unwrap() as f32);
         }
         assert_eq!(changes.len(), 3);
-        let key = actor.runtime.resources.motions.current().unwrap().0;
+        let key = actor.runtime.resources.motions.getCurrentAnimation().unwrap().0;
         assert_eq!(
             actor
                 .runtime
@@ -366,7 +365,7 @@ fn noirpera_fighter_strongfist_native_and_lifecycle() -> Result<()> {
     actor.apply_notifications(None)?;
     assert_eq!(actor.runtime.resources.class_hit_scale, 1.);
     assert!(!actor.runtime.common_skills.active(37));
-    let key = actor.runtime.resources.motions.current().unwrap().0;
+    let key = actor.runtime.resources.motions.getCurrentAnimation().unwrap().0;
     assert_eq!(
         actor
             .runtime
@@ -405,7 +404,7 @@ fn noirpera_fighter_whirl_native_entries()->Result<()> {
         p.runtime.resources.input_directions=[MovementDirection::Stopped;2];
         p.receive_state(&StateRequest {state:CharacterState::for_job(FighterState::WhirlwindKick),arguments:vec![],priority:1,sent:false})?;
         let r=&p.runtime;
-        assert_eq!(r.resources.motions.current().unwrap().0.index,18);
+        assert_eq!(r.resources.motions.getCurrentAnimation().unwrap().0.index,18);
         assert_eq!(r.resources.motions.attack.damage_bonus+100,row["percent"].as_i64().unwrap() as i32);
         assert_eq!(r.physics.axes[2].position,(row["height"].as_i64().unwrap() as f32).max(30.));
         assert_eq!(r.physics.axes[2].velocity,0.);

@@ -1,4 +1,11 @@
 //! 活动角色的资源与动作环境；主体时钟、当前攻击资料和物理入口共用实际实例。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager, SetCurrentAttackeHitStunTime};
+use crate::global::animation::{
+    CurrentAnimationProc, GetCurrentAnimation, GetCurrentFrameIndex, GetCustomAni,
+    GetFrameStartTime,
+};
+use crate::global::attack::SetCurrentAttackInfo;
+use crate::global::object::{GetCastSpeed, GetDirection, GetObjectWeight};
 use super::{
     action_entry::{ActionEntryEnvironment, ActionMotion, ActionSound, CommonActionState},
     character_entry::{CharacterEntryEnvironment, MovementSurface},
@@ -116,6 +123,18 @@ pub struct CharacterResources {
     pub dash_attack_deceleration_frame: i32,
 }
 impl CharacterResources {
+    /// A597 4ED45F、BC3B90 读当前状态已经过的毫秒。命中停顿只调整同一个状态起点。
+    #[allow(non_snake_case)]
+    pub fn GetStateTimer(&self) -> i32 {
+        self.now_ms.wrapping_sub(self.state_started_ms)
+    }
+
+    /// A752 7A7ED0 读取当前职业或变身安装的滑行截止帧。时间由实际动作和攻速计算。
+    #[allow(non_snake_case)]
+    pub(crate) fn GetDashAttackSlideStopFrame(&self) -> i32 {
+        self.dash_attack_deceleration_frame
+    }
+
     /// 原 4DECC0 → 4BEBD0 的公共安装：复制来源、清空历史、补 CHR 缺省并依部位追加装备。
     pub fn install_attack(&mut self, attack: Option<&AttackInfo>) {
         self.motions.install_attack(attack);
@@ -138,12 +157,14 @@ impl CharacterResources {
         }
         // 4DEE82..4DEF06 在 4BEBD0 复制、补 CHR 缺省与装备追加之后，只修正正数停顿。
         // 原 FSUBR 后先写回 f32，再以 x87 的整数乘法和 CRT 向零截断求值。
-        let pause = &mut self.motions.attack.hit_integer;
-        if *pause > 0 {
+        let attack = &mut self.motions.attack;
+        let pause = attack.hit_integer;
+        if pause > 0 {
             let multiplier = 2.0_f32 - self.attack_hit_pause_attribute;
-            *pause = crate::numeric::truncate_i32(f64::from(*pause) * f64::from(multiplier));
+            SetCurrentAttackeHitStunTime(attack, crate::numeric::truncate_i32(f64::from(pause) * f64::from(multiplier)));
         }
-        self.motions.attack.hit_scale=(f64::from(self.motions.attack.hit_scale)*f64::from(self.class_hit_scale)) as f32;
+        let rate = (f64::from(GetAttackInfoHitDelayRateDamager(attack)) * f64::from(self.class_hit_scale)) as f32;
+        SetAttackInfoHitDelayRateDamager(attack, rate);
     }
     /// 4ED0EA…4ED20E 仅在 Waiting 和 Rest 之间切换，不重复重置动作，也不覆盖职业主体。
     pub(crate) fn refresh_waiting(&mut self, clear: bool) -> Result<()> {
@@ -159,14 +180,12 @@ impl CharacterResources {
             (rest, waiting)
         };
         if from != to
-            && self
-                .motions
-                .current()
+            && GetCurrentAnimation(&self.motions)
                 .is_some_and(|(key, _)| self.body_handles[from as usize] == key)
         {
             self.install_body_motion(Some(to))?;
             CharacterEntryEnvironment::reset_body_motion(self)?;
-            self.motions.advance(self.now_ms)?;
+            CurrentAnimationProc(&mut self.motions, self.now_ms)?;
         }
         Ok(())
     }
@@ -286,7 +305,7 @@ impl CharacterResources {
         };
         let mut sounds = std::mem::take(&mut self.frame_sounds);
         sounds.retain(|(frame, sound)| {
-            if body.frame < *frame {
+            if GetCurrentFrameIndex(&body) < *frame {
                 return true;
             }
             match sound {
@@ -327,7 +346,7 @@ impl CharacterResources {
     }
     /// 当前主体只暴露同一时钟，绘制方据此同步装备帧，不另开攻击计时器。
     pub fn current_motion(&self) -> Option<(BodyMotion, &crate::animation::CNRDAnimation)> {
-        self.motions.current()
+        GetCurrentAnimation(&self.motions)
     }
     /// 外部接入方按顺序消费真实动作输出，资源层不伪造声音已播放或特效已绘制。
     pub fn drain_outputs(&mut self) -> Vec<ActionOutput> {
@@ -337,11 +356,12 @@ impl CharacterResources {
 impl MovementEnvironment for CharacterResources {
     /// 原 4C8EB0 按四种来源读取已求值属性。
     fn rate_for_source(&mut self, source: i32) -> i32 {
+        use super::movement_control::RateSource;
         match source {
-            1 => self.attributes.movement_speed,
-            2 => self.attributes.attack_speed,
-            3 => self.attributes.jump_attack_speed,
-            4 => self.attributes.cast_speed,
+            n if n == RateSource::Movement as i32 => self.attributes.movement_speed,
+            n if n == RateSource::Attack as i32 => self.attributes.attack_speed,
+            n if n == RateSource::JumpAttack as i32 => self.attributes.jump_attack_speed,
+            n if n == RateSource::Cast as i32 => GetCastSpeed(&self.attributes),
             _ => 1000,
         }
     }
@@ -370,7 +390,7 @@ impl ActionEntryEnvironment for CharacterResources {
         if let Some((action, extra, _)) = self.attack_motion
             && action == motion
         {
-            let body = self.motions.body_motion(ActionMotion::Extra, extra)?;
+            let body = GetCustomAni(&self.motions, extra)?;
             return self.motion_handle(ActionMotion::Extra, extra).or_else(|| {
                 let id = u32::try_from(self.body_handles.len()).ok()?;
                 self.body_handles.push(body);
@@ -395,7 +415,7 @@ impl ActionEntryEnvironment for CharacterResources {
                     .context("invalid body motion handle")
             })
             .transpose()?;
-        self.motions.select_body(motion)?;
+        self.motions.setCurrentAnimation(motion)?;
         self.motions
             .change_speed(self.animation_percent, self.now_ms)?;
         Ok(())
@@ -410,7 +430,7 @@ impl ActionEntryEnvironment for CharacterResources {
     }
     /// 判断实际选中的主体实例。
     fn has_body_motion(&self) -> bool {
-        self.motions.current().is_some()
+        GetCurrentAnimation(&self.motions).is_some()
     }
     /// 当前资源所有者没有复合实例。
     fn has_compound_motion(&self) -> bool {
@@ -441,7 +461,7 @@ impl ActionEntryEnvironment for CharacterResources {
                     .context("invalid attack info handle")
             })
             .transpose()?;
-        self.install_attack(attack.as_ref());
+        SetCurrentAttackInfo(self, attack.as_ref());
         Ok(())
     }
     /// 属性所有者提供已经求值的逐轴修正。
@@ -454,7 +474,7 @@ impl ActionEntryEnvironment for CharacterResources {
     }
     /// 角色朝向与水平物理方向分别持有。
     fn facing(&mut self) -> MovementDirection {
-        self.facing
+        GetDirection(self)
     }
     /// CHR 跳跃速度及属性修正的实际结果。
     fn jump_speed(&mut self) -> i32 {
@@ -462,7 +482,7 @@ impl ActionEntryEnvironment for CharacterResources {
     }
     /// 当前属性所有者提供的重量。
     fn weight(&mut self) -> i32 {
-        self.attributes.weight
+        GetObjectWeight(&self.attributes)
     }
     /// 复用已逐指令核对的公共重力计算。
     fn gravity_acceleration(&mut self, fixed: bool) -> Result<i32> {
@@ -528,7 +548,8 @@ impl ActionEntryEnvironment for CharacterResources {
         self.outputs.push(ActionOutput::DamageRecovered);
     }
     /// 状态计时器基于当前对象毫秒时钟。
-    fn reset_state_timer(&mut self) {
+    #[allow(non_snake_case)]
+    fn ResetStateTimer(&mut self) {
         self.state_started_ms = self.now_ms;
     }
     /// 没有注册观察者的槽位不产生额外业务；装备和附加效果后续由其自身容器注册。
@@ -564,12 +585,12 @@ impl CharacterEntryEnvironment for CharacterResources {
     }
     /// 使用当前实际速度下的 ANI 帧时间，避免按任意固定时长减速。
     fn dash_attack_deceleration_time(&mut self) -> Result<i32> {
-        Ok(self
-            .motions
-            .current()
-            .context("dash attack body missing")?
-            .1
-            .frame_time_ms(self.dash_attack_deceleration_frame))
+        Ok(GetFrameStartTime(
+            GetCurrentAnimation(&self.motions)
+                .context("dash attack body missing")?
+                .1,
+            self.GetDashAttackSlideStopFrame(),
+        ))
     }
     /// 4EADEA、4F1CB6 装入角色 +2490，+600 → 7A7D10 取出独立 Rest 实例。
     fn scene_waiting_body_motion(&mut self) -> Option<u32> {

@@ -7,7 +7,7 @@ use dnf_protocol::peer::StatusObjectPacket;
 pub(super) fn graphic(pvf: &Archive, id: u16) -> Result<Option<Arc<GraphicSource>>> {
     matches!(id, 50011 | 56415)
         .then(|| {
-            GraphicSource::load(
+            crate::global::particle::CreateParticleCreater(
                 pvf,
                 "passiveobject/common/particle/firemissileparticlefloor.ptl",
             )

@@ -177,7 +177,7 @@ fn witch_powder_ghoul_shortcut() -> Result<()> {
             100,
             0,
         )?;
-        apc.control(party.members[0].unwrap(), local);
+        apc.setMaster(party.members[0].unwrap(), local);
         assert_eq!(apc.player.runtime.skill_input.entries[3], Some(90));
         assert_eq!(apc.player.runtime.skills.skills[&90].level, 15);
         apc.player
@@ -369,7 +369,7 @@ fn witch_enhanced_keyboard() -> Result<()> {
             }
             p.objects.publish_creations(1, &mut published)?;
         }
-        assert!(p.runtime.skills.skills[&100].is_in_cool_time(1400));
+        assert!(p.runtime.skills.skills[&100].isInCoolTime(1400));
         assert_eq!(published.len(), 1);
         let (obj, data) = StationaryObjectPacket::<0>::decode_stationary_data(&published[0].body)?;
         assert_eq!(obj.index, 23043);

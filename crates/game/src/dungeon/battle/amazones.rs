@@ -1,4 +1,6 @@
 //! CNBantuAmazones 和 CNDog 的倒地末帧追击。普通反击仍由 50A220 处理。
+use crate::global::animation::{GetAniFrameNumber, GetAnimationFrameIndex};
+use crate::global::object::GetState;
 use super::*;
 use crate::character::{action_entry::ActionMotion, state::CharacterState};
 
@@ -76,14 +78,15 @@ impl Monster {
         };
         let [x, y, _] = self.position();
         let [tx, ty, _] = p.runtime.position();
-        if p.runtime.action.state != CharacterState::Damage
+        if GetState(&p.runtime.action) != CharacterState::Damage
             || !p
                 .runtime
                 .resources
                 .current_motion()
                 .is_some_and(|(body, ani)| {
                     body.action == ActionMotion::DamageDown
-                        && ani.frame.is_some_and(|i| i + 1 == ani.clip.frames.len())
+                        && GetAnimationFrameIndex(ani)
+                            .is_some_and(|i| i + 1 == GetAniFrameNumber(ani))
                 })
             || x.abs_diff(tx) >= width
             || y.abs_diff(ty) >= depth

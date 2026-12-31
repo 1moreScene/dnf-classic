@@ -1,4 +1,5 @@
 //! 结算和套装选择共用选项列表，订单保留原货号与每个部件的属性编号。
+use crate::global::window::SetEnableControl;
 use super::*;
 
 const ROWS: usize = 4;
@@ -461,7 +462,7 @@ impl Shop {
                     [x, 396],
                     12,
                 )?;
-                scene.set_disabled(id, disabled)?;
+                SetEnableControl(scene, id, !(disabled))?;
             }
             return Ok(());
         }
@@ -574,7 +575,7 @@ impl Shop {
                 assets,
             )?;
             scene.set_text(id, &text, font)?;
-            scene.set_disabled(id, self.busy)?;
+            SetEnableControl(scene, id, !(self.busy))?;
         }
         Ok(())
     }

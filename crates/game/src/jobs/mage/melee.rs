@@ -1,4 +1,19 @@
 //! 741CFF..7420FE 的鞭挞和落花掌。攻击表、蓄力附层和独立命中特效分别管理。
+use crate::global::animation::{
+    AnimationSetPause, CurrentAnimationProc, GetCurrentFrameIndex, ProcAnimation, Rewind,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::attack::{
+    GetCurrentAttackBonusRate, GetCustomAttackInfo, SetCurrentAttackBonusRate,
+    SetCurrentAttackPower, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
+    SetCustomDamageType,
+};
+use crate::global::motion::{GetOppositeDirection, GetUniformVelocity};
+use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{MageState, caster::Caster};
 use crate::{
     attack::AttackInfo,
@@ -99,9 +114,9 @@ fn layer(a: &Archive, effects: &mut PlayerEffects, path: &'static str, now: i32)
 /// 主体速度由 4BC 设置，重新进入起手时重建附层时钟和 73BEEB 覆盖的透明度。
 fn start(r: &CharacterRuntime, effect: &mut EffectAnimation) -> Result<()> {
     let now = r.resources.now_ms;
-    effect.animation.restart(now)?;
+    Rewind(&mut effect.animation, now)?;
     effect.animation.set_speed(r.resources.animation_percent)?;
-    effect.animation.advance(now)?;
+    ProcAnimation(&mut effect.animation, now)?;
     effect.attached = true;
     effect.alpha = None;
     Ok(())
@@ -109,12 +124,7 @@ fn start(r: &CharacterRuntime, effect: &mut EffectAnimation) -> Result<()> {
 
 /// 747C48 和 736C18 共用 43F720，有符号差值通过原有限插值截断。
 fn interpolate(low: i32, high: i32, held: i32, limit: i32) -> i32 {
-    crate::numeric::truncate_i32(crate::random::interpolate_range(
-        low as f32,
-        high as f32,
-        held,
-        limit,
-    ))
+    GetUniformVelocity(low as f32, high as f32, held, limit)
 }
 
 /// 747C48..747D8E 的固定攻击力经浮点除法归一，和 73963E 的整数除法不同。
@@ -126,22 +136,22 @@ fn palm_attack(
     limit: i32,
 ) -> Result<()> {
     let percent = interpolate(
-        s.attack_percent(0, Some(m)),
-        s.attack_percent(1, Some(m)),
+        GetAttackBonusRate(s, 0, Some(m)),
+        GetAttackBonusRate(s, 1, Some(m)),
         held,
         limit,
     );
     let fixed = interpolate(
-        s.fixed_damage(8, Some(m)),
-        s.fixed_damage(9, Some(m)),
+        GetPower(s, 8, Some(m)),
+        GetPower(s, 9, Some(m)),
         held,
         limit,
     );
     ensure!(percent != 0, "zero HandStrike damage ratio");
-    attack.damage_bonus = percent.wrapping_sub(100);
-    attack.damage = fixed as f32 * 100. / percent as f32;
-    attack.push_aside = s.level_data(2, s.level, Some(m));
-    attack.lift_up = s.level_data(3, s.level, Some(m));
+    SetCurrentAttackBonusRate(attack, percent.wrapping_sub(100));
+    SetCurrentAttackPower(attack, fixed as f32 * 100. / percent as f32);
+    SetCurrentAttacknBackForce(attack, GetLevelData(s, 2, s.level, Some(m)));
+    SetCurrentAttacknUpForce(attack, GetLevelData(s, 3, s.level, Some(m)));
     Ok(())
 }
 
@@ -160,7 +170,7 @@ impl Melee {
         caster: &mut Caster,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.palm.is_none() && r.skills.skills.get(&14).is_some_and(|s| s.level > 0) {
+        if self.palm.is_none() && GetSkillLevel(&r.skills, 14) > 0 {
             r.resources.motions.load_extra(a, 4, now)?;
             caster.load_group(a, r, effects, 4)?;
             let body = crate::passive_object::ObjectDefinition::load(a, 23029)?;
@@ -175,14 +185,13 @@ impl Melee {
                     "character/mage/effect/animation/handstrike.ani",
                     now,
                 )?,
-                wall: body
-                    .additional_attack(a, 0)?
+                wall: GetCustomAttackInfo(&body, a, 0)?
                     .context("missing HandStrike wall ATK")?
                     .into(),
                 body: body.into(),
             });
         }
-        if self.whip.is_none() && r.skills.skills.get(&20).is_some_and(|s| s.level > 0) {
+        if self.whip.is_none() && GetSkillLevel(&r.skills, 20) > 0 {
             r.resources.motions.load_extra(a, 5, now)?;
             self.whip = Some(Whip {
                 enemy: r
@@ -208,7 +217,7 @@ impl Melee {
                     now,
                 )?,
                 hit: EffectClip::load(a, "character/mage/effect/animation/whiptomonsterhit.ani")?,
-                power: crate::particle_scene::GraphicSource::load(
+                power: crate::global::particle::CreateParticleCreater(
                     a,
                     "common/commoneffect/particle/attackpowerup.ptl",
                 )?,
@@ -219,7 +228,7 @@ impl Melee {
 
     /// 按住的显示时间从主体到达第七帧算起，已松键的出手段不再接受蓄力。
     pub(in crate::jobs) fn skill_hold(&self, r: &CharacterRuntime) -> Option<SkillHold> {
-        r.skills.skills.get(&14).filter(|s| s.level > 0)?;
+        GetSkill(&r.skills, 14).filter(|s| s.level > 0)?;
         Some(match self.hand {
             Some(Hand::Start) => SkillHold::active(0, self.limit),
             Some(Hand::Charging { start, .. }) => SkillHold::active(
@@ -248,7 +257,13 @@ impl Melee {
                 && !self.keys.held(input, held, res)
             {
                 let elapsed = ChargeTime::elapsed(res).wrapping_sub(start).max(0);
-                return Ok(queue.request(state, vec![1, elapsed], 0, true, false));
+                return Ok(AddSetStatePacketActiveObject(
+                    queue,
+                    state,
+                    vec![1, elapsed],
+                    0,
+                    true,
+                ));
             }
             return Ok(false);
         }
@@ -274,7 +289,7 @@ impl Melee {
     /// 两种起手都停止平面移动，鞭挞取来源 3 的跳跃攻击速度，落花掌取攻击速度并叠加等级列四。
     pub(super) fn stop(r: &mut CharacterRuntime, source: i32, speed: f32) -> Result<()> {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [source; 2],
             [1000; 2],
             [speed; 2],
@@ -299,23 +314,22 @@ impl Melee {
                 ensure!(entry.arguments == [20], "invalid Whip arguments");
                 let w = self.whip.as_ref().context("Whip not loaded")?;
                 basic::begin_motion(r, 5, w.enemy)?;
-                let s = r
-                    .skills
-                    .skills
-                    .get(&20)
+                let s = GetSkill(&r.skills, 20)
                     .filter(|s| s.level > 0)
                     .context("Whip not learned")?;
                 let a = &mut r.resources.motions.attack;
-                let percent = a.damage_bonus.wrapping_add(s.attack_percent(8, Some(m)));
-                let fixed = s.fixed_damage(9, Some(m));
-                a.damage_bonus = percent.wrapping_sub(100);
+                let percent =
+                    GetCurrentAttackBonusRate(a).wrapping_add(GetAttackBonusRate(s, 8, Some(m)));
+                let fixed = GetPower(s, 9, Some(m));
+                SetCurrentAttackBonusRate(a, percent.wrapping_sub(100));
                 a.damage += fixed
                     .wrapping_mul(100)
                     .checked_div(percent)
                     .context("invalid Whip damage ratio")? as f32;
-                a.hit_integer = a
+                let pause = a
                     .hit_integer
-                    .wrapping_add(s.level_data(12, s.level, Some(m)));
+                    .wrapping_add(GetLevelData(s, 12, s.level, Some(m)));
+                crate::global::attack::SetCurrentAttackeHitStunTime(a, pause);
                 Self::stop(r, 3, 1.)?;
                 basic::finish_motion(r, entry)?;
                 start(r, &mut effects.animations[w.swing])?;
@@ -331,8 +345,8 @@ impl Melee {
                     [0, 14] => {
                         basic::begin_extra(r, 4, None)?;
                         let s = &r.skills.skills[&14];
-                        let bonus = s.level_data(4, s.level, Some(m));
-                        self.limit = s.static_data(2, Some(m));
+                        let bonus = GetLevelData(s, 4, s.level, Some(m));
+                        self.limit = GetIntData(s, 2, Some(m));
                         ensure!(self.limit > 0, "invalid HandStrike duration");
                         Self::stop(r, 2, (1. + f64::from(bonus) * f64::from(0.001_f32)) as f32)?;
                         basic::finish_motion(r, entry)?;
@@ -348,25 +362,29 @@ impl Melee {
                         );
                         caster.detach(effects);
                         r.resources.stop_sound_group(17);
-                        let backward = r.controlling
-                            && r.resources.input_directions[0] == r.resources.facing.opposite();
+                        let backward = IsMyControlObject(r)
+                            && r.resources.input_directions[0]
+                                == GetOppositeDirection(GetDirection(&r.resources));
                         basic::begin_motion(r, 4, p.attack)?;
                         let s = &r.skills.skills[&14];
                         palm_attack(&mut r.resources.motions.attack, s, m, held, self.limit)?;
                         let full = held >= self.limit;
-                        let mut speed = s.static_data(0, Some(m));
+                        let mut speed = GetIntData(s, 0, Some(m));
                         if full {
-                            speed = speed.wrapping_add(s.static_data(5, Some(m)));
+                            speed = speed.wrapping_add(GetIntData(s, 5, Some(m)));
                         }
-                        let decel = s.static_data(1, Some(m));
+                        let decel = GetIntData(s, 1, Some(m));
                         if backward {
                             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
                         } else {
                             basic::decelerate(r, 0, speed, decel)?;
                         }
-                        basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+                        basic::directions(
+                            r,
+                            [GetDirection(&r.resources), MovementDirection::Stopped],
+                        )?;
                         if full {
-                            r.resources.motions.set_damage_type_override(Some(1), now)?;
+                            SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                         }
                         r.resources.play("PALM_FLASH");
                         r.resources.play("R_WZ_PALMFLASH");
@@ -374,11 +392,11 @@ impl Melee {
                         basic::finish_motion(r, entry)?;
                         r.resources.motions.set_paused(false, now)?;
                         r.resources.motions.seek_frame(8, now)?;
-                        r.resources.motions.advance(now)?;
+                        CurrentAnimationProc(&mut r.resources.motions, now)?;
                         let fx = &mut effects.animations[p.layer];
-                        fx.animation.set_paused(false, now)?;
-                        fx.animation.seek_to_frame(8, now)?;
-                        fx.animation.advance(now)?;
+                        AnimationSetPause(&mut fx.animation, false, now)?;
+                        SetAnimationCurrentTimeByFrame(&mut fx.animation, 8, now)?;
+                        ProcAnimation(&mut fx.animation, now)?;
                         fx.alpha = None;
                         fx.attached = true;
                         self.hand = Some(Hand::Released { held });
@@ -398,7 +416,7 @@ impl Melee {
         effects: &mut PlayerEffects,
         caster: &Caster,
     ) -> Result<()> {
-        let state = r.action.state.job::<MageState>();
+        let state = GetState(&r.action).job::<MageState>();
         // CNMage 的 24 与 25 也可由碎霸和强袭流星打占用，换主体本身就结束旧附层。
         let motion = r.resources.current_motion().map(|(body, _)| body.index);
         if (state != Some(MageState::Swing) || motion != Some(5))
@@ -417,10 +435,7 @@ impl Melee {
                     caster.detach(effects);
                     r.resources.stop_sound_group(17);
                 }
-                Hand::Released { held } if held >= self.limit => r
-                    .resources
-                    .motions
-                    .set_damage_type_override(None, r.resources.now_ms)?,
+                Hand::Released { held } if held >= self.limit => SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?,
                 _ => {}
             }
         }
@@ -438,9 +453,9 @@ impl Melee {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        match r.action.state.job::<MageState>() {
+        match GetState(&r.action).job::<MageState>() {
             Some(MageState::Swing) => {
-                if snapshot.frame >= 3 && !self.sounded {
+                if GetCurrentFrameIndex(&snapshot) >= 3 && !self.sounded {
                     r.resources.play("LESSON_START");
                     r.resources.play("R_WZ_LESSON_START");
                     self.sounded = true;
@@ -449,11 +464,11 @@ impl Melee {
             Some(MageState::HandStrike) => {
                 let p = self.palm.as_ref().context("HandStrike not loaded")?;
                 let elapsed = ChargeTime::elapsed(&r.resources);
-                if matches!(self.hand, Some(Hand::Start)) && snapshot.frame >= 7 {
+                if matches!(self.hand, Some(Hand::Start)) && GetCurrentFrameIndex(&snapshot) >= 7 {
                     r.resources.motions.set_paused(true, now)?;
                     let fx = &mut effects.animations[p.layer];
-                    fx.animation.seek_to_frame(7, now)?;
-                    fx.animation.set_paused(true, now)?;
+                    SetAnimationCurrentTimeByFrame(&mut fx.animation, 7, now)?;
+                    AnimationSetPause(&mut fx.animation, true, now)?;
                     caster.show_group(r, effects, 4, 0, [0, -106])?;
                     self.hand = Some(Hand::Charging {
                         start: elapsed,
@@ -473,9 +488,8 @@ impl Melee {
             }
             _ => return Ok(()),
         }
-        if snapshot.finished && r.controlling {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if snapshot.finished && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -493,12 +507,12 @@ impl PlayerCharacter {
             return None;
         };
         let p = melee.palm.as_ref()?;
-        let s = self.runtime.skills.skills.get(&14)?;
+        let s = GetSkill(&self.runtime.skills, 14)?;
         let m = &mut self.skill_environment.modifier;
         let mut data = vec![0; 23];
         let full = held >= melee.limit;
         let rebound = if full {
-            [s.static_data(4, Some(m)), s.static_data(3, Some(m)), 15]
+            [GetIntData(s, 4, Some(m)), GetIntData(s, 3, Some(m)), 15]
         } else {
             [0, 0, -1]
         };
@@ -508,14 +522,16 @@ impl PlayerCharacter {
         data[18..22].copy_from_slice(&100000i32.to_le_bytes());
         data[22] = 5;
         let attack = interpolate(
-            s.attack_percent(5, Some(m)) - 100,
-            s.attack_percent(6, Some(m)) - 100,
+            GetAttackBonusRate(s, 5, Some(m)) - 100,
+            GetAttackBonusRate(s, 6, Some(m)) - 100,
             held,
             melee.limit,
         );
         data.extend_from_slice(&(attack as i16).to_le_bytes());
         if full {
-            data.extend_from_slice(&((s.attack_percent(7, Some(m)) - 100) as i16).to_le_bytes());
+            data.extend_from_slice(
+                &((GetAttackBonusRate(s, 7, Some(m)) - 100) as i16).to_le_bytes(),
+            );
         }
         Some(PalmHit {
             definition: p.body.clone(),
@@ -528,36 +544,27 @@ impl PlayerCharacter {
         if self.mage.as_ref()?.battle.exclusive() {
             return None;
         }
-        use dnf_pvf::equipment::ChangeStatus;
         let w = self.mage.as_ref()?.melee.whip.as_ref()?;
-        if self.runtime.action.state.job::<MageState>() != Some(MageState::Swing) {
+        if GetState(&self.runtime.action).job::<MageState>() != Some(MageState::Swing) {
             return None;
         }
-        let s = self.runtime.skills.skills.get(&20)?;
-        let value = |i| s.level_data(i, s.level, None);
+        let s = GetSkill(&self.runtime.skills, 20)?;
+        let value = |i| GetLevelData(s, i, s.level, None);
         let col = if monster { 1 } else { 6 };
         let mut changes = vec![
-            ChangeStatus {
-                kind: 11,
-                percent: false,
-                value: value(col) as f32,
-            },
-            ChangeStatus {
-                kind: 10,
-                percent: false,
-                value: value(col + 1) as f32,
-            },
+            crate::global::status::CreateChangeStatus(11, false, value(col) as f32),
+            crate::global::status::CreateChangeStatus(10, false, value(col + 1) as f32),
         ];
         if monster {
-            changes.extend([0, 1].map(|kind| ChangeStatus {
+            changes.extend([0, 1].map(|kind| crate::global::status::CreateChangeStatus(
                 kind,
-                percent: false,
-                value: value(10 + kind) as f32,
-            }));
+                false,
+                value(10 + kind) as f32,
+            )));
         }
         Some(WhipEffect {
             duration: value(0),
-            limit: s.static_data(i32::from(!monster), None).try_into().ok()?,
+            limit: GetIntData(s, i32::from(!monster), None).try_into().ok()?,
             changes,
             warlike: value(3),
             sight: value(4),
@@ -570,7 +577,7 @@ impl PlayerCharacter {
         if self.mage.as_ref()?.battle.exclusive() {
             return None;
         }
-        if self.runtime.action.state.job::<MageState>() != Some(MageState::Swing) {
+        if GetState(&self.runtime.action).job::<MageState>() != Some(MageState::Swing) {
             return None;
         }
         let w = self.mage.as_ref()?.melee.whip.as_ref()?;
@@ -594,26 +601,26 @@ impl PlayerCharacter {
             return Ok(());
         }
         let r = &self.runtime;
-        match r.action.state.job::<MageState>() {
+        match GetState(&r.action).job::<MageState>() {
             Some(MageState::RandomPierceStrike) => mage.pierce.contact(&mut self.runtime),
             Some(MageState::Swing) => {
                 let clip = &mage.melee.whip.as_ref().context("missing Whip")?.hit;
                 let [x, _, z] = contact.center();
-                self.objects.effects.push(clip.independent(
+                self.objects.effects.push(clip.CreateDrawOnlyObject(
                     r.resources.now_ms,
                     [x, position[1], z],
-                    position[0] < r.position()[0],
+                    position[0] < GetXPos(r),
                 )?);
             }
             Some(MageState::HandStrike)
-                if r.controlling
+                if IsMyControlObject(r)
                     && self.skill_environment.modifier.ai.is_none()
                     && let Some(shake) = r.skills.skills[&14].shake_screen(-1) =>
             {
                 self.objects.outputs.push((
                     0,
                     r.position(),
-                    r.resources.facing == MovementDirection::Right,
+                    GetDirection(&r.resources) == MovementDirection::Right,
                     crate::action::Command::Shake(shake),
                 ));
             }

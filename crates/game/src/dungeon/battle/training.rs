@@ -1,4 +1,5 @@
 //! 单人练习只设置怪物实例。普通 MAP、队伍、召唤物和决斗场不安装这些条件。
+use crate::global::object::{IsBoss, IsNamed};
 use super::*;
 
 impl MapCatalog {
@@ -9,7 +10,7 @@ impl MapCatalog {
             let rows = &map.map.dungeon;
             for row in rows.monsters.iter().chain(&rows.monster_condition) {
                 let kind = map_monster_type(&row.monster_type.kind)?;
-                if crate::combat::is_boss(kind) || crate::combat::is_mob_champion(kind) {
+                if IsBoss(kind) || crate::combat::is_mob_champion(kind) {
                     let rank = types.entry(row.index.try_into()?).or_default();
                     *rank = (*rank).max(kind);
                 }
@@ -19,7 +20,7 @@ impl MapCatalog {
             .monster_resources
             .paths
             .keys()
-            .filter(|&&id| crate::combat::named_monster(id))
+            .filter(|&&id| IsNamed(id))
         {
             types.entry(id.try_into()?).or_insert(0);
         }
@@ -111,7 +112,9 @@ impl Monster {
                 true,
             );
         }
-        self.grab_disabled |= conditions.ungrabbable;
+        if conditions.ungrabbable {
+            crate::global::state::SetGrabable(&mut self.grab_disabled, false);
+        }
         self.hp = (i64::from(self.max_hp()) * i64::from(percent.min(100)) / 100).max(1) as i32;
         self.training = Some(conditions);
     }

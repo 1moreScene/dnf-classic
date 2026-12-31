@@ -1,4 +1,5 @@
 //! 主背包使用结果与 18h。远端只允许本人角色身份，APC 另走控制席位和镜像库存检查。
+use dnf_game::global::object::{GetDirection, IsMyControlObject};
 use super::*;
 use dnf_game::character::{
     equipment_effects::object_in_range, movement::MovementDirection, runtime::CharacterRuntime,
@@ -213,7 +214,8 @@ impl DungeonScene {
                 let id = [passive_network(seat), local.player.objects.allocate_id()?];
                 circle.packet.identity = id;
                 circle.packet.position = r.position().map(|n| n as i16);
-                circle.packet.direction = (r.resources.facing == MovementDirection::Right).into();
+                circle.packet.direction =
+                    (GetDirection(&r.resources) == MovementDirection::Right).into();
                 self.cast_circle(local, circle, now)?;
             }
             return Ok(());
@@ -376,13 +378,14 @@ impl DungeonScene {
             let a = &mut self.combat.battle.apcs[i];
             let Some((user, index, data)) = a.take_item_circle() else { continue };
             let r = &a.player.runtime;
-            if !r.controlling || a.acknowledged || a.unsummoning() || r.hp.dead {
+            if !IsMyControlObject(r) || a.acknowledged || a.unsummoning() || r.hp.dead {
                 continue;
             }
             let mut circle = Circle::new(user, seat, a.team, index, data);
             circle.packet.identity = [passive_network(seat), local.player.objects.allocate_id()?];
             circle.packet.position = r.position().map(|n| n as i16);
-            circle.packet.direction = (r.resources.facing == MovementDirection::Right).into();
+            circle.packet.direction =
+                (GetDirection(&r.resources) == MovementDirection::Right).into();
             self.cast_circle(local, circle, now)?;
         }
         Ok(())

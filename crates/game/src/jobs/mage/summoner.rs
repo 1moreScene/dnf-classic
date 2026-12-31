@@ -1,4 +1,8 @@
 //! 741270 的 15 个召唤入口。先按 7350B0 查数量，再把控制端和接收端共同的声明交给 48024。
+use crate::global::animation::{AnimationProc, CurrentAnimationProc, GetCurrentAnimation};
+use crate::global::object::{GetDirection, GetState};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::MageState;
 use crate::{
     character::{
@@ -96,11 +100,9 @@ fn has_spirits(
 
 /// 741548、73852F 在读取施法时间和持续时间后分别读取灵魂支配 L0 和 L1。
 fn mastery(skills: &SkillCollection, modifier: &mut SkillModifierChain, column: i32) -> i32 {
-    skills
-        .skills
-        .get(&75)
+    GetSkill(skills, 75)
         .filter(|s| s.level > 0)
-        .map_or(0, |s| s.level_data(column, s.level, Some(modifier)))
+        .map_or(0, |s| GetLevelData(s, column, s.level, Some(modifier)))
 }
 
 /// 741270 追加指令优先于召唤条件，不再消耗资源。
@@ -115,11 +117,11 @@ fn check(
     [hp, max]: [i32; 2],
 ) -> Result<Option<i32>, i32> {
     let mut modifier = &env.modifier;
-    let index = s.static_data(2, Some(&mut modifier));
-    let limit = s.level_data(2, s.level, Some(&mut modifier));
+    let index = GetIntData(s, 2, Some(&mut modifier));
+    let limit = GetLevelData(s, 2, s.level, Some(&mut modifier));
     let requirements = [
-        s.static_data(7, Some(&mut modifier)),
-        s.static_data(8, Some(&mut modifier)),
+        GetIntData(s, 7, Some(&mut modifier)),
+        GetIntData(s, 8, Some(&mut modifier)),
     ];
     if count(env, index) >= limit {
         return Err(if LOWER.contains(&index) || index == 904 {
@@ -134,10 +136,7 @@ fn check(
     if s.index != 82 {
         return Ok(None);
     }
-    let spent = s
-        .level_data(4, s.level, Some(&mut modifier))
-        .wrapping_mul(max)
-        / 100;
+    let spent = GetLevelData(s, 4, s.level, Some(&mut modifier)).wrapping_mul(max) / 100;
     if hp <= spent {
         return Err(0xe0f);
     }
@@ -154,7 +153,7 @@ pub(in crate::jobs) fn shortcut(
         return None;
     }
     if !matches!(
-        r.action.state,
+        GetState(&r.action),
         CharacterState::Standing | CharacterState::Running
     ) {
         return Some(SkillShortcut::Disabled);
@@ -183,16 +182,16 @@ pub(super) fn process(
     }
     let env = &mut *input.environment;
     if casillas_sword(id, env) {
-        queue.request(
+        AddSetStatePacketActiveObject(
+            queue,
             CharacterState::for_job(MageState::CasillasSword),
             vec![i32::from(env.facing == MovementDirection::Right)],
             1,
             true,
-            false,
         );
         return Ok(true);
     }
-    let Some(s) = input.skills.skills.get(&id).filter(|s| s.level > 0) else {
+    let Some(s) = GetSkill(input.skills, id).filter(|s| s.level > 0) else {
         return Ok(false);
     };
     let pay = match check(s, env, env.summoner.hp) {
@@ -215,7 +214,7 @@ pub(super) fn process(
         input.static_skill_data(id, 4)?,
         input.static_skill_data(id, 3)?,
     );
-    queue.request(CharacterState::Casting, args.to_vec(), 1, true, false);
+    AddSetStatePacketActiveObject(queue, CharacterState::Casting, args.to_vec(), 1, true);
     Ok(true)
 }
 
@@ -223,10 +222,10 @@ pub(super) fn process(
 pub(super) fn load(pvf: &Archive, r: &mut CharacterRuntime) -> Result<()> {
     let mut pairs = [false; 4];
     for id in SKILLS {
-        let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             continue;
         };
-        let i = usize::try_from(s.static_data(3, None))?;
+        let i = usize::try_from(GetIntData(s, 3, None))?;
         *pairs.get_mut(i).context("invalid summon motion")? = true;
         if id == 82 {
             pairs[1] = true;
@@ -280,14 +279,11 @@ pub(super) fn entered(
 ) -> Result<()> {
     world.skill_circle = None;
     let ready = cast.phase == CastingPhase::Preparing;
-    let s = r
-        .skills
-        .skills
-        .get(&cast.skill)
+    let s = GetSkill(&r.skills, cast.skill)
         .filter(|s| s.level > 0)
         .context("missing summon skill")?;
     ensure!(
-        s.static_data(3, Some(modifier)) == cast.motion as i32,
+        crate::global::skill::GetIntData(s, 3, Some(modifier)) == cast.motion as i32,
         "invalid summon motion"
     );
     if let Some(v) = voice(cast.skill, ready) {
@@ -299,19 +295,18 @@ pub(super) fn entered(
     let Some(owner) = r.network_identity else {
         return Ok(());
     };
-    let index = s.static_data(2, Some(modifier)).try_into()?;
-    let level = s.level_data(0, s.level, Some(modifier));
-    let limit = s.level_data(2, s.level, Some(modifier));
-    let duration = s
-        .level_data(3, s.level, Some(modifier))
+    let index = GetIntData(s, 2, Some(modifier)).try_into()?;
+    let level = GetLevelData(s, 0, s.level, Some(modifier));
+    let limit = GetLevelData(s, 2, s.level, Some(modifier));
+    let duration = GetLevelData(s, 3, s.level, Some(modifier))
         .wrapping_mul(100 + mastery(&r.skills, modifier, 1))
         / 100;
-    let right = r.resources.facing == MovementDirection::Right;
+    let right = GetDirection(&r.resources) == MovementDirection::Right;
     let [x, y, _] = r.position();
-    let style = s.static_data(0, Some(modifier));
-    let span = s.static_data(5, Some(modifier));
+    let style = GetIntData(s, 0, Some(modifier));
+    let span = GetIntData(s, 5, Some(modifier));
     let effect = match style {
-        0 => u8::try_from(s.static_data(1, Some(modifier)) + 1)?,
+        0 => u8::try_from(GetIntData(s, 1, Some(modifier)) + 1)?,
         1 => 0,
         2 => {
             if cast.skill == 82 {
@@ -332,15 +327,15 @@ pub(super) fn entered(
         y,
         0,
     ];
-    let link = u8::from(s.static_data(6, Some(modifier)) == 1);
+    let link = u8::from(GetIntData(s, 6, Some(modifier)) == 1);
     world.skill_circle = Some(SkillCircle {
         skill: cast.skill,
         effect,
-        count: s.level_data(1, s.level, Some(modifier)),
+        count: GetLevelData(s, 1, s.level, Some(modifier)),
         diameter: if style == 0 { span } else { 0 },
         costs: [
-            s.static_data(7, Some(modifier)),
-            s.static_data(8, Some(modifier)),
+            GetIntData(s, 7, Some(modifier)),
+            GetIntData(s, 8, Some(modifier)),
         ],
         request: SummonRequest {
             owner,
@@ -356,7 +351,7 @@ pub(super) fn entered(
             flags: [link, 2, s.level.try_into()?],
             duration,
         },
-        attack: std::array::from_fn(|i| s.level_data(i as i32 + 4, s.level, Some(modifier))),
+        attack: std::array::from_fn(|i| GetLevelData(s, i as i32 + 4, s.level, Some(modifier))),
     });
     Ok(())
 }
@@ -372,7 +367,7 @@ pub(super) fn spirit_effects(
 ) -> Result<()> {
     ensure!(!templates.spirit.is_empty(), "missing spirit effects");
     for clip in &templates.spirit {
-        let mut graphic = clip.independent(now, position, right)?;
+        let mut graphic = clip.CreateDrawOnlyObject(now, position, right)?;
         graphic.ground = true;
         graphic.scale = span as f32 * (1.0 / 530.0);
         world.effects.push(graphic);
@@ -397,18 +392,18 @@ pub(super) fn enter_command(
         .motions
         .body_motion(ActionMotion::ThrowPrepare, 1)
         .context("missing command motion")?;
-    r.character.begin_common_entry(r.action.state, res);
+    r.character.begin_common_entry(GetState(&r.action), res);
     r.action.begin_common_entry(res);
     res.install_attack_info(None)?;
-    res.motions.select_body(Some(body))?;
+    res.motions.setCurrentAnimation(Some(body))?;
     CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
     r.movement
-        .set_rates([0; 2], [1000; 2], [1.; 2], &mut r.physics, res)?;
+        .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, res)?;
     r.movement
         .set_directions([MovementDirection::Stopped; 2], false, &mut r.physics, res)?;
     world.casillas_command = Some([
         0,
-        x + if res.facing == MovementDirection::Right {
+        x + if GetDirection(res) == MovementDirection::Right {
             100
         } else {
             -100
@@ -428,7 +423,7 @@ pub(in crate::jobs) fn advance(
     if let Some(value) = conditions.pay.take() {
         r.request_hp(value, true)?;
     }
-    if r.action.state.job::<MageState>() != Some(MageState::CasillasSword) {
+    if GetState(&r.action).job::<MageState>() != Some(MageState::CasillasSword) {
         return Ok(());
     }
     let stage = conditions.casillas.map_or(-1, |(_, v)| v);
@@ -438,17 +433,16 @@ pub(in crate::jobs) fn advance(
             .motions
             .body_motion(ActionMotion::ThrowRelease, 1)
             .context("missing Casillas command release")?;
-        if res.motions.current().is_none_or(|(body, _)| body != target) {
-            res.motions.select_body(Some(target))?;
+        if GetCurrentAnimation(&res.motions).is_none_or(|(body, _)| body != target) {
+            res.motions.setCurrentAnimation(Some(target))?;
             res.motions.restart(res.now_ms)?;
-            res.motions.advance(res.now_ms)?;
+            CurrentAnimationProc(&mut res.motions, res.now_ms)?;
         }
     } else if !(0..4).contains(&stage)
         && r.controlling
-        && res.now_ms.wrapping_sub(res.state_started_ms) >= 1000
+        && res.GetStateTimer() >= 1000
     {
-        r.queue
-            .request(CharacterState::Standing, vec![], 0, true, false);
+        AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
     }
     Ok(())
 }
@@ -457,7 +451,7 @@ use crate::{
     character::equipment_effects::{AuraActor, AuraChanges, CNRDAuraModule},
     jobs::player::{EffectAnimation, PlayerCharacter, PlayerEffects},
 };
-use dnf_pvf::equipment::{ChangeStatus, ItemAura};
+use dnf_pvf::equipment::ItemAura;
 
 #[derive(Default)]
 pub(in crate::jobs) struct Summoning {
@@ -476,10 +470,8 @@ impl Summoning {
     ) -> Result<()> {
         if self.spirit.is_empty()
             && SKILLS.iter().any(|id| {
-                r.skills
-                    .skills
-                    .get(id)
-                    .is_some_and(|s| s.level > 0 && matches!(s.static_data(0, None), 0 | 1))
+                GetSkill(&r.skills, *id)
+                    .is_some_and(|s| s.level > 0 && matches!(GetIntData(s, 0, None), 0 | 1))
             })
         {
             self.spirit = [
@@ -492,7 +484,7 @@ impl Summoning {
             .map(|path| EffectClip::load(pvf, path))
             .collect::<Result<_>>()?;
         }
-        let active = r.skills.skills.get(&48).is_some_and(|s| s.level > 0);
+        let active = GetSkillLevel(&r.skills, 48) > 0;
         if !active {
             self.reset();
         }
@@ -524,7 +516,7 @@ impl Summoning {
             && let Some(layer) = fx.status_layers.get_mut(i)
             && layer.attached
         {
-            layer.animation.advance_visual(now)?;
+            AnimationProc(&mut layer.animation, now)?;
         }
         Ok(())
     }
@@ -547,29 +539,24 @@ impl PlayerCharacter {
         let Some(mage) = &mut self.mage else {
             return;
         };
-        let Some(s) = self
-            .runtime
-            .skills
-            .skills
-            .get(&48)
-            .filter(|s| s.level > 0 && !owner.excluded)
+        let Some(s) = GetSkill(&self.runtime.skills, 48).filter(|s| s.level > 0 && !owner.excluded)
         else {
             mage.summoning.reset();
             return;
         };
-        let mut col = |i| s.level_data(i, s.level, Some(&mut self.skill_environment.modifier));
+        let mut col = |i| GetLevelData(s, i, s.level, Some(&mut self.skill_environment.modifier));
         let radius = col(0) / 2;
         let attack = col(1) as f32 * 0.1;
         let defense = col(2) as f32 * 0.1;
-        let rows = [4, 31, 5, 32].map(|kind| ChangeStatus {
+        let rows = [4, 31, 5, 32].map(|kind| crate::global::status::CreateChangeStatus(
             kind,
-            percent: true,
-            value: if matches!(kind, 4 | 31) {
+            true,
+            if matches!(kind, 4 | 31) {
                 attack
             } else {
                 defense
             },
-        });
+        ));
         let module = mage.summoning.module.get_or_insert_with(|| {
             CNRDAuraModule::new(
                 ItemAura {

@@ -1,4 +1,5 @@
 //! D69094 的 CNNenFlowerBlast。主动画独占命中记录，纵向平铺和电弧只登记绘制层。
+use crate::global::animation::ProcAnimation;
 use super::*;
 use crate::{
     particle_scene::{GraphicSource, ParticleScene},
@@ -36,7 +37,7 @@ impl Clips {
             })
             .collect::<Result<_>>()?;
         Ok(Box::new(Self {
-            petals: GraphicSource::load(
+            petals: crate::global::particle::CreateParticleCreater(
                 pvf,
                 "passiveobject/character/fighter/particle/nenflower.ptl",
             )?,
@@ -139,7 +140,7 @@ impl PassiveObject {
             let right = crate::random::next_time_random(None, &mut self.random, &mut || now as u32)
                 % 2
                 != 0;
-            let mut effect = clips.thunder.independent(now, position, right)?;
+            let mut effect = clips.thunder.CreateDrawOnlyObject(now, position, right)?;
             effect.scale = p.initial;
             effect.attached.push(clips.light.start(now, 0.)?);
             effects.push(effect);
@@ -178,7 +179,7 @@ impl PassiveObject {
             p.last = age;
             a.set_action_size(Some(size * 2.));
         }
-        a.image_rate = Some([size * 2.; 2]);
+        a.setImageRate([size * 2.; 2]);
         if !self.class_emitted {
             let top = map
                 .map_or(position[1], |m| m.rows() as i32 * 12)
@@ -188,7 +189,7 @@ impl PassiveObject {
                 let mut y = height;
                 while y < top {
                     let mut layer = clips.layers[slot].start(self.motion.spawn.at, 0.)?;
-                    layer.clock.advance(now)?;
+                    ProcAnimation(&mut layer.clock, now)?;
                     layer.clock.set_flip_type(1);
                     layer.scale = p.initial;
                     layer.offset = [0, -y];
@@ -207,12 +208,12 @@ impl PassiveObject {
                 layer.offset[1] = y;
                 layer.scale = 1.;
                 layer.clock.alpha_override = a.alpha_override;
-                layer.clock.image_rate = Some([size * 2.; 2]);
+                layer.clock.setImageRate([size * 2.; 2]);
             }
             if layer.layer == -1 {
                 layer.scale = 1.;
                 layer.clock.alpha_override = a.alpha_override;
-                layer.clock.image_rate = Some([size; 2]);
+                layer.clock.setImageRate([size; 2]);
             }
         }
         Ok(())

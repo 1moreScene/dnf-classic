@@ -1,4 +1,6 @@
 //! CNAdor2 的 827B80→827690、825060 与 824510；来源 EQU 由公共临时装备列表处理。
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::IsBoss;
 use super::*;
 
 pub(super) struct Parameters {
@@ -221,7 +223,7 @@ impl Monster {
                 self.notification_events.schedule(now, 500, 0x0f);
             }
             0x0f if self.ador.fury == 0
-                && !crate::combat::is_boss(self.info.monster_type)
+                && !IsBoss(self.info.monster_type)
                 && !crate::combat::is_champion(self.info.monster_type) =>
             {
                 self.sight = None;
@@ -351,8 +353,7 @@ impl Monster {
             .unwrap_or(self.created)
             .wrapping_sub(self.ador.frenzy_since);
         let alpha = if (age as u32) < 700 {
-            crate::numeric::truncate_i32(crate::random::interpolate_range(100., 220., age, 700))
-                as u8
+            GetUniformVelocity(100., 220., age, 700) as u8
         } else {
             220
         };

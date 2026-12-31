@@ -1,4 +1,5 @@
 //! DungeonLoader.AppendRandomApcs 与 495190 的摆放行共用地图点数和 AIC 登记。
+use crate::global::object::GetDuegonIndex;
 use super::MapCatalog;
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::dungeon::MapMonster;
@@ -168,7 +169,7 @@ impl DungeonEntry {
     pub fn tower_info(&self) -> Option<Notification> {
         let tower = self.tower.as_ref()?;
         Some(Notification::DeathTowerInfo {
-            dungeon_index: self.dungeon_index()?.into(),
+            dungeon_index: GetDuegonIndex(self)?.into(),
             floors: tower.maps.len() as u16,
         })
     }
@@ -219,7 +220,9 @@ impl DungeonEntry {
             }
         }
         let monster_difficulty = battle::MonsterDifficulty::for_tower(
-            self.script(), self.difficulty(), self.dungeon_index().context("missing tower")?,
+            self.script(),
+            self.difficulty(),
+            GetDuegonIndex(self).context("missing tower")?,
         )?;
         let next = Room {
             start: StartMap {

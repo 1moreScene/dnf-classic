@@ -1,4 +1,9 @@
 //! 角色 41 [0,左右,上下] 投掷和 41 [1] 接枪。动作与飞行实例的寿命相互独立。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::runtime_resources::CharacterResources,
@@ -30,7 +35,7 @@ fn data(
     stage: i32,
     angle: i32,
 ) -> Result<[u8; 20]> {
-    let mut read = |i| s.static_data(i, Some(m));
+    let mut read = |i| GetIntData(s, i, Some(m));
     let offset = read(5 + stage) / 2;
     let yaw = if n == 0 {
         angle - offset
@@ -122,7 +127,10 @@ impl DoubleGunhawk {
     /// 726417…7264F8 在接枪动作的第 2 帧就检查续投，先于本帧按键仲裁刷新。
     pub(in crate::jobs) fn prepare_commands(&self, r: &mut CharacterRuntime) -> Result<()> {
         use crate::character::skill_availability::BasicCommand;
-        if self.catching && r.action.state == state() && r.movement.pause_kind != PauseKind::Full {
+        if self.catching
+            && GetState(&r.action) == state()
+            && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
+        {
             r.set_follow_up_commands(SKILL, 2, &[BasicCommand::Attack])?;
         }
         Ok(())
@@ -142,7 +150,13 @@ impl DoubleGunhawk {
         }
         let y = res.input_directions[1] as i32;
         if matches!(c.state, CharacterState::Standing | CharacterState::Running) {
-            return basic::request_skill(input, q, SKILL, state(), &[0, res.facing as i32, y]);
+            return basic::request_skill(
+                input,
+                q,
+                SKILL,
+                state(),
+                &[0, GetDirection(res) as i32, y],
+            );
         }
         if c.state != state() || !self.catching || self.stage >= 2 || c.animation_frame < 2 {
             return Ok(false);
@@ -153,19 +167,25 @@ impl DoubleGunhawk {
             None => return Ok(false),
         };
         let face = if direction == MovementDirection::Stopped {
-            res.facing
+            GetDirection(res)
         } else {
             direction
         };
-        Ok(q.request(state(), vec![0, face as i32, y], 1, true, false))
+        Ok(AddSetStatePacketActiveObject(
+            q,
+            state(),
+            vec![0, face as i32, y],
+            1,
+            true,
+        ))
     }
 
     /// 6FFAC0 普攻的 +3414 只允许 −1 和 11。
     fn catchable(r: &CharacterRuntime, gun: &super::super::Gunner) -> bool {
         matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::Standing | CharacterState::Running | CharacterState::Knockback
-        ) || (r.action.state == CharacterState::NormalAttack && gun.can_catch_gunhawk())
+        ) || (GetState(&r.action) == CharacterState::NormalAttack && gun.can_catch_gunhawk())
     }
 
     /// 状态包与角色来源匹配。枪体距离由控制席判定，接收端允许动画时钟相差一个网络周期。
@@ -175,15 +195,15 @@ impl DoubleGunhawk {
         gun: &super::super::Gunner,
         req: &StateRequest,
     ) -> bool {
-        if !r.skills.skills.get(&SKILL).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, SKILL) <= 0 {
             return false;
         }
         match req.arguments.as_slice() {
             [0, 0 | 1, 2..=4] => {
                 matches!(
-                    r.action.state,
+                    GetState(&r.action),
                     CharacterState::Standing | CharacterState::Running
-                ) || r.action.state == state() && self.catching && self.stage < 2
+                ) || GetState(&r.action) == state() && self.catching && self.stage < 2
             }
             [1] => {
                 self.stage < 2 && self.received.into_iter().any(|b| b) && Self::catchable(r, gun)
@@ -203,26 +223,22 @@ impl DoubleGunhawk {
         w: &mut ObjectWorld,
         quality: usize,
     ) -> Result<()> {
-        let rethrow = r.action.state == state();
+        let rethrow = GetState(&r.action) == state();
         self.catching = entry.arguments == [1];
         basic::begin_extra(r, if self.catching { 52 } else { 51 }, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        let s = r
-            .skills
-            .skills
-            .get(&SKILL)
-            .context("missing DoubleGunhawk")?;
+        let s = GetSkill(&r.skills, SKILL).context("missing DoubleGunhawk")?;
         let rate;
         let x;
         if self.catching {
             self.received = [false; 2];
-            r.resources.facing = self.facing;
-            let speed = s.static_data(17, Some(m));
-            let acceleration = s.static_data(18, Some(m));
+            crate::global::motion::SetCurrentDirection(self.facing, &r.movement, &mut r.resources.facing);
+            let speed = GetIntData(s, 17, Some(m));
+            let acceleration = GetIntData(s, 18, Some(m));
             basic::decelerate(r, 0, speed, acceleration)?;
-            x = self.facing.opposite();
+            x = GetOppositeDirection(self.facing);
             rate = 1000;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 for o in w.instances.iter_mut().filter(|o| o.caught_gunhawk()) {
                     o.destroy()?;
                 }
@@ -234,20 +250,20 @@ impl DoubleGunhawk {
             } else {
                 MovementDirection::Left
             };
-            r.resources.facing = self.facing;
+            crate::global::motion::SetCurrentDirection(self.facing, &r.movement, &mut r.resources.facing);
             self.angle = match entry.arguments[2] {
-                2 => -s.static_data(4, Some(m)),
-                3 => s.static_data(4, Some(m)),
+                2 => -GetIntData(s, 4, Some(m)),
+                3 => GetIntData(s, 4, Some(m)),
                 _ => 0,
             };
-            self.pending = r.controlling;
+            self.pending = IsMyControlObject(r);
             self.received = [false; 2];
             x = MovementDirection::Stopped;
             rate = gun.draw_rate(r);
         }
         basic::directions(r, [x, MovementDirection::Stopped])?;
         r.movement
-            .set_rates([0; 2], [rate; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([0; 2], [rate; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, entry)?;
         // 713520、713640 共用 DD4AA8 与 DD47A0。7134D3 与 71369A 的附层、独立对象纵轴相反。
         let (hands, throw, voices) = if m.job == 5 {
@@ -294,8 +310,8 @@ impl DoubleGunhawk {
         send: bool,
     ) -> Result<()> {
         let bonus = p.parameter;
-        w.spawn_skill_stationary_with(
-            self.definition.clone(), p, bytes.to_vec(), now, send,
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            w,             self.definition.clone(), p, bytes.to_vec(), now, send,
             |o, data| o.start_gunhawk(data.try_into().context("invalid DoubleGunhawk data")?, bonus, quality, now),
         )?;
         Ok(())
@@ -312,8 +328,8 @@ impl DoubleGunhawk {
         quality: usize,
     ) -> Result<bool> {
         if N != 20
-            || r.controlling
-            || r.action.state != state()
+            || IsMyControlObject(r)
+            || GetState(&r.action) != state()
             || self.catching
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -326,7 +342,8 @@ impl DoubleGunhawk {
         let n = p.data[0];
         let s = &r.skills.skills[&SKILL];
         let bytes = data(s, m, n, self.stage, self.angle)?;
-        if bytes.as_slice() != p.data || s.attack_percent(self.stage, Some(m)) - 100 != p.parameter
+        if bytes.as_slice() != p.data
+            || GetAttackBonusRate(s, self.stage, Some(m)) - 100 != p.parameter
         {
             return Ok(false);
         }
@@ -353,24 +370,24 @@ impl DoubleGunhawk {
         gun: &super::super::Gunner,
         quality: usize,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        if r.action.state != state() {
-            if r.controlling
+        if GetState(&r.action) != state() {
+            if IsMyControlObject(r)
                 && self.stage < 2
                 && self.received.into_iter().any(|b| b)
                 && Self::catchable(r, gun)
                 && w.instances.iter().any(|o| o.gunhawk_in_reach(r.position()))
             {
-                r.queue.request(state(), vec![1], 3, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 3, true);
             }
             return Ok(());
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        if self.pending && r.controlling && body.frame >= 1 {
+        if self.pending && IsMyControlObject(r) && GetCurrentFrameIndex(&body) >= 1 {
             let right = self.facing == MovementDirection::Right;
             let [x, y, z] = r.position();
             let s = &r.skills.skills[&SKILL];
@@ -378,7 +395,7 @@ impl DoubleGunhawk {
             let [dx, dy, dz] = if m.job == 5 { [70, 10, 88] } else { [80, 10, 110] };
             for n in 0..2u8 {
                 let bytes = data(s, m, n, self.stage, self.angle)?;
-                let parameter = s.attack_percent(self.stage, Some(m)) - 100;
+                let parameter = GetAttackBonusRate(s, self.stage, Some(m)) - 100;
                 let packet = StationaryObjectPacket {
                     owner: r.network_identity,
                     identity: [u16::MAX; 2],
@@ -398,16 +415,15 @@ impl DoubleGunhawk {
             }
             self.pending = false;
         }
-        if body.finished && r.controlling {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if body.finished && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
 
     /// 角色退出时只卸下手上的层。发射完毕的对象由其自己的回程计时器处理。
     pub(in crate::jobs) fn leave(&mut self, r: &CharacterRuntime, e: &mut PlayerEffects) {
-        if r.action.state == state() {
+        if GetState(&r.action) == state() {
             self.pending = false;
             for l in &mut e.animations[self.first..self.first + 3] {
                 l.attached = false;

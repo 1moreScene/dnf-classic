@@ -1,4 +1,14 @@
 //! 枪神的技能。发射时记录致死两列，命中后使用本次 13 的种子，只有受体控制席请求 HP。
+use crate::global::animation::{
+    GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
+    SetfRotateAngle,
+};
+use crate::global::attack::{SetCurrentAttackPower, SetCustomDamageType};
+use crate::global::input::IsEnterCommand;
+use crate::global::motion::{GetAccel, GetUniformVelocity, IsMovablePosCollisionObject, SetZVelocity};
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::GunnerState;
 use crate::{
     character::{runtime::CharacterRuntime, weapon::GunnerWeapon},
@@ -12,7 +22,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-const DESPERADO: i32 = 64;
+pub(in crate::jobs) const DESPERADO: i32 = 64;
 const SUDDEN_DEATH: i32 = 66;
 
 /// 679A2D 把等级列 0 和当前攻击对应的列存入弹体。飞行中换武器或改变技能等级不影响旧弹。
@@ -30,10 +40,10 @@ impl SuddenDeath {
         column: i32,
         effect: &Arc<EffectClip>,
     ) -> Option<Self> {
-        let s = r.skills.skills.get(&SUDDEN_DEATH).filter(|s| s.level > 0)?;
+        let s = GetSkill(&r.skills, SUDDEN_DEATH).filter(|s| s.level > 0)?;
         Some(Self {
-            base_hp: s.level_data(0, s.level, Some(modifier)),
-            probability: s.level_data(column, s.level, Some(modifier)) as f32 * 0.001,
+            base_hp: GetLevelData(s, 0, s.level, Some(modifier)),
+            probability: GetLevelData(s, column, s.level, Some(modifier)) as f32 * 0.001,
             effect: effect.clone(),
         })
     }
@@ -129,7 +139,7 @@ pub(crate) fn sudden_death_contact(
         right,
         Some(reference),
     )?;
-    effect.animation.rotation = rotation;
+    SetfRotateAngle(&mut effect.animation, rotation);
     world.effects.push(effect);
     r.resources.play("SUDDEN_DEATH");
     r.resources.play("SG_GUN_HIT");
@@ -235,12 +245,10 @@ impl Targets {
             seed: (age / term) as u32,
         };
         let mut sample = || {
-            truncate_i32(interpolate_range(
-                -half,
+            GetUniformVelocity(-half,
                 half,
                 (random.next_value() % 1000) as i32,
-                999,
-            ))
+                999)
         };
         let y = sample();
         [sample(), y]
@@ -429,7 +437,7 @@ impl Desperado {
     /// 723779、7239CD、722CA8、7238D3、723AB7 和 723954 依次产生 05。
     pub(in crate::jobs) fn accepts(&self, r: &CharacterRuntime, req: &StateRequest) -> bool {
         if r.resources.gunner_weapon == Some(GunnerWeapon::HandCannon)
-            || !r.skills.skills.get(&DESPERADO).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, DESPERADO) <= 0
         {
             return false;
         }
@@ -440,7 +448,7 @@ impl Desperado {
         ) {
             (Stage::Ready(0 | 1), [DESPERADO], Some(GunnerState::WalkShoot)) => true,
             (Stage::Idle, [0], Some(GunnerState::Desperado)) => matches!(
-                r.action.state,
+                GetState(&r.action),
                 CharacterState::Standing | CharacterState::Running
             ),
             (Stage::Walk(0), [1], Some(GunnerState::Desperado))
@@ -468,17 +476,15 @@ impl Desperado {
             layer.attached = false;
         }
         if matches!(self.stage, Stage::Walk(_)) {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
         if self.stage == Stage::Aerial {
             r.resources.stop_sound_group(22);
         }
         if self.stage == Stage::Finish
-            && let Some(s) = r.skills.skills.get(&DESPERADO)
+            && let Some(s) = GetSkill(&r.skills, DESPERADO)
         {
-            r.start_defense_event(DefenseEvent::DisableDamageBox, s.static_data(7, Some(m)))?;
+            r.start_defense_event(DefenseEvent::DisableDamageBox, GetIntData(s, 7, Some(m)))?;
         }
         // 70C267、70C2AA 对应的两个出口都清除 +3414。
         r.desperado_cast = None;
@@ -509,15 +515,15 @@ impl Desperado {
             .wrapping_mul(gun.columns()[6])
             / 100;
         self.timer = IntervalTimer::new(
-            s.static_data(2, Some(m)),
-            s.level_data(if aerial { 6 } else { 2 }, s.level, Some(m)),
+            GetIntData(s, 2, Some(m)),
+            GetLevelData(s, if aerial { 6 } else { 2 }, s.level, Some(m)),
             false,
             true,
         );
         self.elapsed = 0.;
         self.previous = 0;
         self.received = 0;
-        self.repeat.reset(r.elapsed_ms());
+        self.repeat.reset(GetObjectTime(r));
     }
 
     /// 710868 和 710B88。移动射击分派到共用的 27，空中回转使用 33 的独立轴和计时。
@@ -540,7 +546,7 @@ impl Desperado {
             };
             self.stage = Stage::Walk(n);
             r.action
-                .set_gravity(GravityMode::Fixed, 0, &mut r.physics, &mut r.resources)?;
+                .SetZAccel(GravityMode::Fixed, 0, &mut r.physics, &mut r.resources)?;
             super::ranger_rapid::start_walk(r, req, fx, gun, m, DESPERADO)?;
             self.begin_shooting(r, gun, m, false);
             return Ok(());
@@ -557,11 +563,11 @@ impl Desperado {
         basic::begin_extra(r, motion, (part <= 2).then_some(self.attack))?;
         if part == 3 {
             let s = &r.skills.skills[&DESPERADO];
-            let factor = 1. + s.level_data(5, s.level, Some(m)) as f32 * 0.001;
+            let factor = 1. + GetLevelData(s, 5, s.level, Some(m)) as f32 * 0.001;
             r.movement.set_walking_axes([1.; 2], &mut r.physics)?;
             basic::directions(r, [MovementDirection::Stopped; 2])?;
             self.begin_shooting(r, gun, m, true);
-            r.movement.set_rates(
+            r.movement.SetStaticSpeedInfo(
                 [1, 0],
                 [1000, self.speed],
                 [factor, 1.],
@@ -579,15 +585,17 @@ impl Desperado {
             basic::directions(r, [MovementDirection::Stopped; 2])?;
             if part <= 2 {
                 let speed = r.resources.attributes.jump_attack_speed;
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [0, 0],
                     [speed; 2],
                     [1.; 2],
                     &mut r.physics,
                     &mut r.resources,
                 )?;
-                r.resources.motions.attack.damage =
-                    r.skills.skills[&DESPERADO].fixed_damage(8, Some(m)) as f32;
+                SetCurrentAttackPower(
+                    &mut r.resources.motions.attack,
+                    GetPower(&r.skills.skills[&DESPERADO], 8, Some(m)) as f32,
+                );
                 self.origin = r.position();
                 self.distance = None;
                 if part == 0 {
@@ -596,7 +604,7 @@ impl Desperado {
                     r.desperado_cast = Some(Arc::downgrade(&self.victims));
                 }
             } else {
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [2, 2],
                     [1000; 2],
                     [1.; 2],
@@ -609,7 +617,7 @@ impl Desperado {
             }
         }
         if part >= 2 {
-            r.physics.set_velocity(2, 0.)?;
+            SetZVelocity(&mut r.physics, 0.)?;
         }
         let (gravity, acceleration) = match part {
             0 | 1 => (GravityMode::Fixed, 0),
@@ -617,7 +625,7 @@ impl Desperado {
             _ => (GravityMode::Explicit, 0),
         };
         r.action
-            .set_gravity(gravity, acceleration, &mut r.physics, &mut r.resources)?;
+            .SetZAccel(gravity, acceleration, &mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, req)?;
         self.guns.start(part, r)?;
         // 711289 清除 +214 的部分暂停门。70C2BC 在退出 33 时恢复，27 的走射保留原值。
@@ -640,7 +648,7 @@ impl Desperado {
         finished: bool,
     ) -> Result<()> {
         let [x, y, z] = self.origin;
-        let sign = if r.resources.facing == MovementDirection::Right {
+        let sign = if GetDirection(&r.resources) == MovementDirection::Right {
             1
         } else {
             -1
@@ -652,7 +660,8 @@ impl Desperado {
             .collect::<Vec<_>>();
         let valid = |pt| {
             map.is_none_or(|map| {
-                map.can_place_character(
+                IsMovablePosCollisionObject(
+                    map,
                     &CollisionFootprint {
                         position: pt,
                         ..r.collision_footprint()
@@ -675,27 +684,27 @@ impl Desperado {
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_none_or(|s| s.frame < 10)
+                .is_none_or(|s| GetCurrentFrameIndex(&s) < 10)
         {
             return Ok(());
         }
-        let (_, clock) = r
-            .resources
-            .motions
-            .current()
-            .context("missing DesperadoReady3")?;
-        let begin = clock.frame_time_ms(10);
-        let length = clock.frame_time_ms(13) - begin;
+        let (_, clock) =
+            GetCurrentAnimation(&r.resources.motions).context("missing DesperadoReady3")?;
+        let begin = GetFrameStartTime(clock, 10);
+        let length = GetFrameStartTime(clock, 13) - begin;
         let elapsed = if finished {
             length
         } else {
-            clock.frame_time_ms(clock.frame.unwrap_or_default() as i32) + clock.frame_elapsed_ms()
+            GetFrameStartTime(
+                clock,
+                GetAnimationFrameIndex(clock).unwrap_or_default() as i32,
+            ) + clock.frame_elapsed_ms()
                 - begin
         };
         let to = [
-            x + sign * truncate_i32(interpolate_range(0., distance as f32, elapsed, length)),
+            x + sign * GetUniformVelocity(0., distance as f32, elapsed, length),
             y,
-            z + truncate_i32(interpolate_curve(0., 200., elapsed, length, true)),
+            z + GetAccel(0., 200., elapsed, length, true),
         ];
         if valid(to) {
             for (axis, v) in r.physics.axes.iter_mut().zip(to) {
@@ -716,13 +725,8 @@ impl Desperado {
         let aerial = self.stage == Stage::Aerial;
         let s = &r.skills.skills[&DESPERADO];
         let n = truncate_i32(f64::from(rate) * 1000.);
-        let max = s.static_data(3, Some(m)).wrapping_mul(1000);
-        let factor = truncate_i32(interpolate_range(
-            100.,
-            s.static_data(4, Some(m)) as f32,
-            n,
-            max,
-        ));
+        let max = GetIntData(s, 3, Some(m)).wrapping_mul(1000);
+        let factor = GetUniformVelocity(100., GetIntData(s, 4, Some(m)) as f32, n, max);
         self.speed = r
             .resources
             .attributes
@@ -732,15 +736,14 @@ impl Desperado {
             / 100
             / 100;
         let col = if aerial { 6 } else { 2 };
-        let min = s.level_data(col, s.level, Some(m));
-        let limit = truncate_i32(interpolate_range(
+        let min = GetLevelData(s, col, s.level, Some(m));
+        let limit = GetUniformVelocity(
             min as f32,
-            s.level_data(col + 1, s.level, Some(m)) as f32,
+            GetLevelData(s, col + 1, s.level, Some(m)) as f32,
             n,
-            max,
-        ));
+            max);
         self.timer
-            .configure(s.static_data(2, Some(m)), limit, false, true);
+            .setParameter(GetIntData(s, 2, Some(m)), limit, false, true);
         if aerial {
             r.movement
                 .set_animation_rate(self.speed, &mut r.resources)?;
@@ -763,18 +766,18 @@ impl Desperado {
         self.elapsed +=
             (elapsed.wrapping_sub(self.previous).wrapping_mul(self.speed) / 1000) as f32;
         self.previous = elapsed;
-        let shot = self.timer.check(truncate_i32(f64::from(self.elapsed)));
+        let shot = self.timer.isOnEvent(truncate_i32(f64::from(self.elapsed)));
         if !aerial {
             let hand = (self.timer.count() > 0).then_some(self.timer.count() % 2 == 1);
             super::ranger_rapid::walk_motion(r, fx, gun, hand)?;
             // 710944 把 +3818 设为 -1，64 不接收移动射击的 1A。709477 仍须写回附层的零透明度。
             super::ranger_rapid::body_alpha(fx, gun, 0);
-            r.resources.motions.set_damage_type_override(Some(1), now)?;
+            SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
         }
         let m = &mut env.modifier;
         if shot {
-            if r.controlling && self.timer.count() % 4 == 0 {
-                let rate = self.repeat.rate(r.elapsed_ms()) as f32;
+            if IsMyControlObject(r) && self.timer.count() % 4 == 0 {
+                let rate = self.repeat.rate(GetObjectTime(r)) as f32;
                 if rate.is_finite() {
                     self.adjust(r, gun, m, rate)?;
                     if let Some(identity) = r.network_identity {
@@ -801,26 +804,26 @@ impl Desperado {
             }
         }
         // 722C26、723A10 使用角色时钟，不受已经积累的射击时间缩放。
-        if r.controlling
-            && (r.checker.commands[r.bindings.attack].matched()
+        if IsMyControlObject(r)
+            && (IsEnterCommand(&r.checker.commands[r.bindings.attack])
                 || r.skill_input
                     .match_skill(DESPERADO, &mut r.skills, &r.checker, None, env)?
                     .is_some())
         {
-            self.repeat.press(r.elapsed_ms());
+            self.repeat.press(GetObjectTime(r));
         }
-        if r.controlling && self.timer.limit() != -1 && self.timer.count() >= self.timer.limit() {
+        if IsMyControlObject(r) && self.timer.isEnd() {
             let phase = if let Stage::Walk(n) = self.stage {
                 n as i32 + 1
             } else {
                 4
             };
-            r.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::for_job(GunnerState::Desperado),
                 vec![phase],
                 0,
                 true,
-                false,
             );
         }
         Ok(())
@@ -836,7 +839,7 @@ impl Desperado {
     ) -> Result<()> {
         let origin = r.position();
         let now = r.resources.now_ms;
-        if r.controlling {
+        if IsMyControlObject(r) {
             let first = world.instances.len();
             let emitter = &gun.emitters[0];
             emitter.emit(
@@ -844,7 +847,7 @@ impl Desperado {
                 world,
                 now,
                 origin.map(|v| v as f32),
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
                 || r.damage.random_value(),
             )?;
             for o in &mut world.instances[first..] {
@@ -859,12 +862,12 @@ impl Desperado {
             let angle =
                 interpolate_range(-0.875, 0.875, (r.damage.random_value() % 99) as i32, 100) as f32;
             let right = r.damage.random_value() & 1 == 0;
-            let mut effect = self.aerial.following(now, origin, [0; 3], right)?;
-            effect.animation.rotation = angle;
+            let mut effect = self.aerial.AddDrawOnlyAniFromParent(now, origin, [0; 3], right)?;
+            SetfRotateAngle(&mut effect.animation, angle);
             // following 已进入首帧，按 ADE170 在同一时刻改变速度，不重新初始化时间轴。
             effect
                 .animation
-                .change_speed(r.resources.animation_percent, now)?;
+                .setSpeedRate(r.resources.animation_percent, now)?;
             world.effects.push(effect);
         }
         Ok(())
@@ -873,7 +876,7 @@ impl Desperado {
     /// 71ACC5 与 71E9AE 都调用 709B20。只有收尾帧另外创建敲枪动画，提前终止仍恢复全部目标。
     fn release(&mut self, r: &mut CharacterRuntime, world: &mut ObjectWorld) -> Result<()> {
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let victims = Targets::replace(&mut self.victims).take();
         for (id, mut position, height) in victims {
             let target = GraphicReference {
@@ -883,8 +886,10 @@ impl Desperado {
             // 709E31…709F5C 以目标半高为 Z 偏移，目标高度驱动尺寸。整段 ANI 共用一次角度。
             position[2] += height / 2;
             let mut burst = self.burst.referenced(now, position, right, Some(target))?;
-            burst.animation.rotation =
-                interpolate_range(-0.2, 0.2, (r.damage.random_value() % 99) as i32, 100) as f32;
+            SetfRotateAngle(
+                &mut burst.animation,
+                interpolate_range(-0.2, 0.2, (r.damage.random_value() % 99) as i32, 100) as f32,
+            );
             burst.scale = interpolate_range(1., 2.5, height - 100, 150) as f32;
             world.effects.push(burst);
             r.resources.play("SG_MON_CRASH");
@@ -905,16 +910,21 @@ impl Desperado {
         if self.victims.closed() {
             self.release(r, world)?;
         }
-        if self.stage == Stage::Idle || r.movement.pause_kind == PauseKind::Full {
+        if self.stage == Stage::Idle || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         if r.resources.gunner_weapon == Some(GunnerWeapon::HandCannon) {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::Standing,
+                vec![],
+                0,
+                r.controlling,
+            );
             return Ok(());
         }
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let body = r
             .resources
             .motions
@@ -922,7 +932,7 @@ impl Desperado {
             .context("missing Desperado body")?;
         match self.stage {
             Stage::Ready(n) => {
-                if !self.fired && body.frame >= if n == 0 { 6 } else { 3 } {
+                if !self.fired && GetCurrentFrameIndex(&body) >= if n == 0 { 6 } else { 3 } {
                     self.fired = true;
                     let (range, offset, tags) = match n {
                         0 => (0..1, [63, 0], &["SG_CRASH", "SG_GUN_OVER_01"][..]),
@@ -954,51 +964,67 @@ impl Desperado {
                         offset,
                     )?;
                 }
-                if n == 2 && (self.distance.is_none() || body.frame >= 10 || body.finished) {
-                    if !self.reached && (body.frame >= 10 || body.finished) {
+                if n == 2
+                    && (self.distance.is_none()
+                        || GetCurrentFrameIndex(&body) >= 10
+                        || body.finished)
+                {
+                    if !self.reached && (GetCurrentFrameIndex(&body) >= 10 || body.finished) {
                         r.resources.play("SG_GNJUMP");
                         r.resources.play("GN_MIRACLE");
                         self.reached = true;
                     }
                     self.jump(r, world, map, body.finished)?;
                 }
-                if body.finished && r.controlling {
+                if body.finished && IsMyControlObject(r) {
                     let (state, arg) = if n < 2 {
                         (GunnerState::WalkShoot, DESPERADO)
                     } else {
                         (GunnerState::Desperado, 3)
                     };
-                    r.queue
-                        .request(CharacterState::for_job(state), vec![arg], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::for_job(state),
+                        vec![arg],
+                        0,
+                        true,
+                    );
                 }
             }
             Stage::Walk(_) | Stage::Aerial => self.fire(r, world, fx, env, gun)?,
             Stage::Land => {
-                if body.frame < 4 && r.vertical_motion == crate::physics::AxisMotionState::Blocked {
+                if GetCurrentFrameIndex(&body) < 4
+                    && r.vertical_motion == crate::physics::AxisMotionState::Blocked
+                {
                     r.resources.motions.seek_frame(4, now)?;
                     r.resources.play("SG_GNLANDING");
                 }
-                if body.finished && r.controlling {
+                if body.finished && IsMyControlObject(r) {
                     if self.victims.is_empty() {
-                        r.queue
-                            .request(CharacterState::Standing, vec![], 0, true, false);
+                        AddSetStatePacketActiveObject(
+                            &mut r.queue,
+                            CharacterState::Standing,
+                            vec![],
+                            0,
+                            true,
+                        );
                     } else {
-                        r.queue.request(
+                        AddSetStatePacketActiveObject(
+                            &mut r.queue,
                             CharacterState::for_job(GunnerState::Desperado),
                             vec![5],
                             0,
                             true,
-                            false,
                         );
                     }
                 }
             }
             Stage::Finish => {
-                if !self.fired && body.frame >= 4 {
+                if !self.fired && GetCurrentFrameIndex(&body) >= 4 {
                     self.fired = true;
                     self.release(r, world)?;
                     let [x, y, z] = r.position();
-                    let mut knock = self.knock.independent(
+                    let mut knock = self.knock.CreateDrawOnlyObject(
                         now,
                         [x + if right { 62 } else { -62 }, y, z + 141],
                         right,
@@ -1007,9 +1033,14 @@ impl Desperado {
                     world.effects.push(knock);
                     r.resources.play("SG_KNOCK");
                 }
-                if body.finished && r.controlling {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, true, false);
+                if body.finished && IsMyControlObject(r) {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
                 }
             }
             Stage::Idle => {}
@@ -1040,7 +1071,7 @@ impl Desperado {
         );
         let s = &r.skills.skills[&DESPERADO];
         ensure!(
-            self.received < s.level_data(7, s.level, Some(m)),
+            self.received < crate::global::skill::GetLevelData(s, 7, s.level, Some(m)),
             "too many Desperado shots"
         );
         let o = gun.emitters[0].receive_emission(world, r.resources.now_ms, p.clone())?;
@@ -1059,7 +1090,7 @@ impl Desperado {
         if !matches!(self.stage, Stage::Ready(_)) {
             return None;
         }
-        Some((r.skills.skills[&DESPERADO].static_data(6, Some(m)) - z).max(30))
+        Some((GetIntData(&r.skills.skills[&DESPERADO], 6, Some(m)) - z).max(30))
     }
 
     /// 70768E 按当前 +3414 挂接，只在同次觉醒内保留尚未收到 14 的接触。
@@ -1072,15 +1103,15 @@ impl Desperado {
 impl PlayerCharacter {
     /// 71DCEF、71E74A 仅在四发边界有待发的 1A。
     pub(crate) fn take_desperado_speed(&mut self) -> Option<SkillEffectPacket<4>> {
-        self.desperado.as_mut()?.pending.take()
+        self.gunner_actions.desperado.as_mut()?.pending.take()
     }
     /// 708955 验证技能、角色身份和当前阶段。接收席不采集本地键盘或再次发送。
     pub fn receive_desperado_speed(&mut self, p: SkillEffectPacket<4>) -> Result<bool> {
-        let (Some(state), Some(gun)) = (&mut self.desperado, &self.gunner) else {
+        let (Some(state), Some(gun)) = (&mut self.gunner_actions.desperado, &self.gunner) else {
             return Ok(false);
         };
         let rate = f32::from_le_bytes(p.data);
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || self.runtime.network_identity != Some(p.identity)
             || p.skill != DESPERADO as u8
             || !matches!(state.stage, Stage::Walk(_) | Stage::Aerial)

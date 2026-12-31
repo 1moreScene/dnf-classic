@@ -1,4 +1,5 @@
 //! 原 4FB700 的敌我基础关系，附加效果通过统一消费者修改同一个结果。
+use super::target_kind::ObjectFlags;
 use serde::{Deserialize, Serialize};
 
 /// 原附加效果 +68 的有效性与 +4C 的敌我修改接口；具体效果由各自模块实现。
@@ -45,7 +46,7 @@ impl EnemyRelationContext {
     pub fn character(mode: i32, attacker_team: i32, target_team: i32, confused: bool, same: bool, character: bool) -> bool {
         Self {
             target_present: true, attribute_source_present: true, attribute_source_is_target: same,
-            attribute_source_confused: confused, target_flags: if character { 0x111 } else { 0 },
+            attribute_source_confused: confused, target_flags: if character { ObjectFlags::CHARACTER.0 } else { 0 },
             mode, attacker_character_present: true, target_character_present: character,
             mode6_relation_flag: false, attacker_team, target_team,
         }.is_enemy(|_| {})
@@ -55,7 +56,7 @@ impl EnemyRelationContext {
         Self {
             target_present: true, attribute_source_present: true, attribute_source_is_target: same,
             attribute_source_confused: confused, target_flags, mode: 0,
-            attacker_character_present: false, target_character_present: target_flags & 0x111 == 0x111,
+            attacker_character_present: false, target_character_present: ObjectFlags(target_flags).isObjectType(ObjectFlags::CHARACTER),
             mode6_relation_flag: false, attacker_team, target_team,
         }.is_enemy(|_| {})
     }
@@ -68,7 +69,7 @@ impl EnemyRelationContext {
         let mut enemy = if self.attribute_source_present
             && !self.attribute_source_is_target
             && self.attribute_source_confused
-            && self.target_flags & 0x111 != 0x111
+            && !ObjectFlags(self.target_flags).isObjectType(ObjectFlags::CHARACTER)
         {
             true
         } else if self.mode == 6

@@ -1,4 +1,5 @@
 //! 触屏栏只对当前 HUD 队列分页，受体、计时与图像索引均与桌面共用。
+use crate::global::window::SetEnableControl;
 use super::{Assets, Result, Scene, TouchStatus, layout};
 use crate::{
     font::Font,
@@ -160,7 +161,7 @@ impl CNRDBaseInterface {
             )?;
             scene.set_alpha(id, icon.alpha)?;
             scene.set_alpha(image, icon.alpha)?;
-            scene.set_disabled(id, icon.alpha == 0)?;
+            SetEnableControl(scene, id, !(icon.alpha == 0))?;
             bottom = bottom.max(y + STEP);
             if let Some((frame, line_page)) = active
                 && !icon.message.is_empty()

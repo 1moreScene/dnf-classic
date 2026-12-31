@@ -1,4 +1,5 @@
 //! 678454 和 68E780 都将指定目标交给 4FAF50，不重复加入普通动画判交。
+use crate::global::attack::{AddHitObject, SetCurrentAttackPower};
 use super::{Identity, Key, PassiveObject};
 use crate::collision::CollisionBox;
 use anyhow::Result;
@@ -54,11 +55,11 @@ impl PassiveObject {
         if count > 1 && let Some(satellite) = &self.satellite
             && let Some(attack) = &mut self.attack {
             // 6812A9 的首次追踪已切到持续伤害，收件席可能还在播放初击动画。
-            attack.damage = satellite.sustained_damage();
+            SetCurrentAttackPower(attack, satellite.sustained_damage());
         }
         self.lock_gaebolg_attack();
         self.received_drone_reaction(count);
-        self.with_collision_history_mut(|h| h.objects.insert(key));
+        self.with_collision_history_mut(|h| AddHitObject(h, key));
         Some(true)
     }
 
@@ -245,8 +246,10 @@ impl PassiveObject {
         if self.shadow.is_some() { return self.shadow_contact(p); }
         if self.multiple_contacts.is_some() || self.definition.index == 22252 || self.additional.napalm.is_some() {
             let key = crate::combat::hit_history::HitHistory::party_target(p.target);
-            return self.attack_enabled && self.receive_series_contact(key, p)
-                .unwrap_or_else(|| self.history.objects.insert(key));
+            return self.attack_enabled
+                && self
+                    .receive_series_contact(key, p)
+                    .unwrap_or_else(|| AddHitObject(&mut self.history, key));
         }
         true
     }
@@ -288,7 +291,7 @@ impl PassiveObject {
         if let Some(accepted) = self.receive_series_contact(key, p) {
             return accepted;
         }
-        if self.with_collision_history_mut(|h| h.objects.insert(key)){return true}
+        if self.with_collision_history_mut(|h| AddHitObject(h, key)){return true}
         self.consume_direct_repeat(p)
     }
 

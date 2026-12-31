@@ -1,4 +1,8 @@
 //! 加农炮和普通射击共用状态 8、末发动作、拔枪速度和装填。1A 只传状态计时器。
+use crate::global::animation::{IsEnd, SetfRotateAngle};
+use crate::global::attack::SetCustomDamageType;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetSkill};
 use super::*;
 use crate::{
     character::{
@@ -15,7 +19,7 @@ use crate::{
         player::PlayerCharacter,
     },
     passive_object::{
-        AimCone, AimTarget, GraphicObject, GraphicReference, ObjectDefinition, Projectile, aim,
+        AimCone, AimTarget, GraphicObject, GraphicReference, ObjectDefinition, Projectile,
     },
 };
 use dnf_protocol::peer::{
@@ -26,7 +30,7 @@ use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicBool, Ordering},
 };
-pub(super) const ID: i32 = 73;
+pub(in crate::jobs) const ID: i32 = 73;
 
 pub(in crate::jobs) struct Cannon {
     input: ChargeInput,
@@ -123,16 +127,13 @@ impl Cannon {
         mode: usize,
         female: bool,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&ID)
+        let s = GetSkill(&r.skills, ID)
             .filter(|s| s.level > 0)
             .context("unlearned CannonBall")?;
         self.draw = draw;
-        self.full_ms = s.static_data(0, Some(m));
+        self.full_ms = GetIntData(s, 0, Some(m));
         self.clock = ChargeTime::fixed(self.full_ms)?;
-        self.auto_ms = draw + self.full_ms + s.static_data(1, Some(m));
+        self.auto_ms = draw + self.full_ms + GetIntData(s, 1, Some(m));
         self.ready = false;
         self.phase = 0;
         self.release = None;
@@ -180,7 +181,7 @@ impl Cannon {
                 self.layers.attach(r, fx, 1, 2, offset, false)?;
                 self.phase = 2;
             }
-            2 if fx.animations[base + 1].animation.finished => {
+            2 if IsEnd(&fx.animations[base + 1].animation) => {
                 fx.animations[base + 1].attached = false;
                 self.layers.attach_effect(r, fx, 2, 2, offset, false)?;
                 self.phase = 3;
@@ -203,7 +204,7 @@ impl Cannon {
         self.layers.clear(fx);
         let [dx, dz] = Self::muzzle(female, mode == 1);
         let [x, y, z] = r.position();
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let position = [x + if right { dx } else { -dx }, y, z + dz];
         // 71B5C0…71B6F6 → 4BA680、51F090。低档只登记 Shoot1，高档将 Shoot3
         // 插入来源前面。改变角色状态不会撤掉已脱离枪口的独立场景动画。
@@ -215,11 +216,11 @@ impl Cannon {
             });
             let mut effect = clip.referenced(r.resources.now_ms, position, right, reference)?;
             if mode == 1 {
-                effect.animation.rotation = -0.4;
+                SetfRotateAngle(&mut effect.animation, -0.4);
             }
             w.effects.push(effect);
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             if m.ai.is_none()
                 && let Some(shake) = r.skills.skills[&ID].shake_screen(-1)
             {
@@ -249,20 +250,20 @@ impl Cannon {
         packet: Option<PassiveObjectPacket>,
     ) -> Result<()> {
         let elapsed = self.release.context("missing CannonBall release")? - self.draw;
-        let s = r.skills.skills.get(&ID).context("missing CannonBall")?;
+        let s = GetSkill(&r.skills, ID).context("missing CannonBall")?;
         let (percent, full) = self.clock.resolve(
             elapsed,
-            s.attack_percent(0, Some(m)),
-            s.attack_percent(1, Some(m)),
+            GetAttackBonusRate(s, 0, Some(m)),
+            GetAttackBonusRate(s, 1, Some(m)),
         )?;
-        let life = s.static_data(2, Some(m));
+        let life = GetIntData(s, 2, Some(m));
         let (speed, _) = self.clock.resolve(
             elapsed,
-            s.static_data(3, Some(m)),
-            s.static_data(4, Some(m)),
+            GetIntData(s, 3, Some(m)),
+            GetIntData(s, 4, Some(m)),
         )?;
-        let scale = u16::try_from(s.static_data(if full { 6 } else { 5 }, Some(m)))?;
-        let limits = [7, 8].map(|i| s.static_data(i, Some(m)));
+        let scale = u16::try_from(GetIntData(s, if full { 6 } else { 5 }, Some(m)))?;
+        let limits = [7, 8].map(|i| GetIntData(s, i, Some(m)));
         ensure!(
             life > 0 && speed > 0 && limits.iter().all(|&x| x >= 0),
             "invalid CannonBall motion"
@@ -271,7 +272,7 @@ impl Cannon {
         let gun = template.with_speed(speed);
         let [dx, dz] = Self::muzzle(female, mode == 1);
         let [x, y, z] = r.position();
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let base = [0, if mode == 1 { -23 } else { 0 }];
         let cone = AimCone {
             origin: [x + if right { dx } else { -dx }, y, z + dz],
@@ -297,7 +298,7 @@ impl Cannon {
             );
             (p.motion.position, a)
         } else {
-            let delta = aim(&self.targets, &cone).1;
+            let delta = crate::global::projectile::FindShootingTarget(&self.targets, &cone).1;
             (cone.origin, [delta[0], base[1] + delta[1]])
         };
         let motion = StraightParticle {
@@ -339,9 +340,7 @@ impl Gunner {
     /// 71BED3 → DF2844+2FC → 4F8D60 仅末发拔枪阶段开启，70BB41 在进入蓄力或离场前撤销。
     pub(in crate::jobs) fn end_cannon_draw(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         if self.cannon.armor {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
             self.cannon.armor = false;
         }
         Ok(())
@@ -479,7 +478,7 @@ impl PlayerCharacter {
         };
         let time = i32::from_le_bytes(p.data);
         if p.skill != ID as u8
-            || self.runtime.controlling
+            || IsMyControlObject(&self.runtime)
             || self.runtime.network_identity != Some(p.identity)
             || !g.aiming_cannon()
             || g.cannon.release.is_some()
@@ -498,7 +497,7 @@ impl PlayerCharacter {
         seat: u8,
         now: i32,
     ) -> Result<bool> {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || p.index != 22239
             || p.owner.is_none()
             || p.owner != self.runtime.network_identity

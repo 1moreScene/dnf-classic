@@ -1,4 +1,10 @@
 //! CNDrake (E411FC) 与 CNSacrificeOfDrake (E418EC)。共用攻击槽、附加动作、物件工厂和同步队列。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::object::{GetDirection, GetXPos, GetZPos, IsMyControlObject};
+use crate::global::status::sendSetActiveStatusPacket;
 use super::*;
 use crate::interval_timer::IntervalTimer;
 use crate::particle::Emitter;
@@ -80,7 +86,7 @@ impl Parameters {
                     "breath",
                     "nosesmog",
                 ]
-                .map(|name| GraphicSource::load(pvf, &format!("monster/drake/particle/{name}.ptl")))
+                .map(|name| crate::global::particle::CreateParticleCreater(pvf, &format!("monster/drake/particle/{name}.ptl")))
                 .into_iter()
                 .collect::<Result<Vec<_>>>()?
                 .try_into()
@@ -188,14 +194,13 @@ impl Monster {
             self.data.native.as_ref().and_then(|n| n.drake.as_deref())
         {
             // 7E3BBD、7E3CAF、7E3CDD、7E3CF1 读取本次动作折算时长后交 548E20。
-            let total = self
-                .animation
-                .frame_time_ms(self.animation.clip.frames.len() as i32);
+            let total =
+                GetFrameStartTime(&self.animation, GetAniFrameNumber(&self.animation) as i32);
             let shake = match self.state {
                 State::Attack(i) => match self.data.skills[i].index {
                     1 => Some([5, 2000]),
                     2 => Some([1, total.saturating_add(h.args[1])]),
-                    3 | 4 => Some([1, self.animation.frame_time_ms(10)]),
+                    3 | 4 => Some([1, GetFrameStartTime(&self.animation, 10)]),
                     _ => None,
                 },
                 State::Ritual(Ritual::DrakeCommand) => Some([1, total]),
@@ -259,14 +264,14 @@ impl Monster {
         };
         // 7E526C、7E4AC9、7E37A0 原槽 1 每 100 毫秒按场景里的其他怪物重判。
         let d = self.drake.as_mut().unwrap();
-        if d.check.as_mut().is_some_and(|t| t.check(now)) {
+        if d.check.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             d.other_monster = party
                 .before
                 .iter()
                 .chain(party.after)
                 .any(|m| !m.acknowledged && m.hp > 0);
         }
-        let frame = self.animation.frame.unwrap_or(0);
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
         let [x, y, z] = self.position();
         let count = || {
             party
@@ -302,7 +307,7 @@ impl Monster {
                     d.stage = 1;
                     d.issued = true;
                 }
-                if self.animation.finished && party.controller {
+                if IsEnd(&self.animation) && party.controller {
                     self.switch(State::Ritual(Ritual::DrakeWait), now)?;
                 }
             }
@@ -334,14 +339,14 @@ impl Monster {
                         (1, 7..) => {
                             self.drake.as_mut().unwrap().stage = 2;
                             let r = &mut player.runtime;
-                            if r.controlling && !r.hp.dead {
+                            if IsMyControlObject(r) && !r.hp.dead {
                                 use crate::character::active_status::ActiveStatus;
                                 let slot = ActiveStatus::Stun.parameters(
                                     &r.resources.statuses.table,
                                     10,
                                     r.queue.object_flags,
                                 );
-                                r.request_active_status(&slot, self.status_source())?;
+                                sendSetActiveStatusPacket(r, &slot, self.status_source())?;
                             }
                         }
                         (2, 13..) => {
@@ -415,7 +420,7 @@ impl Monster {
         {
             axis.first = [delta * 1000 / d.flight; 2];
         }
-        self.animation.seek_to_frame(frame, now)?;
+        SetAnimationCurrentTimeByFrame(&mut self.animation, frame, now)?;
         Ok(())
     }
     /// 7E2BE0 按目标坐标创建物件。准备阶段不命中，喷射和收招共用该对象。
@@ -469,7 +474,7 @@ impl Monster {
             .iter()
             .find(|o| !o.dead && o.definition.index == 30395)
             .map(|o| o.position());
-        if self.attack_motion.extra.is_none() && self.animation.finished {
+        if self.attack_motion.extra.is_none() && IsEnd(&self.animation) {
             self.set_extra(0, now, entered)?;
             self.aim_drake_breath(h, point.unwrap_or([x - h.args[0], y, 0]), now)?;
             let d = self.drake.as_mut().unwrap();
@@ -484,7 +489,9 @@ impl Monster {
         if self.attack_motion.extra != Some(0) {
             return Ok(());
         }
-        let [dx, dz] = MOUTH[self.animation.frame.unwrap_or(0).min(MOUTH.len() - 1)];
+        let [dx, dz] = MOUTH[GetAnimationFrameIndex(&self.animation)
+            .unwrap_or(0)
+            .min(MOUTH.len() - 1)];
         let mouth = [x - dx, y, z + dz];
         self.emit_drake(player, h, 0, mouth, now)?;
         // 7E444E 也是地面三只发射器循环的出口，落地后口部仍持续发射。
@@ -516,7 +523,7 @@ impl Monster {
     ) -> Result<()> {
         let [x, y, _] = self.position();
         let id = self.identity();
-        let frame = self.animation.frame.unwrap_or(0);
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
 
         let target = self
             .control
@@ -528,7 +535,7 @@ impl Monster {
             if slot == 3 && frame >= 3 {
                 let goal = target.unwrap_or_else(|| {
                     if self.control.target.is_some() {
-                        player.runtime.position()[0]
+                        GetXPos(&player.runtime)
                     } else {
                         h.args[8]
                     }
@@ -582,7 +589,7 @@ impl Monster {
                 IntervalTimer::new(h.args[3], 9, false, true)
             }
         };
-        if frame >= 3 && d.warned < d.points.len() && d.warning.get_or_insert_with(timer).check(now)
+        if frame >= 3 && d.warned < d.points.len() && d.warning.get_or_insert_with(timer).isOnEvent(now)
         {
             let end = if slot == 3 {
                 d.points.len()
@@ -592,14 +599,14 @@ impl Monster {
             for &[a, b] in &d.points[d.warned..end] {
                 self.objects
                     .effects
-                    .push(h.warning.independent(now, [a, b, 0], self.right)?);
+                    .push(h.warning.CreateDrawOnlyObject(now, [a, b, 0], self.right)?);
             }
             d.warned = end;
         }
         if party.controller
             && frame >= 11
             && d.fired < d.points.len()
-            && d.fire.get_or_insert_with(timer).check(now)
+            && d.fire.get_or_insert_with(timer).isOnEvent(now)
         {
             let end = if slot == 3 {
                 d.points.len()
@@ -623,7 +630,7 @@ impl Monster {
         let d = self.drake.as_mut().unwrap();
         if d.stage < 2 && frame >= [15, 19][d.stage as usize] {
             for o in &mut self.objects.instances {
-                if o.definition.index == 30511 && !o.dead && o.position()[2] <= 0 {
+                if o.definition.index == 30511 && !o.dead && GetZPos(o) <= 0 {
                     o.play_effect_motion(&h.objects.pull, now)?;
                 }
             }
@@ -811,7 +818,7 @@ impl Monster {
         };
         self.objects
             .effects
-            .push(die.independent(now, self.position(), self.right)?);
+            .push(die.CreateDrawOnlyObject(now, self.position(), self.right)?);
         self.drake.as_mut().unwrap().striker = Some(owner);
         if controller {
             self.hp = 1;
@@ -863,7 +870,7 @@ impl Monster {
                 master: Some(crate::action::Key::Character(id)),
             },
             [x, 0, z],
-            (player.runtime.resources.facing == MovementDirection::Right).into(),
+            (GetDirection(&player.runtime.resources) == MovementDirection::Right).into(),
             now,
         )?;
         Self::install_drake_slow(player, slower, now);
@@ -876,11 +883,7 @@ impl Monster {
             def.index as i32,
             now,
             a[1],
-            vec![dnf_pvf::equipment::ChangeStatus {
-                kind: 11,
-                percent: false,
-                value: a[0] as f32,
-            }],
+            vec![crate::global::status::CreateChangeStatus(11, false, a[0] as f32)],
         );
     }
 }

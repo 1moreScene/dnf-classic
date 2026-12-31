@@ -175,7 +175,7 @@ fn gunner_launcher_steyr() -> Result<()> {
             directed_update(&mut p, t, t == 1, false)?;
             super::female::relay(&mut p, &mut peer)?;
             if t == 1 {
-                let body = &p.runtime.resources.motions.current().unwrap().1;
+                let body = &p.runtime.resources.motions.getCurrentAnimation().unwrap().1;
                 assert!(
                     body.clip.frames[2..=3]
                         .iter()
@@ -289,8 +289,20 @@ fn gunner_launcher_cannon() -> Result<()> {
                     }
                     CHANGE_SKILL_EFFECT => {
                         let effect = SkillEffectPacket::<4>::decode_body(&msg.body)?;
-                        assert!(peer.receive_cannon_release(effect.clone()));
-                        assert!(!peer.receive_cannon_release(effect));
+                        use crate::jobs::player::dispatch_character_effect;
+                        let body = effect.message().body;
+                        let mut calls = 0;
+                        for expected in [true, false] {
+                            assert_eq!(dispatch_character_effect(&body, |id| {
+                                calls += 1;
+                                assert_eq!(id, effect.identity);
+                                Some(&mut peer)
+                            })?, Some(expected));
+                        }
+                        assert_eq!(calls, 2);
+                        assert_eq!(dispatch_character_effect(&body, |_| None)?, Some(false));
+                        assert_eq!(dispatch_character_effect(&body[..body.len()-1], |_| panic!("残包查找受体"))?, None);
+
                         counts[0] += 1;
                     }
                     _ => {}

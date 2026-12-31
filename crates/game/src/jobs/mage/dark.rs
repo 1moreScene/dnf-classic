@@ -1,4 +1,9 @@
 //! 74F1F2、750579、750C5E 的施法与 15h 接收。创建和判定共用职业资源及物件工厂。
+use crate::global::animation::{GetAniFrameNumber, ProcAnimation, Rewind};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::spells::{Spells, Template};
 use crate::{
     character::{
@@ -29,17 +34,12 @@ pub(in crate::jobs) struct Dark {
 
 /// 43F720 先将当前技能的整数列转为单精度，经过 BC7400 后向零截断。
 fn at([first, last]: [i32; 2], fraction: i32) -> i32 {
-    crate::numeric::truncate_i32(crate::random::interpolate_range(
-        first as f32,
-        last as f32,
-        fraction,
-        1000,
-    ))
+    GetUniformVelocity(first as f32, last as f32, fraction, 1000)
 }
 
 /// 562690 的普通等级列不参与决斗场伤害换算。
 fn values(s: &CNRDSkill, column: i32, m: &mut SkillModifierChain) -> [i32; 2] {
-    [column, column + 1].map(|i| s.level_data(i, s.level, Some(m)))
+    [column, column + 1].map(|i| GetLevelData(s, i, s.level, Some(m)))
 }
 
 /// 4D9B00、68EEB0 的先后顺序决定小于百分百的武器伤害是否仍为负加成。
@@ -52,7 +52,7 @@ fn damage(
 ) -> i32 {
     let s = &r.skills.skills[&id];
     let percent = at(
-        [column, column + 1].map(|i| s.attack_percent(i, Some(m))),
+        [column, column + 1].map(|i| GetAttackBonusRate(s, i, Some(m))),
         fraction,
     );
     SkillSource {
@@ -71,7 +71,7 @@ fn void_data(
     let s = &r.skills.skills[&26];
     let life = at(values(s, 2, m), fraction).wrapping_add(300);
     let mut data = [0; 4];
-    data[..2].copy_from_slice(&(s.static_data(1, Some(m)) as u16).to_le_bytes());
+    data[..2].copy_from_slice(&(GetIntData(s, 1, Some(m)) as u16).to_le_bytes());
     data[2..].copy_from_slice(&(at(values(s, 4, m), fraction) as u16).to_le_bytes());
     (damage(r, 26, 0, fraction, m), life, data)
 }
@@ -87,9 +87,9 @@ fn black_hole_data(
     let mut data = [0; 18];
     let fields = [
         release,
-        s.static_data(2, Some(m)),
-        s.static_data(3, Some(m)),
-        s.static_data(4, Some(m)),
+        GetIntData(s, 2, Some(m)),
+        GetIntData(s, 3, Some(m)),
+        GetIntData(s, 4, Some(m)),
         at(values(s, 0, m), fraction),
         at(values(s, 2, m), fraction),
     ];
@@ -132,7 +132,7 @@ impl Dark {
         effects: &mut PlayerEffects,
     ) -> Result<()> {
         for (id, index) in [(26, 23012), (31, 23015), (58, 23025)] {
-            if !r.skills.skills.get(&id).is_some_and(|s| s.level > 0) {
+            if GetSkillLevel(&r.skills, id) <= 0 {
                 continue;
             }
             let particle = (id == 26)
@@ -193,27 +193,26 @@ impl Dark {
     /// 750D63..750E72 按第一张 ANI 的总帧数写三张图的逐帧延迟，读的是当前 +2D04。
     fn prepare_sunburst(&self, r: &CharacterRuntime, effects: &mut PlayerEffects) -> Result<()> {
         let layers = &mut effects.animations[self.preparation.clone()];
-        let count = layers
-            .first()
-            .context("missing SunBurst preparation")?
-            .animation
-            .clip
-            .frames
-            .len() as i32;
+        let count = GetAniFrameNumber(
+            &layers
+                .first()
+                .context("missing SunBurst preparation")?
+                .animation,
+        ) as i32;
         let delay = r
             .casting
             .context("missing SunBurst casting")?
-            .preparation_ms()
+            .getThrowChargeTime()
             .wrapping_mul(r.movement.animation_rate)
             / 1000
             / count;
         for layer in layers {
             for frame in &mut Arc::make_mut(&mut layer.animation.clip).frames {
-                frame.delay_ms = delay;
+                crate::global::animation::SetFrameDelayTime(frame, delay);
             }
             layer.offset = [0, if layer.ground { 0 } else { -r.height }];
-            layer.animation.restart(r.resources.now_ms)?;
-            layer.animation.advance(r.resources.now_ms)?;
+            Rewind(&mut layer.animation, r.resources.now_ms)?;
+            ProcAnimation(&mut layer.animation, r.resources.now_ms)?;
             layer.attached = true;
         }
         Ok(())
@@ -240,7 +239,7 @@ impl Dark {
             .spells
             .get(&cast.skill)
             .context("unloaded mage spell")?;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let [x, y, z] = r.position();
         let position = |dx: i32, dz: i32| {
             [
@@ -251,7 +250,7 @@ impl Dark {
         };
         ensure!((0..=1000).contains(&fraction), "invalid mage charge");
         match cast.skill {
-            26 if r.controlling => {
+            26 if IsMyControlObject(r) => {
                 let (parameter, life, data) = void_data(r, fraction, modifier);
                 let mut doc = t.particle.as_deref().context("missing Void PTL")?.clone();
                 doc.life = Some(life);
@@ -267,7 +266,7 @@ impl Dark {
                 Spells::moving(t, r, world, doc.into(), p, modifier, false)?;
             }
             31 => {
-                if r.controlling {
+                if IsMyControlObject(r) {
                     let before = world.instances.len();
                     Spells::stationary(
                         t,
@@ -307,12 +306,12 @@ impl Dark {
                     .floor
                     .as_ref()
                     .context("missing SunBurst floor")?
-                    .independent(r.resources.now_ms, r.position(), right)?;
+                    .CreateDrawOnlyObject(r.resources.now_ms, r.position(), right)?;
                 floor.ground = true;
                 world.effects.push(floor);
             }
-            58 if r.controlling => {
-                let (parameter, data) = black_hole_data(r, cast.release_ms(), fraction, modifier);
+            58 if IsMyControlObject(r) => {
+                let (parameter, data) = black_hole_data(r, cast.getThrowShootTime(), fraction, modifier);
                 Spells::stationary(
                     t,
                     r,
@@ -341,7 +340,7 @@ impl Dark {
         let Some(id) = self.sunburst else {
             return Ok(());
         };
-        let active = r.action.state == CharacterState::Casting
+        let active = GetState(&r.action) == CharacterState::Casting
             && r.casting
                 .is_some_and(|c| c.skill == 31 && c.phase == CastingPhase::Casting);
         if let Some(o) = world
@@ -353,9 +352,8 @@ impl Dark {
                 return Ok(());
             }
             o.destroy()?;
-        } else if active && r.controlling {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        } else if active && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         self.sunburst = None;
         Ok(())
@@ -380,7 +378,7 @@ impl Dark {
         let Some(t) = self.spells.get(&26) else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || Some(p.owner) != r.network_identity
             || !world.permits_creation(
                 Some(crate::action::Key::Character(p.owner)),
@@ -399,7 +397,7 @@ impl Dark {
         {
             return Ok(false);
         }
-        let Some(s) = r.skills.skills.get(&26).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, 26).filter(|s| s.level > 0) else {
             return Ok(false);
         };
         if !matching_charge(values(s, 2, m), p.motion.life.wrapping_sub(300), |n| {
@@ -426,7 +424,7 @@ impl Dark {
         p: StationaryObjectPacket<N>,
         seat: u8,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner != r.network_identity
             || p.owner.is_none()
             || !world.permits_creation(
@@ -452,7 +450,7 @@ impl Dark {
         let Some(t) = self.spells.get(&id) else {
             return Ok(false);
         };
-        let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             return Ok(false);
         };
         if id == 31 {
@@ -461,7 +459,7 @@ impl Dark {
             }
         } else {
             let life = i32::from_le_bytes(p.data[12..16].try_into()?);
-            let release = s.static_data(0, Some(m));
+            let release = GetIntData(s, 0, Some(m));
             if !matching_charge(values(s, 4, m), life, |n| {
                 let (bonus, data) = black_hole_data(r, release, n, m);
                 p.parameter == bonus && p.data.as_slice() == data

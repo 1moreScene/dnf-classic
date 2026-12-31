@@ -1,0 +1,12 @@
+[
+  {"name": "single_kick_1_shortcut", "stage": "Action", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 20, "end": 1400, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240]]},
+  {"name": "single_kick_1_command", "stage": "Action", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 20, "end": 1400, "keys": [["ArrowUp", 20, 80], ["KeyZ", 40, 80]]},
+  {"name": "single_kick_1_interrupt", "stage": "Action", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 20, "end": 600, "keys": [["KeyA", 40, 80]], "left": true, "events": [[80, "Stop"]]},
+  {"name": "single_kick_1_room", "stage": "Room", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 1, "step": 20, "end": 1400, "keys": [["KeyA", 40, 80]], "left": true},
+  {"name": "single_kick_1_screen_right", "stage": "Screen", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 40, "end": 1400, "keys": [["KeyA", 40, 80]]},
+  {"name": "single_kick_1_screen_left", "stage": "Screen", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 40, "end": 1400, "keys": [["KeyA", 40, 80]], "left": true},
+  {"name": "single_kick_1_screen_interrupt", "stage": "Screen", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 40, "end": 600, "keys": [["KeyA", 40, 80]], "events": [[80, "Stop"]]},
+  {"name": "single_kick_1_target", "stage": "Character", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 40, "end": 1400, "keys": [["KeyA", 40, 80]]},
+  {"name": "single_kick_1_walk_right", "stage": "Action", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 20, "end": 1400, "keys": [["ArrowRight", 20, 100], ["KeyA", 60, 100]]},
+  {"name": "single_kick_1_walk_left", "stage": "Action", "job": 1, "growth": 1, "skill": "SingleKick", "rank": 5, "step": 20, "end": 1400, "keys": [["ArrowLeft", 20, 100], ["KeyA", 60, 100]], "left": true}
+]

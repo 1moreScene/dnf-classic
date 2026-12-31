@@ -139,7 +139,7 @@ fn check_use(
         serde_json::from_slice(&std::fs::read(evidence.join("summoner.json"))?)?;
     let costs: Vec<[i32; 5]> = serde_json::from_value(proof["expenses"].clone())?;
     let kind = WEAPONS.iter().position(|&id| id == weapon).unwrap() as i32;
-    assert_eq!(p.weapon_sub_type(), kind);
+    assert_eq!(p.getWeaponSubType(), kind);
     let &[_, _, _, base, cool] = costs
         .iter()
         .find(|row| row[..3] == [skill.into(), kind, 0])
@@ -216,7 +216,7 @@ fn check_layers(
         .runtime
         .resources
         .motions
-        .current()
+        .getCurrentAnimation()
         .context("missing casting motion")?;
     let tag = match motion.action {
         ActionMotion::ThrowPrepare => format!("[throw motion {}-1]", motion.index + 1),
@@ -319,7 +319,7 @@ fn replay(
                     .runtime
                     .resources
                     .motions
-                    .current()
+                    .getCurrentAnimation()
                     .context("missing preparation")?;
                 assert_eq!(motion.index, skl.static_data(3, None) as usize);
                 assert!(

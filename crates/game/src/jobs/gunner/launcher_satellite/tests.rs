@@ -234,7 +234,7 @@ fn gunner_launcher_satellite_radar() -> Result<()> {
                 changes.begin(&actors);
                 changes.source(&p.runtime, 3);
                 p.advance_skill_auras(now, owner, &actors, &mut changes);
-                p.satellite.as_mut().unwrap().advance_marks(now)?;
+                p.gunner_actions.satellite.as_mut().unwrap().advance_marks(now)?;
                 if now == 0 {
                     assert!(
                         p.radar_contacts(1)

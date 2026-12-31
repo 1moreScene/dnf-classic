@@ -58,7 +58,7 @@ fn fighter_strikes_equipped_weapon() -> Result<()> {
         )?;
         assert_eq!(equipment.weapon_id, id);
         a.change_weapon(&pvf, &doc, equipment.weapon_index()?)?;
-        assert_eq!(a.weapon_sub_type(), row["kind"].as_i64().unwrap() as i32);
+        assert_eq!(a.getWeaponSubType(), row["kind"].as_i64().unwrap() as i32);
         a.runtime.attributes = a.runtime.growth_attributes(&pvf, 60, 0)?;
         equipment.install_modifiers(&mut a.skill_environment.modifier);
         a.install_skills_with_equipment(
@@ -117,7 +117,7 @@ fn fighter_strikes_equipped_weapon() -> Result<()> {
         times.push((
             row["speed"].as_i64().unwrap(),
             speed,
-            clock.frame_time_ms(4),
+            clock.GetFrameStartTime(4),
         ));
         enter(&mut a, CharacterState::Standing, &[])?;
     }

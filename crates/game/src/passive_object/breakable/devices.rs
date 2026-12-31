@@ -1,4 +1,6 @@
 //! 6263D0、62A280 的范围查询及 4FA848 的动态运动参数。时钟归 MAP 实例所有。
+use crate::global::animation::IsEnd;
+use crate::global::object::GetDirection;
 use super::*;
 use dnf_protocol::peer::{
     ObjectDirection, ParticleMovement, PassiveObjectPacket, StationaryObjectPacket,
@@ -41,7 +43,7 @@ fn aimed(
         ensure!(path.gravity > 0, "invalid bomb gravity");
         let flight = 2 * path.axes[2].first[0] * 1000 / path.gravity;
         ensure!(flight > 0, "invalid throwing time");
-        path.axes[0].first = [distance.min(250) * 1000 / flight; 2];
+        crate::global::particle::SetSpeedToMoveParticle(path, 0, distance.min(250) * 1000 / flight);
         path.landing = "[vanish]".into();
     }
     Ok(doc)
@@ -183,7 +185,7 @@ impl PassiveObject {
                 self.history.reset_for_attack();
                 self.stage.device.reset = now;
             }
-            if self.animation.as_ref().is_some_and(|a| a.finished) {
+            if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                 self.motion_emitters.clear();
                 if !self.remote {
                     self.device_state(0, vec![], now)?;
@@ -301,7 +303,7 @@ impl PassiveObject {
             let [x, y, z] = self.position();
             let mut angle = homing::direction([x, y, z], c.position);
             let distance =
-                crate::character::equipment_effects::object_distance(self.position(), c.position);
+                crate::global::motion::GetDistanceObject(self.position(), c.position, false);
             let data = &self.definition.document.int_data;
             let (index, level) = match self.random.next_value() % 10 {
                 0..=3 => (1048, 0),
@@ -347,7 +349,7 @@ impl PassiveObject {
             self.motion.right,
             &frame.damage_boxes,
             r.position(),
-            r.resources.facing == MovementDirection::Right,
+            GetDirection(&r.resources) == MovementDirection::Right,
         )
     }
 
@@ -598,7 +600,7 @@ impl ObjectWorld {
                     if !(0..=doc.axes[0].first[0]).contains(&speed) {
                         return Ok(false);
                     }
-                    Arc::make_mut(&mut doc).axes[0].first = [speed; 2];
+                    crate::global::particle::SetSpeedToMoveParticle(Arc::make_mut(&mut doc), 0, speed);
                 }
                 doc
             }

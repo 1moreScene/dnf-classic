@@ -1,4 +1,7 @@
 //! 装置使用被动对象本身的时钟；事件与主动攻击开关互不代替，退场只触发一次。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetZPos;
 use super::*;
 
 impl PassiveObject {
@@ -7,7 +10,7 @@ impl PassiveObject {
         let frame = self
             .animation
             .as_ref()
-            .and_then(|a| a.frame)
+            .and_then(|a| GetAnimationFrameIndex(a))
             .unwrap_or_default();
         if frame >= 6 && s.phase == 2 {
             s.phase = 3;
@@ -27,7 +30,7 @@ impl PassiveObject {
             // 68867F 后仍检查结束位。Rust 碰撞在物件更新之后，跨帧时先交付直击，再交付爆炸。
             return Ok(());
         }
-        if self.animation.as_ref().is_some_and(|a| a.finished)
+        if self.animation.as_ref().is_some_and(|a| IsEnd(a))
             && !s.signalled
             && self.native_controls()
         {
@@ -78,7 +81,12 @@ impl PassiveObject {
         scene: &mut crate::particle_scene::ParticleScene,
         now: i32,
     ) -> Result<()> {
-        if self.dead || !self.animation.as_ref().is_some_and(|a| a.frame >= Some(15)) {
+        if self.dead
+            || !self
+                .animation
+                .as_ref()
+                .is_some_and(|a| GetAnimationFrameIndex(a) >= Some(15))
+        {
             return Ok(());
         }
         let factory::Class::Device(d) = &self.definition.class else {
@@ -138,7 +146,7 @@ impl PassiveObject {
                 s.x_acceleration = dir * d.sd["md object x accel"];
                 self.z_acceleration = Some(d.sd["md object z accel"]);
             }
-            4 if self.position()[2] <= if s.grade == 0 { 30 } else { 0 } => {
+            4 if GetZPos(self) <= if s.grade == 0 { 30 } else { 0 } => {
                 s.start = now;
                 s.phase = 5;
                 s.event = Some(23053);
@@ -299,7 +307,7 @@ impl PassiveObject {
         elapsed: i32,
     ) -> Result<()> {
         let i = self.definition.index;
-        if s.phase == 2 && self.attached.first().is_some_and(|a| a.clock.finished) {
+        if s.phase == 2 && self.attached.first().is_some_and(|a| IsEnd(&a.clock)) {
             s.phase = 3;
             s.start = now;
             match i {
@@ -329,32 +337,27 @@ impl PassiveObject {
         } else if s.phase == 3 && matches!(i, 23063 | 23065) {
             // 694436 先走完十次加速。最后一次加速的同一帧也检查发射时钟。
             if let Some(t) = s.scan.as_mut() {
-                if t.check(now) {
-                    let rate = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                        100.,
-                        300.,
-                        t.count(),
-                        t.limit(),
-                    )) as f32;
+                if t.isOnEvent(now) {
+                    let rate = GetUniformVelocity(100., 300., t.count(), t.getEventMaxCount()) as f32;
                     for layer in &mut self.attached {
-                        layer.clock.change_speed(rate, now)?;
+                        layer.clock.setSpeedRate(rate, now)?;
                     }
-                    if t.count() == t.limit() {
+                    if t.count() == t.getEventMaxCount() {
                         self.play_motion_sound(10000, "FCRAFT_FROST_LOOP");
                     }
                 }
-                if t.count() < t.limit() {
+                if t.count() < t.getEventMaxCount() {
                     return Ok(());
                 }
             }
-            if s.emission.as_mut().is_some_and(|t| t.check(now)) && self.native_controls() {
+            if s.emission.as_mut().is_some_and(|t| t.isOnEvent(now)) && self.native_controls() {
                 s.event = Some(if i == 23063 { 23064 } else { 23066 });
             }
             // 698C10 只覆盖 1 至 3 层当前缓存的 Y 倍率，按原计划发射时刻计算。
             if i == 23063
                 && let Some(t) = s.emission.as_ref()
                 && t.count() > 0
-                && let Some(start) = t.previous()
+                && let Some(start) = t.getLastEventTime()
             {
                 let dt = now.wrapping_sub(start);
                 let scale = if dt < 100 {
@@ -418,7 +421,7 @@ impl PassiveObject {
             return Ok(());
         };
         let elapsed = now.wrapping_sub(s.start).max(0);
-        let done = self.animation.as_ref().is_some_and(|a| a.finished);
+        let done = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         match self.definition.index {
             23047 => self.advance_gravity(&mut s, &d, now)?,
             23049 if done && self.native_controls() => self.destroy()?,
@@ -429,15 +432,14 @@ impl PassiveObject {
                 // 697A00 横向 750 毫秒，纵向先 250 毫秒减速上升，再 500 毫秒加速落地。
                 use crate::{
                     numeric::truncate_i32,
-                    random::{interpolate_curve, interpolate_range},
+                    random::interpolate_curve,
                 };
                 for axis in 0..2 {
-                    self.motion.position[axis] = truncate_i32(interpolate_range(
+                    self.motion.position[axis] = GetUniformVelocity(
                         s.origin[axis] as f32,
                         s.goal[axis] as f32,
                         elapsed,
-                        750,
-                    )) as f32;
+                        750) as f32;
                 }
                 let z = if elapsed < 250 {
                     interpolate_curve(

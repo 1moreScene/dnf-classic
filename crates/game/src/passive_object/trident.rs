@@ -1,4 +1,5 @@
 //! CNSuccubusTrident、CNLaunchJOL 在控制端完成瞄准后安装原 PTL，09h 传完整 103 字节运动块。
+use crate::global::animation::IsEnd;
 use super::*;
 use dnf_protocol::peer::SetParticlePacket;
 
@@ -53,7 +54,7 @@ impl PassiveObject {
         if self.dead
             || self.particle.is_some()
             || self.remote && self.peer_id.is_some()
-            || self.jol.is_some() && !self.animation.as_ref().is_some_and(|a| a.finished)
+            || self.jol.is_some() && !self.animation.as_ref().is_some_and(|a| IsEnd(a))
         {
             return Ok(());
         }
@@ -62,7 +63,7 @@ impl PassiveObject {
             && (self.native_monster_creator().is_some()
                 || self.jol.as_ref().is_some_and(|spec| spec.mage))
         {
-            aim(
+            crate::global::projectile::FindShootingTarget(
                 targets,
                 &AimCone {
                     origin: self.position(),
@@ -147,11 +148,12 @@ impl ObjectWorld {
     /// 有运动器的物件不会重复扫描目标或再次发送 09。
     pub(crate) fn has_pending_aim(&self) -> bool {
         self.instances.iter().any(|o| {
-            o.frost_relaunch_pending() || !o.dead
-                && o.particle.is_none()
-                && (!o.remote || o.peer_id.is_none())
-                && o.aimed_template().is_some()
-                && (o.jol.is_none() || o.animation.as_ref().is_some_and(|a| a.finished))
+            o.frost_relaunch_pending()
+                || !o.dead
+                    && o.particle.is_none()
+                    && (!o.remote || o.peer_id.is_none())
+                    && o.aimed_template().is_some()
+                    && (o.jol.is_none() || o.animation.as_ref().is_some_and(|a| IsEnd(a)))
         })
     }
     /// 瞄准候选来自实际怪物场景，控制席与接收席共用同一对象类、模板和运动消费者。

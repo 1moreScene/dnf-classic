@@ -1,4 +1,5 @@
 //! 8303B0 → 830BF0 的追击对象与 82F44E 的吞噬结算。
+use crate::global::animation::IsEnd;
 use super::*;
 use crate::action::Key;
 
@@ -198,13 +199,13 @@ impl Monster {
             .chain(party.after)
             .find(|m| m.identity() == target && m.bound_to(self.identity()));
         if bound.is_some_and(|t| edible(t.info.monster_index))
-            && self.animation.finished
+            && IsEnd(&self.animation)
             && !self.starfish.devourer.as_ref().unwrap().completed
         {
             self.starfish.devourer.as_mut().unwrap().consume = Some(target);
             self.native.sounds.push("ZGM_ATTACH");
         }
-        if party.controller && (bound.is_none() || self.animation.finished) {
+        if party.controller && (bound.is_none() || IsEnd(&self.animation)) {
             self.release_bite(now)?;
         }
         Ok(true)

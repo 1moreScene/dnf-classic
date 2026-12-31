@@ -1,4 +1,5 @@
 //! 607B70、607BF0、607CF0 的三段骨头。创建标记之后上升骨可立即退场。
+use crate::global::animation::ProcAnimation;
 use super::*;
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, WarningData};
 
@@ -67,7 +68,7 @@ impl PassiveObject {
         {
             self.class_emitted = true;
             self.motion.velocity[2] = 2000.;
-            self.scene_effects.push(r.animation.independent(
+            self.scene_effects.push(r.animation.CreateDrawOnlyObject(
                 now,
                 self.position(),
                 self.motion.right,
@@ -123,7 +124,7 @@ impl ObjectWorld {
             let position = o.position();
             if let Some(fx) = o.scene_effects.first_mut() {
                 fx.position = position;
-                fx.animation.advance(now)?;
+                ProcAnimation(&mut fx.animation, now)?;
             }
             if position[2] < 500 || !o.native_controls() {
                 continue;

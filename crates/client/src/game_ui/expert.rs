@@ -1,4 +1,5 @@
 //! 953C80、955EEF、A33F90。制作表以已学习的配方为准，不再要求持有图纸。
+use crate::global::window::{OpenPopupWindow, SetEnableControl};
 use super::{GameUi, IRDWindow, WindowKind, item_inventory::item_icon, window};
 use crate::{
     assets::Assets,
@@ -99,7 +100,7 @@ impl GameUi {
                 if self.manager.find(WindowKind::Resident(0)).is_none() {
                     self.manager.open(WindowKind::Resident(0), [334, 40])?;
                 }
-                self.manager.open(WindowKind::Popup(141), [78, 21])?;
+                OpenPopupWindow(&mut self.manager, 141, [78, 21])?;
             } else {
                 self.manager.open(WINDOW, [78, 153])?;
             }
@@ -292,7 +293,11 @@ impl GameUi {
                     .context("missing product name")?,
             )?;
             let label = if job == 1 {
-                scene.set_disabled(scene.find(&key)?, !self.has_enchant_card(assets, id)?)?;
+                SetEnableControl(
+                    scene,
+                    scene.find(&key)?,
+                    !(!self.has_enchant_card(assets, id)?),
+                )?;
                 name
             } else {
                 format!("{} ({})", name, self.expert_max(assets, id)?)
@@ -773,7 +778,7 @@ impl GameUi {
             &[("production:accept", 21270), ("production:cancel", 0x5399)],
         )?;
         if expert && self.expert_max(assets, item.id)? == 0 {
-            scene.set_disabled(scene.find("production:accept")?, true)?;
+            SetEnableControl(scene, scene.find("production:accept")?, false)?;
         }
         scene.register_window(
             scene.id(scene.modal_start)?,
@@ -842,7 +847,7 @@ impl GameUi {
     pub(super) fn begin_production(&mut self, scene: &mut Scene) -> Result<()> {
         self.manager.close_popup_type(49)?;
         self.manager.proc();
-        self.manager.open(WindowKind::Popup(188), [206, 181])?;
+        OpenPopupWindow(&mut self.manager, 188, [206, 181])?;
         self.npc.making = Some((scene.elapsed_ms, 0));
         if let Some(c) = &self.data.current {
             scene.audio.play(if c.expert_job == 2 {

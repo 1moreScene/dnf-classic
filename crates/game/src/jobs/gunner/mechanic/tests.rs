@@ -112,7 +112,7 @@ pub(in crate::jobs) fn replay(
         }
         if id == 28 && t == 1201 && hold > t {
             assert_eq!(p.skill_hold(28).unwrap().progress, 1.);
-            assert!(p.ordnance.as_ref().unwrap().pending.get().is_none());
+            assert!(p.gunner_actions.ordnance.as_ref().unwrap().pending.get().is_none());
         }
     }
     assert_eq!(p.runtime.action.state, CharacterState::Standing);
@@ -157,12 +157,12 @@ fn mechanic_crisis() -> Result<()> {
             .data
             .level_info[0][0] = 100;
         p.crisis_hit(&AttackInfo::default())?;
-        assert!(p.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
+        assert!(p.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
         let mut atk = AttackInfo::default();
         atk.damage = 101.;
         p.crisis_hit(&atk)?;
         let bot = p
-            .ordnance
+            .gunner_actions.ordnance
             .as_ref()
             .unwrap()
             .mechanic
@@ -170,10 +170,10 @@ fn mechanic_crisis() -> Result<()> {
             .take()
             .context("missing crisis runner")?;
         p.apply_local_notifications()?;
-        assert!(p.runtime.skills.skills[&42].is_in_cool_time(0));
+        assert!(p.runtime.skills.skills[&42].isInCoolTime(0));
         assert!(!bot.double && super::robots::valid_launch(&bot.launch.unwrap().1));
         p.crisis_hit(&atk)?;
-        assert!(p.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
+        assert!(p.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
     }
     Ok(())
 }
@@ -199,7 +199,7 @@ fn mechanic_robot_inputs() -> Result<()> {
         let payload = replay(&mut p, &mut peer, id, hold)?;
         for actor in [&p, &peer] {
             let robot = actor
-                .ordnance
+                .gunner_actions.ordnance
                 .as_ref()
                 .unwrap()
                 .pending

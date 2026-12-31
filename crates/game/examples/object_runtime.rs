@@ -259,7 +259,7 @@ fn check_independent_instances(archive: &Archive) -> Result<()> {
     first.history.objects.insert(9);
     second.history.objects.insert(10);
     first.select_motion(archive, 1, 0)?;
-    first.select_attack(archive, Some(0))?;
+    dnf_game::global::attack::SetCurrentAttackInfoFromCustomIndex(first, archive, 0)?;
     anyhow::ensure!(
         first.animation_path() != second.animation_path()
             && first.history.objects.is_empty()

@@ -1,6 +1,6 @@
 //! AFAAD7、AFDFE0、AFED70 对同一组对象依次重选、过滤、计数和截取。
+use crate::global::attack::GetAttackType;
 use super::*;
-use crate::character::equipment_effects::object_distance;
 pub type Identity = [u16; 2];
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
@@ -53,8 +53,8 @@ impl From<&crate::attack::AttackInfo> for DamageSource {
     /// 472480 忽略属性 4，936650 以四项均为空判断无属性。
     fn from(a: &crate::attack::AttackInfo) -> Self {
         Self {
-            kind: a.attack_type,
-            elements: std::array::from_fn(|i| a.elemental_properties.contains(&(i as i32))),
+            kind: GetAttackType(a),
+            elements: std::array::from_fn(|i| a.isValidElement(i as i32)),
         }
     }
 }
@@ -181,9 +181,8 @@ impl Subject<'_> {
         let [extent, _] = limits;
         self.enemies().any(|o| {
             (0..2).all(|i| {
-                self.me.position[i]
-                    .wrapping_sub(o.position[i])
-                    .wrapping_abs()
+                crate::global::math::Abs(self.me.position[i]
+                    .wrapping_sub(o.position[i]))
                     <= extent
             })
         })
@@ -515,7 +514,7 @@ impl<'a> Selection<'a> {
                         "[HP]" => o.hp,
                         "[MP]" => o.mp,
                         "[LEVEL]" => Some(o.level),
-                        _ => Some(object_distance(s.me.position, o.position)),
+                        _ => Some(crate::global::motion::GetDistanceObject(s.me.position, o.position, false)),
                     };
                     group.retain(|o| value(o).is_some());
                     group.sort_by_key(|o| {
@@ -547,7 +546,7 @@ impl Check {
         match self {
             // B00010 先排除没有活动对象接口的目标，再比较 +30C 的布尔结果。
             Self::Grabbable(want)=>state.grabbable.get(&o.key)==Some(want),
-            Self::Distance(op, n) => compare(object_distance(me.position, o.position), op, *n),
+            Self::Distance(op, n) => compare(crate::global::motion::GetDistanceObject(me.position, o.position, false), op, *n),
             // AFF154 将速度和整数门槛分别写成单精度，不能先取整。
             Self::Speed(axis, op, n) => {
                 o.velocity.is_some_and(|v| compare(v[*axis], op, *n as f32))

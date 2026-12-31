@@ -1,4 +1,5 @@
 //! 角色会话中的公共属性及当前 HP/MP，HUD 和个人信息读取同一所有者。
+use dnf_game::global::status::IsValidActiveStatus;
 use anyhow::Result;
 use dnf_game::{
     character::{attributes::CharacterAttributes, hp::HpState},
@@ -27,9 +28,10 @@ impl<'a> PlayerStatus<'a> {
         Self {
             actor_id,
             attributes: &player.runtime.attributes,
-            poisoned: player
-                .runtime
-                .has_active_status(dnf_game::character::active_status::ActiveStatus::Poison),
+            poisoned: IsValidActiveStatus(
+                &player.runtime,
+                dnf_game::character::active_status::ActiveStatus::Poison,
+            ),
             hp: &player.runtime.hp,
             mp: &player.usage.mp,
             rules,

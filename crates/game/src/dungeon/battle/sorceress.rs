@@ -57,7 +57,7 @@ impl Monster {
                 a.alive
                     && a.team == Some(self.team().into())
                     && matches!(a.kind, Kind::Monster(_) | Kind::Apc | Kind::Character(_))
-                    && object_distance(self.position(), a.position) < radius
+                    && crate::global::motion::GetDistanceObject(self.position(), a.position, false) < radius
             })
             .take(2)
             .count()
@@ -167,7 +167,7 @@ impl Monster {
         mut draw: impl FnMut() -> u32,
     ) -> [i32; 2] {
         for t in targets {
-            let distance = object_distance(self.position(), t.position);
+            let distance = crate::global::motion::GetDistanceObject(self.position(), t.position, false);
             if t.team == self.team() || distance > 300 {
                 continue;
             }
@@ -276,7 +276,7 @@ impl Battle {
                 && !m.acknowledged
                 && m.hp > 0
                 && m.team() == team
-                && object_distance(origin, m.position()) <= 300
+                && crate::global::motion::GetDistanceObject(origin, m.position(), false) <= 300
             {
                 m.enchantments.retain(|e| !e.expired(now));
                 m.enchantments.push(effect());
@@ -287,14 +287,14 @@ impl Battle {
                 && !a.unsummoning()
                 && a.team == team
                 && !a.player.runtime.hp.dead
-                && object_distance(origin, a.player.runtime.position()) <= 300
+                && crate::global::motion::GetDistanceObject(origin, a.player.runtime.position(), false) <= 300
             {
                 a.player.runtime.resources.enchantments.push(effect());
             }
         }
         if player_team == team
             && !player.runtime.hp.dead
-            && object_distance(origin, position) <= 300
+            && crate::global::motion::GetDistanceObject(origin, position, false) <= 300
         {
             player.runtime.resources.enchantments.push(effect());
         }

@@ -1,4 +1,6 @@
 //! 22272 的 669190 实际绘制及 66C0F0 状态 3 爆炸。图形层没有额外攻击资格。
+use crate::global::animation::{AnimationProc, SetfRotateAngle};
+use crate::global::motion::GetUniformVelocity;
 use crate::{
     character::action_effects::CNDrawTail,
     numeric::truncate_i32,
@@ -53,9 +55,9 @@ impl Laser {
             let index = if i < head {
                 1
             } else {
-                truncate_i32(interpolate_range(2., 6., i - head, n - head)).min(5)
+                GetUniformVelocity(2., 6., i - head, n - head).min(5)
             };
-            frames.push(self.beams[index as usize - 1].place(started, origin, true)?);
+            frames.push(self.beams[index as usize - 1].CreatePooledObject(started, origin, true)?);
         }
         let shape = CNDrawTail::distance_records((0..n as usize).map(|i| (i, 9)).collect(), false);
         Ok(Flight { shape, frames })
@@ -77,11 +79,10 @@ impl Laser {
             let distance = truncate_i32((1. - f64::from(a.scale)) * 170.) as f32;
             let dy = random(o, now, 100);
             let dx = random(o, now, 100);
-            a.offset =
-                [dx, dy].map(|v| truncate_i32(interpolate_range(-distance, distance, v, 99)));
+            a.offset = [dx, dy].map(|v| GetUniformVelocity(-distance, distance, v, 99));
             o.attached.push(a);
         }
-        let angle = f64::from(random(o, now, 360)).to_radians() as f32;
+        let angle = crate::global::math::ToRadian(f64::from(random(o, now, 360))) as f32;
         let scale = interpolate_range(0.8, 1.2, random(o, now, 100), 99) as f32;
         for clip in &self.explosion[2..] {
             let mut a = clip.start(now, angle)?;
@@ -112,8 +113,8 @@ impl Tail {
         for (slot, _, position, angle) in flight.shape.rotated_samples() {
             let frame = &mut flight.frames[slot];
             frame.position = position;
-            frame.animation.advance_visual(now)?;
-            frame.animation.rotation = angle;
+            AnimationProc(&mut frame.animation, now)?;
+            SetfRotateAngle(&mut frame.animation, angle);
             draw(slot, frame)?;
         }
         Ok(())

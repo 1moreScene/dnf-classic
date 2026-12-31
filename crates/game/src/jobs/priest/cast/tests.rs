@@ -137,7 +137,7 @@ fn priest_common_weapons_and_personal_cast() -> Result<()> {
         assert_eq!(cast.phase, CastingPhase::Casting);
         assert_eq!(cast.motion, 2);
         assert_eq!(
-            cast.release_ms(),
+            cast.getThrowShootTime(),
             317000 / p.runtime.movement.animation_rate
         );
         assert!(p.runtime.take_party_effect().is_none());
@@ -201,17 +201,17 @@ fn priest_common_heal_commit() -> Result<()> {
             let before = p.usage.mp.value;
             frame(&mut p, 10, true)?;
             assert!(before > p.usage.mp.value);
-            assert!(!p.runtime.skills.skills[&id].is_in_cool_time(10));
+            assert!(!p.runtime.skills.skills[&id].isInCoolTime(10));
             assert!(!p.usage.use_counts.contains_key(&id));
             if interrupted {
                 p.leave_room_objects(30)?;
                 assert_eq!(p.runtime.action.state, CharacterState::Standing);
-                assert!(!p.runtime.skills.skills[&id].is_in_cool_time(30));
+                assert!(!p.runtime.skills.skills[&id].isInCoolTime(30));
                 assert!(!p.usage.use_counts.contains_key(&id));
                 assert!(p.runtime.damage.delayed.is_empty());
             } else {
                 let now = advance(&mut p, CastingPhase::Casting)?;
-                assert!(p.runtime.skills.skills[&id].is_in_cool_time(now));
+                assert!(p.runtime.skills.skills[&id].isInCoolTime(now));
                 assert_eq!(p.usage.use_counts.get(&id), Some(&1));
                 assert_eq!(p.runtime.damage.delayed.len(), 1);
                 assert!(p.runtime.damage.delayed[0].hp);
@@ -305,7 +305,7 @@ fn priest_common_conversion() -> Result<()> {
         if failure == 1 {
             assert_eq!(p.skill_shortcut(10).0, SkillShortcut::Disabled);
             assert_ne!(p.runtime.action.state, CharacterState::Casting);
-            assert!(!p.runtime.skills.skills[&10].is_in_cool_time(10));
+            assert!(!p.runtime.skills.skills[&10].isInCoolTime(10));
             continue;
         }
         assert_eq!(p.runtime.casting.unwrap().motion, 3);
@@ -363,7 +363,7 @@ fn priest_common_weapon_gate() -> Result<()> {
         for placed in [false, true, false] {
             let r = &mut p.runtime;
             r.action.state = state;
-            r.skill_effects.priest_13 = placed;
+            r.resources.motions.setCarryWeapon(!placed);
             r.refresh_availability(&super::super::CNPriest)?;
             for id in [1, 11, 7, 8, 10, 61, 99] {
                 let enabled = match id {
@@ -479,7 +479,7 @@ fn priest_common_recipient_departure() -> Result<()> {
         assert!(!p.runtime.has_party_effect());
         if matches!(id, 51 | 55) {
             assert_eq!(p.usage.use_counts[&id], 1);
-            assert!(p.runtime.skills.skills[&id].is_in_cool_time(now));
+            assert!(p.runtime.skills.skills[&id].isInCoolTime(now));
         }
     }
     Ok(())

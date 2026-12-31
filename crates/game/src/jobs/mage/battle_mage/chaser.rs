@@ -1,4 +1,7 @@
 //! CNMage 733980…734CAC。待机、发射、自动生成和强压均读 ObjectWorld 的同一批 CNChaser。
+use crate::global::animation::GetCurrentAnimation;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::super::spells::{Spells, Template};
 use super::{MageState, layer, learned, phase, show};
 use crate::{
@@ -27,7 +30,7 @@ use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::{
     ObjectDirection, ScorePacket, SkillEffectPacket, StationaryObjectPacket, passive_network,
 };
-use dnf_pvf::{Archive, equipment::ChangeStatus};
+use dnf_pvf::Archive;
 use std::{collections::BTreeMap, sync::Arc};
 mod press;
 use press::Press;
@@ -97,7 +100,7 @@ fn ratio(
     combo: i32,
 ) -> i32 {
     let s = &r.skills.skills[&CNChaser::SKILLS[group]];
-    let mut column = |k| s.static_data(k, Some(m));
+    let mut column = |k| GetIntData(s, k, Some(m));
     let base = if back { column(4) } else { 100 };
     let count = combo.saturating_add(i32::from(group != 4));
     base + if count >= column(6) {
@@ -133,7 +136,7 @@ impl Chasers {
                 let name = ["fire", "water", "dark", "light", "default"][group];
                 self.aura.insert(
                     group,
-                    GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("character/mage/effect/particle/chaseraura{name}.ptl"),
                     )?,
@@ -214,10 +217,10 @@ impl Chasers {
         large: bool,
         size: i32,
     ) -> Result<()> {
-        if !r.controlling || r.hp.dead {
+        if !IsMyControlObject(r) || r.hp.dead {
             return Ok(());
         }
-        let Some(s) = r.skills.skills.get(&5) else {
+        let Some(s) = GetSkill(&r.skills, 5) else {
             return Ok(());
         };
         let n = waiting(w).count() as i32;
@@ -234,7 +237,7 @@ impl Chasers {
                 size,
             )
         };
-        if n >= s.static_data(1, Some(m)) {
+        if n >= GetIntData(s, 1, Some(m)) {
             self.full_notice = true;
             return Ok(());
         }
@@ -273,28 +276,29 @@ impl Chasers {
         w: &mut ObjectWorld,
         column: Option<i32>,
     ) -> Result<()> {
-        if !r.controlling || !r.common_skills.active(40) || r.hp.dead {
+        if !IsMyControlObject(r) || !r.common_skills.active(40) || r.hp.dead {
             return Ok(());
         }
         let group = self.last.unwrap_or(4);
-        let Some(source) = r.skills.skills.get(&CNChaser::SKILLS[group]) else {
+        let Some(source) = GetSkill(&r.skills, CNChaser::SKILLS[group]) else {
             return Ok(());
         };
-        if self.count() as i32 >= source.static_data(1, Some(m)) {
+        if self.count() as i32 >= GetIntData(source, 1, Some(m)) {
             return Ok(());
         }
         let s = &r.skills.skills[&40];
-        let chance = column.map_or(1000, |k| s.level_data(k, s.level, Some(m)));
+        let chance = column.map_or(1000, |k| GetLevelData(s, k, s.level, Some(m)));
         if (r.damage.random_value() % 1000) as i32 >= chance {
             return Ok(());
         }
-        let large = ((r.damage.random_value() % 1000) as i32) < s.level_data(1, s.level, Some(m));
+        let large =
+            ((r.damage.random_value() % 1000) as i32) < GetLevelData(s, 1, s.level, Some(m));
         self.create(r, m, w, group, large, 100)
     }
     /// 734060、730100 按同一元素的类别替换增益，属性附加结束时同时释放 PTL。
     fn apply(&self, r: &mut CharacterRuntime, m: &mut SkillModifierChain, g: usize, boosted:bool) {
         let id = CNChaser::SKILLS[g];
-        let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             return;
         };
         let mut stronger;
@@ -304,14 +308,10 @@ impl Chasers {
             let category = if m.mode == 4 { 13 } else { [3, 1][g] };
             s.scaled_level_data(k, i32::from(r.level), category, Some(m)) as f32
         } else {
-            s.level_data(k, s.level, Some(m)) as f32 * 0.1
+            GetLevelData(s, k, s.level, Some(m)) as f32 * 0.1
         };
-        let change = ChangeStatus {
-            kind: [0, 5, 15, 10, 11][g],
-            percent: g >= 2,
-            value,
-        };
-        let duration = s.level_data(k + 1, s.level, Some(m));
+        let change = crate::global::status::CreateChangeStatus([0, 5, 15, 10, 11][g], g >= 2, value);
+        let duration = GetLevelData(s, k + 1, s.level, Some(m));
         let category = 24 + g as i32;
         let effect = r.common_skills.replace_foreign(
             category,
@@ -338,7 +338,7 @@ impl Chasers {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         for action in std::mem::take(&mut self.form) {
-            if !r.controlling {
+            if !IsMyControlObject(r) {
                 continue;
             }
             match action {
@@ -388,7 +388,7 @@ impl Chasers {
     /// 744C40 等入口的单次生成门只在新动作安装时复位，不能按每个敌人重置。
     pub(in crate::jobs) fn after_entry(&mut self, r: &CharacterRuntime, fx: &mut PlayerEffects) {
         self.created = false;
-        if r.action.state.job::<MageState>() != Some(MageState::ChasersExplosion)
+        if GetState(&r.action).job::<MageState>() != Some(MageState::ChasersExplosion)
             && let Some(p) = &mut self.press
         {
             p.clear(fx);
@@ -410,7 +410,7 @@ impl Chasers {
             return Ok(());
         }
         self.convert(r, m, w)?;
-        let pressing = r.action.state.job::<MageState>() == Some(MageState::ChasersExplosion);
+        let pressing = GetState(&r.action).job::<MageState>() == Some(MageState::ChasersExplosion);
         for o in &mut w.instances {
             let Some(c) = &mut o.mage_chaser else {
                 continue;
@@ -419,8 +419,8 @@ impl Chasers {
                 continue;
             }
             c.owner = r.position();
-            c.right = r.resources.facing == MovementDirection::Right;
-            if r.controlling && !matches!(c.phase, 3..=5) {
+            c.right = GetDirection(&r.resources) == MovementDirection::Right;
+            if IsMyControlObject(r) && !matches!(c.phase, 3..=5) {
                 if r.hp.dead {
                     o.destroy()?;
                 } else if !pressing && matches!(c.phase, 6 | 7) {
@@ -434,12 +434,12 @@ impl Chasers {
             self.last = None;
         }
         self.refresh(r, w);
-        if r.common_skills.active(40) && r.controlling {
+        if r.common_skills.active(40) && IsMyControlObject(r) {
             let timer = self.auto.get_or_insert_with(|| {
                 let s = &r.skills.skills[&40];
-                IntervalTimer::new(s.level_data(5, s.level, Some(m)), -1, false, true)
+                IntervalTimer::new(GetLevelData(s, 5, s.level, Some(m)), -1, false, true)
             });
-            if timer.check(now) {
+            if timer.isOnEvent(now) {
                 self.automatic(r, m, w, None)?;
             }
         } else {
@@ -486,7 +486,7 @@ impl Chasers {
         let Some(t) = self.templates.get(&index) else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
@@ -512,10 +512,10 @@ impl Chasers {
                 return Ok(false);
             }
             let n = waiting(w).count() as i32;
-            let Some(capacity) = r.skills.skills.get(&5) else {
+            let Some(capacity) = GetSkill(&r.skills, 5) else {
                 return Ok(false);
             };
-            if n >= capacity.static_data(1, Some(m))
+            if n >= GetIntData(capacity, 1, Some(m))
                 || p.parameter % 10000 != n
                 || p.parameter >= 20000
             {
@@ -537,8 +537,8 @@ impl Chasers {
                 let skill = &r.skills.skills[&CNChaser::SKILLS[g]];
                 let counts = [
                     0,
-                    skill.static_data(5, Some(m)) - i32::from(g != 4),
-                    skill.static_data(6, Some(m)) - i32::from(g != 4),
+                    GetIntData(skill, 5, Some(m)) - i32::from(g != 4),
+                    GetIntData(skill, 6, Some(m)) - i32::from(g != 4),
                 ];
                 if scale != 100
                     && ![false, true].into_iter().any(|back| {
@@ -620,49 +620,44 @@ impl PlayerCharacter {
             &mut self.skill_environment.modifier,
             &mut self.objects,
         );
-        if !r.controlling || r.hp.dead {
+        if !IsMyControlObject(r) || r.hp.dead {
             return Ok(());
         }
         let c = &mut mage.chaser;
         c.combo = combo;
         c.combo_time = r.resources.now_ms;
-        if let Some(s) = r.skills.skills.get(&39).filter(|s| s.level > 0) {
+        if let Some(s) = GetSkill(&r.skills, 39).filter(|s| s.level > 0) {
             c.target = Some((
                 id,
-                r.resources.now_ms.wrapping_add(s.static_data(0, Some(m))),
+                r.resources.now_ms.wrapping_add(GetIntData(s, 0, Some(m))),
             ));
         }
         let ordinary = matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::DashAttack | CharacterState::JumpAttack
-        ) || r.action.state == CharacterState::NormalAttack && !c.alternate_attack;
+        ) || GetState(&r.action) == CharacterState::NormalAttack
+            && !c.alternate_attack;
         c.automatic(r, m, w, Some(if ordinary { 2 } else { 3 }))?;
         if c.created {
             return Ok(());
         }
-        let group = match r.action.state.job::<MageState>() {
+        let group = match GetState(&r.action).job::<MageState>() {
             Some(MageState::HandStrike)
-                if r.resources
-                    .motions
-                    .current()
-                    .is_some_and(|(b, _)| b.index == 4) =>
+                if GetCurrentAnimation(&r.resources.motions).is_some_and(|(b, _)| b.index == 4) =>
             {
                 0
             }
             Some(MageState::Thrust) => 1,
             Some(MageState::PokeThrow)
-                if r.resources
-                    .motions
-                    .current()
-                    .is_some_and(|(b, _)| b.index == 6) =>
+                if GetCurrentAnimation(&r.resources.motions).is_some_and(|(b, _)| b.index == 6) =>
             {
                 2
             }
             Some(MageState::UpperSwing) => 3,
             Some(MageState::BellatrixUpper) => 4,
-            _ if r.action.state == CharacterState::NormalAttack
+            _ if GetState(&r.action) == CharacterState::NormalAttack
                 && !c.alternate_attack
-                && r.action.attack_index == 2 =>
+                && r.action.getAttackIndex() == 2 =>
             {
                 4
             }
@@ -695,7 +690,7 @@ impl PlayerCharacter {
         );
         let now = r.resources.now_ms;
         // 733E00 仅本地角色走 A5BD20 的 16 类原词条和同色消息。
-        if std::mem::take(&mut c.full_notice) && r.controlling && env.modifier.ai.is_none() {
+        if std::mem::take(&mut c.full_notice) && IsMyControlObject(r) && env.modifier.ai.is_none() {
             env.outputs.push(
                 crate::character::player_skill_environment::PlayerSkillOutput::SummonNotice(0x4b5),
             );
@@ -722,16 +717,16 @@ impl PlayerCharacter {
                 o.return_chaser(now)?;
                 continue;
             }
-            if r.controlling && cost != 0 {
-                self.usage.mp.request(mp - cost, true, env)?;
+            if IsMyControlObject(r) && cost != 0 {
+                self.usage.mp.sendSetMpPacket(mp - cost, true, env)?;
             }
             o.explode_chaser(now)?;
         }
-        if !r.controlling || !learned(r, 39) {
+        if !IsMyControlObject(r) || !learned(r, 39) {
             return Ok(());
         }
         if matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::Knockback
                 | CharacterState::Damage
                 | CharacterState::Down
@@ -751,7 +746,7 @@ impl PlayerCharacter {
             .skills
             .get_mut(&39)
             .unwrap()
-            .set_enabled_for_state(enabled, &mut r.checker)?;
+            .setCommandEnable(enabled, &mut r.checker)?;
         if !enabled {
             return Ok(());
         }

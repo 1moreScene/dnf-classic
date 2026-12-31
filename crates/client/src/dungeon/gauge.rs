@@ -1,4 +1,5 @@
 //! A4EBB0 记录最后命中的对象，A4F5A0 绘制地下城怪物生命条。
+use dnf_game::global::object::IsBoss;
 use super::{Assets, DungeonScene, Scene, combat::RoomCombat};
 use crate::game_ui::{GaugeHistory, interpolate};
 use crate::{
@@ -32,7 +33,7 @@ impl Frame {
                 cap: [53, 107],
                 icons: [36, 37],
             },
-            _ if dnf_game::combat::is_boss(kind) => Self {
+            _ if IsBoss(kind) => Self {
                 x: 35,
                 back: [2, 37, 135],
                 cap: [37, 136],
@@ -250,7 +251,7 @@ impl MonsterGauge {
         {
             image(scene, assets, "monster_hp_dead", BASE, 91, [6, 41])?;
         }
-        let boss = dnf_game::combat::is_boss(self.kind);
+        let boss = IsBoss(self.kind);
         let mut fill = Fill {
             scene,
             assets,

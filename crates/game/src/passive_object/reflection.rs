@@ -1,4 +1,5 @@
 //! 7ACE90 → 93CD10 → 4FA610。反射的是命中实例的运动块，不重新从模板抽取初速度。
+use crate::global::object::GetXPos;
 use super::*;
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket};
 type Packet = PassiveObjectPacket<ParticleMovement>;
@@ -37,7 +38,7 @@ impl PassiveObject {
             doc,
             parameter: self.level,
             movement,
-            contact_x: self.position()[0],
+            contact_x: GetXPos(self),
             elapsed: self.motion.elapsed_ms(now).max(0),
         })
     }
@@ -120,7 +121,7 @@ impl ProjectileSnapshot {
         remote: bool,
     ) -> Result<&'a mut PassiveObject> {
         let previous = std::mem::replace(&mut world.remote, remote);
-        let result = world.spawn_registered(
+        let result = crate::global::projectile::AddObject(world,
             ObjectSpawn {
                 definition: self.definition.clone(),
                 level: self.parameter,

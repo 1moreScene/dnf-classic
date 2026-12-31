@@ -1,4 +1,5 @@
 //! 51F090 独立动画只参与地图排序和绘制，不增加被动对象身份、碰撞或伤害。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::{EffectClip, PassiveObject, WorldAnimation, factory::Class};
 use anyhow::{Result, ensure};
 use dnf_pvf::Archive;
@@ -57,12 +58,15 @@ impl Eruption {
 impl PassiveObject {
     /// 64786A 查 +F4 数组第二项的 +F8，floor_blood 第四帧和地裂主体不是同一时刻。
     pub(crate) fn floor_erupting(&self) -> bool {
-        matches!(self.definition.class, Class::OutRageFloor(..))
-            && (self.class_emitted
-                || self
-                    .attached
-                    .iter()
-                    .any(|a| a.layer == 2 && a.clock.frame.is_some_and(|i| i >= 4)))
+        const FLOOR_BLOOD_INDEX: usize = 1;
+        const ERUPTION_FRAME: usize = 4;
+        let Class::OutRageFloor(motions, _) = &self.definition.class else {
+            return false;
+        };
+        self.class_emitted
+            || super::AttachedClip::getCustomAnimation(motions, &self.attached, FLOOR_BLOOD_INDEX)
+                .and_then(GetAnimationFrameIndex)
+                .is_some_and(|frame| frame >= ERUPTION_FRAME)
     }
 
     /// 5FC890、647793、647B10 在首次推进或计时器触发时登记独立动画，沿用同一世界动画时钟。
@@ -73,7 +77,7 @@ impl PassiveObject {
     ) -> Result<()> {
         let [x, y, z] = self.position();
         let mut add = |clip: &EffectClip, pos, right, scale| -> Result<()> {
-            let mut fx = clip.place(now, pos, right)?;
+            let mut fx = clip.CreatePooledObject(now, pos, right)?;
             fx.independent = true;
             fx.scale = scale;
             effects.push(fx);

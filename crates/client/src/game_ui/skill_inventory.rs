@@ -1,4 +1,5 @@
 //! CNRDSkillInventoryWindow。常驻 5 与底栏复用同一组技能对象和命令 30。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, IRDWindow, window};
 use crate::{assets::Assets, font::Font, layout, scene::Scene, tabs::Tab};
 use anyhow::{Context, Result};
@@ -119,7 +120,7 @@ impl GameUi {
             )?,
             assets,
         )?;
-        scene.set_disabled(contract, !town)?;
+        SetEnableControl(scene, contract, !(!town))?;
         let [width, height] = assets.sprite("interface/newiteminventory.img", 3)?.canvas;
         scene.register_help_text(
             contract,
@@ -137,7 +138,7 @@ impl GameUi {
         ] {
             let at = [x + dx, y + 263];
             let button = layout::numbered_button(scene, assets, font, name, label, at, 90)?;
-            scene.set_disabled(button, !town || !lethe)?;
+            SetEnableControl(scene, button, !(!town || !lethe))?;
             if lethe {
                 continue;
             }

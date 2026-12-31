@@ -60,7 +60,7 @@ fn gunner_ordnance_spitfire_grenade_stock() -> Result<()> {
                 Some(GunnerState::ReloadGrenade)
             );
             assert_eq!(before - p.usage.mp.value, cost);
-            let clip = p.ordnance.as_ref().unwrap().reload[i].path;
+            let clip = p.gunner_actions.ordnance.as_ref().unwrap().reload[i].path;
             assert!(
                 p.effects
                     .animations
@@ -78,7 +78,7 @@ fn gunner_ordnance_spitfire_grenade_stock() -> Result<()> {
                     .iter()
                     .any(|v| v.attached && v.path == clip)
             );
-            assert_eq!(p.runtime.skill_effects.grenades.map(|v| v.0), counts);
+            assert_eq!(p.runtime.skill_effects.grenades.map(|load| load.getRemainLoadNumber()), counts);
             now += 10;
         }
         assert_eq!(
@@ -94,16 +94,16 @@ fn gunner_ordnance_spitfire_grenade_stock() -> Result<()> {
             frame(&mut p, now, true)?;
             assert!(matches!(p.skill_shortcut(id).0, SkillShortcut::Disabled));
             counts[i] -= 1;
-            assert_eq!(p.runtime.action.state, CharacterState::Casting, "job {job} id {id} t {now} enabled {} ready {} deadlines {:?}", p.runtime.skills.skills[&id].enabled_for_state,p.runtime.skill_effects.grenade_ready(id,now), p.runtime.skill_effects.grenades);
-            assert_eq!(p.runtime.skill_effects.grenades.map(|v| v.0), counts);
-            assert_eq!(p.runtime.skill_effects.grenades[i].1, now + interval);
+            assert_eq!(p.runtime.action.state, CharacterState::Casting, "job {job} id {id} t {now} enabled {} ready {} deadlines {:?}", p.runtime.skills.skills[&id].IsCommandEnable(),p.runtime.skill_effects.grenade_ready(id,now), p.runtime.skill_effects.grenades);
+            assert_eq!(p.runtime.skill_effects.grenades.map(|load| load.getRemainLoadNumber()), counts);
+            assert_eq!(p.runtime.skill_effects.grenades[i].getEndCoolTime(), now + interval);
             assert!(
                 !p.runtime
                     .skill_effects
                     .grenade_ready(id, now + interval - 1)
             );
             assert!(p.runtime.skill_effects.grenade_ready(id, now + interval));
-            assert!(!p.runtime.skills.skills[&id].is_in_cool_time(now));
+            assert!(!p.runtime.skills.skills[&id].isInCoolTime(now));
             for _ in 0..150 {
                 now += 10;
                 frame(&mut p, now, false)?;
@@ -114,7 +114,7 @@ fn gunner_ordnance_spitfire_grenade_stock() -> Result<()> {
             now += 10;
         }
         p.leave_room_objects(now)?;
-        assert_eq!(p.runtime.skill_effects.grenades.map(|v| v.0), counts);
+        assert_eq!(p.runtime.skill_effects.grenades.map(|load| load.getRemainLoadNumber()), counts);
         assert!(p.counted_gauges().all(|g| g.highlight_ms == 1000));
         p.clear_object_effects()?;
         assert!(p.counted_gauges().next().is_none());
@@ -241,19 +241,18 @@ fn replay(
         assert_eq!(s.level, i32::from(rank));
         if drop {
             enter(p, CharacterState::Running, vec![])?;
-            assert!(p.runtime.skills.skills[&id].is_in_cool_time(0));
+            assert!(p.runtime.skills.skills[&id].isInCoolTime(0));
         } else {
             enter(p, CharacterState::Standing, vec![])?;
-            assert_eq!(p.runtime.skill_effects.grenades[slot].0, stat[0]);
+            assert_eq!(p.runtime.skill_effects.grenades[slot].getRemainLoadNumber(), stat[0]);
             enter(
                 p,
                 CharacterState::Casting,
                 Casting::arguments(id, stat[1], stat[2], 2).into(),
             )?;
-            assert_eq!(
-                p.runtime.skill_effects.grenades[slot],
-                (stat[0] - 1, stat[5])
-            );
+            let load = p.runtime.skill_effects.grenades[slot];
+            assert_eq!(load.getRemainLoadNumber(), stat[0] - 1);
+            assert_eq!(load.getEndCoolTime(), stat[5]);
             p.runtime.resources.input_directions[1] = Direction::Up;
             enter(p, CharacterState::Casting, vec![1])?;
         }

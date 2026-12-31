@@ -1,4 +1,6 @@
 //! CNSkillHuntress。+6EC 发出状态请求，+6F4 绑定角色，+238 在离开招式时消费职业。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::object::{GetState, GetZPos, getJob};
 use super::*;
 use crate::character::grab::{Grab, Suspension};
 use crate::passive_object::{ObjectDefinition, launch_jol};
@@ -101,10 +103,10 @@ impl Monster {
             return;
         };
         let r = &player.runtime;
-        if h.target != r.network_identity || h.held.is_some() || r.position()[2] > 0 {
+        if h.target != r.network_identity || h.held.is_some() || GetZPos(r) > 0 {
             return;
         }
-        let Some(&(dx, dz)) = OFFSETS.get(player.skill_environment.job as usize) else {
+        let Some(&(dx, dz)) = OFFSETS.get(getJob(&player.skill_environment) as usize) else {
             return;
         };
         let [x, y, z] = r.position();
@@ -146,10 +148,10 @@ impl Monster {
         let Some([0x111, uid]) = r.network_identity else {
             return Ok(());
         };
-        if r.action.state.native_code() != 0 || !Grab::eligible(r) || self.hp <= 0 {
+        if GetState(&r.action).native_code() != 0 || !Grab::eligible(r) || self.hp <= 0 {
             return Ok(());
         }
-        self.begin_huntress([0x111, uid], player.skill_environment.job, now, false)?;
+        self.begin_huntress([0x111, uid], getJob(&player.skill_environment), now, false)?;
         self.huntress_bind(player);
         Ok(())
     }
@@ -260,7 +262,7 @@ impl Monster {
                 self.huntress_bind(v);
             }
             let h = self.huntress.as_mut().unwrap();
-            if h.flower && self.animation.frame.is_some_and(|i| i >= 2) {
+            if h.flower && GetAnimationFrameIndex(&self.animation).is_some_and(|i| i >= 2) {
                 h.flower = false;
                 Self::attach_layer_at_speed(
                     &mut self.attached,
@@ -272,16 +274,16 @@ impl Monster {
                 )?;
             }
             if party.controller
-                && (self.animation.finished
+                && (IsEnd(&self.animation)
                     || h.held.is_none()
                     || actor.is_none_or(|a| a.runtime.hp.value <= 0))
             {
-                if self.animation.finished
+                if IsEnd(&self.animation)
                     && h.held.is_some()
                     && let Some(a) = actor
-                    && a.runtime.action.state.native_code() == 9
+                    && GetState(&a.runtime.action).native_code() == 9
                     && let Some(id) = id
-                    && let Some(&(dx, dz)) = OFFSETS.get(a.skill_environment.job as usize)
+                    && let Some(&(dx, dz)) = OFFSETS.get(getJob(&a.skill_environment) as usize)
                 {
                     let [x, y, z] = a.runtime.position();
                     let at = [x + if self.right { -dx } else { dx }, y + 1, z + dz];
@@ -299,7 +301,7 @@ impl Monster {
                 }
                 self.switch(RELEASE, now)?;
             }
-        } else if self.state == RELEASE && party.controller && self.animation.finished {
+        } else if self.state == RELEASE && party.controller && IsEnd(&self.animation) {
             self.switch(State::Waiting, now)?;
         }
         let h = self.huntress.as_mut().unwrap();

@@ -233,7 +233,7 @@ fn contact(a: &Archive, p: &mut PlayerCharacter, target_controlled: bool) -> Res
     target.runtime.network_identity = Some(TARGET);
     let mut gun = p.objects.instances.remove(0);
     assert!(!gun.attack_boxes().is_empty());
-    assert_ne!(gun.locally_controlled(), target_controlled);
+    assert_ne!(gun.isMyControlObject(), target_controlled);
     let packet = HitPacket {
         attacker: gun.network_identity().unwrap(),
         target: TARGET,
@@ -286,7 +286,7 @@ fn gunner_ranger_hawk_double() -> Result<()> {
             let rethrow = if messages[0] == 2 && p.runtime.action.state == double::state()
                 && p.runtime.action.first_state_argument == Some(1)
             {
-                let mut body = p.runtime.resources.motions.current().unwrap().1.clone();
+                let mut body = p.runtime.resources.motions.getCurrentAnimation().unwrap().1.clone();
                 body.advance(now)?.contains(&2)
             } else {
                 false

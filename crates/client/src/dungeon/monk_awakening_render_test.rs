@@ -105,7 +105,7 @@ fn render_combo(skill: i32, variable: &str, name: &str) -> Result<()> {
         for now in (10..=1200).step_by(10) {
             advance(&mut pad, &mut keys, &mut active.player, now)?;
         }
-        assert!(active.player.runtime.skill_effects.priest_13);
+        assert!(!active.player.runtime.resources.motions.isCarryWeapon());
         drag(&mut pad, skill, false);
         let mut seen = [false; 7];
         let mut pressed = [false; 4];

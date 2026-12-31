@@ -1,4 +1,5 @@
 //! 15h 的两个来源均要求本地已登记的来源角色、原席位网络域及尚未使用的物件号。
+use crate::global::object::IsMyControlObject;
 use super::PlayerCharacter;
 #[cfg(test)]
 mod tests;
@@ -37,7 +38,7 @@ impl PlayerCharacter {
         let r = &mut self.runtime;
         let mut down = false;
         if nen.check_input(r) {
-            let ready = r.casting.is_some_and(|c| c.preparation_ms() >= 0);
+            let ready = r.casting.is_some_and(|c| c.getThrowChargeTime() >= 0);
             let mut overstrain = None;
             let mut check=|skills:&crate::skill::SkillCollection,id,env:&mut crate::character::player_skill_environment::PlayerSkillEnvironment| {
                 overstrain=crate::jobs::fighter::brawler::overstrain(skills,id,env,&mut r.damage);
@@ -88,9 +89,9 @@ impl PlayerCharacter {
         &mut self,
         p: dnf_protocol::peer::SkillEffectPacket<0>,
     ) -> Result<bool> {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || Some(p.identity) != self.runtime.network_identity
-            || p.skill != 78
+            || i32::from(p.skill) != crate::jobs::fighter::nen_attack::NEN_CANNON
         {
             return Ok(false);
         }
@@ -205,7 +206,7 @@ impl PlayerCharacter {
 
     /// 51CC50 按二元组区分来源和物件，拒绝冲突、重复创建与反向发送。
     fn accepts_fighter_projectile(&self, owner: Option<[u16; 2]>, id: [u16; 2], seat: u8) -> bool {
-        !self.runtime.controlling
+        !IsMyControlObject(&self.runtime)
             && owner.is_some()
             && owner == self.runtime.network_identity
             && id[0] == passive_network(seat)

@@ -34,7 +34,7 @@ fn position_player(
     ]
     .into_iter()
     .find(|&[a, b]| valid(a, b))
-    .or_else(|| CNRDMap::find_position([x, y], 160, valid))
+    .or_else(|| crate::global::motion::SimpleMoveToNearMovablePos([x, y], 160, valid))
     .context("角色在怪物附近没有可落脚的地形")?;
     player.runtime.physics.axes[0].position = tx as f32;
     player.runtime.physics.axes[1].position = ty as f32;

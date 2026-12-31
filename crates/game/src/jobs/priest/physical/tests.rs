@@ -74,7 +74,7 @@ fn cancel_from_normal_attack() -> Result<()> {
                 skills.push([passive, 1]);
             }
             let mut p = actor(&a, &skills, false, grow)?;
-            p.runtime.skill_effects.priest_13 = placed;
+            p.runtime.resources.motions.setCarryWeapon(!placed);
             p.runtime.skill_input.entries[0] = Some(i32::from(id));
             let mut keys = BindingInputContext::default();
             press(&mut p, &mut keys, 1, true, false)?;
@@ -111,7 +111,7 @@ fn antiair_weapon_change_and_armor() -> Result<()> {
         assert_eq!(attack.lift_up, r.skills.skills[&1].level_data(1, 4, None));
         assert_eq!(r.resources.motions.damage_type(), 1);
         let now = r.resources.now_ms;
-        let delay = r.resources.motions.current().unwrap().1.frame_time_ms(3);
+        let delay = r.resources.motions.getCurrentAnimation().unwrap().1.GetFrameStartTime(3);
         tick(&mut p, now + delay + 1)?;
         let layers: Vec<_> = p
             .effects
@@ -275,10 +275,10 @@ fn dash_upper_extended_and_reset() -> Result<()> {
         let threshold = sd.int("sp start frame index")?;
         let orig = PunchFrames::load(
             &a,
-            p.runtime.resources.motions.current().unwrap().0,
+            p.runtime.resources.motions.getCurrentAnimation().unwrap().0,
             "dashattack",
         )?;
-        let dash = p.runtime.resources.motions.current().unwrap().1;
+        let dash = p.runtime.resources.motions.getCurrentAnimation().unwrap().1;
         for (i, frame) in dash.clip.frames.iter().enumerate() {
             assert_eq!(frame.delay_ms, orig.frames[0].frames[i].delay_ms);
             assert_eq!(

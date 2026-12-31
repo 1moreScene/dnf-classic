@@ -26,8 +26,8 @@ impl Scene {
                 h.control >= self.modal_start
                     && contains(h.rect, p)
                     && self.states[h.control].alive
-                    && self.states[h.control].visible
-                    && !self.states[h.control].disabled
+                    && self.states[h.control].IsVisible()
+                    && self.states[h.control].IsEnable()
                     // A69633 的 CNFrame 在本项目用按钮承载。只给实际标志画布让出背景命中，
                     // 标签、滚动条、菜单和模态窗口仍按原有层级捕获。
                     && !(self.document().controls[h.control].name == "chat:background"
@@ -44,7 +44,7 @@ impl Scene {
     pub(crate) fn covers_touch_pad(&self, p: [i32; 2]) -> bool {
         self.touch_skill_region(p).is_some() || self.control_windows.iter().any(|w| {
             let state = &self.states[w.first];
-            w.end > self.modal_start && state.alive && state.visible
+            w.end > self.modal_start && state.alive && state.IsVisible()
                 && (contains(w.rect, p) || contains(w.title_rect, p))
         }) || self.hit_record_at(p).is_some_and(|hit| {
             hit.control >= self.hud_layout.end
@@ -77,7 +77,7 @@ impl Scene {
             );
             let state = self.state(id)?;
             ensure!(
-                state.visible && !state.disabled,
+                state.IsVisible() && state.IsEnable(),
                 "cannot focus hidden or disabled control"
             );
             ensure!(
@@ -247,7 +247,7 @@ impl Scene {
                 break;
             }
             if self.states[id.index()].alive
-                && self.states[id.index()].visible
+                && self.states[id.index()].IsVisible()
                 && contains(npc.rect, point)
             {
                 use crate::cursor::CursorHover;
@@ -602,13 +602,13 @@ impl Scene {
                 let state = &self.states[index];
                 (index >= self.modal_start
                     && state.alive
-                    && state.visible
-                    && !state.disabled
+                    && state.IsVisible()
+                    && state.IsEnable()
                     && self.window_allows_hover(index, pointer)
                     && contains(
                         [
-                            state.position[0] + rect[0],
-                            state.position[1] + rect[1],
+                            state.GetXPos() + rect[0],
+                            state.GetYPos() + rect[1],
                             rect[2],
                             rect[3],
                         ],
@@ -769,7 +769,7 @@ impl Scene {
             return Ok(());
         };
         let i = id.0;
-        if !self.states[i].visible || self.states[i].disabled || !self.states[i].alive {
+        if !self.states[i].IsVisible() || !self.states[i].IsEnable() || !self.states[i].alive {
             return Ok(());
         }
         if name == "Escape" {

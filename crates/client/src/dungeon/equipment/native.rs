@@ -1,4 +1,5 @@
 //! 原生装备登记复用 0E、15、13、14 和已有的可靠限时状态快照。
+use dnf_game::global::object::{GetDirection, IsMyControlObject};
 use super::*;
 use dnf_game::character::{active_status::ActiveStatus, equipment_effects::attack::Activation};
 use dnf_protocol::peer::{StationaryObjectPacket, StatusObjectPacket, passive_network};
@@ -15,7 +16,7 @@ impl DungeonScene {
         kind: ActiveStatus,
     ) -> Result<()> {
         let r = &mut local.player.runtime;
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         if kind == ActiveStatus::Sleep
@@ -31,7 +32,7 @@ impl DungeonScene {
             self.publish_timed_equipment(local, now)?;
         }
         let r = &mut local.player.runtime;
-        if r.controlling
+        if IsMyControlObject(r)
             && let Some(effect) = local
                 .attack_instances
                 .inflict(now, || r.damage.random_value())
@@ -62,7 +63,7 @@ impl DungeonScene {
             .network_identity
             .context("missing event equipment owner")?;
         let net = passive_network(self.local_seat.unwrap_or_default());
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         match effect {
             Activation::Restore(stat, amount) => {
                 local

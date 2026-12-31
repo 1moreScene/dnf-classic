@@ -161,7 +161,8 @@ fn monk_driver_weapons() -> Result<()> {
         for now in (0..=1200).step_by(10) {
             monk_step(&mut p, &mut keys, now, now == 20, false)?;
         }
-        assert!(p.runtime.skill_effects.priest_13, "slot={slot}");
+        assert!(!p.runtime.resources.motions.isCarryWeapon(), "slot={slot}");
+        assert!(p.ai_skill_on(13));
         let skill = &p.runtime.skills.skills[&13];
         let changes = &p.runtime.common_skills.linked_changes[&13];
         assert_eq!(changes.len(), 3);
@@ -221,7 +222,7 @@ fn monk_driver_weapons() -> Result<()> {
         };
         for (hit, motion) in [41, 41, 42, 43, 44].into_iter().enumerate() {
             p.receive_state(&request(CharacterState::NormalAttack, vec![hit as i32]))?;
-            let (body, _) = p.runtime.resources.motions.current().unwrap();
+            let (body, _) = p.runtime.resources.motions.getCurrentAnimation().unwrap();
             assert_eq!((body.action, body.index), (ActionMotion::Extra, motion));
             assert_eq!(
                 p.effects
@@ -247,12 +248,13 @@ fn monk_driver_weapons() -> Result<()> {
         for now in (24000..=25200).step_by(10) {
             monk_step(&mut p, &mut keys, now, true, false)?;
         }
-        assert!(!p.runtime.skill_effects.priest_13);
+        assert!(p.runtime.resources.motions.isCarryWeapon());
+        assert!(!p.ai_skill_on(13));
         assert!(!p.runtime.common_skills.linked_changes.contains_key(&13));
         check(&mut p, 25200, None);
         p.receive_state(&request(CharacterState::NormalAttack, vec![0]))?;
         assert_eq!(
-            p.runtime.resources.motions.current().unwrap().0.action,
+            p.runtime.resources.motions.getCurrentAnimation().unwrap().0.action,
             ActionMotion::NormalAttack
         );
     }
@@ -298,7 +300,7 @@ fn monk_driver_combo() -> Result<()> {
             }
             monk_step(&mut p, &mut keys, now, false, false)?;
         }
-        assert!(p.runtime.skill_effects.priest_13, "pvp={pvp}");
+        assert!(!p.runtime.resources.motions.isCarryWeapon(), "pvp={pvp}");
         assert!(p.runtime.skills.skills[&13].remaining_cool_time(1200) > 0);
         let object = p
             .objects
@@ -321,7 +323,7 @@ fn monk_driver_combo() -> Result<()> {
                         .damage_bonus;
                     assert_eq!(motions.attack.damage_bonus, expected);
                     assert_eq!(
-                        motions.current().unwrap().0.index,
+                        motions.getCurrentAnimation().unwrap().0.index,
                         [41, 41, 42, 43, 44][segment]
                     );
                     assert_eq!(segments.len(), segment);
@@ -346,7 +348,7 @@ fn monk_driver_combo() -> Result<()> {
             ))?;
             assert_eq!(p.runtime.action.jump_attack_limit, 2);
             p.receive_state(&request(CharacterState::JumpAttack, vec![]))?;
-            let (body, clock) = p.runtime.resources.motions.current().unwrap();
+            let (body, clock) = p.runtime.resources.motions.getCurrentAnimation().unwrap();
             assert_eq!(p.runtime.action.jump_attack_count, count);
             assert_eq!(
                 (body.action, body.index, clock.frame),
@@ -358,7 +360,7 @@ fn monk_driver_combo() -> Result<()> {
         p.leave_room_objects(now)?;
         room.monster_difficulty.tower = false;
         p.place_in_room(&room, now, [300, 300])?;
-        assert!(p.runtime.skill_effects.priest_13);
+        assert!(!p.runtime.resources.motions.isCarryWeapon());
         assert_eq!(p.runtime.common_skills.linked_changes[&13].len(), 3);
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
         assert!(!p.objects.instances.iter().any(|o| o.driver_present()));
@@ -367,11 +369,11 @@ fn monk_driver_combo() -> Result<()> {
             monk_step(&mut p, &mut keys, now, now == 20010, false)?;
         }
         assert!(p.objects.instances.iter().any(|o| o.driver_present()));
-        assert!(p.runtime.skill_effects.priest_13);
+        assert!(!p.runtime.resources.motions.isCarryWeapon());
         p.leave_room_objects(21200)?;
         room.monster_difficulty.tower = true;
         p.place_in_room(&room, 21200, [300, 300])?;
-        assert!(!p.runtime.skill_effects.priest_13);
+        assert!(p.runtime.resources.motions.isCarryWeapon());
         assert!(!p.runtime.common_skills.linked_changes.contains_key(&13));
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
         assert!(!p.objects.instances.iter().any(|o| o.driver_present()));
@@ -397,7 +399,7 @@ fn monk_driver_interrupt() -> Result<()> {
             monk_step(&mut p, &mut keys, now, now == 20, false)?;
             if now >= 20 && p.objects.instances.iter().any(|o| o.driver_present()) == after_create {
                 assert_ne!(p.runtime.action.state, CharacterState::Standing);
-                assert!(!p.runtime.skill_effects.priest_13);
+                assert!(p.runtime.resources.motions.isCarryWeapon());
                 break;
             }
         }
@@ -408,7 +410,7 @@ fn monk_driver_interrupt() -> Result<()> {
             sent: true,
         };
         p.receive_state(&enter(CharacterState::Standing))?;
-        assert_eq!(p.runtime.skill_effects.priest_13, after_create);
+        assert_eq!(!p.runtime.resources.motions.isCarryWeapon(), after_create);
         assert_eq!(
             p.runtime.skills.skills[&13].remaining_cool_time(p.runtime.resources.now_ms) > 0,
             after_create
@@ -417,7 +419,7 @@ fn monk_driver_interrupt() -> Result<()> {
             arguments: vec![0],
             ..enter(CharacterState::Dead)
         })?;
-        assert!(!p.runtime.skill_effects.priest_13);
+        assert!(p.runtime.resources.motions.isCarryWeapon());
         assert!(!p.runtime.common_skills.linked_changes.contains_key(&13));
     }
     Ok(())
@@ -492,8 +494,8 @@ fn monk_driver_peer() -> Result<()> {
         }
         assert_eq!(p.runtime.action.state, q.runtime.action.state);
         assert_eq!(
-            p.runtime.skill_effects.priest_13,
-            q.runtime.skill_effects.priest_13
+            !p.runtime.resources.motions.isCarryWeapon(),
+            !q.runtime.resources.motions.isCarryWeapon()
         );
         assert_eq!(
             p.runtime.common_skills.linked_changes.get(&13),
@@ -505,7 +507,7 @@ fn monk_driver_peer() -> Result<()> {
         );
         if now == 1300 {
             assert_eq!(q.runtime.action.state, CharacterState::NormalAttack);
-            assert_eq!(q.runtime.resources.motions.current().unwrap().0.index, 41);
+            assert_eq!(q.runtime.resources.motions.getCurrentAnimation().unwrap().0.index, 41);
             assert_eq!(
                 p.runtime.resources.motions.current_attack_boxes(),
                 q.runtime.resources.motions.current_attack_boxes()
@@ -518,7 +520,7 @@ fn monk_driver_peer() -> Result<()> {
     }
     assert_eq!(created, [0, 1]);
     assert_eq!(effects, [0, 1]);
-    assert!(!q.runtime.skill_effects.priest_13);
+    assert!(q.runtime.resources.motions.isCarryWeapon());
     assert_eq!(q.objects.object_auras().count(), 0);
     Ok(())
 }

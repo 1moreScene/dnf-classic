@@ -1,4 +1,7 @@
 //! 7039E0 只在枪神仍保留的目标上临时开放判交。登记攻击方历史与受击图形，不发送 13，也不调用伤害回调。
+use crate::global::attack::AddHitObject;
+use crate::global::object::GetDirection;
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::{
     character::{active_status::ActiveStatus, damage::DamageRuntime},
@@ -112,7 +115,7 @@ impl<'a> Scan<'a> {
         let scratch = &mut self.histories.objects.get_mut(&1).unwrap().history;
         scratch.reset_for_attack();
         if h.objects.contains(&key) {
-            scratch.objects.insert(2);
+            AddHitObject(scratch, 2);
         }
         if let Some(&then) = h.repeat_times.get(&key) {
             scratch.repeat_times.insert(2, then);
@@ -122,7 +125,7 @@ impl<'a> Scan<'a> {
     /// 703AD1 只在交集成功时写回。+1D4 指向公用历史的物件也必须走其原容器。
     fn record(&self, h: &mut HitHistory) {
         let key = self.target.hit_key();
-        h.objects.insert(key);
+        AddHitObject(h, key);
         if let Some(&then) = self.histories.objects[&1].history.repeat_times.get(&2) {
             h.repeat_times.insert(key, then);
         }
@@ -222,7 +225,7 @@ impl<'a> Scan<'a> {
     /// 角色本体与 APC 使用当前装备和 ACT 更新过的 ATK，技能变更攻击资料后沿用共用重置。
     fn character(&mut self, player: &mut PlayerCharacter) -> Result<()> {
         let r = &mut player.runtime;
-        let confused = r.has_active_status(ActiveStatus::Confuse);
+        let confused = IsValidActiveStatus(r, ActiveStatus::Confuse);
         let team = i32::from(r.combat_team());
         if !r.hp.dead && r.attack_enabled {
             let m = &r.resources.motions;
@@ -237,7 +240,7 @@ impl<'a> Scan<'a> {
                     confused,
                     boxes: &boxes,
                     position: r.position(),
-                    right: r.resources.facing == MovementDirection::Right,
+                    right: GetDirection(&r.resources) == MovementDirection::Right,
                 };
                 if self.check(
                     pair,

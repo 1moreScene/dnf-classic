@@ -1,4 +1,5 @@
 //! 70E2D0 的方向三弹壳和烟尘。与子弹分开计时，控制端和回放端都创建显示实例。
+use crate::global::object::GetDirection;
 use super::*;
 use crate::particle_scene::GraphicSource;
 
@@ -12,7 +13,7 @@ impl Discharge {
     /// 44F290 预载自动手枪弹壳，709FC0 从同一目录取步枪烟尘。
     pub(super) fn load(a: &Archive) -> Result<Self> {
         Ok(Self {
-            shell: GraphicSource::load(a, "character/gunner/effect/particle/automaticshell.ptl")?,
+            shell: crate::global::particle::CreateParticleCreater(a, "character/gunner/effect/particle/automaticshell.ptl")?,
             small: EffectClip::load(
                 a,
                 "character/gunner/effect/animation/musketdust/musketdustsmall4.ani",
@@ -33,7 +34,7 @@ impl Discharge {
         particles: &mut ParticleScene,
     ) -> Result<()> {
         let [x, y, z] = r.position();
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let now = r.resources.now_ms;
         let position = |dx: i32, dz: i32| [x + if right { dx } else { -dx }, y, z + dz];
         match kind {

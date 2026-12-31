@@ -201,7 +201,6 @@ impl PassiveObject {
 }
 
 use crate::character::equipment_effects::EquipmentEffects;
-use dnf_pvf::equipment::ChangeStatus;
 
 /// 60E7B0…60EC90 的 +5C 分类与 579A50 读取的 FD63D8 上限。任一分类仍有空位即可拾取。
 fn limits(index: u32) -> &'static [(i32, usize)] {
@@ -278,11 +277,11 @@ impl EquipmentEffects {
                 value = level as f32 * factor / value;
             }
             self.fairy_changes.push((
-                ChangeStatus {
+                crate::global::status::CreateChangeStatus(
                     kind,
-                    percent: matches!(kind, 10 | 11 | 15 | 16),
+                    matches!(kind, 10 | 11 | 15 | 16),
                     value,
-                },
+                ),
                 now.wrapping_add(duration),
             ));
         }

@@ -1,4 +1,10 @@
 //! AF5050、AEB972、4FB5F0。脚本怪物按攻击动作的帧创建独立物件，控制者分配席位域标识。
+use crate::global::animation::{
+    GetAnifRotateAngle, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::status::IsSetActiveStatus;
 use super::*;
 use crate::{
     action::{Candidate, Create, Identity},
@@ -7,7 +13,7 @@ use crate::{
 use dnf_protocol::{
     nudp::PeerMessage,
     peer::{
-        CREATE_PASSIVE_OBJECT, ParticleMovement, PassiveObjectPacket, StationaryObjectPacket,
+        ParticleMovement, PassiveObjectPacket, StationaryObjectPacket,
         passive_network,
     },
 };
@@ -26,7 +32,7 @@ pub(super) fn teleport_position(
     if z < 0 {
         return None;
     }
-    let [x, y] = CNRDMap::find_position([x, y], 200, |x, y| {
+    let [x, y] = crate::global::motion::SimpleMoveToNearMovablePos([x, y], 200, |x, y| {
         let footprint = CollisionFootprint { position: [x, y, z], ..footprint };
         map.can_place_instance(&footprint, floating, &[], passage)
     })?;
@@ -336,7 +342,7 @@ impl Monster {
                     Event::Frame(f) => f as i32,
                     _ => hit
                         .and_then(|(_, frame)| frame)
-                        .or(self.animation.frame)
+                        .or(GetAnimationFrameIndex(&self.animation))
                         .map_or(-1, |f| f as i32),
                 },
             };
@@ -473,7 +479,7 @@ impl Monster {
                     ) => {
                         self.act_attributes
                             .get_or_insert_with(Default::default)
-                            .attach(me, effect, time);
+                            .Append(me, effect, time);
                     }
                     Command::Summon(s) if controller && s.is_monster() => {
                         self.act_summons.push(s.resolve(me, me, random)?);
@@ -637,7 +643,7 @@ impl Monster {
                             exec.confirmed_hits.clear();
                         }
                     }
-                    Command::Grabable(value) => self.grab_disabled = !value,
+                    Command::Grabable(value) => crate::global::state::SetGrabable(&mut self.grab_disabled, value),
                     // ME 不带 Directed 包装。由同一受体控制端提交，避免跨对象和自身各算一次。
                     Command::Restore(..) | Command::RestoreMp(..) | Command::ActiveStatus(_) => {
                         self.objects.directed.push((me, me, command));
@@ -671,7 +677,7 @@ impl Monster {
             }
         }
         // AE78F7..AE799D 仅非循环主动画结束才提交 END。立即换动作不受此限制。
-        if next.is_none() && !self.animation.clip.looping && self.animation.finished {
+        if next.is_none() && !self.animation.clip.looping && IsEnd(&self.animation) {
             next = exec.next;
         }
         if let Some(state) = next {
@@ -686,7 +692,7 @@ impl Monster {
             return Ok(true);
         }
         if let Some(frame) = seek
-            && self.animation.frame != Some(frame as usize)
+            && GetAnimationFrameIndex(&self.animation) != Some(frame as usize)
         {
             self.seek_attack_frame(frame, now, entered)?;
             if let Some(exec) = &mut self.act_movement {
@@ -706,7 +712,7 @@ impl Monster {
         entered: &mut Vec<usize>,
     ) -> Result<()> {
         if let State::Attack(i) = self.state
-            && let Some(from) = self.animation.frame
+            && let Some(from) = GetAnimationFrameIndex(&self.animation)
         {
             let skill = &self.data.skills[i];
             if frame < from as i32 {
@@ -719,18 +725,18 @@ impl Monster {
         // AEF14A → AE45E0 按主体时间减去挂接帧时间重定位各子动画。已播放完的附件也可再次出现。
         let motion = self.attack_body();
         if !motion.attached.is_empty() {
-            let elapsed = self.animation.frame_time_ms(frame);
+            let elapsed = GetFrameStartTime(&self.animation, frame);
             let mut layers = Vec::new();
             let mut next = 0;
             for layer in motion.attached.iter().take_while(|l| l.clip.frame <= frame) {
                 next += 1;
-                let mut sub = layer.start(now, self.animation.rotation)?;
-                sub.clock.change_speed(self.animation.speed_percent, now)?;
-                let age = elapsed - self.animation.frame_time_ms(layer.clip.frame);
+                let mut sub = layer.start(now, GetAnifRotateAngle(&self.animation))?;
+                sub.clock.setSpeedRate(self.animation.speed_percent, now)?;
+                let age = elapsed - GetFrameStartTime(&self.animation, layer.clip.frame);
                 if age >= 0 {
                     sub.clock.seek_elapsed(age, now)?;
-                    sub.clock.advance(now)?;
-                    if !sub.clock.finished {
+                    ProcAnimation(&mut sub.clock, now)?;
+                    if !IsEnd(&sub.clock) {
                         layers.push((sub, layer.offset));
                     }
                 }
@@ -740,8 +746,8 @@ impl Monster {
             self.attached.sort_by_key(|(sub, _)| sub.layer);
             self.next_attachment = next;
         }
-        self.animation.seek_to_frame(frame, now)?;
-        let mut frames = self.animation.advance(now)?;
+        SetAnimationCurrentTimeByFrame(&mut self.animation, frame, now)?;
+        let mut frames = ProcAnimation(&mut self.animation, now)?;
         frames.retain(|&f| f >= frame as usize);
         self.trigger_overrides.restart_frames();
         if let Some(exec) = &mut self.act_movement {
@@ -991,11 +997,7 @@ impl Creation {
                 data: vec![],
                 motion: motion.clone(),
             };
-            PeerMessage {
-                kind: 2,
-                opcode: CREATE_PASSIVE_OBJECT,
-                body: p.encode_particle()?,
-            }
+            crate::global::projectile::SendCreatePassiveObjectPacketParticleInfo(&p)?
         } else {
             StationaryObjectPacket {
                 owner: Some(owner),
@@ -1022,7 +1024,7 @@ impl Creation {
         // 同一怪物换主后，早先的物件仍归原发射者。仅给新实例设置接收标志。
         let previous = std::mem::replace(&mut world.remote, received.is_some());
         let result = if let Some(motion) = motion {
-            world.spawn_registered(
+            crate::global::projectile::AddObject(world,
                 spawn,
                 self.particle.clone(),
                 moving::initial_motion(&motion, now),
@@ -1350,7 +1352,7 @@ impl Monster {
             let Some(id) = r.network_identity else {
                 continue;
             };
-            if r.hp.dead || !r.controlling {
+            if r.hp.dead || !IsMyControlObject(r) {
                 continue;
             }
             if scan
@@ -1515,21 +1517,22 @@ impl Battle {
             {
                 let r = &mut target.runtime;
                 match &command {
-                    Command::Appendage(effect) => r.appendages.attach(source, effect.clone(), now),
-                    Command::ActiveStatus(slot) if r.controlling => {
+                    Command::Appendage(effect) => r.appendages.Append(source, effect.clone(), now),
+                    Command::ActiveStatus(slot) if IsMyControlObject(r) => {
                         if let Some(source) = status_source {
-                            r.try_active_status(slot, source)?;
+                            IsSetActiveStatus(r, slot, source)?;
                         }
                     }
-                    Command::Direction(value) if r.controlling => {
-                        r.resources.facing =
-                            facing(value.unwrap_or(r.resources.facing != MovementDirection::Right));
+                    Command::Direction(value) if IsMyControlObject(r) => {
+                        r.resources.facing = facing(
+                            value.unwrap_or(GetDirection(&r.resources) != MovementDirection::Right),
+                        );
                     }
-                    Command::DirectionFromSource(reverse) if r.controlling => {
+                    Command::DirectionFromSource(reverse) if IsMyControlObject(r) => {
                         r.resources.facing = facing(source.right != *reverse);
                     }
-                    Command::Flash(parameters) if r.controlling => {
-                        target.effects.flashes.push(
+                    Command::Flash(parameters) if IsMyControlObject(r) => {
+                        crate::global::effects::addFlashScreen(&mut target.effects.flashes,
                             crate::character::action_effects::FlashScreen::from_act(
                                 source.position,
                                 now,
@@ -1537,19 +1540,19 @@ impl Battle {
                             ),
                         );
                     }
-                    Command::Restore(n, percent) if r.controlling => {
+                    Command::Restore(n, percent) if IsMyControlObject(r) => {
                         r.request_hp(
                             restored(r.hp.value, r.attributes.integer("[hp max]")?, *n, *percent),
                             true,
                         )?;
                     }
-                    Command::RestoreMp(n, percent) if r.controlling => {
+                    Command::RestoreMp(n, percent) if IsMyControlObject(r) => {
                         let env = &mut target.skill_environment;
                         env.dead = r.hp.dead;
                         let mp = &mut target.usage.mp;
-                        mp.request(restored(mp.value, env.maximum_mp, *n, *percent), true, env)?;
+                        mp.sendSetMpPacket(restored(mp.value, env.maximum_mp, *n, *percent), true, env)?;
                     }
-                    Command::SetHp(value) if r.controlling => {
+                    Command::SetHp(value) if IsMyControlObject(r) => {
                         let value = value.draw(&mut r.damage.random.borrow_mut());
                         r.assign_hp(value, true);
                     }
@@ -1594,7 +1597,7 @@ impl Battle {
                 Command::Appendage(effect) => m
                     .act_attributes
                     .get_or_insert_with(Default::default)
-                    .attach(source, effect, now),
+                    .Append(source, effect, now),
                 _ => (),
             }
         }

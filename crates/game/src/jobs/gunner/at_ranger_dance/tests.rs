@@ -76,7 +76,7 @@ fn compare_flashes(p: &mut PlayerCharacter, job: u8, right: bool) -> Result<()> 
         "/../../docs/pvf-script/evidence/at_ranger_dance.json"
     )))?;
     let sample = &table[job.to_string()];
-    let dance = p.random_shoot.as_ref().unwrap();
+    let dance = p.gunner_actions.random_shoot.as_ref().unwrap();
     let [x, y, z] = p.runtime.position();
     for pose in 0..4 {
         assert_eq!(
@@ -143,7 +143,7 @@ fn at_ranger_dance_weapons() -> Result<()> {
             let motion = &p.runtime.resources.motions;
             assert_eq!(!motion.current_attack_boxes().is_empty(), job == 5);
             assert_ne!(motion.frame_damage_type(), 0);
-            let slots = p.random_shoot.as_ref().unwrap().slots.clone();
+            let slots = p.gunner_actions.random_shoot.as_ref().unwrap().slots.clone();
             assert_eq!(
                 p.effects.animations[slots.clone()]
                     .iter()
@@ -159,18 +159,18 @@ fn at_ranger_dance_weapons() -> Result<()> {
             let repeat = kind % 2 != 0;
             for t in (11..6000).step_by(10) {
                 // 角色已站立时 X 会变成另一发普攻。最后一颗范围弹独自退场时不再按键。
-                let tapping = repeat && p.random_shoot.as_ref().unwrap().active();
+                let tapping = repeat && p.gunner_actions.random_shoot.as_ref().unwrap().active();
                 let keys = if tapping && t % 80 == 11 {
                     &[LogicalKey::Attack][..]
                 } else {
                     &[]
                 };
                 step(&mut p, t, tapping && t % 80 == 51, keys)?;
-                if let Some(timer) = p.random_shoot.as_ref().unwrap().timer.as_ref() {
+                if let Some(timer) = p.gunner_actions.random_shoot.as_ref().unwrap().timer.as_ref() {
                     let rate = p.runtime.movement.animation_rate;
                     start_rate.get_or_insert(rate);
                     max_rate = max_rate.max(rate);
-                    peak = peak.max(timer.limit());
+                    peak = peak.max(timer.getEventMaxCount());
                 }
                 for obj in &mut p.objects.instances {
                     if !ids.insert(obj.id) {
@@ -190,7 +190,7 @@ fn at_ranger_dance_weapons() -> Result<()> {
                     }));
                     assert_eq!(obj.motion.velocity, [0.; 3]);
                     assert_eq!(obj.attack_boxes().len(), 1);
-                    assert!(obj.locally_controlled());
+                    assert!(obj.isMyControlObject());
                     assert!(obj.history.objects.is_empty());
                     obj.resolve_piercing(0, || 9999)?;
                     assert!(!obj.dead);
@@ -217,7 +217,7 @@ fn at_ranger_dance_weapons() -> Result<()> {
                 "job {job}, kind {kind}"
             );
             assert!(p.objects.instances.is_empty() && p.objects.effects.is_empty());
-            assert!(flashed && !p.random_shoot.as_ref().unwrap().active());
+            assert!(flashed && !p.gunner_actions.random_shoot.as_ref().unwrap().active());
             assert!(p.effects.animations[slots].iter().all(|e| !e.attached));
             assert_eq!(p.runtime.resources.motions.frame_damage_type(), 0);
             assert_eq!(ids.len(), peak as usize, "{job} {kind}");
@@ -258,7 +258,7 @@ fn at_ranger_dance_columns() -> Result<()> {
             [4, 5, 6, 7].map(|i| s.level_data(i, s.level, Some(&mut p.skill_environment.modifier)));
         let human = s.static_data(3, Some(&mut p.skill_environment.modifier));
         p.receive_state(&request(vec![2, 0, 100]))?;
-        let slots = p.random_shoot.as_ref().unwrap().slots.clone();
+        let slots = p.gunner_actions.random_shoot.as_ref().unwrap().slots.clone();
         if mutate {
             assert_eq!(
                 p.effects.animations[slots.clone()]
@@ -291,11 +291,11 @@ fn at_ranger_dance_columns() -> Result<()> {
         if mutate {
             let [x, y, z] = obj.position();
             assert!((296..304).contains(&x) && (295..305).contains(&y) && (0..37).contains(&z));
-            let t = p.random_shoot.as_ref().unwrap().timer.as_ref().unwrap();
-            assert_eq!((t.limit(), t.count()), (4, 1));
+            let t = p.gunner_actions.random_shoot.as_ref().unwrap().timer.as_ref().unwrap();
+            assert_eq!((t.getEventMaxCount(), t.count()), (4, 1));
             step(&mut p, 35, false, &[])?;
             assert_eq!(
-                p.random_shoot
+                p.gunner_actions.random_shoot
                     .as_ref()
                     .unwrap()
                     .timer
@@ -325,13 +325,13 @@ fn at_ranger_dance_columns() -> Result<()> {
         let hist = &p.runtime.resources.motions.hit_history;
         assert!(hist.objects.is_empty() && hist.repeat_times.is_empty());
         assert_eq!(
-            p.random_shoot
+            p.gunner_actions.random_shoot
                 .as_ref()
                 .unwrap()
                 .timer
                 .as_ref()
                 .unwrap()
-                .limit(),
+                .getEventMaxCount(),
             if mutate { 9 } else { 20 }
         );
     }
@@ -389,7 +389,7 @@ fn at_ranger_dance_peer() -> Result<()> {
                 .objects
                 .instances
                 .iter()
-                .all(|o| !o.locally_controlled())
+                .all(|o| !o.isMyControlObject())
         );
         let obj = p
             .objects
@@ -405,7 +405,7 @@ fn at_ranger_dance_peer() -> Result<()> {
         observer.receive_passive(packet.clone())?;
         assert!(observer.receive_passive(packet.clone()).is_err());
         let other = observer.objects.instances.last().unwrap();
-        assert!(!other.locally_controlled());
+        assert!(!other.isMyControlObject());
         assert_eq!(other.position(), obj.position());
         assert_eq!(other.network_identity(), Some(packet.identity));
         assert_eq!(other.animation_path(), obj.animation_path());
@@ -418,7 +418,7 @@ fn at_ranger_dance_peer() -> Result<()> {
     assert_eq!(created, [22001, 22013]);
     observer.leave_room_objects(32)?;
     observer.place_in_scene(0, 32, [300, 300])?;
-    assert!(!observer.random_shoot.as_ref().unwrap().active());
+    assert!(!observer.gunner_actions.random_shoot.as_ref().unwrap().active());
     assert!(observer.objects.instances.is_empty());
     Ok(())
 }
@@ -482,11 +482,11 @@ fn at_ranger_dance_input() -> Result<()> {
             }
             // 945C75 完成优惠冷却后清除一次性标记。
             assert!(!p.runtime.skills.skills[&ID].command_advantage);
-            assert!(p.runtime.skills.skills[&ID].is_in_cool_time(51));
+            assert!(p.runtime.skills.skills[&ID].isInCoolTime(51));
         } else {
             step(&mut p, 1, true, &[])?;
         }
-        assert!(p.random_shoot.as_ref().unwrap().active());
+        assert!(p.gunner_actions.random_shoot.as_ref().unwrap().active());
         step(&mut p, 61, false, &[])?;
         assert!(matches!(
             p.skill_shortcut(ID).0,
@@ -501,7 +501,7 @@ fn at_ranger_dance_input() -> Result<()> {
                 p.runtime.resources.motions.motion_snapshot().unwrap().frame
             );
             assert_eq!(
-                p.random_shoot
+                p.gunner_actions.random_shoot
                     .as_ref()
                     .unwrap()
                     .timer
@@ -531,7 +531,7 @@ fn at_ranger_dance_input() -> Result<()> {
                 })?;
             }
         }
-        let d = p.random_shoot.as_ref().unwrap();
+        let d = p.gunner_actions.random_shoot.as_ref().unwrap();
         assert!(!d.active());
         assert!(
             p.effects.animations[d.slots.clone()]

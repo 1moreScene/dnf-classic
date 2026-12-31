@@ -1,4 +1,6 @@
 //! 6E58AC、6DB530、6FCBB0。缓存层、周期附层和屏幕动画分别持有原 ANI 时钟。
+use crate::global::animation::{GetFrameStartTime, IsEnd, ProcAnimation, SetfRotateAngle};
+use crate::global::object::GetObjectTime;
 use super::*;
 use crate::{
     character::{
@@ -113,7 +115,7 @@ impl Layers {
                 .context("missing stamp attachment")?
                 .offset = [20, 0];
         }
-        fx.flashes.push(FlashScreen {
+        crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
             origin: r.position(),
             start: r.resources.now_ms,
             spans: [0, 150, 100],
@@ -145,7 +147,7 @@ impl Layers {
     /// 6E22A0 用有符号整除重设间隔，不重置当前次数。
     pub(super) fn speed(&mut self, speed: i32) {
         for (timer, period) in self.timers.iter_mut().zip(PERIODS) {
-            timer.configure(period * 100 / speed, -1, true, true);
+            timer.setParameter(period * 100 / speed, -1, true, true);
         }
     }
 
@@ -174,15 +176,15 @@ impl Layers {
         let ready = fx
             .melee_layer_mut(self.base + 5)
             .context("missing ready attachment")?;
-        if ready.animation.finished {
-            let t = ready.animation.frame_time_ms(1);
+        if IsEnd(&ready.animation) {
+            let t = GetFrameStartTime(&ready.animation, 1);
             ready.animation.seek_elapsed(t, now)?;
-            ready.animation.advance(now)?;
+            ProcAnimation(&mut ready.animation, now)?;
             ready.attached = true;
         }
         let scale = radius as f32 * 0.0045454544_f32;
         for (i, timer) in self.timers.iter_mut().enumerate() {
-            if !timer.check(r.elapsed_ms()) {
+            if !timer.isOnEvent(GetObjectTime(r)) {
                 continue;
             }
             let pool = &mut self.slots[i];
@@ -220,21 +222,24 @@ impl Layers {
                     e.scale = scale;
                 }
                 1 => {
-                    e.animation.rotation = crate::random::interpolate_range(
-                        0.,
-                        f32::from_bits(0x40c8f5c3),
-                        (r.damage.random_value() % 100) as i32,
-                        99,
-                    ) as f32;
+                    SetfRotateAngle(
+                        &mut e.animation,
+                        crate::random::interpolate_range(
+                            0.,
+                            f32::from_bits(0x40c8f5c3),
+                            (r.damage.random_value() % 100) as i32,
+                            99,
+                        ) as f32,
+                    );
                     let rate = crate::random::interpolate_range(
                         scale,
                         scale * 1.5,
                         (r.damage.random_value() % 100) as i32,
                         99,
                     ) as f32;
-                    e.animation.image_rate = Some([rate; 2]);
+                    e.animation.setImageRate([rate; 2]);
                 }
-                2 => e.animation.rotation = timer.count() as f32 * 1.57,
+                2 => SetfRotateAngle(&mut e.animation, timer.count() as f32 * 1.57),
                 _ => {
                     e.animation.image_rate =
                         Some([if timer.count() % 2 != 0 { -1. } else { 1. }, 1.])

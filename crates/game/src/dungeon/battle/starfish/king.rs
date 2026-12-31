@@ -1,7 +1,9 @@
 //! 830510 的旋转、墨汁和同族强化。复用 82DF70 的出生、状态附加与场景发射器。
+use crate::global::motion::{GetVelocity, SetVelocity};
+use crate::global::object::IsMyControlObject;
+use crate::global::status::{IsSetActiveStatus, sendSetActiveStatusPacket};
 use super::*;
 use crate::character::active_status::{ActiveStatusSource, ActiveStatuses};
-use dnf_pvf::equipment::ChangeStatus;
 
 pub(in crate::dungeon::battle) struct KingData {
     values: [i32; 11],
@@ -13,7 +15,7 @@ impl KingData {
     pub(in crate::dungeon::battle) fn load(pvf: &Archive, mob: &Doc) -> Result<Box<Self>> {
         Ok(Box::new(Self {
             values: mob.field("[int data]")?.numbers()?,
-            ink: crate::particle_scene::GraphicSource::load(
+            ink: crate::global::particle::CreateParticleCreater(
                 pvf,
                 "monster/starfish/particle/tentacle.ptl",
             )?,
@@ -169,7 +171,7 @@ impl Monster {
             );
             slot.probability = 30.;
             slot.level = source.level + 15;
-            r.try_active_status(&slot, source)?;
+            IsSetActiveStatus(r, &slot, source)?;
         }
         Ok(())
     }
@@ -240,10 +242,10 @@ impl Monster {
             .enumerate()
         {
             let velocity = if random.next_value() % 2 == 0 { v } else { -v };
-            physical.set_velocity(axis, velocity as f32)?;
+            SetVelocity(&mut physical, axis, velocity as f32)?;
         }
         // 82E299、82E2A6 同时写水平移动方向和主体朝向。
-        self.right = physical.axes[0].velocity > 0.;
+        self.right = GetVelocity(&physical, 0) > 0.;
         self.attack_motion.axes = Some(physical.axes);
         Ok(())
     }
@@ -325,11 +327,11 @@ fn ink_status(states: &ActiveStatuses, start: usize) -> ActiveStatus {
 /// 角色与 APC 共用 +428 和 0E 请求，各受体只在自身控制席结算一次。
 fn ink_character(p: &mut PlayerCharacter, source: ActiveStatusSource, v: &[i32; 11]) -> Result<()> {
     let r = &mut p.runtime;
-    if r.controlling && !r.hp.dead {
+    if IsMyControlObject(r) && !r.hp.dead {
         let kind = ink_status(&r.resources.statuses, r.damage.random_value() as usize);
         let mut slot = kind.parameters(&r.resources.statuses.table, v[8], MONSTER);
         slot.duration = v[10];
-        r.request_active_status(&slot, source)?;
+        sendSetActiveStatusPacket(r, &slot, source)?;
     }
     Ok(())
 }
@@ -361,11 +363,11 @@ impl Battle {
                     && target.active()
                     && !target.acknowledged
                 {
-                    let changes = [10, 11].map(|kind| ChangeStatus {
+                    let changes = [10, 11].map(|kind| crate::global::status::CreateChangeStatus(
                         kind,
-                        percent: true,
-                        value: v[6] as f32,
-                    });
+                        true,
+                        v[6] as f32,
+                    ));
                     target.attach_stat_group(changes.into(), v[5], now, true, Some((10, 1)));
                 }
             }
@@ -388,7 +390,7 @@ impl Battle {
         }
         king.next_ink = now.wrapping_add(v[9]);
         let reaches = |team, p: [i32; 3]| {
-            team != 100 && p[2] <= position[2] && object_distance(position, p) <= 200
+            team != 100 && p[2] <= position[2] && crate::global::motion::GetDistanceObject(position, p, false) <= 200
         };
         if reaches(
             player.runtime.combat_team() as u16,

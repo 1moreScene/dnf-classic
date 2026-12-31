@@ -202,7 +202,8 @@ impl ActionEntryEnvironment for Environment {
         self.calls.push(json!(["damage_recovery"]));
     }
     /// 原对象状态时钟重置。
-    fn reset_state_timer(&mut self) {
+    #[allow(non_snake_case)]
+    fn ResetStateTimer(&mut self) {
         self.timer_resets += 1;
         self.calls.push(json!(["state_timer"]));
     }

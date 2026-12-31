@@ -1,4 +1,11 @@
 //! CNSwordman 的波动印生成器、印队列、挫折意志和杀意波动。动作退出只撤掉施法层。
+use crate::global::animation::{
+    CreateAnimation, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation, Rewind,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkillLevel};
 use super::*;
 use crate::{
     character::{
@@ -92,10 +99,10 @@ impl WaveEffects {
     /// 5CA470 以两秒一圈的整数角度布置印，投影使用原场景纵轴比例。
     fn offset(index: usize, total: usize, time: i32) -> [i32; 2] {
         let degrees = (index % total) * 360 / total;
-        let angle = ((degrees as i32 + (time % 2000) * 360 / 2000) as f64).to_radians();
+        let angle = crate::global::math::ToRadian((degrees as i32 + (time % 2000) * 360 / 2000) as f64);
         [
-            truncate_i32(angle.cos() * 30.),
-            -130 - truncate_i32(angle.sin() * 29. * f64::from(0.3f32)),
+            truncate_i32(crate::global::math::Cos(angle) * 30.),
+            -130 - truncate_i32(crate::global::math::Sin(angle) * 29. * f64::from(0.3f32)),
         ]
     }
 
@@ -168,11 +175,7 @@ impl CommonSkills {
 
 /// 4770B0 的非百分数能力项。
 fn change(kind: i32, value: f32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        percent: false,
-        value,
-    }
+    crate::global::status::CreateChangeStatus(kind, false, value)
 }
 
 /// 7829C0 不要求生成器开启，修罗邪光斩满蓄出手或其他技能也可独立生成。
@@ -189,7 +192,7 @@ pub(crate) fn grant_mark(
 fn marks_locked(r: &CharacterRuntime) -> bool {
     r.common_skills.waves.pull.is_some()
         || r.casting.is_some_and(|s| s.skill == 74)
-        || r.action.state == Action::JobSpecific(41)
+        || GetState(&r.action) == Action::JobSpecific(41)
 }
 
 /// 5CB4C0 在写入之前限制有效数量，5CB1E7 独立记录每次追加的时间。
@@ -209,7 +212,7 @@ fn add_mark(
     }
     if r.common_skills.wave_mark_count() >= v.fixed(WAVE_MARK, 2) {
         // 5CB546..5CB57D 仅在第三参数允许且角色由本机控制时显示满印提示。5CADD4 自动生成传零。
-        if notify_full && r.controlling {
+        if notify_full && IsMyControlObject(r) {
             r.resources.local_notices.push((16, 0xdf1, 0xff9bc8e6));
         }
         return Ok(false);
@@ -282,7 +285,7 @@ pub(crate) fn stop(r: &mut CharacterRuntime, id: i32) {
                 .outputs
                 .push(ActionOutput::StopSoundGroup(group));
         }
-        if r.controlling && !r.hp.dead {
+        if IsMyControlObject(r) && !r.hp.dead {
             r.resources.play("SM_GHOSTSTEP");
         }
     } else if id == WAVE_MARK {
@@ -326,12 +329,12 @@ impl Techniques {
                 clips.extend(["mindflashunder", "mindflashover", "mindflashhead"].map(String::from))
             }
             DOT_AREA => {
-                self.asura.damage = Some(GraphicSource::load(
+                self.asura.damage = Some(crate::global::particle::CreateParticleCreater(
                     a,
                     "character/swordman/effect/particle/dotareadamage.ptl",
                 )?);
                 for name in ["quake", "rock", "dust"] {
-                    self.asura.sources.push(GraphicSource::load(
+                    self.asura.sources.push(crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("character/swordman/effect/particle/dotarea{name}.ptl"),
                     )?);
@@ -372,8 +375,8 @@ impl Techniques {
             if id == DOT_AREA {
                 return basic::request_matched_skill(input, queue, id, Action::Buff, &[id]);
             }
-            let ms = skill.casting_time(input.environment);
-            let release = skill.static_data(0, Some(input.environment));
+            let ms = GetCastTime(skill, input.environment);
+            let release = GetIntData(skill, 0, Some(input.environment));
             return basic::request_matched_skill(
                 input,
                 queue,
@@ -394,8 +397,8 @@ impl Techniques {
         request: &StateRequest,
     ) -> Result<()> {
         let skill = &r.skills.skills[&WAVE_MARK];
-        let ms = skill.casting_time(modifier);
-        let release = skill.static_data(0, Some(modifier));
+        let ms = GetCastTime(skill, modifier);
+        let release = GetIntData(skill, 0, Some(modifier));
         ensure!(
             self.loaded.contains(&WAVE_MARK)
                 && skill.level > 0
@@ -423,15 +426,16 @@ impl Techniques {
             let clip = Arc::make_mut(&mut animation.clip);
             let delay = ms / i32::try_from(clip.frames.len())?;
             for frame in &mut clip.frames {
-                frame.delay_ms = delay;
+                crate::global::animation::SetFrameDelayTime(frame, delay);
             }
-            animation.restart(now)?;
-            animation.advance(now)?;
+            Rewind(animation, now)?;
+            ProcAnimation(animation, now)?;
             r.resources.play("SM_WAVE_CARVING");
             r.resources.play("WAVE_CARVING_GET");
         } else {
             r.common_skills.maintain_mp(WAVE_MARK, now);
-            let interval = r.skills.skills[&WAVE_MARK].level_data(
+            let interval = GetLevelData(
+                &r.skills.skills[&WAVE_MARK],
                 2,
                 r.skills.skills[&WAVE_MARK].level,
                 Some(&mut *modifier),
@@ -459,10 +463,7 @@ impl WaveResources {
             && !hit.stuck
             && !r.hp.dead
             && hit.attack.can_counter_attack()
-            && r.skills
-                .skills
-                .get(&MIND_FLASH)
-                .is_some_and(|s| s.level > 0);
+            && GetSkillLevel(&r.skills, MIND_FLASH) > 0;
     }
 
     /// 786433..786660 按 10h、A0h 两个类别分别安装能力，头顶动画跟随受击者。
@@ -500,14 +501,14 @@ impl WaveResources {
                 change(kind, v.level(MIND_FLASH, column) as f32),
             );
         }
-        let mut animation = CNRDAnimation::new(self.clips["mindflashhead"].clone(), now)?;
-        animation.advance(now)?;
+        let mut animation = CreateAnimation(self.clips["mindflashhead"].clone(), now)?;
+        ProcAnimation(&mut animation, now)?;
         fx.following.push(FollowingEffect {
             variation: [0; 2],
             path: "character/swordman/effect/animation/mindflashhead.ani".into(),
             animation,
             mirrored: false,
-            offset: [0, 1, r.height + 10],
+            offset: [0, 1, crate::global::object::GetObjectHeight(r) + 10],
         });
         r.resources.play("HOOP_SHIELD");
         self.draw_mind(r, fx)
@@ -524,11 +525,17 @@ impl WaveResources {
         let left = if duration == 0 { i32::MAX } else { duration - now.wrapping_sub(start) };
         let alpha = (left.clamp(0, 500) * 255 / 500) as u8;
         for (name, back) in [("mindflashunder", true), ("mindflashover", false)] {
-            let layer = self.layer(fx, name, now, back, [0, -r.height / 2])?;
-            layer.animation.change_speed(count as f32 * 50., now)?;
-            if layer.animation.finished {
-                layer.animation.seek_to_frame(2, now)?;
-                layer.animation.advance(now)?;
+            let layer = self.layer(
+                fx,
+                name,
+                now,
+                back,
+                [0, -crate::global::object::GetObjectHeight(r) / 2],
+            )?;
+            layer.animation.setSpeedRate(count as f32 * 50., now)?;
+            if IsEnd(&layer.animation) {
+                SetAnimationCurrentTimeByFrame(&mut layer.animation, 2, now)?;
+                ProcAnimation(&mut layer.animation, now)?;
             }
             layer.alpha = Some(alpha);
         }
@@ -567,7 +574,7 @@ impl WaveResources {
         {
             i
         } else {
-            let animation = CNRDAnimation::new(clip.clone(), now)?;
+            let animation = CreateAnimation(clip.clone(), now)?;
             layers.push(EffectAnimation {
                 animation,
                 offset,
@@ -585,7 +592,7 @@ impl WaveResources {
         e.layer = if back { -1 } else { 1 };
         e.attached = true;
         e.offset = offset;
-        e.animation.advance(now)?;
+        ProcAnimation(&mut e.animation, now)?;
         Ok(e)
     }
 
@@ -614,8 +621,8 @@ impl WaveResources {
                 pos,
             )?;
             e.animation.sample_elapsed(now.wrapping_sub(start), now)?;
-            if e.animation.frame >= Some(2) {
-                if e.animation.finished {
+            if GetAnimationFrameIndex(&e.animation) >= Some(2) {
+                if IsEnd(&e.animation) {
                     e.attached = false;
                 }
                 let burst =
@@ -632,7 +639,7 @@ impl WaveResources {
         let mut alpha = 255;
         if let Some((start, duration)) = w.pull {
             let time = now.wrapping_sub(start);
-            let end = if r.resources.facing == Direction::Right {
+            let end = if GetDirection(&r.resources) == Direction::Right {
                 -50.
             } else {
                 50.
@@ -642,9 +649,7 @@ impl WaveResources {
                     let i = w.first + n;
                     let [x, y] = WaveEffects::offset(i, count, now.wrapping_sub(first.start));
                     let lerp = |v: i32, last| {
-                        truncate_i32(crate::random::interpolate_range(
-                            v as f32, last, time, duration,
-                        ))
+                        GetUniformVelocity(v as f32, last, time, duration)
                     };
                     self.layer(
                         fx,
@@ -662,12 +667,12 @@ impl WaveResources {
             let skip = if full {
                 0
             } else {
-                layer.animation.frame_time_ms(6)
+                GetFrameStartTime(&layer.animation, 6)
             };
             let elapsed = now.wrapping_sub(start) + skip;
             layer.animation.sample_elapsed(elapsed, now)?;
-            layer.attached = !layer.animation.finished;
-            let reveal = layer.animation.frame >= Some(8);
+            layer.attached = !IsEnd(&layer.animation);
+            let reveal = GetAnimationFrameIndex(&layer.animation) >= Some(8);
             if (1000..1400).contains(&elapsed) {
                 let progress = (elapsed - 1200).abs() as f32 / 200.;
                 scale = 0.7 + 0.3 * progress;
@@ -801,7 +806,7 @@ impl Techniques {
                 let ok = add_mark(r, modifier, now, false, false)?;
                 let s = &r.skills.skills[&WAVE_MARK];
                 r.common_skills.waves.generated = Some(if ok {
-                    next.wrapping_add(s.level_data(2, s.level, Some(modifier)))
+                    next.wrapping_add(GetLevelData(s, 2, s.level, Some(modifier)))
                 } else {
                     now.wrapping_add(100)
                 });

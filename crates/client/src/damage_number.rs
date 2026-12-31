@@ -1,10 +1,10 @@
 //! 4A5770 的场景对象池和 54A190 的单个追加量计时器。
+use dnf_game::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
 use crate::{
     actor_view::Impact, assets::Assets, canvas::SpriteStyle, layout, scene::Scene, town::MapScene,
 };
 use anyhow::Result;
 use dnf_game::{
-    animation::CNRDAnimation,
     character::{active_status::ActiveStatuses, damage::DamageRuntime, runtime::CharacterRuntime},
     combat::damage_number::DamageNumber,
 };
@@ -179,11 +179,11 @@ impl Numbers {
                     position,
                     mirrored: false,
                     path: CRITICAL.into(),
-                    animation: CNRDAnimation::new(assets.game_animation(CRITICAL)?, *start)?,
+                    animation: CreateAnimation(assets.game_animation(CRITICAL)?, *start)?,
                 });
             }
             if let Some(e) = extra {
-                e.animation.advance(now)?;
+                ProcAnimation(&mut e.animation, now)?;
             }
         }
         Ok(())
@@ -224,7 +224,7 @@ impl Numbers {
                     .insert(id.index(), style(scale, effect, alpha));
             }
             if let Some(e) = extra
-                && !e.animation.finished
+                && !IsEnd(&e.animation)
             {
                 e.draw(scene, assets, world, format!("critical-{i}"))?;
             }
@@ -241,7 +241,7 @@ fn style(scale: f32, effect: i16, alpha: u8) -> SpriteStyle {
         scale: [scale; 2],
         effect,
         effect_rgb: (effect == 5).then_some([255; 3]),
-        rgba: [255, 255, 255, alpha],
+        rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
         ..Default::default()
     }
 }

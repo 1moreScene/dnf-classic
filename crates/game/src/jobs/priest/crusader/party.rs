@@ -1,4 +1,6 @@
 //! 4EA230、4EA520 的所属队伍与受体。名单只由控制端圈选，受体不再回读施法者的技能实例。
+use crate::global::object::{GetDirection, IsMyControlObject, getJob};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::{Blessings, protection::Protection};
 use crate::{
     character::{equipment_effects::Restore, skill_use::SkillUseOptions, state::CharacterState},
@@ -8,7 +10,6 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::{nudp::PeerMessage, peer::SkillTargetPacket};
-use dnf_pvf::equipment::ChangeStatus;
 use std::collections::BTreeSet;
 type Id = [u16; 2];
 
@@ -71,11 +72,11 @@ impl Gift {
                 let changes = values
                     .into_iter()
                     .enumerate()
-                    .map(|(kind, value)| ChangeStatus {
-                        kind: kind as i32,
-                        percent: false,
-                        value: value as f32,
-                    })
+                    .map(|(kind, value)| crate::global::status::CreateChangeStatus(
+                        kind as i32,
+                        false,
+                        value as f32,
+                    ))
                     .collect();
                 c.capped_foreign_changes(0x2e, 1, self.id, now, duration, changes);
             }
@@ -116,7 +117,8 @@ impl Gift {
                     layer.emit(
                         &mut p.particles,
                         pos,
-                        r.resources.facing == crate::character::movement::MovementDirection::Right,
+                        GetDirection(&r.resources)
+                            == crate::character::movement::MovementDirection::Right,
                         None,
                         now,
                     )?;
@@ -175,30 +177,24 @@ impl PlayerCharacter {
     pub(super) fn give_blessing(&mut self, id: i32, phase: u8, target: Option<Id>) -> Result<()> {
         let r = &self.runtime;
         let m = &mut self.skill_environment.modifier;
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("missing blessing skill")?;
         let own = target.is_none() || target == r.network_identity;
         let kind = match id {
             19 | 24 => {
-                let first = r
-                    .skills
-                    .skills
-                    .get(&19)
+                let first = GetSkill(&r.skills, 19)
                     .filter(|s| s.level > 0)
                     .context("missing personal melody")?;
                 let mut values = [0; 3];
                 for (i, v) in values.iter_mut().enumerate() {
-                    *v = first.level_data(i as i32, first.level, Some(m));
+                    *v = GetLevelData(first, i as i32, first.level, Some(m));
                     if i < 2 {
                         let stat = i as i32 + 2;
-                        *v = blessing::scale(r, *v, stat, first.static_data(stat, Some(m)))?;
+                        *v = blessing::scale(r, *v, stat, GetIntData(first, stat, Some(m)))?;
                     }
                     if id == 24 {
-                        *v = v.wrapping_mul(s.level_data(i as i32, s.level, Some(m))) / 100;
+                        *v = v.wrapping_mul(GetLevelData(s, i as i32, s.level, Some(m))) / 100;
                     }
                 }
                 Benefit::Maxima {
@@ -209,7 +205,7 @@ impl PlayerCharacter {
             }
             20..=23 => Benefit::Protection(Protection::from_skill(r, m, id)?),
             45 => {
-                let duration = s.level_data(0, s.level, Some(m));
+                let duration = GetLevelData(s, 0, s.level, Some(m));
                 let mut values = [0; 2];
                 for (i, v) in values.iter_mut().enumerate() {
                     let category = if r.resources.statuses.mode == 4 {
@@ -220,30 +216,31 @@ impl PlayerCharacter {
                     let base =
                         s.scaled_level_data(i as i32 + 1, i32::from(r.level), category, Some(m));
                     let stat = i as i32 + 2;
-                    *v = blessing::scale(r, base, stat, s.static_data(stat, Some(m)))?;
+                    *v = blessing::scale(r, base, stat, GetIntData(s, stat, Some(m)))?;
                 }
                 Benefit::Glory { duration, values }
             }
             26 if phase == 1 => {
                 let base = truncate_i32(
-                    f64::from(s.level_data(3, s.level, Some(m)) as f32) * r.attributes.scaling(2),
+                    f64::from(GetLevelData(s, 3, s.level, Some(m)) as f32)
+                        * r.attributes.scaling(2),
                 );
-                let divisor = s.static_data(4, Some(m)).wrapping_mul(2);
+                let divisor = GetIntData(s, 4, Some(m)).wrapping_mul(2);
                 let hp = blessing::scale(r, base, 2, divisor)?;
                 let mp = f64::from(base as f32) * f64::from(blessing::rate(r, 3, divisor)?);
                 let capacity = truncate_i32(f64::from(hp) + mp - f64::from(base));
                 Benefit::Protection(Protection::heal_wind(
                     r,
-                    s.level_data(4, s.level, Some(m)),
+                    GetLevelData(s, 4, s.level, Some(m)),
                     capacity,
                 ))
             }
             25 | 26 => {
                 let b = self.blessings.as_ref().context("missing recovery source")?;
-                let duration = s.level_data(0, s.level, Some(m));
-                let base = s.level_data(1, s.level, Some(m));
+                let duration = GetLevelData(s, 0, s.level, Some(m));
+                let base = GetLevelData(s, 1, s.level, Some(m));
                 let div = if id == 25 { 1 } else { 2 };
-                let rate = blessing::rate(r, 2, s.static_data(div, Some(m)))?;
+                let rate = blessing::rate(r, 2, GetIntData(s, div, Some(m)))?;
                 let templates = r
                     .common_skills
                     .blessing_templates
@@ -260,9 +257,9 @@ impl PlayerCharacter {
                 } else {
                     blessing::scale(
                         r,
-                        s.level_data(2, s.level, Some(m)),
+                        GetLevelData(s, 2, s.level, Some(m)),
                         3,
-                        s.static_data(div + 1, Some(m)),
+                        GetIntData(s, div + 1, Some(m)),
                     )?
                 };
                 let layer = if id == 25 {
@@ -297,7 +294,7 @@ impl PlayerCharacter {
     pub(super) fn send_blessing_list(&mut self, id: i32, phase: u8, radius: i32) -> Result<()> {
         let r = &self.runtime;
         let b = self.blessings.as_mut().context("missing blessing source")?;
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             b.party.pending = Some((id as u8, phase));
             return Ok(());
         }
@@ -346,12 +343,15 @@ impl PlayerCharacter {
         if id == 25 {
             b.visuals.soul(&mut self.runtime, &mut self.particles)?;
         } else if id == 26 && phase == 2 {
-            let diameter = self.runtime.skills.skills[&26]
-                .static_data(1, Some(&mut self.skill_environment.modifier));
+            let diameter = GetIntData(
+                &self.runtime.skills.skills[&26],
+                1,
+                Some(&mut self.skill_environment.modifier),
+            );
             b.visuals
                 .end_wind(&self.runtime, &mut self.particles, diameter)?;
         }
-        if !self.runtime.controlling {
+        if !IsMyControlObject(&self.runtime) {
             b.party.pending = if id == 26 && phase < 2 {
                 Some((26, phase + 1))
             } else {
@@ -367,7 +367,10 @@ impl PlayerCharacter {
         let Some((skill, expected)) = self.blessings.as_ref().and_then(|b| b.party.pending) else {
             return Ok(false);
         };
-        if r.controlling || self.skill_environment.job != 4 || body.get(4) != Some(&skill) {
+        if IsMyControlObject(r)
+            || getJob(&self.skill_environment) != 4
+            || body.get(4) != Some(&skill)
+        {
             return Ok(false);
         }
         let (mut list, phase) = if skill == 26 {
@@ -419,14 +422,14 @@ impl PlayerCharacter {
     /// 779171 死亡状态在普通死亡处理之后只由控制者使用一次，仍受 SKL 次数限制。
     pub(crate) fn sacrifice_soul(&mut self) -> Result<()> {
         let r = &self.runtime;
-        let Some(s) = r.skills.skills.get(&25).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, 25).filter(|s| s.level > 0) else {
             return Ok(());
         };
         ensure!(
             r.action.state == CharacterState::Dead,
             "invalid sacrifice state"
         );
-        if r.controlling
+        if IsMyControlObject(r)
             && !self.usage.try_use_skill(
                 25,
                 Some(s),
@@ -436,7 +439,7 @@ impl PlayerCharacter {
         {
             return Ok(());
         }
-        let radius = s.static_data(0, Some(&mut self.skill_environment.modifier)) / 2;
+        let radius = GetIntData(s, 0, Some(&mut self.skill_environment.modifier)) / 2;
         self.send_blessing_list(25, 0, radius)
     }
 

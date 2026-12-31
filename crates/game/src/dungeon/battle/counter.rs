@@ -1,4 +1,5 @@
 //! IRDMonster 在通常受击回调前检查反击。开关只由受体实例维护。
+use crate::global::attack::GetCurrentAttackeDamageAct;
 use super::*;
 use dnf_pvf::monster::additional::{Argument, Field};
 
@@ -93,7 +94,7 @@ impl Monster {
                 .and_then(|f| f.damage_type)
                 .unwrap_or(0)
                 != 0
-            || attack.damage_reaction == 0
+            || GetCurrentAttackeDamageAct(attack) == 0
         {
             return Ok(false);
         }

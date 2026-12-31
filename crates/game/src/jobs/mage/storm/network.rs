@@ -1,4 +1,6 @@
 //! 4FAA40 → 6CBE89 的预警和真实落雷分两次发布。其余对象按 4FA8F0 复用施法者朝向。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetSkillLevel};
 use super::*;
 
 /// 根据原有输入域验证压缩后的百分比和附加区确实来自同一次蓄力，不信任对端传入的伤害。
@@ -9,7 +11,7 @@ fn valid_data(
     data: &[u8],
     modifier: &mut SkillModifierChain,
 ) -> Result<bool> {
-    if !r.skills.skills.get(&skill).is_some_and(|s| s.level > 0) {
+    if GetSkillLevel(&r.skills, skill) <= 0 {
         return Ok(false);
     }
     let mut low = 0;
@@ -49,7 +51,7 @@ impl Spells {
     ) -> Result<bool> {
         if !matches!((skill, N), (56, 20) | (59, 8))
             || !p.direction.horizontal()
-            || r.controlling
+            || IsMyControlObject(r)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
@@ -99,7 +101,7 @@ impl Storm {
             || p.parameter != 2
             || !p.direction.horizontal()
             || p.position[2] != 0
-            || r.controlling
+            || IsMyControlObject(r)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
@@ -112,7 +114,7 @@ impl Storm {
             return Ok(false);
         }
         let bonus = i32::from_le_bytes(p.data[2..6].try_into()?);
-        let speed = r.skills.skills[&55].static_data(7, Some(modifier));
+        let speed = GetIntData(&r.skills.skills[&55], 7, Some(modifier));
         let data = &p.data[24..];
         let header = WarningData {
             index: 23020,

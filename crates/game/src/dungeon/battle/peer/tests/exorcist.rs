@@ -39,12 +39,12 @@ fn exorcist_home_run_cross_seat() -> Result<()> {
         phase(p, PriestState::HomeRun, vec![0])?;
         let attack = p.runtime.resources.motions.attack.clone();
         let hit = CollisionBox::from_bounds([320, 100, 60, 1, 1, 1]);
-        m.grab_disabled = true;
+        crate::global::state::SetGrabable(&mut m.grab_disabled, false);
         m.grab_contact(p, &attack, hit, !controls)?;
         assert!(p.runtime.queue.unsent().is_none());
         assert!(p.grab_target().is_none());
         assert!(phase(p, PriestState::HomeRun, vec![1, k as i32, 0]).is_err());
-        m.grab_disabled = false;
+        crate::global::state::SetGrabable(&mut m.grab_disabled, true);
         m.grab_contact(p, &attack, hit, !controls)?;
         if controls {
             p.apply_local_notifications()?;
@@ -68,10 +68,10 @@ fn exorcist_home_run_cross_seat() -> Result<()> {
             .runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
-            .frame_time_ms(4)
+            .GetFrameStartTime(4)
             + 1;
         for now in (20..=impact + 500).step_by(10) {
             p.update(now, &Default::default(), None)?;

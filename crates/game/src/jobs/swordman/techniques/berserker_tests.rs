@@ -191,7 +191,7 @@ fn berserker_frenzy() -> Result<()> {
     press(&mut p, 76, 11100, 11200)?;
     assert!(!p.runtime.common_skills.active(76));
     assert!(!p.ai_skill_on(76));
-    assert!(p.runtime.skills.skills[&76].is_in_cool_time(11200));
+    assert!(p.runtime.skills.skills[&76].isInCoolTime(11200));
     assert!(p.effects.body_overlay.is_none());
     Ok(())
 }
@@ -470,7 +470,7 @@ fn berserker_outrage() -> Result<()> {
     peer.objects.remote = true;
     let hp = p.runtime.hp.value;
     assert!(hp > 140, "{hp}");
-    assert!(!p.runtime.skills.skills[&81].is_in_cool_time(1900));
+    assert!(!p.runtime.skills.skills[&81].isInCoolTime(1900));
     assert!(p.runtime.skills.skills[&81].enabled_for_state);
     press(&mut p, 81, 1900, 1900)?;
     assert_eq!(p.runtime.action.state, state);

@@ -428,7 +428,7 @@ fn noirpera_fallen_target_feedback() -> Result<()> {
         attack.attack_type = 2;
         attack.damage = 123.;
         attack.weapon_damage_apply = false;
-        let packet = crate::dungeon::battle::hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             &mut player,
             [0x111, 11],
             target,

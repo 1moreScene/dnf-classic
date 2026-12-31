@@ -1,4 +1,5 @@
 //! CNRDUseEmblemWindow / CNRDUseEmblemConfirmWindow。临时物品独立于已确认的背包和穿戴快照。
+use crate::global::window::{OpenPopupWindow, SetEnableControl};
 use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory};
 use crate::{
     assets::Assets,
@@ -115,7 +116,7 @@ impl CNRDUseEmblemWindow {
         let text=assets.strings.getStr(if confirm {0x5398}else{0xa456})?.to_owned();
         let accept=button(scene,assets,font,&format!("{name}:accept"),&text,
             [x+15+span,y+height-54,span,42],true)?;
-        scene.set_disabled(accept, !self.pending.iter().any(Option::is_some))?;
+        SetEnableControl(scene, accept, !(!self.pending.iter().any(Option::is_some)))?;
         scene.register_window(first,window.handle.generation,rect,[0;4],focused)
     }
 
@@ -228,7 +229,7 @@ impl GameUi {
         if CNRDUseEmblemWindow::offsets(count).is_empty() {
             return Ok(false);
         }
-        self.manager.open(WindowKind::Popup(157), [55, 200])?;
+        OpenPopupWindow(&mut self.manager, 157, [55, 200])?;
         self.inventory.inlay = Some(CNRDUseEmblemWindow {
             target: item.clone(),
             pending: [None; 5],
@@ -331,7 +332,7 @@ impl GameUi {
                     // 触屏返回上一步仍保留暂放。只在 157 退出时解除预留。
                     self.manager.close(handle)?;
                     self.manager.proc();
-                    self.manager.open(WindowKind::Popup(157), [55, 200])?;
+                    OpenPopupWindow(&mut self.manager, 157, [55, 200])?;
                     return Ok(None);
                 }
                 (false, "jewel:cancel" | "game-window:jewel:close")
@@ -350,13 +351,13 @@ impl GameUi {
                             .context("emblem confirmation without cursor")?;
                         self.manager.close(handle)?;
                         self.manager.proc();
-                        self.manager.open(
-                            WindowKind::Popup(158),
+                        OpenPopupWindow(
+                            &mut self.manager,
+                            158,
                             [
                                 (x - 74).clamp(0, 640 - 18 * 12),
                                 (y - 89).clamp(0, 480 - 8 * 13),
-                            ],
-                        )?;
+                            ])?;
                         return Ok(None);
                     }
                     let command = Command::Inlay {
@@ -437,7 +438,7 @@ impl GameUi {
             [left, y + height - 23],
             12,
         )?;
-        scene.set_disabled(button, !w.pending.iter().any(Option::is_some))?;
+        SetEnableControl(scene, button, !(!w.pending.iter().any(Option::is_some)))?;
         layout::numbered_button(
             scene,
             assets,

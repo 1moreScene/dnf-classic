@@ -1,4 +1,5 @@
 //! 6AD383…6AD4F5 生成的光剑各自独立计时和绘制，只有法阵主体能登记攻击。
+use crate::global::animation::{AnimationProc, GetAnimationFrameIndex, IsEnd, Rewind, SetfRotateAngle};
 use super::*;
 use crate::character::action_effects::FlashScreen;
 use dnf_pvf::town::Layer;
@@ -72,7 +73,7 @@ impl Circle {
     pub(super) fn new(o: &PassiveObject, now: i32) -> Box<Self> {
         let mut flashes = Vec::new();
         if o.native_controls() {
-            flashes.push(FlashScreen {
+            crate::global::effects::addFlashScreen(&mut flashes, FlashScreen {
                 origin: o.position(),
                 start: now,
                 spans: [160, 60000, 100],
@@ -84,7 +85,7 @@ impl Circle {
         Box::new(Self {
             timers: std::array::from_fn(|i| {
                 let mut timer = IntervalTimer::new(1000, -1, false, true);
-                timer.start(i as i32 * 150);
+                timer.resetInstant(i as i32 * 150);
                 timer
             }),
             stars: [None; 8],
@@ -109,13 +110,13 @@ impl Circle {
                 .iter()
                 .flatten()
                 .find(|(id, _)| *id == effect.registration)
-                && let Some(frame @ 1..=3) = effect.animation.frame
+                && let Some(frame @ 1..=3) = GetAnimationFrameIndex(&effect.animation)
             {
                 effect.animation.image_position_offset[1] =
                     src.offsets[frame] + distance + if frame == 3 { 140 } else { 60 };
             }
         }
-        o.scene_effects.retain(|v| !v.animation.finished);
+        o.scene_effects.retain(|v| !IsEnd(&v.animation));
         if !active {
             return Ok(());
         }
@@ -123,11 +124,11 @@ impl Circle {
         let dir = if o.motion.right { 1 } else { -1 };
         for (i, ([ox, oy, oz], [tx, ty], small)) in TRAJECTORIES.into_iter().enumerate() {
             let origin = [x + dir * ox, y + oy, z + oz];
-            if !self.timers[i].check(age) {
+            if !self.timers[i].isOnEvent(age) {
                 if let Some(reg) = self.stars[i]
                     && !o.scene_effects.iter().any(|v| v.registration == reg)
                 {
-                    let mut star = src.stars[1].independent(now, origin, true)?;
+                    let mut star = src.stars[1].CreateDrawOnlyObject(now, origin, true)?;
                     if small {
                         star.scale = 0.5;
                     }
@@ -139,7 +140,7 @@ impl Circle {
             if let Some(old) = self.stars[i].take() {
                 o.scene_effects.retain(|v| v.registration != old);
             }
-            let mut star = src.stars[0].independent(now, origin, true)?;
+            let mut star = src.stars[0].CreateDrawOnlyObject(now, origin, true)?;
             if let Some(sound) = star.animation.take_frame_sound() {
                 o.class_sound(sound);
             }
@@ -158,18 +159,19 @@ impl Circle {
             let flight = (distance * 1000) as f32 * (1. / 2200.);
             for (slot, clip) in src.blades.iter().enumerate() {
                 let mut sword =
-                    clip.independent(now, if slot == 0 { origin } else { target }, true)?;
+                    clip.CreateDrawOnlyObject(now, if slot == 0 { origin } else { target }, true)?;
                 let frames = &mut Arc::make_mut(&mut sword.animation.clip).frames;
-                frames[0].delay_ms = if slot == 0 {
+                let delay = if slot == 0 {
                     flight as i32
                 } else {
                     flight as i32 - frames[1].delay_ms
                 };
-                sword.animation.restart(now)?;
-                sword.animation.advance_visual(now)?;
+                crate::global::animation::SetFrameDelayTime(&mut frames[0], delay);
+                Rewind(&mut sword.animation, now)?;
+                AnimationProc(&mut sword.animation, now)?;
                 if slot == 0 {
                     self.beams[i] = Some((sword.registration, distance));
-                    sword.animation.rotation = dx.atan2(dy);
+                    SetfRotateAngle(&mut sword.animation, crate::global::math::Atan2(dx, dy));
                     // 6AC2D4…6AC322 两个缩小的星体按起点横坐标截断，其余从星体高度开始。
                     sword.world_clip = Some(Box::new(crate::passive_object::WorldClip {
                         left: (small && origin[0] <= target[0]).then_some(origin[0]),
@@ -191,10 +193,10 @@ impl Circle {
         let src = t.swords.as_ref().context("missing Judgement stars")?;
         for star in &mut o.scene_effects {
             if self.stars.contains(&Some(star.registration)) {
-                *star = src.stars[2].independent(now, star.position, true)?;
+                *star = src.stars[2].CreateDrawOnlyObject(now, star.position, true)?;
             }
         }
-        self.flashes.push(FlashScreen {
+        crate::global::effects::addFlashScreen(&mut self.flashes, FlashScreen {
             origin: o.position(),
             start: now,
             spans: [0, 0, 80],
@@ -212,7 +214,7 @@ impl Circle {
                 f.spans = [0, 0, 100];
             }
         }
-        self.flashes.push(FlashScreen {
+        crate::global::effects::addFlashScreen(&mut self.flashes, FlashScreen {
             origin: pos,
             start: now,
             spans: [0, 0, 240],
@@ -254,14 +256,14 @@ impl Template {
                 % 20
                 - 10;
             o.attached.last_mut().unwrap().clock.rotation =
-                (((i - 34) * 360 / 5) as f32 + jitter as f32).to_radians();
+                crate::global::math::ToRadian(((i - 34) * 360 / 5) as f32 + jitter as f32);
         }
         for (i, dy) in [0, 50, 115, 160, 175, 175].into_iter().enumerate() {
             self.layer(o, 26 + i, now, 5, false, false, 1., [0, -dy])?;
             let a = &mut o.attached.last_mut().unwrap().clock;
-            Arc::make_mut(&mut a.clip).frames[0].delay_ms = 50 + 80 * i as i32;
-            a.restart(now)?;
-            a.advance_visual(now)?;
+            a.setFrameDelay(0, 50 + 80 * i as i32)?;
+            Rewind(a, now)?;
+            AnimationProc(a, now)?;
         }
         Ok(())
     }

@@ -53,8 +53,8 @@ fn purgatory_casting() -> Result<()> {
             assert!(m.attached.iter().any(|(a, _)| a.layer == layer));
         }
         let half = start + duration / 2;
-        m.animation.set_paused(true, half)?;
-        m.animation.set_paused(false, half + 200)?;
+        m.animation.SetPause(true, half)?;
+        m.animation.SetPause(false, half + 200)?;
         assert_eq!(m.casting_gauge_width(), Some(25));
         m.switch(State::Damage, half + 200)?;
         assert!(!m.praying());
@@ -250,14 +250,14 @@ fn purgatory_rain() -> Result<()> {
         let now = end + delay;
         host.summons.created.clear();
         host.update(&mut local, map, now, &[&other])?;
-        assert!(host.monsters[0].animation.is_paused());
+        assert!(host.monsters[0].animation.IsPause());
         for msg in &host.summons.created {
             let p = StationaryObjectPacket::<0>::decode_body(&msg.body)?;
             assert_eq!(p.index, 20015);
             assert!(peer.receive_tombstone(11, &p, now)?);
             let o = peer.monsters[0].objects.instances.last().unwrap();
             assert_eq!(p.owner, Some(owner));
-            assert!(!o.locally_controlled());
+            assert!(!o.isMyControlObject());
             assert_eq!(o.level, 10);
             count += 1;
         }

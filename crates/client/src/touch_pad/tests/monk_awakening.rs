@@ -55,7 +55,7 @@ impl Touch {
         while t.now < 1200 {
             t.tick(13, None, None, None)?;
         }
-        assert!(t.p.runtime.skill_effects.priest_13);
+        assert!(!t.p.runtime.resources.motions.isCarryWeapon());
         assert_eq!(t.p.runtime.action.state, CharacterState::Standing);
         t.stages.clear();
         Ok(t)
@@ -258,7 +258,7 @@ fn monk_dryout_touch() -> Result<()> {
         t.tick(8, Some(false), None, None)?;
         assert_eq!(t.p.runtime.action.state.native_code(), 25);
         t.tick(61, Some(true), None, None)?;
-        assert!(!t.p.runtime.skills.skills[&87].is_in_cool_time(t.now));
+        assert!(!t.p.runtime.skills.skills[&87].isInCoolTime(t.now));
         let preview = t.p.shortcut_status(61, key);
         assert_eq!(preview.reason, None);
         let skills = &t.p.runtime.skills.skills;
@@ -277,7 +277,7 @@ fn monk_dryout_touch() -> Result<()> {
         t.tick(61, Some(false), Some(60), None)?;
         assert_eq!(t.p.runtime.action.state.native_code(), 29);
         assert_eq!(t.p.usage.mp.value, mp - preview.mp);
-        assert!(t.p.runtime.skills.skills[&87].is_in_cool_time(t.now));
+        assert!(t.p.runtime.skills.skills[&87].isInCoolTime(t.now));
         assert!(
             t.p.counted_gauges()
                 .any(|g| g.icon == 0x18 && g.highlight_ms < 0)

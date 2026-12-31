@@ -1,4 +1,6 @@
 //! 51D914 由受击角色发出 13。MAP 物件和经房主席位创建的子物件分别按实际身份查找。
+use dnf_game::global::attack::AddHitObject;
+use dnf_game::global::object::IsMyControlObject;
 use super::*;
 use dnf_game::{
     action::Kind,
@@ -34,7 +36,7 @@ pub(super) fn field_packet(
     o.prepare_native_contact(player.runtime.hp.value,player.runtime.queue.object_flags);
     let p = crate::actor_hit::checked_object_hit(None, player, o, bounds, last, stuck)?;
     if p.is_some() && timer.is_none() {
-        o.history.objects.insert(key);
+        AddHitObject(&mut o.history, key);
     }
     Ok(p)
 }
@@ -59,7 +61,7 @@ impl DungeonScene {
         let now=local.player.runtime.resources.now_ms;
         for o in sources.iter_mut().filter(|o|o.device_attack()) {
             self.combat.battle.attack_summons(o,&mut local.player,now)?;
-            if o.target_controlled_field() && local.player.runtime.controlling {
+            if o.target_controlled_field() && IsMyControlObject(&local.player.runtime) {
                 let field = self.world.traps.as_mut().context("missing MAP field")?
                     .egg_fields.entry(local.actor_id).or_default();
                 if let Some(packet) = field_packet(
@@ -80,10 +82,26 @@ impl DungeonScene {
                 }
             }
             for a in &mut self.combat.battle.apcs {
-                if !a.player.runtime.controlling ||a.acknowledged ||a.unsummoning(){continue;}
-                if let Some(p)=field_packet(o,&mut a.player,Some(&mut a.field),a.last_hit,&mut a.last_stuck,now)?{
-                    let hit=receive_status_hit(&p,None,&mut a.player,&local.rules,o)?;
-                    if hit.received {a.last_hit=Some(now);self.impacts.pending.extend(hit.effect);self.outgoing.push(ObjectMessage::Hit(p).message()?);if let Some(report)=hit.report{self.outgoing.push(report.message());}}
+                if !IsMyControlObject(&a.player.runtime) || a.acknowledged || a.unsummoning() {
+                    continue;
+                }
+                if let Some(p) = field_packet(
+                    o,
+                    &mut a.player,
+                    Some(&mut a.field),
+                    a.last_hit,
+                    &mut a.last_stuck,
+                    now,
+                )? {
+                    let hit = receive_status_hit(&p, None, &mut a.player, &local.rules, o)?;
+                    if hit.received {
+                        a.last_hit = Some(now);
+                        self.impacts.pending.extend(hit.effect);
+                        self.outgoing.push(ObjectMessage::Hit(p).message()?);
+                        if let Some(report) = hit.report {
+                            self.outgoing.push(report.message());
+                        }
+                    }
                 }
             }
         }
@@ -187,7 +205,10 @@ impl DungeonScene {
                     let battle = &mut scene.combat.battle;
                     battle.attack_summons(o, &mut local.player, now)?;
                     for a in &mut battle.apcs {
-                        if !a.player.runtime.controlling || a.acknowledged || a.unsummoning() {
+                        if !IsMyControlObject(&a.player.runtime)
+                            || a.acknowledged
+                            || a.unsummoning()
+                        {
                             continue;
                         }
                         if let Some(packet) = field_packet(
@@ -324,7 +345,7 @@ impl DungeonScene {
                     if a.player.runtime.hp.dead
                         || !o.attacks_field_target(a.team)
                         || (o.field_timer().is_none()
-                            && !o.history.objects.insert(HitHistory::party_target(p.target)))
+                            && !AddHitObject(&mut o.history, HitHistory::party_target(p.target)))
                     {
                         return Ok(Some(false));
                     }
@@ -366,7 +387,7 @@ impl DungeonScene {
                 return Ok(Some(true));
             }
             if o.field_timer().is_none()
-                && !o.history.objects.insert(HitHistory::party_target(p.target))
+                && !AddHitObject(&mut o.history, HitHistory::party_target(p.target))
             {
                 return Ok(Some(false));
             }

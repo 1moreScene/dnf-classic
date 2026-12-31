@@ -1,4 +1,8 @@
 //! 578F40 的个人保护附加，受体按同类上限替换，技能参数只由施放者释放时读取。
+use crate::global::attack::GetAttackType;
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 mod lightning;
 mod peer;
 #[cfg(test)]
@@ -147,13 +151,10 @@ impl Protection {
         m: &mut SkillModifierChain,
         id: i32,
     ) -> Result<Self> {
-        let skill = r
-            .skills
-            .skills
-            .get(&id)
+        let skill = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("未学习个人保护技能")?;
-        let duration = skill.level_data(0, skill.level, Some(m));
+        let duration = GetLevelData(skill, 0, skill.level, Some(m));
         let level = |col, category, modifier: &mut SkillModifierChain| {
             skill.scaled_level_data(col, i32::from(r.level), category, Some(modifier))
         };
@@ -165,15 +166,15 @@ impl Protection {
                     (4, 6)
                 };
                 let stats = [
-                    scale(r, level(1, 1, m), 2, skill.static_data(3, Some(m)))?,
-                    scale(r, level(2, 1, m), 3, skill.static_data(4, Some(m)))?,
+                    scale(r, level(1, 1, m), 2, GetIntData(skill, 3, Some(m)))?,
+                    scale(r, level(2, 1, m), 3, GetIntData(skill, 4, Some(m)))?,
                     level(3, vit, m),
                     level(4, spr, m),
                 ];
                 Kind::Emblem(
                     stats,
                     Emblem {
-                        rate: (f64::from(skill.static_data(2, Some(m))) * f64::from(0.01_f32))
+                        rate: (f64::from(GetIntData(skill, 2, Some(m))) * f64::from(0.01_f32))
                             as f32,
                         remaining: level(5, 13, m),
                         source_hp: r.hp.value,
@@ -182,11 +183,11 @@ impl Protection {
                 )
             }
             FOUNTAIN => Kind::Fountain(
-                scale(r, level(1, 13, m), 2, skill.static_data(3, Some(m)))?,
+                scale(r, level(1, 13, m), 2, GetIntData(skill, 3, Some(m)))?,
                 Fountain {
-                    _static_time: skill.static_data(2, Some(m)),
-                    restore: scale(r, level(2, 13, m), 2, skill.static_data(4, Some(m)))?,
-                    radius: skill.static_data(5, Some(m)) / 2,
+                    _static_time: GetIntData(skill, 2, Some(m)),
+                    restore: scale(r, level(2, 13, m), 2, GetIntData(skill, 4, Some(m)))?,
+                    radius: GetIntData(skill, 5, Some(m)) / 2,
                     values: [level(3, 13, m), level(4, 13, m), level(5, 13, m)],
                     lock: Default::default(),
                     stage: LifeStage::Active,
@@ -216,8 +217,8 @@ impl Protection {
         let receiver = if skill.registered_rate(0).is_some() && matches!(id, EMBLEM | REVENGE) {
             let rates = if id == EMBLEM {
                 [
-                    rate(r, 2, skill.static_data(3, Some(m)))?,
-                    rate(r, 3, skill.static_data(4, Some(m)))?,
+                    rate(r, 2, GetIntData(skill, 3, Some(m)))?,
+                    rate(r, 3, GetIntData(skill, 4, Some(m)))?,
                 ]
             } else {
                 [1., 1.]
@@ -285,7 +286,7 @@ impl Protection {
             Kind::Shield(_) => (WIND, 0x48, None, Vec::new()),
             Kind::Revenge(v, _) => (REVENGE, 0x2d, Some(39), stats([32, 2], *v)),
         };
-        let clock_origin = target.resources.now_ms.wrapping_sub(target.elapsed_ms());
+        let clock_origin = target.resources.now_ms.wrapping_sub(GetObjectTime(target));
         let c = &mut target.common_skills;
         let effect = c.replace_foreign(category, id, now, self.duration, changes);
         effect.clear_on_death = id == FOUNTAIN;
@@ -367,11 +368,7 @@ fn stats<const N: usize>(kinds: [i32; N], values: [i32; N]) -> Vec<ChangeStatus>
     kinds
         .into_iter()
         .zip(values)
-        .map(|(kind, value)| ChangeStatus {
-            kind,
-            percent: false,
-            value: value as f32,
-        })
+        .map(|(kind, value)| crate::global::status::CreateChangeStatus(kind, false, value as f32))
         .collect()
 }
 
@@ -446,7 +443,7 @@ impl CharacterRuntime {
     pub(crate) fn absorbs_hit(&self, attack: &AttackInfo) -> bool {
         self.common_skills
             .protection(|p| p.shield.as_ref())
-            .is_some_and(|v| v.effect.capacity > 0 && (v.effect.wind || attack.attack_type == 0))
+            .is_some_and(|v| v.effect.capacity > 0 && (v.effect.wind || GetAttackType(attack) == 0))
     }
 
     /// 4BCF50 保护类别优先于附加的百分比回调。类别一保留霸体响应。
@@ -537,7 +534,7 @@ impl CharacterRuntime {
             amount
         };
         let mut change = Restore::new(true, false, scaled, 0, 0, now);
-        let delta = change.hit_change(now, self.controlling);
+        let delta = change.hit_change(now, IsMyControlObject(self));
         if delta != 0 {
             self.request_hp(self.hp.value.wrapping_add(delta), false)?;
         }
@@ -557,11 +554,11 @@ impl CharacterRuntime {
         let p = c.priest_protection.current.as_mut().unwrap();
         let f = &mut p.fountain.as_mut().unwrap().effect;
         // 外部动作打断了落地，重新通过 5DE9B9 的待发动作和控制权门。观察席继续等待 05h。
-        if f.stage == LifeStage::Falling && self.action.state != CharacterState::Damage {
+        if f.stage == LifeStage::Falling && GetState(&self.action) != CharacterState::Damage {
             f.stage = LifeStage::Active;
         }
         match f.stage {
-            LifeStage::Active if self.action.state == CharacterState::Damage => {
+            LifeStage::Active if GetState(&self.action) == CharacterState::Damage => {
                 f.stage = LifeStage::Falling;
             }
             LifeStage::Active
@@ -572,17 +569,17 @@ impl CharacterRuntime {
                         .as_ref()
                         .is_none_or(|s| s.state != CharacterState::Damage) =>
             {
-                self.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut self.queue,
                     CharacterState::Damage,
                     vec![4, 0, 1, 400, 400],
                     3,
                     true,
-                    false,
                 );
             }
             LifeStage::Falling
-                if self.action.state == CharacterState::Damage
-                    && self.action.damage_phase == DamagePhase::Recovery =>
+                if GetState(&self.action) == CharacterState::Damage
+                    && crate::global::state::GetDownState(&self.action) == DamagePhase::Recovery =>
             {
                 f.stage = LifeStage::Recovering(now.wrapping_add(LIFE_RECOVERY_MS));
                 // 5DEADC → 4A7960(1, 7D0h, 0) 仅暂停主体、物理与状态时钟。
@@ -619,7 +616,7 @@ impl CharacterRuntime {
         let now = self.resources.now_ms;
         self.advance_fountain(now)?;
         let position = self.position();
-        let right = self.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&self.resources) == MovementDirection::Right;
         let c = &mut self.common_skills;
         let mut p = c.priest_protection.current.take().unwrap();
         p.emblem.take_if(|v| !c.attached_order(v.order));

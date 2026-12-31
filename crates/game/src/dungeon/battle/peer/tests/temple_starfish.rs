@@ -235,7 +235,7 @@ fn temple_starfish_rukuku() -> Result<()> {
             .motions
             .hit_history
             .reset_for_attack();
-        let p = hit::contact_packet(
+        let p = crate::global::network::SendHitObjectPacket(
             &mut local,
             [0x111, 11],
             m.identity(),

@@ -88,17 +88,17 @@ impl PassiveObject {
                 effects: IntervalTimer::new(70, -1, true, true),
             })
         });
-        if timer.hits.check(now) {
+        if timer.hits.isOnEvent(now) {
             self.history.reset_for_attack();
         }
-        if timer.hits.count() == timer.hits.limit() {
-            let end = timer.hits.previous().unwrap().wrapping_add(n[0]);
+        if timer.hits.count() == timer.hits.getEventMaxCount() {
+            let end = timer.hits.getLastEventTime().unwrap().wrapping_add(n[0]);
             if now >= end && self.native_controls() {
                 self.destroy()?;
             }
             return Ok(());
         }
-        if !timer.effects.check(now) {
+        if !timer.effects.isOnEvent(now) {
             return Ok(());
         }
         let positive = timer.effects.count() % 2 == 0;
@@ -113,7 +113,7 @@ impl PassiveObject {
         let right = draw() % 2 != 0;
         let [x, y, _] = self.position();
         let mut graphic =
-            body.independent(now, [x + if positive { dx } else { -dx }, y + dy, 0], right)?;
+            body.CreateDrawOnlyObject(now, [x + if positive { dx } else { -dx }, y + dy, 0], right)?;
         let mut ground = clips.hall[kind].start(now, 0.)?;
         ground.ground = true;
         let mut slash = clips.slash.start(now, rotation)?;

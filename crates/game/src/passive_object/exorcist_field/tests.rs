@@ -198,7 +198,7 @@ fn priest_field_weapons_and_spacing() -> Result<()> {
         for kind in (0..5).chain([default]) {
             p.change_weapon(&a, &doc, kind)?;
             for away in [false, true] {
-                p.runtime.skill_effects.priest_13 = away;
+                p.runtime.resources.motions.setCarryWeapon(!away);
                 for (id, data) in ids.into_iter().zip(&reference) {
                     let d = p.exorcist.as_ref().unwrap().fields.delivery(
                         &p.runtime,

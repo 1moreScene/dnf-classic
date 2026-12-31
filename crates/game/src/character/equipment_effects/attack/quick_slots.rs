@@ -85,19 +85,15 @@ impl QuickSlots {
         let product = physical.wrapping_mul(i32::from(self.count));
         let value = truncate_i32(f64::from(product) * f64::from(rate));
         if value != 0 {
-            changes.push(ChangeStatus {
-                kind: 4,
-                percent: false,
-                value: value as f32,
-            });
+            changes.push(crate::global::status::CreateChangeStatus(4, false, value as f32));
         }
         // 按万剑之王的说明，每把短剑固定增加 0.5 个百分点。10 的固定单位为千分之一。
         if self.item == 27115 && self.count != 0 {
-            changes.push(ChangeStatus {
-                kind: 10,
-                percent: false,
-                value: 5. * f32::from(self.count),
-            });
+            changes.push(crate::global::status::CreateChangeStatus(
+                10,
+                false,
+                5. * f32::from(self.count),
+            ));
         }
     }
 

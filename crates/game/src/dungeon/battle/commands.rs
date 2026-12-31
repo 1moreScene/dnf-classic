@@ -1,4 +1,5 @@
 //! 0x34 第三种消息的发起者是 AI 怪物，接收实例与控制角色通过原对象号查找。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::action::{self, Command, Event, Key, Message, Subject};
 use dnf_protocol::peer::{SummonCommand, SummonCommandPacket};
@@ -107,7 +108,7 @@ impl Monster {
         let Some(exec) = &mut self.commands else {
             return;
         };
-        let current = self.animation.frame.unwrap_or_default();
+        let current = GetAnimationFrameIndex(&self.animation).unwrap_or_default();
         let mut s = Subject {
             frame: current as i32,
             me,
@@ -373,7 +374,7 @@ impl Battle {
         if let Command::Appendage(effect @ (action::Appendage::Change { .. }
             | action::Appendage::Delete { .. })) = command
         {
-            m.act_attributes.get_or_insert_with(Default::default).attach(source, effect, now);
+            m.act_attributes.get_or_insert_with(Default::default).Append(source, effect, now);
             return Ok(());
         }
         let Some(controller) = m.master() else {

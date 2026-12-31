@@ -1,4 +1,6 @@
 //! CNEmp、CNEmpLightningHit、CNEmpBombSub 与 CNEmpBombExp 共用 610710 工厂和 15h 的直接父物件。
+use crate::global::animation::{AnimationSetPause, GetFrameStartTime, IsEnd};
+use crate::global::object::GetZPos;
 use super::*;
 use crate::interval_timer::IntervalTimer;
 use factory::Class;
@@ -160,15 +162,11 @@ impl PassiveObject {
                 self.animation
                     .as_mut()
                     .context("missing CNEmp body")?
-                    .set_paused(true, now)?;
+                    .SetPause(true, now)?;
                 for (slot, layer) in [(0, 10), (30, 11), (1, 20)] {
                     self.emp_layer(&res.clips[slot], layer, 0, None, false, now)?;
                 }
-                self.attached
-                    .last_mut()
-                    .unwrap()
-                    .clock
-                    .set_paused(true, now)?;
+                AnimationSetPause(&mut self.attached.last_mut().unwrap().clock, true, now)?;
                 self.class_sound("EMPSTORM_READY");
                 return Ok(());
             }
@@ -237,10 +235,10 @@ impl PassiveObject {
                     self.emp_layer(&res.clips[i], i as i32, 0, None, true, now)?;
                 }
                 let body = self.animation.as_mut().context("missing CNEmp body")?;
-                body.set_paused(false, now)?;
-                body.sample_elapsed(body.frame_time_ms(1), now)?;
-                if let Some(upper) = self.attached.iter_mut().find(|l| l.layer == 20) {
-                    upper.clock.set_paused(false, now)?;
+                AnimationSetPause(body, false, now)?;
+                body.sample_elapsed(GetFrameStartTime(body, 1), now)?;
+                if let Some(upper) = AttachedAnimation::layer_animation_mut(&mut self.attached, 20) {
+                    AnimationSetPause(upper, false, now)?;
                 }
                 self.emp_layer(&res.clips[23], 22, 0, None, true, now)?;
                 for (i, layer, flip) in [
@@ -283,7 +281,7 @@ impl PassiveObject {
         let controls = self.native_controls();
         match &def.class {
             Class::CNEmp(res) if self.additional.emp.is_some() => match self.received_state {
-                Some(2) if self.position()[2] <= 30 => {
+                Some(2) if GetZPos(self) <= 30 => {
                     self.emp_ground();
                     if controls {
                         self.request_action(ActionTarget::Custom(1), now)?;
@@ -291,7 +289,7 @@ impl PassiveObject {
                 }
                 Some(3) => {
                     self.emp_field(res, now, effects)?;
-                    if self.additional.emp.as_mut().unwrap().field.check(now) && controls {
+                    if self.additional.emp.as_mut().unwrap().field.isOnEvent(now) && controls {
                         self.request_action(ActionTarget::Custom(2), now)?;
                     }
                 }
@@ -324,19 +322,19 @@ impl PassiveObject {
             },
             Class::CNEmpLightningHit(_) => {
                 if let Some(timer) = &mut self.additional.emp_timer
-                    && timer.check(now)
+                    && timer.isOnEvent(now)
                     && controls
                 {
                     self.destroy()?;
                 }
             }
             Class::CNEmpBombSub(_) => {
-                if controls && self.animation.as_ref().is_some_and(|a| a.finished) {
+                if controls && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                     self.destroy()?;
                 }
             }
             Class::CNEmpBombExp(exp) => {
-                if self.animation.as_ref().is_some_and(|a| a.finished) {
+                if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                     if controls {
                         self.destroy()?;
                     }

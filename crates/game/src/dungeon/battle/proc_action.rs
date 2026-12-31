@@ -1,4 +1,5 @@
 //! 512C75 的独立处理动作。与当前 ACT 分开保存，33h 使用原动作类型 13、下标零。
+use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, ProcAnimation};
 use super::*;
 use crate::action::{Candidate, Command, Event, Key, Program, Subject};
 use dnf_protocol::peer::BehaviorPacket;
@@ -67,7 +68,7 @@ impl Execution {
             animation: def
                 .animation
                 .as_ref()
-                .map(|clip| CNRDAnimation::new(clip.clone(), now))
+                .map(|clip| CreateAnimation(clip.clone(), now))
                 .transpose()?,
             events: vec![],
             pending: vec![],
@@ -135,7 +136,7 @@ impl Monster {
         let mut frame = -1;
         // AE7864 对空主体直接结束更新，不能给无 MOTION 的 Proc.act 人工增加 Tick 或第零帧。
         if let Some(clock) = &mut exec.animation {
-            events.extend(clock.advance(now)?.into_iter().map(|f| {
+            events.extend(ProcAnimation(clock, now)?.into_iter().map(|f| {
                 (
                     Event::Frame(f),
                     me,
@@ -145,7 +146,7 @@ impl Monster {
                     now,
                 )
             }));
-            frame = clock.frame.map_or(-1, |f| f as i32);
+            frame = GetAnimationFrameIndex(clock).map_or(-1, |f| f as i32);
             events.push((
                 Event::Tick,
                 me,

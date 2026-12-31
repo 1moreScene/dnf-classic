@@ -1,0 +1,13 @@
+[
+  {"name": "upper_slash_0_screen_right", "stage": "Screen", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 40, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "upper_slash_0_screen_left", "stage": "Screen", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 40, "end": 1400, "left": true, "keys": [["KeyA", 40, 80]]},
+  {"name": "upper_slash_0_room_right", "stage": "Room", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 20, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "upper_slash_0_action_right", "stage": "Action", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 20, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "upper_slash_0_target", "stage": "Character", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 40, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]]},
+  {"name": "upper_slash_0_reenter", "stage": "Action", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 20, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]], "events": [[100, "Reenter"]]},
+  {"name": "upper_slash_0_light", "stage": "Action", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 20, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]], "weapon": 5},
+  {"name": "upper_slash_0_great", "stage": "Action", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 20, "end": 1400, "left": false, "keys": [["KeyA", 40, 80]], "weapon": 3},
+  {"name": "upper_slash_0_command", "stage": "Action", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 20, "end": 1400, "left": false, "keys": [["KeyZ", 40, 80]]},
+  {"name": "upper_slash_0_screen_interrupt", "stage": "Screen", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 40, "end": 600, "left": false, "keys": [["KeyA", 40, 80]], "events": [[80, "Stop"]]},
+  {"name": "upper_slash_0_combo", "stage": "Room", "job": 0, "growth": 1, "skill": "UpperSlash", "rank": 5, "step": 20, "end": 1800, "left": false, "keys": [["KeyX", 20, 80], ["KeyA", 300, 340]], "cancel": true}
+]

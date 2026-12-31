@@ -1,4 +1,6 @@
 //! CNOvergrowth 的植物原生类：实例阶段、直接召唤、拘束和 CNChangeStatus 使用同一对象生命周期。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::object::GetZPos;
 use super::*;
 use dnf_protocol::peer::SummonPacket;
 
@@ -39,7 +41,7 @@ impl Resources {
             kind,
             motions: d.motions.iter().map(|name| AttachedClip::load(pvf,owner,name,0,0)).collect::<Result<_>>()?,
             explosion: (kind==Kind::CNOvergrowthEntangle).then(||
-                crate::particle_scene::GraphicSource::load(pvf,"passiveobject/monster/cosmofiend/particle/entangleexp.ptl")).transpose()?,
+                crate::global::particle::CreateParticleCreater(pvf,"passiveobject/monster/cosmofiend/particle/entangleexp.ptl")).transpose()?,
             hit: (kind==Kind::CNOvergrowthBug).then(||ObjectDefinition::load(pvf,48037).map(Arc::new)).transpose()?,
         }))
     }
@@ -88,7 +90,7 @@ impl ObjectWorld {
             || data.contact.origin.map(|v|v as i16)!=p.position {return Ok(Some(false))}
         let owner=source.candidate().key;
         let remote=std::mem::replace(&mut self.remote,true);
-        let result=self.spawn_registered(ObjectSpawn {definition:def,level:p.parameter,master:Some(owner)},None,
+        let result=crate::global::projectile::AddObject(self, ObjectSpawn {definition:def,level:p.parameter,master:Some(owner)},None,
             ParticleMotion::new(crate::particle::Spawn {object:0,at:now,position:p.position.map(f32::from),
                 rotation:[0.;3],variation:Default::default()},true),false,Some((p.identity[0],Some(p.identity[1]))));
         self.remote=remote;let handle=result?;
@@ -173,7 +175,7 @@ impl PassiveObject {
         let Some(s)=&self.overgrowth else {return Ok(())};
         if self.dead {return Ok(())}
         let controls=!self.remote||self.peer_id.is_none();
-        let frame=self.animation.as_ref().and_then(|a|a.frame);
+        let frame=self.animation.as_ref().and_then(|a|GetAnimationFrameIndex(a));
         match r.kind {
             Kind::CNMonsterFlowerSummoner=>{
                 if !s.sound {self.class_sound("DEVILFLOWER_GROW");self.overgrowth.as_mut().unwrap().sound=true;}
@@ -183,12 +185,13 @@ impl PassiveObject {
                     self.destroy()?;
                 }
             }
-            Kind::CNOvergrowthSeed=>{
-                if s.phase==2 && self.position()[2]<=20 && controls {
-                    self.request_action(ActionTarget::Custom(1),now)?;
-                } else if s.phase==3 && !s.issued && frame.is_some_and(|f|f>=10) && controls {
-                    self.overgrowth.as_mut().unwrap().issued=true;
-                    self.overgrowth.as_mut().unwrap().pending=self.overgrowth_summon_declaration()?;
+            Kind::CNOvergrowthSeed => {
+                if s.phase == 2 && GetZPos(self) <= 20 && controls {
+                    self.request_action(ActionTarget::Custom(1), now)?;
+                } else if s.phase == 3 && !s.issued && frame.is_some_and(|f| f >= 10) && controls {
+                    self.overgrowth.as_mut().unwrap().issued = true;
+                    self.overgrowth.as_mut().unwrap().pending =
+                        self.overgrowth_summon_declaration()?;
                     self.destroy()?;
                 }
             }
@@ -257,8 +260,11 @@ impl PassiveObject {
                 let s=self.overgrowth.as_mut().unwrap();s.phase=1;s.target=Some(key);s.changed=now;s.offset=[x,1,z];
                 self.particle=None;self.motion.velocity=[0.;3];
                 self.native_target_commands.push(NativeTargetCommand {target:key,action:NativeTargetAction::NativeChange {
-                    source:self.candidate().key,category:0,changes:[31,4].into_iter().map(|kind|dnf_pvf::equipment::ChangeStatus {
-                        kind,percent:true,value:-100.}).collect()}});
+                    source:self.candidate().key,category:0,changes:[31,4].into_iter().map(|kind|crate::global::status::CreateChangeStatus(
+                        kind,
+                        true,
+                        -100.,
+                    )).collect()}});
             }
             _=>{}
         }

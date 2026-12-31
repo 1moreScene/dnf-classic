@@ -1,4 +1,6 @@
 //! 公共控件绘制：十五种参数共用图片、字体、按钮、编辑、列表和滚动实现。
+use crate::global::draw::{DrawBox, releaseClip, setClip};
+use dnf_game::global::motion::GetUniformVelocity;
 use crate::{
     assets::Assets,
     canvas::{Canvas, SpriteStyle},
@@ -210,7 +212,7 @@ impl Scene {
                 &s,
                 [pen, y],
                 SpriteStyle {
-                    rgba: [255, 255, 255, alpha],
+                    rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                     ..Default::default()
                 },
             );
@@ -369,9 +371,9 @@ impl Scene {
             for (at, ch) in chars.iter().enumerate().take(end).skip(start) {
                 let width = font.width(&ch.to_string())?;
                 if !composing && selection.contains(&at) {
-                    canvas.rect(pen, top, width, h, [49, 67, 102, 255]);
+                    DrawBox(canvas, pen, top, width, h, [49, 67, 102, 255]);
                 } else if composing && composition.contains(&at) {
-                    canvas.rect(pen, top + h - 1, width, 1, [255; 4]);
+                    DrawBox(canvas, pen, top + h - 1, width, 1, [255; 4]);
                 }
                 pen = pen.saturating_add(width);
                 if pen >= x.saturating_add(w) {
@@ -386,7 +388,7 @@ impl Scene {
                 canvas.clip(Some([x.saturating_sub(1), top, w.saturating_add(1), h]));
                 font.draw(canvas, "|", x.saturating_add(left).saturating_sub(1), top, style)?;
             }
-            canvas.clip(old);
+            releaseClip(canvas, old);
         }
         Ok(())
     }
@@ -511,7 +513,7 @@ impl Scene {
                 },
             );
         }
-        canvas.clip(old);
+        releaseClip(canvas, old);
         if scrolling {
             let maximum = count.saturating_sub(rows) as u32;
             self.draw_list_scroll(
@@ -667,9 +669,7 @@ impl Scene {
                 } else {
                     (aura.high, aura.low)
                 };
-                dnf_game::numeric::truncate_i32(dnf_game::random::interpolate_range(
-                    from as f32, to as f32, (phase % half) as i32, half as i32,
-                )) as u8
+                GetUniformVelocity(from as f32, to as f32, (phase % half) as i32, half as i32) as u8
             };
             if alpha != 0 {
                 let d = aura.offset;
@@ -689,7 +689,7 @@ impl Scene {
         cursor_visible: bool,
         hover: Option<crate::town::TownTarget>,
     ) -> Result<(usize, Option<crate::help::HelpReport>, bool)> {
-        canvas.clip(None);
+        releaseClip(canvas, None);
         // 教学在插图显现前清全屏黑底。普通选图仍按原场景绘制，直到过场控件真正可见。
         let mut wide = self.mobile_wide && !self.fullscreen_cutscene
             || self.fullscreen_cutscene && self.area_cutscene.is_some_and(|id| {
@@ -755,7 +755,7 @@ impl Scene {
                 if let Some(sprite) = last_image.get(assets, image, |trim, size|
                     canvas.frame_visible(trim, size, p.position, p.offset, p.style))?
                 {
-                    canvas.sprite_anchored(sprite, p.position, p.offset, p.style);
+                    crate::global::draw::DrawSpecificFrame(canvas, sprite, p.position, p.offset, p.style);
                 }
             }
             canvas.camera_zoom=None;
@@ -775,9 +775,9 @@ impl Scene {
                 let mono = assets.sprite(path, *number)?;
                 let mut scale = frame.scale;
                 let at = view.fill(&mut scale);
-                canvas.sprite_anchored(&mono, at, frame.position, SpriteStyle {
-                    scale, rgba, effect, ..Default::default()
-                });
+                crate::global::draw::DrawSpecificFrameEffect_SIMPLE(
+                    canvas, &mono, at, frame.position, scale, rgba, effect,
+                );
             }
             if let Some(view) = &self.terrain {
                 if index == self.tile_controls.end { view.sides(canvas); }
@@ -809,8 +809,17 @@ impl Scene {
             if index == self.states.len() {
                 break;
             }
-            if let Some((before, color)) = self.modal_tint && before == ControlId(index) {
-                canvas.rect(-canvas.origin_x(), 0, canvas.width as i32, canvas.height as i32, color);
+            if let Some((before, color)) = self.modal_tint
+                && before == ControlId(index)
+            {
+                DrawBox(
+                    canvas,
+                    -canvas.origin_x(),
+                    0,
+                    canvas.width as i32,
+                    canvas.height as i32,
+                    color,
+                );
             }
             if self.screen_fade_before == Some(ControlId(index)) {
                 self.draw_screen_fade(assets, canvas)?;
@@ -852,12 +861,15 @@ impl Scene {
             };
             let profile_start = canvas.profile_start();
             let outer_clip = self.visual_clips.get(&index).map(|rect| {
-                canvas.intersect_clip([
-                    x.saturating_add(rect[0]),
-                    y.saturating_add(rect[1]),
-                    rect[2],
-                    rect[3],
-                ])
+                setClip(
+                    canvas,
+                    [
+                        x.saturating_add(rect[0]),
+                        y.saturating_add(rect[1]),
+                        rect[2],
+                        rect[3],
+                    ],
+                )
             });
             // 技能槽登记命中时要可变借用场景，其余图片与动画只借用声明。
             if matches!(self.specs[index], Parameters::Image(_)) && self.skill_slots.contains_key(&index) {
@@ -1154,22 +1166,25 @@ impl Scene {
                         // 每列共用本帧的图像、颜色和时间，裁剪区域仍跟随各自的锚点。
                         let mut draw_at = |x: i32| {
                             let old = if let Some(c) = frame.clip {
-                                canvas.intersect_clip([
-                                    x.saturating_add(i32::from(c[0])),
-                                    y.saturating_add(i32::from(c[1])),
-                                    i32::from(c[2]),
-                                    i32::from(c[3]),
-                                ])
+                                setClip(
+                                    canvas,
+                                    [
+                                        x.saturating_add(i32::from(c[0])),
+                                        y.saturating_add(i32::from(c[1])),
+                                        i32::from(c[2]),
+                                        i32::from(c[3]),
+                                    ],
+                                )
                             } else {
                                 None
                             };
                             let draw_aura = |canvas: &mut Canvas, front| {
                                 if let Some(effect) = aura {
                                     Self::draw_auras(effect, elapsed, front, |dx, dy, rgb, alpha| {
-                                        canvas.sprite_anchored(sprite, [x + dx, y + dy], frame.position, SpriteStyle {
+                                        crate::global::draw::drawCurrentFrameEffect_SIMPLE(canvas, sprite, [x + dx, y + dy], frame.position, SpriteStyle {
                                             effect: 2,
                                             effect_rgb: Some(rgb),
-                                            rgba: [255, 255, 255, alpha],
+                                            rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                                             ..style
                                         });
                                     });
@@ -1179,23 +1194,19 @@ impl Scene {
                             if self.mobile_backgrounds.contains(&index) {
                                 canvas.extend_backdrop(sprite, [x, y], frame.position, style);
                             }
-                            canvas.sprite_anchored(sprite, [x, y], frame.position, style);
+                            crate::global::draw::drawCurrentFrame(canvas, sprite, [x, y], frame.position, style);
                             if let Some(gate)=&self.states[index].draw_gate
                                 && canvas.sprite_submission_visible(sprite,[x,y],frame.position,style) {gate.commit();}
                             // AD95AE → AD95E5 共用同一帧位置、翻转及裁剪，第二次绘制单独使用对象透明度。
-                            if let Some((mode, [r, g, b, a])) = self.states[index].animation_overlay {
-                                let mut style = style;
-                                style.effect = mode;
-                                let monochrome=self.states[index].animation_overlay_monochrome;
-                                style.effect_rgb = monochrome.then_some([r,g,b]);
-                                let alpha =
-                                    (u32::from(a) * u32::from(self.states[index].alpha) + 127) / 255;
-                                style.rgba = if monochrome {[255,255,255,alpha as u8]}else{[r,g,b,alpha as u8]};
-                                canvas.sprite_anchored(sprite, [x, y], frame.position, style);
+                            if let Some((mode, rgba)) = self.states[index].animation_overlay {
+                                crate::global::draw::DrawCurrentFrameEffect_SIMPLE(
+                                    canvas, sprite, [x, y], frame.position, style, mode, rgba,
+                                    self.states[index].animation_overlay_monochrome, self.states[index].alpha,
+                                );
                             }
                             draw_aura(canvas, true);
                             if frame.clip.is_some() {
-                                canvas.clip(old);
+                                releaseClip(canvas, old);
                             }
                         };
                         if let Some(BackgroundRepeat::Viewport(width)) = repeat {
@@ -1225,7 +1236,7 @@ impl Scene {
                 Parameters::NumberSet(spec) => {
                     let numbers = self.number_hover.get(&index)
                         .filter(|(owner, _)| self.window_focused
-                            && self.hit().is_some_and(|(i, _)| i == owner.index())
+                            && owner.IsOver(self)
                             && self.pointer.is_some_and(|p| self.window_allows_hover(owner.index(), p)))
                         .map_or(spec, |(_, hover)| hover);
                     Self::draw_numbers(
@@ -1399,7 +1410,7 @@ impl Scene {
                 hit.draw_highlight(assets, canvas)?;
             }
             if let Some(previous) = outer_clip {
-                canvas.clip(previous);
+                releaseClip(canvas, previous);
             }
             drawn += 1;
             canvas.profile_control(&self.document.controls[index].name, profile_start);
@@ -1481,7 +1492,7 @@ impl Scene {
             [-canvas.origin_x(), 0],
             SpriteStyle {
                 scale: scale.map(|s| s as f32),
-                rgba: [255, 255, 255, alpha],
+                rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                 ..Default::default()
             },
         );

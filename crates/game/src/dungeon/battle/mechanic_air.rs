@@ -1,4 +1,10 @@
 //! 67C3E0、682130 和 7CFC76。空投和工厂发出的 16h 仍直接归属神枪手，攻击则归机器本身。
+use crate::global::animation::{
+    CreateAnimation, GetAnimationFrameIndex, IsEnd, SetAnimationCurrentTimeByFrame,
+    SetfRotateAngle,
+};
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
 use super::*;
 mod at_mechanic;
 use at_mechanic::{Phase, Rush};
@@ -78,9 +84,7 @@ fn aim(pos: [i32; 3], target: Option<([i32; 3], i32)>) -> usize {
     let Some(([x, _, z], height)) = target else {
         return 3;
     };
-    let angle = ((z + height / 2 - pos[2] - 70) as f64)
-        .atan2((x - pos[0]).abs() as f64)
-        .to_degrees() as i32;
+    let angle = crate::global::math::ToDegree(crate::global::math::Atan2((z + height / 2 - pos[2] - 70) as f64, (x - pos[0]).abs() as f64)) as i32;
     MUZZLE
         .iter()
         .enumerate()
@@ -128,7 +132,7 @@ impl Battle {
             .context("missing Tempester")?;
         let gun = Projectile::load(pvf, 22224, "monster/gunner/robot/particle/tempestergun.ptl")?;
         let explosion = Arc::new(ObjectDefinition::load(pvf, 22226)?);
-        let smoke = GraphicSource::load(pvf, "monster/gunner/robot/particle/tempesterboom.ptl")?;
+        let smoke = crate::global::particle::CreateParticleCreater(pvf, "monster/gunner/robot/particle/tempesterboom.ptl")?;
         // 9458E0 先写 16h 的坐标，94590F 仍调用 +620。500BEB…500C19 按 +214 与 +210 设置实际高度。
         if m.data.floating_height > 0 {
             let [x, y, _] = m.position();
@@ -178,16 +182,11 @@ impl Battle {
     fn configure_air_unit(m:&mut Monster,pvf:&Archive,p:&PlayerCharacter,f:&Flight,now:i32)->Result<()> {
         let mut modify = p.skill_environment.modifier.clone();
         let skill = if f.index == 60025 { 83 } else { 59 };
-        let s = p
-            .runtime
-            .skills
-            .skills
-            .get(&skill)
-            .context("missing air skill")?;
+        let s = GetSkill(&p.runtime.skills, skill).context("missing air skill")?;
         if let Some(sum) = m.summon.as_mut() {
             sum.launch = None;
         }
-        let settings=&p.mechanic_air.as_ref().context("missing air resources")?.settings;
+        let settings=&p.gunner_actions.mechanic_air.as_ref().context("missing air resources")?.settings;
         let body = if f.index == 60025 {
             let gun = settings.sparrow(pvf)?;
             m.native.sounds.push("SPARROW_CREATE");
@@ -195,24 +194,35 @@ impl Battle {
                 factory: f.parent,
                 range: f.range,
                 gun,
-                damage: s.attack_percent(3, Some(&mut modify)) - 100,
-                speed:settings.exp_velocity,
-                explosion:settings.explosion(pvf,22257)?,
-                data:{
-                    let [a,b]=(s.static_data(7,Some(&mut modify)) as u16).to_le_bytes();
-                    let [c,d]=((s.attack_percent(4,Some(&mut modify))-100) as i16).to_le_bytes();
-                    [a,b,c,d]
+                damage: GetAttackBonusRate(s, 3, Some(&mut modify)) - 100,
+                speed: settings.exp_velocity,
+                explosion: settings.explosion(pvf, 22257)?,
+                data: {
+                    let [a, b] = (GetIntData(s, 7, Some(&mut modify)) as u16).to_le_bytes();
+                    let [c, d] =
+                        ((GetAttackBonusRate(s, 4, Some(&mut modify)) - 100) as i16).to_le_bytes();
+                    [a, b, c, d]
                 },
-                patrol:sparrow::Patrol::new(settings,f.position,s.static_data(5,Some(&mut modify)),s.static_data(6,Some(&mut modify)),now),
+                patrol: sparrow::Patrol::new(
+                    settings,
+                    f.position,
+                    GetIntData(s, 5, Some(&mut modify)),
+                    GetIntData(s, 6, Some(&mut modify)),
+                    now,
+                ),
                 angle: settings.angle,
             }
         } else {
-            let speed = [6, 7].map(|i| s.static_data(i, Some(&mut modify)));
+            let speed = [6, 7].map(|i| GetIntData(s, i, Some(&mut modify)));
             let fire = f.index == 60014;
-            let life = fire.then(|| s.static_data(4, Some(&mut modify)));
-            let bonus = s.attack_percent(if fire { 7 } else { 5 }, Some(&mut modify)) - 100;
+            let life = fire.then(|| GetIntData(s, 4, Some(&mut modify)));
+            let bonus = GetAttackBonusRate(s, if fire { 7 } else { 5 }, Some(&mut modify)) - 100;
             // 7CC1DC 在构造时写 100，7CC69C、7CC704 的恢复机器人没有改写大小。
-            let scale = if matches!(f.index,60016|60017){100}else{s.level_data(if fire { 8 } else { 6 }, s.level, Some(&mut modify))};
+            let scale = if matches!(f.index, 60016 | 60017) {
+                100
+            } else {
+                GetLevelData(s, if fire { 8 } else { 6 }, s.level, Some(&mut modify))
+            };
             let [a, b] = (scale as u16).to_le_bytes();
             let [c, d] = (bonus as i16).to_le_bytes();
             let explosion = settings.explosion(pvf,if fire {22222} else {22227})?;
@@ -244,7 +254,7 @@ impl Battle {
         p: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
-        if p.mechanic_air.is_none() || !p.runtime.controlling {
+        if p.gunner_actions.mechanic_air.is_none() || !IsMyControlObject(&p.runtime) {
             return Ok(());
         }
         let Some(source) = p.runtime.network_identity else {
@@ -341,8 +351,11 @@ impl Monster {
     /// 7CD50C 的下落与 7CEB4D 的悬停不进入地面巡逻。终结物件独立播放期间也不再选招。
     pub(super) fn air_controls_motion(&self) -> bool {
         self.air_machine.as_ref().is_some_and(|m| {
-            m.child.is_some() || m.strike.is_some()
-                || (matches!(&m.body, Body::Dropped{..}) && self.attack_motion.extra==Some(3) && !self.animation.finished)
+            m.child.is_some()
+                || m.strike.is_some()
+                || (matches!(&m.body, Body::Dropped { .. })
+                    && self.attack_motion.extra == Some(3)
+                    && !IsEnd(&self.animation))
                 || matches!(&m.body, Body::Tempester { rush, .. } if rush.phase != Phase::Active)
                 || matches!(
                     m.body,
@@ -503,7 +516,7 @@ impl Monster {
                         .emit_at_position(smoke, [x, y, z], self.right, now);
                     machine.child = Some(id);
                 } else if matches!(self.state,State::Attack(i) if self.data.skills[i].index==0) {
-                    if self.animation.frame == Some(1) && timer.check(now) {
+                    if GetAnimationFrameIndex(&self.animation) == Some(1) && timer.isOnEvent(now) {
                         // 7D0DD6 在射击前只让控制席重算角度，1Ah 先于 22224 通知对端，观察端不自行改档。
                         if party.controller {
                             *slot = aim([x, y, z], target);
@@ -518,8 +531,11 @@ impl Monster {
                         let origin = [x + if self.right { dx } else { -dx }, y, z + dz];
                         self.native.sounds.push("TEMPESTER_GATLING");
                         // 7D0EB1…7D0F9D 的炮口与音效先于 4A8E70，两端各按动作时钟播放一次。
-                        let mut effect = launcher.flash.independent(now, origin, self.right)?;
-                        effect.animation.rotation = pitch as f32 * f32::from_bits(0x3c8e_e7a7);
+                        let mut effect = launcher.flash.CreateDrawOnlyObject(now, origin, self.right)?;
+                        SetfRotateAngle(
+                            &mut effect.animation,
+                            pitch as f32 * f32::from_bits(0x3c8e_e7a7),
+                        );
                         self.objects.effects.push(effect);
                         if party.controller {
                             let candidates = party
@@ -547,7 +563,7 @@ impl Monster {
                             let extent = gun.parameters().axes[0].first[0]
                                 * gun.lifetime().context("missing Tempester PTL lifetime")?
                                 / 1000;
-                            let (_, [yaw, delta]) = crate::passive_object::aim(
+                            let (_, [yaw, delta]) = crate::global::projectile::FindShootingTarget(
                                 &candidates,
                                 &AimCone {
                                     origin,
@@ -568,8 +584,8 @@ impl Monster {
                                 skill.gun,
                             )?;
                         }
-                        if timer.count() == timer.limit() {
-                            self.animation.seek_to_frame(2, now)?;
+                        if timer.count() == timer.getEventMaxCount() {
+                            SetAnimationCurrentTimeByFrame(&mut self.animation, 2, now)?;
                         }
                     }
                 } else if matches!(self.state,State::Attack(i) if self.data.skills[i].index==1) {
@@ -614,24 +630,27 @@ impl Monster {
                 }
                 if landed.is_some() && order.is_none() {
                     if self.attack_motion.extra==Some(3) {
-                        if !self.animation.finished {
+                        if !IsEnd(&self.animation) {
                             self.air_machine=Some(machine);
                             return Ok(());
                         }
                         // 7CD2DB 记录的是离开落地状态十八时的本体时钟。
-                        *landed=Some(now);
-                        self.attack_motion.extra=None;
-                        self.animation=CNRDAnimation::new(self.data.motion(State::Waiting).clip.clone(),now)?;
+                        *landed = Some(now);
+                        self.attack_motion.extra = None;
+                        self.animation =
+                            CreateAnimation(self.data.motion(State::Waiting).clip.clone(), now)?;
                         self.refresh_instance_clip();
                     }
                     if extra.recover(self,p,party,apcs,map,now,dt)? {
                         self.air_machine=Some(machine);
                         return Ok(());
                     }
-                    if matches!(self.state,State::Attack(_)) && party.controller {
-                        self.advance_robot_jump(map,now,dt)?;
-                        if self.animation.finished && matches!(extra,drop::Extra::Heading{remaining,..} if *remaining > 0) {
-                            self.switch(State::Waiting,now)?;
+                    if matches!(self.state, State::Attack(_)) && party.controller {
+                        self.advance_robot_jump(map, now, dt)?;
+                        if IsEnd(&self.animation)
+                            && matches!(extra,drop::Extra::Heading{remaining,..} if *remaining > 0)
+                        {
+                            self.switch(State::Waiting, now)?;
                         }
                     }
                 }
@@ -640,7 +659,7 @@ impl Monster {
                 }else{false};
                 if party.controller && (commanded || landed.is_some() && (self.info.monster_index == 60013
                         || life.is_some_and(|t|t>0 && landed.is_some_and(|start|now.wrapping_sub(start)>=t))
-                        || matches!(self.state, State::Attack(_)) && self.animation.finished))
+                        || matches!(self.state, State::Attack(_)) && IsEnd(&self.animation)))
                 {
                     let pos = self.robot_explosion_position(matches!(self.state, State::Attack(_)));
                     self.publish_robot_impact_motion(party,now);

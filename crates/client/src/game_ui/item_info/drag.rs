@@ -74,7 +74,7 @@ impl Scene {
                 slot.safe_tap = catalog.0.contains_key(&id)
                     || slot.hit.space == 7 && slot.hit.slot < 140
                     || catalog.1.stackables.get(&id).is_some_and(|s| {
-                        s.recovery.is_some() || s.consumable.is_some() || s.projectile.is_some()
+                        dnf_game::global::status::IsItemRecover(s) || s.consumable.is_some() || s.projectile.is_some()
                     });
             }
         }
@@ -379,7 +379,7 @@ impl Scene {
         } else if discard {
             self.emit(capture.owner, EventKind::ItemDiscarded(capture.source));
         } else if let Some(hit) = click
-            && self.hit().is_some_and(|(i, _)| i == hit.after)
+            && ControlId(hit.after).IsOver(self)
         {
             self.emit(hit.after, EventKind::Clicked);
         }

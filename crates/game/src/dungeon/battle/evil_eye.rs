@@ -1,4 +1,5 @@
 //! CNEvilEye 的 +238、+194 和状态 20。预警由 48012 自身创建 30303 和后续对象。
+use crate::global::animation::CreateAnimation;
 use super::*;
 
 impl Battle {
@@ -93,7 +94,7 @@ impl Monster {
             death.at = now;
             death.finished = death.action == 0;
             self.attack_motion.extra = None;
-            self.animation = CNRDAnimation::new(self.data.motion(State::Down).clip.clone(), now)?;
+            self.animation = CreateAnimation(self.data.motion(State::Down).clip.clone(), now)?;
             self.refresh_instance_clip();
             self.state_changed = true;
             // 05 只有死亡动作，不从控制者身份猜测击杀者。

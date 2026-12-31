@@ -1,4 +1,5 @@
 //! 声音和业务通知分别消费。输入边沿、ANI 帧、场景重建均不访问设备。
+use dnf_game::global::object::GetXPos;
 use super::{Command, Group, Volume};
 use crate::scene::{ControlId, Scene};
 use anyhow::Result;
@@ -187,7 +188,11 @@ impl SceneAudio {
         owner: u32,
         actor: &mut dnf_game::jobs::player::PlayerCharacter,
     ) {
-        self.actor_outputs(owner, actor.runtime.position()[0], actor.runtime.resources.outputs.drain(..));
+        self.actor_outputs(
+            owner,
+            GetXPos(&actor.runtime),
+            actor.runtime.resources.outputs.drain(..),
+        );
         for (object, position, _, command) in actor.objects.outputs.drain(..) {
             if let dnf_game::action::Command::MotionSound(id, tag) = command {
                 self.passive_sound(owner,object,position[0],id,tag);

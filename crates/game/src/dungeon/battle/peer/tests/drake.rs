@@ -186,8 +186,12 @@ fn kill_offering(
             player.runtime.resources.install_attack(Some(&attack));
             let [x, y, z] = child.position();
             let contact = crate::collision::CollisionBox::from_bounds([x, y, z, 10, 10, 10]);
-            let packet =
-                hit::contact_packet(&mut player, [0x111, 11], child.identity(), contact, false);
+            let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+                &mut player,
+                [0x111, 11],
+                child.identity(),
+                contact,
+            );
             killed = child.receive_attack(
                 &mut player,
                 &packet,

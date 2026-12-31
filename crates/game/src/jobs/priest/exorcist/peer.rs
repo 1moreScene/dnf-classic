@@ -1,9 +1,14 @@
 //! 5C37C0、4FA3A0。1A 只传连击、蓄力和输入决定。15 的归属、场景号和创建次数另行校验。
+use crate::global::attack::{
+    GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCurrentAttackPower,
+};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
 use super::physical::mix;
 use super::*;
 use crate::passive_object::equipment_creation::{EquipmentCreation, Released};
 use crate::{
-    attack::AttackActiveStatus, character::weapon::WeaponSubType, jobs::player::PlayerCharacter,
+    character::weapon::WeaponSubType, jobs::player::PlayerCharacter,
 };
 use dnf_protocol::{
     nudp::PeerMessage,
@@ -93,7 +98,7 @@ impl PlayerCharacter {
         if let Some(window) = &x.peer.flying {
             if !window.belongs_to(r)
                 || !learned(r, 50)
-                || r.action.state != state(State::ThrowWeapon)
+                || GetState(&r.action) != state(State::ThrowWeapon)
                 || x.phase != 3
             {
                 x.peer.flying = None;
@@ -132,7 +137,7 @@ impl PlayerCharacter {
             return Ok(false);
         };
         let r = &mut self.runtime;
-        if r.controlling || r.hp.dead {
+        if IsMyControlObject(r) || r.hp.dead {
             return Ok(false);
         }
         let owner = r.network_identity;
@@ -187,7 +192,7 @@ impl PlayerCharacter {
             && p.skill == 5
             && x.skill == 5
             && x.phase == 1
-            && r.action.state == state(State::GiantSwing)
+            && GetState(&r.action) == state(State::GiantSwing)
         {
             (word(&p.data, 0), word(&p.data, 2), 4)
         } else if let Ok(p) = SkillEffectPacket::<3>::decode_body(body)
@@ -203,13 +208,13 @@ impl PlayerCharacter {
         let s = &r.skills.skills[&x.skill];
         let m = &mut self.skill_environment.modifier;
         let (a, b) = if x.skill == 5 {
-            (s.static_data(3, Some(m)), s.static_data(4, Some(m)))
+            (GetIntData(s, 3, Some(m)), GetIntData(s, 4, Some(m)))
         } else {
-            (s.static_data(1, Some(m)), 100)
+            (GetIntData(s, 1, Some(m)), 100)
         };
         if !(100..=a).contains(&speed)
             || !(100..=b).contains(&movement)
-            || x.hits >= s.level_data(3, s.level, Some(m))
+            || x.hits >= GetLevelData(s, 3, s.level, Some(m))
         {
             return Ok(false);
         }
@@ -222,7 +227,7 @@ impl PlayerCharacter {
         let Some(x) = &mut self.exorcist else {
             return Ok(false);
         };
-        if self.runtime.controlling || self.runtime.hp.dead {
+        if IsMyControlObject(&self.runtime) || self.runtime.hp.dead {
             return Ok(false);
         }
         let w = &mut self.objects;
@@ -278,7 +283,7 @@ impl Exorcist {
         data: [u8; N],
     ) {
         if let Some(identity) = r.network_identity
-            && r.controlling
+            && IsMyControlObject(r)
         {
             self.peer.out.push(
                 SkillEffectPacket {
@@ -318,8 +323,8 @@ impl Exorcist {
         weapon: PriestWeapon,
     ) -> Result<()> {
         let s = &r.skills.skills[&66];
-        let mut data = |c| s.static_data(c, Some(&mut env.modifier));
-        let base = r.resources.motions.attack.damage_bonus + 100;
+        let mut data = |c| GetIntData(s, c, Some(&mut env.modifier));
+        let base = GetCurrentAttackBonusRate(&r.resources.motions.attack) + 100;
         let (dx, parameter, extra) = match index {
             24016 => (
                 [133, 121, 171, 179, 155][weapon.index()],
@@ -346,12 +351,12 @@ impl Exorcist {
         weapon: PriestWeapon,
     ) -> Result<()> {
         let s = &r.skills.skills[&49];
-        let mut level = |i| s.level_data(i, s.level, Some(&mut env.modifier));
+        let mut level = |i| GetLevelData(s, i, s.level, Some(&mut env.modifier));
         let mut bytes = (level(4) as u16).to_le_bytes().to_vec();
         bytes.extend((level(6) as f32 * 0.1).to_le_bytes());
         bytes.extend((level(7) as u16).to_le_bytes());
         bytes.extend(level(8).to_le_bytes());
-        let damage = s.fixed_damage(5, Some(&mut env.modifier));
+        let damage = GetPower(s, 5, Some(&mut env.modifier));
         self.stationary(
             r,
             w,
@@ -373,7 +378,7 @@ impl Exorcist {
         bytes: Vec<u8>,
     ) -> Result<()> {
         let mut position = r.position();
-        position[0] += if r.resources.facing == MovementDirection::Right {
+        position[0] += if GetDirection(&r.resources) == MovementDirection::Right {
             dx
         } else {
             -dx
@@ -387,7 +392,7 @@ impl Exorcist {
             position: position.map(|v| v as i16),
             data: [],
         };
-        if r.controlling {
+        if IsMyControlObject(r) {
             self.place_wave(w, p, bytes, r.resources.now_ms, true)?;
         } else {
             self.peer.expected.insert(index, (p, bytes));
@@ -411,22 +416,20 @@ impl Exorcist {
         } else {
             self.dragon.waves[&index].clone()
         };
-        w.spawn_skill_stationary_with(def, p, bytes, now, control, |o, b| {
+        crate::global::projectile::SendCreatePassiveObjectPacket(w, def, p, bytes, now, control, |o, b| {
             if index != 24017 {
                 o.priest_wave(word(b, 0), now)?;
             }
             let a = o.attack.as_mut().context("missing wave attack")?;
             if index == 24015 {
-                a.damage = value as f32;
-                a.active_status[0] = AttackActiveStatus {
-                    status: crate::character::active_status::ActiveStatus::Stun as i32,
-                    probability: f32::from_le_bytes(b[2..6].try_into()?),
-                    level: word(b, 6),
-                    duration: i32::from_le_bytes(b[8..12].try_into()?),
-                    parameters: vec![],
-                };
+                SetCurrentAttackPower(a, value as f32);
+                crate::global::attack::SetChangeStatusIntoAttackInfo(
+                    a, 0, crate::character::active_status::ActiveStatus::Stun as i32,
+                    f32::from_le_bytes(b[2..6].try_into()?), word(b, 6),
+                    i32::from_le_bytes(b[8..12].try_into()?),
+                );
             } else {
-                a.damage_bonus = value;
+                SetCurrentAttackBonusRate(a, value);
             }
             Ok(())
         })?;
@@ -443,7 +446,7 @@ impl Exorcist {
             r,
             env,
             self.time,
-            r.resources.facing == MovementDirection::Right,
+            GetDirection(&r.resources) == MovementDirection::Right,
         )
     }
 
@@ -471,18 +474,16 @@ impl Exorcist {
         let s = &r.skills.skills[&50];
         let m = &mut env.modifier;
         let [damage, flight, stay] = [12, 13, 14].map(|col| {
-            r.skills
-                .skills
-                .get(&66)
+            GetSkill(&r.skills, 66)
                 .filter(|v| v.level > 0)
-                .map_or(0, |v| mix(0, v.static_data(col, Some(m)), charge, 100))
+                .map_or(0, |v| mix(0, GetIntData(v, col, Some(m)), charge, 100))
         });
-        let parameter = s.attack_percent(1, Some(m)) * (100 + damage) / 100 - 100;
+        let parameter = GetAttackBonusRate(s, 1, Some(m)) * (100 + damage) / 100 - 100;
         let mut data = Vec::new();
         for v in [
-            s.static_data(0, Some(m)) * (100 + flight) / 100,
-            s.static_data(1, Some(m)) + stay,
-            s.static_data(2, Some(m)),
+            GetIntData(s, 0, Some(m)) * (100 + flight) / 100,
+            GetIntData(s, 1, Some(m)) + stay,
+            GetIntData(s, 2, Some(m)),
         ] {
             data.extend((v as u16).to_le_bytes());
         }
@@ -527,11 +528,11 @@ impl Exorcist {
         env: &mut PlayerSkillEnvironment,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if !learned(r, 50) || (!r.controlling && self.peer.flying.is_none()) {
+        if !learned(r, 50) || (!IsMyControlObject(r) && self.peer.flying.is_none()) {
             return Ok(());
         }
         let (packet, kind) = self.throw_packet(r, env)?;
-        if r.controlling {
+        if IsMyControlObject(r) {
             self.place_throw(w, packet, r.resources.now_ms, false, kind)?;
         } else if let Some(window) = &mut self.peer.flying {
             window.remember((packet, kind));
@@ -551,7 +552,7 @@ impl Exorcist {
     ) -> Result<bool> {
         if !learned(r, 50)
             || self.phase != 3
-            || r.action.state != state(State::ThrowWeapon)
+            || GetState(&r.action) != state(State::ThrowWeapon)
             || !self
                 .peer
                 .flying
@@ -609,7 +610,7 @@ impl Exorcist {
             (None, [_, _, _, _, _, _]) => None,
             _ => anyhow::bail!("invalid CNThrowWeapon equipment"),
         };
-        let id = w.spawn_registered(
+        let id = crate::global::projectile::AddObject(w,
             ObjectSpawn {
                 definition: weapon.definition.clone(),
                 level: p.parameter,
@@ -646,7 +647,7 @@ impl Exorcist {
         r: &CharacterRuntime,
         request: &crate::character::StateRequest,
     ) -> Result<()> {
-        let same = request.state == r.action.state;
+        let same = request.state == GetState(&r.action);
         let args = request.arguments.as_slice();
         let (id, ok) = match request.state.job::<State>() {
             Some(State::GiantSwing) => (
@@ -666,7 +667,8 @@ impl Exorcist {
                         same && self.phase == 0
                             && *time >= 0
                             && (self.grab.pending == Some(*k as u32)
-                                || !r.controlling && self.grab.contacts.contains(&(*k as u32)))
+                                || !IsMyControlObject(r)
+                                    && self.grab.contacts.contains(&(*k as u32)))
                     }
                     [2, count] => same && self.phase == 1 && (0..=self.grab.limit).contains(count),
                     _ => false,
@@ -723,7 +725,7 @@ impl Exorcist {
             _ => return Ok(()),
         };
         ensure!(
-            ok && learned(r, id) && (!r.skill_effects.priest_13 || !WEAPON_SKILLS.contains(&id)),
+            ok && learned(r, id) && (r.resources.motions.isCarryWeapon() || !WEAPON_SKILLS.contains(&id)),
             "invalid priest skill transition {id} {args:?}"
         );
         Ok(())

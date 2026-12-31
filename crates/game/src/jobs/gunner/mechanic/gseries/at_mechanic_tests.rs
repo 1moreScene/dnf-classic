@@ -111,7 +111,7 @@ fn cast(p: &mut PlayerCharacter, skill: i32) -> Result<()> {
 fn install(p: &mut PlayerCharacter, skill: i32) -> Result<()> {
     cast(p, CORONA)?;
     if skill != CORONA {
-        let g = p.gseries.as_mut().unwrap();
+        let g = p.gunner_actions.gseries.as_mut().unwrap();
         let duration = p.runtime.skills.skills[&CORONA].level_data(
             1,
             1,
@@ -148,7 +148,7 @@ fn install(p: &mut PlayerCharacter, skill: i32) -> Result<()> {
 /// 控制席单发 05。两端按同一管理节点跟随，等到截止才允许 17 逐件注销。
 fn advance(p: &mut PlayerCharacter, time: i32) -> Result<()> {
     p.runtime.resources.now_ms = time;
-    p.gseries.as_mut().unwrap().advance(
+    p.gunner_actions.gseries.as_mut().unwrap().advance(
         &mut p.runtime,
         &mut p.skill_environment.modifier,
         &mut p.objects,
@@ -191,7 +191,7 @@ fn at_mechanic_gseries_assembly_peer() -> Result<()> {
         }
         assert!(!can_start_g0(&teammate));
         for actor in [&mut p, &mut q] {
-            let f = actor.gseries.as_ref().unwrap().active.as_ref().unwrap();
+            let f = actor.gunner_actions.gseries.as_ref().unwrap().active.as_ref().unwrap();
             assert_eq!(
                 object(&actor.objects, f.manager).unwrap().definition.index,
                 main
@@ -225,7 +225,7 @@ fn at_mechanic_gseries_assembly_peer() -> Result<()> {
                 })?;
             }
             assert_eq!(
-                actor.runtime.skills.skills[&CORONA].is_in_cool_time(0),
+                actor.runtime.skills.skills[&CORONA].isInCoolTime(0),
                 !actor.runtime.controlling
             );
         }

@@ -253,7 +253,7 @@ fn crisis_for_job<const GROWTH: u8>(job: u8) -> Result<()> {
             actor.crisis_hit(&AttackInfo::default())?;
             assert!(
                 actor
-                    .ordnance
+                    .gunner_actions.ordnance
                     .as_ref()
                     .unwrap()
                     .mechanic
@@ -263,12 +263,12 @@ fn crisis_for_job<const GROWTH: u8>(job: u8) -> Result<()> {
             );
         }
         q.crisis_hit(&attack)?;
-        assert!(q.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
+        assert!(q.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
         p.crisis_hit(&attack)?;
         assert_eq!(relay(&mut p, &mut q)?, [42]);
         for actor in [&p, &q] {
             let bot = actor
-                .ordnance
+                .gunner_actions.ordnance
                 .as_ref()
                 .unwrap()
                 .mechanic
@@ -283,12 +283,12 @@ fn crisis_for_job<const GROWTH: u8>(job: u8) -> Result<()> {
             let (_, launch) = bot.launch.context("missing RX-78 launch")?;
             assert_eq!(valid_launch(&launch), actor.runtime.controlling);
             assert!(
-                actor.runtime.skills.skills[&42].is_in_cool_time(actor.runtime.resources.now_ms)
+                actor.runtime.skills.skills[&42].isInCoolTime(actor.runtime.resources.now_ms)
             );
         }
         p.crisis_hit(&attack)?;
         assert!(relay(&mut p, &mut q)?.is_empty());
-        assert!(p.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
+        assert!(p.gunner_actions.ordnance.as_ref().unwrap().mechanic.crisis.get().is_none());
     }
     Ok(())
 }

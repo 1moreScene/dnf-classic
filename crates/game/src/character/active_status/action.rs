@@ -1,4 +1,9 @@
 //! CNRDActiveStatus 在控制端通过公共状态队列驱动动作，接收端只执行状态通知。
+use crate::global::animation::GetCurrentAnimation;
+use crate::global::motion::IsMovablePosCollisionObject;
+use crate::global::object::{GetState, GetXPos};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::IsValidActiveStatus;
 use super::{ActiveStatus, ActiveStatus::*, CharacterRuntime, CharacterState, Result};
 use crate::{
     character::action_entry::ActionMotion,
@@ -51,7 +56,7 @@ impl CharacterRuntime {
         match kind {
             Freeze | Stone => motions.body_motion(ActionMotion::Damage1, 0).is_some(),
             Sleep => {
-                self.action.state != CharacterState::Down
+                GetState(&self.action) != CharacterState::Down
                     && motions.body_motion(ActionMotion::DamageDown, 0).is_some()
             }
             _ => true,
@@ -62,8 +67,8 @@ impl CharacterRuntime {
     pub(super) fn update_status_actions(&mut self) {
         use CharacterState::{Damage, Dead, Down, Knockback};
         let now = self.resources.now_ms;
-        let state = self.action.state;
-        let pending = self.queue.pending.as_ref().map(|p| p.state);
+        let state = GetState(&self.action);
+        let pending = self.queue.getSendState();
         let states = &mut self.resources.statuses;
         // 进入相应动作后才启动计时，在被击飞或硬直期间不提前消耗眩晕。
         for (kind, needed) in [(Sleep, Damage), (Stun, Down)] {
@@ -73,11 +78,16 @@ impl CharacterRuntime {
         let busy = reacting(state) || pending.is_some_and(reacting);
         if states.requires_fixed_pose(busy) {
             if state != Down && pending != Some(Down) {
-                self.queue.request(Down, vec![], 0, self.controlling, false);
+                AddSetStatePacketActiveObject(&mut self.queue, Down, vec![], 0, self.controlling);
             }
         } else if states.has(Sleep) && !busy {
-            self.queue
-                .request(Damage, super::ActiveStatuses::sleep_arguments(), 3, self.controlling, false);
+            AddSetStatePacketActiveObject(
+                &mut self.queue,
+                Damage,
+                super::ActiveStatuses::sleep_arguments(),
+                3,
+                self.controlling,
+            );
         }
     }
 
@@ -87,17 +97,21 @@ impl CharacterRuntime {
         if self.hp.dead {
             return;
         }
-        if kind == Sleep && self.action.state == Damage {
-            self.queue
-                .request(Damage, super::ActiveStatuses::sleep_arguments(), 3, self.controlling, false);
+        if kind == Sleep && GetState(&self.action) == Damage {
+            AddSetStatePacketActiveObject(
+                &mut self.queue,
+                Damage,
+                super::ActiveStatuses::sleep_arguments(),
+                3,
+                self.controlling,
+            );
         }
         // 529431、5294C6、527C00 分别请求恢复。+494 的剩余状态检查只控制挣脱输入。
         if matches!(kind, Freeze | Stone | Stun)
-            && (self.action.state == Down
-                || self.queue.pending.as_ref().is_some_and(|p| p.state == Down))
+            && (GetState(&self.action) == Down
+                || self.queue.getSendState() == Some(Down))
         {
-            self.queue
-                .request(Standing, vec![], 0, self.controlling, false);
+            AddSetStatePacketActiveObject(&mut self.queue, Standing, vec![], 0, self.controlling);
         }
     }
 
@@ -126,12 +140,12 @@ impl CharacterRuntime {
             return Ok(());
         }
         for kind in std::mem::take(&mut self.resources.statuses.feedback) {
-            if self.action.state != CharacterState::Down || !self.has_active_status(kind) {
+            if GetState(&self.action) != CharacterState::Down || !IsValidActiveStatus(self, kind) {
                 continue;
             }
             if kind == Stun {
                 let motions = &mut self.resources.motions;
-                let Some((body, _)) = motions.current() else {
+                let Some((body, _)) = GetCurrentAnimation(motions) else {
                     continue;
                 };
                 let other = match body.action {
@@ -140,13 +154,14 @@ impl CharacterRuntime {
                     _ => continue,
                 };
                 if let Some(next) = motions.body_motion(other, 0) {
-                    motions.select_body(Some(next))?;
+                    motions.setCurrentAnimation(Some(next))?;
                     motions.restart(self.resources.now_ms)?;
                     motions.set_paused(true, self.resources.now_ms)?;
                 }
             } else {
                 let mut direction = self.resources.statuses.shake_right;
-                self.physics.axes[0].position = self.shake_position(self.position()[0], &mut direction, map, objects) as f32;
+                self.physics.axes[0].position =
+                    self.shake_position(GetXPos(self), &mut direction, map, objects) as f32;
                 self.resources.statuses.shake_right = direction;
             }
         }
@@ -154,20 +169,28 @@ impl CharacterRuntime {
     }
 
     /// 4BC0A0 由冰冻、石化及 6C9F46 的触手拘束共用。不能穿过房间边界。
-    pub(crate) fn shake_position(&self, x:i32, direction:&mut bool, map:Option<&CNRDMap>,objects:&[PassiveObjectCollision]) -> i32 {
-        if self.action.state != CharacterState::Down { return x; }
-                for _ in 0..2 {
-                    let mut footprint = self.collision_footprint();
-                    let right = &mut *direction;
-                    footprint.position[0] = x;
-                    footprint.position[0] += if *right { 1 } else { -1 };
-                    *right = !*right;
-                    if map.is_none_or(|m| {
-                        m.can_place_character(&footprint, self.floating_height, objects)
-                    }) {
-                        return footprint.position[0];
-                    }
-                }
+    pub(crate) fn shake_position(
+        &self,
+        x: i32,
+        direction: &mut bool,
+        map: Option<&CNRDMap>,
+        objects: &[PassiveObjectCollision],
+    ) -> i32 {
+        if GetState(&self.action) != CharacterState::Down {
+            return x;
+        }
+        for _ in 0..2 {
+            let mut footprint = self.collision_footprint();
+            let right = &mut *direction;
+            footprint.position[0] = x;
+            footprint.position[0] += if *right { 1 } else { -1 };
+            *right = !*right;
+            if map.is_none_or(|m| {
+                IsMovablePosCollisionObject(m, &footprint, self.floating_height, objects)
+            }) {
+                return footprint.position[0];
+            }
+        }
         x
     }
 }

@@ -1,4 +1,11 @@
 //! 614C31、614CA5 的两类法师投射物。每个实例持有自己的命中、动作和运动时钟。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::attack::{
+    GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCurrentAttackPower,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetZPos;
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::*;
 use crate::numeric::truncate_i32;
 use dnf_protocol::peer::{ObjectDirection, SetParticlePacket, StationaryObjectPacket};
@@ -114,10 +121,7 @@ impl PassiveObject {
             factory::Class::LaunchBlackCat(_) => (18, 2, 8, 6),
             _ => anyhow::bail!("unexpected elemental projectile"),
         };
-        let skill = source
-            .skills
-            .skills
-            .get(&id)
+        let skill = GetSkill(&source.skills, id)
             .filter(|s| s.level > 0)
             .context("missing elemental spell")?;
         let rank = self.level;
@@ -138,9 +142,12 @@ impl PassiveObject {
         }
         .element_mastery(group, id, percent.wrapping_sub(100));
         let attack = self.attack.as_mut().context("projectile missing ATK")?;
-        attack.damage_bonus = bonus;
-        attack.damage = (f64::from(fixed as f32) * 100. / f64::from(percent)) as f32;
-        let mut level = |col| skill.level_data(col, rank, Some(modifier));
+        SetCurrentAttackBonusRate(attack, bonus);
+        SetCurrentAttackPower(
+            attack,
+            (f64::from(fixed as f32) * 100. / f64::from(percent)) as f32,
+        );
+        let mut level = |col| GetLevelData(skill, col, rank, Some(modifier));
         let scale =
             (lerp(level(scale_column), level(scale_column + 1)) * f64::from(0.001_f32)) as f32;
         // 90DBB8 的 +1C 默认是零，4AC858 写到 +530。雪人未声明穿刺，夜猫显式为 1000。
@@ -184,7 +191,7 @@ impl PassiveObject {
             }
             self.mage_projectile = Some(Box::new(ProjectileState::Frost {
                 cone: level(4),
-                jump: skill.static_data(4, Some(modifier)),
+                jump: GetIntData(skill, 4, Some(modifier)),
                 landed: false,
                 hit: false,
                 charged,
@@ -213,9 +220,9 @@ impl PassiveObject {
         self.animation
             .as_mut()
             .context("missing cat motion")?
-            .change_speed(100. * speed, now)?;
+            .setSpeedRate(100. * speed, now)?;
         let mut attached = layer.start(now, 0.)?;
-        attached.clock.change_speed(100. * speed, now)?;
+        attached.clock.setSpeedRate(100. * speed, now)?;
         attached.scale = scale;
         self.attached.push(attached);
         Ok(())
@@ -259,7 +266,7 @@ impl PassiveObject {
                             && self
                                 .animation
                                 .as_ref()
-                                .and_then(|a| a.frame)
+                                .and_then(|a| GetAnimationFrameIndex(a))
                                 .is_some_and(|f| f >= 3))
                 {
                     self.history.reset_for_attack();
@@ -271,7 +278,7 @@ impl PassiveObject {
                         let span = duration(phase, distance);
                         let t = age - (end - span);
                         let lerp = |a: f32, b: f32| {
-                            truncate_i32(crate::random::interpolate_range(a, b, t, span))
+                            GetUniformVelocity(a, b, t, span)
                         };
                         if phase == 1 {
                             (40 + lerp(0., distance as f32), lerp(0., -10.))
@@ -336,8 +343,8 @@ impl PassiveObject {
             && self.native_controls()
             && self.frost_target_scan()
             && self.particle.is_some()
-            && self.animation.as_ref().is_some_and(|a| a.finished)
-            && self.position()[2] <= 0
+            && self.animation.as_ref().is_some_and(|a| IsEnd(a))
+            && GetZPos(self) <= 0
     }
 
     /// 699DB0 从当前位置续跳，起点高度 1，保留旧运动块剩余寿命，不重新计算蓄力。
@@ -385,7 +392,7 @@ impl PassiveObject {
             .filter_map(|t| {
                 let angle = projectile_direction(here, t.position);
                 let distance =
-                    crate::character::equipment_effects::object_distance(here, t.position);
+                    crate::global::motion::GetDistanceObject(here, t.position, false);
                 (distance < range && self.frost_delta(angle) <= limit).then_some((distance, angle))
             })
             .min_by_key(|v| v.0)
@@ -470,7 +477,7 @@ impl PassiveObject {
         };
         let mut fx = def
             .hit
-            .independent(now, [x, target[1] + 1, z], self.motion.right)?;
+            .CreateDrawOnlyObject(now, [x, target[1] + 1, z], self.motion.right)?;
         fx.scale = scale;
         self.contact_effects.push(fx);
         *hit = true;
@@ -480,7 +487,7 @@ impl PassiveObject {
             // 69A95A..69A9E1 WORD 尺寸、WORD ATK 加成、空异常、空 STUCK、非立即和首次目标的网络号。
             let mut data = [0_u8; 22];
             data[..2].copy_from_slice(&100_u16.to_le_bytes());
-            data[2..4].copy_from_slice(&(attack.damage_bonus as u16).to_le_bytes());
+            data[2..4].copy_from_slice(&(GetCurrentAttackBonusRate(attack) as u16).to_le_bytes());
             data[4] = 18;
             let [a, b] = identity.unwrap_or([u16::MAX, 0]);
             data[18..20].copy_from_slice(&a.to_le_bytes());
@@ -516,7 +523,7 @@ impl PassiveObject {
         {
             let mut fx =
                 def.disappear
-                    .independent(self.last, self.position(), self.motion.right)?;
+                    .CreateDrawOnlyObject(self.last, self.position(), self.motion.right)?;
             fx.scale = self.body_scale();
             self.contact_effects.push(fx);
         }

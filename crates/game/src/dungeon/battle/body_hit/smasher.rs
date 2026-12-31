@@ -1,4 +1,5 @@
 //! 75DB50 由怪物控制席先释放、再直击、最后创建 CNBodyHit。物件归属始终是原施放者。
+use crate::global::object::{IsMyControlObject, getJob};
 use super::*;
 use crate::jobs::priest::smasher::Body;
 use dnf_protocol::peer::{HitPacket, ObjectMessage};
@@ -52,14 +53,15 @@ impl Battle {
             return Ok(());
         };
         let state = m.state_packet();
-        let packet = hit::contact_packet(player, owner, target, bounds, false);
+        let packet =
+            crate::global::network::SendHitObjectPacketWithNoStuck(player, owner, target, bounds);
         let accepted = m.receive_attack(
             player,
             &packet,
             true,
             &self.rules,
             &mut self.effects,
-            player.runtime.controlling.then_some(hit::LocalHit {
+            IsMyControlObject(&player.runtime).then_some(hit::LocalHit {
                 score: &mut self.score,
                 equipment: &mut self.equipment_hits,
                 now,
@@ -154,7 +156,7 @@ impl Battle {
 
     /// 6B62F0、6B6462 直接复制当前主体受击框。角色和 APC 由各自的同步循环更新。
     pub(super) fn follow_smasher_body(&self, player: &mut PlayerCharacter) -> Result<()> {
-        if player.skill_environment.job != 4 {
+        if getJob(&player.skill_environment) != 4 {
             return Ok(());
         }
         for o in player

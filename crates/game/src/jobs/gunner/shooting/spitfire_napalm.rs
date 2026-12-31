@@ -1,4 +1,9 @@
 //! 7220A1、71623C 和 71B13C。沿用末发拔枪，蓄力阶段及收发都以原枪手的射击时钟为准。
+use crate::global::object::{GetCastSpeed, GetDirection, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetPower, GetSkill,
+    GetSkillLevel,
+};
 use super::{Gunner, Shot, Stage};
 use crate::{
     character::{
@@ -26,7 +31,7 @@ use dnf_protocol::peer::{
 use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::{collections::BTreeSet, sync::Arc};
 
-pub(super) const NAPALM: i32 = 53;
+pub(in crate::jobs) const NAPALM: i32 = 53;
 const BOMB: u16 = 22209;
 const PHOTON: u16 = 22258;
 type Packet = PassiveObjectPacket<ParticleMovement>;
@@ -35,6 +40,7 @@ type Packet = PassiveObjectPacket<ParticleMovement>;
 #[derive(Default)]
 struct Charge {
     draw: i32,
+    weapon_draw: i32,
     limit: i32,
     hold: i32,
     phase: u8,
@@ -52,7 +58,58 @@ pub(super) struct Napalm {
     path: Arc<ParticleDocument>,
     definition: Arc<ObjectDefinition>,
     outgoing: Option<SkillEffectPacket<4>>,
-    expected: Option<Packet>,
+    expected: Option<Launch>,
+}
+
+/// 71B232…71B3FB。只在发射时读取一次武器百分比、两个直径及各自的满蓄倍率。
+struct ChargeColumns {
+    time: ChargeTime,
+    values: [i32; 3],
+    rates: [i32; 3],
+}
+
+impl ChargeColumns {
+    /// 三个 WORD 必须出自同一次 43F720 插值，首列另扣除原始百分比基准。
+    fn words(&self, elapsed: i32) -> Result<[u8; 6]> {
+        let mut bytes = [0; 6];
+        for (i, word) in bytes.chunks_exact_mut(2).enumerate() {
+            let rate = self.time.resolve(elapsed, 100, self.rates[i])?.0;
+            let value = self.values[i].wrapping_mul(rate) / 100;
+            let value = if i == 0 { value - 100 } else { value };
+            word.copy_from_slice(&(value as u16).to_le_bytes());
+        }
+        Ok(bytes)
+    }
+}
+
+/// 1Ah 未携带 28 到 8 之间的控制席耗时。延迟收到 15h 时仍使用本次射击的参数。
+struct Launch {
+    packet: Packet,
+    columns: ChargeColumns,
+    possible: std::ops::RangeInclusive<i32>,
+}
+
+impl Launch {
+    /// 先走原运动包校验。仅三个蓄力列不同时，在本次读条和拔枪允许的时间内核对同一个解。
+    fn accepts(&self, incoming: &Packet) -> Result<bool> {
+        if incoming.matches_creation(&self.packet) {
+            return Ok(true);
+        }
+        let Some(prefix) = incoming.data.get(..6) else {
+            return Ok(false);
+        };
+        let mut expected = self.packet.clone();
+        expected.data[..6].copy_from_slice(prefix);
+        if !incoming.matches_creation(&expected) {
+            return Ok(false);
+        }
+        for elapsed in self.possible.clone() {
+            if self.columns.words(elapsed)? == prefix {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
 }
 
 impl Napalm {
@@ -127,18 +184,15 @@ impl Napalm {
         r: &mut CharacterRuntime,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        let skill = r
-            .skills
-            .skills
-            .get(&NAPALM)
+        let skill = GetSkill(&r.skills, NAPALM)
             .filter(|s| s.level > 0)
             .context("unlearned NapalmBomb")?;
-        let ms = skill.casting_time(m);
-        let speed = r.resources.attributes.cast_speed;
+        let ms = GetCastTime(skill, m);
+        let speed = GetCastSpeed(&r.resources.attributes);
         ensure!(ms > 0 && speed > 0, "invalid NapalmBomb cast time");
         r.action.current_attack_skill = NAPALM;
         r.skill_effects.shooting_cast = Some((r.resources.now_ms, ms.wrapping_mul(1000) / speed));
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [4; 2],
             [1000; 2],
             [400. / ms as f32; 2],
@@ -163,11 +217,12 @@ impl Napalm {
             .shooting_cast
             .context("missing shooting gauge")?;
         let remaining = ms.saturating_sub(r.resources.now_ms.wrapping_sub(started));
+        charge.weapon_draw = shot.draw;
         charge.draw = shot.draw.max(remaining);
-        let skill = &r.skills.skills[&NAPALM];
-        charge.limit = skill.static_data(1, Some(m));
+        let skill = GetSkill(&r.skills, NAPALM).context("missing NapalmBomb skill")?;
+        charge.limit = GetIntData(skill, 1, Some(m));
         ChargeTime::fixed(charge.limit)?;
-        charge.hold = charge.limit.wrapping_add(skill.static_data(2, Some(m)));
+        charge.hold = charge.limit.wrapping_add(GetIntData(skill, 2, Some(m)));
         shot.draw = -1;
         shot.next = -1;
         shot.end = -1;
@@ -182,46 +237,46 @@ impl Napalm {
         m: &mut SkillModifierChain,
         at: [i32; 3],
         right: bool,
-    ) -> Result<Packet> {
+    ) -> Result<Launch> {
         let state = self.state.as_ref().context("missing charged shot")?;
-        let elapsed = state
-            .released
-            .context("missing release time")?
-            .saturating_sub(state.draw)
-            .max(0);
-        let charge = ChargeTime::fixed(state.limit)?;
-        let s = &r.skills.skills[&NAPALM];
+        let released = state.released.context("missing release time")?;
+        let (_, cast) = r.skill_effects.shooting_cast.context("missing shooting gauge")?;
+        // 7164E8…71654B 的拔枪时间等于武器延迟与剩余读条的最大值。剩余读条不会超过本次总时长。
+        let age = |draw| released.saturating_sub(draw).clamp(0, state.limit);
+        let possible = age(state.weapon_draw.max(cast))..=age(state.weapon_draw);
+        let s = GetSkill(&r.skills, NAPALM).context("missing NapalmBomb skill")?;
         let index = self.definition.index.try_into()?;
         let mut data = Vec::with_capacity(if index == PHOTON { 28 } else { 18 });
-        let percent = s.attack_percent(0, Some(m));
-        let rate = charge.resolve(elapsed, 100, s.static_data(3, Some(m)))?.0;
-        data.extend(((percent.wrapping_mul(rate) / 100 - 100) as u16).to_le_bytes());
+        let mut columns = ChargeColumns {
+            time: ChargeTime::fixed(state.limit)?,
+            values: [GetAttackBonusRate(s, 0, Some(m)), 0, 0],
+            rates: [GetIntData(s, 3, Some(m)), 0, 0],
+        };
         for col in [1, 2] {
-            let rate = charge
-                .resolve(elapsed, 100, s.static_data(3 + col, Some(m)))?
-                .0;
-            let value = s.level_data(col, s.level, Some(m)).wrapping_mul(rate) / 100;
-            data.extend((value as u16).to_le_bytes());
+            columns.rates[col] = GetIntData(s, 3 + col as i32, Some(m));
+            columns.values[col] = GetLevelData(s, col as i32, s.level, Some(m));
         }
+        data.extend(columns.words(age(state.draw))?);
         for col in [3, 4] {
-            data.extend((s.level_data(col, s.level, Some(m)) as u16).to_le_bytes());
+            data.extend((GetLevelData(s, col, s.level, Some(m)) as u16).to_le_bytes());
         }
-        data.extend(s.fixed_damage(5, Some(m)).to_le_bytes());
-        data.extend((s.static_data(0, Some(m)) as u16).to_le_bytes());
-        data.extend((s.level_data(1, 1, Some(m)) as u16).to_le_bytes());
+        data.extend(GetPower(s, 5, Some(m)).to_le_bytes());
+        data.extend((GetIntData(s, 0, Some(m)) as u16).to_le_bytes());
+        data.extend((GetLevelData(s, 1, 1, Some(m)) as u16).to_le_bytes());
         // 71B400…71B474 只给 22258 追加 L7、L8、L9。三列按实际发射等级读取，与蓄力倍率无关。
         if index == PHOTON {
-            crate::jobs::gunner::spitfire_tactical::write_stun(&mut data, s, m, 7);
+            crate::jobs::gunner::spitfire::write_stun(&mut data, s, m, 7);
         }
-        Ok(Packet {
+        let packet = Packet {
             owner: r.network_identity.unwrap_or([u16::MAX, 0]),
             identity: [u16::MAX, 0],
             secondary: [u16::MAX, 0],
             index,
-            parameter: s.level_data(6, s.level, Some(m)),
+            parameter: GetLevelData(s, 6, s.level, Some(m)),
             motion: moving::movement(&self.path, at, right)?,
             data,
-        })
+        };
+        Ok(Launch { packet, columns, possible })
     }
 
     /// 71B503 与中途退出均撤掉蓄力动画和 17 组循环声。已发出的火焰独立留在场景。
@@ -249,11 +304,7 @@ impl Gunner {
         // 普攻也在 ground_skill_allowed 内。拔枪和蓄力阶段重跑 56B360 会清空 +2EA0 的本次发动键。
         if n.state.is_none()
             && basic::ground_skill_allowed(control)
-            && input
-                .skills
-                .skills
-                .get(&NAPALM)
-                .is_some_and(|s| s.level > 0)
+            && GetSkillLevel(input.skills, NAPALM) > 0
             && n.keys.matched(input, NAPALM)?
         {
             return basic::request_matched_skill(
@@ -276,9 +327,9 @@ impl Gunner {
     ) {
         if let Some(n) = &mut self.napalm
             && n.state.is_some()
-            && r.controlling
+            && IsMyControlObject(r)
         {
-            n.pressed = n.keys.held_by(&env.bindings, held, &r.resources);
+            n.pressed = n.keys.isDownSkillLastKey(&env.bindings, held, &r.resources);
         }
     }
 
@@ -302,7 +353,7 @@ impl Gunner {
         );
         charge.released = Some(time);
         shot.release(time, delay, rate);
-        if r.controlling
+        if IsMyControlObject(r)
             && let Some(identity) = r.network_identity
         {
             n.outgoing = Some(SkillEffectPacket {
@@ -333,7 +384,7 @@ impl Gunner {
         let n = self.napalm.as_mut().context("missing NapalmBomb")?;
         let state = n.state.as_mut().context("missing NapalmBomb gauge")?;
         if state.released.is_none() {
-            let release = if r.controlling {
+            let release = if IsMyControlObject(r) {
                 (!n.pressed || elapsed >= state.draw.saturating_add(state.hold))
                     .then_some(elapsed.max(state.draw))
             } else {
@@ -364,8 +415,7 @@ impl Gunner {
         if elapsed < shot.draw {
             return Ok(true);
         }
-        self.fire_napalm(r, world, fx, m)?;
-        Ok(true)
+        self.fire_napalm(r, world, fx, m, None)
     }
 
     /// 6FE6F0 强制下射。71B13C 发独立枪口光与一枚 22209 或 22258，跳过普通枪弹、弹种扣除和追射。
@@ -375,26 +425,30 @@ impl Gunner {
         world: &mut ObjectWorld,
         fx: &mut PlayerEffects,
         m: &mut SkillModifierChain,
-    ) -> Result<()> {
+        incoming: Option<&Packet>,
+    ) -> Result<bool> {
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let offset = self.offset(1, true, true, right);
         let actor = r.position();
         let at = std::array::from_fn(|i| actor[i] + offset[i]);
+        let launch = self.napalm.as_ref().context("missing NapalmBomb")?.packet(r, m, at, right)?;
+        if let Some(p) = incoming && !launch.accepts(p)? {
+            return Ok(false);
+        }
         r.resources.motions.seek_frame(1, now)?;
         self.revolver_flash(r, fx, 1, offset)?;
         let n = self.napalm.as_mut().context("missing NapalmBomb")?;
-        world.effects.push(n.flash.independent(now, at, right)?);
-        let p = n.packet(r, m, at, right)?;
-        if r.controlling {
+        world.effects.push(n.flash.CreateDrawOnlyObject(now, at, right)?);
+        if IsMyControlObject(r) {
             if world.permits_creation(
                 r.network_identity.map(crate::action::Key::Character),
                 n.definition.index,
             ) {
-                world.skill_motion(n.definition.clone(), n.path.clone(), p, now, false)?;
+                world.skill_motion(n.definition.clone(), n.path.clone(), launch.packet, now, false)?;
             }
-        } else {
-            n.expected = Some(p);
+        } else if incoming.is_none() {
+            n.expected = Some(launch);
         }
         r.resources.play("NAPALM_SHOT");
         n.charge_effect(r, fx, None, [0; 2])?;
@@ -403,7 +457,7 @@ impl Gunner {
         if let Stage::Firing(s) = &mut self.current {
             s.fired = true;
         }
-        Ok(())
+        Ok(true)
     }
 }
 
@@ -450,7 +504,7 @@ impl PlayerCharacter {
 
     /// 708E9F 的 DWORD 对当前射击只可登记一次，同批 15 到达前即可复用这个时刻。
     pub fn receive_napalm_release(&mut self, p: SkillEffectPacket<4>) -> Result<bool> {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || self.runtime.network_identity != Some(p.identity)
             || p.skill != NAPALM as u8
         {
@@ -487,7 +541,7 @@ impl PlayerCharacter {
 
     /// 944F0D 校验 22209 和 22258 的控制域、射击动作、PTL 和本级全部附加参数，动画未追上时按同批通知提前验收。
     pub fn receive_napalm(&mut self, p: Packet, seat: u8, now: i32) -> Result<bool> {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || !Self::napalm_moving(p.index)
             || self.runtime.network_identity != Some(p.owner)
             || p.identity[0] != passive_network(seat)
@@ -503,38 +557,26 @@ impl PlayerCharacter {
         let Some(g) = self.gunner.as_mut() else {
             return Ok(false);
         };
-        if let Some(n) = &g.napalm
+        let accepted = if let Some(n) = &g.napalm
             && let Some(c) = &n.state
             && c.released.is_some()
         {
-            let right = self.runtime.resources.facing == MovementDirection::Right;
-            let offset = g.offset(1, true, true, right);
-            let actor = self.runtime.position();
-            let expected = n.packet(
-                &self.runtime,
-                &mut self.skill_environment.modifier,
-                std::array::from_fn(|i| actor[i] + offset[i]),
-                right,
-            )?;
-            if !p.matches_creation(&expected) {
-                return Ok(false);
-            }
             g.fire_napalm(
                 &mut self.runtime,
                 &mut self.objects,
                 &mut self.effects,
                 &mut self.skill_environment.modifier,
-            )?;
-        }
-        let Some(n) = &mut g.napalm else {
+                Some(&p),
+            )?
+        } else if let Some(expected) = g.napalm.as_ref().and_then(|n| n.expected.as_ref()) {
+            expected.accepts(&p)?
+        } else {
             return Ok(false);
         };
-        let Some(expected) = &n.expected else {
-            return Ok(false);
-        };
-        if !p.matches_creation(expected) {
+        if !accepted {
             return Ok(false);
         }
+        let n = g.napalm.as_mut().context("missing NapalmBomb")?;
         self.objects
             .skill_motion(n.definition.clone(), n.path.clone(), p, now, true)?;
         n.expected = None;

@@ -63,7 +63,7 @@ fn fighter_brawler_grab_commands() -> Result<()> {
         }
         assert_eq!(p.runtime.action.state.job::<FighterState>(), Some(state));
         assert!(p.usage.mp.value < mp);
-        assert!(p.runtime.skills.skills[&id].is_in_cool_time(100));
+        assert!(p.runtime.skills.skills[&id].isInCoolTime(100));
     }
     Ok(())
 }
@@ -214,9 +214,9 @@ fn fighter_brawler_grab_weapons() -> Result<()> {
         p.receive_state(&req(CharacterState::for_job(GrabExplosion), vec![0]))?;
         let res = &mut p.runtime.resources;
         res.motions.advance(res.now_ms)?;
-        assert_eq!(res.motions.current().unwrap().0.index, 16);
+        assert_eq!(res.motions.getCurrentAnimation().unwrap().0.index, 16);
         assert_eq!(
-            res.motions.current().unwrap().1.speed_percent,
+            res.motions.getCurrentAnimation().unwrap().1.speed_percent,
             animation_speed_percent(normal)
         );
         assert_eq!(p.runtime.movement.rate_sources, [1, 2]);
@@ -228,23 +228,23 @@ fn fighter_brawler_grab_weapons() -> Result<()> {
         frame(&mut p, now, false)?;
         let res = &p.runtime.resources;
         assert_eq!(
-            res.motions.current().unwrap().1.speed_percent,
+            res.motions.getCurrentAnimation().unwrap().1.speed_percent,
             animation_speed_percent(raised)
         );
         assert_eq!(p.runtime.movement.rate_sources, [1, 3]);
         p.receive_state(&req(CharacterState::Standing, vec![]))?;
         assert_eq!(p.grab_target(), None);
         p.receive_state(&req(CharacterState::for_job(MountTry), vec![]))?;
-        assert_eq!(p.runtime.resources.motions.current().unwrap().0.index, 7);
+        assert_eq!(p.runtime.resources.motions.getCurrentAnimation().unwrap().0.index, 7);
         assert_eq!(p.runtime.movement.rate_sources, [0, 0]);
         contact(&mut p, true, 0)?;
         p.apply_local_notifications()?;
         let res = &p.runtime.resources;
-        assert_eq!(res.motions.current().unwrap().0.index, 8);
+        assert_eq!(res.motions.getCurrentAnimation().unwrap().0.index, 8);
         assert_eq!(p.runtime.movement.rate_sources, [2, 2]);
         assert_eq!(res.motions.attack.hit_wav, res.weapon_sound(3));
         assert_eq!(
-            res.motions.current().unwrap().1.speed_percent,
+            res.motions.getCurrentAnimation().unwrap().1.speed_percent,
             animation_speed_percent(normal)
         );
     }

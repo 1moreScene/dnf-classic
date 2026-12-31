@@ -1,4 +1,9 @@
 //! 607DC0、6D1BB0、6D1CE0 的 CNVehomosNenGuard。主体、地面和光效各有自己的动画时钟。
+use crate::global::animation::{
+    GetAnimationFrameIndex, ProcAnimation, SetAnimationCurrentTimeByFrame, SetfRotateAngle,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::skill::{GetIntData, GetLevelData};
 use super::*;
 use crate::character::action_effects::CNDrawTail;
 use std::cell::RefCell;
@@ -49,15 +54,15 @@ impl SpiralTail {
 
     /// 654F81..655103 根据画质注册 0/4/8 层。资源列及透明度分别以层数、层数减一作分母。
     fn start(clips: &[EffectClip; 4], quality: usize, now: i32) -> Result<Self> {
-        use crate::{numeric::truncate_i32, random::interpolate_range};
+
         let count = *[0, 4, 8]
             .get(quality)
             .context("invalid CNSpiralNen quality")?;
         let mut frames = Vec::with_capacity(count as usize);
         for i in 0..count {
-            let index = truncate_i32(interpolate_range(1., 5., i, count)).min(4) - 1;
-            let mut frame = clips[index as usize].place(now, [0; 3], true)?;
-            frame.alpha = Some(truncate_i32(interpolate_range(255., 50., i, count - 1)) as u8);
+            let index = GetUniformVelocity(1., 5., i, count).min(4) - 1;
+            let mut frame = clips[index as usize].CreatePooledObject(now, [0; 3], true)?;
+            frame.alpha = Some(GetUniformVelocity(255., 50., i, count - 1) as u8);
             frames.push(frame);
         }
         let shape =
@@ -135,8 +140,8 @@ impl PassiveObject {
         for (slot, _, point, rotation) in tail.shape.rotated_samples() {
             let frame = &mut tail.frames[slot];
             frame.position = std::array::from_fn(|i| point[i] + parent[i]);
-            frame.animation.advance(now)?;
-            frame.animation.rotation = rotation;
+            ProcAnimation(&mut frame.animation, now)?;
+            SetfRotateAngle(&mut frame.animation, rotation);
             draw(slot, frame)?;
         }
         Ok(())
@@ -176,10 +181,10 @@ impl PassiveObject {
             "invalid NenGuard instance"
         );
         self.additional.nen = Some(Box::new(Instance::Guard {
-            duration: s.level_data(0, self.level, Some(m)),
-            hp: s.level_data(2, self.level, Some(m)),
-            diameter: s.level_data(1, self.level, Some(m)),
-            protection: s.static_data(1, Some(m)),
+            duration: GetLevelData(s, 0, self.level, Some(m)),
+            hp: GetLevelData(s, 2, self.level, Some(m)),
+            diameter: GetLevelData(s, 1, self.level, Some(m)),
+            protection: GetIntData(s, 1, Some(m)),
             glow: quality > 0,
         }));
         self.start_nen_guard()
@@ -280,17 +285,17 @@ impl PassiveObject {
             .animation
             .as_mut()
             .context("missing CNVehomosNenGuard body")?;
-        let frame = body.frame.unwrap_or_default();
+        let frame = GetAnimationFrameIndex(body).unwrap_or_default();
         match self.visual_index {
             0 if frame >= 4 => self.visual_index = 1,
             1 if frame >= 9 => {
-                body.seek_to_frame(4, now)?;
+                SetAnimationCurrentTimeByFrame(body, 4, now)?;
             }
             1 if elapsed > duration => {
                 self.visual_index = 2;
-                body.seek_to_frame(10, now)?;
+                SetAnimationCurrentTimeByFrame(body, 10, now)?;
                 if let Some(floor) = self.attached.iter_mut().find(|a| a.ground) {
-                    floor.clock.seek_to_frame(5, now)?;
+                    SetAnimationCurrentTimeByFrame(&mut floor.clock, 5, now)?;
                 }
             }
             _ => {}

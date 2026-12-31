@@ -1,4 +1,5 @@
 //! 7BAC40 表 E2D06C 的 60019。此机器人从拥有者读取斗志之歌，不生成攻击物件。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
     character::equipment_effects::{AuraActor, AuraChanges, AuraSource, CNRDAuraModule},
@@ -9,7 +10,7 @@ use crate::{
     particle_scene::GraphicSource,
     passive_object::EffectClip,
 };
-use dnf_protocol::peer::{SummonMonster, SummonPacket};
+use dnf_protocol::peer::{APC_NETWORK, SummonMonster, SummonPacket};
 use dnf_pvf::equipment::{ChangeStatus, ItemAura};
 
 /// 7CCAF0 与 7CCB60 在各自执行时查询房间，按调用顺序交给音频管理器。
@@ -27,7 +28,20 @@ pub(super) struct Instance {
     debris: Arc<GraphicSource>,
 }
 
+impl PlayerCharacter {
+    /// 尚未提交的召唤同样需要房间推进一次。
+    pub(super) fn pending_fighting_spirit(&self) -> bool {
+        self.fighting_spirit()
+            .is_some_and(|song| song.pending().is_some())
+    }
+}
+
 impl FightingSpirit {
+    /// 混合了其他怪物的非法包也必须由本入口拒绝，不能回落到通用工厂。
+    pub(super) fn handles_summon(packet: &SummonPacket) -> bool {
+        packet.monsters.iter().any(|m| m.index == ROBOT)
+    }
+
     /// 6FDDBA…6FDE1F 的 16h 使用动作一，附加参数只携带三轴初速和两个方向。
     fn packet(self, source: [u16; 2], team: u16, id: [u16; 2]) -> SummonPacket {
         SummonPacket {
@@ -74,17 +88,13 @@ impl Battle {
         player: &mut PlayerCharacter,
         now: i32,
     ) -> Result<()> {
-        if !player.runtime.controlling || player.runtime.hp.dead {
+        if !IsMyControlObject(&player.runtime) || player.runtime.hp.dead {
             return Ok(());
         }
-        let Some(cast) = player
-            .mechanic_awakening
-            .as_ref()
-            .and_then(|a| a.summon.take())
-        else {
+        let Some(cast) = player.fighting_spirit().and_then(|song| song.take()) else {
             return Ok(());
         };
-        let source = [0x111, self.local_actor()];
+        let source = [APC_NETWORK, self.local_actor()];
         let team = self
             .roster
             .group(source[1])
@@ -97,6 +107,37 @@ impl Battle {
             now,
         )?;
         self.install_fighting_spirit(pvf, ids[0], player)
+    }
+
+    /// 6FDE1F 观察席只在 19h 授权后接收一次。创建和附加安装都成功后才交付。
+    pub(super) fn receive_fighting_spirit(
+        &mut self,
+        pvf: &Archive,
+        map: &CNRDMap,
+        player: &PlayerCharacter,
+        sender: u16,
+        packet: SummonPacket,
+        now: i32,
+    ) -> Result<bool> {
+        let Some(song) = player.fighting_spirit() else {
+            return Ok(false);
+        };
+        let Some(cast) = song.pending() else {
+            return Ok(false);
+        };
+        let Some(team) = self.roster.group(sender) else {
+            return Ok(false);
+        };
+        if !cast.accepts(&packet, [APC_NETWORK, sender], team) {
+            return Ok(false);
+        }
+        let id = packet.monsters[0].identity;
+        if !self.create_summons(pvf, map, sender, packet, now, None)? {
+            return Ok(false);
+        }
+        self.install_fighting_spirit(pvf, id, player)?;
+        song.take();
+        Ok(true)
     }
 
     /// 7CDF97、7CE0F0 创建时只构造附加状态和距离模块，附层由 +60C 初始化。
@@ -112,11 +153,11 @@ impl Battle {
             .find(|m| m.identity() == id)
             .context("missing FightingSpirit")?;
         let (duration, radius, attributes) = FightingSpirit::parameters(player)?;
-        let changes = std::array::from_fn(|i| ChangeStatus {
-            kind: i as i32,
-            percent: false,
-            value: attributes[i] as f32,
-        });
+        let changes = std::array::from_fn(|i| crate::global::status::CreateChangeStatus(
+            i as i32,
+            false,
+            attributes[i] as f32,
+        ));
         m.fighting_spirit = Some(Box::new(Instance {
             module: CNRDAuraModule::new(
                 ItemAura {
@@ -129,7 +170,7 @@ impl Battle {
             changes,
             duration,
             quake: EffectClip::load(pvf, "passiveobject/common/animation/earthquake.ani")?,
-            debris: GraphicSource::load(pvf, "monster/gunner/robot/particle/rx78_boom.ptl")?,
+            debris: crate::global::particle::CreateParticleCreater(pvf, "monster/gunner/robot/particle/rx78_boom.ptl")?,
         }));
         Ok(())
     }

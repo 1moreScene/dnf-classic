@@ -211,7 +211,7 @@ fn skycastle_expeller_pixels() -> Result<()> {
         step(&mut scene, &mut active, &assets, 0)?;
         if nearby {
             step(&mut scene, &mut active, &assets, delay - 1)?;
-            assert!(scene.combat.battle.monsters[0].animation.is_paused());
+            assert!(scene.combat.battle.monsters[0].animation.IsPause());
         }
         for (t, phase, frame) in [(0, "start", 0), (1600, "middle", 8), (2399, "end", 11)] {
             step(&mut scene, &mut active, &assets, delay + t)?;

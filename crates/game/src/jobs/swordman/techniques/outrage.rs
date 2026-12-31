@@ -1,9 +1,13 @@
 //! 7906A2、797AF0、78969A。崩山裂地斩准备、跳斩与落地物件。
+use crate::global::animation::GetFrameStartTime;
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
 use super::*;
 use crate::{
     numeric::truncate_i32,
     passive_object::StationaryCreation,
-    random::{interpolate_curve, interpolate_range},
+    random::interpolate_curve,
     world::{CNRDMap, PassiveObjectCollision},
 };
 pub(super) const LAYERS: [&str; 7] = [
@@ -68,7 +72,7 @@ impl Techniques {
         let bonus = v.percent(81, 0) - 100;
         if phase == 0 {
             ensure!(r.common_skills.active(76), "outrage requires frenzy");
-            if r.controlling {
+            if IsMyControlObject(r) {
                 ensure!(r.hp.value > cost, "insufficient outrage hp");
                 r.request_hp(r.hp.value - cost, true)?;
             }
@@ -80,7 +84,7 @@ impl Techniques {
                 "outrage without preparation"
             );
             self.outrage = OutRage {
-                start: r.position()[0],
+                start: GetXPos(r),
                 distance: v.fixed(81, 0),
                 height: v.fixed(81, 1),
                 floor: v.damage(81, 1),
@@ -99,9 +103,9 @@ impl Techniques {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if phase == 1 {
-            r.resources.motions.attack.damage_bonus = bonus;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, bonus);
         }
         basic::finish_motion(
             r,
@@ -133,7 +137,7 @@ impl Techniques {
         map: Option<&CNRDMap>,
         objects: &[PassiveObjectCollision],
     ) -> Result<()> {
-        if r.action.state.job::<State>() == Some(State::OutRageBreak)
+        if GetState(&r.action).job::<State>() == Some(State::OutRageBreak)
             && self.phase == 1
             && !self.outrage.landed
         {
@@ -143,12 +147,12 @@ impl Techniques {
                 .context("missing outrage body")?
                 .1;
             let t = m.frame_start_ms + m.frame_elapsed_ms();
-            let end = m.frame_time_ms(5);
-            let right = r.resources.facing == Direction::Right;
+            let end = GetFrameStartTime(m, 5);
+            let right = GetDirection(&r.resources) == Direction::Right;
             let sign = if right { 1 } else { -1 };
             let h = &self.outrage;
             if t < end {
-                let dx = truncate_i32(interpolate_range(0., h.distance as f32, t, end));
+                let dx = GetUniformVelocity(0., h.distance as f32, t, end);
                 let z = if t < end / 2 {
                     interpolate_curve(0., h.height as f32, t, end / 2, true)
                 } else {
@@ -188,12 +192,12 @@ impl Techniques {
                         [0; 3],
                     ),
                 ));
-                if r.controlling {
+                if IsMyControlObject(r) {
                     self.spawn_outrage(r, w, pos, right, None, r.resources.now_ms, 20043)?;
                 }
             }
         }
-        if r.controlling
+        if IsMyControlObject(r)
             && !self.outrage.child
             && let Some(id) = self.outrage.parent
             && let Some(o) = w.instances.iter().find(|o| o.id == id)
@@ -292,7 +296,7 @@ impl Techniques {
         let (owner, identity, pos, dir) = if index == 20043 {
             let p = StationaryObjectPacket::<5>::decode_body(body)?;
             if h.parent.is_some()
-                || r.action.state.job::<State>() != Some(State::OutRageBreak)
+                || GetState(&r.action).job::<State>() != Some(State::OutRageBreak)
                 || self.phase != 1
                 || p.parameter != h.floor
                 || p.data != h.data()
@@ -315,7 +319,7 @@ impl Techniques {
             }
             (p.owner, p.identity, p.position, p.direction)
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || owner != r.network_identity
             || identity[0] != passive_network(seat)
             || identity[1] == u16::MAX

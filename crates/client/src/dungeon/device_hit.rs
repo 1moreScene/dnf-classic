@@ -1,4 +1,5 @@
 //! 机关与其子物件由房主判交。目标控制端仍通过公共受击入口交付 HP 和状态。
+use dnf_game::global::attack::AddHitObject;
 use super::*;
 use dnf_game::{
     combat::{character_hit::receive_status_hit, damage::DamageRules, hit_history::HitHistory},
@@ -55,7 +56,7 @@ impl DungeonScene {
                 else {
                     continue;
                 };
-                o.history.objects.insert(key);
+                AddHitObject(&mut o.history, key);
                 let hit = receive_status_hit(&p, None, target, rules, o)?;
                 if hit.received {
                     self.impacts.pending.extend(hit.effect);
@@ -95,11 +96,7 @@ impl DungeonScene {
             return Ok(None);
         };
         let hit_source = &mut instances[i];
-        if !hit_source
-            .history
-            .objects
-            .insert(HitHistory::party_target(p.target))
-        {
+        if !AddHitObject(&mut hit_source.history, HitHistory::party_target(p.target)) {
             return Ok(Some(false));
         }
         let mut objects = std::mem::take(instances);

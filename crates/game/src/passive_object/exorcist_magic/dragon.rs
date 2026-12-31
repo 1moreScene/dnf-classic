@@ -1,4 +1,10 @@
 //! CNBlueDragon，883460 建立的图形实例没有攻击方法。角色和 24030 共享本实现。
+use crate::global::animation::{
+    AnimationProc, AnimationSetPause, GetCurrentAnimation, GetFrameStartTime,
+    SetAnimationFrameIndex, SetfRotateAngle,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetDirection;
 use super::{paths::PATHS, *};
 use crate::animation::CNRDAnimation;
 use std::collections::VecDeque;
@@ -49,17 +55,17 @@ pub(super) fn gate(
 ) -> Result<()> {
     let now = r.resources.now_ms;
     let speed = r.resources.animation_percent;
-    let right = r.resources.facing == MovementDirection::Right;
+    let right = GetDirection(&r.resources) == MovementDirection::Right;
     let [x, y, z] = r.position();
     let [dx, dy, dz] = PATHS[i][0].1;
-    let mut fx = clips[7].independent(
+    let mut fx = clips[7].CreateDrawOnlyObject(
         now,
         [x + if right { dx } else { -dx }, y + dy, z + dz],
         right,
     )?;
-    fx.animation.change_speed(speed, now)?;
+    fx.animation.setSpeedRate(speed, now)?;
     let mut clock = clips[8].start(now)?;
-    clock.change_speed(speed, now)?;
+    clock.setSpeedRate(speed, now)?;
     fx.attached.push(AttachedAnimation {
         offset: [0; 2],
         scale: 1.,
@@ -130,7 +136,7 @@ impl Dragons {
         r: &mut CharacterRuntime,
         frame: i32,
     ) -> Result<()> {
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         for (group, at) in [3, 8].into_iter().enumerate() {
             let indices = 2 * group..2 * group + 2;
             if frame >= at - 1 && !self.gates[group] {
@@ -155,10 +161,7 @@ impl Dragons {
                 }
             }
         }
-        let clock = r
-            .resources
-            .motions
-            .current()
+        let clock = GetCurrentAnimation(&r.resources.motions)
             .context("missing BlueDragon clock")?
             .1;
         for f in &mut self.flights {
@@ -201,7 +204,7 @@ impl Dragons {
                 &mut o.scene_effects,
                 clips,
                 t,
-                truncate_i32(interpolate_range(0., 255., age, 400)) as u8,
+                GetUniformVelocity(0., 255., age, 400) as u8,
                 now,
             )?;
         }
@@ -243,14 +246,13 @@ impl Flight {
 
     /// 883B5B 使用 E80770、E80780 的闭帧区间，实际攻速和施放速度由当前动作时钟提供。
     fn actor_age(&self, clock: &CNRDAnimation) -> i32 {
-        let begin = clock.frame_time_ms([3, 3, 8, 8][self.index]);
-        let end = clock.frame_time_ms(24);
-        truncate_i32(interpolate_range(
+        let begin = GetFrameStartTime(clock, [3, 3, 8, 8][self.index]);
+        let end = GetFrameStartTime(clock, 24);
+        GetUniformVelocity(
             0.,
             self.total as f32,
             clock.frame_start_ms + clock.frame_elapsed_ms() - begin,
-            end - begin,
-        ))
+            end - begin)
     }
 
     /// 882A00 距上一点不足十像素则仅更新记录时刻，不污染后续节间距离。
@@ -289,7 +291,7 @@ impl Flight {
             match self.nodes[node].and_then(|id| scene.iter().position(|e| e.registration == id)) {
                 Some(i) => i,
                 None => {
-                    let fx = clip.independent(now, self.origin, true)?;
+                    let fx = clip.CreateDrawOnlyObject(now, self.origin, true)?;
                     self.nodes[node] = Some(fx.registration);
                     scene.push(fx);
                     scene.len() - 1
@@ -304,13 +306,13 @@ impl Flight {
         }
         let clock = &mut fx.animation;
         if let Some(frame) = frame {
-            clock.set_paused(true, now)?;
-            clock.set_frame(frame)?;
+            AnimationSetPause(clock, true, now)?;
+            SetAnimationFrameIndex(clock, frame)?;
         } else {
-            clock.advance_visual(now)?;
+            AnimationProc(clock, now)?;
         }
-        clock.rotation = angle;
-        clock.image_rate = Some(scale);
+        SetfRotateAngle(clock, angle);
+        clock.setImageRate(scale);
         fx.right = !flip;
         Ok(())
     }
@@ -353,7 +355,7 @@ impl Flight {
                 let dy = (y - z - next[1] + next[2]) as f32;
                 if dx != 0. || dy != 0. {
                     let projected = (dx.hypot(dy) / span as f32).min(2.);
-                    let angle = dy.atan2(dx);
+                    let angle = crate::global::math::Atan2(dy, dx);
                     self.unit(
                         scene,
                         &clips[if kind == 3 { 5 } else { 6 }],
@@ -376,7 +378,7 @@ impl Flight {
             }
             let dx = f64::from(x - target[0]);
             let dy = f64::from(y - target[1]);
-            let yaw = (-dy).atan2(dx).to_degrees().rem_euclid(360.) as i32;
+            let yaw = crate::global::math::ToDegree(crate::global::math::Atan2(-dy, dx)).rem_euclid(360.) as i32;
             let flip = (91..=270).contains(&yaw);
             let heading = if flip {
                 180 - yaw
@@ -385,13 +387,13 @@ impl Flight {
             } else {
                 yaw
             };
-            let angle = f64::from(z - target[2]).atan2(dx.hypot(dy).trunc());
+            let angle = crate::global::math::Atan2(f64::from(z - target[2]), dx.hypot(dy).trunc());
             let endpoints = [50, 20, 0, -20, -50];
             let frame = (0..5)
                 .min_by_key(|i| (heading - endpoints[*i]).abs())
                 .unwrap();
             if kind == 0 {
-                let tilt = angle.to_degrees() as i32;
+                let tilt = crate::global::math::ToDegree(angle) as i32;
                 let slopes = [0, -25, 25];
                 let head = (0..3).min_by_key(|i| (tilt - slopes[*i]).abs()).unwrap();
                 let rotation = ((tilt - slopes[head]) - (heading - endpoints[frame])) as f32;
@@ -402,7 +404,7 @@ impl Flight {
                     pos,
                     Some(frame),
                     [1.; 2],
-                    rotation.to_radians(),
+                    crate::global::math::ToRadian(rotation),
                     flip,
                     alpha,
                     now,
@@ -411,11 +413,11 @@ impl Flight {
                 node += 1;
             } else {
                 let rot = angle as f32 * [0.1, 0.6, 1., 0.6, 0.1][frame];
-                let side = ((yaw + 90) as f64).to_radians();
+                let side = crate::global::math::ToRadian((yaw + 90) as f64);
                 for offset in [-15., 15.] {
                     let foot = [
-                        x + (offset * side.cos()) as i32,
-                        y + (offset * side.sin() * 0.3) as i32,
+                        x + (offset * crate::global::math::Cos(side)) as i32,
+                        y + (offset * crate::global::math::Sin(side) * 0.3) as i32,
                         z,
                     ];
                     self.unit(

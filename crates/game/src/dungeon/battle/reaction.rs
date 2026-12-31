@@ -1,4 +1,9 @@
 //! 50F83C 与 50DEEA 分别进入公共状态入口和更新。怪物由控制端决定下一状态，其他端接收 05。
+use crate::global::animation::{
+    AnimationSetPause, GetAniFrameNumber, GetAnimationFrameIndex, IsEnd, IsPause,
+    ProcAnimation, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::motion::{GetOppositeDirection, SetVelocity, SetZVelocityByHeight};
 mod constructor;
 #[cfg(test)]
 mod tests;
@@ -314,17 +319,18 @@ impl Monster {
 
     /// 945E2F..945E6C 同类暂停只允许延长。4A7960 暂停当前主体，受击运动沿用同一截止时间。
     pub(super) fn pause_object(&mut self, ms: i32, now: i32) -> Result<()> {
-        if ms <= 0 || (self.animation.is_paused() && self.reaction.paused_until.is_none()) {
+        if ms <= 0 || (IsPause(&self.animation) && self.reaction.paused_until.is_none()) {
             return Ok(());
         }
         self.pause_reaction(ms, now)?;
-        self.animation.set_paused(true, now)?;
+        AnimationSetPause(&mut self.animation, true, now)?;
         Ok(())
     }
 
     /// 主动动作没有受击轴。跨过截止帧时仅推进本帧未暂停的部分，受击轴由 advance_reaction 推进。
     pub(super) fn object_elapsed(&mut self, now: i32, dt: i32) -> Result<(i32, bool)> {
-        if self.reaction.axes.is_none() && self.animation.is_paused()
+        if self.reaction.axes.is_none()
+            && IsPause(&self.animation)
             && let Some(end) = self.reaction.paused_until
         {
             let elapsed = now.wrapping_sub(end);
@@ -332,7 +338,7 @@ impl Monster {
                 return Ok((0, true));
             }
             self.reaction.paused_until = None;
-            self.animation.set_paused(false, end)?;
+            AnimationSetPause(&mut self.animation, false, end)?;
             return Ok((elapsed.min(dt), false));
         }
         Ok((dt, false))
@@ -354,7 +360,7 @@ impl Monster {
                 .paused_until
                 .is_some_and(|end| end.wrapping_sub(now) > 0)
         {
-            self.animation.set_paused(true, now)?;
+            AnimationSetPause(&mut self.animation, true, now)?;
         }
         Ok(())
     }
@@ -416,7 +422,7 @@ impl Monster {
                 }
                 seek = fall.frame;
                 physics.set_acceleration(2, BASE_GRAVITY + self.reaction.map_adjustment)?;
-                physics.set_vertical_distance_velocity(self.fall_distance(fall.distance))?;
+                SetZVelocityByHeight(&mut physics, self.fall_distance(fall.distance))?;
                 (self.reaction.runtime.horizontal_speed, 0)
             }
             _ => anyhow::bail!("invalid monster reaction state"),
@@ -426,8 +432,8 @@ impl Monster {
             diagonal_speed: speed,
             acceleration,
         }
-        .resolve(direction.opposite(), false, 1000);
-        physics.set_velocity(0, movement.velocity)?;
+        .resolve(GetOppositeDirection(direction), false, 1000);
+        SetVelocity(&mut physics, 0, movement.velocity)?;
         physics.set_acceleration(0, movement.acceleration)?;
         physics.stop_acceleration_at_zero_velocity(0)?;
         if let Some(s) = &mut self.summon {
@@ -463,8 +469,8 @@ impl Monster {
                 return Ok(());
             }
             self.reaction.paused_until = None;
-            if self.animation.is_paused() {
-                self.animation.set_paused(false, end)?;
+            if IsPause(&self.animation) {
+                AnimationSetPause(&mut self.animation, false, end)?;
             }
             elapsed = active;
         }
@@ -520,10 +526,12 @@ impl Monster {
         let mut entered=std::mem::take(&mut self.pending_body_frames);
         entered.extend(self.advance_body_inner(now)?);
         // 4CC195 → 4CC35A 在同一段步行中也重新取速度。先结算旧时钟，再由 ADE170 保留帧进度。
-        if self.state == State::Moving && native_rtti::goblin_goblin(self.info.monster_index)
-            && !self.animation.is_paused() && let Some(speed) = self.motion_speed(self.state)
+        if self.state == State::Moving
+            && native_rtti::goblin_goblin(self.info.monster_index)
+            && !IsPause(&self.animation)
+            && let Some(speed) = self.motion_speed(self.state)
         {
-            entered.extend(self.animation.change_speed(speed, now)?);
+            entered.extend(self.animation.setSpeedRate(speed, now)?);
         }
         Ok(entered)
     }
@@ -531,33 +539,35 @@ impl Monster {
     /// 受击时保留原落地阶段，速度覆盖提前进入的帧交给上一层统一派发。
     fn advance_body_inner(&mut self, now:i32)->Result<Vec<usize>> {
         let Some(axes) = self.reaction.axes else {
-            return self.animation.advance(now);
+            return ProcAnimation(&mut self.animation, now);
         };
         if self.state != State::Damage || self.reaction.phase == DamagePhase::Recovery {
-            return self.animation.advance(now);
+            return ProcAnimation(&mut self.animation, now);
         }
         let frames = self.reaction.runtime.frames;
         let (hold, end) = if self.reaction.phase == DamagePhase::Impact {
-            (frames.airborne_hold, frames.airborne_end)
+            (frames.getDownUpFrame(), frames.getDownDownFrame())
         } else {
-            (frames.landing_start, frames.landing_end)
+            (frames.getDownBounceUpFrame(), frames.landing_end)
         };
-        if (hold == end && end == frames.recovery_start) || hold < 0 || end < 0
-            || hold as usize >= self.animation.clip.frames.len()
+        if (hold == end && end == frames.getDownLieFrame()) || hold < 0 || end < 0
+            || hold as usize >= GetAniFrameNumber(&self.animation)
         {
-            return self.animation.advance(now);
+            return ProcAnimation(&mut self.animation, now);
         }
         let descending = axes[2].velocity <= 0. && self.reaction.paused_until.is_none();
         // 4CC712 和 4CCA2A 只判断两项是否相等。人偶师的反弹值为 3、2，
         // 下落时仍从当前帧前进一步。超出 ANI 的定位交给 AD6F00 的累计时间处理。
         let limit = if descending && hold != end { end.max(hold + 1) } else { hold };
         self.animation.phase_end = Some(limit as usize);
-        let mut entered = self.animation.advance(now)?;
-        if descending && hold != end && !self.animation.finished
-            && self.animation.frame == Some(hold as usize)
+        let mut entered = ProcAnimation(&mut self.animation, now)?;
+        if descending
+            && hold != end
+            && !IsEnd(&self.animation)
+            && GetAnimationFrameIndex(&self.animation) == Some(hold as usize)
         {
-            self.animation.seek_to_frame(hold + 1, now)?;
-            let next = self.animation.advance(now)?;
+            SetAnimationCurrentTimeByFrame(&mut self.animation, hold + 1, now)?;
+            let next = ProcAnimation(&mut self.animation, now)?;
             entered.extend(next.into_iter().filter(|&i| i > hold as usize));
         }
         Ok(entered)
@@ -587,9 +597,9 @@ impl Monster {
         let phase = self.reaction.phase;
         if phase == DamagePhase::Recovery {
             // 4CCC34 → 4C9660 → 7A6B50 只禁止起身。此前的落地、反弹仍须执行。
-            if self.animation.finished && self.stunned() {
+            if IsEnd(&self.animation) && self.stunned() {
                 self.switch(State::Held, now)?;
-            } else if self.animation.finished && !self.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Sleep)) {
+            } else if IsEnd(&self.animation) && !self.statuses.as_ref().is_some_and(|s| s.has(ActiveStatus::Sleep)) {
                 if self.dragon_rise(now)? {return Ok(true)}
                 self.switch(
                     if self.data.sitting.is_some() {

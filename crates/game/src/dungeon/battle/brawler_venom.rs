@@ -1,4 +1,6 @@
 //! 653410 由受击者的控制席结算。按双标识分开判定，避免来源玩家与随身 OBJ 重复处理。
+use crate::global::object::IsMyControlObject;
+use crate::global::status::{IsSetActiveStatus, ReleaseActiveStatus};
 use super::*;
 use crate::{
     attack::AttackActiveStatus,
@@ -28,7 +30,7 @@ fn needs_poison(
         .get(kind)
         .instances
         .iter()
-        .position(|v| v.source.identity == Some(field.source))
+        .position(|v| crate::global::status::GetAppendageAttacker(v) == Some(field.source))
     else {
         return true;
     };
@@ -63,7 +65,7 @@ fn area_source(mut source: ActiveStatusSource, field: &Field) -> ActiveStatusSou
 /// 6ECD9C 解除长眩晕后才请求收招眩晕与独立中毒。
 fn character(target: &mut PlayerCharacter, team: u16, req: &Request, now: i32) -> Result<()> {
     let r = &mut target.runtime;
-    if !r.controlling || r.hp.dead || team == req.team {
+    if !IsMyControlObject(r) || r.hp.dead || team == req.team {
         return Ok(());
     }
     if let Some(field) = &req.pulse
@@ -71,15 +73,15 @@ fn character(target: &mut PlayerCharacter, team: u16, req: &Request, now: i32) -
         && let Some(leaving) = field.scan(id, r.position())
         && needs_poison(Some(&mut r.resources.statuses), field, leaving, now)
     {
-        r.try_active_status(&field.poison, area_source(req.source, field))?;
+        IsSetActiveStatus(r, &field.poison, area_source(req.source, field))?;
     }
     for (id, slots) in &req.finish {
         if Some(*id) != r.network_identity {
             continue;
         }
-        r.remove_active_status(ActiveStatus::Stun, true)?;
+        ReleaseActiveStatus(r, ActiveStatus::Stun, true)?;
         for slot in slots {
-            r.try_active_status(slot, req.source)?;
+            IsSetActiveStatus(r, slot, req.source)?;
         }
     }
     Ok(())

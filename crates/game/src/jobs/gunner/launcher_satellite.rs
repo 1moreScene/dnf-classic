@@ -1,4 +1,8 @@
 //! 70B1DD、718FFF 和 723D02。狂暴者两项觉醒的状态入口、目标和物件所有权。
+use crate::global::animation::AnimationProc;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{animation::CNRDAnimation, jobs::player::PlayerCharacter};
 use crate::{
     character::{
@@ -58,8 +62,8 @@ fn arguments(s: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> Vec<i32> {
         0,
         0,
         LASER,
-        s.static_data(0, Some(env)),
-        s.static_data(1, Some(env)),
+        GetIntData(s, 0, Some(env)),
+        GetIntData(s, 1, Some(env)),
         1,
         3,
         3,
@@ -81,7 +85,13 @@ pub(in crate::jobs) fn process(
         return Ok(false);
     }
     let args = arguments(&input.skills.skills[&LASER], input.environment);
-    Ok(queue.request(CharacterState::Casting, args, 1, true, false))
+    Ok(AddSetStatePacketActiveObject(
+        queue,
+        CharacterState::Casting,
+        args,
+        1,
+        true,
+    ))
 }
 
 /// 两次 05 共享技能标识，后段不允许从另一项投掷切入。
@@ -146,7 +156,7 @@ impl Satellite {
                 f.attached = false;
             }
             if !releasing {
-                r.clear_target_cursor();
+                r.RemoveAimPointMark();
                 self.pending = None;
             }
         }
@@ -168,10 +178,7 @@ impl Satellite {
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&LASER)
+        let s = GetSkill(&r.skills, LASER)
             .filter(|s| s.level > 0 && !r.hp.dead)
             .context("卫星射线不可用")?;
         ensure!(
@@ -188,30 +195,23 @@ impl Satellite {
         let [x, y, _] = r.position();
         if phase == CastingPhase::Preparing {
             self.pending = None;
-            if r.controlling && apc.is_none() {
+            if IsMyControlObject(r) && apc.is_none() {
                 let s = &r.skills.skills[&LASER];
                 let [sx, sy] = [7, 8].map(|i| {
-                    s.static_data(i, Some(env))
-                        .wrapping_mul(r.movement.animation_rate)
-                        / 1000
+                    GetIntData(s, i, Some(env)).wrapping_mul(r.movement.animation_rate) / 1000
                 });
-                r.start_target_cursor(x, y, sx, sy, 0)?;
+                r.AddAimPointMark(x, y, sx, sy, 0)?;
             }
             r.resources.play("GN_SBEAM");
             r.resources.play("SATELLITE_CALL");
         } else {
             let p = Parameters::read(r, env)?;
-            if !r.controlling {
+            if !IsMyControlObject(r) {
                 self.pending = Some(p);
                 return Ok(());
             }
-            let [x, y] = apc
-                .and_then(|a| a.ai_target)
-                .and_then(|key| w.action_scene().iter().find(|c| c.key == key && c.alive))
-                .map(|c| [c.position[0], c.position[1]])
-                .or_else(|| r.cursor_position())
-                .unwrap_or([x, y]);
-            r.clear_target_cursor();
+            let [x, y] = r.aim_point(w.action_scene(), apc, [x, y]);
+            r.RemoveAimPointMark();
             self.spawn(r, w, p, [x, y, 0], None)?;
         }
         Ok(())
@@ -236,8 +236,8 @@ impl Satellite {
             position: position.map(|n| n as i16),
             data: [],
         };
-        world.spawn_skill_stationary_with(
-            self.definition.clone(),
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            world,             self.definition.clone(),
             packet,
             p.encode(),
             now,
@@ -259,7 +259,7 @@ impl Satellite {
         let Some(p) = self.pending.as_ref() else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || packet.index != MANAGER
             || packet.owner.is_none()
             || packet.owner != r.network_identity
@@ -296,11 +296,8 @@ impl Satellite {
         actors: &[AuraActor],
         changes: &mut AuraChanges,
     ) {
-        let Some(s) = r
-            .skills
-            .skills
-            .get(&RADAR)
-            .filter(|s| s.level > 0 && !owner.excluded && !r.hp.dead)
+        let Some(s) =
+            GetSkill(&r.skills, RADAR).filter(|s| s.level > 0 && !owner.excluded && !r.hp.dead)
         else {
             self.radar = Default::default();
             return;
@@ -314,9 +311,9 @@ impl Satellite {
         if scanned {
             let old = std::mem::take(&mut radar.members);
             let [near, far, width, rate] =
-                [1, 2, 3, 0].map(|i| s.level_data(i, s.level, Some(env)));
+                [1, 2, 3, 0].map(|i| GetLevelData(s, i, s.level, Some(env)));
             radar.reduction = -(rate as f32) * 0.1;
-            let right = r.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             for &target in actors {
                 let dx = target.position[0] - owner.position[0];
                 let dy = target.position[1] - owner.position[1];
@@ -342,8 +339,8 @@ impl Satellite {
         );
 
         // 7053F6 每次显示重新检查前方距离，独立于 578430 光环的扫描计时。
-        let right = r.resources.facing == MovementDirection::Right;
-        let distance = s.static_data(0, Some(env));
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
+        let distance = GetIntData(s, 0, Some(env));
         radar.team = owner.team;
         radar.contacts.clear();
         for &target in actors {
@@ -367,7 +364,7 @@ impl Satellite {
                     e.insert(self.mark.start(now)?);
                 }
                 std::collections::btree_map::Entry::Occupied(mut e) => {
-                    e.get_mut().advance_visual(now)?
+                    AnimationProc(e.get_mut(), now)?
                 }
             }
         }
@@ -386,17 +383,12 @@ pub struct RadarContact<'a> {
 impl PlayerCharacter {
     /// 5B2129 比较本地玩家和附加来源的队伍，敌方不显示本队的锁定动画。
     pub fn radar_contacts(&self, local_team: u16) -> impl Iterator<Item = RadarContact<'_>> {
-        self.satellite
+        self.gunner_actions.satellite
             .iter()
             .filter(move |s| {
                 s.radar.team == local_team
                     && !self.runtime.hp.dead
-                    && self
-                        .runtime
-                        .skills
-                        .skills
-                        .get(&RADAR)
-                        .is_some_and(|s| s.level > 0)
+                    && GetSkillLevel(&self.runtime.skills, RADAR) > 0
             })
             .flat_map(|s| {
                 s.radar.contacts.iter().map(move |&(id, label)| {
@@ -422,10 +414,10 @@ impl Parameters {
     fn read(r: &CharacterRuntime, env: &mut PlayerSkillEnvironment) -> Result<Self> {
         let s = &r.skills.skills[&LASER];
         let [initial, sustained] =
-            [0, 1].map(|i| super::launcher::power(r, s.fixed_damage(i, Some(env))));
+            [0, 1].map(|i| super::launcher::power(r, GetPower(s, i, Some(env))));
         let [interval, count, warning, sx, sy] =
-            [2, 3, 4, 5, 6].map(|i| s.static_data(i, Some(env)));
-        let life = s.level_data(2, s.level, Some(env));
+            [2, 3, 4, 5, 6].map(|i| GetIntData(s, i, Some(env)));
+        let life = GetLevelData(s, 2, s.level, Some(env));
         ensure!(
             life > 0 && interval > 0 && count > 0 && warning > 0,
             "卫星射线时间或数量无效"

@@ -90,10 +90,10 @@ fn edge_throw_gear_precedes_packet() -> Result<()> {
             .runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
-            .frame_time_ms(3)
+            .GetFrameStartTime(3)
             + 1;
         tick(&mut p, at)?;
         let mut out = vec![];
@@ -185,10 +185,10 @@ fn edge_throw_mixed_equipment() -> Result<()> {
         .runtime
         .resources
         .motions
-        .current()
+        .getCurrentAnimation()
         .unwrap()
         .1
-        .frame_time_ms(3)
+        .GetFrameStartTime(3)
         + 1;
     tick(&mut p, at)?;
     let mut out = vec![];

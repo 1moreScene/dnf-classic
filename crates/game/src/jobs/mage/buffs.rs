@@ -1,4 +1,8 @@
 //! CNMage 的增益、魔法护盾和元素点燃。技能效果与动画时钟分开，19h 不重复扣费。
+use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation, Rewind};
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     character::{
         StateRequestQueue,
@@ -52,7 +56,7 @@ pub(in crate::jobs) fn request(
                 } else {
                     vec![skill]
                 };
-                queue.request(CharacterState::Buff, args, 1, true, false);
+                AddSetStatePacketActiveObject(queue, CharacterState::Buff, args, 1, true);
             }
             return Ok(true);
         }
@@ -89,16 +93,12 @@ pub(in crate::jobs) fn finish(
     env: &mut PlayerSkillEnvironment,
     e: &mut TimedEffect,
 ) -> Result<()> {
-    let mut level = |col| s.level_data(col, s.level, Some(env));
+    let mut level = |col| GetLevelData(s, col, s.level, Some(env));
     match s.index {
         2 => {
             e.icon = 34;
             e.duration = level(0);
-            e.changes.push(ChangeStatus {
-                kind: 12,
-                percent: false,
-                value: level(2) as f32,
-            });
+            e.changes.push(crate::global::status::CreateChangeStatus(12, false, level(2) as f32));
             e.register_skill(0);
         }
         29 => {
@@ -112,11 +112,11 @@ pub(in crate::jobs) fn finish(
             e.icon = 31;
             e.duration = level(0);
             for (kind, column) in [(5, 10), (32, 11), (3, 12)] {
-                e.changes.push(ChangeStatus {
+                e.changes.push(crate::global::status::CreateChangeStatus(
                     kind,
-                    percent: false,
-                    value: level(column) as f32,
-                });
+                    false,
+                    level(column) as f32,
+                ));
             }
             e.register_skill(0);
         }
@@ -144,13 +144,13 @@ pub(in crate::jobs) fn cool_time(
     index: i32,
     level: i32,
 ) -> Result<Option<i32>> {
-    if !r.controlling {
+    if !IsMyControlObject(r) {
         return Ok(None);
     }
     let s = &r.skills.skills[&index];
-    let show = r.skills.skills.get(&2).filter(|show| {
+    let show = GetSkill(&r.skills, 2).filter(|show| {
         r.common_skills.active(2)
-            && s.casting_time(env) > 0
+            && GetCastTime(s, env) > 0
             && !show.data.static_data.contains(&index)
     });
     let affinity = super::witch::cool_time_rate(r, index, &mut env.modifier);
@@ -159,7 +159,7 @@ pub(in crate::jobs) fn cool_time(
     }
     let mut ms = s.cool_time(level, Some(&mut env.owner()))?;
     for rate in show
-        .map(|v| v.level_data(1, v.level, Some(env)))
+        .map(|v| GetLevelData(v, 1, v.level, Some(env)))
         .into_iter()
         .chain(affinity)
     {
@@ -208,7 +208,7 @@ impl Buffs {
         let path = format!("character/mage/effect/animation/{name}.ani");
         let ani = dnf_pvf::ani::Animation::parse_for_playback(&a.read(&path)?)?;
         let clip = crate::animation::AnimationClip::from_animation(&ani)?;
-        let animation = crate::animation::CNRDAnimation::new(Arc::new(clip), r.resources.now_ms)?;
+        let animation = CreateAnimation(Arc::new(clip), r.resources.now_ms)?;
         let i = fx.animations.len();
         if persistent {
             fx.persistent_slots.insert(i);
@@ -234,7 +234,7 @@ impl Buffs {
         r: &CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let learned = |id| r.skills.skills.get(&id).is_some_and(|s| s.level > 0);
+        let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         if learned(97) {
             self.candy.load(a, r, fx)?;
         }
@@ -257,7 +257,7 @@ impl Buffs {
         if learned(2) && self.particles.is_empty() {
             for n in 1..=2 {
                 self.particles.push((
-                    GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("character/mage/effect/particle/magicaltempoup{n}.ptl"),
                     )?,
@@ -334,8 +334,8 @@ impl Buffs {
             .with_context(|| format!("mage layer missing {name}"))?;
         let e = &mut fx.animations[i];
         e.offset = offset;
-        e.animation.restart(now)?;
-        e.animation.advance(now)?;
+        Rewind(&mut e.animation, now)?;
+        ProcAnimation(&mut e.animation, now)?;
         e.attached = true;
         Ok(())
     }
@@ -440,7 +440,7 @@ impl Buffs {
         }
         if self.last.replace(k).is_some() {
             let s = &r.skills.skills[&29];
-            self.expiry[k] = Some(now.wrapping_add(s.level_data(1, s.level, Some(env))));
+            self.expiry[k] = Some(now.wrapping_add(GetLevelData(s, 1, s.level, Some(env))));
             for i in [k, 4].into_iter().take(if k == 2 { 2 } else { 1 }) {
                 self.mark(fx, i, "activate", now)?;
             }
@@ -479,7 +479,7 @@ impl Buffs {
             self.hide(fx, "aurashield/");
             r.resources.stop_sound_group(5);
             r.common_skills.held_effect = None;
-            if r.skills.skills.get(&37).is_some_and(|s| s.level > 0) {
+            if GetSkillLevel(&r.skills, 37) > 0 {
                 r.skills.start_cool_time(
                     37,
                     CoolTimeRequest {
@@ -518,7 +518,7 @@ impl Buffs {
                     fx.animations[stay].attached = false;
                 } else {
                     fx.animations[light].attached = false;
-                    if (!fx.animations[appear].attached || fx.animations[appear].animation.finished)
+                    if (!fx.animations[appear].attached || IsEnd(&fx.animations[appear].animation))
                         && !fx.animations[stay].attached
                     {
                         fx.animations[appear].attached = false;
@@ -532,11 +532,11 @@ impl Buffs {
             let s = &r.skills.skills[&29];
             let mut changes = vec![];
             if count > 0 {
-                changes.push(ChangeStatus {
-                    kind: 1,
-                    percent: false,
-                    value: s.level_data(count as i32 + 1, s.level, Some(env)) as f32,
-                });
+                changes.push(crate::global::status::CreateChangeStatus(
+                    1,
+                    false,
+                    GetLevelData(s, count as i32 + 1, s.level, Some(env)) as f32,
+                ));
             }
             r.common_skills.replace_changes(29, changes);
         }
@@ -582,7 +582,7 @@ impl Buffs {
         mp: &mut crate::combat::mp::MpState,
         damage: i32,
     ) -> Result<Option<i32>> {
-        if damage <= 0 || !r.controlling || !self.shield {
+        if damage <= 0 || !IsMyControlObject(r) || !self.shield {
             return Ok(None);
         }
         let Some([percent, cost]) = r.common_skills.parameters(37) else {
@@ -595,8 +595,8 @@ impl Buffs {
         let ratio = (cost as f32 * 0.01) / scale;
         let absorbed = (damage as f32 * percent as f32 * 0.01).round() as i32;
         let mut amount = (absorbed as f32 * ratio).round() as i32;
-        if let Some(s) = r.skills.skills.get(&60).filter(|s| s.level > 0) {
-            amount = amount.wrapping_mul(1000 - s.static_data(0, Some(env))) / 1000;
+        if let Some(s) = GetSkill(&r.skills, 60).filter(|s| s.level > 0) {
+            amount = amount.wrapping_mul(1000 - GetIntData(s, 0, Some(env))) / 1000;
         }
         let remaining = if amount > mp.value {
             amount = mp.value.max(0);
@@ -605,7 +605,7 @@ impl Buffs {
             100 - percent
         };
         if amount > 0 {
-            mp.request(mp.value - amount, true, env)?;
+            mp.sendSetMpPacket(mp.value - amount, true, env)?;
             self.struck = true;
         }
         Ok(Some(remaining))

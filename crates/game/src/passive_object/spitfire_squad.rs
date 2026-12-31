@@ -1,4 +1,7 @@
 //! CNCrossShoot 的伤害修正、重复命中计时。附层从不进入碰撞回调。
+use crate::global::attack::SetAttackInfoHitDelayRateDamager;
+use crate::global::animation::GetFrameStartTime;
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackBonusRate};
 use super::*;
 
 pub(super) struct CrossShoot {
@@ -34,16 +37,16 @@ impl CrossShoot {
             .animation
             .as_ref()
             .context("missing CNCrossShoot motion")?;
-        self.next = clock.frame_time_ms(1);
-        self.interval = (clock.frame_time_ms(5) - self.next) / i32::from(self.count);
+        self.next = GetFrameStartTime(clock, 1);
+        self.interval = (GetFrameStartTime(clock, 5) - self.next) / i32::from(self.count);
         object.begin_contact_series(usize::from(self.count));
         self.count -= 1;
         let attack = object
             .attack
             .as_mut()
             .context("missing CNCrossShoot attack")?;
-        attack.hit_scale = self.hit_scale;
-        attack.damage_bonus = object.level;
+        SetAttackInfoHitDelayRateDamager(attack, self.hit_scale);
+        SetCurrentAttackBonusRate(attack, object.level);
         object.hit_effect = Some("character/gunner/effect/animation/hiteffect/updefault.ani");
         Ok(())
     }
@@ -61,7 +64,9 @@ impl PassiveObject {
         let scale = crate::random::interpolate_range(c.close, 1., distance, c.distance) as f32;
         if let Some(a) = self.attack.as_mut() {
             a.damage_bonus = crate::numeric::truncate_i32(
-                f64::from(a.damage_bonus + 100) / f64::from(c.previous) * f64::from(scale) - 100.,
+                f64::from(GetCurrentAttackBonusRate(a) + 100) / f64::from(c.previous)
+                    * f64::from(scale)
+                    - 100.,
             );
             c.previous = scale;
         }

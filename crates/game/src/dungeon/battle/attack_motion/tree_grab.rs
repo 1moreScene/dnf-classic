@@ -1,4 +1,6 @@
 //! 81B170、819C30。树精在命中后保持原地，目标按抓取类别跟随。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::object::{GetDirection, GetState, GetZPos};
 use super::*;
 use crate::character::{
     grab::{HoldShake, Suspension},
@@ -77,7 +79,7 @@ impl Monster {
                 hold: Suspension {
                     origin,
                     position: [x + sign * 350, y - 1, 0],
-                    facing: r.resources.facing,
+                    facing: GetDirection(&r.resources),
                     impulse: Some([200, 200]),
                     shakeable,
                     protect_target: false,
@@ -101,7 +103,9 @@ impl Monster {
                 [283, 185],
                 [313, 0],
             ];
-            let [dx, z] = OFFSETS[self.animation.frame.unwrap_or_default().min(7)];
+            let [dx, z] = OFFSETS[GetAnimationFrameIndex(&self.animation)
+                .unwrap_or_default()
+                .min(7)];
             b.hold.position = [x + sign * dx, y - 1, z];
         }
     }
@@ -126,7 +130,7 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let Some((target, count)) = self.attack_motion.bite else {
-            if self.animation.finished && party.controller {
+            if IsEnd(&self.animation) && party.controller {
                 self.switch(State::Waiting, now)?;
             }
             return Ok(());
@@ -136,7 +140,7 @@ impl Monster {
             .find(|v| {
                 v.runtime.network_identity == Some(target)
                     && !v.runtime.hp.dead
-                    && (v.runtime.position()[2] <= 50 || self.attack_motion.attachment.is_some())
+                    && (GetZPos(&v.runtime) <= 50 || self.attack_motion.attachment.is_some())
             });
         let Some(actor) = actor else {
             if party.controller {
@@ -145,7 +149,7 @@ impl Monster {
             return Ok(());
         };
         self.bind_tree(actor, map);
-        if !self.animation.finished || actor.runtime.action.state != CharacterState::Down {
+        if !IsEnd(&self.animation) || GetState(&actor.runtime.action) != CharacterState::Down {
             return Ok(());
         }
         let binding = self.attack_motion.attachment.as_ref().unwrap();
@@ -157,7 +161,7 @@ impl Monster {
         }
         let [x, y, z] = actor.runtime.position();
         let height = actor.runtime.height;
-        let right = actor.runtime.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&actor.runtime.resources) == MovementDirection::Right;
         let limit = binding.limit;
         let slot = self.attack_motion.extra.unwrap();
         self.native.sounds.push("TRAP_OCTOPUS_TIGHTEN");

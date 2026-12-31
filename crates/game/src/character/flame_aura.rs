@@ -31,7 +31,7 @@ impl Definition {
             radius,
             damage,
             interval,
-            graphic: GraphicSource::load(pvf, "character/fighter/effect/particle/nenmaster.ptl")?,
+            graphic: crate::global::particle::CreateParticleCreater(pvf, "character/fighter/effect/particle/nenmaster.ptl")?,
         }))
     }
 }

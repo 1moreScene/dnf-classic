@@ -1,4 +1,8 @@
 //! 73E260、73E7DB、73EA30、73F59C、74105D、742520…7430BF。每帧只由控制席提交下一状态。
+use crate::global::motion::{GetOppositeDirection, GetVelocity};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetIntData;
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 
 impl Devices {
@@ -47,7 +51,7 @@ impl Devices {
         if self.active == Some(109) && self.stage == 1 {
             self.fusion_children(r, m, w)?;
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         if self.active == Some(105)
@@ -63,7 +67,7 @@ impl Devices {
         let mut events = Vec::new();
         for o in &mut w.instances {
             if o.dead
-                || !o.locally_controlled()
+                || !o.isMyControlObject()
                 || !matches!(o.definition.index, 23047 | 23052 | 23054 | 23056 | 23058)
             {
                 continue;
@@ -126,7 +130,7 @@ impl Devices {
                 .push(ActionOutput::StatusLoop("MEGA_DRILL_LOOP".into(), 28));
         }
         self.drill_work(r, m, e)?;
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             if let Some(o) = w
                 .instances
                 .iter_mut()
@@ -134,19 +138,19 @@ impl Devices {
                 .find(|o| !o.dead && o.definition.index == 23052)
             {
                 o.motion.position = r.position().map(|x| x as f32);
-                o.motion.right = r.resources.facing == MovementDirection::Right;
+                o.motion.right = GetDirection(&r.resources) == MovementDirection::Right;
             }
             return Ok(());
         }
         let s = &r.skills.skills[&104];
         let mut dir = r.resources.input_directions[0];
-        if dir == r.resources.facing.opposite() {
+        if dir == GetOppositeDirection(GetDirection(&r.resources)) {
             dir = MovementDirection::Stopped;
         }
         if self.drive_direction != Some(dir) {
-            let speed = r.physics.axes[0].velocity.abs() as i32;
+            let speed = GetVelocity(&r.physics, 0).abs() as i32;
             if dir == MovementDirection::Stopped {
-                let decel = s.static_data(12, Some(m));
+                let decel = GetIntData(s, 12, Some(m));
                 basic::decelerate(r, 0, speed, decel)?;
                 basic::directions(
                     r,
@@ -159,14 +163,14 @@ impl Devices {
                 use crate::character::{
                     movement::MovementAxisParameters, movement_control::MovementAxisControl,
                 };
-                let start = speed.max(s.static_data(9, Some(m)));
-                let max = s.static_data(10, Some(m));
-                let acceleration = s.static_data(11, Some(m));
+                let start = speed.max(GetIntData(s, 9, Some(m)));
+                let max = GetIntData(s, 10, Some(m));
+                let acceleration = GetIntData(s, 11, Some(m));
                 let duration = (max - start)
                     .wrapping_mul(1000)
                     .checked_div(acceleration)
                     .context("invalid drill acceleration")?;
-                r.movement.set_axis_parameters(
+                r.movement.SetStaticMoveInfo(
                     0,
                     MovementAxisControl {
                         parameters: MovementAxisParameters {
@@ -201,8 +205,13 @@ impl Devices {
         if stop && !self.ended {
             self.ended = true;
             self.drill_end(r, m, w, pos)?;
-            r.queue
-                .request(CharacterState::Damage, vec![4, 0, 0, 0, 20], 0, true, false);
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::Damage,
+                vec![4, 0, 0, 0, 20],
+                0,
+                true,
+            );
         }
         Ok(())
     }
@@ -228,12 +237,16 @@ impl Devices {
                 } else {
                     Vec::new()
                 };
-                r.queue
-                    .request(CharacterState::for_job(next), args, 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::for_job(next),
+                    args,
+                    0,
+                    true,
+                );
             }
         } else if elapsed >= 1000 {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
     }
 
@@ -249,9 +262,14 @@ impl Devices {
         if elapsed >= FUSION_ENDS[self.fusion] {
             if self.fusion + 1 < FUSION_ENDS.len() {
                 self.fusion_stage(r, m, e, w, self.fusion + 1)?;
-            } else if r.controlling {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            } else if IsMyControlObject(r) {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
         }
         Ok(())
@@ -277,7 +295,7 @@ impl Devices {
                     }
                 }
             }
-            if r.controlling {
+            if IsMyControlObject(r) {
                 for o in &mut w.instances {
                     if !o.dead && matches!(o.definition.index, 23052 | 23054 | 23056) {
                         o.destroy()?;
@@ -286,12 +304,12 @@ impl Devices {
             }
         }
         let Some(id) = self.active else { return Ok(()) };
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let elapsed = ChargeTime::elapsed(&r.resources);
-        if id == 104 && r.action.state == CharacterState::Casting {
-            if r.controlling
+        if id == 104 && GetState(&r.action) == CharacterState::Casting {
+            if IsMyControlObject(r)
                 && r.casting
                     .is_some_and(|c| c.skill == 104 && c.phase == CastingPhase::Casting)
             {
@@ -299,7 +317,7 @@ impl Devices {
             }
             return Ok(());
         }
-        let Some(state) = r.action.state.job::<MageState>() else {
+        let Some(state) = GetState(&r.action).job::<MageState>() else {
             return Ok(());
         };
         if state == MegaDrill {
@@ -308,17 +326,22 @@ impl Devices {
         if state == FusionCraft && self.stage == 1 {
             return self.craft(r, m, e, w, elapsed);
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let mut args = None;
         match state {
             AntiGravityStarter => match self.stage {
                 0 | 1 if elapsed >= self.duration => args = Some(vec![self.stage + 1]),
-                2 => args = Some(vec![3, r.skills.skills[&103].static_data(6, Some(m))]),
+                2 => args = Some(vec![3, GetIntData(&r.skills.skills[&103], 6, Some(m))]),
                 3 if elapsed >= self.duration => {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
                 }
                 _ => {}
             },
@@ -365,11 +388,21 @@ impl Devices {
                         }
                     }
                 } else if state == HeatingFurnace {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
                 } else {
-                    r.queue
-                        .request(CharacterState::Damage, vec![4, 0, 0, 0, 20], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Damage,
+                        vec![4, 0, 0, 0, 20],
+                        0,
+                        true,
+                    );
                 }
             }
             FusionCraft
@@ -383,7 +416,7 @@ impl Devices {
             _ => {}
         }
         if let Some(args) = args {
-            r.queue.request(r.action.state, args, 1, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), args, 1, true);
         }
         Ok(())
     }

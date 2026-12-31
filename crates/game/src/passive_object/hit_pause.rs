@@ -1,4 +1,5 @@
 //! 4AA6D0 → 4F9350 的攻击方部分暂停，由物件自身持有，与发射者和受击者分开。
+use crate::global::animation::IsPause;
 use super::{PassiveObject, factory::Class};
 use crate::character::damage::HitPause;
 use anyhow::Result;
@@ -26,7 +27,7 @@ impl PassiveObject {
         }
         let Some(attack) = &self.attack else { return };
         if let Some(pause) = HitPause::extend(self.hit_pause, self.last, attack.hit_integer, || {
-            self.animation.as_ref().is_some_and(|a| a.is_paused())
+            self.animation.as_ref().is_some_and(|a| IsPause(a))
         }) {
             self.hit_pause = Some(pause);
         }

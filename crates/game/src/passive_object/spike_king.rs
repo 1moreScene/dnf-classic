@@ -19,9 +19,7 @@ impl Clips {
         owner: &str,
         doc: &PassiveObjectDocument,
     ) -> Result<Box<Self>> {
-        let particle = ParticleDocument::parse_for_playback(
-            &pvf.read("passiveobject/monster/spikeking/particle/laser.ptl")?,
-        )?;
+        let particle = crate::global::particle::GetParticleInfo(pvf, "passiveobject/monster/spikeking/particle/laser.ptl")?;
         let mut beams = Vec::new();
         for (i, path) in [
             "passiveobject/monster/spikeking/animation/fire.ani",
@@ -77,7 +75,7 @@ impl PassiveObject {
             let start = [x + if right { -55 } else { 55 }, y, z + 25];
             let mut beams = Vec::with_capacity(clips.beams.len());
             for (i, (body, tile)) in clips.beams.iter().enumerate() {
-                let mut graphic = body.independent(now, start, right)?;
+                let mut graphic = body.CreateDrawOnlyObject(now, start, right)?;
                 let phase = clips.particle.axes[2].second[0] * i as i32 / 4;
                 let mut motion = ParticleMotion::new(
                     crate::particle::Spawn {

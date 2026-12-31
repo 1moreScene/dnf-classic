@@ -1,7 +1,7 @@
 //! 7F3840、7F3940、7F4620。精灵王的计数、原槽选择及被吸收精灵的状态 22。
+use crate::global::animation::ProcAnimation;
 use super::super::*;
-use crate::character::equipment_effects::{Restore, planar_distance};
-use dnf_pvf::equipment::ChangeStatus;
+use crate::character::equipment_effects::Restore;
 
 #[derive(Default)]
 pub(in crate::dungeon::battle) struct King {
@@ -38,7 +38,7 @@ impl Monster {
             }
             own += i32::from(m.master() == self.master());
             // 7F3907 传一，等距时保留先登记的对象。7F47D8 在选出以后才检查距离。
-            let distance = planar_distance(self.position(), m.position());
+            let distance = crate::global::motion::GetDistanceObject(self.position(), m.position(), true);
             if distance < best {
                 best = distance;
                 closest = Some(m.identity())
@@ -120,11 +120,11 @@ impl Monster {
         let changes = [0, 3, 10, 11]
             .into_iter()
             .enumerate()
-            .map(|(i, kind)| ChangeStatus {
+            .map(|(i, kind)| crate::global::status::CreateChangeStatus(
                 kind,
-                percent: true,
-                value: (s.ints[i + col] * factor) as f32,
-            })
+                true,
+                (s.ints[i + col] * factor) as f32,
+            ))
             .collect();
         let duration = if absorb { s.ints[14] } else { 0 };
         if absorb {
@@ -214,7 +214,7 @@ impl Monster {
             }
             return Ok(());
         }
-        self.animation.advance(now)?;
+        ProcAnimation(&mut self.animation, now)?;
         self.advance_layers(&[], now)
     }
 }

@@ -1,4 +1,10 @@
 //! 78EAFC、797EDE。崩山击以准备动作时间决定第二段参数，落地血气另由 63 决定。
+use crate::global::animation::{GetFrameStartTime, IsEnd};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
+use crate::global::skill::GetIntData;
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::action_entry::ActionEntryEnvironment,
@@ -26,7 +32,7 @@ pub(super) struct HopSmash {
 }
 /// 43F720 与其他职业动作使用同样的取整。
 fn linear(a: i32, b: i32, n: i32, total: i32) -> i32 {
-    truncate_i32(interpolate_range(a as f32, b as f32, n, total))
+    GetUniformVelocity(a as f32, b as f32, n, total)
 }
 impl HopSmash {
     /// 崩山击的起跳距离依据主体动画的进度，不能改用墙钟或普通状态计时器。
@@ -51,16 +57,16 @@ impl HopSmash {
             let elapsed = m.frame_start_ms + m.frame_elapsed_ms();
             let [a, b] = self.range;
             if !down || elapsed >= b {
-                queue.request(
+                AddSetStatePacketActiveObject(
+                    queue,
                     c.state,
                     vec![1, linear(0, 100, elapsed - a, b - a)],
                     0,
                     true,
-                    false,
                 );
             }
-        } else if m.finished {
-            queue.request(Action::Standing, vec![], 0, true, false);
+        } else if IsEnd(m) {
+            AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
         }
         Ok(true)
     }
@@ -90,11 +96,11 @@ impl Techniques {
         next: Action,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.action.state.job::<State>() == Some(State::HopSmash)
+        if GetState(&r.action).job::<State>() == Some(State::HopSmash)
             && self.hop.power.is_some()
             && next == Action::Standing
         {
-            let duration = r.skills.skills[&ID].static_data(10, Some(modifier));
+            let duration = GetIntData(&r.skills.skills[&ID], 10, Some(modifier));
             r.start_defense_event(
                 crate::character::runtime::DefenseEvent::DisableDamageBox,
                 duration,
@@ -133,7 +139,7 @@ impl Techniques {
         let percent = v.percent(ID, 0);
         let mut factor = 1.;
         let attack = if let Some(n) = power {
-            hop.start = r.position()[0];
+            hop.start = GetXPos(r);
             hop.distance = linear(v.fixed(ID, 2), v.fixed(ID, 3), n, 100);
             hop.height = linear(v.fixed(ID, 4), v.fixed(ID, 5), n, 100);
             factor = interpolate_range(
@@ -153,7 +159,7 @@ impl Techniques {
         r.action.current_attack_skill = ID;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
-        r.action.set_gravity(
+        r.action.SetZAccel(
             if power.is_some() {
                 GravityMode::Explicit
             } else {
@@ -163,7 +169,7 @@ impl Techniques {
             &mut r.physics,
             &mut r.resources,
         )?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [if power.is_some() { 2 } else { 0 }; 2],
             [1000; 2],
             [factor; 2],
@@ -171,7 +177,7 @@ impl Techniques {
             &mut r.resources,
         )?;
         if power.is_some() {
-            r.resources.motions.attack.damage_bonus = percent - 100;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, percent - 100);
         }
         basic::finish_motion(
             r,
@@ -184,14 +190,14 @@ impl Techniques {
         )?;
         if power.is_some() {
             let m = r.resources.current_motion().unwrap().1;
-            let a = m.frame_time_ms(3);
-            hop.interval = (m.frame_time_ms(5) - a) / (hop.resets + 1);
+            let a = GetFrameStartTime(m, 3);
+            hop.interval = (GetFrameStartTime(m, 5) - a) / (hop.resets + 1);
             hop.next = a + hop.interval;
             r.resources.weapon_attack(0, 2);
             for (i, name) in LAYERS.iter().enumerate() {
                 self.attach(&r.resources, fx, name, i as i32 + 1, [0; 2])?;
                 let layer = &mut fx.animations[self.layers[*name]];
-                layer.animation.image_rate = Some([if kind == GreatSword { 1.2 } else { 1. }, 1.]);
+                layer.animation.setImageRate([if kind == GreatSword { 1.2 } else { 1. }, 1.]);
             }
         }
         self.hop = hop;
@@ -207,13 +213,13 @@ impl Techniques {
         objects: &[PassiveObjectCollision],
     ) -> Result<()> {
         let h = &mut self.hop;
-        if r.action.state.job::<State>() != Some(State::HopSmash) || h.power.is_none() {
+        if GetState(&r.action).job::<State>() != Some(State::HopSmash) || h.power.is_none() {
             return Ok(());
         }
         let m = r.resources.current_motion().context("missing hop body")?.1;
         let t = m.frame_start_ms + m.frame_elapsed_ms();
-        let (a, b) = (m.frame_time_ms(2), m.frame_time_ms(4));
-        let right = r.resources.facing == Direction::Right;
+        let (a, b) = (GetFrameStartTime(m, 2), GetFrameStartTime(m, 4));
+        let right = GetDirection(&r.resources) == Direction::Right;
         if !h.landed {
             if t < b {
                 let mid = truncate_i32(f64::from(h.distance) * f64::from(0.8f32));
@@ -247,7 +253,7 @@ impl Techniques {
                 world
                     .outputs
                     .push((0, r.position(), right, crate::action::Command::Shake(shake)));
-                if r.controlling
+                if IsMyControlObject(r)
                     && let Some((parameter, data)) = h.blood(&mut Values {
                         skills: &r.skills,
                         modifier,
@@ -295,12 +301,15 @@ impl Techniques {
             h.next += h.interval;
             if h.done == h.resets {
                 r.resources.install_attack_info(Some(self.attacks[&26]))?;
-                r.resources.motions.attack.damage_bonus = Values {
-                    skills: &r.skills,
-                    modifier,
-                }
-                .percent(ID, 0)
-                    - 100;
+                SetCurrentAttackBonusRate(
+                    &mut r.resources.motions.attack,
+                    Values {
+                        skills: &r.skills,
+                        modifier,
+                    }
+                    .percent(ID, 0)
+                        - 100,
+                );
                 r.resources.weapon_attack(0, 2);
             } else {
                 r.resources.motions.hit_history.reset_for_attack();
@@ -319,14 +328,14 @@ impl Techniques {
         now: i32,
     ) -> Result<bool> {
         let p = StationaryObjectPacket::<16>::decode_body(body)?;
-        if r.controlling
+        if IsMyControlObject(r)
             || self.hop.received
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || !p.direction.horizontal()
-            || r.action.state.job::<State>() != Some(State::HopSmash)
+            || GetState(&r.action).job::<State>() != Some(State::HopSmash)
             || world
                 .instances
                 .iter()

@@ -66,7 +66,7 @@ fn main() -> Result<()> {
         results.push(match query {
             Query::CharacterBindings { frames } => {
                 let mut checker = CNCommandChecker::new(0..9);
-                let bindings = CharacterCommandBindings::register(&mut checker);
+                let bindings = CharacterCommandBindings::initCommandChecker(&mut checker);
                 let declarations = checker.commands.clone();
                 let mut trace = Vec::new();
                 for frame in frames {
@@ -77,12 +77,12 @@ fn main() -> Result<()> {
             }
             Query::StateQueue { object_flags, enabled, initial, operations } => {
                 let mut queue = StateRequestQueue::new(object_flags);
-                queue.enabled = enabled;
+                queue.setEnableChangeState(enabled);
                 queue.pending = initial;
                 let mut trace = Vec::new();
                 for op in operations {
                     let accepted = match op {
-                        StateOperation::Request { state, arguments, priority, controlling, force } => Some(queue.request(dnf_game::character::state::CharacterState::from_native(i32::from(state)), arguments, priority, controlling, force)),
+                        StateOperation::Request { state, arguments, priority, controlling, force } => Some(queue.addSetStatePacket(dnf_game::character::state::CharacterState::from_native(i32::from(state)), arguments, priority, controlling, force)),
                         StateOperation::Sent => { queue.mark_sent(); None },
                         StateOperation::Acknowledge { state } => { queue.acknowledge(dnf_game::character::state::CharacterState::from_native(i32::from(state))); None },
                     };

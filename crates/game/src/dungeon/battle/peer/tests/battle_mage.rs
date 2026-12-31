@@ -169,7 +169,7 @@ fn spear_contact(hp: i32) -> Result<()> {
     let m = &mut battle.monsters[0];
     m.animation.advance(0)?;
     m.hp = hp;
-    m.grab_disabled = true;
+    crate::global::state::SetGrabable(&mut m.grab_disabled, false);
     assert!(!m.eligible_for_grab() && m.has_damage_box());
     p.receive_state(&StateRequest {
         state: CharacterState::for_job(MageState::DragonSpear),
@@ -177,7 +177,7 @@ fn spear_contact(hp: i32) -> Result<()> {
         priority: 1,
         sent: true,
     })?;
-    let packet = hit::contact_packet(
+    let packet = crate::global::network::SendHitObjectPacket(
         &mut p,
         [0x111, 11],
         m.identity(),

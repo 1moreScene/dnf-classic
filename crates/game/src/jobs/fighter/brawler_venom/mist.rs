@@ -1,4 +1,8 @@
 //! 6E3BDD 和 652AD0。十条抛撒动画、范围判定、十五个独立爆炸分别登记。
+use crate::global::animation::{GetCurrentFrameIndex, ProcAnimation, Rewind, SetfRotateAngle};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
 use crate::{
     character::{action_effects::FlashScreen, equipment_effects::object_in_range},
@@ -131,24 +135,17 @@ pub(super) struct Mist {
 
 /// 4A6CE0 与 C5C294。抛撒按地图纵轴换算，爆炸波传播采用等比例的两轴。
 fn distance(a: [i32; 3], b: [i32; 3], equal: bool) -> i32 {
-    let dx = a[0] - b[0];
-    let y = a[1] - a[2] - (b[1] - b[2]);
-    let dy = if equal {
-        y
-    } else {
-        truncate_i32(f64::from(y) / (29. * f64::from(0.01f32)))
-    };
-    truncate_i32(f64::from(dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))).sqrt())
+    crate::global::motion::GetDistance([a[0], a[1] - a[2]], [b[0], b[1] - b[2]], equal)
 }
 
 /// 6FCD80 只改本实例前两帧时长，AD9BC0 从新时刻启动。
 fn delays(a: &mut crate::animation::CNRDAnimation, now: i32, delays: [i32; 2]) -> Result<()> {
     let frames = &mut Arc::make_mut(&mut a.clip).frames;
     for (f, delay) in frames.iter_mut().zip(delays) {
-        f.delay_ms = delay;
+        crate::global::animation::SetFrameDelayTime(f, delay);
     }
-    a.restart(now)?;
-    a.advance(now)?;
+    Rewind(a, now)?;
+    ProcAnimation(a, now)?;
     Ok(())
 }
 
@@ -199,7 +196,7 @@ impl Mist {
             a.detonated.is_none()
                 && (1300..=a.duration - 1000).contains(&r.resources.now_ms.wrapping_sub(a.start))
                 && a.field.contains(r.position())
-                && w.instances.iter().any(|o| o.id == a.id && !o.dead)
+                && crate::global::object::IsExistObject(w, a.id)
         })
     }
 
@@ -210,10 +207,7 @@ impl Mist {
         m: &mut SkillModifierChain,
         e: &ActionEntryRequest,
     ) -> Result<usize> {
-        let s = r
-            .skills
-            .skills
-            .get(&MIST)
+        let s = GetSkill(&r.skills, MIST)
             .filter(|s| s.level > 0)
             .context("unlearned PoisonMist")?;
         ensure!(e.arguments.is_empty(), "invalid PoisonMist arguments");
@@ -224,7 +218,7 @@ impl Mist {
         } else {
             let a = self.active.as_mut().context("missing PoisonMistArea")?;
             ensure!(a.detonated.is_none(), "duplicate PoisonMist explosion");
-            a.hits = HitGroup::limited(s.static_data(2, Some(m)));
+            a.hits = HitGroup::limited(GetIntData(s, 2, Some(m)));
             Ok(27)
         }
     }
@@ -237,22 +231,24 @@ impl Mist {
         m: &mut SkillModifierChain,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let [x, y, z] = r.position();
-        let scale = r.skills.skills[&MIST].static_data(0, Some(m)) as f32 * (1. / 460.);
+        let scale = GetIntData(&r.skills.skills[&MIST], 0, Some(m)) as f32 * (1. / 460.);
         let adjust = |n: i32| truncate_i32(f64::from(n) * f64::from(scale));
         let px = |n: i32| x + if right { adjust(n) } else { -adjust(n) };
         for (i, ([sx, sy, sz], [dx, dy])) in SOURCE.into_iter().zip(DEST).enumerate() {
             let from = [px(sx), y + adjust(sy), (z + sz).max(30)];
             let to = [px(dx), y + adjust(dy), 0];
-            let mut a = self.air.independent(now, from, right)?;
+            let mut a = self.air.CreateDrawOnlyObject(now, from, right)?;
             let duration = (distance(from, to, false) / 2).min(300);
             let tail = duration.min(a.animation.clip.frames[1].delay_ms);
             delays(&mut a.animation, now, [duration - tail, tail])?;
             a.scale =
                 interpolate_range(1., 2., (self.smoke.random.next_value() % 100) as i32, 99) as f32;
-            a.animation.rotation =
-                -((to[1] - from[1] + from[2]) as f32).atan2((to[0] - from[0]) as f32);
+            SetfRotateAngle(
+                &mut a.animation,
+                -crate::global::math::Atan2((to[1] - from[1] + from[2]) as f32, (to[0] - from[0]) as f32),
+            );
             self.drops.push(Drop {
                 registration: a.registration,
                 start: now,
@@ -276,7 +272,7 @@ impl Mist {
             let age = now.wrapping_sub(d.start);
             if age >= d.duration {
                 w.effects.retain(|a| a.registration != d.registration);
-                let mut land = self.land.independent(now, d.to, d.right)?;
+                let mut land = self.land.CreateDrawOnlyObject(now, d.to, d.right)?;
                 land.scale = d.scale;
                 let first = land.animation.clip.frames[0].delay_ms;
                 let second = land.animation.clip.frames[1].delay_ms + 300 - d.duration
@@ -292,12 +288,7 @@ impl Mist {
                 .find(|a| a.registration == d.registration)
             {
                 a.position = std::array::from_fn(|k| {
-                    truncate_i32(interpolate_range(
-                        d.from[k] as f32,
-                        d.to[k] as f32,
-                        age,
-                        d.duration,
-                    ))
+                    GetUniformVelocity(d.from[k] as f32, d.to[k] as f32, age, d.duration)
                 });
             }
         }
@@ -310,7 +301,7 @@ impl Mist {
     fn position(&self, r: &CharacterRuntime) -> [i32; 3] {
         let [x, y, _] = r.position();
         [
-            x + if r.resources.facing == Direction::Right {
+            x + if GetDirection(&r.resources) == Direction::Right {
                 self.offset
             } else {
                 -self.offset
@@ -330,23 +321,23 @@ impl Mist {
         received: Option<&[u8]>,
     ) -> Result<bool> {
         if self.created
-            || r.action.state.job::<State>() != Some(State::PoisonMist)
-            || p.direction.initial_right() != (r.resources.facing == Direction::Right)
+            || GetState(&r.action).job::<State>() != Some(State::PoisonMist)
+            || p.direction.initial_right() != (GetDirection(&r.resources) == Direction::Right)
             || p.position.map(i32::from) != self.position(r)
         {
             return Ok(false);
         }
         let s = &r.skills.skills[&MIST];
-        if s.level_data(1, s.level, Some(m)) != p.parameter {
+        if GetLevelData(s, 1, s.level, Some(m)) != p.parameter {
             return Ok(false);
         }
-        let radius = s.static_data(0, Some(m)) / 2;
-        let height = s.static_data(1, Some(m));
-        let level = s.level_data(0, s.level, Some(m));
-        let duration = s.level_data(3, s.level, Some(m));
-        let base = s.level_data(4, s.level, Some(m));
+        let radius = GetIntData(s, 0, Some(m)) / 2;
+        let height = GetIntData(s, 1, Some(m));
+        let level = GetLevelData(s, 0, s.level, Some(m));
+        let duration = GetLevelData(s, 3, s.level, Some(m));
+        let base = GetLevelData(s, 4, s.level, Some(m));
         let power = poison_damage(r, m, base);
-        let damage = s.fixed_damage(2, Some(m));
+        let damage = GetPower(s, 2, Some(m));
         let mut bytes = Vec::with_capacity(18);
         for n in [radius, height, level] {
             bytes.extend((n as u16).to_le_bytes());
@@ -396,7 +387,7 @@ impl Mist {
         r: &mut CharacterRuntime,
         w: &mut ObjectWorld,
     ) -> Result<bool> {
-        if r.action.state.job::<State>() != Some(State::PoisonMistExplosion) {
+        if GetState(&r.action).job::<State>() != Some(State::PoisonMistExplosion) {
             return Ok(false);
         }
         let Some(a) = self.active.as_mut().filter(|a| a.detonated.is_none()) else {
@@ -408,7 +399,7 @@ impl Mist {
         a.hits.observe_departures(w);
         let [x, y, _] = r.position();
         let center = [
-            x + if r.resources.facing == Direction::Right {
+            x + if GetDirection(&r.resources) == Direction::Right {
                 36
             } else {
                 -36
@@ -469,13 +460,13 @@ impl Mist {
             99,
         ) as f32;
         if let Some(animation) = &mut o.animation {
-            animation.rotation = angle;
+            SetfRotateAngle(animation, angle);
         }
         if quality == 0 {
             o.attached.clear();
         }
         for layer in &mut o.attached {
-            layer.clock.rotation = angle;
+            SetfRotateAngle(&mut layer.clock, angle);
         }
         o.attack
             .as_mut()
@@ -518,7 +509,7 @@ impl Mist {
         };
         a.field.source = o.local_identity();
         let age = now.wrapping_sub(a.start);
-        if age >= 1300 && age <= a.duration - 1000 && a.trigger.check(age) {
+        if age >= 1300 && age <= a.duration - 1000 && a.trigger.isOnEvent(age) {
             self.pulse.set(Some(a.field.clone()));
         }
         if a.detonated.is_none() {
@@ -548,7 +539,7 @@ impl Mist {
                 self.smoke.fade_air(now);
             }
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             while let Some(a) = &self.active
                 && let Some(b) = a.pending.iter().find(|b| age >= b.at)
             {
@@ -584,26 +575,26 @@ impl Mist {
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        let cast = r.action.state.job::<State>() == Some(State::PoisonMist);
-        if !self.fired && body.frame >= 2 {
+        let cast = GetState(&r.action).job::<State>() == Some(State::PoisonMist);
+        if !self.fired && GetCurrentFrameIndex(&body) >= 2 {
             self.fired = true;
             if cast {
                 self.scatter(r, w, m)?;
-                if r.controlling {
+                if IsMyControlObject(r) {
                     let s = &r.skills.skills[&MIST];
                     let p = packet(
                         r,
                         AREA,
-                        s.level_data(1, s.level, Some(m)),
+                        GetLevelData(s, 1, s.level, Some(m)),
                         self.position(r),
-                        r.resources.facing == Direction::Right,
+                        GetDirection(&r.resources) == Direction::Right,
                     );
                     ensure!(
                         self.create(r, w, m, p, None)?,
                         "invalid local PoisonMist area"
                     );
                 }
-            } else if r.controlling && self.detonate(r, w)? {
+            } else if IsMyControlObject(r) && self.detonate(r, w)? {
                 self.notice = r.network_identity.map(|identity| SkillEffectPacket {
                     identity,
                     skill: MIST as u8,

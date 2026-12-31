@@ -5,7 +5,7 @@
 - 只核对 Citris-60。下表的虚拟地址取自 `raw-exe/DNF.exe`，SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`。
 - 下载目录中 `Citris60-1.1.0-full/Citris-60/Script.pvf` 的 SHA-256 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。取证时 `dnf-client/Script.pvf` 的 SHA-256 为 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。三个 SKL、五个 OBJ 分别逐文件比较。
 - `源码/Citris60-Server-src-20261206.zip` 内 `Citris60-Server/src/Citris60.Server/Net/PeerRelayServer.cs` 与仓库 references 下同名源码 SHA-256 均为 `d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13`。375–455 行的中继负责消息转发，此处没有技能伤害计算。中继源码不能证明接收端的物件表现。
-- 实现入口在 `crates/game/src/jobs/gunner/spitfire_tactical.rs` 与 `crates/game/src/passive_object/spitfire_tactical.rs` 及各自同名目录。角色头部、命令、投掷动作、伤害类型覆盖、技能使用、物件身份、定点物件创建、命中和销毁共用现有公共接口。
+- 实现入口在 `crates/game/src/jobs/gunner/spitfire/mod.rs` 与 `crates/game/src/passive_object/spitfire_tactical.rs` 及对应的技能子目录。角色头部、命令、投掷动作、伤害类型覆盖、技能使用、物件身份、定点物件创建、命中和销毁共用现有公共接口。
 - `.venv/bin/python tests/test_gunner_spitfire_tactical.py -v` 从原始 LST、SKL、PE 节地址和用户源码包复核。它运行 610710 的工厂注册并检查下列 vtable 槽、直调及两个 PVF 中的脚本。另执行 7182F2、70A898、718770、6FFB62 四个原版片段，在公共取列和场景接口注入两个模式的 1、6、20 级输入。第 6 级改变各列，核对 4FA3A0 与 +2CC 前的栈参数及完整尾部。C4 的五种类别输入分别覆盖地狱怪物、绿名、领主、重甲和普通目标，包含类别重叠时的优先级与四种附着偏移。游戏单测筛选 `spitfire_tactical`，覆盖真实技能修改、输入、物件和两席消息。
 
 ## 学习、数值与输入

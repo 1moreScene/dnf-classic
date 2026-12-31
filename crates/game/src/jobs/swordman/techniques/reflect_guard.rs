@@ -1,4 +1,6 @@
 //! 79031D、79AFC1、78B6F4 鬼印珠从已有印取得数量，出手后独立飞行。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetCastTime;
 use super::*;
 use crate::passive_object::{StationaryCreation, reflect_guard::Explosion};
 use dnf_protocol::peer::{PassiveObjectPacket, StraightParticle};
@@ -55,11 +57,11 @@ impl Techniques {
             "invalid reflect guard"
         );
         let now = r.resources.now_ms;
-        let ms = r.skills.skills[&2].casting_time(modifier);
+        let ms = GetCastTime(&r.skills.skills[&2], modifier);
         basic::begin_extra(r, 46, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         basic::finish_motion(
             r,
@@ -101,7 +103,7 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         objects: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::ReflectGuard) {
+        if GetState(&r.action).job::<State>() != Some(State::ReflectGuard) {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -127,7 +129,7 @@ impl Techniques {
             self.bead.sound = true;
             r.resources.play("GHOST_BALL");
             r.resources.play("SM_RETURN_DISK");
-            if r.controlling {
+            if IsMyControlObject(r) {
                 self.bead
                     .spawn(r, objects, &self.objects, modifier, None, now)?;
             }
@@ -149,7 +151,7 @@ impl ReflectGuard {
     ) -> Result<bool> {
         if self.emitted
             || (peer.is_none() && self.count <= 0)
-            || r.action.state.job::<State>() != Some(State::ReflectGuard)
+            || GetState(&r.action).job::<State>() != Some(State::ReflectGuard)
         {
             return Ok(false);
         }
@@ -182,7 +184,7 @@ impl ReflectGuard {
             v.fixed(2, 3) * scale / 1000,
         ];
         let data = values.map(|x| (x as u16).to_le_bytes()).concat();
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
         position[0] += if right { 150 } else { -150 };
         position[2] += 68;
@@ -198,7 +200,7 @@ impl ReflectGuard {
             alpha: doc.transparency.unwrap_or([100; 2]).map(|x| x as u8),
         };
         let identity = if let Some((p, seat)) = peer {
-            if r.controlling
+            if IsMyControlObject(r)
                 || Some(p.owner) != r.network_identity
                 || p.secondary != [u16::MAX, 0]
                 || p.identity[0] != passive_network(seat)
@@ -284,7 +286,7 @@ impl Techniques {
         now: i32,
     ) -> Result<bool> {
         let p = StationaryObjectPacket::<4>::decode_body(body)?;
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX

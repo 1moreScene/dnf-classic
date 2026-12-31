@@ -1,4 +1,5 @@
 //! 78584E 的角色命中回调及 780FC0 的延迟攻击对象。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 use crate::{attack::AttackInfo, collision::CollisionBox, passive_object::StationaryCreation};
 use dnf_protocol::peer::DualSwordHitPacket;
@@ -22,16 +23,16 @@ impl Techniques {
         contact: CollisionBox,
     ) -> Result<()> {
         // 78592D 只在状态八的普通子状态使用，不影响里鬼和上挑。
-        let bleeding = if self.frenzy_combo && r.action.state == Action::NormalAttack {
+        let bleeding = if self.frenzy_combo && GetState(&r.action) == Action::NormalAttack {
             let mut v = Values { skills:&r.skills, modifier };
             let level = v.level(76,6) + if v.rank(90)>0 {v.level(90,0)} else {0};
             Some(((v.level(76,5) as f32 * 0.1).to_bits(),level as u16,v.level(76,7),v.level(76,8)))
         } else {None};
-        let direction = match (r.action.state, r.action.current_attack_skill, kind) {
+        let direction = match (GetState(&r.action), r.action.getCurrentSkillIndex(), kind) {
             (Action::NormalAttack, _, _) if bleeding.is_some() => *[1,1,2,1]
-                .get(r.action.attack_index as usize).context("invalid frenzy combo")?,
+                .get(r.action.getAttackIndex() as usize).context("invalid frenzy combo")?,
             (Action::NormalAttack, 67, LightSword) => *[1, 2, 1]
-                .get(r.action.attack_index as usize)
+                .get(r.action.getAttackIndex() as usize)
                 .context("invalid dual combo")?,
             (Action::JumpAttack, 17, Katana) if self.katana => u8::from(self.airborne != Some(1)),
             (state, 72, _)
@@ -46,12 +47,12 @@ impl Techniques {
             target,
             direction,
             bleeding,
-            delay: if bleeding.is_some() {70} else if r.action.current_attack_skill == 72 {
+            delay: if bleeding.is_some() {70} else if r.action.getCurrentSkillIndex() == 72 {
                 200
             } else {
                 50
             },
-            follow_owner: r.action.current_attack_skill == 72,
+            follow_owner: r.action.getCurrentSkillIndex() == 72,
             center: contact.center().map(|v| v as u16),
         };
         let point = if packet.follow_owner {
@@ -80,7 +81,7 @@ impl Techniques {
         point: [i32; 3],
     ) -> Result<()> {
         let attack = r.resources.motions.attack.clone();
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             // 本项目的首击 13 先于下一轮 15、1A 交付，保存这一击的副本来校验归属和参数。
             self.dual
                 .observed
@@ -102,7 +103,7 @@ impl Techniques {
             .context("missing dual object")?
             .clone();
         let pos = r.position();
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let id =
             objects.create_at_level(def, pos.map(|v| v as f32), right, r.resources.now_ms, 0)?;
         self.dual.object = Some(id);

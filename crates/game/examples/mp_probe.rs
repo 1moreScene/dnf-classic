@@ -32,7 +32,7 @@ impl MpEnvironment for Environment {
         self.dead
     }
     /// 最大值每次读取均记录，不将原第二次读取优化成旧快照。
-    fn maximum_mp(&mut self) -> i32 {
+    fn getMpMax(&mut self) -> i32 {
         self.calls.push(serde_json::json!(["maximum"]));
         let value = self.maximum_mp[self.max_index.min(self.maximum_mp.len() - 1)];
         self.max_index += 1;
@@ -94,7 +94,7 @@ fn main() -> Result<()> {
         let mut trace=Vec::new();
         for operation in case.operations {
             match operation {
-                Operation::Request{value,immediate}=>{case.state.request(value,immediate,&mut case.environment)?;},
+                Operation::Request{value,immediate}=>{case.state.sendSetMpPacket(value,immediate,&mut case.environment)?;},
                 Operation::Assign{value,reset_synchronization}=>{case.state.assign(value,reset_synchronization,&mut case.environment);},
                 Operation::Flush{now_ms}=>{case.environment.actor_elapsed_ms=now_ms;case.state.flush(&mut case.environment)?;},
             }

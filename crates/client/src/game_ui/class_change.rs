@@ -1,4 +1,5 @@
 //! 9ED600 按城镇角色的职业变化类型创建 58 号窗口。展示数据不参与技能结算。
+use crate::global::window::OpenPopupWindow;
 use super::{GameUi, IRDWindow, WindowKind, skill_level, window};
 use crate::{
     assets::Assets,
@@ -262,8 +263,9 @@ impl GameUi {
         assets.mount("class-change-resources.json")?;
         let result = CNRDClassChangeWindow::read(assets, job, growth)?;
         let [cols, rows] = result.cells();
-        self.manager.open(
-            WindowKind::Popup(58),
+        OpenPopupWindow(
+            &mut self.manager,
+            58,
             [(640 - cols * 12) / 2, (480 - rows * 13) / 2],
         )?;
         self.class_change = Some(result);

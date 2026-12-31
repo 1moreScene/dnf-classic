@@ -1,4 +1,5 @@
 //! CNCrimeBuffaloArtifacter 的下一根符文、尖叫回调和 CNRuneGhost 的附身。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::character::temporary_equipment::TemporaryEquipment;
 use crate::passive_object::{EffectClip, ObjectDefinition, ObjectSpawn};
@@ -213,7 +214,7 @@ impl Monster {
         let Some(Parameters::Ghost { die, .. }) = self.data.rune.as_deref() else {
             return Ok(false);
         };
-        let effect = die.independent(now, self.position(), self.right)?;
+        let effect = die.CreateDrawOnlyObject(now, self.position(), self.right)?;
         self.rune.as_mut().unwrap().target = Some(id);
         self.assign_act_hp(0, now)?;
         self.objects.effects.push(effect);
@@ -350,7 +351,7 @@ impl Battle {
                     .map(|a| &mut a.player)
             };
             if let Some(p) = character {
-                if p.runtime.controlling && !p.runtime.hp.dead {
+                if IsMyControlObject(&p.runtime) && !p.runtime.hp.dead {
                     let pos = p.runtime.position();
                     p.objects.send_child(
                         id,

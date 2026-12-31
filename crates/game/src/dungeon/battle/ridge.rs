@@ -1,4 +1,5 @@
 //! 865920、860FC0、86B460 和 861F50 的选敌模式。拉比纳使用同版的场地落雪和预警实现。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 mod beast;
 mod looger;
@@ -246,7 +247,7 @@ impl Monster {
             for clip in &self.data.avalanche.as_ref().unwrap().balloons {
                 self.objects
                     .effects
-                    .push(clip.following(now, pos, [0; 3], self.right)?);
+                    .push(clip.AddDrawOnlyAniFromParent(now, pos, [0; 3], self.right)?);
             }
             self.native.sounds.push("R_SNOW_SLIDE_VOICE");
         }
@@ -426,7 +427,7 @@ impl Monster {
         match self.data.skills[i].index {
             5 => self.native.sounds.push("R_C_UPPER_HIT"),
             3 if controller && !stuck => {
-                self.objects.effects.push(def.upper.independent(
+                self.objects.effects.push(def.upper.CreateDrawOnlyObject(
                     now,
                     self.position(),
                     self.right,
@@ -465,7 +466,7 @@ impl Monster {
             };
             self.native.sounds.push("R_LOOGER_THROW_BONE");
             let [x, y, _] = position;
-            self.objects.effects.push(r.start.independent(
+            self.objects.effects.push(r.start.CreateDrawOnlyObject(
                 now,
                 [x + if self.right { 70 } else { -70 }, y, 0],
                 self.right,
@@ -474,7 +475,7 @@ impl Monster {
         for j in [slot - 3, 0] {
             self.objects
                 .effects
-                .push(r.balloons[j].following(now, position, [0; 3], self.right)?);
+                .push(r.balloons[j].AddDrawOnlyAniFromParent(now, position, [0; 3], self.right)?);
         }
         Ok(())
     }
@@ -513,13 +514,13 @@ impl Monster {
             }
         }
         let instance = self.bones.as_mut().unwrap();
-        if self.animation.frame == Some(1) {
+        if GetAnimationFrameIndex(&self.animation) == Some(1) {
             if !instance.launched && party.controller {
                 instance.launched = true;
                 self.native.sounds.push("THROW_BONE");
             }
             for o in &mut self.objects.instances {
-                o.bone_launch(self.animation.frame, now)?;
+                o.bone_launch(GetAnimationFrameIndex(&self.animation), now)?;
             }
         }
         Ok(())
@@ -556,7 +557,7 @@ impl Monster {
             .instances
             .last_mut()
             .unwrap()
-            .bone_launch(self.animation.frame, now)?;
+            .bone_launch(GetAnimationFrameIndex(&self.animation), now)?;
         Ok(true)
     }
 }

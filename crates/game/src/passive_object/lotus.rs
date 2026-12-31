@@ -1,4 +1,7 @@
 //! CNGrabLegOfLotus 的受体、两层动画、收回及重复命中。每根触手单独计数。
+use crate::global::animation::{AnimationSetPause, IsEnd};
+use crate::global::attack::IsGrabable;
+use crate::global::object::{GetDirection, GetState, GetZPos};
 use super::*;
 use crate::character::grab::Suspension;
 use crate::jobs::player::PlayerCharacter;
@@ -57,8 +60,8 @@ impl PassiveObject {
         };
         if self.leg.is_some()
             || !self.attack_enabled
-            || player.runtime.action.state == crate::character::state::CharacterState::Down
-            || !crate::character::grab::Grab::can_grab(player, self.id)?
+            || GetState(&player.runtime.action) == crate::character::state::CharacterState::Down
+            || !IsGrabable(player, self.id)?
         {
             return Ok(());
         }
@@ -69,13 +72,13 @@ impl PassiveObject {
         self.install_motion(leg.over.path.clone(), Some(leg.over.clip.clone()), now)?;
         let mut lower = leg.under.start(now, 0.)?;
         lower.offset = [0, -2];
-        lower.clock.set_paused(true, now)?;
+        AnimationSetPause(&mut lower.clock, true, now)?;
         self.attached.push(lower);
         self.animation
             .as_mut()
             .context("missing GrabLoopOver")?
-            .set_paused(true, now)?;
-        let z = self.position()[2];
+            .SetPause(true, now)?;
+        let z = GetZPos(self);
         self.motion.velocity[2] = if z > 150 {
             -750.
         } else {
@@ -91,7 +94,7 @@ impl PassiveObject {
             hold: Suspension {
                 origin,
                 position: origin,
-                facing: player.runtime.resources.facing,
+                facing: GetDirection(&player.runtime.resources),
                 impulse: Some([200, 200]),
                 shakeable: true,
                 protect_target: false,
@@ -141,9 +144,9 @@ impl PassiveObject {
             self.animation
                 .as_mut()
                 .context("missing GrabLoopOver")?
-                .set_paused(false, now)?;
+                .SetPause(false, now)?;
             for layer in &mut self.attached {
-                layer.clock.set_paused(false, now)?;
+                AnimationSetPause(&mut layer.clock, false, now)?;
             }
         }
         if b.ready {
@@ -178,7 +181,7 @@ impl PassiveObject {
         if let Some(clock) = &self.animation {
             self.motion.position[0] += b.shake.advance(&player.runtime, clock, map, &mut b.hold, &mut b.remaining) as f32;
         }
-        if !b.ready || !self.animation.as_ref().is_some_and(|a| a.finished) {
+        if !b.ready || !self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
             return Ok(None);
         }
         // 6CA399 已完成次数与 +890 的总次数分开，挣脱减少的是总次数。

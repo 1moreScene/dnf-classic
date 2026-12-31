@@ -1,4 +1,6 @@
 //! 5C7B50 的四层护盾与 5C80C0 的两个独立跟随对象分别持有时钟。
+use crate::global::animation::{IsEnd, ProcAnimation};
+use crate::global::object::GetDirection;
 use super::*;
 use crate::character::runtime_resources::ActionOutput;
 
@@ -48,8 +50,8 @@ impl Techniques {
         if r.common_skills.active(84) {
             if stage == 0 {
                 let first = &mut fx.animations[slots[0]].animation;
-                first.advance(now)?;
-                if first.finished {
+                ProcAnimation(first, now)?;
+                if IsEnd(first) {
                     self.set_ghost_stage(fx, 84, 1, now)?;
                     r.resources
                         .outputs
@@ -71,11 +73,11 @@ impl Techniques {
         // 5C822E、5C82FD 把每组的主层与附层绑定在同一纵深和高度，复制创建时的方向。
         for (i, clip) in clips.iter().enumerate() {
             let d = if i < 2 { -1 } else { 1 };
-            w.effects.push(clip.following(
+            w.effects.push(clip.AddDrawOnlyAniFromParent(
                 now,
                 r.position(),
                 [0, d, d],
-                r.resources.facing == Direction::Right,
+                GetDirection(&r.resources) == Direction::Right,
             )?);
         }
         if broken {

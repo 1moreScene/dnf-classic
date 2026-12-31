@@ -1,4 +1,8 @@
 //! 722CE9、7240C6。男女枪手共用装填和机器人状态，女枪的空中投掷另按 7029B3 检查。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex};
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::GunnerState;
 use crate::{
     character::{
@@ -14,7 +18,7 @@ use crate::{
         runtime_resources::CharacterResources,
         skill_control::{PlayerSkillControl, PlayerSkillInput, PlayerSkillValues},
         state::{
-            CastingPhase, CharacterState, GravityMode, JumpArguments, JumpMode, JumpPhase,
+            CastingPhase, CharacterState, JumpArguments, JumpMode, JumpPhase,
             PauseKind,
         },
     },
@@ -31,14 +35,14 @@ use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::{cell::Cell, sync::Arc};
 
 #[cfg(test)]
-const ROBOT: i32 = 27;
+use super::mechanic::robots::RX78 as ROBOT;
 const GRENADE: i32 = 56;
 const CHARGING_SUPPLY: i32 = 82;
 // FE8198、6FDB30 和 610710 的输入顺序、库存槽与工厂范围。实际出手的编号始终取 S6。
-pub(in crate::jobs) const GRENADE_SKILLS: [i32; 3] = [GRENADE, 57, 58];
+pub(crate) const GRENADE_SKILLS: [i32; 3] = [GRENADE, 57, 58];
 const GRENADE_OBJECTS: std::ops::RangeInclusive<u16> = 22219..=22221;
 /// 6FDB30 与 728FD0 共用同一序号，非法状态请求不能索引其他库存。
-fn grenade_slot(skill: i32) -> Result<usize> {
+pub(crate) fn grenade_slot(skill: i32) -> Result<usize> {
     GRENADE_SKILLS
         .iter()
         .position(|&id| id == skill)
@@ -138,8 +142,7 @@ impl Ordnance {
         let p = |s| moving::load_motion(a, &format!("character/gunner/particle/grenade{s}.ptl"));
         let load = |index: u32| ObjectDefinition::load(a, index).map(Arc::new);
         let reload = spitfire::RELOAD[usize::from(female)];
-        let initial = r.elapsed_ms().wrapping_sub(1000);
-        r.skill_effects.grenades.fill((0, initial));
+        r.skill_effects.reset_grenades(GetObjectTime(r), true);
         Ok(Self {
             grenades: [load(22219)?, load(22220)?, load(22221)?],
             trajectories: [p("center")?, p("up")?, p("down")?, p("drop")?],
@@ -168,13 +171,7 @@ impl Ordnance {
         self.robots = 0;
         r.skill_effects.grenade_air_remaining = 0;
         self.air_throw = None;
-        let initial = r.elapsed_ms().wrapping_sub(1000);
-        for (stock, deadline) in &mut r.skill_effects.grenades {
-            *deadline = initial;
-            if leaving {
-                *stock = 0;
-            }
-        }
+        r.skill_effects.reset_grenades(GetObjectTime(r), leaving);
     }
 
     /// 702991…7029DD 只有已学 82 的女枪可进入空投分支。本跳额度和各槽库存由 air_grenades 共用。
@@ -187,10 +184,7 @@ impl Ordnance {
         self.jump.is_some()
             && matches!(state, CharacterState::Jump | CharacterState::JumpAttack)
             && phase == JumpPhase::Airborne
-            && skills
-                .skills
-                .get(&CHARGING_SUPPLY)
-                .is_some_and(|s| s.level > 0)
+            && GetSkillLevel(skills, CHARGING_SUPPLY) > 0
     }
 
     /// 722D41 先检查 703920 同源机器人数量，724133 已装弹时走投掷，不重复执行 +78C。
@@ -213,13 +207,30 @@ impl Ordnance {
         }
         if ground && self.robots < 30 {
             for skill in super::mechanic::robots::SET_SKILLS {
-                if !input.skills.skills.get(&skill).is_some_and(|s|s.level>0) {continue;}
-                let matched=if skill==28 {self.mechanic.keys.matched(input,skill)?}
-                    else {input.match_skill(skill)?.is_some()};
-                if !matched {continue;}
-                let [x,y,_]=self.position;
-                let x=x+if res.facing==Direction::Right {30}else{-30};
-                if basic::request_matched_skill(input,queue,skill,CharacterState::for_job(GunnerState::Robot),&[skill,x,y,-1])?{
+                if GetSkillLevel(input.skills, skill) <= 0 {
+                    continue;
+                }
+                let matched = if skill == 28 {
+                    self.mechanic.keys.matched(input, skill)?
+                } else {
+                    input.match_skill(skill)?.is_some()
+                };
+                if !matched {
+                    continue;
+                }
+                let [x, y, _] = self.position;
+                let x = x + if GetDirection(res) == Direction::Right {
+                    30
+                } else {
+                    -30
+                };
+                if basic::request_matched_skill(
+                    input,
+                    queue,
+                    skill,
+                    CharacterState::for_job(GunnerState::Robot),
+                    &[skill, x, y, -1],
+                )? {
                     return Ok(true);
                 }
             }
@@ -233,7 +244,7 @@ impl Ordnance {
             {
                 continue;
             }
-            if effects.grenades[slot].0 == 0 {
+            if effects.grenades[slot].getRemainLoadNumber() == 0 {
                 if !air
                     && basic::request_matched_skill(
                         input,
@@ -248,22 +259,22 @@ impl Ordnance {
                 continue;
             }
             if air {
-                return Ok(queue.request(
+                return Ok(AddSetStatePacketActiveObject(
+                    queue,
                     CharacterState::for_job(GunnerState::GrenadeAir),
                     vec![skill],
                     1,
                     true,
-                    false,
                 ));
             }
             let prep = input.static_skill_data(skill, 1)?;
             let release = input.static_skill_data(skill, 2)?;
-            return Ok(queue.request(
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
                 CharacterState::Casting,
                 Casting::arguments(skill, prep, release, 2).into(),
                 1,
                 true,
-                false,
             ));
         }
         Ok(false)
@@ -277,26 +288,20 @@ impl Ordnance {
         skill: i32,
         motion: usize,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&skill)
+        let s = GetSkill(&r.skills, skill)
             .filter(|s| s.level > 0)
             .context("unlearned gunner cast")?;
-        let ms = s.casting_time(env);
+        let ms = GetCastTime(s, env);
         ensure!(ms > 0, "invalid gunner cast time");
         basic::begin_extra(r, motion, None)?;
-        let duration = r
-            .resources
-            .motions
-            .current()
+        let duration = GetCurrentAnimation(&r.resources.motions)
             .context("missing gunner cast body")?
             .1
             .clip
             .duration_ms();
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [4; 2],
             [1000; 2],
             [1., duration as f32 / ms as f32],
@@ -316,7 +321,7 @@ impl Ordnance {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let mut animation = self.reload[slot].start(r.resources.now_ms)?;
-        animation.change_speed(r.resources.animation_percent, r.resources.now_ms)?;
+        animation.setSpeedRate(r.resources.animation_percent, r.resources.now_ms)?;
         let effect = EffectAnimation {
             variation: None,
             ground: false,
@@ -368,13 +373,16 @@ impl Ordnance {
         air: bool,
     ) -> Result<()> {
         let skill = GRENADE_SKILLS[slot];
-        r.skill_effects.grenades[slot].0 -= 1;
-        if r.skill_effects.grenades[slot].0 == 0 {
+        if r.skill_effects.grenades[slot].decreaseLoadCount() {
             Self::cooldown(r, env, skill)?;
         }
-        let interval =
-            r.skills.skills[&skill].static_data(if air { 7 } else { 5 }, Some(&mut env.modifier));
-        r.skill_effects.grenades[slot].1 = r.elapsed_ms().wrapping_add(interval);
+        let interval = GetIntData(
+            &r.skills.skills[&skill],
+            if air { 7 } else { 5 },
+            Some(&mut env.modifier),
+        );
+        let now = GetObjectTime(r);
+        r.skill_effects.grenades[slot].setStartCool(now, interval);
         r.resources.play(if self.jump.is_some() {
             "FG_GRENADE"
         } else {
@@ -405,16 +413,14 @@ impl Ordnance {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         r.movement
-            .set_rates([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-        r.action
-            .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
-        r.physics.set_velocity(2, 0.)?;
+            .SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+        r.action.ZStop(&mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, entry)?;
         self.consume(r, env, slot, true)?;
         r.skill_effects.grenade_air_remaining -= 1;
         self.air_throw = Some((slot, AirThrow::Preparing));
         // 观察端先保存停身位置。15h 可能在下一次本地动画更新前就已到达。
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             self.throw(r, &mut env.modifier, world, slot, ThrowKind::Jump)?;
         }
         Ok(())
@@ -434,15 +440,16 @@ impl Ordnance {
                 // 712D8A…712DDC 在地面起跳时读 S9 或后跳的 S10，空投转回跳跃不能补次数。
                 if self.jump.is_some()
                     && matches!(
-                        r.action.state,
+                        GetState(&r.action),
                         CharacterState::Standing
                             | CharacterState::Running
                             | CharacterState::NormalAttack
                     )
-                    && let Some(skill) = r.skills.skills.get(&GRENADE)
+                    && let Some(skill) = GetSkill(&r.skills, GRENADE)
                 {
                     let jump = JumpArguments::from_native(&entry.arguments)?;
-                    r.skill_effects.grenade_air_remaining = skill.static_data(
+                    r.skill_effects.grenade_air_remaining = GetIntData(
+                        skill,
                         if jump.mode == JumpMode::Alternate {
                             10
                         } else {
@@ -458,7 +465,7 @@ impl Ordnance {
             Some(GunnerState::ReloadGrenade) => {
                 let slot = requested_grenade(&entry)?;
                 ensure!(
-                    r.skill_effects.grenades[slot].0 == 0
+                    r.skill_effects.grenades[slot].getRemainLoadNumber() == 0
                         && !matches!(
                             r.action.state,
                             CharacterState::Jump | CharacterState::JumpAttack
@@ -482,24 +489,21 @@ impl Ordnance {
                     [1] if r.casting.is_some_and(|c| c.item_style == 0) => r.casting.unwrap().skill,
                     _ => return Ok(false),
                 };
-                if matches!(id,43|50) {
+                if super::mechanic::commands::SKILLS.contains(&id) {
                     self.mechanic.commands.enter(r,entry,env,world)?;
                     return Ok(true);
                 }
                 let Ok(slot) = grenade_slot(id) else {
                     return Ok(false);
                 };
-                let skill = r
-                    .skills
-                    .skills
-                    .get(&id)
+                let skill = GetSkill(&r.skills, id)
                     .filter(|s| s.level > 0)
                     .context("unlearned grenade")?;
                 if entry.arguments.first() == Some(&0) {
-                    let prep = skill.static_data(1, Some(&mut env.modifier));
-                    let release = skill.static_data(2, Some(&mut env.modifier));
+                    let prep = GetIntData(skill, 1, Some(&mut env.modifier));
+                    let release = GetIntData(skill, 2, Some(&mut env.modifier));
                     ensure!(
-                        r.skill_effects.grenades[slot].0 > 0
+                        r.skill_effects.grenades[slot].getRemainLoadNumber() > 0
                             && !matches!(
                                 r.action.state,
                                 CharacterState::Jump | CharacterState::JumpAttack
@@ -533,7 +537,7 @@ impl Ordnance {
         fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        match r.action.state.job::<GunnerState>() {
+        match GetState(&r.action).job::<GunnerState>() {
             Some(GunnerState::ReloadGrenade) => {
                 r.common_skills.gauge_ms = None;
                 if let Some(layer) = fx
@@ -546,8 +550,8 @@ impl Ordnance {
                 if let Some((slot, _)) = self.loading.take() {
                     let skill = GRENADE_SKILLS[slot];
                     if state == CharacterState::Standing {
-                        r.skill_effects.grenades[slot].0 =
-                            r.skills.skills[&skill].static_data(0, Some(&mut env.modifier));
+                        let stock = GetIntData(&r.skills.skills[&skill], 0, Some(&mut env.modifier));
+                        r.skill_effects.grenades[slot].reload(stock);
                     } else {
                         self.throw(r, &mut env.modifier, world, slot, ThrowKind::Drop)?;
                         Self::cooldown(r, env, skill)?;
@@ -565,8 +569,7 @@ impl Ordnance {
         }
         if state == CharacterState::Dead {
             self.mechanic.reset(true);
-            let initial = r.elapsed_ms().wrapping_sub(1000);
-            r.skill_effects.grenades.fill((0, initial));
+            r.skill_effects.reset_grenades(GetObjectTime(r), true);
             r.skill_effects.grenade_air_remaining = 0;
             self.air_throw = None;
             self.expected = None;
@@ -585,15 +588,16 @@ impl Ordnance {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         self.position = r.position();
-        let state = r.action.state.job::<GunnerState>();
+        let state = GetState(&r.action).job::<GunnerState>();
         // 71A908…71A9A5 离开空投且首次落地时，S11 覆盖本枚手雷在空中的再次投掷时刻。
         if state != Some(GunnerState::GrenadeAir)
             && self.position[2] <= 0
             && let Some((slot, _)) = self.air_throw.take()
         {
-            let interval = r.skills.skills[&GRENADE_SKILLS[slot]].static_data(11, Some(m));
+            let interval = GetIntData(&r.skills.skills[&GRENADE_SKILLS[slot]], 11, Some(m));
             if interval > 0 {
-                r.skill_effects.grenades[slot].1 = r.elapsed_ms().wrapping_add(interval);
+                let now = GetObjectTime(r);
+                r.skill_effects.grenades[slot].setStartCool(now, interval);
             }
         }
         let Some(
@@ -602,7 +606,7 @@ impl Ordnance {
         else {
             return Ok(());
         };
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let Some(s) = r.resources.motions.motion_snapshot() else {
@@ -611,35 +615,35 @@ impl Ordnance {
         if state == GunnerState::GrenadeAir {
             // 72448B…72454D 只在控制端到达第 1 帧时发一次 15h，再由状态 6 恢复跳跃。
             let (slot, phase) = self.air_throw.context("missing aerial grenade")?;
-            if r.controlling && phase == AirThrow::Preparing && s.frame >= 1 {
+            if IsMyControlObject(r) && phase == AirThrow::Preparing && GetCurrentFrameIndex(&s) >= 1
+            {
                 self.throw(r, m, world, slot, ThrowKind::Jump)?;
                 self.air_throw = Some((slot, AirThrow::Released));
             }
-            if r.controlling && s.finished {
-                let power = r.skills.skills[&GRENADE_SKILLS[slot]].static_data(8, Some(m));
-                r.queue.request(
+            if IsMyControlObject(r) && s.finished {
+                let power = GetIntData(&r.skills.skills[&GRENADE_SKILLS[slot]], 8, Some(m));
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::Jump,
                     JumpPhase::Airborne.arguments(JumpMode::Normal, power),
                     0,
                     true,
-                    false,
                 );
             }
             return Ok(());
         }
         if state == GunnerState::ReloadGrenade
             && let Some((slot, Reload::Started)) = self.loading
-            && s.frame >= 2
+            && GetCurrentFrameIndex(&s) >= 2
         {
             r.resources.play("GRENADE_LOAD");
             self.loading = Some((slot, Reload::SoundPlayed));
         }
-        if r.controlling && s.finished {
+        if IsMyControlObject(r) && s.finished {
             if state == GunnerState::Robot && !self.complete_robot(r, m, down, fx)? {
                 return Ok(());
             }
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -662,7 +666,7 @@ impl Ordnance {
         slot: usize,
         kind: ThrowKind,
     ) -> Result<()> {
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let [x, y, z] = r.position();
         let (dx, dz) = match kind {
             ThrowKind::Drop => {
@@ -679,7 +683,7 @@ impl Ordnance {
             right,
             kind,
         };
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             self.expected = Some(gate);
             return Ok(());
         }
@@ -723,8 +727,8 @@ impl Ordnance {
     ) -> Result<PassiveObjectPacket<ParticleMovement>> {
         let skill = GRENADE_SKILLS[gate.slot];
         let s = &r.skills.skills[&skill];
-        let fuse = s.static_data(if gate.kind == ThrowKind::Drop { 4 } else { 3 }, Some(m)) as u16;
-        let diameter = s.level_data(1, s.level, Some(m)) as u16;
+        let fuse = GetIntData(s, if gate.kind == ThrowKind::Drop { 4 } else { 3 }, Some(m)) as u16;
+        let diameter = GetLevelData(s, 1, s.level, Some(m)) as u16;
         let mut data = [fuse.to_le_bytes(), diameter.to_le_bytes()].concat();
         let status = match skill {
             57 => Some(ActiveStatus::Lightning),
@@ -734,17 +738,17 @@ impl Ordnance {
         if let Some(status) = status {
             data.push(status as u8);
             // 6FEF48、6FF0A6 用 D1CAE4 由千分数转百分数，等级以单精度传输。
-            let rate = (f64::from(s.level_data(2, s.level, Some(m))) * f64::from(0.1f32)) as f32;
+            let rate = (f64::from(GetLevelData(s, 2, s.level, Some(m))) * f64::from(0.1f32)) as f32;
             data.extend(rate.to_le_bytes());
-            data.extend((s.level_data(3, s.level, Some(m)) as f32).to_le_bytes());
-            data.extend(s.level_data(4, s.level, Some(m)).to_le_bytes());
+            data.extend((GetLevelData(s, 3, s.level, Some(m)) as f32).to_le_bytes());
+            data.extend(GetLevelData(s, 4, s.level, Some(m)).to_le_bytes());
             if status == ActiveStatus::Lightning {
-                data.extend(s.level_data(5, s.level, Some(m)).to_le_bytes());
+                data.extend(GetLevelData(s, 5, s.level, Some(m)).to_le_bytes());
             }
         }
         // 6FF116 传角色等级与类别 13，56271C 跳过均衡倍率，按当前场景等级列读取。
-        let parameter = s.level_data(0, s.level, Some(m));
-        let index = u16::try_from(s.static_data(6, Some(m)))?;
+        let parameter = GetLevelData(s, 0, s.level, Some(m));
+        let index = u16::try_from(GetIntData(s, 6, Some(m)))?;
         ensure!(
             PlayerCharacter::grenade_moving(index),
             "unexpected grenade template"
@@ -772,24 +776,18 @@ impl PlayerCharacter {
             .into_iter()
             .enumerate()
             .filter_map(move |(i, skill)| {
-                let (stock, next) = r.skill_effects.grenades[i];
-                if self.ordnance.is_none()
-                    || !r.controlling
+                let load = &r.skill_effects.grenades[i];
+                let stock = load.getRemainLoadNumber();
+                if self.gunner_actions.ordnance.is_none()
+                    || !IsMyControlObject(r)
                     || stock <= 0
-                    || r.skills.skills.get(&skill)?.level <= 0
+                    || GetSkill(&r.skills, skill)?.level <= 0
                 {
                     return None;
                 }
-                Some(crate::jobs::common::CountedGauge {
-                    slot: 0,
-                    icon: [0, 4, 2][i],
-                    elapsed: 0,
-                    duration: 0,
-                    stock,
-                    highlight_ms: r.elapsed_ms().wrapping_sub(next),
-                    fade: true,
-                    red: false,
-                })
+                Some(crate::global::effects::DrawSkillCustomUIOnlyRemainCount(
+                    0, [0, 4, 2][i], stock, GetObjectTime(r).wrapping_sub(load.getEndCoolTime()),
+                ))
             })
             .enumerate()
             .map(|(slot, mut gauge)| {
@@ -805,13 +803,13 @@ impl PlayerCharacter {
         seat: u8,
         now: i32,
     ) -> Result<bool> {
-        let Some(o) = self.ordnance.as_mut() else {
+        let Some(o) = self.gunner_actions.ordnance.as_mut() else {
             return Ok(false);
         };
         let Some(expected) = o.expected else {
             return Ok(false);
         };
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || self

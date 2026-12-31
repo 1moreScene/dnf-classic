@@ -1,4 +1,6 @@
 //! 76704A、774D12 处理圣骑士的施法。装备和等级都从本次技能所有者读取。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 pub(crate) mod attacks;
 pub(crate) mod awakening;
 mod party;
@@ -32,7 +34,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{
     Archive,
-    equipment::{ChangeStatus, ItemAura},
+    equipment::ItemAura,
 };
 
 // FE8650 中 19 会在成功使用后再检查 24，不能让被动直接响应指令。
@@ -64,11 +66,11 @@ pub(crate) fn availability(
 pub(crate) fn refresh_passive(r: &mut CharacterRuntime, modifier: &mut SkillModifierChain) {
     let common = &mut r.common_skills;
     common.skill_resistances.clear();
-    if let Some(s) = r.skills.skills.get(&54).filter(|s| s.level > 0) {
-        let amount = s.static_data(0, Some(modifier));
-        let count = s.static_data(1, Some(modifier));
+    if let Some(s) = GetSkill(&r.skills, 54).filter(|s| s.level > 0) {
+        let amount = GetIntData(s, 0, Some(modifier));
+        let count = GetIntData(s, 1, Some(modifier));
         for column in 0..count {
-            let index = match s.static_data(column + 2, Some(modifier)) {
+            let index = match GetIntData(s, column + 2, Some(modifier)) {
                 // 75E72C 的转换表，16 号定身落在 +E8 数组的第 15 项。
                 id @ (0..=9 | 11) => id as usize,
                 16 => 15,
@@ -79,13 +81,13 @@ pub(crate) fn refresh_passive(r: &mut CharacterRuntime, modifier: &mut SkillModi
     }
     common.passive.clear();
     for (id, kinds) in [(97, [0, 1]), (98, [3, 2])] {
-        if let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) {
+        if let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) {
             for (col, kind) in kinds.into_iter().enumerate() {
-                common.passive.push(ChangeStatus {
+                common.passive.push(crate::global::status::CreateChangeStatus(
                     kind,
-                    percent: false,
-                    value: s.level_data(col as i32, s.level, Some(modifier)) as f32,
-                });
+                    false,
+                    GetLevelData(s, col as i32, s.level, Some(modifier)) as f32,
+                ));
             }
         }
     }
@@ -104,11 +106,7 @@ pub(crate) fn fountain(
         r.common_skills.fountain = None;
         return;
     };
-    let change = ChangeStatus {
-        kind: 10,
-        percent: true,
-        value: attack as f32 * 0.1,
-    };
+    let change = crate::global::status::CreateChangeStatus(10, true, attack as f32 * 0.1);
     let source = AuraSource {
         actor: owner.identity,
         object: None,
@@ -133,17 +131,13 @@ pub(crate) fn fountain(
                     (
                         [
                             change.clone(),
-                            ChangeStatus {
-                                kind: 11,
-                                percent: true,
-                                value: movement as f32 * 0.1,
-                            },
+                            crate::global::status::CreateChangeStatus(
+                                11,
+                                true,
+                                movement as f32 * 0.1,
+                            ),
                         ],
-                        Some(ChangeStatus {
-                            kind: 34,
-                            percent: false,
-                            value: stun as f32,
-                        }),
+                        Some(crate::global::status::CreateChangeStatus(34, false, stun as f32)),
                     )
                 },
             );
@@ -166,7 +160,7 @@ impl Blessings {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let learned = |id| r.skills.skills.get(&id).is_some_and(|s| s.level > 0);
+        let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         let casting = CASTS.into_iter().any(learned);
         let wind = learned(26);
         let soul = learned(25);
@@ -242,18 +236,15 @@ impl PlayerCharacter {
             r.casting.context("missing blessing preparation")?.skill
         };
         let group = matches!(id, 24 | 45);
-        let skill = r
-            .skills
-            .skills
-            .get(&id)
+        let skill = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("missing blessing")?;
         let range = match entry.arguments.as_slice() {
             [0, 0, _, _, _, 3, 4, 4] | [1] if group => {
-                skill.static_data(0, Some(&mut self.skill_environment.modifier)) / 2
+                GetIntData(skill, 0, Some(&mut self.skill_environment.modifier)) / 2
             }
             [0, 0, _, _, _, 2, 4, 4, 1000, 1000, received] if !group => {
-                let range = skill.static_data(0, Some(&mut self.skill_environment.modifier)) / 2;
+                let range = GetIntData(skill, 0, Some(&mut self.skill_environment.modifier)) / 2;
                 ensure!(*received == range, "invalid blessing range");
                 range
             }
@@ -298,7 +289,7 @@ impl PlayerCharacter {
                 if id == 21 {
                     // 77725E 无受体时仍到 7773F1。+750 在 4DB556 查控制权，
                     // 777416 的 4F5F90 在该调用返回后执行，计次归施法者而非附加持有者。
-                    if self.runtime.controlling {
+                    if IsMyControlObject(&self.runtime) {
                         super::cast::start_release_cool_time(
                             &mut self.runtime,
                             &mut self.skill_environment,

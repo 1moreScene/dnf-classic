@@ -1,5 +1,6 @@
 //! 600A10、661DE0、662120。CNC4Remote 的每个实例只追踪命中时登记的一个对象。
 use super::*;
+use crate::global::attack::AddHitObject;
 use crate::{
     character::equipment_effects::{AuraActor, AuraChanges},
     collision::CollisionBox,
@@ -7,8 +8,27 @@ use crate::{
 use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
 use dnf_pvf::equipment::ChangeStatus;
 
+/// 661FD3、661F9D 的物件状态号，只有协议和公共物件状态缓存保留字节表示。
+#[repr(u8)]
+enum Phase {
+    Attached = 2,
+    Detonating = 3,
+}
+
+/// 661EAD 的属性编号与 661E05 传输顺序相反，安装时显式转换到 ChangeStatus。
+#[repr(i32)]
+enum SlowAttribute {
+    AttackSpeed = 10,
+    MoveSpeed = 11,
+}
+const LOOP_SOUND_GROUP: i32 = 10000;
+
 pub(in crate::passive_object) struct Remote {
-    clips: Vec<AttachedClip>,
+    alternative: AttachedClip,
+    attachment: AttachedClip,
+    warnings: [AttachedClip; 4],
+    blast: AttachedClip,
+    overlay: AttachedClip,
 }
 
 impl Remote {
@@ -18,18 +38,22 @@ impl Remote {
         owner: &str,
         d: &PassiveObjectDocument,
     ) -> Result<Box<Self>> {
-        let clips = (0..8)
-            .map(|i| {
-                AttachedClip::load(
-                    a,
-                    owner,
-                    d.motions.get(i).context("missing C4 motion")?,
-                    0,
-                    1,
-                )
-            })
-            .collect::<Result<_>>()?;
-        Ok(Box::new(Self { clips }))
+        let clip = |i: usize| {
+            AttachedClip::load(
+                a,
+                owner,
+                d.motions.get(i).context("missing C4 motion")?,
+                0,
+                1,
+            )
+        };
+        Ok(Box::new(Self {
+            alternative: clip(0)?,
+            attachment: clip(1)?,
+            warnings: [clip(2)?, clip(3)?, clip(4)?, clip(5)?],
+            blast: clip(6)?,
+            overlay: clip(7)?,
+        }))
     }
 }
 
@@ -51,16 +75,16 @@ impl Attachment {
         let target = [r.u16()?, low];
         let scale = f32::from(r.u16()?) * 0.01;
         let modifiers = [
-            ChangeStatus {
-                kind: 11,
-                percent: false,
-                value: -f32::from(r.u16()?),
-            },
-            ChangeStatus {
-                kind: 10,
-                percent: false,
-                value: -f32::from(r.u16()?),
-            },
+            crate::global::status::CreateChangeStatus(
+                SlowAttribute::MoveSpeed as i32,
+                false,
+                -f32::from(r.u16()?),
+            ),
+            crate::global::status::CreateChangeStatus(
+                SlowAttribute::AttackSpeed as i32,
+                false,
+                -f32::from(r.u16()?),
+            ),
         ];
         Ok(Box::new(Self {
             target,
@@ -75,6 +99,12 @@ impl Attachment {
     }
 }
 
+impl ObjectWorld {
+    /// 附着时受体需要应用减速，脱离后由物件自行撤销。
+    pub(crate) fn has_attached_slow(&self) -> bool {
+        self.instances.iter().any(|o| o.c4_target().is_some())
+    }
+}
 impl PassiveObject {
     /// 661FD3、66202B 贴附动作独立随机，节点一只播放一次。
     pub(in crate::passive_object) fn start_c4(&mut self) -> Result<()> {
@@ -84,15 +114,15 @@ impl PassiveObject {
         };
         let now = self.motion.spawn.at;
         if self.random.next_value() % 2 != 0 {
-            let clip = &d.clips[0];
+            let clip = &d.alternative;
             self.install_motion(clip.path.clone(), Some(clip.clip.clone()), now)?;
         }
-        self.received_state = Some(2);
+        self.received_state = Some(Phase::Attached as u8);
         self.attack_enabled = false;
         self.native_hit_pause = Some(false);
         self.attack.as_mut().context("missing C4Remote ATK")?.damage = self.level as f32;
-        self.attached.push(d.clips[1].start(now, 0.)?);
-        self.play_motion_sound(10000, "C4_LOOP");
+        self.attached.push(d.attachment.start(now, 0.)?);
+        self.play_motion_sound(LOOP_SOUND_GROUP, "C4_LOOP");
         Ok(())
     }
 
@@ -104,20 +134,20 @@ impl PassiveObject {
             .c4
             .as_mut()
             .context("C4 data not installed")?;
-        charge.offset = Some(crate::physics::RelativePosition::bind(p, target));
+        charge.offset = Some(crate::global::motion::moveWithParent(p, target));
         charge.key = Some(key);
         charge.connected = true;
         Ok(())
     }
 
     /// 70AA53 → 4FA49B 第二归属为受体，与附加区组合标识顺序不同。
-    pub(crate) fn c4_secondary(&self) -> Option<Identity> {
+    pub(in crate::passive_object) fn c4_secondary(&self) -> Option<Identity> {
         Some(self.additional.c4.as_ref()?.target)
     }
 
     /// 7038D0 清理过的对象不再占用单体上限。
     pub(crate) fn c4_target(&self) -> Option<Identity> {
-        (!self.dead && self.received_state == Some(2))
+        (!self.dead && self.received_state == Some(Phase::Attached as u8))
             .then_some(self.additional.c4.as_ref()?.target)
     }
 
@@ -151,13 +181,20 @@ impl PassiveObject {
                 ObjectMessage::State(SetStatePacket {
                     network_id,
                     object_id,
-                    state: 3,
+                    state: Phase::Detonating as u8,
                     arguments: vec![delay],
                 })
                 .message()?,
             );
         }
-        self.c4_state(3, &[delay], now)
+        self.c4_state(Phase::Detonating as u8, &[delay], now)
+    }
+
+    /// 仅从仍有受体的附着阶段进入引爆，未知状态继续走原来的报文分派。
+    pub(crate) fn accepts_c4_state(&self, state: u8, args: &[i32]) -> bool {
+        state == Phase::Detonating as u8
+            && self.c4_target().is_some()
+            && matches!(args,[delay] if *delay>=0)
     }
 
     /// 661F9D 状态三记绝对截止时刻并解除对受体的减速。
@@ -167,11 +204,8 @@ impl PassiveObject {
         args: &[i32],
         now: i32,
     ) -> Result<()> {
-        ensure!(
-            state == 3 && self.c4_target().is_some() && matches!(args,[delay] if *delay>=0),
-            "invalid C4 transition"
-        );
-        self.received_state = Some(3);
+        ensure!(self.accepts_c4_state(state, args), "invalid C4 transition");
+        self.received_state = Some(Phase::Detonating as u8);
         let c = self.additional.c4.as_mut().unwrap();
         c.release = Some(now.wrapping_add(args[0]));
         c.connected = false;
@@ -207,7 +241,7 @@ impl PassiveObject {
             unreachable!()
         };
         let control = self.native_controls();
-        if self.received_state == Some(2) {
+        if self.received_state == Some(Phase::Attached as u8) {
             if let Some(target) = self
                 .scene
                 .iter()
@@ -232,9 +266,9 @@ impl PassiveObject {
             return Ok(true);
         }
         if now.wrapping_sub(c.release.unwrap()) < 0 {
-            if !self.attached.iter().any(|a| a.path == res.clips[2].path) {
+            if !self.attached.iter().any(|a| a.path == res.warnings[0].path) {
                 self.attached.clear();
-                for clip in &res.clips[2..6] {
+                for clip in &res.warnings {
                     self.attached.push(clip.start(now, 0.)?);
                 }
             }
@@ -243,11 +277,11 @@ impl PassiveObject {
         let scale = c.scale;
         let key = c.key;
         self.additional.c4.as_mut().unwrap().exploded = true;
-        let mut clip = res.clips[6].clone();
+        let mut clip = res.blast.clone();
         clip.scale_boxes(scale);
         self.install_motion(clip.path, Some(clip.clip), now)?;
         self.additional.scale = Some(scale);
-        let mut overlay = res.clips[7].start(now, 0.)?;
+        let mut overlay = res.overlay.start(now, 0.)?;
         overlay.scale = scale;
         self.attached.push(overlay);
         self.attack_enabled = true;
@@ -256,9 +290,10 @@ impl PassiveObject {
         if self.remote
             && let Some(Key::Character(id)) = key
         {
-            self.history
-                .objects
-                .insert(crate::combat::hit_history::HitHistory::party_target(id));
+            AddHitObject(
+                &mut self.history,
+                crate::combat::hit_history::HitHistory::party_target(id),
+            );
         }
         if control && let Some(key) = key {
             self.motion.position[2] += (self.random.next_value() % 30) as f32 - 15.;

@@ -191,7 +191,7 @@ fn gunner_switch_grenade_robot_cross_corona() -> Result<()> {
                 );
                 if t == 601 && skill == 27 {
                     let robot = p
-                        .ordnance
+                        .gunner_actions.ordnance
                         .as_ref()
                         .unwrap()
                         .pending
@@ -208,10 +208,10 @@ fn gunner_switch_grenade_robot_cross_corona() -> Result<()> {
             let objects = |index| seen.iter().filter(|(n, _)| *n == index).count();
             match skill {
                 56 => assert_eq!(
-                    p.runtime.skill_effects.grenades[0].0,
+                    p.runtime.skill_effects.grenades[0].getRemainLoadNumber(),
                     if job == 2 { 5 } else { 6 }
                 ),
-                27 => assert!(p.ordnance.as_ref().unwrap().pending.get().is_none()),
+                27 => assert!(p.gunner_actions.ordnance.as_ref().unwrap().pending.get().is_none()),
                 48 => assert_eq!(objects(22253), 1),
                 79 => {
                     assert_eq!(objects(22247), 1);
@@ -260,7 +260,7 @@ fn gunner_switch_normal_combo() -> Result<()> {
                     shots.push(packet.index);
                 }
             }
-            let kind = match p.weapon_sub_type() {
+            let kind = match p.getWeaponSubType() {
                 0 if shots.len() == 1 => 3,
                 3 if p.runtime.action.attack_index == 1 => 4,
                 4 if sounds(&p, reload) == 1 => 2,
@@ -270,7 +270,7 @@ fn gunner_switch_normal_combo() -> Result<()> {
             p.change_weapon(&a, &chr, kind)?;
         }
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
-        assert_eq!(p.weapon_sub_type(), 2);
+        assert_eq!(p.getWeaponSubType(), 2);
         assert_eq!(shots, [22001, 22013]);
         for tag in [
             "GUN_DRAW1",
@@ -450,14 +450,14 @@ fn gunner_switch_tread_and_spriggan() -> Result<()> {
                 o.finish_native_contact_attempt()?;
                 fired.push(o.definition.index);
             }
-            if fired.len() == 1 && p.weapon_sub_type() == 4 {
+            if fired.len() == 1 && p.getWeaponSubType() == 4 {
                 assert_eq!(p.grab_target(), Some(0x2110007));
                 p.change_weapon(&a, &chr, 2)?;
             }
             // 男踏射在 13 帧进入收招，到回站立时才应读取收枪音效。
             if job == 2
                 && fired.len() == 5
-                && p.weapon_sub_type() == 2
+                && p.getWeaponSubType() == 2
                 && p.runtime
                     .resources
                     .motions
@@ -560,7 +560,7 @@ fn gunner_switch_other_ground_skills() -> Result<()> {
                         }
                         if state == CharacterState::Standing {
                             assert_eq!(
-                                p.weapon_sub_type(),
+                                p.getWeaponSubType(),
                                 if change { 4 } else { 0 },
                                 "{job}/{id}"
                             );
@@ -569,8 +569,8 @@ fn gunner_switch_other_ground_skills() -> Result<()> {
                                 p.usage.mp.value,
                                 p.loaded_bullets(),
                                 p.runtime.common_skills.active(i32::from(id)),
-                                p.runtime.skill_effects.grenades.map(|g| g.0),
-                                p.ordnance
+                                p.runtime.skill_effects.grenades.map(|load| load.getRemainLoadNumber()),
+                                p.gunner_actions.ordnance
                                     .as_ref()
                                     .is_some_and(|o| o.pending.get().is_some()),
                             ));

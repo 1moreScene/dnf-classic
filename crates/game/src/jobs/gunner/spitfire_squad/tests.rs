@@ -123,10 +123,10 @@ fn spitfire_squad_cross_shoot() -> Result<()> {
             .current_motion()
             .unwrap()
             .1
-            .frame_time_ms(3);
+            .GetFrameStartTime(3);
         let cooldown = host.runtime.skills.skills[&48].static_data(0, None) * 1000 / rate;
         assert_eq!(
-            host.spitfire_squad.as_ref().unwrap().finish,
+            host.gunner_actions.spitfire_squad.as_ref().unwrap().finish,
             start + cooldown
         );
         let mut hits = 0;

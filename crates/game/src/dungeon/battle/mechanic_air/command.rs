@@ -42,7 +42,7 @@ impl Strike {
         delay: i32,
     ) -> Result<Self> {
         anyhow::ensure!(speed > 0 && rate > 0, "invalid Sparrow velocity");
-        let travel = (i64::from(control::distance(origin, target)) * 1_000_000
+        let travel = (i64::from(crate::global::motion::GetDistanceObject(origin, target, false)) * 1_000_000
             / i64::from(speed)
             / i64::from(rate)) as i32;
         Ok(Self {

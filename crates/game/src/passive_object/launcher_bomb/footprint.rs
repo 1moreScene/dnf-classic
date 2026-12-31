@@ -1,8 +1,9 @@
 //! DC0590 的 CNDrawFootprint。6 个初始化参数中，这里只接入距离、随方向旋转、倒序、顺序与随机取帧组合。
+use crate::global::animation::{AnimationProc, IsEnd, SetfRotateAngle};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::character::action_effects::CNDrawTail;
-use crate::numeric::truncate_i32;
-use crate::random::{SeededRandom, interpolate_range, next_time_random};
+use crate::random::{SeededRandom, next_time_random};
 
 /// 每个轨迹保留自己的位置、动画时钟与视觉随机序列，不参与战斗抽样。
 pub(in crate::passive_object) struct CNDrawFootprint {
@@ -49,16 +50,11 @@ impl CNDrawFootprint {
                 return Ok(());
             }
             let next = std::array::from_fn(|i| {
-                truncate_i32(interpolate_range(
-                    prev[i] as f32,
-                    point[i] as f32,
-                    spacing,
-                    distance,
-                ))
+                GetUniformVelocity(prev[i] as f32, point[i] as f32, spacing, distance)
             });
             let y = (prev[1] - prev[2]) - (next[1] - next[2]);
             // D48D70 是单精度 3.14。
-            let angle = (f64::from(y).atan2(f64::from(next[0] - prev[0]))
+            let angle = (crate::global::math::Atan2(f64::from(y), f64::from(next[0] - prev[0]))
                 + f64::from(f32::from_bits(0x4048_f5c3))) as f32;
             (next, angle)
         } else {
@@ -72,8 +68,8 @@ impl CNDrawFootprint {
         } else {
             (next_time_random(None, &mut self.random, &mut || now as u32) as usize % clips.len(), 0.)
         };
-        let mut frame = clips[slot].place(now, position, true)?;
-        frame.animation.rotation = angle + offset;
+        let mut frame = clips[slot].CreatePooledObject(now, position, true)?;
+        SetfRotateAngle(&mut frame.animation, angle + offset);
         self.frames.push(frame);
         Ok(())
     }
@@ -90,9 +86,9 @@ impl CNDrawFootprint {
         if let Some(pos) = point {
             self.sample(pos, spacing, now, clips)?;
         }
-        self.frames.retain(|f| !f.animation.finished);
+        self.frames.retain(|f| !IsEnd(&f.animation));
         for (i, frame) in self.frames.iter_mut().enumerate().rev() {
-            frame.animation.advance_visual(now)?;
+            AnimationProc(&mut frame.animation, now)?;
             draw(i, frame)?;
         }
         Ok(())

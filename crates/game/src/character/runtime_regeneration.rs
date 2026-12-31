@@ -1,4 +1,5 @@
 //! 活动对象的恢复适配，HP 与技能 MP 均引用已有的同一份实际状态。
+use crate::global::object::{GetObjectTime, IsMyControlObject};
 use super::{
     player_skill_environment::PlayerSkillEnvironment, regeneration::RegenerationEnvironment,
     runtime::CharacterRuntime,
@@ -36,12 +37,12 @@ impl CharacterRuntime {
         mp_environment: &mut PlayerSkillEnvironment,
     ) -> Result<()> {
         mp_environment.now_ms = self.resources.now_ms;
-        mp_environment.actor_elapsed_ms = self.elapsed_ms();
+        mp_environment.actor_elapsed_ms = GetObjectTime(self);
         mp_environment.network_identity = self.network_identity;
-        mp_environment.controlling = self.controlling;
+        mp_environment.controlling = IsMyControlObject(self);
         mp_environment.maximum_mp = self.attributes.integer("[mp max]")?;
         mp_environment.dead = self.hp.dead;
-        let elapsed_ms = self.regeneration_clock.advance(self.resources.now_ms)?;
+        let elapsed_ms = crate::global::state::GetObjectWorldTime(&mut self.regeneration_clock, self.resources.now_ms)?;
         let mut state = self.regeneration;
         let result = state.update(&mut RuntimeRegeneration {
             runtime: self,
@@ -67,7 +68,7 @@ impl RegenerationEnvironment for RuntimeRegeneration<'_> {
     }
     /// 当前真实场景有比赛时钟才进入 PVP 限制。
     fn is_pvp(&mut self) -> bool {
-        self.runtime.regeneration_scene.pvp_elapsed_ms.is_some()
+        crate::global::stage::isPVPMode(&self.runtime.regeneration_scene)
     }
     /// AI 身份由对象所有者提供。
     fn is_ai(&mut self) -> bool {
@@ -90,7 +91,7 @@ impl RegenerationEnvironment for RuntimeRegeneration<'_> {
     }
     /// 技能与恢复共用当前模式。
     fn game_mode(&mut self) -> i32 {
-        self.mp_environment.modifier.mode
+        crate::global::stage::GetCurrentModuleType(&self.mp_environment.modifier)
     }
     /// 场景配置的类别二恢复缩放；未创建场景时使用已核实的无配置返回值。
     fn hp_scale(&mut self) -> Result<f64> {
@@ -118,7 +119,7 @@ impl RegenerationEnvironment for RuntimeRegeneration<'_> {
     /// HP 恢复可致死；MP 必须读取请求后的真实死亡标记，不能沿用本帧早先快照。
     fn request_mp(&mut self, value: i32) -> Result<()> {
         self.mp_environment.dead = self.runtime.hp.dead;
-        self.mp.request(value, false, self.mp_environment)?;
+        self.mp.sendSetMpPacket(value, false, self.mp_environment)?;
         Ok(())
     }
 }

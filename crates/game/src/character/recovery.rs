@@ -1,4 +1,7 @@
 //! 47F700 分派恢复结果。HP、MP 经公共恢复时钟，指定异常经控制端请求，全部异常直接结束。
+use crate::global::animation::{GetAnimationFrameIndex, ProcAnimation};
+use crate::global::object::IsMyControlObject;
+use crate::global::status::{IsValidActiveStatus, ReleaseActiveStatus, sendSetActiveStatusPacket};
 use super::{
     active_status::{ActiveStatus, ActiveStatusSource},
     equipment_effects::EquipmentEffects,
@@ -7,7 +10,7 @@ use super::{
 use crate::{
     attack::AttackActiveStatus,
     jobs::player::{FollowingEffect, PlayerCharacter},
-    particle_scene::{GraphicSource, ParticleScene},
+    particle_scene::ParticleScene,
     passive_object::EffectClip,
 };
 use anyhow::Result;
@@ -66,8 +69,8 @@ impl RecoveryVisual {
     /// 5AF1BF、5AFCAC 只交付一次声音及 HP 粒子事件。
     pub(crate) fn advance_frame(&mut self, now: i32) -> Result<Option<&'static str>> {
         let clock = &mut self.effect.animation;
-        clock.advance(now)?;
-        if !self.played && clock.frame.is_some_and(|index| index >= 4) {
+        ProcAnimation(clock, now)?;
+        if !self.played && GetAnimationFrameIndex(clock).is_some_and(|index| index >= 4) {
             self.played = true;
             return Ok(Some(if self.hp {
                 "HP_RECOVERED"
@@ -91,7 +94,7 @@ impl RecoveryVisual {
                 let mut position = runtime.position();
                 position[2] += 60;
                 let source =
-                    GraphicSource::load(pvf, "common/commoneffect/particle/healparticle.ptl")?;
+                    crate::global::particle::CreateParticleCreater(pvf, "common/commoneffect/particle/healparticle.ptl")?;
                 particles.emit_at_position(&source, position, true, now);
             }
             runtime.resources.play(sound);
@@ -105,7 +108,8 @@ fn item_status(r: &mut CharacterRuntime, rule: ItemActiveStatus) -> Result<()> {
     // 47F55F 在 +428 的控制权检查前抽一次。远端的请求不会安装或重发状态。
     if r.damage.random_value() % 100 < rule.chance {
         let source = ActiveStatusSource::character(r)?;
-        r.request_active_status(
+        sendSetActiveStatusPacket(
+            r,
             &AttackActiveStatus {
                 status: rule.status as i32,
                 probability: rule.chance as f32,
@@ -133,7 +137,7 @@ impl CNRemoveActiveStatus {
         maximum: i32,
     ) -> Self {
         let selected = kinds.into_iter()
-            .filter(|&kind| actor.has_active_status(kind)
+            .filter(|&kind| IsValidActiveStatus(actor, kind)
                 && actor.resources.statuses.get(kind).level(None) <= maximum)
             .take(limit.max(0) as usize)
             .collect();
@@ -150,13 +154,17 @@ impl CNRemoveActiveStatus {
 
     /// 5BADC4 将实际受体自身作为第三个参数，4BF9E0 在控制端送出等级零的 0E。
     fn request(actor: &mut CharacterRuntime, kind: ActiveStatus) -> Result<()> {
-        if actor.controlling && actor.has_active_status(kind) {
+        if IsMyControlObject(actor) && IsValidActiveStatus(actor, kind) {
             let source = ActiveStatusSource::character(actor)?;
             if actor.network_identity.is_some() {
-                actor.request_active_status(&AttackActiveStatus {
-                    status: kind as i32,
-                    ..Default::default()
-                }, source)?;
+                sendSetActiveStatusPacket(
+                    actor,
+                    &AttackActiveStatus {
+                        status: kind as i32,
+                        ..Default::default()
+                    },
+                    source,
+                )?;
             } else {
                 actor.set_active_status(kind, 0, 0, &[], source)?;
             }
@@ -168,7 +176,7 @@ impl CNRemoveActiveStatus {
 /// 47EDBD、47F4D5 取活动槽的最高等级，指定状态的 -1 跳过等级比较。
 fn remove_specific(r: &mut CharacterRuntime, index: usize, level: i32) -> Result<bool> {
     let kind = ActiveStatus::from_id(index as i32)?;
-    if !r.controlling
+    if !IsMyControlObject(r)
         || r.hp.dead
         || (level != -1 && r.resources.statuses.get(kind).level(None) > level)
     {
@@ -203,9 +211,9 @@ pub fn select_stats(
     if stats.remove_harmful {
         for kind in ActiveStatus::ALL {
             if !matches!(kind, ActiveStatus::Haste | ActiveStatus::Bless)
-                && actor.has_active_status(kind)
+                && IsValidActiveStatus(actor, kind)
             {
-                actor.remove_active_status(kind, false)?;
+                ReleaseActiveStatus(actor, kind, false)?;
             }
         }
     }
@@ -226,16 +234,17 @@ pub fn cure(
         }
         let [x, y, z] = r.position();
         let source =
-            GraphicSource::load(pvf, "common/commoneffect/particle/removeactivestatus.ptl")?;
+            crate::global::particle::CreateParticleCreater(pvf, "common/commoneffect/particle/removeactivestatus.ptl")?;
         player
             .particles
             .emit_at_position(&source, [x, y + 30, z + 90], true, now);
     } else {
         for kind in ActiveStatus::ALL {
             // 8D128B 的 all 是 19；47ED72 只在 18（any）时跳过加速和祝福。
-            if r.has_active_status(kind) && r.resources.statuses.get(kind).level(None) <= rule.level
+            if IsValidActiveStatus(r, kind)
+                && r.resources.statuses.get(kind).level(None) <= rule.level
             {
-                r.remove_active_status(kind, false)?;
+                ReleaseActiveStatus(r, kind, false)?;
             }
         }
     }
@@ -289,7 +298,7 @@ impl EquipmentEffects {
         pvf: &Archive,
         now: i32,
     ) -> Result<()> {
-        if player.runtime.controlling {
+        if IsMyControlObject(&player.runtime) {
             self.restore_item(hp, amount, now, player)?;
         }
         let positive = match amount.value {
@@ -320,7 +329,7 @@ impl EquipmentEffects {
         }
         // 47F080 只在地下城模式取 DGN +B8，药剂等级与基准等级比较，不取角色等级。
         if let Some((kind, level)) = item.except
-            && player.runtime.controlling
+            && IsMyControlObject(&player.runtime)
             && (level == -1 || basis_level.is_some_and(|basis| basis != 0 && basis <= level))
         {
             use dnf_pvf::equipment::ExceptStatus;
@@ -342,7 +351,7 @@ impl EquipmentEffects {
                 return Ok(());
             }
             // 47EF23..47EF46 只清理使用者本人的控制限制。
-            if rule.status.is_none() && player.runtime.controlling {
+            if rule.status.is_none() && IsMyControlObject(&player.runtime) {
                 player.end_limit_control();
             }
         }

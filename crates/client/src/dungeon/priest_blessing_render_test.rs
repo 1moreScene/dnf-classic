@@ -186,7 +186,7 @@ fn priest_blessing_render() -> Result<()> {
                         scene.render(&mut assets, &mut font, &mut clean)?;
                         cyan = full.pixels != clean.pixels;
                         // 离手时只撤第九槽。隐藏动作不销毁附加，也不将武器色转移到躯干。
-                        active.player.runtime.skill_effects.priest_13 = true;
+                        active.player.runtime.resources.motions.setCarryWeapon(false);
                         let hidden = room.scene(&mut assets, &mut font, &active)?;
                         for &n in &layers.weapon_layers {
                             assert!(!hidden.state(hidden.find(&name(n))?)?.visible);
@@ -197,7 +197,7 @@ fn priest_blessing_render() -> Result<()> {
                                 .animation_overlay,
                             None
                         );
-                        active.player.runtime.skill_effects.priest_13 = false;
+                        active.player.runtime.resources.motions.setCarryWeapon(true);
                         // 同一附加期间切换五种实际外观，最后换回原职业缺省装备。
                         let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, ch.job)?;
                         for (item, kind) in [

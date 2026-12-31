@@ -22,7 +22,7 @@ fn idct(block: &mut [i32; 64]) {
                 if u == 0 {
                     std::f32::consts::FRAC_1_SQRT_2 * 0.5
                 } else {
-                    ((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI / 16.).cos() * 0.5
+                    dnf_game::global::math::Cos((2 * x + 1) as f32 * u as f32 * std::f32::consts::PI / 16.) * 0.5
                 }
             })
         })

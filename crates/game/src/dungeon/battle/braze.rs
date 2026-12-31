@@ -1,4 +1,6 @@
 //! CNBraze、火球命中附加和 CNAdor 命令。按活动对象完整身份保存倒计时。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::motion::IsMovablePosCollisionObject;
 use super::*;
 use crate::action::{Candidate, Key, Kind};
 use crate::passive_object::{EffectClip, GraphicObject, GraphicReference};
@@ -222,7 +224,7 @@ impl Parameters {
     fn shot(&self, delta: i32) -> Projectile {
         let mut doc = self.fireball.parameters().clone();
         doc.axes[1].kind = "[straight line]".into();
-        doc.axes[1].first = [delta.wrapping_mul(3); 2];
+        crate::global::particle::SetSpeedToMoveParticle(&mut doc, 1, delta.wrapping_mul(3));
         self.fireball.with_parameters(doc)
     }
 }
@@ -314,7 +316,7 @@ impl Monster {
         let State::Attack(i) = self.state else {
             return Ok(());
         };
-        let Some(frame) = self.animation.frame else {
+        let Some(frame) = GetAnimationFrameIndex(&self.animation) else {
             return Ok(());
         };
         if !self.braze.armed {
@@ -327,7 +329,8 @@ impl Monster {
                 self.braze.armed = false;
                 let foot = self.footprint();
                 let fallback = CNRDMap::find_position_step([x, y], 300, 3, |a, b| {
-                    map.can_place_character(
+                    IsMovablePosCollisionObject(
+                        map,
                         &crate::world::CollisionFootprint {
                             position: [a, b, 0],
                             ..foot

@@ -186,7 +186,7 @@ fn odesa_rocket_peer() -> Result<()> {
                         .iter()
                         .find(|o| o.local_identity() == header.identity)
                         .context("缺少观察席物件")?;
-                    assert!(!o.locally_controlled());
+                    assert!(!o.isMyControlObject());
                     if header.index == 8030 {
                         assert_eq!(o.team, Some(50));
                         assert!(o.attack.is_some() && o.inherited_attack.is_some());

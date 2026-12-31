@@ -1,10 +1,7 @@
 //! 67E940 的准星外盖、装填条、剩余子弹和抛壳。与 22245 的主体共用所在层和投影。
+use dnf_game::global::motion::GetUniformVelocity;
 use super::*;
-use dnf_game::{
-    numeric::truncate_i32,
-    passive_object::{AttachedAnimation, SnipingHud},
-    random::interpolate_range,
-};
+use dnf_game::passive_object::{AttachedAnimation, SnipingHud};
 
 const MASK: &str = "common/etc/monolayer.img";
 const FRAME: &str = "character/gunner/effect/nielsniping/scope_frame.img";
@@ -67,7 +64,7 @@ fn gauge(
     alpha: u8,
 ) -> Result<()> {
     let first = scene.states.len();
-    let width = truncate_i32(interpolate_range(0., 299., elapsed, duration));
+    let width = GetUniformVelocity(0., 299., elapsed, duration);
     for frame in 0..=1 {
         let id = layout::image(
             scene,
@@ -82,7 +79,7 @@ fn gauge(
             id.index(),
             SpriteStyle {
                 flip: 1,
-                rgba: [255, 255, 255, alpha],
+                rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                 ..Default::default()
             },
         );

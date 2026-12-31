@@ -1,4 +1,7 @@
 //! 655A60、64F290、6555A0 和 655710 的创建参数。直击目标不再参加周围判交。
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
 
 use dnf_protocol::peer::ObjectDirection;
@@ -73,15 +76,15 @@ impl Holds {
         if index == 48028 && t.skill == THROW && t.phase == 1 {
             // 6DE1AB…6DE668 的字段依次为身体、反弹、墙、地、重量修正、百分比与衰减。
             let target = t.selected?;
-            let s = r.skills.skills.get(&THROW)?;
+            let s = GetSkill(&r.skills, THROW)?;
             let down = t.direction == 3;
             let percent = match t.direction {
-                2 => s.static_data(12, Some(m)),
-                3 => s.static_data(13, Some(m)),
+                2 => GetIntData(s, 12, Some(m)),
+                3 => GetIntData(s, 13, Some(m)),
                 _ => 100,
             };
             let mut value = |col| {
-                let raw = s.fixed_damage(col, Some(m)).wrapping_mul(percent) / 100;
+                let raw = GetPower(s, col, Some(m)).wrapping_mul(percent) / 100;
                 grappler::power(r, m, raw, col == 2, true, false)
             };
             let damage = if down { 0 } else { value(2) };
@@ -89,18 +92,18 @@ impl Holds {
             let floor = value(1);
             let mut data = damage.to_le_bytes().to_vec();
             for n in [
-                if down { 0 } else { s.static_data(8, Some(m)) },
-                s.static_data(7, Some(m)),
+                if down { 0 } else { GetIntData(s, 8, Some(m)) },
+                GetIntData(s, 7, Some(m)),
                 -1,
             ] {
                 data.extend((n as i16).to_le_bytes());
             }
-            for n in [wall, floor, s.static_data(9, Some(m))] {
+            for n in [wall, floor, GetIntData(s, 9, Some(m))] {
                 data.extend(n.to_le_bytes());
             }
-            data.push(s.static_data(10, Some(m)) as u8);
+            data.push(GetIntData(s, 10, Some(m)) as u8);
             data.extend([0; 6]);
-            data.extend((s.static_data(14, Some(m)) as i16).to_le_bytes());
+            data.extend((GetIntData(s, 14, Some(m)) as i16).to_le_bytes());
             if down {
                 data.push(0);
             }
@@ -138,17 +141,17 @@ impl Holds {
             (21038, SPIKE, 3) => (SPIKE, 5, Some(9), [55, -1, 0], None),
             _ => return None,
         };
-        let skill = r.skills.skills.get(&id)?;
-        let mut base = skill.fixed_damage(col, Some(m));
+        let skill = GetSkill(&r.skills, id)?;
+        let mut base = GetPower(skill, col, Some(m));
         if id == THROW {
-            base = base.wrapping_mul(skill.static_data(13, Some(m))) / 100;
+            base = base.wrapping_mul(GetIntData(skill, 13, Some(m))) / 100;
         }
         if id == SPIRE && r.resources.equipment_damage.specific.spire() {
             base = crate::numeric::truncate_i32(f64::from(base) * f64::from(1.15_f32));
         }
         let damage = grappler::power(r, m, base, true, true, t.back);
         let bonus = grappler::level(r, m, 22, 0);
-        let raw = range.map_or(100, |v| skill.level_data(v, skill.level, Some(m)));
+        let raw = range.map_or(100, |v| GetLevelData(skill, v, skill.level, Some(m)));
         let ratio = if index == 21038 {
             raw
         } else {
@@ -170,7 +173,7 @@ impl Holds {
             }
             21034 => {
                 parameter = ratio;
-                let value = skill.fixed_damage(0, Some(m));
+                let value = GetPower(skill, 0, Some(m));
                 data.extend(
                     (grappler::power(r, m, value, false, true, false) as f32).to_le_bytes(),
                 );
@@ -179,7 +182,7 @@ impl Holds {
             21038 => {
                 parameter = ratio;
                 for i in 4..8 {
-                    let value = skill.fixed_damage(i, Some(m));
+                    let value = GetPower(skill, i, Some(m));
                     data.extend(
                         (grappler::power(r, m, value, i % 2 == 1, true, false) as f32)
                             .to_le_bytes(),
@@ -262,7 +265,7 @@ impl Holds {
             o.scale_motion(v.scale)?;
         }
         if let Some(a) = &mut o.attack {
-            a.damage = v.damage as f32;
+            SetCurrentAttackPower(a, v.damage as f32);
         }
         o.exclude_targets(&v.excluded);
         if v.index == 48028 {
@@ -349,7 +352,7 @@ impl Holds {
         index: u16,
         landing: Option<[i32; 3]>,
     ) -> Result<()> {
-        if !r.controlling
+        if !IsMyControlObject(r)
             || self.run.spawned
             || index == 21012 && self.cannon.as_ref().is_none_or(|c| c.spawned)
         {
@@ -362,7 +365,7 @@ impl Holds {
             w,
             v,
             pos,
-            (r.resources.facing == MovementDirection::Right) ^ (index == 48028),
+            (GetDirection(&r.resources) == MovementDirection::Right) ^ (index == 48028),
             None,
         )
     }
@@ -387,7 +390,7 @@ impl Holds {
         p: &StationaryObjectPacket<N>,
         data: &[u8],
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -453,25 +456,25 @@ impl Holds {
         k: u32,
         kind: u8,
     ) -> Option<Wave> {
-        let skill = r.skills.skills.get(&TYPHOON)?;
+        let skill = GetSkill(&r.skills, TYPHOON)?;
         let mut data = Vec::with_capacity(21);
         for n in identity(k) {
             data.extend(n.to_le_bytes());
         }
         data.push(kind);
         let [direct, area] = [0, 1].map(|i| {
-            let value = skill.fixed_damage(i, Some(m));
+            let value = GetPower(skill, i, Some(m));
             grappler::power(r, m, value, i == 1, true, false)
         });
         data.extend(direct.to_le_bytes());
         data.extend(area.to_le_bytes());
         let mut interval = grappler::level(r, m, TYPHOON, 8)?;
         if kind == 2 {
-            interval = interval * skill.static_data(4, Some(m)) / 100;
+            interval = interval * GetIntData(skill, 4, Some(m)) / 100;
         }
         for v in [
             interval,
-            skill.static_data(3, Some(m)),
+            GetIntData(skill, 3, Some(m)),
             grappler::level(r, m, TYPHOON, 9)?,
             grappler::level(r, m, TYPHOON, 10)?,
         ] {
@@ -479,7 +482,7 @@ impl Holds {
         }
         Some(Wave {
             index: 21017,
-            parameter: skill.static_data(2, Some(m)),
+            parameter: GetIntData(skill, 2, Some(m)),
             damage: area,
             data,
             scale: 1.,
@@ -528,7 +531,7 @@ impl Holds {
             return Ok(());
         }
         o.motion.position = r.position().map(|n| n as f32);
-        o.motion.right = r.resources.facing == MovementDirection::Right;
+        o.motion.right = GetDirection(&r.resources) == MovementDirection::Right;
         Ok(())
     }
 
@@ -551,10 +554,10 @@ impl Holds {
         };
         let skill = &r.skills.skills[&TYPHOON];
         let damage = [2, 3].map(|i| {
-            let value = skill.fixed_damage(i, Some(m));
+            let value = GetPower(skill, i, Some(m));
             grappler::power(r, m, value, i == 3, true, false)
         });
-        let size = skill.level_data(4, skill.level, Some(m))
+        let size = GetLevelData(skill, 4, skill.level, Some(m))
             * grappler::level(r, m, 22, 0).unwrap_or(100)
             / 100;
         if let Some(floor) = o.end_typhoon(r.resources.now_ms, damage, size)? {

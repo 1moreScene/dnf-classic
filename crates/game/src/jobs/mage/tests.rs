@@ -207,7 +207,7 @@ fn noirpera_mage_pierce_effect()->Result<()> {
         assert!(p.receive_mage_effect(packet)?);
         assert!(p.runtime.resources.motions.hit_history.objects.is_empty());
         p.runtime.resources.motions.advance(p.runtime.resources.now_ms)?;
-        let (_,motion)=p.runtime.resources.motions.current().unwrap();
+        let (_,motion)=p.runtime.resources.motions.getCurrentAnimation().unwrap();
         assert_eq!(motion.frame,Some(0));assert_eq!(motion.speed_percent,n(&row["speed"]) as f32);
         p.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
         assert!(!p.runtime.shows_super_armor());

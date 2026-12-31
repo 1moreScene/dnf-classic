@@ -1,4 +1,6 @@
 //! 707800 由控制方整轮抽样。708B02 同步序号，不同步另一份命中或弹种。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use super::*;
 use crate::jobs::player::PlayerCharacter;
 use dnf_protocol::{nudp::PeerMessage, peer::SkillEffectPacket};
@@ -28,13 +30,13 @@ impl Volley {
         self.notification = None;
         self.received = false;
         self.limit = limit;
-        let Some(s) = r.skills.skills.get(&69).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, 69).filter(|s| s.level > 0) else {
             return Ok(());
         };
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
-        let chance = s.level_data(1, s.level, Some(modifier));
+        let chance = GetLevelData(s, 1, s.level, Some(modifier));
         for shot in 1..=limit {
             if ((r.damage.random_value() % 1000) as i32) < chance {
                 self.selected.push(shot.try_into()?);
@@ -67,8 +69,8 @@ impl Volley {
             .binary_search(&u8::try_from(number).ok()?)
             .ok()?;
         self.selected.remove(index);
-        let skill = r.skills.skills.get(&69)?;
-        let ms = skill.static_data(i32::from(kind), Some(modifier));
+        let skill = GetSkill(&r.skills, 69)?;
+        let ms = GetIntData(skill, i32::from(kind), Some(modifier));
         Some(if jump {
             ms
         } else {
@@ -89,13 +91,8 @@ impl PlayerCharacter {
             return false;
         };
         if gun.female
-            || self.runtime.controlling
-            || !self
-                .runtime
-                .skills
-                .skills
-                .get(&69)
-                .is_some_and(|s| s.level > 0)
+            || IsMyControlObject(&self.runtime)
+            || GetSkillLevel(&self.runtime.skills, 69) <= 0
             || !matches!(
                 gun.current,
                 Stage::Drawing { skill: None }

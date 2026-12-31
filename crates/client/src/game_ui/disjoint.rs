@@ -1,4 +1,5 @@
 //! 分解商店的公开摊位、进入回执与交易确认分别管理，避免点击已失效的装备槽。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, WindowKind, mail::editor};
 use crate::{
     assets::Assets,
@@ -708,7 +709,7 @@ impl GameUi {
                 [x + 58, y + 122],
                 12,
             )?;
-            scene.set_disabled(action, s.selection.is_none() || s.pending)?;
+            SetEnableControl(scene, action, !(s.selection.is_none() || s.pending))?;
             let cancel = layout::numbered_button(
                 scene,
                 assets,
@@ -718,7 +719,7 @@ impl GameUi {
                 [x + 115, y + 122],
                 12,
             )?;
-            scene.set_disabled(cancel, working)?;
+            SetEnableControl(scene, cancel, !(working))?;
             scene.register_window(
                 frame.first,
                 id.into(),

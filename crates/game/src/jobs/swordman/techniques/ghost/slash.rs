@@ -1,4 +1,6 @@
 //! 鬼影闪。物件负责第一次判交，收招时从同一批命中目标发出本体攻击。
+use crate::global::motion::FindLastMovablePos;
+use crate::global::object::{GetDirection, GetState, GetXPos, GetZPos, IsMyControlObject};
 use super::*;
 use crate::character::action_effects::MonoLayer;
 use crate::collision::CollisionBox;
@@ -42,7 +44,7 @@ impl Techniques {
         self.ghost.slash.landing = Some((
             r.position(),
             target,
-            r.reachable_horizontal(target, Some(map), &bodies),
+            FindLastMovablePos(r, 0, target, Some(map), &bodies),
         ));
     }
 
@@ -57,14 +59,14 @@ impl Techniques {
         match self.ghost.phase {
             1 => {
                 let now = r.resources.now_ms;
-                let right = r.resources.facing == Direction::Right;
+                let right = GetDirection(&r.resources) == Direction::Right;
                 let origin = r.position();
                 w.effects.push(
                     slash
                         .dust
                         .as_ref()
                         .context("missing slash dust")?
-                        .independent(now, origin, right)?,
+                        .CreateDrawOnlyObject(now, origin, right)?,
                 );
                 let x = Slash::target(r, slash.distance);
                 let destination = slash
@@ -91,7 +93,7 @@ impl CharacterRuntime {
         height: i32,
         can_grab: bool,
     ) {
-        if self.action.state.job::<State>() == Some(State::GhostStepSlash)
+        if GetState(&self.action).job::<State>() == Some(State::GhostStepSlash)
             && self.common_skills.delayed_hits.collecting
         {
             self.common_skills
@@ -110,10 +112,10 @@ impl CharacterRuntime {
         height: i32,
     ) -> Option<CollisionBox> {
         let hits = &self.common_skills.delayed_hits;
-        (self.controlling && hits.striking && hits.targets.contains_key(&id))
+        (IsMyControlObject(self) && hits.striking && hits.targets.contains_key(&id))
             .then(|| {
-                let (x,z)=hits.direct_offset.map_or((p[0],p[2]+height/2),|[dx,dz]|(p[0]+dx,self.position()[2]+dz));
-                CollisionBox::from_bounds([x,p[1],z,0,0,0])
+                let (x,z)=hits.direct_offset.map_or((p[0],p[2]+height/2),|[dx,dz]|(p[0]+dx,GetZPos(self)+dz));
+                crate::global::attack::GetBoundRect(x,p[1],z)
             })
     }
 }
@@ -121,8 +123,8 @@ impl CharacterRuntime {
 impl Slash {
     /// 796AC8 按当前朝向读取静态列 0，计算尚未检查地图的目标坐标。
     fn target(r: &CharacterRuntime, distance: i32) -> i32 {
-        r.position()[0]
-            + if r.resources.facing == Direction::Right {
+        GetXPos(r)
+            + if GetDirection(&r.resources) == Direction::Right {
                 distance
             } else {
                 -distance
@@ -237,10 +239,10 @@ impl Slash {
         let age = ChargeTime::elapsed(&r.resources);
         let now = r.resources.now_ms;
         let hits = &mut r.common_skills.delayed_hits;
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         for (pos, height, _) in hits.targets.values() {
             let mut place = |clip: &EffectClip, z: i32, scale: f32| -> Result<()> {
-                let mut e = clip.place(now, [pos[0], pos[1], pos[2] + z], right)?;
+                let mut e = clip.CreatePooledObject(now, [pos[0], pos[1], pos[2] + z], right)?;
                 e.independent = true;
                 e.scale = scale;
                 w.effects.push(e);

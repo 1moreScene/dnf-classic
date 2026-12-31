@@ -1,4 +1,5 @@
 //! 房间列表的参战人员窗口与房主请出玩家确认。
+use crate::global::window::SetEnableControl;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -224,7 +225,7 @@ impl CharacterFlow {
                     [x + (w - 56) / 2, y + h - 23],
                     12,
                 )?;
-                scene.set_disabled(button, !Lobby::joinable(info))?;
+                SetEnableControl(scene, button, !(!Lobby::joinable(info)))?;
                 ((u64::from(room) << 16) | u64::from(host), rect)
             }
             Confirmation::Kick { actor, .. } => {

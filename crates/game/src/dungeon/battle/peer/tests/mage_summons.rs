@@ -314,7 +314,7 @@ fn mage_summon_weapon_tables() -> Result<()> {
         bonus.apply(&mut source.runtime.attributes)?;
         bonus.install_modifiers(&mut source.skill_environment.modifier);
         let stats = source.runtime.attributes.primary_stats()?;
-        assert_eq!(source.weapon_sub_type(), kind);
+        assert_eq!(source.getWeaponSubType(), kind);
         summons.advance(2000, &[owner])?;
         source.refresh_skill_delivery(&mut summons)?;
         let packets = summons.publish(&mut source.objects, &[owner], 2000)?;

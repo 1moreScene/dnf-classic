@@ -1,4 +1,5 @@
 //! 6EC9B0 与 6F8F10 的 CNFighter 状态十四成功回调，临时装备与附加属性分别沿公共消费者。
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::{
     character::{
         player_skill_environment::PlayerSkillEnvironment, runtime_resources::CharacterResources,
@@ -7,22 +8,22 @@ use crate::{
     skill::CNRDSkill,
 };
 use anyhow::Result;
-use dnf_pvf::equipment::ChangeStatus;
 use super::striker_status::{AIM, SHIFT, POWER};
 
 /// 6DD1CA…6DD2E2 的 CNChangeStatus 只保存当前等级两列，失去技能时卸下。
 pub(in crate::jobs) fn refresh_passive(r: &mut crate::character::runtime::CharacterRuntime, modifier: &mut crate::skill::SkillModifierChain) {
-    if !r.skills.skills.get(&POWER).is_some_and(|s| s.level > 0) {
+    if GetSkillLevel(&r.skills, POWER) <= 0 {
         r.common_skills.movement_bonus = None;
     }
     let changes = &mut r.common_skills.passive;
     changes.clear();
-    if let Some(skill) = r.skills.skills.get(&7).filter(|skill| skill.level > 0) {
+    if let Some(skill) = GetSkill(&r.skills, 7).filter(|skill| skill.level > 0) {
         for (column, kind) in [(0, 5), (1, 3)] {
-            changes.push(ChangeStatus {
-                kind, percent: false,
-                value: skill.level_data(column, skill.level, Some(modifier)) as f32,
-            });
+            changes.push(crate::global::status::CreateChangeStatus(
+                kind,
+                false,
+                GetLevelData(skill, column, skill.level, Some(modifier)) as f32,
+            ));
         }
     }
 }
@@ -38,18 +39,33 @@ pub(in crate::jobs) fn accepts(id: i32) -> bool {
 }
 
 /// 6F8F10/5BBC40 的期限、装备防御、体力与移速分别走公共 CNSuperArmor 属性投影。
-pub(in crate::jobs) fn finish_armor(skill:&CNRDSkill,env:&mut PlayerSkillEnvironment,
-    armor:&mut crate::character::super_armor::SuperArmorAppendages,resources:&mut CharacterResources)->Result<()> {
-    anyhow::ensure!(skill.index==SUPER_ARMOR,"incorrect CNSuperArmorForFighter skill");
-    let duration=skill.level_data(0,skill.level,Some(env));
-    let defense=skill.level_data(1,skill.level,Some(env));
-    let vitality=skill.level_data(2,skill.level,Some(env));
-    let movement=skill.static_data(0,Some(env));
-    armor.attach(Some(skill.index),3,1,true,resources.now_ms,duration,vec![
-        ChangeStatus{kind:3,percent:false,value:vitality as f32},
-        ChangeStatus{kind:5,percent:false,value:defense as f32},
-        ChangeStatus{kind:11,percent:true,value:movement as f32},
-    ]);
+pub(in crate::jobs) fn finish_armor(
+    skill: &CNRDSkill,
+    env: &mut PlayerSkillEnvironment,
+    armor: &mut crate::character::super_armor::SuperArmorAppendages,
+    resources: &mut CharacterResources,
+) -> Result<()> {
+    anyhow::ensure!(
+        skill.index == SUPER_ARMOR,
+        "incorrect CNSuperArmorForFighter skill"
+    );
+    let duration = GetLevelData(skill, 0, skill.level, Some(env));
+    let defense = GetLevelData(skill, 1, skill.level, Some(env));
+    let vitality = GetLevelData(skill, 2, skill.level, Some(env));
+    let movement = GetIntData(skill, 0, Some(env));
+    armor.attach(
+        Some(skill.index),
+        3,
+        1,
+        true,
+        resources.now_ms,
+        duration,
+        vec![
+            crate::global::status::CreateChangeStatus(3, false, vitality as f32),
+            crate::global::status::CreateChangeStatus(5, false, defense as f32),
+            crate::global::status::CreateChangeStatus(11, true, movement as f32),
+        ],
+    );
     Ok(())
 }
 
@@ -82,14 +98,15 @@ pub(in crate::jobs) fn finish(
     if skill.index == AIM {
         // 6F9269..6F935B 的物理暴击和攻击时 STUCK 分别取第零列和第二列的负值。
         effect.clear_on_death = false;
-        effect.duration = skill.level_data(1, skill.level, Some(env));
+        effect.duration = GetLevelData(skill, 1, skill.level, Some(env));
         effect.icon = 10;
         for (column, kind, sign) in [(0, 15, 1.), (2, 33, -1.)] {
-            let value = skill.level_data(column, skill.level, Some(env));
-            effect.changes.push(ChangeStatus {
-                kind, percent: false,
-                value: (f64::from(value) * sign * f64::from(0.1_f32)) as f32,
-            });
+            let value = GetLevelData(skill, column, skill.level, Some(env));
+            effect.changes.push(crate::global::status::CreateChangeStatus(
+                kind,
+                false,
+                (f64::from(value) * sign * f64::from(0.1_f32)) as f32,
+            ));
         }
         effect.register_skill(7);
         resources.play("BUFF_FATAL_POINT");
@@ -98,14 +115,14 @@ pub(in crate::jobs) fn finish(
     if skill.index == SHIFT {
         // 6F93FE → 5CC110。+40 为 9A00B0，死亡不单独清掉次数。
         effect.clear_on_death = false;
-        effect.duration = skill.level_data(1, skill.level, Some(env));
-        effect.stock = Some(skill.level_data(0, skill.level, Some(env)));
+        effect.duration = GetLevelData(skill, 1, skill.level, Some(env));
+        effect.stock = Some(GetLevelData(skill, 0, skill.level, Some(env)));
         effect.icon = 49;
         return Ok(());
     }
     if skill.index == super::grappler::DEFINITE {
         // 6F9B78…6F9C59。期限、图标与施放成功时的临时装备分开管理。
-        effect.duration = skill.level_data(0, skill.level, Some(env));
+        effect.duration = GetLevelData(skill, 0, skill.level, Some(env));
         effect.icon = 0x19;
         effect.clear_on_death = false;
         return Ok(());
@@ -117,42 +134,38 @@ pub(in crate::jobs) fn finish(
         effect.clear_on_death = false;
         // 6F9F77 → 6F9F85 的第三实参为零。6E2A60 另挂的范围减伤才允许驱散。
         effect.dispellable = false;
-        effect.duration = skill.level_data(7,skill.level,Some(env));
+        effect.duration = GetLevelData(skill, 7, skill.level, Some(env));
         resources.play("FT_NEN_TIGER");
         return Ok(());
     }
     if matches!(skill.index, super::brawler::POISON | super::brawler::DOUBLE_THROW) {
         effect.clear_on_death = false;
-        effect.duration = skill.level_data(0, skill.level, Some(env));
+        effect.duration = GetLevelData(skill, 0, skill.level, Some(env));
         effect.icon = if skill.index == super::brawler::POISON { 8 } else { 0x16 };
         return Ok(());
     }
     anyhow::ensure!(skill.index==STRONG_FIST, "unsupported Fighter buff");
     // 4F5920 安装 D20144，死亡入口 4CD500 调用的 +40 为 9A00B0 空返回。
     effect.clear_on_death=false;
-    effect.duration = skill.level_data(0, skill.level, Some(env));
+    effect.duration = GetLevelData(skill, 0, skill.level, Some(env));
     effect.icon = 6;
-    let speed = skill.static_data(0, Some(env)) as f32;
+    let speed = GetIntData(skill, 0, Some(env)) as f32;
     effect.changes = vec![
-        ChangeStatus {
-            kind: 10,
-            percent: false,
-            value: -speed,
-        },
-        ChangeStatus {
-            kind: 0,
-            percent: false,
-            value: skill.level_data(1, skill.level, Some(env)) as f32,
-        },
-        ChangeStatus {
-            kind: 30,
-            percent: false,
-            value: (f64::from(speed) * f64::from(-0.001_f32)) as f32,
-        },
+        crate::global::status::CreateChangeStatus(10, false, -speed),
+        crate::global::status::CreateChangeStatus(
+            0,
+            false,
+            GetLevelData(skill, 1, skill.level, Some(env)) as f32,
+        ),
+        crate::global::status::CreateChangeStatus(
+            30,
+            false,
+            (f64::from(speed) * f64::from(-0.001_f32)) as f32,
+        ),
     ];
     effect.register_skill(5);
     resources.class_hit_scale =
-        (f64::from(skill.static_data(1, Some(env)) as f32) * f64::from(0.01_f32)) as f32;
+        (f64::from(GetIntData(skill, 1, Some(env)) as f32) * f64::from(0.01_f32)) as f32;
     resources.play("BUFF_POWERFIST");
     Ok(())
 }

@@ -319,10 +319,10 @@ fn summoner_circles_replay() -> Result<()> {
         assert!(!other.receive_skill_circle(&pvf, &mut remote, &q, data, 0, now)?);
         let mut sounds = Vec::new();
         let main = &summons.0.last().unwrap().circle[usize::from(effect == 0)].1;
-        let end = main.frame_time_ms(i32::MAX);
+        let end = main.GetFrameStartTime(i32::MAX);
         let ready = match effect {
-            0 => main.frame_time_ms(9),
-            6 => main.frame_time_ms(14),
+            0 => main.GetFrameStartTime(9),
+            6 => main.GetFrameStartTime(14),
             _ => end,
         };
         let mut created = None;
@@ -644,7 +644,7 @@ fn summoner_weapons_mastery() -> Result<()> {
         b.install_attacks(&mut p.runtime.resources);
         b.install_wear(&mut p.runtime, &doc)?;
         p.apply_growth_attributes(attrs)?;
-        assert_eq!(p.weapon_sub_type(), kind as i32);
+        assert_eq!(p.getWeaponSubType(), kind as i32);
         assert_eq!(
             p.runtime.skills.skills[&25].level,
             1 + i32::from(id == 33925)
@@ -753,13 +753,13 @@ fn summoner_casillas_command() -> Result<()> {
             Some([0, if right { 421 } else { 221 }, 230, i32::from(right)])
         );
         assert_eq!(p.objects.casillas_command, other.objects.casillas_command);
-        let prepare = p.runtime.resources.motions.current().unwrap().0;
+        let prepare = p.runtime.resources.motions.getCurrentAnimation().unwrap().0;
         for (now, stage) in [(100, 0), (300, 1), (700, 2), (920, 3), (1200, 4)] {
             p.skill_environment.summoner.casillas = Some((false, stage));
             p.update(now, &Default::default(), None)?;
             if stage < 4 {
                 assert_eq!(
-                    p.runtime.resources.motions.current().unwrap().0 == prepare,
+                    p.runtime.resources.motions.getCurrentAnimation().unwrap().0 == prepare,
                     stage < 2
                 );
             }

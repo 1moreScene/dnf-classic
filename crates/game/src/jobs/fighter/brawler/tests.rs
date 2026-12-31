@@ -207,7 +207,7 @@ fn fighter_brawler_command_and_cooldown() -> Result<()> {
                 CharacterState::Buff,
                 "{id} command {command}"
             );
-            assert!(p.usage.mp.value < before && p.runtime.skills.skills[&id].is_in_cool_time(100));
+            assert!(p.usage.mp.value < before && p.runtime.skills.skills[&id].isInCoolTime(100));
             for now in (80..1500).step_by(20) {
                 key(&mut p, now, 0, false)?;
             }
@@ -241,7 +241,7 @@ fn fighter_brawler_overstrain_after_use() -> Result<()> {
         p.runtime.skill_input.entries[0] = Some(12);
         let k = p.skill_environment.bindings.shortcuts[0];
         key(&mut p, 10, k, true)?;
-        assert!(p.usage.mp.value < before && p.runtime.skills.skills[&12].is_in_cool_time(100));
+        assert!(p.usage.mp.value < before && p.runtime.skills.skills[&12].isInCoolTime(100));
         let out = &p.runtime.resources.statuses.outgoing;
         assert_eq!(out.len(), usize::from(roll == 9));
         if roll == 9 {
@@ -687,7 +687,7 @@ fn fighter_brawler_weapon_costs() -> Result<()> {
         let mut stats = base.clone();
         eq.apply(&mut stats)?;
         p.apply_growth_attributes(stats)?;
-        assert_eq!(p.weapon_sub_type() as usize, sub);
+        assert_eq!(p.getWeaponSubType() as usize, sub);
         // 58B5DD 在实际穿脱后读取与跳跃共用的去武器攻速。保留上面的真实装备数据。
         let disk = Cell { slot: 3, id: 6001 };
         let projectile = catalog.1.stackables[&disk.id]
@@ -916,8 +916,8 @@ fn fighter_brawler_double_throw_report() -> Result<()> {
         p.apply_local_notifications()?;
         assert_eq!(p.runtime.action.state, CharacterState::Buff);
         assert!(!p.runtime.common_skills.active(DOUBLE_THROW));
-        assert!(p.runtime.skills.skills[&DOUBLE_THROW].is_in_cool_time(10 + cd - 1));
-        assert!(!p.runtime.skills.skills[&DOUBLE_THROW].is_in_cool_time(10 + cd));
+        assert!(p.runtime.skills.skills[&DOUBLE_THROW].isInCoolTime(10 + cd - 1));
+        assert!(!p.runtime.skills.skills[&DOUBLE_THROW].isInCoolTime(10 + cd));
     }
     Ok(())
 }

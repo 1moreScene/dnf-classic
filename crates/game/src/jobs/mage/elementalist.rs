@@ -1,4 +1,6 @@
 //! CNMage 的职业被动、移动施法和冷却时机。施法参数与对象控制权仍交给原公共入口。
+use crate::global::object::GetState;
+use crate::global::skill::{GetLevelData, GetSkill, GetSkillLevel};
 use super::native::Mage;
 use crate::{
     character::{
@@ -9,7 +11,6 @@ use crate::{
     skill::{CoolTimeRequest, SkillModifierChain},
 };
 use anyhow::Result;
-use dnf_pvf::equipment::ChangeStatus;
 
 /// 75398F、754028 和 754200。被动变化从装备修正后的等级重建，不在已有倍率上累乘。
 pub(in crate::jobs) fn refresh_passive(
@@ -20,24 +21,24 @@ pub(in crate::jobs) fn refresh_passive(
     passive.clear();
     let mut rates = [1.0; 4];
     for id in [19, 61, 62, 63, 64] {
-        let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             continue;
         };
         let (kind, column) = if id == 19 {
             (12, 0)
         } else {
-            let reduction = s.level_data(0, s.level, Some(modifier));
+            let reduction = GetLevelData(s, 0, s.level, Some(modifier));
             rates[(id - 61) as usize] = (1. - f64::from(reduction) * f64::from(0.01_f32)) as f32;
             (id - 41, 2)
         };
-        passive.push(ChangeStatus {
+        passive.push(crate::global::status::CreateChangeStatus(
             kind,
-            percent: false,
-            value: s.level_data(column, s.level, Some(modifier)) as f32,
-        });
+            false,
+            GetLevelData(s, column, s.level, Some(modifier)) as f32,
+        ));
     }
     for (&id, s) in r.skills.skills.range_mut(1..=110) {
-        s.mp_cost_rate = if s.level > 0 && s.data.skill_class == Some(0) {
+        s.mp_cost_rate = if s.level > 0 && s.isSkillClassType(crate::skill::CNRDSkill::ELEMENTAL_SKILL_CLASS) {
             super::element_group(id).map_or(1., |group| rates[group])
         } else {
             1.
@@ -50,7 +51,7 @@ impl Mage {
     fn mobile(&self, r: &CharacterRuntime) -> bool {
         self.caster.charge.is_some()
             && matches!(
-                r.action.state,
+                GetState(&r.action),
                 CharacterState::Standing | CharacterState::Running
             )
     }
@@ -62,19 +63,19 @@ impl Mage {
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         if self.mobile(r)
-            && let Some(s) = r.skills.skills.get(&38).filter(|s| s.level > 0)
+            && let Some(s) = GetSkill(&r.skills, 38).filter(|s| s.level > 0)
         {
-            let rate = s.level_data(0, s.level, Some(modifier)) as f32 * 0.001;
+            let rate = GetLevelData(s, 0, s.level, Some(modifier)) as f32 * 0.001;
             let factors = [
                 rate,
-                if r.action.state == CharacterState::Standing && r.action.waiting {
+                if r.action.isStay() {
                     1.
                 } else {
                     rate
                 },
             ];
             if r.movement.rate_multipliers != factors {
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     r.movement.rate_sources,
                     [1000; 2],
                     factors,
@@ -94,9 +95,9 @@ impl Mage {
         value: i32,
     ) -> i32 {
         if self.mobile(r)
-            && let Some(s) = r.skills.skills.get(&38).filter(|s| s.level > 0)
+            && let Some(s) = GetSkill(&r.skills, 38).filter(|s| s.level > 0)
         {
-            return value.wrapping_mul(1000 + s.level_data(1, s.level, Some(modifier))) / 1000;
+            return value.wrapping_mul(1000 + GetLevelData(s, 1, s.level, Some(modifier))) / 1000;
         }
         value
     }
@@ -113,7 +114,7 @@ impl Mage {
             && let Some(c) = charged
         {
             // 743757、74375F 在地面移动状态不启动额外蓄力的冷却。
-            if !r.skills.skills.get(&38).is_some_and(|s| s.level > 0) {
+            if GetSkillLevel(&r.skills, 38) <= 0 {
                 return Ok(false);
             }
             c.carried_ms = c.carried_ms.wrapping_add(ChargeTime::elapsed(&r.resources));
@@ -126,7 +127,7 @@ impl Mage {
             .filter(|id| matches!(id, 26 | 27 | 31 | 58) || !next_cast && matches!(id, 55 | 59))
             .or_else(|| self.storm.active_skill().filter(|_| !next_cast));
         if let Some(id) = id
-            && let Some(s) = r.skills.skills.get(&id).filter(|s| s.level > 0)
+            && let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0)
         {
             let level = s.level;
             let duration_override_ms = super::buffs::cool_time(r, env, id, level)?;
@@ -154,7 +155,7 @@ impl Mage {
         self.dark.clear(r, effects);
         self.storm.clear(r, effects);
         self.awakening.clear(r, effects)?;
-        r.clear_target_cursor();
+        r.RemoveAimPointMark();
         Ok(())
     }
 }

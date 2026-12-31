@@ -1,4 +1,5 @@
 //! 58BC64 的装扮选择模式 21h 和 CNRDAddAvatarSocketConfirmWindow / ResultWindow。
+use crate::global::window::OpenPopupWindow;
 use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory::item_icon};
 use crate::{
     assets::Assets,
@@ -47,8 +48,9 @@ impl GameUi {
     /// 仅在点选目标或收到成功应答后创建弹窗。
     fn show_drill(&mut self, phase: Drill) -> Result<()> {
         let (kind, _, [cols, rows]) = phase.popup().context("missing drill popup")?;
-        self.manager.open(
-            WindowKind::Popup(kind),
+        OpenPopupWindow(
+            &mut self.manager,
+            kind,
             [(640 - cols * 12) / 2, (480 - rows * 13) / 2],
         )?;
         self.convert.active = true;

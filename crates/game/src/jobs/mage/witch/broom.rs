@@ -1,4 +1,8 @@
 //! CNMage 的扫把飞行、粉末动作、暗影斗篷、变异苍蝇拍与旋转扫把。
+use crate::global::animation::{ProcAnimation, Rewind};
+use crate::global::attack::SetCustomDamageType;
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::{
     character::{
         StateRequestQueue,
@@ -43,6 +47,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
+/// 738A70 掌握扫把和 749788 暗影斗篷分用模式字节与目标双标识。
+pub(in crate::jobs) const BROOM_SKILL: i32 = 91;
+pub(in crate::jobs) const BLACK_MANTLE: i32 = 92;
 mod air;
 mod dark;
 mod spin;
@@ -52,7 +59,7 @@ mod transform;
 
 /// 742238 费用成功且请求仍待发时才抽样，接收 05 时只读取随包的档位。
 pub(crate) fn prepare(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
-    if r.controlling
+    if IsMyControlObject(r)
         && r.queue.unsent().is_some_and(|q| {
             q.state.job::<MageState>() == Some(MageState::TransformFlapper)
                 && q.arguments.is_empty()
@@ -87,32 +94,30 @@ pub(in crate::jobs::mage) fn availability(
 /// 74DABC 的扫把子类和实际技能等级门。
 fn broom(r: &CharacterRuntime, weapon: WeaponSubType) -> bool {
     weapon == WeaponSubType::Mage(MageWeapon::Broom)
-        && learned(r, 91)
+        && learned(r, BROOM_SKILL)
         && !crate::jobs::mage::battle_mage::teana::active(r)
 }
 
 /// +670 不因技能表里存在零级的行而装配动作。
 fn learned(r: &CharacterRuntime, id: i32) -> bool {
-    r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+    GetSkillLevel(&r.skills, id) > 0
 }
 
 /// 562690 取当前技能或亲和的指定列，未学习的亲和不读取一级数据。
 fn level(r: &CharacterRuntime, m: &mut SkillModifierChain, id: i32, column: i32) -> i32 {
-    r.skills
-        .skills
-        .get(&id)
+    GetSkill(&r.skills, id)
         .filter(|s| s.level > 0)
-        .map_or(0, |s| s.level_data(column, s.level, Some(m)))
+        .map_or(0, |s| GetLevelData(s, column, s.level, Some(m)))
 }
 
 /// 原静态列经当前决斗场、装备和附加修正链读取。
 fn value(r: &CharacterRuntime, m: &mut SkillModifierChain, id: i32, column: i32) -> i32 {
-    r.skills.skills[&id].static_data(column, Some(m))
+    GetIntData(&r.skills.skills[&id], column, Some(m))
 }
 
 /// 4C9040 原轴的直向和斜向参数，方向、碰撞和控制席仍交给公共物理层。
 fn axis(r: &mut CharacterRuntime, index: usize, speed: [i32; 2], input: bool) -> Result<()> {
-    r.movement.set_axis_parameters(
+    r.movement.SetStaticMoveInfo(
         index,
         MovementAxisControl {
             parameters: MovementAxisParameters {
@@ -129,7 +134,7 @@ fn axis(r: &mut CharacterRuntime, index: usize, speed: [i32; 2], input: bool) ->
 
 /// 738A70 和 749CEB 取相同的角度与速度。只有最后写入的轴按各自调用点截断。
 fn velocity(speed: i32, angle: i32) -> (i32, f32) {
-    let (sin, cos) = (angle as f64).to_radians().sin_cos();
+    let (sin, cos) = crate::global::math::ToRadian(angle as f64).sin_cos();
     (
         ((cos as f32) * speed as f32) as i32,
         (sin as f32) * speed as f32,
@@ -162,13 +167,13 @@ impl Broom {
         weapon: WeaponSubType,
     ) -> Result<()> {
         self.equipped = weapon == WeaponSubType::Mage(MageWeapon::Broom);
-        if !r.controlling || crate::jobs::mage::battle_mage::teana::active(r) {
+        if !IsMyControlObject(r) || crate::jobs::mage::battle_mage::teana::active(r) {
             return Ok(());
         }
-        let air = r.action.state == CharacterState::Jump
+        let air = GetState(&r.action) == CharacterState::Jump
             && r.action.jump_phase == JumpPhase::Airborne
             && r.action.jump_mode == JumpMode::Normal;
-        if !air && r.action.state != CharacterState::JumpAttack {
+        if !air && GetState(&r.action) != CharacterState::JumpAttack {
             return Ok(());
         }
         let flying = broom(r, weapon);
@@ -200,10 +205,10 @@ impl Broom {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         for (id, motions, attacks) in [
-            (91, &[21, 30, 31, 32][..], &[23][..]),
+            (BROOM_SKILL, &[21, 30, 31, 32][..], &[23][..]),
             (89, &[22, 23, 24, 25, 26, 27, 28][..], &[][..]),
             (90, &[22, 23, 24, 25, 26, 27, 28][..], &[][..]),
-            (92, &[33][..], &[24, 25][..]),
+            (BLACK_MANTLE, &[33][..], &[24, 25][..]),
             (95, &[38, 39][..], &[27][..]),
             (98, &[34, 35, 36, 37][..], &[26][..]),
         ] {
@@ -272,11 +277,11 @@ impl Broom {
         let e = &mut fx.animations[self.layers[path]];
         e.layer = layer;
         e.offset = offset;
-        e.animation.restart(r.resources.now_ms)?;
+        Rewind(&mut e.animation, r.resources.now_ms)?;
         if follow_speed {
             e.animation.set_speed(r.resources.animation_percent)?;
         }
-        e.animation.advance(r.resources.now_ms)?;
+        ProcAnimation(&mut e.animation, r.resources.now_ms)?;
         if let Some(flip) = flip {
             e.animation.set_flip_type(flip);
         }
@@ -327,7 +332,7 @@ impl Broom {
             && basic::request_skill(
                 input,
                 q,
-                92,
+                BLACK_MANTLE,
                 CharacterState::for_job(MageState::BlackMantle),
                 &[],
             )?
@@ -429,17 +434,17 @@ impl Broom {
         w: &mut ObjectWorld,
         p: SkillEffectPacket<N>,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || r.network_identity != Some(p.identity)
             || !learned(r, p.skill.into())
         {
             return Ok(false);
         }
-        match (p.skill, p.data.as_slice()) {
-            (91, [0 | 2]) | (91, [1, 0 | 1])
+        match (i32::from(p.skill), p.data.as_slice()) {
+            (BROOM_SKILL, [0 | 2]) | (BROOM_SKILL, [1, 0 | 1])
                 if matches!(
-                    r.action.state,
+                    GetState(&r.action),
                     CharacterState::Jump | CharacterState::JumpAttack
                 ) && broom(r, weapon) =>
             {
@@ -447,7 +452,7 @@ impl Broom {
                 Ok(true)
             }
             (98, [lo, hi]) => self.interval(r, m, i32::from(u16::from_le_bytes([*lo, *hi]))),
-            (92, [a, b, c, d]) => Ok(self.catch(
+            (BLACK_MANTLE, [a, b, c, d]) => Ok(self.catch(
                 r,
                 w,
                 [u16::from_le_bytes([*a, *b]), u16::from_le_bytes([*c, *d])],
@@ -462,10 +467,10 @@ impl Broom {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if self.collecting() || r.action.state.job::<MageState>() == Some(MageState::BlackMantle) {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+        if self.collecting()
+            || GetState(&r.action).job::<MageState>() == Some(MageState::BlackMantle)
+        {
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
             r.damage_box_enabled = true;
             r.common_skills.delayed_hits = Default::default();
         }

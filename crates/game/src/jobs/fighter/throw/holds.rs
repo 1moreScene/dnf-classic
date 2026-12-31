@@ -1,4 +1,13 @@
 //! CNFighter 的连续抓取状态。命中只提交身份，由 05 进入下一段，15 独立创建冲击波。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
+use crate::global::motion::{
+    GetOppositeDirection, GetUniformVelocity, GetVelocity, SetVelocity, SetZVelocity,
+    SetZVelocityByHeight,
+};
+use crate::global::object::{GetDirection, GetState, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::action_entry::ActionEntryEnvironment;
 use crate::character::{
@@ -84,7 +93,7 @@ pub(in crate::jobs) struct Holds {
 fn point(r: &CharacterRuntime, [dx, dy, dz]: [i32; 3]) -> [i32; 3] {
     let [x, y, z] = r.position();
     [
-        x + if r.resources.facing == MovementDirection::Right {
+        x + if GetDirection(&r.resources) == MovementDirection::Right {
             dx
         } else {
             -dx
@@ -94,10 +103,7 @@ fn point(r: &CharacterRuntime, [dx, dy, dz]: [i32; 3]) -> [i32; 3] {
     ]
 }
 
-/// +40 与 +44 为两项 WORD，+48 则打包成单项。
-fn key([net, id]: [u16; 2]) -> u32 {
-    u32::from(net) << 16 | u32::from(id)
-}
+use crate::global::network::GetObjectId;
 
 /// 0x15 排除表仍分开发送两个 WORD。
 fn identity(k: u32) -> [u16; 2] {
@@ -224,7 +230,13 @@ impl Holds {
                     || input.match_skill(THROW)?.is_some())
             {
                 let [x, y] = res.input_directions;
-                return Ok(queue.request(c.state, vec![1, x as i32, y as i32], 0, true, false));
+                return Ok(AddSetStatePacketActiveObject(
+                    queue,
+                    c.state,
+                    vec![1, x as i32, y as i32],
+                    0,
+                    true,
+                ));
             }
             return Ok(false);
         }
@@ -366,9 +378,8 @@ impl Holds {
         if !self.trying() {
             return;
         }
-        let k = key(id);
-        let back =
-            facing == r.resources.facing && r.skills.skills.get(&10).is_some_and(|s| s.level > 0);
+        let k = GetObjectId(id);
+        let back = facing == GetDirection(&r.resources) && GetSkillLevel(&r.skills, 10) > 0;
         let (state, args, priority) = match self.run.skill {
             THROW if grabbable => (ThrowEnemy, vec![0, k as i32], 4),
             LEG => (
@@ -385,10 +396,15 @@ impl Holds {
             TYPHOON => (Typhoon, vec![i32::from(fixture), k as i32], 4),
             _ => return,
         };
-        if !r.controlling
+        if !IsMyControlObject(r)
             || (r.queue.pending.is_none()
-                && r.queue
-                    .request(CharacterState::for_job(state), args, priority, true, false))
+                && AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::for_job(state),
+                    args,
+                    priority,
+                    true,
+                ))
         {
             self.run.selected = Some(k);
             self.run.category = if fixture { 2 } else { u8::from(!grabbable) };
@@ -440,7 +456,7 @@ impl Holds {
             }
             _ => return false,
         };
-        r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+        GetSkillLevel(&r.skills, id) > 0
     }
 }
 
@@ -456,7 +472,7 @@ impl Holds {
     ) -> Result<()> {
         let state = e.state.job::<FighterState>().context("fighter grab")?;
         let a = e.arguments.as_slice();
-        let running = r.action.state == CharacterState::Running;
+        let running = GetState(&r.action) == CharacterState::Running;
         let (id, phase, motion, atk, layer, rates) = match state {
             TryGrab => match a[0] {
                 THROW => (THROW, TRY, 44, Some(3), 0..1, [1, 3]),
@@ -546,7 +562,7 @@ impl Holds {
                 r,
                 [
                     if state == TryGrab {
-                        r.resources.facing
+                        GetDirection(&r.resources)
                     } else {
                         MovementDirection::Stopped
                     },
@@ -555,9 +571,9 @@ impl Holds {
             )?;
         }
         r.movement
-            .set_rates(rates, [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo(rates, [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if phase == TRY {
-            t.duration = r.skills.skills[&id].static_data(0, Some(m));
+            t.duration = GetIntData(&r.skills.skills[&id], 0, Some(m));
             if running && state == TryGrab {
                 grappler::slide(r, m, id, &mut t.duration)?;
             }
@@ -567,13 +583,13 @@ impl Holds {
                 ELBOW => r.resources.play("FT_BREAKING_ELBOW"),
                 TYPHOON => r.resources.play("FT_GO_TYPHOON"),
                 SPIKE => {
-                    r.action.set_gravity(
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         0,
                         &mut r.physics,
                         &mut r.resources,
                     )?;
-                    r.physics.set_velocity(2, 0.)?;
+                    SetZVelocity(&mut r.physics, 0.)?;
                 }
                 _ => r.resources.play("FT_HOLD"),
             }
@@ -589,8 +605,8 @@ impl Holds {
                 }
                 (THROW, 1) => {
                     match a[1] {
-                        0 => r.resources.facing = MovementDirection::Left,
-                        1 => r.resources.facing = MovementDirection::Right,
+                        0 => crate::global::motion::SetCurrentDirection(MovementDirection::Left, &r.movement, &mut r.resources.facing),
+                        1 => crate::global::motion::SetCurrentDirection(MovementDirection::Right, &r.movement, &mut r.resources.facing),
                         _ => (),
                     }
                     t.direction = a[2];
@@ -601,20 +617,20 @@ impl Holds {
                     };
                     self.release = Some([
                         0,
-                        s.static_data(col, Some(m)),
-                        s.static_data(col + 1, Some(m)),
+                        GetIntData(s, col, Some(m)),
+                        GetIntData(s, col + 1, Some(m)),
                     ]);
                 }
                 (ELBOW, 1) => {
                     t.target = t.selected;
                     // 6DDC87..6DDCB3 释放的两个参数来自技能 87 的静态列，命中和中断都要使用。
-                    self.release = Some([0, s.static_data(0, Some(m)), s.static_data(1, Some(m))]);
+                    self.release = Some([0, GetIntData(s, 0, Some(m)), GetIntData(s, 1, Some(m))]);
                 }
                 (ELBOW, 2) => {
-                    let percent = s.attack_percent(0, Some(m));
-                    r.resources.motions.attack.damage_bonus =
-                        grappler::power(r, m, percent, false, true, false) - 100;
-                    t.duration = s.static_data(2, Some(m));
+                    let percent = GetAttackBonusRate(s, 0, Some(m));
+                    let power = grappler::power(r, m, percent, false, true, false) - 100;
+                    SetCurrentAttackBonusRate(&mut r.resources.motions.attack, power);
+                    t.duration = GetIntData(s, 2, Some(m));
                     r.resources.play("FT_BREAKING_ELBOW_FIN");
                 }
                 (LEG, _) => {
@@ -624,13 +640,13 @@ impl Holds {
                         self.release = Some([1, 0, 100]);
                     }
                     fixed = Some(0);
-                    r.action.set_gravity(
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         0,
                         &mut r.physics,
                         &mut r.resources,
                     )?;
-                    r.physics.set_velocity(2, 0.)?;
+                    SetZVelocity(&mut r.physics, 0.)?;
                     for tag in ["FT_GO_AIRSTEINER", "R_AIRSTEINER_ATK", "NECK_BREAK"] {
                         r.resources.play(tag);
                     }
@@ -649,8 +665,8 @@ impl Holds {
                             t.count += 1;
                             fixed = Some(0);
                             for axis in 0..2 {
-                                let speed = s.static_data(axis as i32 + 5, Some(m));
-                                r.movement.set_axis_parameters(
+                                let speed = GetIntData(s, axis as i32 + 5, Some(m));
+                                r.movement.SetStaticMoveInfo(
                                     axis,
                                     crate::character::movement_control::MovementAxisControl {
                                         parameters:
@@ -673,13 +689,13 @@ impl Holds {
                         _ => {
                             fixed = Some(if t.target.is_some() { 2 } else { 4 });
                             t.lift = true;
-                            r.action.set_gravity(
+                            r.action.SetZAccel(
                                 GravityMode::Explicit,
                                 0,
                                 &mut r.physics,
                                 &mut r.resources,
                             )?;
-                            r.physics.set_velocity(2, 0.)?;
+                            SetZVelocity(&mut r.physics, 0.)?;
                             r.resources.play("FT_SCYCLONE_FIN");
                         }
                     }
@@ -692,7 +708,7 @@ impl Holds {
                         } else {
                             0
                         };
-                        r.movement.set_axis_parameters(
+                        r.movement.SetStaticMoveInfo(
                             axis,
                             crate::character::movement_control::MovementAxisControl {
                                 parameters: crate::character::movement::MovementAxisParameters {
@@ -707,7 +723,7 @@ impl Holds {
                         )?;
                     }
                 }
-                (TYPHOON, 2) => r.action.set_gravity(
+                (TYPHOON, 2) => r.action.SetZAccel(
                     GravityMode::Explicit,
                     0,
                     &mut r.physics,
@@ -720,7 +736,7 @@ impl Holds {
                     r.resources.play("HOLD");
                 }
                 (SPIRE, 1) => fixed = Some(0),
-                (SPIKE, 1) => r.action.set_gravity(
+                (SPIKE, 1) => r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,
@@ -728,15 +744,15 @@ impl Holds {
                 )?,
                 (SPIKE, 2) => {
                     fixed = Some(2);
-                    basic::decelerate(r, 0, s.static_data(1, Some(m)), s.static_data(2, Some(m)))?;
-                    basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+                    basic::decelerate(r, 0, GetIntData(s, 1, Some(m)), GetIntData(s, 2, Some(m)))?;
+                    basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
                 }
                 _ => (),
             }
             if let Some(col) = fixed {
-                let base = r.skills.skills[&id].fixed_damage(col, Some(m));
-                r.resources.motions.attack.damage =
-                    grappler::power(r, m, base, id == SPIRE && phase == 0, true, t.back) as f32;
+                let base = GetPower(&r.skills.skills[&id], col, Some(m));
+                let power = grappler::power(r, m, base, id == SPIRE && phase == 0, true, t.back) as f32;
+                SetCurrentAttackPower(&mut r.resources.motions.attack, power);
             }
         }
         basic::finish_motion(r, e)?;
@@ -754,13 +770,12 @@ impl Holds {
             )?;
         }
         if id == ELBOW && phase == 2 {
-            t.duration += r
-                .resources
-                .motions
-                .current()
-                .context("HoldUpHit motion")?
-                .1
-                .frame_time_ms(i32::MAX);
+            t.duration += GetFrameStartTime(
+                GetCurrentAnimation(&r.resources.motions)
+                    .context("HoldUpHit motion")?
+                    .1,
+                i32::MAX,
+            );
         }
         Ok(())
     }
@@ -789,7 +804,7 @@ impl Holds {
         if self.run.skill == THROW
             && (self.run.phase == 0
                 || self.run.phase == TRY && next.job::<FighterState>() != Some(ThrowEnemy))
-            && let Some(skill) = r.skills.skills.get(&THROW).filter(|s| s.level > 0)
+            && let Some(skill) = GetSkill(&r.skills, THROW).filter(|s| s.level > 0)
         {
             r.skills.start_cool_time(
                 THROW,
@@ -824,7 +839,7 @@ impl Holds {
                 self.stop_roll(r, fx, true)?;
             }
             if matches!(self.run.skill, LEG | TYPHOON | SPIKE | CYCLONE) {
-                r.action.set_gravity(
+                r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,
@@ -856,7 +871,7 @@ impl Holds {
 
     /// 6F55A6 终结时读取目标高度。无场景表的角色对战沿用接触时的身体资料。
     pub(in crate::jobs) fn observe_body(&mut self, id: [u16; 2], p: [i32; 3], height: i32) {
-        if matches!(self.run.skill, CYCLONE | THROW) && self.run.selected == Some(key(id)) {
+        if matches!(self.run.skill, CYCLONE | THROW) && self.run.selected == Some(GetObjectId(id)) {
             self.run.victim = Some((p, height));
         }
     }
@@ -869,7 +884,7 @@ impl Holds {
         map: Option<&crate::world::CNRDMap>,
     ) {
         let t = &mut self.run;
-        if !std::mem::take(&mut t.lift) || !r.controlling {
+        if !std::mem::take(&mut t.lift) || !IsMyControlObject(r) {
             return;
         }
         let Some(k) = t.selected else {
@@ -885,7 +900,7 @@ impl Holds {
             return;
         };
         let pos = [
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 -20
             } else {
                 20
@@ -896,7 +911,7 @@ impl Holds {
         let dest = map.map_or(pos, |map| {
             let mut foot = r.collision_footprint();
             foot.position = pos;
-            map.release_position(foot, r.floating_height, r.position(), 200)
+            crate::global::motion::MoveToNearMovablePos(map, foot, r.floating_height, r.position(), 200)
         });
         for (axis, v) in r.physics.axes.iter_mut().zip(dest) {
             axis.position = v as f32;
@@ -976,7 +991,7 @@ impl Holds {
             rotation,
             down: false,
             landing: point(r, self.offset(frame, h)),
-            release_facing: Some(r.resources.facing.opposite()),
+            release_facing: Some(GetOppositeDirection(GetDirection(&r.resources))),
             clear_status: None,
         })
     }
@@ -1012,21 +1027,20 @@ impl Holds {
     /// 6E61EA 帧二用松键时刻在 2、3 列之间插值。满蓄时间不是额外的身体延迟。
     fn launch(r: &mut CharacterRuntime, m: &mut SkillModifierChain, elapsed: i32) -> Result<()> {
         let s = &r.skills.skills[&SPIRE];
-        let mut stat = |col| s.static_data(col, Some(m));
+        let mut stat = |col| GetIntData(s, col, Some(m));
         let min = stat(2);
         let max = stat(3);
         let mut speed = |col| {
-            crate::numeric::truncate_i32(crate::random::interpolate_range(
+            GetUniformVelocity(
                 stat(col) as f32,
                 stat(col + 1) as f32,
                 elapsed - min,
-                max - min,
-            ))
+                max - min)
         };
-        r.physics.set_velocity(2, speed(4) as f32)?;
+        SetZVelocity(&mut r.physics, speed(4) as f32)?;
         for axis in 0..2 {
             let v = speed(6 + axis as i32 * 2);
-            r.movement.set_axis_parameters(
+            r.movement.SetStaticMoveInfo(
                 axis,
                 crate::character::movement_control::MovementAxisControl {
                     parameters: crate::character::movement::MovementAxisParameters {
@@ -1075,7 +1089,7 @@ impl Holds {
         id: [u16; 2],
         pos: [i32; 3],
     ) -> Result<()> {
-        if self.thrown == Some(key(id))
+        if self.thrown == Some(GetObjectId(id))
             && self.run.skill == THROW
             && self.run.phase == 1
             && !r.hp.dead
@@ -1102,8 +1116,8 @@ impl Holds {
         let mut next = None;
         let mut jump = None;
         let mut shock = None;
-        let frame = body.frame;
-        let grounded = r.position()[2] <= 0;
+        let frame = GetCurrentFrameIndex(&body);
+        let grounded = GetZPos(r) <= 0;
         if id == SPIKE && matches!(phase, 1 | 2) {
             self.run.trail.advance(&self.spike, r, w)?;
         }
@@ -1118,11 +1132,11 @@ impl Holds {
                     self.run.impact = true;
                     let s = &r.skills.skills[&SPIKE];
                     let [speed, deceleration, vertical, gravity] =
-                        [3, 6, 5, 6].map(|i| s.static_data(i, Some(m)));
+                        [3, 6, 5, 6].map(|i| GetIntData(s, i, Some(m)));
                     basic::decelerate(r, 0, speed, deceleration)?;
-                    basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
-                    r.physics.set_velocity(2, vertical as f32)?;
-                    r.action.set_gravity(
+                    basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
+                    SetZVelocity(&mut r.physics, vertical as f32)?;
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         gravity,
                         &mut r.physics,
@@ -1160,7 +1174,7 @@ impl Holds {
             }
             (THROW, 1) if frame >= 1 && !self.run.impact => {
                 self.run.impact = true;
-                if self.run.target.is_some() && r.controlling {
+                if self.run.target.is_some() && IsMyControlObject(r) {
                     let launch = self
                         .follow(
                             r,
@@ -1186,7 +1200,7 @@ impl Holds {
             (LEG, 0 | 1) => {
                 if phase == 0 && frame >= 1 && self.run.count == 0 {
                     self.run.count = 1;
-                    r.action.set_gravity(
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         -2500,
                         &mut r.physics,
@@ -1212,7 +1226,7 @@ impl Holds {
                 // 6E5109..6E5156 仅在第一次转到帧一时反转双方朝向。
                 if frame >= 1 && !self.run.impact {
                     self.run.impact = true;
-                    r.resources.facing = r.resources.facing.opposite();
+                    crate::global::motion::SetCurrentDirection(GetOppositeDirection(GetDirection(&r.resources)), &r.movement, &mut r.resources.facing);
                 }
                 if done {
                     next = Some((SuplexCyclone, vec![1], 4));
@@ -1226,9 +1240,9 @@ impl Holds {
                 if frame >= 2 && !self.run.impact {
                     if phase == 2 {
                         let s = &r.skills.skills[&id];
-                        let z = s.static_data(3, Some(m));
-                        let x = s.static_data(4, Some(m));
-                        r.action.set_gravity(
+                        let z = GetIntData(s, 3, Some(m));
+                        let x = GetIntData(s, 4, Some(m));
+                        r.action.SetZAccel(
                             GravityMode::Explicit,
                             -2500,
                             &mut r.physics,
@@ -1238,12 +1252,13 @@ impl Holds {
                             r.physics.axes[2].acceleration,
                             z,
                         ) {
-                            r.physics.set_velocity(2, v)?;
+                            SetZVelocity(&mut r.physics, v)?;
                         }
                         super::super::striker::shake(r, w, id);
-                        r.physics.set_velocity(
+                        SetVelocity(
+                            &mut r.physics,
                             0,
-                            if r.resources.facing == MovementDirection::Right {
+                            if GetDirection(&r.resources) == MovementDirection::Right {
                                 -(x as f32)
                             } else {
                                 x as f32
@@ -1253,7 +1268,7 @@ impl Holds {
                     shock = Some(if phase == 1 { 21039 } else { 21040 });
                 }
                 if done && phase == 1 {
-                    let end = self.run.count >= r.skills.skills[&id].static_data(2, Some(m));
+                    let end = self.run.count >= GetIntData(&r.skills.skills[&id], 2, Some(m));
                     next = Some((SuplexCyclone, vec![if end { 2 } else { 1 }], 4));
                 }
             }
@@ -1267,7 +1282,7 @@ impl Holds {
             (TYPHOON, 2) => {
                 if frame >= 7 && !self.run.impact {
                     self.run.impact = true;
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         self.finish_storm(r, m, w)?;
                     }
                 }
@@ -1303,11 +1318,11 @@ impl Holds {
                 } else if self.run.count == 1 && !self.run.impact {
                     // 6E63C1 在接近顶点时反转余速，下降期间按高度循环 4、5 帧。
                     if frame == 2 {
-                        let vz = r.physics.axes[2].velocity;
+                        let vz = GetVelocity(&r.physics, 2);
                         if vz > 0. && vz <= 300. {
-                            r.physics.set_velocity(2, -vz)?;
+                            SetZVelocity(&mut r.physics, -vz)?;
                         }
-                        if r.physics.axes[2].velocity <= 0. {
+                        if GetVelocity(&r.physics, 2) <= 0. {
                             r.resources.motions.seek_frame(3, r.resources.now_ms)?;
                             fx.attach_melee_range(
                                 r,
@@ -1321,20 +1336,20 @@ impl Holds {
                                 .push(ActionOutput::StatusLoop("SPIRE_SPIN_LOOP".into(), 19));
                             self.run.spinning = true;
                         }
-                    } else if frame == 6 && r.position()[2] >= 100 {
+                    } else if frame == 6 && GetZPos(r) >= 100 {
                         // 6E64E6…6E650E 保留跨入第六帧的余时，不重启独立的旋转附层。
-                        let (_, clock) =
-                            r.resources.motions.current().context("JumpSuplex motion")?;
-                        let time = clock.frame_time_ms(4) + clock.frame_elapsed_ms();
+                        let (_, clock) = GetCurrentAnimation(&r.resources.motions)
+                            .context("JumpSuplex motion")?;
+                        let time = GetFrameStartTime(clock, 4) + clock.frame_elapsed_ms();
                         r.resources.motions.seek_elapsed(time, r.resources.now_ms)?;
                     }
-                    if grounded && r.physics.axes[2].velocity <= 0. {
+                    if grounded && GetVelocity(&r.physics, 2) <= 0. {
                         self.run.duration = elapsed + 100;
                         shock = Some(21008);
                         w.outputs.push((
                             0,
                             r.position(),
-                            r.resources.facing == MovementDirection::Right,
+                            GetDirection(&r.resources) == MovementDirection::Right,
                             crate::action::Command::Shake([10, 200]),
                         ));
                         self.stop_roll(r, fx, false)?;
@@ -1342,11 +1357,11 @@ impl Holds {
                     }
                 } else if self.run.impact && self.run.count == 1 && elapsed >= self.run.duration {
                     // 6E68F9 使用距离而非速度，6E9B32 第二次触地才回站立。
-                    r.physics.set_vertical_distance_velocity(40)?;
+                    SetZVelocityByHeight(&mut r.physics, 40)?;
                     r.resources.motions.seek_frame(7, r.resources.now_ms)?;
                     self.run.count = 2;
                 }
-                done = self.run.count == 2 && grounded && r.physics.axes[2].velocity <= 0.;
+                done = self.run.count == 2 && grounded && GetVelocity(&r.physics, 2) <= 0.;
             }
             _ => (),
         }
@@ -1354,15 +1369,25 @@ impl Holds {
             self.run.impact = true;
             self.wave(r, m, w, index, None)?;
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             if let Some((state, args, priority)) = next {
-                r.queue
-                    .request(CharacterState::for_job(state), args, priority, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::for_job(state),
+                    args,
+                    priority,
+                    true,
+                );
             } else if let Some(args) = jump {
-                r.queue.request(CharacterState::Jump, args, 0, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Jump, args, 0, true);
             } else if done {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
         }
         Ok(())

@@ -1,4 +1,5 @@
 //! 6FC9C0、6FCA90 注册的岩石和地面只负责显示，攻击和命中仍由 21034、21038 处理。
+use crate::global::object::{GetDirection, GetXPos};
 use super::super::graphic_motion::{Deadline, Motion};
 use super::*;
 use crate::character::runtime::CharacterRuntime;
@@ -41,7 +42,7 @@ pub(crate) struct SpikeTrail {
 
 /// 449870 按施放方向将水平位移换算为前进距离。
 fn direction(r: &CharacterRuntime) -> i32 {
-    if r.resources.facing == MovementDirection::Right {
+    if GetDirection(&r.resources) == MovementDirection::Right {
         1
     } else {
         -1
@@ -132,7 +133,7 @@ impl SpikeTrail {
 
     /// 6F4BA4…6F4C05 进入滑行时，按前后距离设置已有岩石的破碎时间。
     pub(crate) fn slide(&self, r: &CharacterRuntime) {
-        let x = r.position()[0];
+        let x = GetXPos(r);
         let sign = direction(r);
         for (sx, deadline) in &self.stones {
             let delay = interpolate_range(500., 1000., (sx - x) * sign + 60, 130);

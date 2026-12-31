@@ -1,6 +1,9 @@
 //! 70F621…70F899 的直射弹与 67B020 的延时火焰爆炸分属不同的 15。
+use crate::global::object::{GetDirection, IsMyControlObject, getJob};
+use crate::global::skill::{GetIntData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
-use crate::passive_object::{AimCone, AimTarget, Projectile, aim, heavy::SteyrClips};
+use crate::passive_object::{AimCone, AimTarget, Projectile, heavy::SteyrClips};
 use dnf_protocol::peer::ParticleMovement;
 
 pub(in crate::jobs) struct Steyr {
@@ -25,13 +28,10 @@ impl Steyr {
 
     /// 70F720…70F76F 射程取 PTL 横速乘寿命，两个角度上限由技能静态列提供。
     fn cone(&self, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<AimCone> {
-        let s = r
-            .skills
-            .skills
-            .get(&STEYR)
+        let s = GetSkill(&r.skills, STEYR)
             .filter(|s| s.level > 0)
             .context("Steyr skill missing")?;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let [x, y, z] = r.position();
         let life = self.gun.lifetime().context("Steyr PTL lifetime")?;
         // 70F69D…70F70A 从同一枪口计算瞄准和 15 的运动起点。朝向只决定横轴符号。
@@ -40,7 +40,7 @@ impl Steyr {
             origin: [x + if right { dx } else { -dx }, y, z + dz],
             right,
             base: [0, 0],
-            limits: [s.static_data(0, Some(m)), s.static_data(1, Some(m))],
+            limits: [GetIntData(s, 0, Some(m)), GetIntData(s, 1, Some(m))],
             range: self.gun.range(life),
             size: [34, 30, 100],
         })
@@ -70,7 +70,7 @@ impl Steyr {
             );
             (p.motion.position, angles)
         } else {
-            (cone.origin, aim(&self.targets, &cone).1)
+            (cone.origin, crate::global::projectile::FindShootingTarget(&self.targets, &cone).1)
         };
         // 70F720…70F795 只覆盖偏航和俯仰。保留 +5D 的落地方式和 +59 的 PTL 寿命。
         let mut motion = self.gun.movement(pos, cone.right, angles[0].try_into()?)?;
@@ -123,20 +123,20 @@ impl Heavy {
     ) -> Result<()> {
         self.steyr
             .pending
-            .store(!r.controlling, std::sync::atomic::Ordering::Relaxed);
-        if r.controlling {
+            .store(!IsMyControlObject(r), std::sync::atomic::Ordering::Relaxed);
+        if IsMyControlObject(r) {
             if w.permits_creation(
                 r.network_identity.map(crate::action::Key::Character),
                 self.steyr.gun.definition.index,
             ) {
                 self.steyr.create(r, m, w, None)?;
             }
-            r.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::for_job(GunnerState::SubWeaponRecoil),
                 vec![STEYR, 0, 0],
                 0,
                 true,
-                false,
             );
         }
         Ok(())
@@ -153,7 +153,7 @@ impl crate::jobs::player::PlayerCharacter {
     ) -> Result<bool> {
         if p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
-            || !matches!(self.skill_environment.job, 2 | 5)
+            || !matches!(getJob(&self.skill_environment), 2 | 5)
         {
             return Ok(false);
         }

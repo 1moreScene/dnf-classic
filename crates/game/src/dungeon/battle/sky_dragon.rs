@@ -1,4 +1,7 @@
 //! 龙人之塔。原生行动与 MOB 攻击槽分开，状态及物件由控制端发布。
+use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation};
+use crate::global::attack::GetAttackType;
+use crate::global::object::{GetZPos, IsBoss, IsMyControlObject};
 use super::*;
 use crate::{action::Key, passive_object::EffectClip};
 use dnf_protocol::peer::{
@@ -258,7 +261,7 @@ impl Monster {
     }
     /// 7FDD70 的起身请求直接使用原攻击槽三，不经过通用冲击波抽取。
     pub(super) fn dragon_rise(&mut self, now: i32) -> Result<bool> {
-        if !lakius(self.info.monster_index) || !crate::combat::is_boss(self.info.monster_type) {
+        if !lakius(self.info.monster_index) || !IsBoss(self.info.monster_type) {
             return Ok(false);
         }
         self.switch(
@@ -540,7 +543,7 @@ impl Monster {
             return Ok(());
         }
         let pos = self.position();
-        if attack.attack_type != 0 || (x != pos[0] && (x > pos[0]) != self.right) {
+        if GetAttackType(attack) != 0 || (x != pos[0] && (x > pos[0]) != self.right) {
             if controller {
                 self.change_native_ai_mode(13, now)?;
                 self.switch(State::Waiting, now)?;
@@ -553,14 +556,14 @@ impl Monster {
         }
         let effects = self.data.dragon.as_ref().unwrap().guard.as_ref().unwrap();
         let [x, _, z] = contact.center();
-        self.objects.effects.push(effects[0].independent(
+        self.objects.effects.push(effects[0].CreateDrawOnlyObject(
             now,
             [x, pos[1], z],
             self.right,
         )?);
         self.objects
             .effects
-            .push(effects[1].following(now, pos, [0, 1, 0], self.right)?);
+            .push(effects[1].AddDrawOnlyAniFromParent(now, pos, [0, 1, 0], self.right)?);
         self.native.sounds.push("SWD_GUARDED");
         self.start_horizontal_slide(!self.right, 300, 3000)?;
         Ok(())
@@ -582,7 +585,7 @@ impl Monster {
     /// 观察席可在同一帧从上个动作直接收到十八，不能要求额外一条待机通知。
     fn division_ready(&self, map: &CNRDMap) -> bool {
         if self.info.monster_index != 71
-            || !crate::combat::is_boss(self.info.monster_type)
+            || !IsBoss(self.info.monster_type)
             || self.hp <= 0
             || self.hp.saturating_mul(2) >= self.max_hp()
             || self.dragon.as_ref().unwrap().divided
@@ -618,7 +621,7 @@ impl Monster {
             at[1] += i as i32;
             self.objects
                 .effects
-                .push(layer.independent(now, at, self.right)?);
+                .push(layer.CreateDrawOnlyObject(now, at, self.right)?);
         }
         Ok(())
     }
@@ -686,7 +689,7 @@ impl Monster {
             self.switch(State::Waiting, now)?;
             if mode == 4
                 && roll() % 100 < 50
-                && target.is_some_and(|(p, _, _)| object_distance(pos, p) < 100)
+                && target.is_some_and(|(p, _, _)| crate::global::motion::GetDistanceObject(pos, p, false) < 100)
             {
                 let i = self
                     .data
@@ -698,7 +701,7 @@ impl Monster {
             && self.native_ai_mode.mode != 22
             && let Some((p, state, character)) = target
             && (matches!(state, 7 | 8) || (character && state == 12))
-            && object_distance(pos, p) < 100
+            && crate::global::motion::GetDistanceObject(pos, p, false) < 100
             && roll() % 100 < if self.low_health_condition() { 50 } else { 20 }
         {
             self.change_native_ai_mode(22, now)?;
@@ -764,7 +767,7 @@ impl Monster {
     }
     /// 7FCE00 按实际帧发声。退行更换主体，保留物理朝向和攻击槽。
     fn dragon_walk(&mut self, now: i32) -> Result<()> {
-        let frame = self.animation.frame.unwrap_or(0);
+        let frame = GetAnimationFrameIndex(&self.animation).unwrap_or(0);
         let d = self.dragon.as_mut().unwrap();
         // 7FDAF7 安装 +2698。50B54C 在第一次取得目标时消费并清空。
         if !d.found && self.control.target.is_some() {
@@ -778,16 +781,15 @@ impl Monster {
                 d.backward = backward;
                 self.changed_motion =
                     backward.then(|| self.data.dragon.as_ref().unwrap().layers[&0].clone());
-                self.animation = CNRDAnimation::new(
+                self.animation = CreateAnimation(
                     self.changed_motion
                         .as_deref()
                         .unwrap_or_else(|| self.data.motion(self.state))
                         .clip
                         .clone(),
-                    now,
-                )?;
+                    now)?;
                 self.refresh_instance_clip();
-                self.animation.advance(now)?;
+                ProcAnimation(&mut self.animation, now)?;
             }
         }
         let d = self.dragon.as_mut().unwrap();
@@ -853,8 +855,8 @@ impl Monster {
         if self.state == State::Moving && self.walking_velocity[0] != 0. {
             self.right = self.walking_velocity[0] > 0.;
         }
-        let flap =
-            matches!(self.state, State::Waiting | State::Moving) && self.animation.frame == Some(3);
+        let flap = matches!(self.state, State::Waiting | State::Moving)
+            && GetAnimationFrameIndex(&self.animation) == Some(3);
         if flap && !d.flap {
             self.native.sounds.push("FLYDRAGON_FLAP");
         }
@@ -922,11 +924,11 @@ impl Monster {
         if let Some((at, _, _)) = target {
             self.cast_cage(player, party, at, now)?;
         }
-        if self.dragon.as_ref().unwrap().biting && self.animation.finished {
+        if self.dragon.as_ref().unwrap().biting && IsEnd(&self.animation) {
             self.dragon.as_mut().unwrap().biting = false;
             self.changed_motion = None;
-            self.animation = CNRDAnimation::new(self.data.idle.clip.clone(), now)?;
-            self.animation.advance(now)?;
+            self.animation = CreateAnimation(self.data.idle.clip.clone(), now)?;
+            ProcAnimation(&mut self.animation, now)?;
         }
         Ok(())
     }
@@ -1085,8 +1087,8 @@ impl Battle {
                     return Ok(false);
                 }
                 m.changed_motion = Some(m.data.dragon.as_ref().unwrap().layers[&0].clone());
-                m.animation = CNRDAnimation::new(m.attack_body().clip.clone(), now)?;
-                m.animation.advance(now)?;
+                m.animation = CreateAnimation(m.attack_body().clip.clone(), now)?;
+                ProcAnimation(&mut m.animation, now)?;
                 m.dragon.as_mut().unwrap().biting = true;
                 m.consumed = false;
                 m.installed_attack = m.data.attack_slot(1);
@@ -1108,11 +1110,11 @@ impl Battle {
         pos: [i32; 3],
     ) {
         if player.runtime.network_identity == Some(id) {
-            if !player.runtime.hp.dead && player.runtime.controlling {
+            if !player.runtime.hp.dead && IsMyControlObject(&player.runtime) {
                 player.runtime.teleport(map, pos);
             }
         } else if let Some(a) = self.apcs.iter_mut().find(|a| a.identity() == id) {
-            if !a.player.runtime.hp.dead && a.player.runtime.controlling {
+            if !a.player.runtime.hp.dead && IsMyControlObject(&a.player.runtime) {
                 a.player.runtime.teleport(map, pos);
             }
         } else if let Some(m) = self.monsters.iter_mut().find(|m| {
@@ -1147,7 +1149,7 @@ impl Battle {
                 }
                 o.advance_cage_back(now)?;
                 let Some(id) = o.cage_target() else {
-                    if o.position()[2] == 0 && o.locally_controlled() {
+                    if GetZPos(o) == 0 && o.isMyControlObject() {
                         o.destroy()?;
                     }
                     continue;
@@ -1170,7 +1172,7 @@ impl Battle {
                             .map(Monster::position)
                     });
                 let Some(current) = current else {
-                    if o.locally_controlled() {
+                    if o.isMyControlObject() {
                         o.destroy()?;
                     }
                     continue;

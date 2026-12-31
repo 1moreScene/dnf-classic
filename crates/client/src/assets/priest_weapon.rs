@@ -63,7 +63,7 @@ impl Assets {
                 for (i, f) in frames.iter_mut().enumerate() {
                     f.position = position;
                     f.scale = [rate, rate * 0.4];
-                    f.rotation = ((18 + 45 * i) as f64).to_radians() as f32;
+                    f.rotation = dnf_game::global::math::ToRadian((18 + 45 * i) as f64) as f32;
                     f.delay = body.frames[0].delay;
                 }
                 self.animations.insert(

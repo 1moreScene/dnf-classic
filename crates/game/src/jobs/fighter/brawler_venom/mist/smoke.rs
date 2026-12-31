@@ -1,4 +1,8 @@
 //! 653970 创建的烟气是独立图形。释放时以注册号定位本实例的动画。
+use crate::global::animation::{
+    AnimationProc, GetAniFrameNumber, GetAnimationFrameIndex, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::particle_scene::ParticleRandom;
 const SMALL: [[i32; 2]; 6] = [
@@ -58,7 +62,7 @@ impl Cloud {
     /// 654185 和 6547B6 用线性插值把原始 255 降到 0，空中烟再乘当前帧本身的透明度。
     fn fade_value(start: Option<i32>, now: i32) -> Option<u8> {
         let age = now.wrapping_sub(start?);
-        (age >= 0).then(|| truncate_i32(interpolate_range(255., 0., age, 1000)) as u8)
+        (age >= 0).then(|| GetUniformVelocity(255., 0., age, 1000) as u8)
     }
 }
 pub(super) struct Smoke {
@@ -124,12 +128,11 @@ impl Smoke {
                 let colors = big.then(|| {
                     std::array::from_fn(|_| {
                         let mut channel = || {
-                            truncate_i32(interpolate_range(
+                            GetUniformVelocity(
                                 150.,
                                 255.,
                                 (self.random.next_value() % 100) as i32,
-                                99,
-                            )) as u8
+                                99) as u8
                         };
                         let blue = channel();
                         [channel(), 255, blue]
@@ -159,12 +162,11 @@ impl Smoke {
                     release: None,
                     air_release: None,
                     next: start.wrapping_add(
-                        10 * truncate_i32(interpolate_range(
+                        10 * GetUniformVelocity(
                             70.,
                             130.,
                             (self.random.next_value() % 100) as i32,
-                            99,
-                        )),
+                            99),
                     ),
                 });
             }
@@ -221,7 +223,7 @@ impl Smoke {
                 .iter()
                 .any(|f| f.start == start && f.origin == origin && f.spans == [1000, 60000, 1000])
             {
-                fx.flashes.push(FlashScreen::from_act(
+                crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen::from_act(
                     origin,
                     start,
                     [1000, 60000, 1000, 40, 255, 0, 255],
@@ -237,13 +239,13 @@ impl Smoke {
                 continue;
             }
             if c.id.is_none() {
-                let mut e = self.clips[usize::from(c.big)].independent(now, c.position, c.right)?;
+                let mut e = self.clips[usize::from(c.big)].CreateDrawOnlyObject(now, c.position, c.right)?;
                 e.scale = c.scale;
-                e.animation.change_speed(c.speed, now)?;
+                e.animation.setSpeedRate(c.speed, now)?;
                 e.animation.rgb_override = c.colors.map(|rgb| rgb[0]);
                 e.animation.graphic_effect = c.effects[0];
                 // 6540E0、6547EB 在主体结束时定位回指定帧，场景不能先按普通 ANI 注销。
-                e.animation.phase_end = e.animation.clip.frames.len().checked_sub(1);
+                e.animation.phase_end = GetAniFrameNumber(&e.animation).checked_sub(1);
                 c.id = Some(e.registration);
                 w.effects.push(e);
             }
@@ -251,15 +253,16 @@ impl Smoke {
                 continue;
             };
             let a = &mut e.animation;
-            a.advance_visual(now)?;
-            if a.frame == a.phase_end && a.frame_elapsed_ms() >= a.frame_end_ms - a.frame_start_ms {
-                a.seek_to_frame(if c.big { 1 } else { 4 }, now)?;
-                a.advance_visual(now)?;
+            AnimationProc(a, now)?;
+            if GetAnimationFrameIndex(a) == a.phase_end
+                && a.frame_elapsed_ms() >= a.frame_end_ms - a.frame_start_ms
+            {
+                SetAnimationCurrentTimeByFrame(a, if c.big { 1 } else { 4 }, now)?;
+                AnimationProc(a, now)?;
             }
             a.alpha_override = Cloud::fade_value(c.release, now).or_else(|| {
                 let age = now.wrapping_sub(c.start);
-                (c.big && age <= 500)
-                    .then(|| truncate_i32(interpolate_range(0., 255., age, 500)) as u8)
+                (c.big && age <= 500).then(|| GetUniformVelocity(0., 255., age, 500) as u8)
             });
             if c.big && now.wrapping_sub(c.next) >= 0 {
                 // 65490C 先撤下相同编号，再以 +104 的层 1 和纵向随机偏移挂载。
@@ -279,12 +282,7 @@ impl Smoke {
                     ground: false,
                 });
                 c.next = now.wrapping_add(
-                    20 * truncate_i32(interpolate_range(
-                        70.,
-                        130.,
-                        (self.random.next_value() % 100) as i32,
-                        99,
-                    )),
+                    20 * GetUniformVelocity(70., 130., (self.random.next_value() % 100) as i32, 99),
                 );
             }
             for layer in &mut e.attached {
@@ -312,8 +310,8 @@ fn fighter_brawler_venom_smoke_release() -> Result<()> {
     let field = Field {
         source: [0x111, 7],
         position: p.runtime.position(),
-        radius: p.runtime.skills.skills[&MIST].static_data(0, None) / 2,
-        height: p.runtime.skills.skills[&MIST].static_data(1, None),
+        radius: crate::global::skill::GetIntData(&p.runtime.skills.skills[&MIST], 0, None) / 2,
+        height: crate::global::skill::GetIntData(&p.runtime.skills.skills[&MIST], 1, None),
         poison: Default::default(),
         targets: Default::default(),
     };

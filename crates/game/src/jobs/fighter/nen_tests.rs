@@ -177,7 +177,7 @@ fn fighter_nen_weapon_enchantment_and_passives() -> Result<()> {
         b.install_attacks(&mut p.runtime.resources);
         b.install_wear(&mut p.runtime, &chr)?;
         p.apply_growth_attributes(stats.clone())?;
-        assert_eq!(p.weapon_sub_type(), kind);
+        assert_eq!(p.getWeaponSubType(), kind);
         let old = stats.weapon_attack;
         StatusProjection::default().sync(
             &mut stats,

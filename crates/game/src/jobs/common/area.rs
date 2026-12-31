@@ -1,4 +1,5 @@
 //! 范围技能的目标附加状态。接收目标拥有自己的时钟，移动、死亡或施法者离场不重新选敌。
+use crate::global::animation::{IsEnd, ProcAnimation};
 use super::*;
 use std::sync::Arc;
 
@@ -123,9 +124,9 @@ impl TimedIcon {
     /// 578EA0 在剩余 1200 毫秒时播放消失阶段。图标时钟不改变属性的终止时间。
     pub(crate) fn advance(&mut self, now: i32, end: i32, height: i32, slot: i32) -> Result<()> {
         for v in &mut self.visuals {
-            v.animation.advance(now)?;
+            ProcAnimation(&mut v.animation, now)?;
         }
-        self.visuals.retain(|v| !v.animation.finished);
+        self.visuals.retain(|v| !IsEnd(&v.animation));
         if !self.ending && (1..=1200).contains(&end.wrapping_sub(now)) {
             self.slot = slot;
             icon_layers(

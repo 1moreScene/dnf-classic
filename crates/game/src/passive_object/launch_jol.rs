@@ -1,4 +1,5 @@
 //! 69B240 按创建者区分法师的蓄力参数与雕像的五个 WORD，两者共用运动、绘制和爆炸。
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 
 pub(crate) struct Parameters {
@@ -145,14 +146,14 @@ impl PassiveObject {
         };
         reader.finish()?;
         ensure!((0..=1000).contains(&fraction), "invalid LaunchJOL charge");
-        let skill = source.skills.skills.get(&15).context("missing LaunchJOL")?;
+        let skill = GetSkill(&source.skills, 15).context("missing LaunchJOL")?;
         let rank = self.level;
         let interpolate =
             |a: i32, b: i32| crate::random::interpolate_range(a as f32, b as f32, fraction, 1000);
         let mut level = |col| {
             interpolate(
-                skill.level_data(col, rank, Some(modifier)),
-                skill.level_data(col + 1, rank, Some(modifier)),
+                GetLevelData(skill, col, rank, Some(modifier)),
+                GetLevelData(skill, col + 1, rank, Some(modifier)),
             )
         };
         let scale = (level(4) * f64::from(0.001_f32)) as f32;
@@ -179,7 +180,7 @@ impl PassiveObject {
         };
         let mut path = path.as_ref().clone();
         path.life = Some(life);
-        path.axes[0].first = [speed; 2];
+        crate::global::particle::SetSpeedToMoveParticle(&mut path, 0, speed);
         path.rotation[1] = pitch;
         let spec = Parameters::new(
             &self.definition,

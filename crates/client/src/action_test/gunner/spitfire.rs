@@ -256,7 +256,7 @@ fn replay_skill(assets: &mut Assets, font: &mut Font, id: i32, right: bool, job:
     if matches!(id, 56..=58) {
         let s = &game.actor.runtime.skills.skills[&id];
         assert_eq!(
-            game.actor.runtime.skill_effects.grenades[(id - 56) as usize].0,
+            game.actor.runtime.skill_effects.grenades[(id - 56) as usize].getRemainLoadNumber(),
             s.static_data(0, None) - 1
         );
     }

@@ -100,7 +100,7 @@ fn priest_awakening_effective_tables() -> Result<()> {
         for kind in (0..5).chain([empty.weapon_index()?]) {
             p.change_weapon(&a, &doc, kind)?;
             for placed in [false, true] {
-                p.runtime.skill_effects.priest_13 = placed;
+                p.runtime.resources.motions.setCarryWeapon(!placed);
                 p.runtime.refresh_availability(&CNPriest)?;
                 assert!(p.runtime.skills.skills[&SKILL].enabled_for_state);
                 let wire = packet(&mut p)?;
@@ -475,7 +475,7 @@ fn priest_awakening_peer_sequence() -> Result<()> {
                         .clock
                         .clone();
                     for n in 0..4 {
-                        change.set_frame(n)?;
+                        change.setCurrentFrame(n)?;
                         assert_eq!(change.current_flip_type(), (n >= 2).then_some(3));
                     }
                 }
@@ -552,7 +552,7 @@ fn priest_awakening_peer_sequence() -> Result<()> {
                 .all(|pair| (pair[1] - pair[0] - interval).abs() <= 10)
         );
         assert!(p.usage.mp.value < start_mp);
-        assert!(p.runtime.skills.skills[&SKILL].is_in_cool_time(24000));
+        assert!(p.runtime.skills.skills[&SKILL].isInCoolTime(24000));
         assert!(p.runtime.common_skills.gauge_ms.is_none());
         q.leave_room_objects(24000)?;
         q.place_in_scene(1, 24000, [300, 300])?;

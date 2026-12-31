@@ -1,4 +1,5 @@
 //! AEBD44 → 4FAB70。直接召唤和跳出当场交付，方式二等待 48024 的触发帧或主体结束。
+use crate::global::animation::{IsEnd, ProcAnimation};
 use super::*;
 use crate::{
     action::Command,
@@ -56,8 +57,8 @@ impl MonsterCircle {
     }
 
     /// 精灵使用唯一主动画，普通三层法阵使用中层。
-    fn finished(&self)->bool {
-        self.layers[usize::from(self.layers.len()>1)].1.finished
+    fn finished(&self) -> bool {
+        IsEnd(&self.layers[usize::from(self.layers.len() > 1)].1)
     }
 
     /// 822B16 在召唤阵建立时已经计入子代，不能在尚未交付 16h 时重放召唤。
@@ -81,7 +82,7 @@ impl MonsterCircle {
     /// 跨帧推进各层，不能因为一帧跨过第九帧而漏交付。
     fn advance(&mut self, now: i32) -> Result<bool> {
         for (_, clock) in &mut self.layers {
-            clock.advance(now)?;
+            ProcAnimation(clock, now)?;
         }
         Ok(if self.layers.len()==1 {self.finished()} else {circle_ready(&self.layers[1].1)})
     }

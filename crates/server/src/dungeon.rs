@@ -332,8 +332,9 @@ impl Session {
             let requirements: Vec<_> = world.dungeons.iter()
                 .filter(|row| row[0] == i32::from(request.dungeon_index))
                 .map(|row| row[1]).collect();
-            if entry.script().dimension_dungeon().is_some() {
-                dimension = dimension::DimensionEntry::new(entry.script(), store.require_party_size, requirements);
+            let script = dnf_game::global::stage::GetDungeonByStage(&entry);
+            if dnf_game::global::stage::IsDimensionDungeon(script) != 0 {
+                dimension = dimension::DimensionEntry::new(script, store.require_party_size, requirements);
             } else if !dimension::quest_access(&store.database, row.id, &requirements)? {
                 return Ok(reject(0x15));
             }

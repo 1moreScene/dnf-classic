@@ -1,4 +1,7 @@
 //! DE4B24、D1FE4C、D20634 由受体持有时钟，独立于施法者的动作和房间资源。
+use crate::global::animation::{AnimationProc, GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetZPos;
 use crate::{
     character::{
         change_weapon_color::{CNChangeWeaponColor, WeaponColorPhase},
@@ -8,9 +11,7 @@ use crate::{
         runtime::CharacterRuntime,
     },
     jobs::common::{CommonSkills, Visual},
-    numeric::truncate_i32,
     passive_object::EffectClip,
-    random::interpolate_range,
 };
 use anyhow::{Context, Result};
 use dnf_pvf::Archive;
@@ -131,7 +132,7 @@ pub(super) fn heal(
     now: i32,
     duration: i32,
 ) -> Result<()> {
-    let z = -r.position()[2];
+    let z = -GetZPos(r);
     let instance = if effect == ChangeHpEffect::SlowHeal {
         let mut layers = vec![
             layer(&t.slow[0], now, 0)?,
@@ -185,11 +186,11 @@ impl Layers {
     fn active(&self, now: i32, dead: bool, linked: Option<u64>) -> bool {
         match self.lifetime {
             Lifetime::Striking(order) => {
-                Some(order) == linked && self.layers.iter().any(|v| !v.animation.finished)
+                Some(order) == linked && self.layers.iter().any(|v| !IsEnd(&v.animation))
             }
             Lifetime::SlowHeal(end) => !dead && end.wrapping_sub(now) > 0,
-            Lifetime::FastHeal => !dead && !self.layers[0].animation.finished,
-            Lifetime::Cure(_) => !self.layers[0].animation.finished,
+            Lifetime::FastHeal => !dead && !IsEnd(&self.layers[0].animation),
+            Lifetime::Cure(_) => !IsEnd(&self.layers[0].animation),
         }
     }
 }
@@ -200,7 +201,7 @@ impl CharacterRuntime {
         self.damage.delayed.iter().any(|row| row.attached)
             || self.common_skills.blessing_layers.iter().any(|instance| {
                 matches!(instance.lifetime, Lifetime::Cure(_) | Lifetime::FastHeal)
-                    && !instance.layers[0].animation.finished
+                    && !IsEnd(&instance.layers[0].animation)
             })
     }
 
@@ -223,7 +224,7 @@ impl CharacterRuntime {
         self.common_skills.advance_blessing_layers(
             now,
             self.height,
-            self.position()[2],
+            GetZPos(self),
             self.hp.dead,
             order,
         )
@@ -242,8 +243,8 @@ impl CommonSkills {
     ) -> Result<()> {
         for item in &mut self.blessing_layers {
             for (i, v) in item.layers.iter_mut().enumerate() {
-                if !v.animation.finished {
-                    v.animation.advance_visual(now)?;
+                if !IsEnd(&v.animation) {
+                    AnimationProc(&mut v.animation, now)?;
                 }
                 match item.lifetime {
                     Lifetime::SlowHeal(end) => {
@@ -252,7 +253,7 @@ impl CommonSkills {
                         }
                         let left = end.wrapping_sub(now);
                         v.animation.alpha_override =
-                            Some(truncate_i32(interpolate_range(0., 255., left, 300)) as u8);
+                            Some(GetUniformVelocity(0., 255., left, 300) as u8);
                     }
                     Lifetime::Striking(_) if i < 2 => v.offset[2] = height / 2,
                     Lifetime::FastHeal => {
@@ -274,7 +275,7 @@ impl CommonSkills {
             .filter(|e| self.blessing_attached(e))
             .flat_map(move |entry| {
                 entry.layers.iter().enumerate().filter_map(move |(i, v)| {
-                    (entry.behind(i) == behind && !v.animation.finished).then_some(v)
+                    (entry.behind(i) == behind && !IsEnd(&v.animation)).then_some(v)
                 })
             })
     }
@@ -294,18 +295,18 @@ impl CommonSkills {
             .iter()
             .find(|e| matches!(e.lifetime, Lifetime::Striking(_)) && self.blessing_attached(e))?;
         let clock = &row.layers[0].animation;
-        if clock.finished {
+        if IsEnd(clock) {
             return None;
         }
-        let alpha = match clock.frame? {
+        let alpha = match GetAnimationFrameIndex(clock)? {
             4..=5 => 100,
             6..=9 => {
-                let start = clock.frame_time_ms(6);
+                let start = GetFrameStartTime(clock, 6);
                 let t = clock
                     .frame_start_ms
                     .wrapping_add(clock.frame_elapsed_ms())
                     .wrapping_sub(start);
-                truncate_i32(interpolate_range(100., 0., t, start + 100))
+                GetUniformVelocity(100., 0., t, start + 100)
             }
             _ => return None,
         };

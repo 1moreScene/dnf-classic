@@ -190,7 +190,7 @@ fn fighter_suplex_weapons() -> Result<()> {
         res.motions.advance(res.now_ms)?;
         assert_eq!(p.runtime.movement.rate_sources, [1, 3]);
         assert_eq!(
-            res.motions.current().unwrap().1.speed_percent,
+            res.motions.getCurrentAnimation().unwrap().1.speed_percent,
             animation_speed_percent(suplex)
         );
         assert!(
@@ -211,7 +211,7 @@ fn fighter_suplex_weapons() -> Result<()> {
         let res = &p.runtime.resources;
         assert_eq!(p.runtime.movement.rate_sources, [1, 3]);
         assert_eq!(
-            res.motions.current().unwrap().1.speed_percent,
+            res.motions.getCurrentAnimation().unwrap().1.speed_percent,
             animation_speed_percent(raised)
         );
         assert!(

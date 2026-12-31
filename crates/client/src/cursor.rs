@@ -1,4 +1,5 @@
 //! 原 CNRDCursor 的基础指针；资源、按键帧和城镇空闲门来自同版本 EXE。
+use crate::global::draw::releaseClip;
 use crate::{
     assets::Assets,
     canvas::{Canvas, SpriteStyle},
@@ -136,6 +137,7 @@ pub struct CNRDCursor {
     previous_position: Option<[i32; 2]>,
     last_activity_ms: u64,
     keep_visible: bool,
+    pub(crate) visible: bool,
     // BCF86E 只缓存按键消息，坐标取解除等待时的当前位置。
     queued_buttons: Vec<(bool, bool)>,
 }
@@ -149,6 +151,19 @@ pub struct CursorReport {
 }
 
 impl CNRDCursor {
+    /// A547 BCF6ED 读取左键持续按住位，不能以命中控件或单帧按下事件替代。
+    #[allow(non_snake_case)]
+    pub(crate) fn IsLBDown(&self) -> bool {
+        self.left_down
+    }
+
+    /// A551 BCF723 读取右键持续按住位，失焦时与左键同时清除。
+    #[allow(non_snake_case)]
+    pub(crate) fn IsRBDown(&self) -> bool {
+        self.right_down
+    }
+
+
     /// 挂载已经选择性重打包的 Base，沿用原 A6C000 的 ImageManager 编号三资源。
     pub fn mount(assets: &mut Assets) -> Result<()> {
         assets.mount("town-player-resources.json")?;
@@ -176,6 +191,7 @@ impl CNRDCursor {
             previous_position: None,
             last_activity_ms: 0,
             keep_visible,
+            visible: false,
             queued_buttons: Vec::new(),
         }
     }
@@ -230,7 +246,7 @@ impl CNRDCursor {
             };
         }
         match FRAMES[usize::from(kind)] {
-            CursorFrames::Hand => 62 + i32::from(self.left_down),
+            CursorFrames::Hand => 62 + i32::from(self.IsLBDown()),
             CursorFrames::Waiting => cycle(4, 5),
             CursorFrames::Fixed(frame) => frame,
             CursorFrames::Action(last) => self.action_frame(last, now),
@@ -240,7 +256,7 @@ impl CNRDCursor {
     /// A6BF62 按下时固定到末帧，松开时按 EBE9B0 的十个有符号偏移循环。
     fn action_frame(&self, last: i32, now: u64) -> i32 {
         const OFFSETS: [i32; 10] = [-3, -3, -3, -3, -3, -2, -1, 0, -1, -2];
-        if self.left_down {
+        if self.IsLBDown() {
             last
         } else {
             last + OFFSETS[((now / 100) % OFFSETS.len() as u64) as usize]
@@ -256,16 +272,18 @@ impl CNRDCursor {
     ) -> bool {
         if position != self.previous_position
             || self.keep_visible
-            || self.left_down
-            || self.right_down
+            || self.IsLBDown()
+            || self.IsRBDown()
         {
             self.last_activity_ms = now;
         }
         self.previous_position = position;
-        focused
-            && position.is_some()
+        let visible = focused
+            && crate::global::window::IsMousePtInWindowRect(position)
             && (action == CursorAction::PlaceStore
-                || now.saturating_sub(self.last_activity_ms) < 2000)
+                || now.saturating_sub(self.last_activity_ms) < 2000);
+        crate::global::window::SetVisibleCursor(self, visible);
+        crate::global::window::IsVisibleCursor(self)
     }
     /// 使用本帧已判定的可见性与位置，避免绘制鼠标时再次推进空闲时钟。
     pub(crate) fn report(
@@ -280,7 +298,7 @@ impl CNRDCursor {
             position: self.previous_position,
             frame: self.frame(action as u8, hover, now),
             visible,
-            owns_pointer: focused && self.previous_position.is_some(),
+            owns_pointer: focused && crate::global::window::IsMousePtInWindowRect(self.previous_position),
         }
     }
 }
@@ -296,7 +314,7 @@ impl CursorReport {
         if let Some([x, y]) = self.position {
             let sprite = assets.sprite("character/common/privatestore/donkey/store.img", 3)?;
             let angle = ((now / 25 % 36) * 10) as f64;
-            let alpha = (150.0 + 50.0 * angle.to_radians().sin()) as u8;
+            let alpha = (150.0 + 50.0 * dnf_game::global::math::Sin(dnf_game::global::math::ToRadian(angle))) as u8;
             canvas.sprite_styled(
                 &sprite,
                 [
@@ -304,7 +322,7 @@ impl CursorReport {
                     y - sprite.height as i32 * 3 / 2,
                 ],
                 SpriteStyle {
-                    rgba: [255, 255, 255, alpha],
+                    rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                     ..Default::default()
                 },
             );
@@ -317,16 +335,16 @@ impl CursorReport {
         if self.visible
             && let Some(position) = self.position
         {
-            let previous_clip = canvas.clip(None);
+            let previous_clip = releaseClip(canvas, None);
             canvas.sprite_styled(
                 &assets.sprite(BASE, self.frame)?,
                 position,
                 SpriteStyle {
-                    rgba: [255, 255, 255, alpha],
+                    rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                     ..Default::default()
                 },
             );
-            canvas.clip(previous_clip);
+            releaseClip(canvas, previous_clip);
         }
         Ok(())
     }

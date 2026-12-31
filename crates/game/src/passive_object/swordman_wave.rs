@@ -1,4 +1,5 @@
 //! 645A40、63FFE0、640200。后继物件仍属于原施法者，接收端只推进已有物件。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use super::*;
 use crate::particle_scene::MotionEmitter;
 
@@ -50,7 +51,7 @@ impl PassiveObject {
         let mut position = self.position();
         let right = self.motion.right;
         let sign = if right { 1 } else { -1 };
-        let finished = self.animation.as_ref().is_some_and(|a| a.finished);
+        let finished = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         if let factory::Class::IceWave(sources) = &self.definition.class {
             if !self.can_move_to(position, map, bodies, &mut None) {
                 return self.destroy();
@@ -64,8 +65,7 @@ impl PassiveObject {
             let first = !p.appeared;
             if first {
                 p.appeared = true;
-                self.motion_emitters
-                    .push(MotionEmitter::new(&sources[0], position, scale, now));
+                crate::global::particle::AddParticleObject(MotionEmitter::new(&sources[0], position, scale, now), &mut self.motion_emitters);
             }
             if !self.remote && p.next.is_some_and(|at| now.wrapping_sub(at) >= 0) {
                 p.next = None;
@@ -83,14 +83,13 @@ impl PassiveObject {
                 && self
                     .animation
                     .as_ref()
-                    .and_then(|a| a.frame)
+                    .and_then(|a| GetAnimationFrameIndex(a))
                     .is_some_and(|f| f >= 3)
             {
                 p.shattered = true;
                 position[2] += 20 - (step as f32 * -1.5) as i32;
                 for source in &sources[1..] {
-                    self.motion_emitters
-                        .push(MotionEmitter::new(source, position, scale, now));
+                    crate::global::particle::AddParticleObject(MotionEmitter::new(source, position, scale, now), &mut self.motion_emitters);
                 }
             }
             if first && step == 0 {
@@ -110,7 +109,7 @@ impl PassiveObject {
         } else {
             // 640219 提前卸下爆炸背层，主体剩余帧和命中历史继续保留。
             self.attached
-                .retain(|a| a.layer != -1 || a.clock.frame.is_none_or(|f| f < 4));
+                .retain(|a| a.layer != -1 || GetAnimationFrameIndex(&a.clock).is_none_or(|f| f < 4));
         }
         if finished {
             self.destroy()?;

@@ -54,7 +54,7 @@ impl PassiveObject {
             .iter_mut()
             .skip(if full { 0 } else { 3 })
         {
-            if let Some(bounds) = frame.attack_boxes.first_mut() {
+            if let Some(bounds) = crate::global::attack::GetAttackBoundRect(frame) {
                 bounds[3] = range.wrapping_sub(bounds[0]);
             }
         }

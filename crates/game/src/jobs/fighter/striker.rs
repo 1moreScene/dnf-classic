@@ -1,4 +1,11 @@
 //! 铁山靠与寸拳。CHR 主体与攻击表独立索引，命中按真实受体的位置修正。
+use crate::global::attack::SetCurrentAttackeHitStunTime;
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::{FindLastMovablePos, GetUniformVelocity};
+use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{FighterState as State, strikes::layers};
 use crate::{
     action::Command,
@@ -6,7 +13,6 @@ use crate::{
         StateRequestQueue,
         action_entry::{ActionEntryRequest, CommonActionState},
         actions::CommonActionControl,
-        equipment_effects::object_distance,
         motion_player::AttackSelection,
         movement::MovementDirection as Direction,
         runtime::CharacterRuntime,
@@ -20,7 +26,6 @@ use crate::{
     },
     numeric::truncate_i32,
     passive_object::{BodyContact, EffectClip, ObjectDefinition, ObjectWorld},
-    random::interpolate_range,
     skill::SkillModifierChain,
     world::{CNRDMap, PassiveObjectCollision},
 };
@@ -35,11 +40,11 @@ const CLOSE: i32 = 19;
 
 /// 5609F0 → 548E20，读取发动技能的震屏声明，不由动作名指定强度。
 pub(super) fn shake(r: &CharacterRuntime, w: &mut ObjectWorld, id: i32) {
-    if let Some(s) = r.skills.skills.get(&id).and_then(|s| s.shake_screen(-1)) {
+    if let Some(s) = GetSkill(&r.skills, id).and_then(|s| s.shake_screen(-1)) {
         w.outputs.push((
             0,
             r.position(),
-            r.resources.facing == Direction::Right,
+            GetDirection(&r.resources) == Direction::Right,
             Command::Shake(s),
         ));
     }
@@ -186,30 +191,27 @@ impl Striker {
         );
         let shoulder = req.state.job::<State>() == Some(State::ShoulderCharge);
         let id = if shoulder { SHOULDER } else { CLOSE };
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned striker skill")?;
-        let percent = s.attack_percent(0, Some(m));
+        let percent = GetAttackBonusRate(s, 0, Some(m));
         let stopped = Direction::Stopped;
         let layer = self.layers;
         if shoulder {
-            self.distance = s.static_data(0, Some(m));
-            let boost = s.static_data(1, Some(m));
+            self.distance = GetIntData(s, 0, Some(m));
+            let boost = GetIntData(s, 1, Some(m));
             self.damage = [percent.wrapping_mul(100 + boost) / 100 - 100, percent - 100];
-            let speed = s.static_data(2, Some(m));
-            let accel = s.static_data(3, Some(m));
+            let speed = GetIntData(s, 2, Some(m));
+            let accel = GetIntData(s, 3, Some(m));
             self.swung = false;
             basic::begin_motion(r, 41, self.shoulder)?;
-            r.resources.motions.attack.damage_bonus = self.damage[1];
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, self.damage[1]);
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             basic::decelerate(r, 0, speed, accel)?;
             r.movement
-                .set_rates([1, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-            basic::directions(r, [r.resources.facing, stopped])?;
-            r.action.set_gravity(
+                .SetStaticSpeedInfo([1, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            basic::directions(r, [GetDirection(&r.resources), stopped])?;
+            r.action.SetZAccel(
                 GravityMode::WeightAdjusted,
                 0,
                 &mut r.physics,
@@ -220,14 +222,14 @@ impl Striker {
             r.resources.play(super::TABLE.sounds.dash_attack);
         } else {
             let mult =
-                (1. + f64::from(s.level_data(1, s.level, Some(m))) * f64::from(0.01_f32)) as f32;
+                (1. + f64::from(GetLevelData(s, 1, s.level, Some(m))) * f64::from(0.01_f32)) as f32;
             let fixed =
                 truncate_i32(f64::from(r.resources.attributes.attack_speed) * f64::from(mult));
             self.punch = Punch::default();
             basic::begin_motion(r, 15, self.close)?;
-            r.resources.motions.attack.damage_bonus = percent - 100;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, percent - 100);
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-            r.movement.set_rates(
+            r.movement.SetStaticSpeedInfo(
                 [0; 2],
                 [1000, fixed],
                 [1.; 2],
@@ -254,60 +256,63 @@ impl Striker {
         if matches!(self.punch.registration, Some(BodyContact::Local(_))) {
             self.punch.registration = None;
         }
-        if !Self::handles(r.action.state) {
+        if !Self::handles(GetState(&r.action)) {
             return Ok(());
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        if r.action.state.job::<State>() == Some(State::ShoulderCharge) {
-            if !self.swung && body.frame >= 1 {
+        if GetState(&r.action).job::<State>() == Some(State::ShoulderCharge) {
+            if !self.swung && GetCurrentFrameIndex(&body) >= 1 {
                 self.swung = true;
                 r.resources.play("G_SHOULDER");
                 shake(r, w, SHOULDER);
             }
-        } else if matches!(body.frame, 1 | 2) {
-            let elapsed = r
-                .resources
-                .now_ms
-                .wrapping_sub(r.resources.state_started_ms);
+        } else if matches!(GetCurrentFrameIndex(&body), 1 | 2) {
+            let elapsed = r.resources.GetStateTimer();
             if elapsed >= self.punch.moved_at + 50 {
-                let step = if (r.resources.facing == Direction::Right) ^ self.punch.next_negative {
+                let step = if (GetDirection(&r.resources) == Direction::Right)
+                    ^ self.punch.next_negative
+                {
                     1
                 } else {
                     -1
                 };
                 r.physics.axes[0].position =
-                    r.reachable_axis(0, r.position()[0] + step, map, objects) as f32;
+                    FindLastMovablePos(r, 0, GetXPos(r) + step, map, objects) as f32;
                 self.punch.moved_at = elapsed;
                 self.punch.next_negative = !self.punch.next_negative;
             }
         }
-        if r.controlling && body.finished {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if IsMyControlObject(r) && body.finished {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
     /// 6DF147 +264 用原 ATK 的停顿减去首个目标以来的时差。
     pub(in crate::jobs) fn before(&mut self, r: &mut CharacterRuntime) {
-        if r.action.state.job::<State>() == Some(State::ClosePunch) {
+        if GetState(&r.action).job::<State>() == Some(State::ClosePunch) {
             let now = r.resources.now_ms;
             let first = *self.punch.first_ms.get_or_insert(now);
-            r.resources.motions.attack.hit_integer =
-                self.pause.wrapping_sub(now.wrapping_sub(first)).max(50);
+            SetCurrentAttackeHitStunTime(
+                &mut r.resources.motions.attack,
+                self.pause.wrapping_sub(now.wrapping_sub(first)).max(50),
+            );
         }
     }
     /// 6DFAB2 +268 按 +8 的纵深修正距离取倍率。
     pub(in crate::jobs) fn adjust_distance(&self, r: &mut CharacterRuntime, pos: [i32; 3]) {
-        if r.action.state.job::<State>() == Some(State::ShoulderCharge) {
-            let d = object_distance(r.position(), pos);
-            r.resources.motions.attack.damage_bonus = truncate_i32(interpolate_range(
-                self.damage[0] as f32,
-                self.damage[1] as f32,
-                d,
-                self.distance,
-            ));
+        if GetState(&r.action).job::<State>() == Some(State::ShoulderCharge) {
+            let d = crate::global::motion::GetDistanceObject(r.position(), pos, false);
+            SetCurrentAttackBonusRate(
+                &mut r.resources.motions.attack,
+                GetUniformVelocity(
+                    self.damage[0] as f32,
+                    self.damage[1] as f32,
+                    d,
+                    self.distance,
+                ),
+            );
         }
     }
     /// 6E0675..6E085A 每次直击登记受体，只有首次有效命中生成前景和一次 15h。
@@ -322,7 +327,7 @@ impl Striker {
         controller: Option<u16>,
         local: bool,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::ClosePunch)
+        if GetState(&r.action).job::<State>() != Some(State::ClosePunch)
             || self.punch.targets.contains(&id)
         {
             return Ok(());
@@ -335,13 +340,12 @@ impl Striker {
         );
         if self.punch.targets.len() == 1 {
             let [x, _, z] = bounds.center();
-            let right = r.resources.facing == Direction::Right;
+            let right = GetDirection(&r.resources) == Direction::Right;
             let packet = StationaryObjectPacket {
                 owner: r.network_identity,
                 identity: [u16::MAX, 0],
                 index: SUB,
-                parameter: r.skills.skills[&CLOSE]
-                    .attack_percent(2, Some(m))
+                parameter: GetAttackBonusRate(&r.skills.skills[&CLOSE], 2, Some(m))
                     .wrapping_sub(100),
                 position: [x as i16, (y - 1) as i16, (z - 1) as i16],
                 direction: right.into(),
@@ -357,7 +361,7 @@ impl Striker {
             )?;
             w.effects.push(
                 self.front
-                    .independent(r.resources.now_ms, [x, y, z], right)?,
+                    .CreateDrawOnlyObject(r.resources.now_ms, [x, y, z], right)?,
             );
         } else if let Some(registration) = &mut self.punch.registration {
             w.extend_body_contact(registration, &self.punch.targets);

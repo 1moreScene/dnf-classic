@@ -1,4 +1,5 @@
 //! 移动端所有平台共用同一个逻辑原点。只在录制时平移一次，软件回放和 GPU 消费相同坐标。
+use crate::global::draw::{DrawBox, releaseClip};
 use super::{Canvas, retained::Operation};
 use crate::town::{
     VIEW_WIDTH,
@@ -57,18 +58,19 @@ impl Canvas {
         if wide {
             return;
         }
-        let old = self.clip(None);
+        let old = releaseClip(self, None);
         let color = [16, 16, 16, 255];
         let inset = self.ime_origin_x();
-        self.rect(-inset, 0, inset, HEIGHT, color);
-        self.rect(
+        DrawBox(self, -inset, 0, inset, HEIGHT, color);
+        DrawBox(
+            self,
             VIEW_WIDTH,
             0,
             self.width as i32 - inset - VIEW_WIDTH,
             HEIGHT,
             color,
         );
-        self.clip(old);
+        releaseClip(self, old);
     }
 
     /// 允许逻辑列数向上取整产生的亚像素偏差，超出支持的比例才保留边界。

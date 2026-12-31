@@ -599,7 +599,7 @@ fn fighter_nen_white_tiger_equipped_moves() -> Result<()> {
         eq.install_attacks(&mut p.runtime.resources);
         eq.apply(&mut p.runtime.attributes)?;
         p.on_attributes_changed(true, false)?;
-        assert_eq!(normal_attack(&p.runtime).combo, &[1, 1, 4]);
+        assert_eq!(normal_attack(&p.runtime).combo.0, &[1, 1, 4]);
         enter(&mut p, CharacterState::Buff, &[79])?;
         let mut now = 0;
         while p.runtime.action.state == CharacterState::Buff {
@@ -611,7 +611,7 @@ fn fighter_nen_white_tiger_equipped_moves() -> Result<()> {
         assert!(p.runtime.common_skills.active(79));
         // 6F9F85 的 +50 未传入图标，4F5920 构造参数 34h 不得当作图标帧。
         assert!(p.runtime.common_skills.visuals().all(|v| v.icon.is_none()));
-        assert_eq!(normal_attack(&p.runtime).combo, &[1, 1, 4, 3]);
+        assert_eq!(normal_attack(&p.runtime).combo.0, &[1, 1, 4, 3]);
         assert_eq!(p.white_tiger_overlay(), Some((2, [100, 140, 205, 150])));
         for (i, percent) in [80, 90, 100, 110, 140, 130, 120].into_iter().enumerate() {
             match i {
@@ -661,7 +661,7 @@ fn fighter_nen_white_tiger_equipped_moves() -> Result<()> {
         enter(&mut p, CharacterState::Standing, &[])?;
         p.update(now + 30001, &Default::default(), None)?;
         assert!(p.white_tiger_overlay().is_none());
-        assert_eq!(normal_attack(&p.runtime).combo, &[1, 1, 4]);
+        assert_eq!(normal_attack(&p.runtime).combo.0, &[1, 1, 4]);
         assert!(
             !p.effects
                 .animations

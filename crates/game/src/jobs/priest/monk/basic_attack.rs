@@ -1,4 +1,7 @@
 //! 76C708、75B5C0、75B1A0 和 7799D2。意念驱动离手时切换基本攻击及战环精通的动作框。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     character::{
         action_entry::{ActionEntryRequest, ActionMotion},
@@ -29,10 +32,8 @@ const LAYERS: [&str; 4] = [
 
 /// 7579A0、774FCC 先经 562570 读取开通门槛，再用 +670 的当前有效等级比较。
 fn unlocked(r: &CharacterRuntime, mut m: &SkillModifierChain, id: i32, column: i32) -> bool {
-    r.skills
-        .skills
-        .get(&id)
-        .is_some_and(|s| s.level > 0 && s.level >= s.static_data(column, Some(&mut m)))
+    GetSkill(&r.skills, id)
+        .is_some_and(|s| s.level > 0 && s.level >= GetIntData(s, column, Some(&mut m)))
 }
 
 /// DE3CE4 只存四个续段窗口。第五击在第 1 帧前禁止按普通连段前移。
@@ -42,11 +43,11 @@ pub(in crate::jobs) fn table(
     index: i32,
 ) -> ActionTable {
     let mut t = super::super::TABLE;
-    t.combo = if unlocked(r, m, COMBINATION, 0) {
+    t.combo = crate::jobs::basic::AttackCancelFrames(if unlocked(r, m, COMBINATION, 0) {
         COMBO
     } else {
         &COMBO[..3]
-    };
+    });
     if index == 4 {
         t.release = [0; 2];
         t.forward = [0; 2];
@@ -69,7 +70,7 @@ pub(in crate::jobs) fn battle_aura(
     let mut margins = [0; 4];
     if unlocked(r, m, AURA, threshold) {
         let skill = &r.skills.skills[&AURA];
-        let mut level = |column| skill.level_data(column, skill.level, Some(m));
+        let mut level = |column| GetLevelData(skill, column, skill.level, Some(m));
         margins[0] = level(first);
         margins[1] = level(first + 1);
         if motion == 43 {
@@ -145,7 +146,7 @@ impl BasicAttack {
         e: &ActionEntryRequest,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        if !r.skill_effects.priest_13 {
+        if r.resources.motions.isCarryWeapon() {
             return Ok(());
         }
         match e.state {
@@ -155,7 +156,7 @@ impl BasicAttack {
                 }
                 let index = usize::try_from(*e.arguments.first().context("缺少普攻段号")?)?;
                 ensure!(
-                    index <= table(r, m, index as i32).combo.len(),
+                    index <= table(r, m, index as i32).combo.GetAttackCancelStartFrameSize(),
                     "蓝拳普攻段号无效"
                 );
                 let motion = 41 + index.saturating_sub(1);
@@ -182,11 +183,11 @@ impl BasicAttack {
         m: &SkillModifierChain,
         fx: &mut PlayerEffects,
     ) -> Result<bool> {
-        if !r.skill_effects.priest_13 {
+        if r.resources.motions.isCarryWeapon() {
             return Ok(false);
         }
         let res = &mut r.resources;
-        match r.action.state {
+        match GetState(&r.action) {
             CharacterState::Jump => {
                 r.action.jump_attack_limit = 2;
                 Ok(false)
@@ -207,7 +208,7 @@ impl BasicAttack {
                 ) =>
             {
                 res.attack_motion = None;
-                let i = r.action.attack_index as usize;
+                let i = r.action.getAttackIndex() as usize;
                 match i {
                     0 | 1 => {
                         res.play("R_PR_ATK_01");
@@ -225,7 +226,8 @@ impl BasicAttack {
                 }
                 if unlocked(r, m, AURA, 0) {
                     let frame = i.saturating_sub(1);
-                    let (_, clock) = r.resources.motions.current().context("缺少蓝拳主体")?;
+                    let (_, clock) =
+                        GetCurrentAnimation(&r.resources.motions).context("缺少蓝拳主体")?;
                     let boxes = &clock
                         .clip
                         .frames
@@ -254,19 +256,19 @@ impl BasicAttack {
     /// 761FBA…762094 第五拳到第 1 帧才读 +668。当帧输入由手柄、键盘、触摸共用。
     pub(in crate::jobs) fn advance(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         if !self.stepped
-            && r.controlling
-            && r.skill_effects.priest_13
-            && r.action.state == CharacterState::NormalAttack
-            && r.action.attack_index == 4
-            && r.movement.pause_kind != PauseKind::Full
+            && IsMyControlObject(r)
+            && !r.resources.motions.isCarryWeapon()
+            && GetState(&r.action) == CharacterState::NormalAttack
+            && r.action.getAttackIndex() == 4
+            && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|v| v.frame >= 1)
+                .is_some_and(|v| GetCurrentFrameIndex(&v) >= 1)
         {
             let (speed, acceleration) = match r.resources.input_directions[0] {
                 MovementDirection::Stopped => (500, -8000),
-                dir if dir == r.resources.facing => (900, -8000),
+                dir if dir == GetDirection(&r.resources) => (900, -8000),
                 _ => (0, 0),
             };
             basic::decelerate(r, 0, speed, acceleration)?;

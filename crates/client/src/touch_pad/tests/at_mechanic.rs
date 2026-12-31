@@ -121,7 +121,7 @@ impl Touch {
         // 场景只保留这一名静止受体，按 measure_current_body 绑定其当前动作与实测图边。
         enemy.update(0, &Default::default(), None)?;
         let motions = &mut enemy.runtime.resources.motions;
-        let (motion, clock) = motions.current().expect("待机主体");
+        let (motion, clock) = motions.getCurrentAnimation().expect("待机主体");
         assert_eq!(
             motion.action,
             dnf_game::character::action_entry::ActionMotion::Waiting
@@ -451,7 +451,7 @@ fn at_mechanic_touch_ez8() -> Result<()> {
                 .runtime
                 .resources
                 .motions
-                .current()
+                .getCurrentAnimation()
                 .expect("机器人动作");
             // AD8720 读取整段原时长，除以实际播放速度，按百分数换算后截断。
             prepare = (f64::from(motion.clip.duration_ms()) / f64::from(motion.speed_percent)

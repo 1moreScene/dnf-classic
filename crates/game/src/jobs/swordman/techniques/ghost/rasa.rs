@@ -1,4 +1,6 @@
 //! 63F02E..63F1DA 由施法者一侧的阵选择目标，子对象真正命中后才开始附身。
+use crate::global::object::IsMyControlObject;
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::action::{Key, Kind};
 use crate::character::equipment_effects::object_in_range;
@@ -68,7 +70,7 @@ impl Techniques {
         w: &mut ObjectWorld,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if !r.controlling || !self.objects.contains_key(&20042) {
+        if !IsMyControlObject(r) || !self.objects.contains_key(&20042) {
             return Ok(());
         }
         let Some(owner) = r.network_identity else {
@@ -88,7 +90,8 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let confused = r.has_active_status(crate::character::active_status::ActiveStatus::Confuse);
+        let confused =
+            IsValidActiveStatus(r, crate::character::active_status::ActiveStatus::Confuse);
         let team = w
             .action_scene()
             .iter()
@@ -117,7 +120,7 @@ impl Techniques {
         let (Some(owner), Some(def)) = (r.network_identity, self.objects.get(&20042)) else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || h.index != 48012
             || h.parameter != 1
             || h.identity[0] != passive_network(seat)
@@ -252,7 +255,7 @@ fn epidemic_rasa_warning_and_binding() -> Result<()> {
             operation: 0,
             amount: 123,
         });
-    assert!(object_distance(center, p.runtime.position()) > 233);
+    assert!(crate::global::motion::GetDistanceObject(center, p.runtime.position(), false) > 233);
     assert_eq!(
         select(
             &p.objects,

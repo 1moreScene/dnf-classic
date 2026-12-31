@@ -59,7 +59,7 @@ fn main() -> Result<()> {
     for mut case in cases {
         let mut skills = SkillCollection::default();
         let mut checker = CNCommandChecker::new([]);
-        let mut bindings = CharacterCommandBindings::register(&mut checker);
+        let mut bindings = CharacterCommandBindings::initCommandChecker(&mut checker);
         let basic = [
             bindings.attack,
             bindings.jump,

@@ -1,4 +1,6 @@
 //! 4E0560 普通施法选人界面，四方向共用角色预览及原版技能图标。
+use dnf_game::global::object::IsMyControlObject;
+use dnf_game::global::skill::GetSkill;
 use super::*;
 use crate::{appearance::AppearanceMotion, layout::image};
 use dnf_game::jobs::common::PersonalCast;
@@ -87,13 +89,10 @@ impl DungeonScene {
         active: &ActiveCharacter,
     ) -> Result<()> {
         let r = &active.player.runtime;
-        let Some(cast) = r.personal_cast().filter(|_| r.controlling) else {
+        let Some(cast) = r.personal_cast().filter(|_| IsMyControlObject(r)) else {
             return Ok(());
         };
-        let icon = r
-            .skills
-            .skills
-            .get(&cast.skill)
+        let icon = GetSkill(&r.skills, cast.skill)
             .and_then(|s| s.data.icons.as_ref())
             .map(|pair| &pair[0]);
         let point = self.world.screen_position(r.position(), Layer::Normal);

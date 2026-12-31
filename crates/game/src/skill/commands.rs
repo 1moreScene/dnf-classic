@@ -1,5 +1,6 @@
 //! 原技能指令安装、状态允许标记与匹配叶函数；技能和公共动作共享同一个 CNCommandChecker。
 use crate::character::movement::MovementDirection;
+use crate::global::input::{IsEnterCommand, SetKeyxEnable};
 use crate::{
     command::{CNCommandChecker, KeyCommand},
     skill::CNRDSkill,
@@ -54,6 +55,17 @@ pub fn initial_skill_commands(command: &KeyCommand) -> Vec<KeyCommand> {
     }
 }
 impl SkillCommandBindings {
+    /// 转移前先校验全部句柄，后项损坏时也不能停用前项或改写角色的指令历史。
+    pub(super) fn validate(&self, checker: &CNCommandChecker) -> Result<()> {
+        anyhow::ensure!(
+            self.commands
+                .iter()
+                .all(|&handle| handle < checker.commands.len()),
+            "skill command binding outside checker"
+        );
+        Ok(())
+    }
+
     /// 原初次装入技能的安装结果注册到公共检查器，模式数值重载不应再次调用此方法。
     pub fn register(command: &KeyCommand, checker: &mut CNCommandChecker) -> Self {
         let commands = initial_skill_commands(command);
@@ -93,35 +105,89 @@ impl crate::character::runtime::CharacterRuntime {
             .skills
             .get_mut(&index)
             .ok_or_else(|| anyhow::anyhow!("skill slot without skill {index}"))?;
-        let blocked = !skill.command_blocked;
-        let command=skill.set_command_blocked(blocked, &mut self.checker)?;
-        let function=skill.set_function_sealed(!skill.sealed);
-        Ok(if function{Some(skill.sealed)}else{command.then_some(blocked)})
+        skill.toggle_seals(&mut self.checker)
     }
 }
 
+#[allow(non_snake_case)]
 impl CNRDSkill {
-    /// 561320 只接受原 SKL 的 [seal enable]，与指令是否存在无关。
-    pub fn set_function_sealed(&mut self,sealed:bool)->bool{
-        if self.data.seal_enable!=Some(true)||self.sealed==sealed{return false;}
-        self.sealed=sealed;
+    /// A243 7267DD 读取功能封印，未声明允许封印与当前未封印的区别由调用方保留。
+    pub fn isSealActiveFunction(&self) -> bool {
+        self.sealed
+    }
+
+    /// A246 561800 只读指令封印，快捷键仍由输入管理器判定。
+    pub fn isSealFunction(&self) -> bool {
+        self.command_blocked
+    }
+
+    /// A242 561320 只接受原 SKL 的 [seal enable]，与指令是否存在无关。
+    pub fn setSealActiveFunction(&mut self, sealed: bool) -> bool {
+        if self.data.seal_enable != Some(true) || self.isSealActiveFunction() == sealed {
+            return false;
+        }
+        self.sealed = sealed;
         true
     }
+
+    /// A46A20、98CA1F 先切换指令封印。支持功能封印时反馈实际功能位的变化。
+    fn toggle_seals(&mut self, checker: &mut CNCommandChecker) -> Result<Option<bool>> {
+        let blocked = !self.isSealFunction();
+        let changed = self.set_command_blocked(blocked, checker)?;
+        Ok(
+            if self.setSealActiveFunction(!self.isSealActiveFunction()) {
+                Some(self.isSealActiveFunction())
+            } else {
+                changed.then_some(blocked)
+            },
+        )
+    }
+
+    /// A185 失学时撤下本技能的实际指令，保留句柄用于原角色重学。普通状态切换不清锁存。
+    pub(super) fn detach_commands(
+        &mut self,
+        checker: &mut CNCommandChecker,
+    ) -> Result<SkillCommandBindings> {
+        self.setCommandEnable(false, checker)?;
+        for &handle in &self.command_bindings.commands {
+            checker.commands[handle].state = 0;
+        }
+        self.command_advantage = false;
+        Ok(std::mem::take(&mut self.command_bindings))
+    }
+
+    /// 未学习时职业仍可能改写允许位。新句柄必须同步一次，不能走相同值提前返回的分支。
+    pub(super) fn attach_commands(
+        &mut self,
+        bindings: SkillCommandBindings,
+        checker: &mut CNCommandChecker,
+    ) -> Result<()> {
+        self.command_bindings = bindings;
+        self.enabled_for_state = false;
+        self.sync_command_state(checker)
+    }
+
     /// 原 561DE0 关闭界面反馈时的完整分支；空指令表和相同值均不写入，返回实际是否改变。
     pub fn set_command_blocked(
         &mut self,
         blocked: bool,
         checker: &mut CNCommandChecker,
     ) -> Result<bool> {
-        if self.command_bindings.commands.is_empty() || self.command_blocked == blocked {
+        if self.command_bindings.commands.is_empty() || self.isSealFunction() == blocked {
             return Ok(false);
         }
         self.command_blocked = blocked;
         self.sync_command_state(checker)?;
         Ok(true)
     }
-    /// 原 5619D0 仅在状态允许标记改变时更新所有实际指令的 enabled 字节，不清理其锁存状态。
-    pub fn set_enabled_for_state(
+    /// A770 56B360 在技能号解析成功后先查当前动作的允许位。指令封印和快捷槽另行判断。
+    #[allow(non_snake_case)]
+    pub fn IsCommandEnable(&self) -> bool {
+        self.enabled_for_state
+    }
+
+    /// A251 5619D0 只在状态允许标记改变时更新所有实际指令的 enabled 字节，不清理其锁存状态。
+    pub fn setCommandEnable(
         &mut self,
         enabled: bool,
         checker: &mut CNCommandChecker,
@@ -139,7 +205,7 @@ impl CNRDSkill {
                 .commands
                 .get_mut(*index)
                 .ok_or_else(|| anyhow::anyhow!("skill command binding outside checker"))?;
-            command.enabled = self.enabled_for_state && !self.command_blocked;
+            SetKeyxEnable(command, self.IsCommandEnable() && !self.isSealFunction());
         }
         Ok(())
     }
@@ -148,7 +214,7 @@ impl CNRDSkill {
         &mut self,
         checker: &CNCommandChecker,
     ) -> Result<Option<MovementDirection>> {
-        if self.command_blocked {
+        if self.isSealFunction() {
             return Ok(None);
         }
         for (position, index) in self.command_bindings.commands.iter().enumerate() {
@@ -156,7 +222,7 @@ impl CNRDSkill {
                 .commands
                 .get(*index)
                 .ok_or_else(|| anyhow::anyhow!("skill command binding outside checker"))?;
-            self.command_advantage = command.matched();
+            self.command_advantage = IsEnterCommand(command);
             if self.command_advantage {
                 return Ok(Some(if self.command_bindings.commands.len() == 1 {
                     MovementDirection::Stopped

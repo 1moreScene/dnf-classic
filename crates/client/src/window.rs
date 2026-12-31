@@ -1,4 +1,5 @@
 //! PVF 窗口和控件示例共用的平台后端，鼠标、IME、剪贴板和计时保持同一实现。
+use crate::global::draw::DrawBox;
 #[cfg(not(target_env = "ohos"))]
 mod damage;
 #[cfg(target_env = "ohos")]
@@ -90,9 +91,9 @@ impl Scene {
         // 宽屏在录制时会加上中央界面原点，横幅从物理画布的第一列开始。
         let left = -canvas.origin_x();
         let width = canvas.width as i32;
-        canvas.rect(left, 0, width, 1, edge);
-        canvas.rect(left, 1, width, BANNER_HEIGHT - 2, [0, 0, 0, 201]);
-        canvas.rect(left, BANNER_HEIGHT - 1, width, 1, edge);
+        DrawBox(canvas, left, 0, width, 1, edge);
+        DrawBox(canvas, left, 1, width, BANNER_HEIGHT - 2, [0, 0, 0, 201]);
+        DrawBox(canvas, left, BANNER_HEIGHT - 1, width, 1, edge);
     }
 }
 

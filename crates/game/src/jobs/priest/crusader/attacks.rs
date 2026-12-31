@@ -1,4 +1,15 @@
 //! CNPriest 的剑、盾、矛、锤和两种投掷动作。技能使用、续招与独立物件分别消费。
+use crate::global::attack::SetAttackInfoHitDelayRateDamager;
+use crate::global::animation::{
+    CreateAnimation, GetAniFrameNumber, GetCurrentAnimation, GetCurrentFrameIndex, IsEnd,
+};
+use crate::global::attack::{SetCurrentAttackPower, SetCustomDamageType};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetPower, GetSkill,
+    GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::super::PriestState as State;
 use crate::{
     character::{
@@ -69,9 +80,7 @@ pub(crate) fn availability(
 
 /// 技能表刷新可增加动作，保留原有缓存和在场物件。
 pub(crate) fn available(r: &CharacterRuntime) -> bool {
-    ACTIVE
-        .iter()
-        .any(|id| r.skills.skills.get(id).is_some_and(|s| s.level > 0))
+    ACTIVE.iter().any(|id| GetSkillLevel(&r.skills, *id) > 0)
 }
 
 #[derive(Default)]
@@ -139,9 +148,7 @@ impl Attacks {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         for id in ACTIVE {
-            if self.layers.contains_key(&id)
-                || !r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
-            {
+            if self.layers.contains_key(&id) || GetSkillLevel(&r.skills, id) <= 0 {
                 continue;
             }
             let now = r.resources.now_ms;
@@ -180,11 +187,11 @@ impl Attacks {
                         )?,
                     ]);
                     self.hammer = Some((
-                        GraphicSource::load(
+                        crate::global::particle::CreateParticleCreater(
                             a,
                             "character/priest/effect/particle/hammerofcontrition.ptl",
                         )?,
-                        GraphicSource::load(
+                        crate::global::particle::CreateParticleCreater(
                             a,
                             "character/priest/effect/particle/hammerofcontritiondisappear.ptl",
                         )?,
@@ -221,12 +228,11 @@ impl Attacks {
             let start = fx.animations.len();
             for &(name, layer) in layers(id) {
                 let path = format!("character/priest/effect/animation/{name}.ani");
-                let animation = crate::animation::CNRDAnimation::new(
+                let animation = CreateAnimation(
                     Arc::new(crate::animation::AnimationClip::from_animation(
                         &dnf_pvf::ani::Animation::parse_for_playback(&a.read(&path)?)?,
                     )?),
-                    now,
-                )?;
+                    now)?;
                 fx.animations.push(EffectAnimation {
                     variation: None,
                     ground: false,
@@ -258,7 +264,13 @@ impl Attacks {
             && c.pause_kind != PauseKind::Full
             && jump
         {
-            return Ok(queue.request(CharacterState::Standing, vec![], 0, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
+                CharacterState::Standing,
+                vec![],
+                0,
+                true,
+            ));
         }
         if !basic::ground_skill_allowed(c) {
             return Ok(false);
@@ -306,9 +318,7 @@ impl Attacks {
         releasing: bool,
     ) -> Result<()> {
         if self.channelling {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
             if let Some(o) = w
                 .instances
                 .iter_mut()
@@ -319,7 +329,7 @@ impl Attacks {
             self.judgement = None;
             self.channelling = false;
         }
-        if r.action.state.job::<State>() == Some(State::DeflectWall) {
+        if GetState(&r.action).job::<State>() == Some(State::DeflectWall) {
             r.common_skills.gauge_ms = None;
         }
         for (&id, &start) in &self.layers {
@@ -396,10 +406,7 @@ impl Attacks {
             .into_iter()
             .find(|&(_, s)| entry.state.job::<State>() == Some(s))
             .context("missing priest state")?;
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned priest attack")?;
         let mut speed = 1.;
@@ -408,11 +415,11 @@ impl Attacks {
         let mut hammer = None;
         let index = match state {
             State::DeflectWall => {
-                gauge = Some(s.casting_time(m));
+                gauge = Some(GetCastTime(s, m));
                 35
             }
             State::SpearOfVictory => {
-                let active = r.action.state.job::<State>() == Some(State::SpearOfVictory);
+                let active = GetState(&r.action).job::<State>() == Some(State::SpearOfVictory);
                 match entry.arguments.as_slice() {
                     [0] if !active => {
                         self.phase = 0;
@@ -422,10 +429,10 @@ impl Attacks {
                     }
                     [1] if active && self.phase == 0 => {
                         self.phase = 1;
-                        let base = s.static_data(0, Some(m));
+                        let base = GetIntData(s, 0, Some(m));
                         self.charge = ChargeTime::fixed(base)?;
                         self.limit = base
-                            .checked_add(s.static_data(1, Some(m)))
+                            .checked_add(GetIntData(s, 1, Some(m)))
                             .context("invalid spear duration")?;
                         36
                     }
@@ -440,16 +447,16 @@ impl Attacks {
                 }
             }
             State::BladeOfPureWhite => {
-                speed = 1. + s.level_data(1, s.level, Some(m)) as f32 * 0.01;
+                speed = 1. + GetLevelData(s, 1, s.level, Some(m)) as f32 * 0.01;
                 blade = Some((
-                    s.attack_percent(3, Some(m)),
-                    s.fixed_damage(0, Some(m)),
-                    s.level_data(2, s.level, Some(m)),
+                    GetAttackBonusRate(s, 3, Some(m)),
+                    GetPower(s, 0, Some(m)),
+                    GetLevelData(s, 2, s.level, Some(m)),
                 ));
                 26
             }
             State::HammerOfContrition => {
-                hammer = Some(s.fixed_damage(0, Some(m)));
+                hammer = Some(GetPower(s, 0, Some(m)));
                 38
             }
             _ => unreachable!(),
@@ -463,11 +470,8 @@ impl Attacks {
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         if let Some(ms) = gauge {
             ensure!(ms > 0, "invalid wall casting time");
-            let (_, clock) = r
-                .resources
-                .motions
-                .current()
-                .context("missing wall animation")?;
+            let (_, clock) =
+                GetCurrentAnimation(&r.resources.motions).context("missing wall animation")?;
             speed = clock
                 .clip
                 .frames
@@ -477,7 +481,7 @@ impl Attacks {
                 .sum::<i32>() as f32
                 / ms as f32;
         }
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [4; 2],
             [1000; 2],
             [speed; 2],
@@ -487,20 +491,18 @@ impl Attacks {
         if let Some((percent, damage, hit)) = blade {
             let attack = &mut r.resources.motions.attack;
             basic::set_skill_damage(attack, percent, damage)?;
-            attack.hit_scale = (100 + hit) as f32 * 0.01;
+            SetAttackInfoHitDelayRateDamager(attack, (100 + hit) as f32 * 0.01);
             r.resources.play("R_PR_ATK_01");
             r.resources.play("R_WHITESWORD");
         }
         if let Some(damage) = hammer {
-            r.resources.motions.attack.damage = damage as f32;
+            SetCurrentAttackPower(&mut r.resources.motions.attack, damage as f32);
         }
         basic::finish_motion(r, entry)?;
         match id {
             27 => {
                 r.common_skills.gauge_ms = Some(
-                    r.resources
-                        .motions
-                        .current()
+                    GetCurrentAnimation(&r.resources.motions)
                         .unwrap()
                         .1
                         .clip
@@ -515,15 +517,11 @@ impl Attacks {
             73 => match self.phase {
                 0 => self.attach(id, 0..1, r, fx)?,
                 1 => {
-                    let end = r
-                        .resources
-                        .motions
-                        .current()
-                        .context("missing spear body")?
-                        .1
-                        .clip
-                        .frames
-                        .len();
+                    let end = GetAniFrameNumber(
+                        GetCurrentAnimation(&r.resources.motions)
+                            .context("missing spear body")?
+                            .1,
+                    );
                     r.resources
                         .motions
                         .seek_frame(end as i32 - 1, r.resources.now_ms)?;
@@ -550,7 +548,7 @@ impl Attacks {
 
     /// 7699DA 的满蓄判定使用状态时钟，额外可持有的 S1 不计入蓄力条。
     pub(crate) fn hold(&self, r: &CharacterRuntime) -> SkillHold {
-        if r.action.state.job::<State>() != Some(State::SpearOfVictory) {
+        if GetState(&r.action).job::<State>() != Some(State::SpearOfVictory) {
             return SkillHold::default();
         }
         if self.phase == 1 {
@@ -574,16 +572,16 @@ impl Attacks {
         particles: &mut ParticleScene,
     ) -> Result<()> {
         self.update_contacts(w, r.resources.now_ms)?;
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let Some(motion) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        if self.channelling && r.action.state == CharacterState::Casting {
+        if self.channelling && GetState(&r.action) == CharacterState::Casting {
             let now = r.resources.now_ms;
-            r.resources.motions.set_damage_type_override(Some(1), now)?;
-            if !self.ended && motion.frame >= 1 {
+            SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
+            if !self.ended && GetCurrentFrameIndex(&motion) >= 1 {
                 self.attach(81, 3..4, r, fx)?;
                 self.ended = true;
             }
@@ -591,22 +589,27 @@ impl Attacks {
                 Some(o) => o.judgement_finished(),
                 None => ChargeTime::elapsed(&r.resources) >= 1000,
             };
-            if r.controlling && stopped {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            if IsMyControlObject(r) && stopped {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             return Ok(());
         }
         let Some((id, _)) = BODY
             .into_iter()
-            .find(|&(_, s)| r.action.state.job::<State>() == Some(s))
+            .find(|&(_, s)| GetState(&r.action).job::<State>() == Some(s))
         else {
             return Ok(());
         };
         match id {
-            27 if motion.frame >= 3 => self.emit(id, r, w, &mut env.modifier)?,
+            27 if GetCurrentFrameIndex(&motion) >= 3 => self.emit(id, r, w, &mut env.modifier)?,
             73 if self.phase != 2 => {
-                let down = self.keys.held_by(&env.bindings, held, &r.resources);
+                let down = self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources);
                 let next = if self.phase == 0 {
                     motion
                         .finished
@@ -622,26 +625,26 @@ impl Attacks {
                         self.attach(id, 5..6, r, fx)?;
                     }
                     if !down || elapsed >= self.limit {
-                        let ms = r.skills.skills[&id].static_data(0, Some(&mut env.modifier));
+                        let ms = GetIntData(&r.skills.skills[&id], 0, Some(&mut env.modifier));
                         ensure!(ms > 0, "invalid spear charge time");
                         Some(vec![2, (elapsed * 100 / ms).min(100)])
                     } else {
                         None
                     }
                 };
-                if r.controlling
+                if IsMyControlObject(r)
                     && let Some(args) = next
                 {
-                    r.queue.request(r.action.state, args, 0, true, false);
+                    AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), args, 0, true);
                 }
                 return Ok(());
             }
-            73 if motion.frame >= 1 => self.emit(id, r, w, &mut env.modifier)?,
+            73 if GetCurrentFrameIndex(&motion) >= 1 => self.emit(id, r, w, &mut env.modifier)?,
             74 => {
                 let now = r.resources.now_ms;
-                let right = r.resources.facing == MovementDirection::Right;
+                let right = GetDirection(&r.resources) == MovementDirection::Right;
                 let pos = r.position();
-                if !self.hammer_started && motion.frame >= 11 {
+                if !self.hammer_started && GetCurrentFrameIndex(&motion) >= 11 {
                     self.emit(74, r, w, &mut env.modifier)?;
                     let origin = [pos[0] + if right { 290 } else { -290 }, pos[1], pos[2] + 25];
                     particles.emit_at_position(
@@ -650,7 +653,7 @@ impl Attacks {
                         right,
                         now,
                     );
-                    if r.controlling
+                    if IsMyControlObject(r)
                         && let Some(shake) = r.skills.skills[&74].shake_screen(-1)
                     {
                         w.outputs
@@ -658,9 +661,9 @@ impl Attacks {
                     }
                     self.hammer_started = true;
                 }
-                if !self.ended && fx.animations[self.layers[&74] + 1].animation.finished {
+                if !self.ended && IsEnd(&fx.animations[self.layers[&74] + 1].animation) {
                     let (_, source, clip) = self.hammer.as_ref().unwrap();
-                    w.effects.push(clip.independent(now, pos, right)?);
+                    w.effects.push(clip.CreateDrawOnlyObject(now, pos, right)?);
                     particles.emit_at_position(
                         source,
                         [pos[0] + if right { 180 } else { -180 }, pos[1], pos[2] + 30],
@@ -672,9 +675,8 @@ impl Attacks {
             }
             _ => {}
         }
-        if r.controlling && motion.finished {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if IsMyControlObject(r) && motion.finished {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }

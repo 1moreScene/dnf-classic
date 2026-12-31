@@ -1,4 +1,8 @@
 //! 5F9220 CNElementalShower。落下、着地、爆炸共用一个网络对象和两套独立判定。
+use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
+use crate::global::attack::{SetCurrentAttackPower, SetCurrentAttackeDamageAct};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::GetZPos;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -150,9 +154,7 @@ impl PassiveObject {
                 if !(0..300).contains(&age) || (trail.offset[1] >= 0) != front {
                     return None;
                 }
-                let z = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    400., 0., age, 300,
-                ));
+                let z = GetUniformVelocity(400., 0., age, 300);
                 Some((
                     trail.image,
                     [trail.offset[0] - 5, trail.offset[1] - 150 - z],
@@ -173,14 +175,14 @@ impl PassiveObject {
             return Ok(());
         };
         if state.exploded {
-            if self.animation.as_ref().is_some_and(|a| a.finished) {
+            if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                 self.destroy()?;
             }
             return Ok(());
         }
         let d = d.clone();
         let (finisher, scale, damage) = (state.finisher, state.scale, state.damage);
-        if !state.landed && self.position()[2] == 0 {
+        if !state.landed && GetZPos(self) == 0 {
             if shake_gate.is_some_and(|gate| gate.fetch_xor(true, Ordering::Relaxed))
                 && let Some(shake) = state.shake
             {
@@ -196,11 +198,11 @@ impl PassiveObject {
                 .animation
                 .as_mut()
                 .context("missing ElementalShower body")?;
-            body.sample_elapsed(body.frame_time_ms(1), now)?;
+            body.sample_elapsed(GetFrameStartTime(body, 1), now)?;
             for layer in &mut self.attached {
                 layer
                     .clock
-                    .sample_elapsed(layer.clock.frame_time_ms(1), now)?;
+                    .sample_elapsed(GetFrameStartTime(&layer.clock, 1), now)?;
             }
             self.mage_shower.as_mut().unwrap().landed = true;
             self.class_sound("R_ASTORM_CRASH");
@@ -208,7 +210,7 @@ impl PassiveObject {
         if !self
             .animation
             .as_ref()
-            .and_then(|a| a.frame)
+            .and_then(|a| GetAnimationFrameIndex(a))
             .is_some_and(|n| n >= 3)
         {
             return Ok(());
@@ -222,10 +224,10 @@ impl PassiveObject {
             .take()
             .context("missing ElementalShower drop")?;
         let drop_path = self.animation_path().to_owned();
-        drop.sample_elapsed(drop.frame_time_ms(3), now)?;
+        drop.sample_elapsed(GetFrameStartTime(&drop, 3), now)?;
         remnant
             .clock
-            .sample_elapsed(remnant.clock.frame_time_ms(3), now)?;
+            .sample_elapsed(GetFrameStartTime(&remnant.clock, 3), now)?;
         remnant.clock.detach_on_finish = true;
         remnant.layer = -3;
         self.install_motion(
@@ -249,9 +251,9 @@ impl PassiveObject {
             remnant,
         ]);
         let mut attack = d.attack.clone();
-        attack.damage = damage as f32;
+        SetCurrentAttackPower(&mut attack, damage as f32);
         if finisher {
-            attack.damage_reaction = 2;
+            SetCurrentAttackeDamageAct(&mut attack, 2);
             self.outputs.push((
                 self.id,
                 self.position(),

@@ -1,4 +1,5 @@
 //! 男神枪手的构造参数、职业状态与初始技能。
+use crate::global::object::{GetDirection, IsMyControlObject};
 use super::{
     JumpFrames,
     basic::{ActionTable, Launch, initial_job},
@@ -89,14 +90,19 @@ super::basic::job_state!(GunnerState,
     FastKnee, 23, RandomShoot, 24, Desperado, 33, WalkShoot, 27, MultiHeadShot, 37, SubWeapon, 26, SubWeaponRecoil, 30, Extruder, 36, NormalAttackSkill, 28, Robot, 29, CrossShoot, 31, BlackRose, 35, GaebolgPunch, 34, ReloadGrenade, 32, GrenadeAir, 42, C4Remote, 39, G0, 43);
 pub(super) const LIFT_SHOT: i32 = 47;
 pub(super) const HEAD_SHOT: i32 = 5;
-pub(super) const FAST_KNEE: i32 = 7;
+mod callbacks;
+pub(crate) use callbacks::Actions;
+pub(in crate::jobs) use callbacks::InputFrame;
+mod common;
+pub(in crate::jobs) use common::{Melee, process_ground};
+pub(super) use common::fast_knee::FAST_KNEE;
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
         fall: 7,
         landing: 13,
     },
-    combo: &[],
+    combo: crate::jobs::basic::AttackCancelFrames(&[]),
     dash: 8,
     death: "R_GN_DIE",
     // 707E9D 起的职业构造字段。
@@ -119,7 +125,7 @@ macro_rules! gunner_job {
         initial_job!(
             $name, GunnerState,
             [super::gunner::LIFT_SHOT, 85],
-            [3, 86], [7, 18], [6, 19], [20, 24], [5, 24], [12, 16], [13, 17], [40, 88], [73, 74], [14, 25], [48, 90], [56, 87], [58, 87], [57, 87],
+            [3, 86], [super::gunner::FAST_KNEE, 18], [6, 19], [20, 24], [5, 24], [12, 16], [13, 17], [40, 88], [73, 74], [14, 25], [48, 90], [56, 87], [58, 87], [57, 87],
             // 6FD5DF、6FD6F3、6FD835：两种喷火器共用 17，其余三种各查对应被动。
             [36, 17], [39, 89],
             $enable
@@ -165,7 +171,7 @@ pub(crate) mod launcher;
 pub(in crate::jobs) mod at_launcher_overheat;
 pub(crate) mod ordnance;
 pub(in crate::jobs) mod spitfire_squad;
-pub(in crate::jobs) mod spitfire_tactical;
+pub(in crate::jobs) mod spitfire;
 pub(crate) mod mechanic;
 pub(in crate::jobs) mod punisher;
 pub(in crate::jobs) mod at_ranger_dance;
@@ -180,9 +186,9 @@ mod learning_tests;
 mod switch_common_tests;
 #[cfg(test)]
 mod switch_profession_tests;
-pub(in crate::jobs) mod windmill;
+mod windmill;
 pub(in crate::jobs) mod at_ranger_sonic;
-pub(super) use shooting::{GunResources, Gunner};
+pub(super) use shooting::{GunResources, Gunner, LAUNCHER_CANNON, NAPALM};
 
 use super::basic::{LaunchPhase, directions};
 use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
@@ -210,8 +216,9 @@ pub(super) fn start(r: &mut CharacterRuntime, female: bool) -> Result<LaunchPhas
         "R_GN_JACKSPIKE"
     });
     r.resources.sound_at_frame(1, "JACKSPIKE_SWING");
-    let forward = r.controlling && r.resources.input_directions[0] == r.resources.facing;
-    directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+    let forward =
+        IsMyControlObject(r) && r.resources.input_directions[0] == GetDirection(&r.resources);
+    directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
     Ok(if forward {
         LaunchPhase::AerialKnee
     } else {
@@ -250,15 +257,15 @@ pub(super) fn enable_common(
     }
     let ground=matches!(state.state, CharacterState::Standing | CharacterState::Running);
     // 70269F、702717 经同一 +6A0 和 5619D0 设置伪装与机械引爆的地面许可。
-    for id in [43, 50] {
+    for id in mechanic::commands::SKILLS {
         access.set_optional_skill_enabled(id, ground)?;
     }
     // 7220A1 共用拔枪和蓄力入口，女枪在 71B400 后写入光子爆弹的附加参数。
     access.set_optional_skill_enabled(53, ground)?;
-    access.set_optional_skill_enabled(76, ground)?;
-    access.set_optional_skill_enabled(77, ground)?;
-    let aiming=state.state==CharacterState::Casting && state.casting_skill==78 && state.casting_phase==crate::character::state::CastingPhase::Casting;
-    access.set_optional_skill_enabled(78,ground||aiming)?;
+    access.set_optional_skill_enabled(spitfire::FLASH, ground)?;
+    access.set_optional_skill_enabled(spitfire::C4, ground)?;
+    let aiming=state.state==CharacterState::Casting && state.casting_skill==spitfire::NIEL && state.casting_phase==crate::character::state::CastingPhase::Casting;
+    access.set_optional_skill_enabled(spitfire::NIEL,ground||aiming)?;
     if aiming{
         use crate::character::skill_availability::BasicCommand;
         access.set_basic_enabled(BasicCommand::Attack,true)?;
@@ -272,14 +279,7 @@ pub(super) fn enable_shooting(
     state: &crate::character::skill_availability::SkillAvailabilityState,
     access: &mut impl crate::character::skill_availability::SkillAvailabilityAccess,
 ) -> Result<()> {
-    // 7218xx/721942 查询技能七；6FD550 用强制技能十八开放普通攻击取消。
-    let enabled = matches!(state.state, CharacterState::Standing | CharacterState::Running)
-        || (state.state == CharacterState::NormalAttack
-            && state.cancel_requested && access.skill_level(18)? > 0)
-        // 702420 的状态十九只查询三重控制等级，不再附加帧数或普通攻击取消门。
-        || (state.state.job::<GunnerState>() == Some(GunnerState::Windmill)
-            && access.skill_level(32)? > 0);
-    access.set_optional_skill_enabled(FAST_KNEE, enabled)?;
+    common::fast_knee::enable(state, access)?;
     // 6FD66F、6FD69D 由职业取消表更新 20 和 5，快速拔枪只检查地面状态。
     access.set_optional_skill_enabled(ranger::FAST_SHOOT,
         matches!(state.state,CharacterState::Standing|CharacterState::Running))?;
@@ -295,4 +295,20 @@ pub(super) fn enable_shooting(
         )?;
     }
     Ok(())
+}
+
+impl crate::jobs::player::PlayerCharacter {
+    /// 空附加区先在枪手技能表内分派，再由当前动作检查身份、阶段和次数。
+    pub(in crate::jobs) fn receive_gunner_effect(&mut self, p: dnf_protocol::peer::SkillEffectPacket<0>) -> Result<bool> {
+        match i32::from(p.skill) {
+            ranger_rapid::WALK => Ok(self.receive_walk_shoot(p)),
+            spitfire::C4 => self.receive_c4_effect(p),
+            _ => Ok(false),
+        }
+    }
+
+    /// 704FC0、7050AF 的手雷和战术技能余量在 G 系之前占位。
+    pub(in crate::jobs) fn ammunition_gauges(&self) -> impl Iterator<Item = crate::jobs::common::CountedGauge> + '_ {
+        self.grenade_gauge().chain(self.tactical_gauge())
+    }
 }

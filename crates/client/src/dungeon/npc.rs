@@ -1,4 +1,7 @@
 //! 4F86A0、94546D 的场地 NPC。使用 NPC 注册表和原脚底排序，和战斗召唤对象分开。
+use dnf_game::global::animation::{CreateAnimation, ProcAnimation};
+use dnf_game::global::motion::IsMovablePosCollisionObject;
+use dnf_game::global::object::GetDirection;
 use super::*;
 use dnf_game::{
     animation::{AnimationClip, CNRDAnimation},
@@ -34,7 +37,7 @@ pub(super) fn make_packet(
     use dnf_game::character::movement::MovementDirection;
     let p = &mut active.player;
     let [x, y, _] = p.runtime.position();
-    let right = p.runtime.resources.facing == MovementDirection::Right;
+    let right = GetDirection(&p.runtime.resources) == MovementDirection::Right;
     Ok(SummonNpcPacket {
         index: index.try_into()?,
         uid: p.objects.allocate_summon(NPC_NETWORK, now)?[1],
@@ -65,7 +68,8 @@ impl DungeonScene {
         let [x, y, z] = p.position.map(i32::from);
         let map = self.world.collision_map();
         let [x, y] = CNRDMap::find_position([x, y], 200, |x, y| {
-            map.can_place_character(
+            IsMovablePosCollisionObject(
+                map,
                 &CollisionFootprint {
                     position: [x, y, 0],
                     width: 1,
@@ -109,7 +113,8 @@ impl DungeonScene {
         let map = self.world.collision_map();
         let width = map.tiles.len() as i32 * crate::town::TILE_WIDTH;
         let valid = |x, y| {
-            map.can_place_character(
+            IsMovablePosCollisionObject(
+                map,
                 &CollisionFootprint {
                     position: [x, y, 0],
                     width: 1,
@@ -125,7 +130,7 @@ impl DungeonScene {
             [x, y] = CNRDMap::find_position_step([width / 2, 270], 300, 10, valid)
                 .unwrap_or([width / 2, 270]);
         }
-        x += if runtime.resources.facing == MovementDirection::Right {
+        x += if GetDirection(&runtime.resources) == MovementDirection::Right {
             80
         } else {
             -80
@@ -184,7 +189,7 @@ impl FieldNpc {
             start: now,
             from_map: duration.is_none(),
             end: now.wrapping_add(duration.unwrap_or_default()),
-            clock: CNRDAnimation::new(clip.into(), now)?,
+            clock: CreateAnimation(clip.into(), now)?,
             alpha: 0,
         })
     }
@@ -192,7 +197,7 @@ impl FieldNpc {
     pub(super) fn advance(&mut self, now: i32) -> Result<()> {
         self.alpha =
             dnf_game::random::interpolate_range(0., 255., now.wrapping_sub(self.start), 1000) as u8;
-        self.clock.advance(now)?;
+        ProcAnimation(&mut self.clock, now)?;
         Ok(())
     }
     /// 以 NPC 自己的 ANI 原点、朝向和透明度绘制。

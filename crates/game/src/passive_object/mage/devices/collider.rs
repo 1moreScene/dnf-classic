@@ -1,6 +1,7 @@
 //! 690850 选择目标，692730 接收双标识，6914C0 把被选对象的位置转换成局部攻击框。
+use crate::global::object::GetZPos;
 use super::*;
-use crate::{character::equipment_effects::object_distance, interval_timer::IntervalTimer};
+use crate::interval_timer::IntervalTimer;
 use dnf_protocol::{nudp::PeerMessage, peer::SkillTargetPacket};
 
 pub(in crate::passive_object) struct Collider {
@@ -43,7 +44,7 @@ impl ObjectWorld {
         let Some(i) = self
             .instances
             .iter()
-            .position(|o| !o.dead && o.definition.index == 23054 && o.locally_controlled())
+            .position(|o| !o.dead && o.definition.index == 23054 && o.isMyControlObject())
         else {
             return Ok(());
         };
@@ -53,7 +54,7 @@ impl ObjectWorld {
         let Some(d) = o.mage_device.as_mut() else {
             return Ok(());
         };
-        if d.phase != 4 || d.signalled || !d.collider.as_mut().is_some_and(|s| s.scan.check(now)) {
+        if d.phase != 4 || d.signalled || !d.collider.as_mut().is_some_and(|s| s.scan.isOnEvent(now)) {
             return Ok(());
         }
         let (radius, height, count) = (d.radius, d.height, d.max_targets);
@@ -65,7 +66,7 @@ impl ObjectWorld {
                 c.network == Some(id)
                     && c.alive
                     && c.position[2] <= height
-                    && object_distance(here, c.position) <= radius
+                    && crate::global::motion::GetDistanceObject(here, c.position, false) <= radius
             }) {
                 keep.push((id, c.hp.unwrap_or_default()));
             } else {
@@ -150,7 +151,7 @@ impl ObjectWorld {
 impl PassiveObject {
     /// 692480 每个标识只保留一份。6925C0 逐项移除，不能把一名受体退出当成全部解散。
     fn collider_change(&mut self, kind: u8, targets: &[Identity]) {
-        let z = self.position()[2];
+        let z = GetZPos(self);
         if let Some(d) = self.mage_device.as_mut()
             && let Some(c) = &mut d.collider
         {
@@ -217,7 +218,7 @@ impl PassiveObject {
             self.attack_enabled = false;
             c.attack_at = None;
         }
-        if !c.hit.check(now) {
+        if !c.hit.isOnEvent(now) {
             return;
         }
         let here = self.position();

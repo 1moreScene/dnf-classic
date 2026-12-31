@@ -1,4 +1,16 @@
 //! 存活角色的普通受击与浮空生命周期；入口和阶段转换分别对应 4CA481/4CA65E、4CC623..4CCC39。
+use crate::global::attack::GetAttackInfoHitDelayRateDamager;
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, IsPause};
+use crate::global::attack::GetAttackType;
+use crate::global::motion::{
+    GetOppositeDirection, GetUniformVelocity, GetVelocity, SetVelocity, SetZVelocity,
+    SetZVelocityByHeight,
+};
+use crate::global::object::{
+    GetDirection, GetObjectWeight, GetState, GetXPos, GetZPos, IsMyControlObject,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::IsValidActiveStatus;
 mod protection;
 pub(super) use protection::StandingProtection;
 use super::{
@@ -13,7 +25,7 @@ use crate::{
     combat::hit_reaction::{HitRecoveryRule, KnockbackContext, living_character_reaction},
     numeric::truncate_i32,
     physics::{AxisMotionState, compute_lift_velocity},
-    random::{INITIAL_GLOBAL_RANDOM_SEED, SeededRandom, interpolate_range, next_time_random},
+    random::{INITIAL_GLOBAL_RANDOM_SEED, SeededRandom, next_time_random},
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
@@ -30,6 +42,29 @@ pub struct DamageFrames {
     pub landing_end: i32,
     pub recovery_start: i32,
 }
+#[allow(non_snake_case)]
+impl DamageFrames {
+    /// A150 4CC6ED 浮空上升的保持帧。
+    pub fn getDownUpFrame(&self) -> i32 {
+        self.airborne_hold
+    }
+
+    /// A151 4CC6FE 浮空下落的段末帧，允许和上升帧相同。
+    pub fn getDownDownFrame(&self) -> i32 {
+        self.airborne_end
+    }
+
+    /// A152 4CCA05 着地反弹起帧。动作缺失的负值由使用方判断。
+    pub fn getDownBounceUpFrame(&self) -> i32 {
+        self.landing_start
+    }
+
+    /// A153 4CAD17 取躺地恢复起帧，不能以落地段末帧替代。
+    pub fn getDownLieFrame(&self) -> i32 {
+        self.recovery_start
+    }
+}
+
 /// 5E60A0 保存分担比例和来源。源附加一旦注销，所有旧受体的弱引用即刻失效。
 struct CNDamageDealFromSlowAura {
     order:u64,
@@ -189,12 +224,7 @@ impl DamageRuntime {
     fn varied(&mut self, value: i32, first: f64, last: f64) -> i32 {
         let lower = truncate_i32(f64::from(value) * first) as f32;
         let upper = truncate_i32(f64::from(value) * last) as f32;
-        truncate_i32(interpolate_range(
-            lower,
-            upper,
-            (self.random_value() % 1000) as i32,
-            999,
-        ))
+        GetUniformVelocity(lower, upper, (self.random_value() % 1000) as i32, 999)
     }
 }
 
@@ -285,11 +315,8 @@ impl CharacterRuntime {
                         | CharacterState::Down
                 ))
         {
-            pause.resume_paused = self
-                .resources
-                .motions
-                .current()
-                .is_some_and(|(_, clock)| clock.is_paused());
+            pause.resume_paused = GetCurrentAnimation(&self.resources.motions)
+                .is_some_and(|(_, clock)| IsPause(clock));
             self.resources
                 .motions
                 .set_paused(true, self.resources.now_ms)?;
@@ -300,17 +327,21 @@ impl CharacterRuntime {
     }
     /// 46E6A6…46E882 只在目标控制端申请状态 3。其他席位沿 05 重放，不再随机受击动作。
     pub fn equipment_knockback(&mut self, owner_knockback: bool) {
-        if !self.controlling || self.hp.dead { return; }
+        if !IsMyControlObject(self) || self.hp.dead {
+            return;
+        }
         let index = if owner_knockback {
             1 - self.damage.knockback_motion
         } else {
             (self.damage.random_value() & 1) as i32
         };
         let args = DamageRuntime::equipment_knockback_arguments(
-            self.resources.motions.attack.clone(), self.resources.facing,
-            index, self.attributes.hit_stun.integer(),
+            self.resources.motions.attack.clone(),
+            GetDirection(&self.resources),
+            index,
+            self.attributes.hit_stun.integer(),
         );
-        self.queue.request(CharacterState::Knockback, args, 3, true, false);
+        AddSetStatePacketActiveObject(&mut self.queue, CharacterState::Knockback, args, 3, true);
     }
 
     /// 返回本击实际选中的反应。远端只识别反应，状态仍由受击控制端的 05h 提交。
@@ -322,21 +353,21 @@ impl CharacterRuntime {
         counter: bool,
     ) -> Result<Option<CharacterState>> {
         // 4BE683…4BE6E2 普通反应只强制保留状态四。贴地的状态九仍能转为站立硬直。
-        let airborne = self.airborne_for_hit() || self.action.state == CharacterState::Damage;
+        let airborne = self.airborne_for_hit() || GetState(&self.action) == CharacterState::Damage;
         let Some(down) = living_character_reaction(attack, airborne)? else {
             return Ok(None);
         };
         // 4C1E2B..4C1E82，初始活动角色有有效受击反应时播放 +504。
         self.resources.play(self.resources.sounds.damage);
         let (state, arguments) = if down {
-            let old =
-                (self.action.state == CharacterState::Damage).then_some(self.action.damage_phase);
+            let old = (GetState(&self.action) == CharacterState::Damage)
+                .then_some(crate::global::state::GetDownState(&self.action));
             (
                 CharacterState::Damage,
                 DamageRuntime::fall_arguments(attack, direction, old, counter),
             )
         } else {
-            let index = if self.action.state == CharacterState::Knockback {
+            let index = if GetState(&self.action) == CharacterState::Knockback {
                 1 - self.damage.knockback_motion
             } else {
                 (self.damage.random_value() % 2) as i32
@@ -346,15 +377,16 @@ impl CharacterRuntime {
                 DamageRuntime::knockback_arguments(attack, direction, index, attacker_rigidity),
             )
         };
-        let accepted = self.queue.request(state, arguments, 3, self.controlling, false);
-        Ok((accepted || !self.controlling).then_some(state))
+        let accepted =
+            AddSetStatePacketActiveObject(&mut self.queue, state, arguments, 3, self.controlling);
+        Ok((accepted || !IsMyControlObject(self)).then_some(state))
     }
     /// 原 4A7960 的部分暂停：主体、物理和状态计时器暂停，延长时不缩短已有剩余时间。
     pub fn pause_for_hit(&mut self, duration_ms: i32) -> Result<()> {
         if !self.hit_pause_enabled { return Ok(()); }
         let now = self.resources.now_ms;
         let Some(pause) = HitPause::extend(self.hit_pause, now, duration_ms, || {
-            self.resources.motions.current().is_some_and(|(_, clock)| clock.is_paused())
+            GetCurrentAnimation(&self.resources.motions).is_some_and(|(_, clock)| IsPause(clock))
         }) else {
             return Ok(());
         };
@@ -391,7 +423,7 @@ impl CharacterRuntime {
         direction: MovementDirection,
     ) -> Result<()> {
         for axis in 0..2 {
-            self.movement.set_axis_parameters(
+            self.movement.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters: MovementAxisParameters {
@@ -405,7 +437,7 @@ impl CharacterRuntime {
                 &mut self.physics,
             )?;
         }
-        self.movement.set_rates(
+        self.movement.SetStaticSpeedInfo(
             [0, 0],
             [1000, 1000],
             [1.; 2],
@@ -414,7 +446,7 @@ impl CharacterRuntime {
         )?;
         // 原状态入口也会在暂停期间安装运动参数；方向门仍保持原暂停语义。
         self.movement.set_directions(
-            [direction.opposite(), MovementDirection::Stopped],
+            [GetOppositeDirection(direction), MovementDirection::Stopped],
             false,
             &mut self.physics,
             &mut self.resources,
@@ -434,17 +466,17 @@ impl CharacterRuntime {
                 },
             "missing damage state arguments"
         );
-        let old = self.action.state;
+        let old = GetState(&self.action);
         self.character.begin_common_entry(old, &mut self.resources);
         self.action.begin_common_entry(&mut self.resources);
-        let old_phase = self.action.damage_phase;
+        let old_phase = crate::global::state::GetDownState(&self.action);
         let now = self.resources.now_ms;
         let mut direction = match args[0] {
             0 => MovementDirection::Left,
             1 => MovementDirection::Right,
             2 => MovementDirection::Up,
             3 => MovementDirection::Down,
-            4 => self.resources.facing,
+            4 => GetDirection(&self.resources),
             _ => anyhow::bail!("invalid hit direction"),
         };
         let mut seek = None;
@@ -453,8 +485,8 @@ impl CharacterRuntime {
             let motion = self.damage.knockback(args, recovery)?;
             self.resources.facing = direction;
             self.set_damage_movement(motion.speed, motion.acceleration, true, direction)?;
-            self.physics.set_velocity(2, 0.)?;
-            self.action.set_gravity(
+            SetZVelocity(&mut self.physics, 0.)?;
+            self.action.SetZAccel(
                 GravityMode::WeightAdjusted,
                 0,
                 &mut self.physics,
@@ -474,7 +506,7 @@ impl CharacterRuntime {
                 previous,
                 self.position(),
                 direction,
-                self.resources.attributes.weight,
+                GetObjectWeight(&self.resources.attributes),
                 self.resources.gravity_acceleration(true)?,
             )?;
             self.action.damage_phase = fall.phase;
@@ -488,27 +520,28 @@ impl CharacterRuntime {
                 .or_else(|| self.resources.body_motion(ActionMotion::Sitting, 0));
             self.resources.install_body_motion(body)?;
             self.set_damage_movement(self.damage.horizontal_speed, 0, false, direction)?;
-            self.action.set_gravity(
+            self.action.SetZAccel(
                 GravityMode::Fixed,
                 0,
                 &mut self.physics,
                 &mut self.resources,
             )?;
-            self.physics.set_vertical_distance_velocity(fall.distance)?;
+            SetZVelocityByHeight(&mut self.physics, fall.distance)?;
             seek = fall.frame;
             if fall.landed {
                 // 4CAA12..4CAA67 只在非恢复阶段按重量播放着地声。
-                if self.action.damage_phase != DamagePhase::Recovery {
-                    self.resources.play(match self.resources.attributes.weight {
-                        ..=60000 => "DOWN_LIGHT",
-                        60001..=100000 => "DOWN_MIDDLE",
-                        _ => "DOWN_HEAVY",
-                    });
+                if crate::global::state::GetDownState(&self.action) != DamagePhase::Recovery {
+                    self.resources
+                        .play(match GetObjectWeight(&self.resources.attributes) {
+                            ..=60000 => "DOWN_LIGHT",
+                            60001..=100000 => "DOWN_MIDDLE",
+                            _ => "DOWN_HEAVY",
+                        });
                 }
                 self.resources
                     .outputs
                     .push(super::runtime_resources::ActionOutput::DamageLanding(
-                        self.action.damage_phase,
+                        crate::global::state::GetDownState(&self.action),
                     ));
             }
         }
@@ -528,13 +561,14 @@ impl CharacterRuntime {
     /// 原 4CC623..4CCC39：地面硬直到期，空中保持、两次落地及起身分别请求原状态参数。
     pub(crate) fn update_damage(&mut self) -> Result<()> {
         let now = self.resources.now_ms;
-        if self.action.state == CharacterState::Knockback {
-            if now.wrapping_sub(self.resources.state_started_ms)
+        if GetState(&self.action) == CharacterState::Knockback {
+            if self.resources.GetStateTimer()
                 >= self.damage.knockback_duration_ms
             {
                 // 4CC643 硬直结束时，仍眩晕则转入状态九。
-                let stunned = self.has_active_status(super::active_status::ActiveStatus::Stun);
-                self.queue.request(
+                let stunned = IsValidActiveStatus(self, super::active_status::ActiveStatus::Stun);
+                AddSetStatePacketActiveObject(
+                    &mut self.queue,
                     if stunned {
                         CharacterState::Down
                     } else {
@@ -543,30 +577,29 @@ impl CharacterRuntime {
                     Vec::new(),
                     if stunned { 3 } else { 0 },
                     self.controlling,
-                    false,
                 );
             }
             return Ok(());
         }
-        if self.action.state != CharacterState::Damage {
+        if GetState(&self.action) != CharacterState::Damage {
             return Ok(());
         }
-        self.damage.max_height = self.damage.max_height.max(self.position()[2]);
-        let phase = self.action.damage_phase;
+        self.damage.max_height = self.damage.max_height.max(GetZPos(self));
+        let phase = crate::global::state::GetDownState(&self.action);
         let frame = self.resources.motions.motion_snapshot();
-        if phase != DamagePhase::Recovery && self.physics.axes[2].velocity <= 0. {
+        if phase != DamagePhase::Recovery && GetVelocity(&self.physics, 2) <= 0. {
             let (hold, end) = if phase == DamagePhase::Impact {
                 (
-                    self.damage.frames.airborne_hold,
-                    self.damage.frames.airborne_end,
+                    self.damage.frames.getDownUpFrame(),
+                    self.damage.frames.getDownDownFrame(),
                 )
             } else {
                 (
-                    self.damage.frames.landing_start,
+                    self.damage.frames.getDownBounceUpFrame(),
                     self.damage.frames.landing_end,
                 )
             };
-            if hold != end && frame.is_some_and(|motion| motion.frame == hold) {
+            if hold != end && frame.is_some_and(|motion| GetCurrentFrameIndex(&motion) == hold) {
                 self.resources.motions.seek_frame(hold + 1, now)?;
             }
         }
@@ -576,15 +609,14 @@ impl CharacterRuntime {
             && self
                 .damage
                 .impact_start_x
-                .is_some_and(|x| x != self.position()[0])
+                .is_some_and(|x| x != GetXPos(self))
         {
             self.damage.horizontal_speed /= -5;
-            self.physics
-                .set_velocity(0, self.damage.horizontal_speed as f32)?;
+            SetVelocity(&mut self.physics, 0, self.damage.horizontal_speed as f32)?;
             self.damage.impact_start_x = None;
         }
-        if self.controlling {
-            let paused = self.movement.pause_kind != PauseKind::None;
+        if IsMyControlObject(self) {
+            let paused = crate::global::state::GetPauseType(&self.movement) != PauseKind::None;
             if !paused && self.request_dead_after_landing() {
                 return Ok(());
             }
@@ -593,7 +625,7 @@ impl CharacterRuntime {
             let waiting = !self.hp.dead && self.common_skills.awaiting_damage_landing();
             let protected = !waiting && !self.hp.dead && self.down_recovery_due();
             let landed = !paused
-                && self.physics.axes[2].velocity <= 0.
+                && GetVelocity(&self.physics, 2) <= 0.
                 && self.vertical_motion == AxisMotionState::Blocked;
             if phase == DamagePhase::Recovery {
                 // 4CCC0E 的保护分支与动画结束位无关，不受前两段的落地暂停门限制。
@@ -604,8 +636,13 @@ impl CharacterRuntime {
                 return Ok(());
             } else if !protected {
                 let arguments = self.damage.landing_arguments(phase);
-                self.queue
-                    .request(CharacterState::Damage, arguments, 3, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut self.queue,
+                    CharacterState::Damage,
+                    arguments,
+                    3,
+                    true,
+                );
                 return Ok(());
             }
             self.request_damage_recovery();
@@ -616,10 +653,10 @@ impl CharacterRuntime {
     /// 4C9660 → 7A6B50。正常恢复和保护提前恢复共用同一睡眠、眩晕与坐姿动作查询。
     fn request_damage_recovery(&mut self) {
         use super::active_status::ActiveStatus;
-        if self.has_active_status(ActiveStatus::Sleep) {
+        if IsValidActiveStatus(self, ActiveStatus::Sleep) {
             return;
         }
-        let (state, priority) = if self.has_active_status(ActiveStatus::Stun) {
+        let (state, priority) = if IsValidActiveStatus(self, ActiveStatus::Stun) {
             (CharacterState::Down, 3)
         } else if self.resources.body_motion(ActionMotion::Sitting, 0).is_some()
             || self.resources.compound_motion(ActionMotion::Sitting, 0).is_some()
@@ -628,7 +665,13 @@ impl CharacterRuntime {
         } else {
             (CharacterState::Standing, 0)
         };
-        self.queue.request(state, Vec::new(), priority, self.controlling, false);
+        AddSetStatePacketActiveObject(
+            &mut self.queue,
+            state,
+            Vec::new(),
+            priority,
+            self.controlling,
+        );
     }
 }
 
@@ -641,11 +684,11 @@ impl DamageRuntime {
         attacker_rigidity: i32,
     ) -> Vec<i32> {
         let direction = direction as i32;
-        let mut scale = attack.hit_scale;
+        let mut scale = GetAttackInfoHitDelayRateDamager(attack);
         if f64::from(scale).abs() * f64::from(f32::EPSILON) >= (f64::from(scale) + 1.).abs() {
             scale = 1.;
         }
-        if attack.attack_type == 1 {
+        if GetAttackType(attack) == 1 {
             scale = (f64::from(scale) * f64::from(0.7_f32)) as f32;
         }
         // 4C2032 → 46FD20 将攻击方僵直度作为第五项传给 4C9960。
@@ -785,7 +828,7 @@ impl DamageRuntime {
             }
         }
         if !landed && speed < 0 {
-            direction = direction.opposite();
+            direction = GetOppositeDirection(direction);
             speed = speed.wrapping_neg();
         }
         speed /= 2;
@@ -804,8 +847,8 @@ impl DamageRuntime {
             phase
         };
         let frame = match entry {
-            DamagePhase::Motion => Some(self.frames.landing_start),
-            DamagePhase::Recovery => Some(self.frames.recovery_start),
+            DamagePhase::Motion => Some(self.frames.getDownBounceUpFrame()),
+            DamagePhase::Recovery => Some(self.frames.getDownLieFrame()),
             _ => None,
         };
         Ok(Fall {

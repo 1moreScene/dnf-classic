@@ -1,10 +1,12 @@
 //! 6E38A8、6E231C、64F4E0。连打改变投掷间隔，物件类型与运动随机量仅在控制端抽取。
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
 use crate::{
     character::repeat_input::RepeatInput,
     interval_timer::IntervalTimer,
     passive_object::{AttachedClip, HitGroup, moving},
-    random::interpolate_range,
 };
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket};
 use dnf_pvf::particle::ParticleDocument;
@@ -97,13 +99,10 @@ impl Spin {
         m: &mut SkillModifierChain,
         entry: &ActionEntryRequest,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&JUNK)
+        let s = GetSkill(&r.skills, JUNK)
             .filter(|s| s.level > 0)
             .context("unlearned JunkSpin")?;
-        let n = s.attack_percent(0, Some(m));
+        let n = GetAttackBonusRate(s, 0, Some(m));
         ensure!(
             entry.arguments.as_slice() == [n] && n > 0,
             "invalid JunkSpin count"
@@ -111,12 +110,12 @@ impl Spin {
         self.count = n;
         self.emitted = 0;
         self.pressed = false;
-        self.repeat.reset(r.elapsed_ms());
-        self.notify.start(0);
-        self.next_period = s.static_data(2, Some(m));
+        self.repeat.reset(GetObjectTime(r));
+        self.notify.resetInstant(0);
+        self.next_period = GetIntData(s, 2, Some(m));
         self.throwing = IntervalTimer::new(self.next_period, -1, true, false);
-        self.throwing.start(0);
-        self.targets = HitGroup::initial(stun(r, s.static_data(7, Some(m))));
+        self.throwing.resetInstant(0);
+        self.targets = HitGroup::initial(stun(r, GetIntData(s, 7, Some(m))));
         Ok(())
     }
 
@@ -128,11 +127,11 @@ impl Spin {
         m: &mut SkillModifierChain,
         value: i32,
     ) -> Result<bool> {
-        if r.action.state.job::<State>() != Some(State::JunkSpin) {
+        if GetState(&r.action).job::<State>() != Some(State::JunkSpin) {
             return Ok(false);
         }
         let s = &r.skills.skills[&JUNK];
-        if !(100..=s.static_data(1, Some(m))).contains(&value) {
+        if !(100..=GetIntData(s, 1, Some(m))).contains(&value) {
             return Ok(false);
         }
         let now = r.resources.now_ms;
@@ -141,10 +140,10 @@ impl Spin {
             if let Some(l) = fx.melee_layer_mut(i)
                 && l.attached
             {
-                l.animation.change_speed(value as f32, now)?;
+                l.animation.setSpeedRate(value as f32, now)?;
             }
         }
-        self.next_period = s.static_data(2, Some(m)) * 100 / value;
+        self.next_period = GetIntData(s, 2, Some(m)) * 100 / value;
         Ok(true)
     }
 
@@ -161,19 +160,16 @@ impl Spin {
             w.outputs.push((
                 0,
                 r.position(),
-                r.resources.facing == Direction::Right,
+                GetDirection(&r.resources) == Direction::Right,
                 Command::Shake(shake),
             ));
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
-        let elapsed = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms);
+        let elapsed = r.resources.GetStateTimer();
         if std::mem::take(&mut self.pressed) {
-            self.repeat.press(r.elapsed_ms());
+            self.repeat.press(GetObjectTime(r));
         }
         if self.emitted >= self.count {
             next(r, CharacterState::Standing, vec![]);
@@ -181,16 +177,16 @@ impl Spin {
         }
         {
             let s = &r.skills.skills[&JUNK];
-            let speed = truncate_i32(interpolate_range(
+            let speed = GetUniformVelocity(
                 100.,
-                s.static_data(1, Some(m)) as f32,
-                self.repeat.integer(r.elapsed_ms(), 1000.),
-                s.static_data(0, Some(m)) * 1000,
-            ));
+                GetIntData(s, 1, Some(m)) as f32,
+                self.repeat.integer(GetObjectTime(r), 1000.),
+                GetIntData(s, 0, Some(m)) * 1000,
+            );
             if r.resources
                 .current_motion()
                 .is_some_and(|(_, a)| a.speed_percent != speed as f32)
-                && self.notify.check(elapsed)
+                && self.notify.isOnEvent(elapsed)
                 && self.speed(r, fx, m, speed)?
             {
                 self.notice = r.network_identity.map(|identity| SkillEffectPacket {
@@ -200,16 +196,16 @@ impl Spin {
                 });
             }
         }
-        if self.throwing.check(elapsed) {
+        if self.throwing.isOnEvent(elapsed) {
             // 6E39FF 清计时器之后，6E3A04 读取 +3A28 重设下个周期。
-            self.throwing.configure(self.next_period, -1, true, false);
+            self.throwing.setParameter(self.next_period, -1, true, false);
             let s = &r.skills.skills[&JUNK];
-            let [x, y, z, common, rare] = [3, 4, 5, 6, 8].map(|k| s.static_data(k, Some(m)));
+            let [x, y, z, common, rare] = [3, 4, 5, 6, 8].map(|k| GetIntData(s, k, Some(m)));
             ensure!(
                 [x, y, z, common, rare].into_iter().all(|n| n > 0),
                 "invalid JunkSpin PTL ranges"
             );
-            let odds = s.attack_percent(9, Some(m));
+            let odds = GetAttackBonusRate(s, 9, Some(m));
             let [px, py, pz] = r.position();
             let mut draw = |n: i32| (r.damage.random_value() % n as u32) as i32;
             let right = draw(2) != 0;
@@ -252,7 +248,7 @@ impl Spin {
         p: Packet,
         peer: bool,
     ) -> Result<bool> {
-        if r.action.state.job::<State>() != Some(State::JunkSpin)
+        if GetState(&r.action).job::<State>() != Some(State::JunkSpin)
             || self.emitted >= self.count
             || p.secondary != [u16::MAX, 0]
             || !p.data.is_empty()
@@ -261,8 +257,8 @@ impl Spin {
             return Ok(false);
         }
         let s = &r.skills.skills[&JUNK];
-        let rare = s.static_data(8, Some(m));
-        if !(0..rare + s.static_data(6, Some(m))).contains(&p.parameter) {
+        let rare = GetIntData(s, 8, Some(m));
+        if !(0..rare + GetIntData(s, 6, Some(m))).contains(&p.parameter) {
             return Ok(false);
         }
         let Some(clip) = self.clips.get(p.parameter as usize) else {
@@ -271,7 +267,7 @@ impl Spin {
         let [x, y, z] = r.position();
         let mut doc = (*self.movement).clone();
         for i in 0..3 {
-            let max = s.static_data(i as i32 + 3, Some(m));
+            let max = GetIntData(s, i as i32 + 3, Some(m));
             let Some(delta) = p.motion.first[i][0].checked_sub(doc.axes[i].first[0]) else {
                 return Ok(false);
             };
@@ -286,7 +282,7 @@ impl Spin {
         {
             return Ok(false);
         }
-        let damage = s.fixed_damage(if matches!(p.parameter, 0 | 1) { 3 } else { 6 }, Some(m));
+        let damage = GetPower(s, if matches!(p.parameter, 0 | 1) { 3 } else { 6 }, Some(m));
         let now = r.resources.now_ms;
         w.skill_motion(self.definition.clone(), Arc::new(doc), p, now, peer)?;
         let obj = w.instances.last_mut().context("missing JunkSpinObject")?;
@@ -313,16 +309,16 @@ impl Spin {
         m: &mut SkillModifierChain,
         index: i32,
     ) -> Option<[AttackActiveStatus; 2]> {
-        let s = r.skills.skills.get(&JUNK)?;
+        let s = GetSkill(&r.skills, JUNK)?;
         // 64F438 在编号 0、1 时写入真，6ECE69 的非零分支取 7、8。
         let i = if matches!(index, 0 | 1) { 7 } else { 4 };
-        let power = s.fixed_damage(2, Some(m));
+        let power = GetPower(s, 2, Some(m));
         Some([
-            stun(r, s.static_data(9, Some(m))),
+            stun(r, GetIntData(s, 9, Some(m))),
             poison(
-                s.level_data(i, s.level, Some(m)) as f32,
-                s.level_data(i + 1, s.level, Some(m)),
-                s.level_data(1, s.level, Some(m)),
+                GetLevelData(s, i, s.level, Some(m)) as f32,
+                GetLevelData(s, i + 1, s.level, Some(m)),
+                GetLevelData(s, 1, s.level, Some(m)),
                 poison_damage(r, m, power),
             ),
         ])

@@ -1,4 +1,10 @@
 //! 35 浮空劫击、音速劫击。两性共用 70A7C5 命中窗口与 71297F 状态 38。
+use crate::global::animation::{GetCurrentAnimation, GetDelaySum, IsEnd};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::motion::{FindLastMovablePos, SetZVelocity};
+use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::GunnerState;
 use crate::{
     character::{
@@ -8,6 +14,7 @@ use crate::{
         movement::{MovementAxisParameters, MovementDirection},
         movement_control::MovementAxisControl,
         runtime::CharacterRuntime,
+        skill_availability::SkillAvailabilityAccess,
         state::{CharacterState, GravityMode, JumpMode, JumpPhase, PauseKind},
     },
     interval_timer::IntervalTimer,
@@ -56,12 +63,12 @@ impl AirRaid {
 
     /// 70A7C5 在状态 19 成功命中才开放技能 35。STUCK 不能开窗，也不能关闭已打开的窗口。
     pub(in crate::jobs) fn contact(r: &mut CharacterRuntime, stuck: bool) -> Result<()> {
-        if r.controlling
+        if IsMyControlObject(r)
             && !stuck
-            && r.action.state.job::<GunnerState>() == Some(GunnerState::Windmill)
-            && let Some(skill) = r.skills.skills.get_mut(&ID).filter(|s| s.level > 0)
+            && GetState(&r.action).job::<GunnerState>() == Some(GunnerState::Windmill)
+            && GetSkillLevel(&r.skills, ID) > 0
         {
-            skill.set_enabled_for_state(true, &mut r.checker)?;
+            r.availability_access(None).set_skill_enabled(ID, true)?;
         }
         Ok(())
     }
@@ -69,12 +76,10 @@ impl AirRaid {
     /// 接收端等待控制者的 05；本地受击窗口并不代替控制者判定。重复包不能重开历史。
     pub(in crate::jobs) fn accepts(r: &CharacterRuntime, req: &StateRequest) -> bool {
         req.arguments.is_empty()
-            && r.action.state.job::<GunnerState>() == Some(GunnerState::Windmill)
+            && GetState(&r.action).job::<GunnerState>() == Some(GunnerState::Windmill)
             && !r.hp.dead
-            && r.skills
-                .skills
-                .get(&ID)
-                .is_some_and(|s| s.level > 0 && (!r.controlling || s.enabled_for_state))
+            && GetSkill(&r.skills, ID)
+                .is_some_and(|s| s.level > 0 && (!IsMyControlObject(r) || s.IsCommandEnable()))
     }
 
     /// 712C63…712CAD 从当前 X 逐像素向朝向一侧检查，控制席提交前和接收席收包时各用自己的场景。
@@ -85,15 +90,15 @@ impl AirRaid {
         map: Option<&CNRDMap>,
         objects: &[PassiveObjectCollision],
     ) {
-        self.prepared_x = r.skills.skills.get(&ID).map(|s| {
-            let dx = s.static_data(3, Some(modifier));
-            let x = r.position()[0];
-            let to = if r.resources.facing == MovementDirection::Right {
+        self.prepared_x = GetSkill(&r.skills, ID).map(|s| {
+            let dx = GetIntData(s, 3, Some(modifier));
+            let x = GetXPos(r);
+            let to = if GetDirection(&r.resources) == MovementDirection::Right {
                 x.wrapping_add(dx)
             } else {
                 x.wrapping_sub(dx)
             };
-            r.reachable_horizontal(to, map, objects)
+            FindLastMovablePos(r, 0, to, map, objects)
         });
     }
 
@@ -110,18 +115,18 @@ impl AirRaid {
             self.prepare(r, modifier, None, &[]);
         }
         let x = self.prepared_x.take().context("missing AirRaid skill")?;
-        let skill = &r.skills.skills[&ID];
-        let speed = skill.static_data(1, Some(modifier));
-        let rise = skill.static_data(2, Some(modifier));
-        let hits = skill.static_data(0, Some(modifier));
+        let skill = GetSkill(&r.skills, ID).context("missing AirRaid skill")?;
+        let speed = GetIntData(skill, 1, Some(modifier));
+        let rise = GetIntData(skill, 2, Some(modifier));
+        let hits = GetIntData(skill, 0, Some(modifier));
         ensure!(hits > 0, "invalid AirRaid hit count");
-        let damage = skill.fixed_damage(2, Some(modifier));
+        let damage = GetPower(skill, 2, Some(modifier));
         let origin = r.position();
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         basic::begin_motion(r, MOTION, self.attack)?;
         for axis in 0..2 {
             let speed = if axis == 0 { speed } else { 0 };
-            r.movement.set_axis_parameters(
+            r.movement.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters: MovementAxisParameters {
@@ -137,11 +142,11 @@ impl AirRaid {
         }
         basic::directions(r, [facing, MovementDirection::Stopped])?;
         r.action
-            .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
-        r.physics.set_velocity(2, rise as f32)?;
+            .SetZAccel(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
+        SetZVelocity(&mut r.physics, rise as f32)?;
         r.movement
-            .set_rates([3, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-        r.resources.motions.attack.damage = damage as f32;
+            .SetStaticSpeedInfo([3, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+        SetCurrentAttackPower(&mut r.resources.motions.attack, damage as f32);
         basic::finish_motion(r, req)?;
         if let Some(dust) = &self.dust {
             let reference = r.network_identity.map(|id| GraphicReference {
@@ -163,15 +168,12 @@ impl AirRaid {
             .animation
             .detach_on_finish = false;
         // 712C19…712C4F 在主体速度安装后取整段时长，用 N−1 次重置实现 N 段，按计划期限推进。
-        let clock = r
-            .resources
-            .motions
-            .current()
+        let clock = GetCurrentAnimation(&r.resources.motions)
             .context("missing AirRaid body")?
             .1;
         self.resets
-            .configure(clock.scaled_duration_ms() / hits, hits - 1, false, false);
-        self.resets.start(0);
+            .setParameter(GetDelaySum(clock) / hits, hits - 1, false, false);
+        self.resets.resetInstant(0);
         r.physics.axes[0].position = x as f32;
         Ok(())
     }
@@ -189,37 +191,29 @@ impl AirRaid {
         {
             self.prepare(r, modifier, map, objects);
         }
-        if r.action.state.job::<GunnerState>() != Some(GunnerState::AirRaid)
-            || r.movement.pause_kind == PauseKind::Full
+        if GetState(&r.action).job::<GunnerState>() != Some(GunnerState::AirRaid)
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
         {
             return Ok(());
         }
-        let clock = r
-            .resources
-            .motions
-            .current()
+        let clock = GetCurrentAnimation(&r.resources.motions)
             .context("missing AirRaid body")?
             .1;
-        let finished = clock.finished;
+        let finished = IsEnd(clock);
         if self
             .resets
-            .check(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()))
+            .isOnEvent(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()))
         {
             r.resources.motions.hit_history.reset_for_attack();
         }
-        if finished && r.controlling {
-            let power = r
-                .skills
-                .skills
-                .get(&ID)
-                .context("missing AirRaid landing skill")?
-                .static_data(4, Some(modifier));
-            r.queue.request(
+        if finished && IsMyControlObject(r) {
+            let power = crate::global::skill::GetIntData(GetSkill(&r.skills, ID).context("missing AirRaid landing skill")?, 4, Some(modifier));
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::Jump,
                 JumpPhase::Airborne.arguments(JumpMode::Normal, power),
                 0,
                 true,
-                false,
             );
         }
         Ok(())
@@ -230,7 +224,7 @@ impl AirRaid {
         self.prepared_x = None;
         self.resets.reset();
         if matches!(
-            r.action.state.job::<GunnerState>(),
+            GetState(&r.action).job::<GunnerState>(),
             Some(GunnerState::Windmill | GunnerState::AirRaid)
         ) {
             r.queue.clear();
@@ -247,17 +241,17 @@ impl AirRaid {
         direction: MovementDirection,
         previous: Option<crate::character::state::DamagePhase>,
     ) -> Option<Vec<i32>> {
-        if r.action.state.job::<GunnerState>() != Some(GunnerState::AirRaid) {
+        if GetState(&r.action).job::<GunnerState>() != Some(GunnerState::AirRaid) {
             return None;
         }
-        let skill = r.skills.skills.get(&ID)?;
+        let skill = GetSkill(&r.skills, ID)?;
         let later = i32::from(self.resets.count() != 0);
         Some(vec![
             direction as i32,
             previous.map_or(0, |phase| phase.native_code().into()),
             0,
-            skill.static_data(5 + later, Some(modifier)),
-            skill.level_data(3 + later, skill.level, Some(modifier)),
+            GetIntData(skill, 5 + later, Some(modifier)),
+            GetLevelData(skill, 3 + later, skill.level, Some(modifier)),
         ])
     }
 }

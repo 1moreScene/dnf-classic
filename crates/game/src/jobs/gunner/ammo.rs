@@ -1,4 +1,8 @@
 //! CNGunner 的限时附加对象和 BulletBuff。按次消耗的弹药独立于枪械和已发射对象。
+use crate::global::animation::{ProcAnimation, Rewind};
+use crate::global::object::{IsMyControlObject, getJob};
+use crate::global::skill::{GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     character::{
         StateRequestQueue,
@@ -12,7 +16,7 @@ use crate::{
         skill_availability::{SkillAvailabilityAccess, SkillAvailabilityState},
         skill_control::{PlayerSkillControl, PlayerSkillInput},
         skill_use::SkillUseOptions,
-        state::{CastingPhase, CharacterState, GravityMode},
+        state::{CastingPhase, CharacterState},
         weapon::GunnerWeapon,
     },
     jobs::{
@@ -33,7 +37,7 @@ const FREEZE: i32 = 2;
 const PIERCING: i32 = 31;
 const DELAY: i32 = 38;
 const ELEMENTS: [i32;3] = [FLAME, FREEZE, SILVER];
-const AMMUNITION: [i32;5] = [DELAY, PIERCING, FLAME, FREEZE, SILVER];
+pub(in crate::jobs::gunner) const AMMUNITION: [i32;5] = [DELAY, PIERCING, FLAME, FREEZE, SILVER];
 const SILVER: i32 = 30;
 const AIR: i32 = 33;
 use super::ranger::DEATH_BY_REVOLVER;
@@ -95,9 +99,9 @@ pub(in crate::jobs) fn detach(fx: &mut PlayerEffects) {
 pub(super) fn attach(r: &CharacterRuntime, fx: &mut PlayerEffects, slide: bool) -> Result<()> {
     let slot = fx.gunner_layers.context("gunner effect slots missing")?[usize::from(slide)];
     let layer = &mut fx.animations[slot];
-    layer.animation.restart(r.resources.now_ms)?;
+    Rewind(&mut layer.animation, r.resources.now_ms)?;
     layer.animation.set_speed(r.resources.animation_percent)?;
-    layer.animation.advance(r.resources.now_ms)?;
+    ProcAnimation(&mut layer.animation, r.resources.now_ms)?;
     layer.attached = true;
     Ok(())
 }
@@ -122,8 +126,8 @@ fn arguments(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment, supply: bool) 
         0,
         0,
         skill.index,
-        skill.casting_time(env),
-        skill.static_data(0, Some(env)),
+        GetCastTime(skill, env),
+        GetIntData(skill, 0, Some(env)),
         1,
         4,
         4,
@@ -131,7 +135,7 @@ fn arguments(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment, supply: bool) 
         1000,
     ];
     if supply {
-        v.push(skill.static_data(1, Some(env)) / 2);
+        v.push(GetIntData(skill, 1, Some(env)) / 2);
     }
     v
 }
@@ -152,9 +156,15 @@ pub(in crate::jobs) fn process(
     }
     for id in AMMUNITION {
         if input.match_skill(id)?.is_some() && input.use_skill(id, SkillUseOptions::STANDARD)? {
-            let supply = input.skills.skills.get(&82).is_some_and(|s| s.level > 0 && !s.sealed);
+            let supply = GetSkill(input.skills, 82).is_some_and(|s| s.level > 0 && !s.sealed);
             let args = arguments(&input.skills.skills[&id], input.environment, supply);
-            return Ok(queue.request(CharacterState::Casting, args, 1, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
+                CharacterState::Casting,
+                args,
+                1,
+                true,
+            ));
         }
     }
     Ok(false)
@@ -189,23 +199,23 @@ pub(in crate::jobs) fn finish(
 ) -> Result<()> {
     effect.icon = match s.index {
         AIR => {
-            effect.parameters[0] = s.level_data(1, s.level, Some(env));
+            effect.parameters[0] = GetLevelData(s, 1, s.level, Some(env));
             17
         }
         SLIDE => 18,
         46 => 0x13,
         // 72894D…728BDB 在施放成功时记录命中率和攻击力两列，过期随公共附加撤销。
         62 => {
-            effect.parameters = [1,2].map(|col| s.level_data(col,s.level,Some(env)));
+            effect.parameters = [1, 2].map(|col| GetLevelData(s, col, s.level, Some(env)));
             36
         }
         DEATH_BY_REVOLVER => {
-            effect.parameters[0] = s.level_data(1, s.level, Some(env));
+            effect.parameters[0] = GetLevelData(s, 1, s.level, Some(env));
             35
         }
         _ => anyhow::bail!("invalid gunner buff"),
     };
-    effect.duration = s.level_data(0, s.level, Some(env));
+    effect.duration = GetLevelData(s, 0, s.level, Some(env));
     effect.clear_on_death = false;
     Ok(())
 }
@@ -224,8 +234,8 @@ pub(in crate::jobs) fn leave(
     r: &mut CharacterRuntime,
     env: &mut PlayerSkillEnvironment,
 ) -> Result<()> {
-    if matches!(env.job, 2 | 5)
-        && r.controlling
+    if matches!(getJob(env), 2 | 5)
+        && IsMyControlObject(r)
         && let Some(c) = r.casting.filter(|c| c.item_style == 0 && ELEMENTS.contains(&c.skill))
     {
         r.skills.start_cool_time(
@@ -279,7 +289,7 @@ impl PlayerCharacter {
 
     /// 6FD910 从受援者现有的附加取弹种、余量，不再向施放者或初始 SKL 查满仓值。
     pub fn loaded_bullets(&self) -> Option<[i32; 2]> {
-        if !matches!(self.skill_environment.job, 2 | 5) {
+        if !matches!(getJob(&self.skill_environment), 2 | 5) {
             return None;
         }
         let r = &self.runtime;
@@ -289,7 +299,7 @@ impl PlayerCharacter {
 
     /// 4E7D64、6FDFE0 对弹药支援排除非神枪手队员，原顺序分配剩余目标。
     pub fn casting_bullets(&self) -> bool {
-        matches!(self.skill_environment.job, 2 | 5)
+        matches!(getJob(&self.skill_environment), 2 | 5)
             && self
                 .runtime
                 .casting
@@ -321,24 +331,21 @@ impl BulletBuff {
         if matches!(skill, PIERCING | DELAY) {
             return Self::Timed {
                 skill,
-                duration: s.level_data(1, level, Some(env)),
-                value: s.level_data(0, level, Some(env)),
+                duration: GetLevelData(s, 1, level, Some(env)),
+                value: GetLevelData(s, 0, level, Some(env)),
             };
         }
-        let extra = r
-            .skills
-            .skills
-            .get(&49)
+        let extra = GetSkill(&r.skills, 49)
             .filter(|s| s.level > 0)
-            .map_or(0, |s| s.level_data(0, s.level, Some(env)));
-        let count = s.level_data(0, level, Some(env)).wrapping_add(extra);
+            .map_or(0, |s| GetLevelData(s, 0, s.level, Some(env)));
+        let count = GetLevelData(s, 0, level, Some(env)).wrapping_add(extra);
         let columns = if skill == FREEZE { [3, 5] } else { [1, 2] };
         let bonus = [
-            s.attack_percent(columns[0], Some(env)).wrapping_sub(100),
-            s.attack_percent(columns[1], Some(env)),
+            GetAttackBonusRate(s, columns[0], Some(env)).wrapping_sub(100),
+            GetAttackBonusRate(s, columns[1], Some(env)),
         ];
         let data = match skill {
-            FREEZE => [1, 2, 4].map(|c| s.level_data(c, level, Some(env))),
+            FREEZE => [1, 2, 4].map(|c| GetLevelData(s, c, level, Some(env))),
             _ => [0; 3],
         };
         Self::Loaded {
@@ -424,19 +431,16 @@ pub(in crate::jobs) fn cast(
         _ => r.casting.context("missing ammunition preparation")?.skill,
     };
     ensure!(AMMUNITION.contains(&id), "invalid ammunition");
-    let s = r
-        .skills
-        .skills
-        .get(&id)
+    let s = GetSkill(&r.skills, id)
         .filter(|s| s.level > 0 && !r.hp.dead)
         .context("ammunition unavailable")?;
     let target = match entry.arguments.as_slice() {
         [0, ..] => {
             // 726B69 仅组包时查询本地 +338。4E8BD4 从状态十第十一项读取距离；
             // 观察席没有对方的封印设置，仍须核对已学等级、参数总长和本技能的 S1。
-            let supply = r.skills.skills.get(&82).is_some_and(|support| {
+            let supply = GetSkill(&r.skills, 82).is_some_and(|support| {
                 support.level > 0
-                    && if r.controlling {
+                    && if IsMyControlObject(r) {
                         !support.sealed
                     } else {
                         entry.arguments.len() == 11
@@ -473,7 +477,7 @@ pub(in crate::jobs) fn cast(
     match cast.phase {
         CastingPhase::Preparing => {
             r.select_bullet_recipients();
-            r.resources.play(preparation_voice(id, env.job == 5));
+            r.resources.play(preparation_voice(id, getJob(env) == 5));
         }
         CastingPhase::Casting => {
             let sound = match id {
@@ -517,9 +521,14 @@ pub(super) fn jump_limit(
     modifier: &mut SkillModifierChain,
 ) -> i32 {
     if r.common_skills.active(AIR)
-        && let Some(s) = r.skills.skills.get(&AIR)
+        && let Some(s) = GetSkill(&r.skills, AIR)
     {
-        return base.wrapping_add(s.level_data(2 + i32::from(kind), s.level, Some(modifier)));
+        return base.wrapping_add(GetLevelData(
+            s,
+            2 + i32::from(kind),
+            s.level,
+            Some(modifier),
+        ));
     }
     base
 }
@@ -534,9 +543,7 @@ pub(super) fn hover(r: &mut CharacterRuntime, fx: &mut PlayerEffects, firing: bo
     }
     CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
     basic::directions(r, [MovementDirection::Stopped; 2])?;
-    r.action
-        .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
-    r.physics.set_velocity(2, 0.)?;
+    r.action.ZStop(&mut r.physics, &mut r.resources)?;
     Ok(())
 }
 
@@ -626,7 +633,7 @@ impl AmmoResources {
             )?,
         ];
         let trails = if kind != GunnerWeapon::HandCannon {
-            let normal = GraphicSource::load(
+            let normal = crate::global::particle::CreateParticleCreater(
                 a,
                 "character/gunner/effect/particle/silverbulletparticle.ptl",
             )?;

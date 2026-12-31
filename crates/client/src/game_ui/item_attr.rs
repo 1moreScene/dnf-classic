@@ -1,4 +1,5 @@
 //! CNRDItemBoxWindow 与 CNRDResetOrResealConfirmWindow。只保留预览，提交后等频道通知。
+use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow};
 use super::{
     GameUi, IRDWindow, WindowKind, emblem::TEMP_SPACE, item_info::ItemAddress,
     item_inventory::item_icon,
@@ -46,7 +47,7 @@ impl GameUi {
             self.manager.open(WindowKind::Resident(0), [334, 40])?;
         }
         self.inventory.page = 0;
-        self.manager.open(WindowKind::Popup(23), [10, 10])?;
+        OpenPopupWindow(&mut self.manager, 23, [10, 10])?;
         self.inventory.item_box = Some(Default::default());
         Ok(())
     }
@@ -70,7 +71,7 @@ impl GameUi {
     /// Esc 先退出确认。已经确认的计时期间不能再移动材料或更换目标。
     pub(super) fn item_attr_key(&mut self, key: &str) -> Result<bool> {
         for id in [43, 82] {
-            if self.manager.find(WindowKind::Popup(id)).is_some() {
+            if IsPopupWindowOpened(&self.manager, id) {
                 if key == "Escape" {
                     self.close_attr(id)?;
                 }
@@ -136,8 +137,8 @@ impl GameUi {
             && self.inventory.lock.is_none()
             && self.inventory.enchant.is_none()
             && self.inventory.inlay.is_none()
-            && self.manager.find(WindowKind::Popup(40)).is_none()
-            && self.manager.find(WindowKind::Popup(82)).is_none()
+            && !IsPopupWindowOpened(&self.manager, 40)
+            && !IsPopupWindowOpened(&self.manager, 82)
             && self
                 .inventory
                 .item_box
@@ -177,7 +178,7 @@ impl GameUi {
         }
         if self.inventory.enchant.is_some()
             || self.inventory.inlay.is_some()
-            || self.manager.find(WindowKind::Popup(40)).is_some()
+            || IsPopupWindowOpened(&self.manager, 40)
         {
             return Ok(skip);
         }
@@ -203,7 +204,7 @@ impl GameUi {
                 }
                 continue;
             }
-            if self.manager.find(WindowKind::Popup(82)).is_some() {
+            if IsPopupWindowOpened(&self.manager, 82) {
                 if self.attr_clicked(e, 82) {
                     self.close_attr(82)?;
                     if e.name == "item-confirm:accept" {
@@ -235,8 +236,7 @@ impl GameUi {
                 scene.cancel_item_drag();
                 let opcode = self.lock_opcode(source);
                 self.inventory.lock = Some(LockConfirm { source, opcode });
-                self.manager
-                    .open(WindowKind::Popup(43), scene.pointer.unwrap_or([320, 240]))?;
+                OpenPopupWindow(&mut self.manager, 43, scene.pointer.unwrap_or([320, 240]))?;
                 return Ok(handled);
             }
             if self.inventory.item_box.is_none() {
@@ -249,13 +249,13 @@ impl GameUi {
                     "item-box:apply" => match self.box_request() {
                         Ok(_) => {
                             let [x, y] = scene.pointer.unwrap_or([320, 240]);
-                            self.manager.open(
-                                WindowKind::Popup(82),
+                            OpenPopupWindow(
+                                &mut self.manager,
+                                82,
                                 [
                                     (x - 85).clamp(12, 640 - 228),
                                     (y - 145).clamp(25, 480 - 167),
-                                ],
-                            )?;
+                                ])?;
                         }
                         Err(id) => self.item_box_notice(assets, id, modal)?,
                     },

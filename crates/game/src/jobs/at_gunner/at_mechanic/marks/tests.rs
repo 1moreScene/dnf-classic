@@ -54,7 +54,7 @@ fn character(a: &Archive, controlling: bool) -> Result<PlayerCharacter> {
 /// 逐次检查间隔和动画消费。调用者主动指定绝对时钟，避免实时时序引入非确定性。
 fn advance(p: &mut PlayerCharacter, now: i32) -> Result<()> {
     p.runtime.resources.now_ms = now;
-    p.at_mechanic
+    p.gunner_actions.at_mechanic
         .as_mut()
         .unwrap()
         .marks
@@ -71,7 +71,7 @@ fn at_mechanic_mark_notification() -> Result<()> {
     let mut local = character(&a, true)?;
     let mut remote = character(&a, false)?;
     for p in [&mut local, &mut remote] {
-        let marks = &mut p.at_mechanic.as_mut().unwrap().marks;
+        let marks = &mut p.gunner_actions.at_mechanic.as_mut().unwrap().marks;
         for _ in 0..2 {
             marks.send(&mut p.runtime, TARGET, false, 2, 2)?;
         }
@@ -107,7 +107,7 @@ fn at_mechanic_mark_notification() -> Result<()> {
     assert_eq!(out.len(), 1);
     for p in [&mut local, &mut remote] {
         assert_eq!(
-            p.at_mechanic
+            p.gunner_actions.at_mechanic
                 .as_ref()
                 .unwrap()
                 .marks
@@ -126,7 +126,7 @@ fn at_mechanic_mark_notification() -> Result<()> {
         ] {
             scene(p, 430 + now / 10, true);
             advance(p, now)?;
-            let mark = &p.at_mechanic.as_ref().unwrap().marks.active[0];
+            let mark = &p.gunner_actions.at_mechanic.as_ref().unwrap().marks.active[0];
             assert_eq!(mark.appearing.len(), groups, "t={now}");
             assert_eq!(mark.full.len(), if full { 3 } else { 0 }, "t={now}");
             assert_eq!(p.g0_mark_flashes().count(), usize::from(flash), "t={now}");
@@ -153,14 +153,14 @@ fn at_mechanic_mark_special_partial() -> Result<()> {
         &Default::default(),
     )?;
     let mut p = character(&a, true)?;
-    let marks = &mut p.at_mechanic.as_mut().unwrap().marks;
+    let marks = &mut p.gunner_actions.at_mechanic.as_mut().unwrap().marks;
     assert_eq!(marks.interval, 180);
     marks.interval = 53;
     marks.send(&mut p.runtime, TARGET, true, 2, 4)?;
     assert_eq!(p.take_g0_marks()[0].data, [0x56, 0x34, 17, 2, 1, 2, 4]);
     for (now, count) in [(0, 1), (52, 1), (53, 2), (799, 2)] {
         advance(&mut p, now)?;
-        let mark = &p.at_mechanic.as_ref().unwrap().marks.active[0];
+        let mark = &p.gunner_actions.at_mechanic.as_ref().unwrap().marks.active[0];
         assert_eq!(mark.appearing.len(), count);
         assert!(mark.full.is_empty());
         assert!(p.g0_mark_layers().all(|l| l.scale == 1.));
@@ -169,7 +169,7 @@ fn at_mechanic_mark_special_partial() -> Result<()> {
     advance(&mut p, 800)?;
     assert_eq!(p.g0_mark_layers().count(), 0);
     scene(&mut p, 420, true);
-    let marks = &mut p.at_mechanic.as_mut().unwrap().marks;
+    let marks = &mut p.gunner_actions.at_mechanic.as_mut().unwrap().marks;
     marks.send(&mut p.runtime, TARGET, true, 1, 4)?;
     marks.reset();
     assert!(marks.outgoing.is_empty() && marks.active.is_empty());

@@ -1,4 +1,5 @@
 //! 736B6A → 6B5C80，CNBodyHit 附加区可选的两个百分比和墙面接触。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::jobs::mage::melee::PalmHit;
 use dnf_protocol::peer::ObjectDirection;
@@ -98,7 +99,7 @@ impl Battle {
         now: i32,
         out: &mut Vec<dnf_protocol::nudp::PeerMessage>,
     ) -> Result<()> {
-        if !player.palm_loaded() || player.runtime.controlling {
+        if !player.palm_loaded() || IsMyControlObject(&player.runtime) {
             return Ok(());
         }
         let Some(actor) = player.runtime.network_identity else {
@@ -149,7 +150,7 @@ impl Battle {
                 m.palm_flight = None;
                 continue;
             }
-            if !player.runtime.controlling
+            if !IsMyControlObject(&player.runtime)
                 || f.identity.is_some()
                 || online && m.master() != Some(self.roster.local)
             {

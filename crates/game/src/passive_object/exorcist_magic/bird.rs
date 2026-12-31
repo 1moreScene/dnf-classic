@@ -1,4 +1,6 @@
 //! 6AFE20 到 6B036A 的式神。51F090 按地图深度排序，动画只负责绘制，攻击框留给 24034。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, SetfRotateAngle};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::random::interpolate_curve;
 
@@ -50,12 +52,8 @@ impl Flock {
     /// 6AF468 对 1A 的重复速率仅重配发射间隔。已有飞行实例保持原速度。
     pub(super) fn configure(&mut self, rate: i32) {
         self.rate = rate;
-        self.next.configure(
-            truncate_i32(interpolate_range(50., 25., rate, 100)),
-            -1,
-            true,
-            true,
-        );
+        self.next
+            .setParameter(GetUniformVelocity(50., 25., rate, 100), -1, true, true);
     }
 
     /// 6AFCA0 回调的地图节点无需碰撞，直接使用独立动画的 Y 排序和三轴投影。
@@ -77,7 +75,7 @@ impl Flock {
                 i += 1;
             }
         }
-        if active && self.next.check(now) {
+        if active && self.next.isOnEvent(now) {
             let (bird, fx) = Flight::spawn(o, &res.bird, direction, self.rate, now)?;
             self.flights.push(bird);
             o.scene_effects.push(fx);
@@ -96,7 +94,7 @@ fn attach(
     layer: i32,
 ) -> Result<()> {
     let mut clock = clips[index].start(now)?;
-    clock.rotation = angle;
+    SetfRotateAngle(&mut clock, angle);
     fx.attached.push(AttachedAnimation {
         offset: [0; 2],
         scale: 1.,
@@ -145,11 +143,10 @@ impl Flight {
         };
         let dz = truncate_i32(range(-120., -80.));
         let end = [origin[0] + sign * distance, origin[1] + dy, origin[2] + dz];
-        let duration = truncate_i32(
-            f64::from(truncate_i32(interpolate_range(600., 400., rate, 100))) * range(0.8, 1.2),
-        );
-        let angle = f64::from(dz - dy).atan2(f64::from(distance)) as f32;
-        let mut fx = clips[0].independent(now, origin, right)?;
+        let duration =
+            truncate_i32(f64::from(GetUniformVelocity(600., 400., rate, 100)) * range(0.8, 1.2));
+        let angle = crate::global::math::Atan2(f64::from(dz - dy), f64::from(distance)) as f32;
+        let mut fx = clips[0].CreateDrawOnlyObject(now, origin, right)?;
         if black {
             attach(&mut fx, clips, 2, now, 0., 1)?;
             attach(&mut fx, clips, 3, now, 0., 2)?;
@@ -175,16 +172,16 @@ impl Flight {
     fn advance(&mut self, fx: &mut WorldAnimation, clips: &[EffectClip], now: i32) -> Result<bool> {
         fx.advance(now)?;
         if self.ended {
-            return Ok(fx.animation.finished);
+            return Ok(IsEnd(&fx.animation));
         }
         if self.takeoff.is_none() {
-            if !fx.animation.finished && fx.animation.frame < Some(2) {
+            if !IsEnd(&fx.animation) && GetAnimationFrameIndex(&fx.animation) < Some(2) {
                 return Ok(false);
             }
             self.takeoff = Some(now);
             let i = if self.black { 5 } else { 4 };
-            *fx = clips[i].independent(now, self.start, fx.right)?;
-            fx.animation.rotation = self.angle;
+            *fx = clips[i].CreateDrawOnlyObject(now, self.start, fx.right)?;
+            SetfRotateAngle(&mut fx.animation, self.angle);
             if self.black {
                 attach(fx, clips, 6, now, self.angle, 1)?;
             }
@@ -202,8 +199,8 @@ impl Flight {
         if t >= self.duration {
             self.ended = true;
             let i = if self.black { 8 } else { 7 };
-            *fx = clips[i].independent(now, self.end, fx.right)?;
-            fx.animation.rotation = self.exit_angle;
+            *fx = clips[i].CreateDrawOnlyObject(now, self.end, fx.right)?;
+            SetfRotateAngle(&mut fx.animation, self.exit_angle);
             if self.black {
                 attach(fx, clips, 9, now, self.exit_angle, 1)?;
             }

@@ -1,4 +1,5 @@
 //! 4AD8BF 安装追踪参数，522C60 锁定一次对象，522D60 在三轴积分后更新速度。
+use crate::global::animation::SetfRotateAngle;
 use super::*;
 use crate::action::Subject;
 use crate::numeric::truncate_i32;
@@ -62,7 +63,7 @@ pub(super) fn planar_direction(from:[i32;3],to:[i32;3],flat:bool)->i32 {
     let dx = f64::from(to[0].wrapping_sub(from[0]));
     let dy = f64::from(to[1].wrapping_sub(from[1]));
     let dy = if flat {dy} else {dy * 100. / 29.};
-    (dy.atan2(dx).to_degrees() as i32).rem_euclid(360)
+    (crate::global::math::ToDegree(crate::global::math::Atan2(dy, dx)) as i32).rem_euclid(360)
 }
 
 impl Tracking {
@@ -104,7 +105,7 @@ impl Tracking {
     ) -> Option<f32> {
         self.angle = angle;
         let degrees = truncate_i32(f64::from(angle));
-        let (sin, cos) = f64::from(degrees.rem_euclid(360)).to_radians().sin_cos();
+        let (sin, cos) = crate::global::math::ToRadian(f64::from(degrees.rem_euclid(360))).sin_cos();
         motion.velocity[0] = self.speed * cos as f32;
         motion.velocity[1] =
             (f64::from(self.speed) * f64::from(sin as f32) * 29. * f64::from(0.01_f32)) as f32;
@@ -228,10 +229,10 @@ impl PassiveObject {
     pub(super) fn rotate_motion(&mut self, rotation: Option<f32>) {
         if let Some(value) = rotation {
             if let Some(clock) = &mut self.animation {
-                clock.rotation = value;
+                SetfRotateAngle(clock, value);
             }
             for sub in &mut self.attached {
-                sub.clock.rotation = value;
+                SetfRotateAngle(&mut sub.clock, value);
             }
         }
     }

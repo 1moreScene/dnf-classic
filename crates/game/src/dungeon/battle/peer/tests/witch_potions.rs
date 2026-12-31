@@ -448,7 +448,9 @@ fn witch_potion_monster_hits() -> Result<()> {
         };
         let attacker = o.peer_id.unwrap();
         let target = m.identity();
-        let p = hit::contact_packet(&mut peer, attacker, target, bounds, false);
+        let p = crate::global::network::SendHitObjectPacketWithNoStuck(
+            &mut peer, attacker, target, bounds,
+        );
         let p = HitPacket::decode_body(&p.encode_body())?;
         if !host.receive_hit(&mut peer, p.clone())? {
             continue;

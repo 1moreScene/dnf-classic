@@ -1,4 +1,7 @@
 //! 魔法师冲刺攻击与失衡。
+use crate::global::animation::{GetCurrentFrameIndex, GetCustomAni};
+use crate::global::object::{GetDirection, GetState};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::MageState;
 use crate::character::{
     action_entry::ActionEntryRequest,
@@ -14,25 +17,25 @@ pub fn update_mage(r: &mut CharacterRuntime, hit: bool) -> Result<()> {
     let Some(m) = r.resources.motions.motion_snapshot() else {
         return Ok(());
     };
-    if r.action.state == CharacterState::DashAttack && m.frame == 3 {
+    if GetState(&r.action) == CharacterState::DashAttack && GetCurrentFrameIndex(&m) == 3 {
         if hit {
             r.resources.motions.seek_frame(4, r.resources.now_ms)?;
         } else {
-            r.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::for_job(MageState::Tumble),
                 vec![],
                 2,
                 r.controlling,
-                false,
             );
         }
-    } else if r.action.state.job::<MageState>() == Some(MageState::Tumble) && m.finished {
-        r.queue.request(
+    } else if GetState(&r.action).job::<MageState>() == Some(MageState::Tumble) && m.finished {
+        AddSetStatePacketActiveObject(
+            &mut r.queue,
             CharacterState::SittingMotion,
             vec![],
             0,
             r.controlling,
-            false,
         );
     }
     Ok(())
@@ -41,18 +44,15 @@ pub fn update_mage(r: &mut CharacterRuntime, hit: bool) -> Result<()> {
 pub fn tumble(r: &mut CharacterRuntime, request: ActionEntryRequest) -> Result<()> {
     let res = &mut r.resources;
     res.play("WZ_DASH_FALL");
-    r.character.begin_common_entry(r.action.state, res);
+    r.character.begin_common_entry(GetState(&r.action), res);
     r.action.begin_common_entry(res);
-    let body = res
-        .motions
-        .body_motion(crate::character::action_entry::ActionMotion::Extra, 0)
-        .context("mage tumble missing")?;
-    res.motions.select_body(Some(body))?;
+    let body = GetCustomAni(&res.motions, 0).context("mage tumble missing")?;
+    res.motions.setCurrentAnimation(Some(body))?;
     r.movement
-        .set_rates([1, 1], [1000; 2], [1.; 2], &mut r.physics, res)?;
+        .SetStaticSpeedInfo([1, 1], [1000; 2], [1.; 2], &mut r.physics, res)?;
     for axis in 0..2 {
         let speed = if axis == 0 { 250 } else { 0 };
-        r.movement.set_axis_parameters(
+        r.movement.SetStaticMoveInfo(
             axis,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -67,7 +67,7 @@ pub fn tumble(r: &mut CharacterRuntime, request: ActionEntryRequest) -> Result<(
         )?;
     }
     r.movement.set_directions(
-        [res.facing, MovementDirection::Stopped],
+        [GetDirection(res), MovementDirection::Stopped],
         false,
         &mut r.physics,
         res,

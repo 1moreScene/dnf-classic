@@ -21,7 +21,7 @@ fn weapon_sub_type_transitions() -> Result<()> {
         let default = rules.collect(&pvf, &catalog, job, &[])?;
         let mut player =
             PlayerCharacter::load_job(&pvf, job, [0.; 3], default.weapon_index()?, 0, 60, 0)?;
-        assert_eq!(player.weapon_sub_type(), default.weapon_sub_type());
+        assert_eq!(player.getWeaponSubType(), default.weapon_sub_type());
         assert_eq!(Some(player.weapon()), default.weapon());
         let mut samples = BTreeMap::new();
         for (&id, equ) in &catalog.0 {
@@ -52,7 +52,7 @@ fn weapon_sub_type_transitions() -> Result<()> {
                 let bonus = rules.collect(&pvf, &catalog, job, &[worn])?;
                 player.change_weapon(&pvf, &doc, bonus.weapon_index()?)?;
                 assert_eq!(bonus.weapon_sub_type(), kind);
-                assert_eq!(player.weapon_sub_type(), kind);
+                assert_eq!(player.getWeaponSubType(), kind);
                 assert_eq!(Some(player.weapon()), bonus.weapon());
                 assert_eq!(bonus.mastery.broken_weapon, durability == 0);
                 if durability == 0 {
@@ -65,7 +65,7 @@ fn weapon_sub_type_transitions() -> Result<()> {
                         job,
                         id,
                         durability,
-                        player.weapon_sub_type(),
+                        player.getWeaponSubType(),
                         bonus.weapon_id
                     )
                 );
@@ -73,14 +73,14 @@ fn weapon_sub_type_transitions() -> Result<()> {
         }
         let removed = rules.collect(&pvf, &catalog, job, &[])?;
         player.change_weapon(&pvf, &doc, removed.weapon_index()?)?;
-        assert_eq!(player.weapon_sub_type(), default.weapon_sub_type());
+        assert_eq!(player.getWeaponSubType(), default.weapon_sub_type());
         assert_eq!(Some(player.weapon()), removed.weapon());
         let before = player.weapon();
         assert!(player.change_weapon(&pvf, &doc, 256).is_err());
         assert_eq!(player.weapon(), before);
         println!(
             "weapon {:?}",
-            (job, 0, 0, player.weapon_sub_type(), removed.weapon_id)
+            (job, 0, 0, player.getWeaponSubType(), removed.weapon_id)
         );
     }
     Ok(())

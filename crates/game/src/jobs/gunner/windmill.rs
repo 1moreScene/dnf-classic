@@ -1,4 +1,8 @@
 //! CNGunner 状态十九：70D2B3 的两性回旋、71C9EA 的独立次数和 +1AC 命中历史。
+use crate::global::animation::{GetCurrentFrameIndex, ProcAnimation, SetAnimationCurrentTimeByFrame};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     animation::AnimationClip,
     character::{action_entry::{ActionEntryRequest, CommonActionState}, movement::MovementAxisParameters,
@@ -59,27 +63,55 @@ impl Windmill {
     }
 
     /// 70D2B3…70D7AB 参数三使用本次 SKL；两性重复数、速度和移动射击三级均按实际等级读取。
-    pub(in crate::jobs) fn enter(&mut self,r:&mut CharacterRuntime,request:ActionEntryRequest,
-        modifier:&mut SkillModifierChain,effects:&mut PlayerEffects)->Result<()> {
-        ensure!(request.arguments==[3],"unsupported Windmill arguments");
-        basic::begin_motion(r,9,self.attack)?;
-        let skill=r.skills.skills.get(&3).filter(|s|s.level>0).context("unlearned Windmill")?;
-        let percent=skill.attack_percent(3,Some(modifier));
-        let fixed=skill.fixed_damage(0,Some(modifier));
-        basic::set_skill_damage(&mut r.resources.motions.attack,percent,fixed)?;
-        self.current=0;self.count=skill.level_data(1,skill.level,Some(modifier));self.cleared=false;
-        let speed=(f64::from(skill.level_data(2,skill.level,Some(modifier)) as f32)*f64::from(0.01_f32)+1.) as f32;
-        let static_rate=(f64::from(skill.static_data(0,Some(modifier)) as f32)*f64::from(0.01_f32)*f64::from(speed)) as f32;
-        r.movement.set_rates([1,3],[1000;2],[1.,static_rate],&mut r.physics,&mut r.resources)?;
-        CommonActionState::zero_axes(&mut r.movement,&mut r.physics)?;
-        if let Some(move_skill)=r.skills.skills.get(&35).filter(|s|s.level>0) {
+    pub(in crate::jobs) fn enter(
+        &mut self,
+        r: &mut CharacterRuntime,
+        request: ActionEntryRequest,
+        modifier: &mut SkillModifierChain,
+        effects: &mut PlayerEffects,
+    ) -> Result<()> {
+        ensure!(request.arguments == [3], "unsupported Windmill arguments");
+        basic::begin_motion(r, 9, self.attack)?;
+        let skill = GetSkill(&r.skills, 3)
+            .filter(|s| s.level > 0)
+            .context("unlearned Windmill")?;
+        let percent = GetAttackBonusRate(skill, 3, Some(modifier));
+        let fixed = GetPower(skill, 0, Some(modifier));
+        basic::set_skill_damage(&mut r.resources.motions.attack, percent, fixed)?;
+        self.current = 0;
+        self.count = GetLevelData(skill, 1, skill.level, Some(modifier));
+        self.cleared = false;
+        let speed = (f64::from(GetLevelData(skill, 2, skill.level, Some(modifier)) as f32)
+            * f64::from(0.01_f32)
+            + 1.) as f32;
+        let static_rate = (f64::from(GetIntData(skill, 0, Some(modifier)) as f32)
+            * f64::from(0.01_f32)
+            * f64::from(speed)) as f32;
+        r.movement.SetStaticSpeedInfo(
+            [1, 3],
+            [1000; 2],
+            [1., static_rate],
+            &mut r.physics,
+            &mut r.resources,
+        )?;
+        CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
+        if let Some(move_skill) = GetSkill(&r.skills, 35).filter(|s| s.level > 0) {
             for axis in 0..2 {
-                let speed=move_skill.level_data(axis as i32,move_skill.level,Some(modifier));
-                let diagonal=crate::numeric::truncate_i32(f64::from(speed)*f64::from(0.83_f32));
-                r.movement.set_axis_parameters(axis,MovementAxisControl {
-                    parameters:MovementAxisParameters {straight_speed:speed,diagonal_speed:diagonal,acceleration:0},
-                    accept_direction_input:true,stop_at_zero_velocity:false,
-                },&mut r.physics)?;
+                let speed = GetLevelData(move_skill, axis as i32, move_skill.level, Some(modifier));
+                let diagonal = crate::numeric::truncate_i32(f64::from(speed) * f64::from(0.83_f32));
+                r.movement.SetStaticMoveInfo(
+                    axis,
+                    MovementAxisControl {
+                        parameters: MovementAxisParameters {
+                            straight_speed: speed,
+                            diagonal_speed: diagonal,
+                            acceleration: 0,
+                        },
+                        accept_direction_input: true,
+                        stop_at_zero_velocity: false,
+                    },
+                    &mut r.physics,
+                )?;
             }
         }
         basic::directions(r,[crate::character::movement::MovementDirection::Stopped;2])?;
@@ -89,7 +121,7 @@ impl Windmill {
         dodge.animation.clip=self.dodge.clone();
         // 70D65x 只改本次女性附层的第三帧，第一次回旋后恢复原延迟并定位到第一帧。
         if self.female {
-            Arc::make_mut(&mut dodge.animation.clip).frames.get_mut(3).context("missing Windmill dodge frame")?.delay_ms=1000;
+            crate::global::animation::SetFrameDelayTime(Arc::make_mut(&mut dodge.animation.clip).frames.get_mut(3).context("missing Windmill dodge frame")?, 1000);
         }
         if self.count==1 {self.emit_dust(r,effects)?;}
         r.resources.play(if self.female {"R_FG_TOPSPIN"}else{"R_GN_WINDMILL"});
@@ -100,34 +132,45 @@ impl Windmill {
     /// 原 51F090/521B70 的图形跟随使用独立 ANI 时钟，换到收尾动作不会立即消失。
     fn emit_dust(&self,r:&CharacterRuntime,effects:&mut PlayerEffects)->Result<()> {
         let mut animation=self.dust.start(r.resources.now_ms)?;
-        animation.change_speed(r.resources.animation_percent,r.resources.now_ms)?;
-        animation.advance(r.resources.now_ms)?;
-        effects.following.push(FollowingEffect {variation:[0;2],path:self.dust.path.into(),animation,
-            mirrored:r.resources.facing==crate::character::movement::MovementDirection::Left,offset:[0;3]});
+        animation.setSpeedRate(r.resources.animation_percent,r.resources.now_ms)?;
+        ProcAnimation(&mut animation, r.resources.now_ms)?;
+        effects.following.push(FollowingEffect {
+            variation: [0; 2],
+            path: self.dust.path.into(),
+            animation,
+            mirrored: GetDirection(&r.resources)
+                == crate::character::movement::MovementDirection::Left,
+            offset: [0; 3],
+        });
         Ok(())
     }
 
     /// 男性第二帧重开一次历史，女性在第二圈前重开；结束位跨多帧也只执行本次原派生回调。
     pub(in crate::jobs) fn advance(&mut self,r:&mut CharacterRuntime,effects:&mut PlayerEffects)->Result<()> {
-        if r.action.state.job::<super::GunnerState>()!=Some(super::GunnerState::Windmill)
-            || r.movement.pause_kind==PauseKind::Full {return Ok(());}
+        if GetState(&r.action).job::<super::GunnerState>()!=Some(super::GunnerState::Windmill)
+            || crate::global::state::GetPauseType(&r.movement)==PauseKind::Full {return Ok(());}
         let Some(snapshot)=r.resources.motions.motion_snapshot() else{return Ok(())};
-        if !self.female && !self.cleared && snapshot.frame>=2 {
+        if !self.female && !self.cleared && GetCurrentFrameIndex(&snapshot)>=2 {
             r.resources.motions.hit_history.reset_for_attack();self.cleared=true;
         }
         if !snapshot.finished {return Ok(());}
         if self.current==self.count {
-            r.queue.request(CharacterState::Standing,vec![],0,r.controlling,false);
+            let controlling = IsMyControlObject(r);
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, controlling);
             return Ok(());
         }
         self.current+=1;
         if self.current<self.count {
             r.resources.motions.restart(r.resources.now_ms)?;
-            effects.attach_melee_range(r,1.,[0;2],1..4)?;
-            let dodge=effects.melee_layer_mut(3).context("missing Windmill dodge")?;
-            dodge.animation.clip=self.dodge.clone();
-            if self.female {dodge.animation.seek_to_frame(1,r.resources.now_ms)?;}
-            self.cleared=false;
+            effects.attach_melee_range(r, 1., [0; 2], 1..4)?;
+            let dodge = effects
+                .melee_layer_mut(3)
+                .context("missing Windmill dodge")?;
+            dodge.animation.clip = self.dodge.clone();
+            if self.female {
+                SetAnimationCurrentTimeByFrame(&mut dodge.animation, 1, r.resources.now_ms)?;
+            }
+            self.cleared = false;
             r.resources.motions.hit_history.reset_for_attack();
             if self.current==self.count-1 {self.emit_dust(r,effects)?;}
         } else {

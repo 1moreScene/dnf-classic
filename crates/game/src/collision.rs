@@ -9,9 +9,18 @@ pub struct CollisionBox {
 impl CollisionBox {
     /// 4FF050、4FF080、4FF0B0 将半宽存回单精度，再加起点并向零截断。
     pub fn center(&self) -> [i32; 3] {
-        std::array::from_fn(|i| crate::numeric::truncate_i32(
-            f64::from(self.origin[i]) + f64::from(self.size[i] * 0.5)
-        ))
+        use crate::global::attack::{GetCenterXPos, GetCenterZPos};
+        [
+            GetCenterXPos(self),
+            self.axis_center(1),
+            GetCenterZPos(self),
+        ]
+    }
+    /// 三轴共用单精度半宽与向零截断，不混用接触框的起点和中心。
+    pub(crate) fn axis_center(&self, axis: usize) -> i32 {
+        crate::numeric::truncate_i32(
+            f64::from(self.origin[axis]) + f64::from(self.size[axis] * 0.5)
+        )
     }
     /// 6BE920 将即时命中的六个浮点分量向零截断，再各取低十六位。
     pub(crate) fn temporary_contact(self) -> [i16; 6] {
@@ -29,7 +38,7 @@ impl CollisionBox {
     /// 原 4FA010：左向先把局部 X 变为 -X-宽，再逐轴加对象世界整数位置。
     pub fn in_world(mut self, position: [i32; 3], facing_right: bool) -> Self {
         if !facing_right {
-            self.origin[0] = -self.origin[0] - self.size[0];
+            self.origin[0] = -self.origin[0] - crate::global::attack::GetBoundingBoxXSize(&self);
         }
         for (origin, coordinate) in self.origin.iter_mut().zip(position) {
             *origin += coordinate as f32;

@@ -1,4 +1,6 @@
 //! 641160、640640。范围、扫描时钟、属性和附层均由场地对象持有。
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::skill::{GetAttackBonusRate, GetSkill};
 use super::*;
 use crate::character::equipment_effects::{
     AuraActor, AuraChanges, AuraSource, CNRDAuraModule, object_in_range,
@@ -221,11 +223,11 @@ impl PassiveObject {
             matches!(self.definition.index, 20011 | 20013),
             "invalid aura field"
         );
-        let change = |kind, value| ChangeStatus {
+        let change = |kind, value| crate::global::status::CreateChangeStatus(
             kind,
-            percent: false,
-            value: value as f32,
-        };
+            false,
+            value as f32,
+        );
         // 641368、5C1E00 普戾蒙降低异常抗性和魔防。卡赞提高力量和智力。
         let enemy = self.definition.index == 20013;
         let direct = !enemy && mode == 4;
@@ -303,10 +305,13 @@ impl PassiveObject {
         }
         if saya
             && let Some(source) = source
-            && let Some(skill) = source.skills.skills.get(&36)
+            && let Some(skill) = GetSkill(source.skills, 36)
         {
             let attack = self.attack.as_mut().context("missing Saya attack")?;
-            attack.damage_bonus = skill.attack_percent(0, Some(source.modifier)) - 100;
+            SetCurrentAttackBonusRate(
+                attack,
+                GetAttackBonusRate(skill, 0, Some(source.modifier)) - 100,
+            );
         }
         Ok(())
     }

@@ -1,0 +1,12 @@
+[
+  {"name": "c4_2_screen_right", "stage": "Screen", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 40, "end": 3600, "left": false, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]]},
+  {"name": "c4_2_screen_left", "stage": "Screen", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 40, "end": 3600, "left": true, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]]},
+  {"name": "c4_2_room_right", "stage": "Room", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 20, "end": 4800, "left": false, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]]},
+  {"name": "c4_2_action_right", "stage": "Action", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 20, "end": 3600, "left": false, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]]},
+  {"name": "c4_2_target", "stage": "Character", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 40, "end": 4800, "left": false, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]]},
+  {"name": "c4_2_interrupt", "stage": "Action", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 20, "end": 3600, "left": false, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]], "events": [[80, "Stop"], [2000, "ChangeRoom"]]},
+  {"name": "c4_2_lost", "stage": "Character", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 40, "end": 1560, "left": false, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]], "events": [[960, "LoseTarget"]]},
+  {"name": "c4_2_room_change", "stage": "Character", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 40, "end": 2000, "left": false, "keys": [["KeyA", 40, 80], ["KeyA", 1200, 1240], ["KeyA", 2200, 3200]], "events": [[960, "ChangeRoom"]]},
+  {"name": "c4_2_expiry", "stage": "Action", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 100, "end": 32000, "left": false, "keys": [["KeyA", 100, 200]]},
+  {"name": "c4_2_missing", "stage": "Character", "job": 2, "growth": 4, "skill": "C4", "rank": 2, "step": 40, "end": 1960, "left": false, "keys": [["KeyA", 40, 80]], "events": [[960, "MissingTarget"]]}
+]

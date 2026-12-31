@@ -1,4 +1,7 @@
 //! 69F3C0 的标记球和 6BC3A0 的单向冰柱。冰柱视觉层不携带第二份命中。
+use crate::global::animation::IsEnd;
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 
 impl ObjectWorld {
@@ -58,7 +61,7 @@ impl PassiveObject {
             .attack
             .as_mut()
             .context("missing SingleIceWave attack")?;
-        attack.damage_bonus = self.level;
+        SetCurrentAttackBonusRate(attack, self.level);
         let status = &mut attack.active_status[0];
         status.probability = probability;
         status.level = crate::numeric::truncate_i32(level.into());
@@ -78,21 +81,16 @@ impl PassiveObject {
             .context("missing SingleIceWave PTL")?
             .axes[0]
             .first[0];
-        let interval = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            200.,
-            50.,
-            speed - 100,
-            900,
-        ));
+        let interval = GetUniformVelocity(200., 50., speed - 100, 900);
         ensure!(interval > 0, "invalid SingleIceWave interval");
-        self.attached.retain(|a| !a.clock.finished);
+        self.attached.retain(|a| !IsEnd(&a.clock));
         if self.next_visual.is_none_or(|t| now.wrapping_sub(t) >= 0) {
             self.visual_index = (self.visual_index + 1) % clips.len();
             let mut layer = clips[self.visual_index].start(now, 0.)?;
             // start 已推进首帧。沿 ADE170 在同一时刻重选，保留附层的帧游标和时间检查。
             layer
                 .clock
-                .change_speed((200 / interval) as f32 * 100., now)?;
+                .setSpeedRate((200 / interval) as f32 * 100., now)?;
             self.attached.push(layer);
             self.next_visual = Some(now.wrapping_add(interval));
             // 6BC673…6BC817 烟在主体，碎片与星芒高 20，只有碎片由 ADDAC0 再缩放。
@@ -102,13 +100,12 @@ impl PassiveObject {
                 if i == 1 {
                     point[2] += 20;
                 }
-                self.motion_emitters
-                    .push(crate::particle_scene::MotionEmitter::new(
+                crate::global::particle::AddParticleObject(crate::particle_scene::MotionEmitter::new(
                         source,
                         point,
                         if i == 1 { scale } else { 1. },
                         now,
-                    ));
+                    ), &mut self.motion_emitters);
             }
         }
         if !self.class_emitted || now.wrapping_sub(self.last_class_reset) >= 300 {

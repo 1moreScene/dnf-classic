@@ -1,4 +1,5 @@
 //! 噬灵鬼斩的追击。鬼神记忆属于角色，追击和尘土固定在出手位置。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 use crate::passive_object::ghost_drive::{Spirit, Strike};
 
@@ -80,16 +81,8 @@ impl Techniques {
                 now,
                 duration.into(),
                 vec![
-                    ChangeStatus {
-                        kind: 0,
-                        percent: false,
-                        value: strength.into(),
-                    },
-                    ChangeStatus {
-                        kind: 1,
-                        percent: false,
-                        value: intelligence.into(),
-                    },
+                    crate::global::status::CreateChangeStatus(0, false, strength.into()),
+                    crate::global::status::CreateChangeStatus(1, false, intelligence.into()),
                 ],
             ).register_skill(0);
         }
@@ -108,12 +101,12 @@ impl Techniques {
         };
         let now = r.resources.now_ms;
         let [x, y, z] = r.position();
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut dust = drive
             .dust
             .as_ref()
             .context("missing ghost drive dust")?
-            .place(now, [x, y, 0], right)?;
+            .CreatePooledObject(now, [x, y, 0], right)?;
         dust.independent = true;
         let pos = [x, y + 1, z + 1];
         let mut packet = StationaryObjectPacket {
@@ -129,7 +122,7 @@ impl Techniques {
             },
             data: strike.data(),
         };
-        if r.controlling {
+        if IsMyControlObject(r) {
             let id = world.create_at_level(
                 self.objects[&OBJECT].clone(),
                 pos.map(|n| n as f32),
@@ -171,10 +164,10 @@ impl Techniques {
             return Ok(false);
         };
         let packet = StationaryObjectPacket::<10>::decode_with_secondary(body, owner)?;
-        if r.controlling
+        if IsMyControlObject(r)
             || !self.ghost.charging
             || self.ghost.phase != 3
-            || r.action.state.job::<State>() != Some(State::HardAttack)
+            || GetState(&r.action).job::<State>() != Some(State::HardAttack)
             || packet.owner != Some(owner)
             || packet.index != OBJECT
             || packet.parameter != expected.parameter

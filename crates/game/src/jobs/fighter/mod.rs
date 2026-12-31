@@ -1,4 +1,5 @@
 //! 格斗家的构造参数、职业状态与初始技能。
+use crate::global::object::{GetDirection, GetState};
 use super::{
     JumpFrames,
     basic::{ActionTable, Launch, initial_job},
@@ -67,7 +68,7 @@ pub(super) const TABLE: ActionTable = ActionTable {
         fall: 7,
         landing: 13,
     },
-    combo: &[1, 1, 4],
+    combo: crate::jobs::basic::AttackCancelFrames(&[1, 1, 4]),
     dash: 2,
     death: "R_FT_DIE",
     // 6DCFE5 起的职业构造字段。
@@ -84,7 +85,8 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [600, -10000],
     forward: [1200, -10000],
 };
-pub(super) const SINGLE_KICK: i32 = 46;
+mod common;
+use common::single_kick::SKILL as SINGLE_KICK;
 // 6D8B80 的 DCEC58 表中，前踢对应强制技能 47。
 initial_job!(CNFighter, FighterState, [12, 21], [6, 24], [13, 25], [9, 27],
     [18, 28], [49, 53], [81, 95],
@@ -151,6 +153,7 @@ fn availability(state:&crate::character::skill_availability::SkillAvailabilitySt
     }
     Ok(())
 }
+mod callbacks;
 mod actions;
 pub(crate) mod brawler_strikes;
 pub(crate) mod brawler_venom;
@@ -206,7 +209,7 @@ pub(super) fn parameters(v: &mut super::basic::LaunchValues<'_>) -> (i32, i32, i
 }
 /// 6F0406 保留面向，蓄势阶段轴参数为零。
 pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
-    directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+    directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
     r.resources.play("FT_UPPER_READY");
     r.resources.weapon_attack(1, 3);
     Ok(LaunchPhase::LiftUpper)
@@ -225,8 +228,8 @@ pub(super) fn swing(r: &mut CharacterRuntime, elapsed: i32) -> Result<bool> {
 /// 6F5E3D..6F5F91、6F640D。跳攻在公共 +508 之后另有两次 +118 调用。
 pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
     let res = &mut r.resources;
-    match r.action.state {
-        CharacterState::NormalAttack => match r.action.attack_index {
+    match GetState(&r.action) {
+        CharacterState::NormalAttack => match r.action.getAttackIndex() {
             index @ 0..=2 => {
                 res.play("R_FT_ATK");
                 let slot = usize::from(index != 0);
@@ -243,5 +246,26 @@ pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
             res.play("R_FT_KICK_JUMP");
         }
         _ => {}
+    }
+}
+
+impl crate::jobs::player::PlayerCharacter {
+    /// 1Ah 空附加区由当前职业解释，各技能继续检查自身状态。
+    pub(in crate::jobs) fn receive_fighter_effect(&mut self, p: dnf_protocol::peer::SkillEffectPacket<0>) -> Result<bool> {
+        match i32::from(p.skill) {
+            nen_flower::SKILL => Ok(self.receive_nen_blast(p)),
+            brawler_venom::MIST => self.receive_poison_mist(p),
+            nen_attack::NEN_CANNON => self.receive_nen_effect(p),
+            _ => Ok(false),
+        }
+    }
+
+    /// 速度通知带 WORD。同号的其他职业空载荷不适用。
+    pub(in crate::jobs) fn receive_fighter_speed(&mut self, p: dnf_protocol::peer::SkillEffectPacket<2>) -> Result<bool> {
+        match i32::from(p.skill) {
+            brawler_venom::JUNK => self.receive_junk_speed(p),
+            strongest::SKILL => self.receive_strongest_speed(p),
+            _ => Ok(false),
+        }
     }
 }

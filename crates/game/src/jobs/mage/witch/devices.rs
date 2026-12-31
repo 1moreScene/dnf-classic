@@ -1,4 +1,8 @@
 //! 742520…7430BF 的职业状态与 740F21 的普通施法共用原装置创建和退场入口。
+use crate::global::attack::{SetCurrentAttackPower, SetCustomDamageType};
+use crate::global::motion::SetZVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetPower, GetSkillLevel};
 use crate::{
     character::{
         StateRequestQueue,
@@ -41,7 +45,7 @@ mod tests;
 
 /// 740F42、742582、742A5B、742DDC。只补尚无实验参数的首次请求，状态重发不再消耗糖果。
 pub(crate) fn prepare(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
-    let Some(q) = r.queue.unsent().filter(|_| r.controlling) else {
+    let Some(q) = r.queue.unsent().filter(|_| IsMyControlObject(r)) else {
         return Ok(());
     };
     let id = match (q.state.job::<MageState>(), q.arguments.as_slice()) {
@@ -135,7 +139,7 @@ impl Devices {
             (106, 47..=48, 23056..=23061),
             (109, 49..=53, 23062..=23067),
         ] {
-            if !r.skills.skills.get(&id).is_some_and(|s| s.level > 0) {
+            if GetSkillLevel(&r.skills, id) <= 0 {
                 continue;
             }
             if self.sd.is_empty() {
@@ -240,7 +244,7 @@ impl Devices {
         self.grade = grade;
         self.stage = 0;
         self.origin = r.position();
-        self.right = r.resources.facing == MovementDirection::Right;
+        self.right = GetDirection(&r.resources) == MovementDirection::Right;
         self.duration = 0;
         self.jump = false;
         self.ended = false;
@@ -325,7 +329,7 @@ impl Devices {
                 // 74B84C 写入的是 +3BF4，反重力阶段一仍读取 +3B50 的首次时长。
                 if id == 106 {
                     self.duration = 240;
-                    r.resources.motions.set_damage_type_override(Some(1), now)?;
+                    SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                 }
             } else if stage == 2 {
                 let (index, x, y) = if id == 103 {
@@ -382,7 +386,7 @@ impl Devices {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         let mut factor = 1.;
         if first {
-            let raw = r.skills.skills[&id].casting_time(m);
+            let raw = GetCastTime(&r.skills.skills[&id], m);
             ensure!(raw >= 0, "negative device casting time");
             self.duration = raw;
             r.common_skills.gauge_ms = Some(raw);
@@ -394,7 +398,7 @@ impl Devices {
                     / raw as f32;
             }
         }
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [rate; 2],
             [1000; 2],
             [factor; 2],
@@ -420,7 +424,7 @@ impl Devices {
                 r.skill_effects.ungrabbable = true;
             }
             if state == HeatingFurnace {
-                r.resources.motions.set_damage_type_override(None, now)?;
+                SetCustomDamageType(&mut r.resources.motions, None, now)?;
             }
             self.repeat.reset(now);
             self.refresh = Some(crate::interval_timer::IntervalTimer::new(
@@ -433,17 +437,18 @@ impl Devices {
                     r.physics.axes[2].position = 0.;
                     let s = &r.skills.skills[&104];
                     self.drill_hits = Some(crate::interval_timer::IntervalTimer::new(
-                        s.static_data(6, Some(m)),
+                        GetIntData(s, 6, Some(m)),
                         -1,
                         false,
                         false,
                     ));
-                    self.duration = s
-                        .level_data(1, s.level, Some(m))
+                    self.duration = GetLevelData(s, 1, s.level, Some(m))
                         .wrapping_add(payload::affinity(r, m, 87, 9, 0));
                     let atk = &mut r.resources.motions.attack;
-                    atk.damage =
-                        s.fixed_damage(if self.grade == 2 { 4 } else { 3 }, Some(m)) as f32;
+                    SetCurrentAttackPower(
+                        atk,
+                        GetPower(s, if self.grade == 2 { 4 } else { 3 }, Some(m)) as f32,
+                    );
                     if self.grade == 2 {
                         atk.elemental_properties.clear();
                         atk.elemental_properties.insert(1);
@@ -470,13 +475,13 @@ impl Devices {
                         r.physics.axes[1].position = y as f32;
                         r.physics.axes[2].position = (z + 31) as f32;
                     }
-                    r.action.set_gravity(
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         0,
                         &mut r.physics,
                         &mut r.resources,
                     )?;
-                    r.physics.set_velocity(2, 0.)?;
+                    SetZVelocity(&mut r.physics, 0.)?;
                     self.restoring = true;
                     if self.grade == 0 {
                         r.resources.play("WZ_BROOM_SPIN_DIZZY");
@@ -506,9 +511,7 @@ impl Devices {
         let pose = FUSION_POSES[n];
         self.fusion = n;
         if n == 2 {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
         if n > 0 {
             basic::select_extra_motion(r, 50 + pose)?;
@@ -536,9 +539,9 @@ impl Devices {
         e: &mut PlayerEffects,
     ) -> Result<()> {
         if self.active.is_some()
-            && device_skill(r.action.state) != self.active
+            && device_skill(GetState(&r.action)) != self.active
             && !(self.active == Some(104)
-                && r.action.state == CharacterState::Casting
+                && GetState(&r.action) == CharacterState::Casting
                 && r.casting.is_some_and(|c| c.skill == 104))
         {
             self.end_control(r, e)?;
@@ -565,9 +568,7 @@ impl Devices {
             return Ok(());
         }
         if self.active == Some(106) {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
         if matches!(self.active, Some(105 | 106 | 109)) {
             r.skill_effects.ungrabbable = false;
@@ -580,7 +581,7 @@ impl Devices {
                 axis.position = value as f32;
             }
         }
-        if r.action.state != CharacterState::Buff {
+        if GetState(&r.action) != CharacterState::Buff {
             r.common_skills.gauge_ms = None;
         }
         self.pending_exit = self.active != Some(103);

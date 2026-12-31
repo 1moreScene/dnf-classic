@@ -1,4 +1,5 @@
 //! 触控叠层。底盘采用确认过的透明图，方向上的技能始终读取真实角色的图标与计时。
+use crate::global::draw::DrawBox;
 use super::{
     Overlay,
     editor::{self, Editor, Target},
@@ -63,11 +64,11 @@ fn key_label(c: &mut Canvas, f: &mut Font, r: Rect, text: &str, color: Color) ->
 
 /// 统一菜单和滑轨的边缘亮暗层次。
 fn panel(c: &mut Canvas, [x, y, w, h]: Rect, edge: Color, fill: Color) {
-    c.rect(x - 1, y - 1, w + 2, h + 2, [11, 6, 3, 230]);
-    c.rect(x, y, w, h, edge);
-    c.rect(x + 1, y + 1, w - 2, h - 2, fill);
-    c.rect(x + 2, y + 2, w - 4, 1, [255, 222, 166, 40]);
-    c.rect(x + 1, y + h - 3, w - 2, 2, [8, 3, 2, 95]);
+    DrawBox(c, x - 1, y - 1, w + 2, h + 2, [11, 6, 3, 230]);
+    DrawBox(c, x, y, w, h, edge);
+    DrawBox(c, x + 1, y + 1, w - 2, h - 2, fill);
+    DrawBox(c, x + 2, y + 2, w - 4, 1, [255, 222, 166, 40]);
+    DrawBox(c, x + 1, y + h - 3, w - 2, 2, [8, 3, 2, 95]);
 }
 /// 选择按钮的明暗边与图案使用相同的古铜色。
 fn button(c: &mut Canvas, f: &mut Font, r: Rect, text: &str, on: bool) -> Result<()> {
@@ -81,7 +82,8 @@ fn button(c: &mut Canvas, f: &mut Font, r: Rect, text: &str, on: bool) -> Result
             [48, 35, 29, 255]
         },
     );
-    c.rect(
+    DrawBox(
+        c,
         r[0] + 2,
         r[1] + 2,
         r[2] - 4,
@@ -106,7 +108,7 @@ fn icon(
         -sprite.trim[0] - sprite.width as i32 / 2,
         -sprite.trim[1] - sprite.height as i32 / 2,
     ];
-    c.touch_sprite(&sprite, [x, y], offset, scale, TouchImage::Icon, [255, 255, 255, alpha]);
+    c.touch_sprite(&sprite, [x, y], offset, scale, TouchImage::Icon, crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes());
     Ok(())
 }
 /// 读取 PVF 中当前技能名，绝不把示例人物名称或演示条件放入游戏。
@@ -199,7 +201,7 @@ impl Overlay {
             [-256, -256],
             d as f32 / 416.,
             TouchImage::Ring(if state > 0 { g.selected.unwrap_or(0) } else { 0 }),
-            [255, 255, 255, alpha],
+            crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
         );
         for (k, entry) in g.slots.iter().enumerate() {
             if single && k != 0 {
@@ -213,7 +215,7 @@ impl Overlay {
             let x = cx + vx * d * 26 / 100;
             let y = cy + vy * d * 26 / 100;
             let Some(s) = entry else {
-                c.rect(x - 2, y - 2, 4, 4, [186, 144, 92, alpha / 2]);
+                DrawBox(c, x - 2, y - 2, 4, 4, [186, 144, 92, alpha / 2]);
                 continue;
             };
             let disabled = !self.editing() && s.reason.is_some();
@@ -249,18 +251,19 @@ impl Overlay {
                 if selected.is_some() { LIGHT } else { RED },
             )?;
             if charging {
-                c.rect(x + 8, y + 22, width - 16, 4, [7, 5, 4, 255]);
+                DrawBox(c, x + 8, y + 22, width - 16, 4, [7, 5, 4, 255]);
                 let length = (g.progress * (width - 16) as f32).round() as i32;
                 if length > 0 {
-                    c.rect(x + 8, y + 22, length, 4, [236, 152, 35, 255]);
-                    c.rect(x + 8, y + 22, length, 2, LIGHT);
+                    DrawBox(c, x + 8, y + 22, length, 4, [236, 152, 35, 255]);
+                    DrawBox(c, x + 8, y + 22, length, 2, LIGHT);
                 }
                 // 外圈每格对应一次真实的进度采样，满蓄图案已经包含完整描边。
                 if !g.full {
                     for n in 0..(g.progress * 96.) as usize {
                         let (sin, cos) = (std::f32::consts::TAU * n as f32 / 96.).sin_cos();
                         let r = d as f32 * 0.48;
-                        c.rect(
+                        DrawBox(
+                            c,
                             cx + (sin * r).round() as i32 - 2,
                             cy - (cos * r).round() as i32 - 2,
                             4,
@@ -286,7 +289,8 @@ impl Overlay {
         for k in 0..64 {
             let (sin, cos) = (k as f32 * std::f32::consts::TAU / 64.).sin_cos();
             let r = (d / 2 + 3) as f32;
-            c.rect(
+            DrawBox(
+                c,
                 x + (sin * r).round() as i32 - 1,
                 y + (cos * r).round() as i32 - 1,
                 3,
@@ -399,7 +403,7 @@ impl Overlay {
                     let track = w - 109;
                     let n = track * (val - lo) / (hi - lo);
                     panel(c, [x + 58, y + 14, track, 7], [118, 92, 54, 255], DARK);
-                    c.rect(x + 59, y + 15, n, 5, [225, 156, 70, 255]);
+                    DrawBox(c, x + 59, y + 15, n, 5, [225, 156, 70, 255]);
                     panel(c, [x + 54 + n, y + 8, 10, 19], GOLD, [185, 119, 47, 255]);
                     label(c, f, [x + w - 48, y, 48, h], &format!("{val}%"), LIGHT)?;
                 }
@@ -426,7 +430,7 @@ impl Overlay {
     pub(crate) fn draw(&self, c: &mut Canvas, a: &mut Assets, f: &mut Font) -> Result<()> {
         let geo = self.geo;
         if self.editing() {
-            c.rect(geo.left, 0, geo.right - geo.left, 480, [7, 5, 8, 116])
+            DrawBox(c, geo.left, 0, geo.right - geo.left, 480, [7, 5, 8, 116])
         }
         if !matches!(self.layout.mode, super::Mode::Reserve(_)) {
             self.art.stick(
@@ -553,7 +557,7 @@ impl Overlay {
     fn prompt_base(&self, c: &mut Canvas, [x, y, d]: [i32; 3], pressed: bool, alpha: u8) {
         c.touch_sprite(
             &self.art.wheels[if pressed { 2 } else { 0 }], [x, y], [-256; 2],
-            d as f32 / 416., TouchImage::Ring(0), [255, 255, 255, alpha],
+            d as f32 / 416., TouchImage::Ring(0), crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
         );
     }
 }

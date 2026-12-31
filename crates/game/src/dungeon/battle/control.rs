@@ -1,4 +1,5 @@
 //! 50E422 房主检查控制权。50FC30 逐怪物计算，控制者与 AI 目标、攻击归属和房主席位彼此独立。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use dnf_protocol::{party::Party, peer::ObjectMessage};
 
@@ -25,6 +26,22 @@ pub(super) struct Master {
     pub(super) pending_sweep: Option<death::Sweep>,
     pub(super) path: path::Path,
     pub(super) heading: Option<walking::Heading>,
+}
+
+impl Master {
+    /// A175 5008F0 先推迟复查。同一控制者保留朝向和警戒，不重启运动同步。
+    #[allow(non_snake_case)]
+    fn setMaster(&mut self, actor: Option<u16>, now: i32) -> bool {
+        self.next = now.wrapping_add(INTERVAL);
+        if self.actor == actor {
+            return false;
+        }
+        self.actor = actor;
+        self.alerts.clear();
+        self.check_position = true;
+        self.heading = None;
+        true
+    }
 }
 
 #[derive(Default, Clone, Copy)]
@@ -70,17 +87,12 @@ impl Monster {
 
     /// 5008F0 和 4BB0D0 只在归属改变时撤销旧基准。保持命中历史、动作进度和已经投出的物件。
     pub(super) fn set_master(&mut self, master: Option<u16>, now: i32) {
-        self.control.next = now.wrapping_add(INTERVAL);
-        if self.master() == master {
+        if !self.control.setMaster(master, now) {
             return;
         }
-        self.control.actor = master;
-        self.control.alerts.clear();
         self.pending_get_up = None;
         // 4FC5C4 仅原控制端可请求闭眼，交接不把尚未提交的请求移给新控制端。
         self.native.eye_pending = false;
-        self.control.check_position = true;
-        self.control.heading = None;
         self.publish_condition = self.condition.is_some();
         self.sync.reset();
         self.sync.resuming = self.last.is_some();
@@ -125,11 +137,7 @@ impl Monster {
 
 /// 408580→4A6CE0 先将 Y 差除以深度倍率并向零取整，再开平方取整。保留原 32 位回绕。
 pub(super) fn distance([x, y, _]: [i32; 3], [tx, ty, _]: [i32; 3]) -> i32 {
-    let dx = x.wrapping_sub(tx);
-    let dy =
-        crate::numeric::truncate_i32(f64::from(y.wrapping_sub(ty)) / (29. * f64::from(0.01_f32)));
-    let sum = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
-    crate::numeric::truncate_i32(f64::from(sum).sqrt())
+    crate::global::motion::GetDistance([x, y], [tx, ty], false)
 }
 
 #[derive(Clone, Copy)]
@@ -169,12 +177,12 @@ impl Battle {
             a.identity() == id
                 && a.master == Some(sender)
                 && !a.acknowledged
-                && !a.player.runtime.controlling
+                && !IsMyControlObject(&a.player.runtime)
         })
     }
     /// 494899、4953C1 在进房时按已占用席位增加视野和好战性。控制权转移和中途离队不重算。
     fn install_map_monsters(&mut self, now: i32) {
-        for a in &mut self.apcs {a.control(self.roster.host,self.roster.local);}
+        for a in &mut self.apcs {a.setMaster(self.roster.host,self.roster.local);}
         let extra = self
             .roster
             .members
@@ -244,7 +252,7 @@ impl Battle {
         let previous = self.roster.host;
         self.roster = Roster::new(self.roster.local, party);
         for a in &mut self.apcs {
-            if !self.roster.members.contains(&a.master){a.control(self.roster.host,self.roster.local);}
+            if !self.roster.members.contains(&a.master){a.setMaster(self.roster.host,self.roster.local);}
         }
         let actor_ids: std::collections::BTreeSet<_> = self.roster.members.iter().flatten()
             .map(|id| [0x111, *id]).chain(self.apcs.iter().filter(|a|!a.acknowledged).map(Apc::identity)).collect();
@@ -278,7 +286,7 @@ impl Battle {
         }
         if let Some(a)=self.apcs.iter_mut().find(|a|a.identity()==object && !a.acknowledged){
             if a.master==Some(actor){return false;}
-            a.control(actor,self.roster.local);
+            a.setMaster(actor,self.roster.local);
             return true;
         }
         let Some(m) = self

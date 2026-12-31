@@ -1,4 +1,8 @@
 //! 795A65、788610。波动剑在职业状态内先施法，再切到挥剑帧。
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::GetDirection;
+use crate::global::skill::{GetCastTime, GetLevelData};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::casting::Casting;
 
@@ -32,7 +36,7 @@ impl Techniques {
             self.loaded.contains(&skill) && v.rank(skill) > 0,
             "missing wave"
         );
-        let ms = v.skills.skills[&skill].casting_time(v.modifier);
+        let ms = GetCastTime(&v.skills.skills[&skill], v.modifier);
         let movement = (skill == 20).then(|| (v.fixed(20, 1), v.fixed(20, 2)));
         let after = v.fixed(skill, i32::from(skill == 21));
         let scale = match (skill, kind) {
@@ -45,7 +49,7 @@ impl Techniques {
         r.action.current_attack_skill = skill;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([0, 4], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([0, 4], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         let m = r.resources.current_motion().context("missing wave body")?.1;
         let tail: i32 = m.clip.frames[1..4].iter().map(|f| f.delay_ms).sum();
@@ -53,8 +57,8 @@ impl Techniques {
         if let Some((speed, acceleration)) = movement {
             basic::decelerate(r, 0, speed, acceleration)?;
             r.movement
-                .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-            basic::directions(r, [r.resources.facing, Direction::Stopped])?;
+                .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
         }
         self.wave = Wave {
             skill,
@@ -88,7 +92,7 @@ impl Techniques {
         fx: &mut PlayerEffects,
         queue: &mut StateRequestQueue,
     ) -> Result<bool> {
-        let elapsed = res.now_ms.wrapping_sub(res.state_started_ms);
+        let elapsed = res.GetStateTimer();
         let (layer, offset, frame, index) = match self.wave.skill {
             21 => ("icewave", 59, 4, 20002),
             22 => ("firewavebig-sword-effect", 59, 4, 20024),
@@ -106,7 +110,7 @@ impl Techniques {
                 self.wave.emitted = true;
             }
             if elapsed >= self.wave.end {
-                queue.request(Action::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
             }
         }
         Ok(true)
@@ -129,19 +133,25 @@ impl Techniques {
                 // 6459EA 将低字保存到 +880，后继冰柱仍按发射时的技能等级安装。
                 let skill = &v.skills.skills[&21];
                 let level = rank & 0xffff;
-                atk.damage = skill.damage_data(3, level, true, Some(v.modifier)) as f32;
+                SetCurrentAttackPower(
+                    atk,
+                    skill.damage_data(3, level, true, Some(v.modifier)) as f32,
+                );
                 v.install_freeze(atk, 21, level, 4)?;
-                let mut column = |n| skill.level_data(n, level, Some(v.modifier));
+                let mut column = |n| GetLevelData(skill, n, level, Some(v.modifier));
                 return o.install_pillar(column(0), column(1), v.fixed(21, 0));
             }
             20024 | 20025 => {
-                atk.damage = v.damage(22, i32::from(o.definition.index == 20025)) as f32;
+                SetCurrentAttackPower(
+                    atk,
+                    v.damage(22, i32::from(o.definition.index == 20025)) as f32,
+                );
                 return Ok(());
             }
             _ => {}
         }
         let s = &v.skills.skills[&20];
-        let scale = s.level_data(1, rank, None) as f32 * 0.01;
+        let scale = GetLevelData(s, 1, rank, None) as f32 * 0.01;
         let percent = s.damage_data(2, rank, false, None);
         let fixed = s.damage_data(0, rank, true, None);
         basic::set_skill_damage(atk, percent, fixed)?;

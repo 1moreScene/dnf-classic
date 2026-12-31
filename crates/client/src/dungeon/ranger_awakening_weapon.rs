@@ -75,11 +75,11 @@ fn gunner_ranger_awakening_weapon() -> Result<()> {
             sent: true,
             priority: 0,
         })?;
-        let (_, body) = p.runtime.resources.motions.current().unwrap();
-        let a = body.frame_time_ms(1);
-        let b = body.frame_time_ms(6);
-        let c = body.frame_time_ms(8);
-        let d = body.frame_time_ms(10);
+        let (_, body) = p.runtime.resources.motions.getCurrentAnimation().unwrap();
+        let a = body.GetFrameStartTime(1);
+        let b = body.GetFrameStartTime(6);
+        let c = body.GetFrameStartTime(8);
+        let d = body.GetFrameStartTime(10);
         let mut retained = Canvas::desktop()?;
         assert_eq!([retained.width, retained.height], [854, 480]);
         for now in [0, a + (b - a) / 3, b + (c - b) / 2, d] {

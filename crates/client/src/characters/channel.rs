@@ -1,4 +1,5 @@
 //! CNEntranceChannel 共用的频道名、推荐等级、在线状态及连接选择。
+use crate::global::window::SetEnableControl;
 use super::*;
 use dnf_protocol::channel::{ChannelInfo, Directory};
 use dnf_pvf::{
@@ -366,7 +367,7 @@ impl CharacterFlow {
             )?;
             scene.set_button_audio(id, "BUTTON_04", None)?;
             scene.set_size(id, SLOT_SIZE)?;
-            scene.set_disabled(id, self.state.pending)?;
+            SetEnableControl(scene, id, !(self.state.pending))?;
             label(
                 scene,
                 assets,
@@ -417,7 +418,7 @@ impl CharacterFlow {
         }
         let change =
             layout::numbered_button(scene, assets, font, "change-server", 21342, [57, 438], 90)?;
-        scene.set_disabled(change, true)?;
+        SetEnableControl(scene, change, false)?;
         for (name, path, start, pos) in [
             ("channel-refresh", BASE, 3, [540, 391]),
             ("channel-connect", SELECT_IMAGE, 7, [263, 428]),
@@ -442,10 +443,11 @@ impl CharacterFlow {
                 },
                 None,
             )?;
-            scene.set_disabled(
+            SetEnableControl(
+                scene,
                 id,
-                self.state.pending
-                    || (name == "channel-connect" && self.state.selected_channel.is_none()),
+                !(self.state.pending
+                    || (name == "channel-connect" && self.state.selected_channel.is_none())),
             )?;
         }
         let quit = layout::numbered_button(scene, assets, font, "quit", 21288, [507, 438], 90)?;

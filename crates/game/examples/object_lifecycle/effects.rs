@@ -70,14 +70,14 @@ fn changes(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
         &dnf_pvf::character::Document::for_job(pvf, 0)?.1,
     )?;
     let base = attr.integer("[move speed]")?;
-    a.attach(me, slow.clone(), 0);
-    a.attach(me, slow, 50);
+    a.Append(me, slow.clone(), 0);
+    a.Append(me, slow, 50);
     ensure!(a.changes().count() == 1);
     projection.sync(&mut attr, a.changes().cloned().collect())?;
     let changed = attr.integer("[move speed]")?;
     let raw=b"[TRIGGER] [WHICH] [CHARACTER] [DO BEHAVIOR] [CHECKUP OBJECT] 0 [/TRIGGER] [BEHAVIOR] [DELETE APPENDAGE] 10000 [move speed] [%] -50 [/DELETE APPENDAGE] [/BEHAVIOR]";
     let del = effect(dispatch(raw, me, &[target], Event::Tick)?, target)?;
-    a.attach(
+    a.Append(
         Candidate {
             key: Key::Passive(Some(OWNER), 2),
             ..me
@@ -86,7 +86,7 @@ fn changes(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
         51,
     );
     ensure!(a.changes().count() == 1);
-    a.attach(me, del, 52);
+    a.Append(me, del, 52);
     projection.sync(&mut attr, a.changes().cloned().collect())?;
     let restored = attr.integer("[move speed]")?;
     let mob = monster(56024, 90);
@@ -94,7 +94,7 @@ fn changes(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
         "passiveobject/actionobject/monster/dimensiongate/blackearth/michaela/action/drive1.act",
     )?;
     let change = effect(dispatch(&raw, me, &[mob], Event::Frame(1))?, mob)?;
-    a.attach(me, change, 10);
+    a.Append(me, change, 10);
     a.advance(mob, &[mob], 10009, |_| true);
     let kinds = a.changes().map(|c| c.kind).collect::<Vec<_>>();
     a.advance(mob, &[mob], 10010, |_| true);
@@ -106,8 +106,8 @@ fn pull(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
     let raw = pvf.read("passiveobject/actionobject/monster/lizardman/action/dimension_01.act")?;
     let pull = effect(dispatch(&raw, me, &[target], Event::Frame(4))?, target)?;
     let mut a = Appendages::default();
-    a.attach(me, pull.clone(), 0);
-    a.attach(me, pull.clone(), 10);
+    a.Append(me, pull.clone(), 0);
+    a.Append(me, pull.clone(), 10);
     let scene = [
         Candidate {
             position: [-200, 0, 0],
@@ -125,7 +125,7 @@ fn pull(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
             .position,
         );
     }
-    a.attach(me, pull, 1050);
+    a.Append(me, pull, 1050);
     a.advance(target, &[], 1060, |_| true);
     ensure!(a.advance(target, &scene, 1100, |_| true).position.is_none());
     Ok(json!(points))
@@ -137,7 +137,7 @@ fn disease(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
     let commands = dispatch(&raw, me, &[target], Event::AttackSuccess)?;
     ensure!(matches!(commands.last(), Some(Command::Destroy)));
     let mut a = Appendages::default();
-    a.attach(me, effect(commands, target)?, 0);
+    a.Append(me, effect(commands, target)?, 0);
     let mut b = Appendages::default();
     let near = monster(42, 25);
     let scene = [target, me, near, member(2, 600)];
@@ -275,7 +275,7 @@ fn force(pvf: &Archive, me: Candidate, target: Candidate) -> Result<Value> {
     let r = &mut player.runtime;
     r.assign_hp(r.attributes.integer("[hp max]")?, true);
     let hp = r.hp.value;
-    r.appendages.attach(
+    r.appendages.Append(
         me,
         Appendage::Disease {
             duration: 6000,

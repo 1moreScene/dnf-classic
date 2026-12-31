@@ -127,7 +127,7 @@ fn fighter_striker_combo_shortcuts() -> Result<()> {
         assert_eq!(p.runtime.action.state.job::<State>(), Some(state), "{id}");
         let after = p.usage.mp.value;
         assert!(after < before);
-        assert!(p.runtime.skills.skills[&id].is_in_cool_time(10));
+        assert!(p.runtime.skills.skills[&id].isInCoolTime(10));
         for t in (20..=90).step_by(10) {
             step(&mut p, t, id == BEAT && t % 20 != 0)?;
         }
@@ -181,7 +181,7 @@ fn fighter_striker_combo_commands() -> Result<()> {
             Some(state),
             "skill {id}"
         );
-        assert!(p.runtime.skills.skills[&id].is_in_cool_time(160));
+        assert!(p.runtime.skills.skills[&id].isInCoolTime(160));
         assert!(p.usage.mp.value < before);
     }
     Ok(())
@@ -220,7 +220,7 @@ fn equip(
         },
     )?;
     p.change_weapon(a, doc, eq.weapon_index()?)?;
-    assert_eq!(p.weapon_sub_type(), kind);
+    assert_eq!(p.getWeaponSubType(), kind);
     p.runtime.attributes = p.runtime.growth_attributes(a, 60, 2)?;
     eq.install_modifiers(&mut p.skill_environment.modifier);
     p.install_skills_with_equipment(a, &[[34, 1], [68, 1], [82, 1], [83, 1]], &eq.common.skills)?;
@@ -519,7 +519,7 @@ fn fighter_striker_combo_dance_live_swap() -> Result<()> {
                 );
             }
             assert_eq!(local.runtime.position(), peer.runtime.position());
-            assert!(local.runtime.skills.skills[&DANCE].is_in_cool_time(t));
+            assert!(local.runtime.skills.skills[&DANCE].isInCoolTime(t));
             let hit = local.dance_direct(target).context("换装后遗失直击")?;
             assert_eq!(hit.origin, [pos[0] as f32, pos[1] as f32, z]);
             assert!(local.dance_direct(target).is_none());

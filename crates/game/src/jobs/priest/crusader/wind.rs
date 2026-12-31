@@ -1,4 +1,9 @@
 //! 76A21C → 77150E → 764B98。圣愈之风先恢复、后保护，期间的两次范围扫描互不影响。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex};
+use crate::global::effects::EndDrawCastGauge;
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::{
     action_entry::CommonActionState, movement::MovementDirection, state::PauseKind,
@@ -39,17 +44,19 @@ impl Blessings {
         args: &[i32],
     ) {
         // 原 1A 在 05 出手后、下一个动作前可靠交付。打断、复活或再次起手均不能复用前次名单。
-        if next != r.action.state || (next == CharacterState::Casting && args.first() == Some(&0)) {
+        if next != GetState(&r.action)
+            || (next == CharacterState::Casting && args.first() == Some(&0))
+        {
             self.party.pending = None;
         }
-        if r.action.state == CharacterState::for_job(PriestState::HealWind)
-            && next != r.action.state
+        if GetState(&r.action) == CharacterState::for_job(PriestState::HealWind)
+            && next != GetState(&r.action)
         {
             self.visuals.clear(fx);
-            r.set_skill_gauge(None, true);
+            EndDrawCastGauge(r);
             self.wind.reset();
         }
-        if r.action.state == CharacterState::Casting
+        if GetState(&r.action) == CharacterState::Casting
             && r.casting.is_some_and(|c| matches!(c.skill, 19..=24 | 45))
             && (next != CharacterState::Casting || args.first() == Some(&0))
         {
@@ -65,28 +72,24 @@ impl PlayerCharacter {
         let b = self.blessings.as_mut().context("missing wind resources")?;
         let env = &mut self.skill_environment;
         let release = match entry.arguments.as_slice() {
-            [0] if r.action.state != entry.state => false,
-            [1] if r.action.state == entry.state && r.action.first_state_argument == Some(0) => {
+            [0] if GetState(&r.action) != entry.state => false,
+            [1] if GetState(&r.action) == entry.state
+                && r.action.first_state_argument == Some(0) =>
+            {
                 true
             }
             _ => anyhow::bail!("invalid HealWind phase"),
         };
-        let s = r
-            .skills
-            .skills
-            .get(&26)
+        let s = GetSkill(&r.skills, 26)
             .filter(|s| s.level > 0)
             .context("missing HealWind")?;
-        let duration = s.casting_time(&mut env.modifier);
+        let duration = GetCastTime(s, &mut env.modifier);
         ensure!(duration > 0 && !r.hp.dead, "invalid HealWind source");
-        let diameter = s.static_data(0, Some(&mut env.modifier));
+        let diameter = GetIntData(s, 0, Some(&mut env.modifier));
         basic::begin_extra(r, if release { 65 } else { 64 }, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
-        let length = r
-            .resources
-            .motions
-            .current()
+        let length = GetCurrentAnimation(&r.resources.motions)
             .context("missing HealWind motion")?
             .1
             .clip
@@ -96,7 +99,7 @@ impl PlayerCharacter {
         } else {
             length as f32 / duration as f32
         };
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [4; 2],
             [1000; 2],
             [multiplier; 2],
@@ -109,7 +112,7 @@ impl PlayerCharacter {
         r.set_skill_gauge((!release).then_some(length), true);
         b.visuals.wind(r, &mut self.effects, release, diameter)?;
         if release {
-            if r.controlling {
+            if IsMyControlObject(r) {
                 super::super::cast::start_release_cool_time(r, env, 26)?;
                 super::super::cast::count_release(r, &mut self.usage, 26)?;
             }
@@ -128,35 +131,40 @@ impl PlayerCharacter {
         b.visuals
             .advance_soul(r, &mut self.effects, &mut self.particles)?;
         let state = CharacterState::for_job(PriestState::HealWind);
-        if r.action.state != state || r.movement.pause_kind == PauseKind::Full || b.wind.ending {
+        if GetState(&r.action) != state || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full || b.wind.ending
+        {
             return Ok(());
         }
         let Some(motion) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
         if r.action.first_state_argument == Some(0) {
-            if r.controlling && motion.finished {
-                r.queue.request(state, vec![1], 1, true, false);
+            if IsMyControlObject(r) && motion.finished {
+                AddSetStatePacketActiveObject(&mut r.queue, state, vec![1], 1, true);
             }
-        } else if b.wind.expires.is_none() && motion.frame >= 10 {
+        } else if b.wind.expires.is_none() && GetCurrentFrameIndex(&motion) >= 10 {
             let s = &r.skills.skills[&26];
-            let diameter = s.static_data(1, Some(&mut self.skill_environment.modifier));
-            let duration = s.level_data(4, s.level, Some(&mut self.skill_environment.modifier));
+            let diameter = GetIntData(s, 1, Some(&mut self.skill_environment.modifier));
+            let duration = GetLevelData(s, 4, s.level, Some(&mut self.skill_environment.modifier));
             b.wind.expires = Some(now.wrapping_add(duration));
             b.visuals.guard(r, &mut self.effects, diameter)?;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 self.send_blessing_list(26, 1, diameter / 2)?;
             }
-        } else if r.controlling
+        } else if IsMyControlObject(r)
             && b.wind
                 .expires
                 .is_some_and(|end| jump || now.wrapping_sub(end) >= 0)
         {
             b.wind.ending = true;
             self.send_blessing_list(26, 2, 0)?;
-            self.runtime
-                .queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(
+                &mut self.runtime.queue,
+                CharacterState::Standing,
+                vec![],
+                0,
+                true,
+            );
         }
         Ok(())
     }

@@ -1,4 +1,9 @@
 //! 74EFA2、752A02 的原生施法生产者。控制端抽样，两个席位使用同一份原始附加字节。
+use crate::global::motion::{GetOppositeDirection, GetUniformVelocity, SetZVelocity};
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
 use crate::{character::{casting::Casting,movement::MovementDirection,runtime::CharacterRuntime,state::CastingPhase},
     passive_object::{ObjectDefinition,ObjectSpawn,ObjectWorld,StationaryCreation,MonsterWarning,moving},
     skill::{CNRDSkill,SkillModifierChain}};
@@ -17,53 +22,102 @@ pub(super) fn grade_from_draw(success:i32,great:i32,draw:i32)->i32 {
 /// 753860 用亲和技能的静态依赖表登记映射；不把依赖关系硬写成技能编号组合。
 fn friendly<'a>(r:&'a CharacterRuntime,selected:i32,modifier:&mut SkillModifierChain)->Option<&'a CNRDSkill> {
     r.skills.skills.range(85..=88).map(|(_,s)|s).filter(|s|s.level>0)
-        .find(|s|(0..s.data.static_data.len()).any(|i|s.static_data(i as i32,Some(modifier))==selected))
+        .find(|s|(0..crate::global::skill::GetCustomIntDataSize(s)).any(|i|GetIntData(s, i as i32,Some(modifier))==selected))
 }
 
 /// 733030 先读取主技能与亲和映射，随后才查询本次有效的糖果和成功预感。
-pub(super) fn thresholds(r:&CharacterRuntime,selected:i32,modifier:&mut SkillModifierChain)->Result<(i32,i32)> {
-    let skill=r.skills.skills.get(&selected).context("missing experiment skill")?;
-    let mut success=skill.static_data(1,Some(modifier));
-    let mut great=skill.static_data(2,Some(modifier));
-    if let Some(friend)=friendly(r,selected,modifier) {
-        success=success.wrapping_add(friend.level_data(skill.static_data(4,Some(modifier)),friend.level,Some(modifier)));
-        great=great.wrapping_add(friend.level_data(skill.static_data(5,Some(modifier)),friend.level,Some(modifier)));
+pub(super) fn thresholds(
+    r: &CharacterRuntime,
+    selected: i32,
+    modifier: &mut SkillModifierChain,
+) -> Result<(i32, i32)> {
+    let skill = GetSkill(&r.skills, selected).context("missing experiment skill")?;
+    let mut success = GetIntData(skill, 1, Some(modifier));
+    let mut great = GetIntData(skill, 2, Some(modifier));
+    if let Some(friend) = friendly(r, selected, modifier) {
+        success = success.wrapping_add(GetLevelData(
+            friend,
+            GetIntData(skill, 4, Some(modifier)),
+            friend.level,
+            Some(modifier),
+        ));
+        great = great.wrapping_add(GetLevelData(
+            friend,
+            GetIntData(skill, 5, Some(modifier)),
+            friend.level,
+            Some(modifier),
+        ));
     }
     Ok((success,great))
 }
 
 /// 752A02 的 WORD、DWORD、BYTE 宽度和静态十六至二十五列必须保持原样。
-pub(super) fn enhanced_data(r:&CharacterRuntime,grade:i32,modifier:&mut SkillModifierChain)->Result<Vec<u8>> {
-    ensure!((0..=2).contains(&grade),"invalid experiment grade");
-    let skill=r.skills.skills.get(&100).filter(|s|s.level>0).context("enhanced missile not learned")?;
-    let mut data=Vec::with_capacity(if grade==2 {52}else {39});
-    data.extend((skill.attack_percent(if grade==2 {2}else {0},Some(modifier)) as u16).to_le_bytes());
-    data.extend(skill.fixed_damage(if grade==2 {3}else {1},Some(modifier)).to_le_bytes());
-    data.push(skill.static_data(7+grade,Some(modifier)) as u8);
-    for value in [skill.static_data(10,Some(modifier))/2,skill.static_data(11,Some(modifier))-44,
-        skill.static_data(12,Some(modifier))-44] {data.extend((value as i16).to_le_bytes());}
-    let mut distance=skill.static_data(13,Some(modifier));
-    if let Some(friend)=friendly(r,100,modifier) {distance=distance.wrapping_add(friend.level_data(3,friend.level,Some(modifier)));}
-    for value in [distance,skill.static_data(14,Some(modifier)),skill.static_data(15,Some(modifier))] {
+pub(super) fn enhanced_data(
+    r: &CharacterRuntime,
+    grade: i32,
+    modifier: &mut SkillModifierChain,
+) -> Result<Vec<u8>> {
+    ensure!((0..=2).contains(&grade), "invalid experiment grade");
+    let skill = GetSkill(&r.skills, 100)
+        .filter(|s| s.level > 0)
+        .context("enhanced missile not learned")?;
+    let mut data = Vec::with_capacity(if grade == 2 { 52 } else { 39 });
+    data.extend(
+        (GetAttackBonusRate(skill, if grade == 2 { 2 } else { 0 }, Some(modifier)) as u16)
+            .to_le_bytes(),
+    );
+    data.extend(GetPower(skill, if grade == 2 { 3 } else { 1 }, Some(modifier)).to_le_bytes());
+    data.push(GetIntData(skill, 7 + grade, Some(modifier)) as u8);
+    for value in [
+        GetIntData(skill, 10, Some(modifier)) / 2,
+        GetIntData(skill, 11, Some(modifier)) - 44,
+        GetIntData(skill, 12, Some(modifier)) - 44,
+    ] {
+        data.extend((value as i16).to_le_bytes());
+    }
+    let mut distance = GetIntData(skill, 13, Some(modifier));
+    if let Some(friend) = friendly(r, 100, modifier) {
+        distance = distance.wrapping_add(GetLevelData(friend, 3, friend.level, Some(modifier)));
+    }
+    for value in [
+        distance,
+        GetIntData(skill, 14, Some(modifier)),
+        GetIntData(skill, 15, Some(modifier)),
+    ] {
         data.extend((value as u16).to_le_bytes());
     }
-    for column in 16..26 {data.extend((skill.static_data(column,Some(modifier)) as u16).to_le_bytes());}
-    if grade==2 {
-        let probability=(f64::from(skill.level_data(4,skill.level,Some(modifier)))*0.1) as f32;
-        data.extend(probability.to_le_bytes());data.push(skill.level_data(5,skill.level,Some(modifier)) as u8);
-        data.extend(skill.level_data(6,skill.level,Some(modifier)).to_le_bytes());
-        data.extend(skill.level_data(7,skill.level,Some(modifier)).to_le_bytes());
+    for column in 16..26 {
+        data.extend((GetIntData(skill, column, Some(modifier)) as u16).to_le_bytes());
+    }
+    if grade == 2 {
+        let probability =
+            (f64::from(GetLevelData(skill, 4, skill.level, Some(modifier))) * 0.1) as f32;
+        data.extend(probability.to_le_bytes());
+        data.push(GetLevelData(skill, 5, skill.level, Some(modifier)) as u8);
+        data.extend(GetLevelData(skill, 6, skill.level, Some(modifier)).to_le_bytes());
+        data.extend(GetLevelData(skill, 7, skill.level, Some(modifier)).to_le_bytes());
     }
     Ok(data)
 }
 
 /// 74EBA9 的两个静态 WORD 后仅空中分支追加 42 号被动的原 DWORD。
-pub(super) fn jol_data(r:&CharacterRuntime,fraction:i32,air:bool,modifier:&mut SkillModifierChain)->Result<Vec<u8>> {
-    let skill=r.skills.skills.get(&15).filter(|s|s.level>0).context("LaunchJOL not learned")?;
-    let mut data=(fraction as u16).to_le_bytes().to_vec();
-    for column in [3,4] {data.extend((skill.static_data(column,Some(modifier)) as u16).to_le_bytes());}
-    if air {let mastery=r.skills.skills.get(&42).context("air LaunchJOL passive missing")?;
-        data.extend(mastery.static_data(3,Some(modifier)).to_le_bytes());}
+pub(super) fn jol_data(
+    r: &CharacterRuntime,
+    fraction: i32,
+    air: bool,
+    modifier: &mut SkillModifierChain,
+) -> Result<Vec<u8>> {
+    let skill = GetSkill(&r.skills, 15)
+        .filter(|s| s.level > 0)
+        .context("LaunchJOL not learned")?;
+    let mut data = (fraction as u16).to_le_bytes().to_vec();
+    for column in [3, 4] {
+        data.extend((GetIntData(skill, column, Some(modifier)) as u16).to_le_bytes());
+    }
+    if air {
+        let mastery = GetSkill(&r.skills, 42).context("air LaunchJOL passive missing")?;
+        data.extend(GetIntData(mastery, 3, Some(modifier)).to_le_bytes());
+    }
     Ok(data)
 }
 
@@ -75,14 +129,48 @@ pub(in crate::jobs) struct Spells {
 }
 impl Spells {
     /// 对象、PTL 均来自当前已学技能的原创建入口，远端不能自行指定资源路径。
-    pub fn load(&mut self,pvf:&Archive,r:&CharacterRuntime)->Result<()> {
-        for (skill,index,path) in [(15,23008,None),(16,23009,Some("character/mage/particle/launchfrosthead.ptl")),
-            (99,23041,None),(101,23046,None),
-            (17,23010,Some("character/mage/particle/launchfluorescent.ptl")),(18,23011,None),
-            (27,23013,Some("character/mage/particle/halloweenbuster.ptl")),(43,23017,Some("character/mage/particle/provocationdoll.ptl")),(55,23020,None),(56,23021,None),(57,23023,None),(59,23027,None),(100,23043,None)] {
-            if !r.skills.skills.get(&skill).is_some_and(|s|s.level>0) {continue;}
-            self.templates.insert(skill,Template{definition:ObjectDefinition::load(pvf,index)?.into(),
-                particle:path.map(|p|moving::load_motion(pvf,p)).transpose()?});
+    pub fn load(&mut self, pvf: &Archive, r: &CharacterRuntime) -> Result<()> {
+        for (skill, index, path) in [
+            (15, 23008, None),
+            (
+                16,
+                23009,
+                Some("character/mage/particle/launchfrosthead.ptl"),
+            ),
+            (99, 23041, None),
+            (101, 23046, None),
+            (
+                17,
+                23010,
+                Some("character/mage/particle/launchfluorescent.ptl"),
+            ),
+            (18, 23011, None),
+            (
+                27,
+                23013,
+                Some("character/mage/particle/halloweenbuster.ptl"),
+            ),
+            (
+                43,
+                23017,
+                Some("character/mage/particle/provocationdoll.ptl"),
+            ),
+            (55, 23020, None),
+            (56, 23021, None),
+            (57, 23023, None),
+            (59, 23027, None),
+            (100, 23043, None),
+        ] {
+            if GetSkillLevel(&r.skills, skill) <= 0 {
+                continue;
+            }
+            self.templates.insert(
+                skill,
+                Template {
+                    definition: ObjectDefinition::load(pvf, index)?.into(),
+                    particle: path.map(|p| moving::load_motion(pvf, p)).transpose()?,
+                },
+            );
         }
         if self.templates.contains_key(&27) {self.halloween_warning=Some(MonsterWarning::load(pvf,
             &[crate::action::Number::Fixed(0),crate::action::Number::Fixed(0),crate::action::Number::Fixed(200),crate::action::Number::Fixed(4)])?);}
@@ -97,40 +185,95 @@ impl Spells {
         if cast.phase==CastingPhase::Preparing {
             if matches!(cast.skill,15..=18|27|43){return Ok(());}
             // 74F524 光标只在控制席生成，APC 仍按本次 AI 目标选点。
-            if cast.skill==57 && r.controlling && !world.action_scene().iter().any(|c|c.network==r.network_identity && c.kind==crate::action::Kind::Apc) {
-                let s=&r.skills.skills[&57];
-                let [x,y,_]=r.position();
-                let distance=s.static_data(1,Some(modifier));
-                let sx=s.static_data(2,Some(modifier)).wrapping_mul(r.movement.animation_rate)/1000;
-                let sy=s.static_data(3,Some(modifier)).wrapping_mul(r.movement.animation_rate)/1000;
-                r.start_target_cursor(x.wrapping_add(if r.resources.facing==MovementDirection::Right {distance}else{-distance}),y,sx,sy,0)?;
+            if cast.skill == 57
+                && IsMyControlObject(r)
+                && !world
+                    .action_scene()
+                    .iter()
+                    .any(|c| c.network == r.network_identity && c.kind == crate::action::Kind::Apc)
+            {
+                let s = &r.skills.skills[&57];
+                let [x, y, _] = r.position();
+                let distance = GetIntData(s, 1, Some(modifier));
+                let sx =
+                    GetIntData(s, 2, Some(modifier)).wrapping_mul(r.movement.animation_rate) / 1000;
+                let sy =
+                    GetIntData(s, 3, Some(modifier)).wrapping_mul(r.movement.animation_rate) / 1000;
+                r.AddAimPointMark(
+                    x.wrapping_add(if GetDirection(&r.resources) == MovementDirection::Right {
+                        distance
+                    } else {
+                        -distance
+                    }),
+                    y,
+                    sx,
+                    sy,
+                    0,
+                )?;
             }
             r.resources.play(match cast.skill {57=>"WZ_FLAMES",100=>"WZ_ENHANCED_MISSILE",_=>anyhow::bail!("mage spell producer not loaded")});
             return Ok(());
         }
-        let t=self.templates.get(&cast.skill).context("mage spell producer not loaded")?;
-        let right=r.resources.facing==MovementDirection::Right;
-        let mut position=r.position();
-        if cast.skill==15 {
-            position[0]=position[0].wrapping_add(if right {if air {73}else{68}}else{if air {-73}else{-68}});
-            if !air {position[2]=position[2].wrapping_add(53);}
-            let data=jol_data(r,fraction,air,modifier)?;
-            if r.controlling {Self::stationary(t,r,world,r.skills.skills[&15].level,position,right.into(),&data,modifier,None)?;}
-            if air {
-                let mastery=r.skills.skills.get(&42).context("air LaunchJOL passive missing")?;
-                let speed=mastery.static_data(0,Some(modifier));let lift=mastery.static_data(1,Some(modifier));
-                crate::jobs::basic::decelerate(r,0,speed.abs(),0)?;
-                crate::jobs::basic::decelerate(r,1,0,0)?;
-                crate::jobs::basic::directions(r,[if speed>0 {r.resources.facing.opposite()}else{r.resources.facing},MovementDirection::Stopped])?;
-                r.action.set_gravity(crate::character::state::GravityMode::WeightAdjusted,0,&mut r.physics,&mut r.resources)?;
-                r.physics.set_velocity(2,lift as f32)?;
+        let t = self
+            .templates
+            .get(&cast.skill)
+            .context("mage spell producer not loaded")?;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
+        let mut position = r.position();
+        if cast.skill == 15 {
+            position[0] = position[0].wrapping_add(if right {
+                if air { 73 } else { 68 }
+            } else {
+                if air { -73 } else { -68 }
+            });
+            if !air {
+                position[2] = position[2].wrapping_add(53);
             }
-        } else if cast.skill==16 && r.controlling {
-            let skill=&r.skills.skills[&16];
-            let column=match r.resources.input_directions[1] {
-                MovementDirection::Up=>1,
-                MovementDirection::Down=>3,
-                _=>2,
+            let data = jol_data(r, fraction, air, modifier)?;
+            if IsMyControlObject(r) {
+                Self::stationary(
+                    t,
+                    r,
+                    world,
+                    r.skills.skills[&15].level,
+                    position,
+                    right.into(),
+                    &data,
+                    modifier,
+                    None,
+                )?;
+            }
+            if air {
+                let mastery = GetSkill(&r.skills, 42).context("air LaunchJOL passive missing")?;
+                let speed = GetIntData(mastery, 0, Some(modifier));
+                let lift = GetIntData(mastery, 1, Some(modifier));
+                crate::jobs::basic::decelerate(r, 0, speed.abs(), 0)?;
+                crate::jobs::basic::decelerate(r, 1, 0, 0)?;
+                crate::jobs::basic::directions(
+                    r,
+                    [
+                        if speed > 0 {
+                            GetOppositeDirection(GetDirection(&r.resources))
+                        } else {
+                            GetDirection(&r.resources)
+                        },
+                        MovementDirection::Stopped,
+                    ],
+                )?;
+                r.action.SetZAccel(
+                    crate::character::state::GravityMode::WeightAdjusted,
+                    0,
+                    &mut r.physics,
+                    &mut r.resources,
+                )?;
+                SetZVelocity(&mut r.physics, lift as f32)?;
+            }
+        } else if cast.skill == 16 && IsMyControlObject(r) {
+            let skill = &r.skills.skills[&16];
+            let column = match r.resources.input_directions[1] {
+                MovementDirection::Up => 1,
+                MovementDirection::Down => 3,
+                _ => 2,
             };
             position[0]=position[0].wrapping_add(if right {42}else{-42});
             position[2]=position[2].wrapping_add(100);
@@ -140,62 +283,123 @@ impl Spells {
                 index:t.definition.index as u16,parameter:skill.level,motion:moving::movement(&doc,position,right)?,
                 data:(fraction as u16).to_le_bytes().to_vec(),
             };
-            Self::moving(t,r,world,doc,packet,modifier,false)?;
-        } else if cast.skill==18 && r.controlling {
-            position[0]=position[0].wrapping_add(if right {44}else{-44});
-            position[2]=position[2].wrapping_add(60);
-            Self::stationary(t,r,world,r.skills.skills[&18].level,position,right.into(),
-                &(fraction as u16).to_le_bytes(),modifier,None)?;
-        } else if cast.skill==27 {
-            if r.controlling {
-                let skill=&r.skills.skills[&27];
-                let distance=skill.static_data(1,Some(modifier));
-                let doc=t.particle.as_ref().context("missing Halloween particle")?;
-                let target=[position[0].wrapping_add(if right {distance}else{-distance}),position[1]];
-                let delta=distance.wrapping_sub(doc.axes[0].first[0]);
-                position[0]=position[0].wrapping_add(if right {delta}else{-delta});
-                position[2]=position[2].wrapping_sub(doc.axes[2].first[0]);
-                self.halloween_warning.as_ref().context("Halloween warning not loaded")?.install_parameters(world,r.network_identity,
-                    r.network_identity.map(crate::action::Key::Character),target,position,right,t.definition.clone(),Some(doc.clone()),
-                    skill.level,(fraction as u16).to_le_bytes().to_vec(),r.resources.now_ms,None)?;
+            Self::moving(t, r, world, doc, packet, modifier, false)?;
+        } else if cast.skill == 18 && IsMyControlObject(r) {
+            position[0] = position[0].wrapping_add(if right { 44 } else { -44 });
+            position[2] = position[2].wrapping_add(60);
+            Self::stationary(
+                t,
+                r,
+                world,
+                r.skills.skills[&18].level,
+                position,
+                right.into(),
+                &(fraction as u16).to_le_bytes(),
+                modifier,
+                None,
+            )?;
+        } else if cast.skill == 27 {
+            if IsMyControlObject(r) {
+                let skill = &r.skills.skills[&27];
+                let distance = GetIntData(skill, 1, Some(modifier));
+                let doc = t.particle.as_ref().context("missing Halloween particle")?;
+                let target = [
+                    position[0].wrapping_add(if right { distance } else { -distance }),
+                    position[1],
+                ];
+                let delta = distance.wrapping_sub(doc.axes[0].first[0]);
+                position[0] = position[0].wrapping_add(if right { delta } else { -delta });
+                position[2] = position[2].wrapping_sub(doc.axes[2].first[0]);
+                self.halloween_warning
+                    .as_ref()
+                    .context("Halloween warning not loaded")?
+                    .install_parameters(
+                        world,
+                        r.network_identity,
+                        r.network_identity.map(crate::action::Key::Character),
+                        target,
+                        position,
+                        right,
+                        t.definition.clone(),
+                        Some(doc.clone()),
+                        skill.level,
+                        (fraction as u16).to_le_bytes().to_vec(),
+                        r.resources.now_ms,
+                        None,
+                    )?;
             }
         } else if cast.skill==43 {
             let grade=self.potions.doll_grade(r)?;
-            if r.controlling {
-                position[0]=position[0].wrapping_add(if right {50}else{-50});position[2]=position[2].wrapping_add(33);
-                let doc=t.particle.as_ref().context("missing ProvocationDoll particle")?.clone();
-                let packet=PassiveObjectPacket{owner:r.network_identity.unwrap_or([u16::MAX,0]),identity:[u16::MAX,0],secondary:[u16::MAX,0],
-                    index:t.definition.index as u16,parameter:r.skills.skills[&43].level_data(3,r.skills.skills[&43].level,Some(modifier)),
-                    motion:moving::movement(&doc,position,right)?,data:vec![grade]};
-                Self::moving(t,r,world,doc,packet,modifier,false)?;
+            if IsMyControlObject(r) {
+                position[0] = position[0].wrapping_add(if right { 50 } else { -50 });
+                position[2] = position[2].wrapping_add(33);
+                let doc = t
+                    .particle
+                    .as_ref()
+                    .context("missing ProvocationDoll particle")?
+                    .clone();
+                let packet = PassiveObjectPacket {
+                    owner: r.network_identity.unwrap_or([u16::MAX, 0]),
+                    identity: [u16::MAX, 0],
+                    secondary: [u16::MAX, 0],
+                    index: t.definition.index as u16,
+                    parameter: GetLevelData(
+                        &r.skills.skills[&43],
+                        3,
+                        r.skills.skills[&43].level,
+                        Some(modifier),
+                    ),
+                    motion: moving::movement(&doc, position, right)?,
+                    data: vec![grade],
+                };
+                Self::moving(t, r, world, doc, packet, modifier, false)?;
             }
             r.resources.play(if grade==3 {"WZ_SHURR"}else{"WZ_IMPROVED_SHURURU"});
         } else if cast.skill==57 {
-            if r.controlling {
-                let skill=&r.skills.skills[&57];let distance=skill.static_data(1,Some(modifier));
+            if IsMyControlObject(r) {
+                let skill=&r.skills.skills[&57];let distance=GetIntData(skill, 1,Some(modifier));
                 let fallback=[position[0].wrapping_add(if right {distance}else{-distance}),position[1]];
                 let target=world.action_scene().iter().find(|c|c.network==r.network_identity && c.kind==crate::action::Kind::Apc)
                     .and_then(|c|c.ai_target).and_then(|key|world.action_scene().iter().find(|c|c.key==key && c.alive))
                     .map_or(fallback,|c|[c.position[0],c.position[1]]);
                 let target=r.cursor_position().unwrap_or(target);
                 let level=skill.level;
-                r.clear_target_cursor();
+                r.RemoveAimPointMark();
                 // 74F6B7 直接调用 4FA3A0，原方向四不经 4FA8F0 转为本体左右方向。
                 Self::stationary(t,r,world,level,[target[0],target[1],0],ObjectDirection::Neutral,&[],modifier,None)?;
             }
-        } else if cast.skill==100 {
-            if !r.controlling{return Ok(());}
-            position[0]=position[0].wrapping_add(if right {44}else {-44});position[2]=position[2].wrapping_add(60);
-            let grade=super::witch::experiment(r,100,modifier)?;
-            let data=enhanced_data(r,grade,modifier)?;
-            Self::stationary(t,r,world,grade,position,right.into(),&data,modifier,None)?;
-        } else if cast.skill==17 {
-            if !r.controlling{return Ok(());}
-            position[2]=position[2].wrapping_add(60);
-            let skill=&r.skills.skills[&17];
-            let life=crate::numeric::truncate_i32(crate::random::interpolate_range(skill.level_data(2,skill.level,Some(modifier)) as f32,
-                skill.level_data(3,skill.level,Some(modifier)) as f32,fraction,1000));
-            let count=skill.static_data(1,Some(modifier));
+        } else if cast.skill == 100 {
+            if !IsMyControlObject(r) {
+                return Ok(());
+            }
+            position[0] = position[0].wrapping_add(if right { 44 } else { -44 });
+            position[2] = position[2].wrapping_add(60);
+            let grade = super::witch::experiment(r, 100, modifier)?;
+            let data = enhanced_data(r, grade, modifier)?;
+            Self::stationary(
+                t,
+                r,
+                world,
+                grade,
+                position,
+                right.into(),
+                &data,
+                modifier,
+                None,
+            )?;
+        } else if cast.skill == 17 {
+            if !IsMyControlObject(r) {
+                return Ok(());
+            }
+            position[2] = position[2].wrapping_add(60);
+            let skill = &r.skills.skills[&17];
+            let life = GetUniformVelocity(
+                GetLevelData(skill, 2, skill.level, Some(modifier)) as f32,
+                GetLevelData(skill, 3, skill.level, Some(modifier)) as f32,
+                fraction,
+                1000,
+            );
+            let count = GetIntData(skill, 1, Some(modifier));
             for i in 0..count {
                 let mut doc=t.particle.as_ref().context("missing fluorescent particle")?.as_ref().clone();
                 doc.life=Some(life);doc.rotation[0]=i*360/count;
@@ -225,7 +429,7 @@ impl Spells {
     pub(super) fn moving(t:&Template,r:&CharacterRuntime,world:&mut ObjectWorld,doc:Arc<ParticleDocument>,packet:PassiveObjectPacket<ParticleMovement>,
         modifier:&mut SkillModifierChain,peer:bool)->Result<()> {
         if !world.permits_creation(r.network_identity.map(crate::action::Key::Character),t.definition.index) {return Ok(());}
-        let id=world.spawn_registered(ObjectSpawn{definition:t.definition.clone(),level:packet.parameter,master:r.network_identity.map(crate::action::Key::Character)},
+        let id=crate::global::projectile::AddObject(world, ObjectSpawn{definition:t.definition.clone(),level:packet.parameter,master:r.network_identity.map(crate::action::Key::Character)},
             Some(doc),moving::initial_motion(&packet.motion,r.resources.now_ms),false,peer.then_some((packet.identity[0],Some(packet.identity[1]))))?;
         let object=world.instances.iter_mut().find(|o|o.id==id).context("missing mage particle")?;
         object.install_mage_parameters(r,modifier,&packet.data)?;
@@ -236,15 +440,15 @@ impl Spells {
     pub fn receive_moving(&self,r:&CharacterRuntime,world:&mut ObjectWorld,modifier:&mut SkillModifierChain,
         p:PassiveObjectPacket<ParticleMovement>,seat:u8)->Result<bool> {
         let Some((&selected,t))=self.templates.iter().find(|(_,t)|t.definition.index==u32::from(p.index) && t.particle.is_some()) else{return Ok(false)};
-        if r.controlling || Some(p.owner)!=r.network_identity || p.secondary!=[u16::MAX,0]
-            || !r.skills.skills.get(&selected).is_some_and(|s|s.level>0)
+        if IsMyControlObject(r) || Some(p.owner)!=r.network_identity || p.secondary!=[u16::MAX,0]
+            || GetSkillLevel(&r.skills, selected) <= 0
             || !world.permits_creation(Some(crate::action::Key::Character(p.owner)),t.definition.index)
             || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX || p.identity==p.owner
             || world.instances.iter().any(|o|o.peer_id==Some(p.identity)) {return Ok(false);}
         if selected==43 {
             let skill=&r.skills.skills[&43];
             let Ok(grade)=self.potions.doll_grade(r) else{return Ok(false)};
-            if grade!=3 && !self.potions.can_receive(43) || p.data!=[grade] || p.parameter!=skill.level_data(3,skill.level,Some(modifier)) {return Ok(false);}
+            if grade!=3 && !self.potions.can_receive(43) || p.data!=[grade] || p.parameter!=GetLevelData(skill, 3,skill.level,Some(modifier)) {return Ok(false);}
             let doc=t.particle.as_ref().context("missing Doll particle")?.clone();
             if moving::movement(&doc,p.motion.position,p.motion.right)?!=p.motion {return Ok(false);}
             Self::moving(t,r,world,doc,p,modifier,true)?;
@@ -254,7 +458,7 @@ impl Spells {
         if !matches!(selected,16|17) || p.data.len()!=2 {return Ok(false);}
         let fraction=u16::from_le_bytes(p.data.as_slice().try_into()?);if fraction>1000{return Ok(false);}
         if selected==16 {
-            let Some(skill)=r.skills.skills.get(&16).filter(|s|s.level>0 && s.level==p.parameter) else {return Ok(false)};
+            let Some(skill)=GetSkill(&r.skills, 16).filter(|s|s.level>0 && s.level==p.parameter) else {return Ok(false)};
             for column in 1..=3 {
                 let doc=Self::frost_motion(t,skill,modifier,i32::from(fraction),column)?;
                 if moving::movement(&doc,p.motion.position,p.motion.right)?==p.motion {
@@ -269,13 +473,26 @@ impl Spells {
     }
 
     /// 74EDCB..74EEB4 出手取上下键，只覆写 PTL 的寿命和 Z 轴第一速度。接收端复用同一模板。
-    fn frost_motion(t:&Template,skill:&CNRDSkill,modifier:&mut SkillModifierChain,
-        fraction:i32,column:i32)->Result<Arc<ParticleDocument>> {
-        let mut doc=t.particle.as_ref().context("missing frost head particle")?.as_ref().clone();
-        doc.life=Some(crate::numeric::truncate_i32(crate::random::interpolate_range(
-            skill.level_data(2,skill.level,Some(modifier)) as f32,
-            skill.level_data(3,skill.level,Some(modifier)) as f32,fraction,1000)));
-        doc.axes[2].first[0]=skill.static_data(column,Some(modifier));
+    fn frost_motion(
+        t: &Template,
+        skill: &CNRDSkill,
+        modifier: &mut SkillModifierChain,
+        fraction: i32,
+        column: i32,
+    ) -> Result<Arc<ParticleDocument>> {
+        let mut doc = t
+            .particle
+            .as_ref()
+            .context("missing frost head particle")?
+            .as_ref()
+            .clone();
+        doc.life = Some(GetUniformVelocity(
+            GetLevelData(skill, 2, skill.level, Some(modifier)) as f32,
+            GetLevelData(skill, 3, skill.level, Some(modifier)) as f32,
+            fraction,
+            1000,
+        ));
+        doc.axes[2].first[0] = GetIntData(skill, column, Some(modifier));
         Ok(Arc::new(doc))
     }
 
@@ -284,15 +501,15 @@ impl Spells {
         t: &Template, r: &CharacterRuntime, modifier: &mut SkillModifierChain,
         p: &PassiveObjectPacket<ParticleMovement>, fraction: Option<u16>,
     ) -> Result<Option<Arc<ParticleDocument>>> {
-        let Some(skill) = r.skills.skills.get(&17) else {return Ok(None)};
+        let Some(skill) = GetSkill(&r.skills, 17) else {return Ok(None)};
         if skill.level <= 0 || p.parameter != skill.level || u32::from(p.index) != t.definition.index {return Ok(None);}
-        let count = skill.static_data(1, Some(modifier));
+        let count = GetIntData(skill, 1, Some(modifier));
         if count <= 0 || !(0..count).any(|i| i*360/count == i32::from(p.motion.rotation[0])) {
             return Ok(None);
         }
-        let min = skill.level_data(2, skill.level, Some(modifier)) as f32;
-        let max = skill.level_data(3, skill.level, Some(modifier)) as f32;
-        let matches_life = |n| crate::numeric::truncate_i32(crate::random::interpolate_range(min,max,n,1000)) == p.motion.life;
+        let min = GetLevelData(skill, 2, skill.level, Some(modifier)) as f32;
+        let max = GetLevelData(skill, 3, skill.level, Some(modifier)) as f32;
+        let matches_life = |n| GetUniformVelocity(min, max, n, 1000) == p.motion.life;
         let possible = match fraction {
             Some(n) => matches_life(i32::from(n)),
             None => (0..=1000).any(matches_life),
@@ -317,10 +534,10 @@ impl Spells {
     pub fn receive_stationary<const N:usize>(&self,r:&CharacterRuntime,world:&mut ObjectWorld,modifier:&mut SkillModifierChain,
         p:StationaryObjectPacket<N>,seat:u8)->Result<bool> {
         let Some((&skill,t))=self.templates.iter().find(|(_,t)|t.definition.index==u32::from(p.index) && t.particle.is_none()) else{return Ok(false)};
-        if p.owner.is_none() || !r.skills.skills.get(&skill).is_some_and(|s|s.level>0)
+        if p.owner.is_none() || GetSkillLevel(&r.skills, skill) <= 0
             || !world.permits_creation(p.owner.map(crate::action::Key::Character), t.definition.index) {return Ok(false);}
         if matches!(skill,55|56|59) {return self.receive_storm(skill,r,world,modifier,p,seat);}
-        if r.controlling || p.owner!=r.network_identity || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX
+        if IsMyControlObject(r) || p.owner!=r.network_identity || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX
             || p.owner==Some(p.identity) || !(p.direction.horizontal() || skill==57 && p.direction==ObjectDirection::Neutral)
             || world.instances.iter().any(|o|o.peer_id==Some(p.identity)) {return Ok(false);}
         let expected=if matches!(skill,99|101) {
@@ -337,10 +554,17 @@ impl Spells {
                 || u16::from_le_bytes(p.data[..].try_into()?)>1000 {return Ok(false);}
             p.data.to_vec()
         } else {
-            if p.parameter!=r.skills.skills[&skill].level || !matches!(N,6|10) {return Ok(false);}
-            let fraction=u16::from_le_bytes(p.data[..2].try_into()?);if fraction>1000{return Ok(false);}
-            if N==10 && (fraction!=0 || !r.skills.skills.get(&42).is_some_and(|s| s.level>0)) {return Ok(false);}
-            jol_data(r,i32::from(fraction),N==10,modifier)?
+            if p.parameter != r.skills.skills[&skill].level || !matches!(N, 6 | 10) {
+                return Ok(false);
+            }
+            let fraction = u16::from_le_bytes(p.data[..2].try_into()?);
+            if fraction > 1000 {
+                return Ok(false);
+            }
+            if N == 10 && (fraction != 0 || GetSkillLevel(&r.skills, 42) <= 0) {
+                return Ok(false);
+            }
+            jol_data(r, i32::from(fraction), N == 10, modifier)?
         };
         if p.data.as_slice()!=expected {return Ok(false);}
         Self::stationary(t,r,world,p.parameter,p.position.map(i32::from),p.direction,&p.data,modifier,Some(p.identity))?;
@@ -352,8 +576,8 @@ impl Spells {
     pub fn receive_warning(&self,r:&CharacterRuntime,world:&mut ObjectWorld,p:StationaryObjectPacket<129>,seat:u8)->Result<bool> {
         let Some(t)=self.templates.get(&27) else{return Ok(false)};
         let Some(warning)=&self.halloween_warning else{return Ok(false)};
-        if r.controlling || p.owner.is_none() || p.owner!=r.network_identity || p.index!=48012 || p.parameter!=4 || !p.direction.horizontal()
-            || !r.skills.skills.get(&27).is_some_and(|s|s.level>0)
+        if IsMyControlObject(r) || p.owner.is_none() || p.owner!=r.network_identity || p.index!=48012 || p.parameter!=4 || !p.direction.horizontal()
+            || GetSkillLevel(&r.skills, 27) <= 0
             || p.identity[0]!=passive_network(seat) || p.identity[1]==u16::MAX || p.owner==Some(p.identity)
             || world.instances.iter().any(|o|o.peer_id==Some(p.identity)) || p.position[2]!=0 {return Ok(false);}
         let doc=t.particle.as_ref().context("missing Halloween particle")?;

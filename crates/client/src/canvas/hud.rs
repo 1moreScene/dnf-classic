@@ -1,4 +1,5 @@
 //! 桌面 MainHUD 先沿用原坐标绘制，再整组缩放和混合。世界与独立窗口不经过此层。
+use crate::global::draw::releaseClip;
 #[cfg(not(mobile_platform))]
 use super::{Canvas, Sprite, SpriteStyle, retained::Frame};
 use crate::{
@@ -140,7 +141,7 @@ mod desktop {
             };
             layer.canvas.retained.as_mut().unwrap().begin();
             layer.canvas.recording = true;
-            layer.canvas.clip(None);
+            releaseClip(&mut layer.canvas, None);
             Ok(Some(layer))
         }
 

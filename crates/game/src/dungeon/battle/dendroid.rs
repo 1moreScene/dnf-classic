@@ -1,4 +1,6 @@
 //! CNDendroidBasic。+3008 为扎根种类，+3064 在树魔读条完成后才接管防御。
+use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
+use crate::global::object::IsBoss;
 use super::*;
 use crate::combat::defense_response::DefenseResponse;
 use dnf_protocol::peer::{
@@ -251,7 +253,7 @@ impl Monster {
         self.advance_native_ai_mode_base(target.is_some(), now)?;
         match (self.native_ai_mode.mode, target.is_some()) {
             (0, _) => self.change_native_ai_mode(
-                if crate::combat::is_boss(self.info.monster_type) {
+                if IsBoss(self.info.monster_type) {
                     15
                 } else {
                     13
@@ -293,7 +295,7 @@ impl Monster {
             502 => (1, 300),
             _ => return Ok(false),
         };
-        if roll() % 300 < chance && object_distance(self.position(), pos) < 200 {
+        if roll() % 300 < chance && crate::global::motion::GetDistanceObject(self.position(), pos, false) < 200 {
             return self.receive_root(19, &[kind], now);
         }
         Ok(false)
@@ -321,13 +323,13 @@ impl Monster {
             && self.tree.as_ref().is_some_and(|t| t.healing)
             && !self.attached.iter().any(|(a, _)| {
                 Arc::ptr_eq(&a.clock.clip, &self.data.attack_motion.extra[&8].clip)
-                    && a.clock.frame == Some(0)
+                    && GetAnimationFrameIndex(&a.clock) == Some(0)
             })
         {
             self.receive_root(20, &[], now)?;
             return Ok(true);
         }
-        if self.animation.finished
+        if IsEnd(&self.animation)
             || self.info.monster_index == 501 && self.state == State::Custom(3)
         {
             if self.root_kind() != 2 {
@@ -452,7 +454,7 @@ impl Monster {
             && now.wrapping_sub(start) >= p.cast
             && let Some(clip) = &p.end_of_casting
         {
-            self.objects.effects.push(clip.following(
+            self.objects.effects.push(clip.AddDrawOnlyAniFromParent(
                 now,
                 position,
                 crate::character::casting::completion_offset(height),
@@ -463,7 +465,7 @@ impl Monster {
         if !t.cast_done && self.animation.frame_elapsed_ms() >= data.dendroid.as_ref().unwrap().cast
         {
             self.animation
-                .sample_elapsed(self.animation.frame_time_ms(1), now)?;
+                .sample_elapsed(GetFrameStartTime(&self.animation, 1), now)?;
             t.cast_done = true;
             t.gauge_start = None;
             t.charges -= 1;
@@ -471,7 +473,7 @@ impl Monster {
             self.tree_slots(true);
         }
         let t = self.tree.as_mut().unwrap();
-        if !self.animation.finished {
+        if !IsEnd(&self.animation) {
             return Ok(());
         }
         if !t.healing {
@@ -501,7 +503,7 @@ impl Monster {
         if self.root_kind() == 2 && self.state == State::Custom(2) {
             self.advance_root(now, party.controller)?;
         }
-        let Some(frame) = self.animation.frame else {
+        let Some(frame) = GetAnimationFrameIndex(&self.animation) else {
             return Ok(());
         };
         let t = self.tree.as_mut().unwrap();

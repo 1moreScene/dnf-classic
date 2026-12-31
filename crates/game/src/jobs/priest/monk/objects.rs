@@ -1,4 +1,8 @@
 //! 75BAD0、7649CD、75EEAD。破碎之锤跟随实际受体落地，圣拳锤击固定在出拳者前方。
+use crate::global::animation::{GetCustomAni, SetfRotateAngle};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::{GetDirection, GetYPos, IsMyControlObject};
+use crate::global::skill::{GetPower, GetSkill};
 use super::*;
 use crate::collision::CollisionBox;
 use crate::passive_object::{AttachedAnimation, GraphicObject, GraphicReference, ObjectDefinition};
@@ -24,7 +28,7 @@ pub(super) fn corkscrew_rotation(i: i32, sample: u32) -> f32 {
     } else {
         0.
     };
-    (base + (f64::from(sample % 40) - 20.).to_radians()) as f32
+    (base + crate::global::math::ToRadian(f64::from(sample % 40) - 20.)) as f32
 }
 
 impl Objects {
@@ -80,18 +84,14 @@ impl Objects {
         id: i32,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        use crate::character::{action_effects::Afterimage, action_entry::ActionMotion};
+        use crate::character::action_effects::Afterimage;
         // 7629F7、762CB6 对应 8803D0 中第 2 个颜色槽，880430 固定第 1 帧，不产生附加命中。
         let now = r.resources.now_ms;
-        let motion = r
-            .resources
-            .motions
-            .body_motion(ActionMotion::Extra, id as usize)
-            .context("weave motion")?;
+        let motion = GetCustomAni(&r.resources.motions, id as usize).context("weave motion")?;
         fx.afterimages.push(Afterimage {
             motion,
             clock: r.resources.motions.snapshot_frame(motion, 1, now)?,
-            mirrored: r.resources.facing == Direction::Left,
+            mirrored: GetDirection(&r.resources) == Direction::Left,
             layers: vec![],
             position: r.position(),
             start: now,
@@ -99,10 +99,10 @@ impl Objects {
             rgb_ms: 100,
             colors: [[255, 108, 0, 255]; 2],
         });
-        w.effects.push(self.weave[(id - 2) as usize].independent(
+        w.effects.push(self.weave[(id - 2) as usize].CreateDrawOnlyObject(
             r.resources.now_ms,
             r.position(),
-            r.resources.facing == Direction::Right,
+            GetDirection(&r.resources) == Direction::Right,
         )?);
         Ok(())
     }
@@ -115,15 +115,15 @@ impl Objects {
         local: bool,
     ) -> Result<()> {
         let hammer = p.index == 24006;
-        w.spawn_skill_stationary_with(
-            self.waves[usize::from(!hammer)].clone(),
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            w,             self.waves[usize::from(!hammer)].clone(),
             p,
             vec![],
             now,
             local,
             |o, _| {
                 let atk = o.attack.as_mut().context("missing shock wave attack")?;
-                atk.damage = o.level as f32;
+                SetCurrentAttackPower(atk, o.level as f32);
                 if hammer {
                     o.attached.push(AttachedAnimation {
                         offset: [0; 2],
@@ -149,11 +149,11 @@ impl Objects {
         id: i32,
         position: [i32; 3],
     ) -> Result<()> {
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let index = if id == 33 { 24006 } else { 24024 };
-        let parameter = r.skills.skills[&id].fixed_damage(1, Some(m));
+        let parameter = GetPower(&r.skills.skills[&id], 1, Some(m));
         self.spawn(
             w,
             StationaryObjectPacket {
@@ -183,7 +183,7 @@ impl Objects {
             m,
             76,
             [
-                x + if r.resources.facing == Direction::Right {
+                x + if GetDirection(&r.resources) == Direction::Right {
                     52
                 } else {
                     -52
@@ -196,6 +196,24 @@ impl Objects {
 }
 
 impl Monk {
+    /// B105 在 +268 的同一接触内先更新直拳距离。STUCK 只跳过命中牵引，飓风与追击各自判断。
+    #[allow(non_snake_case)]
+    pub(in crate::jobs) fn onAttack_Monk(
+        &mut self, r: &mut CharacterRuntime, m: &mut SkillModifierChain, w: &mut ObjectWorld,
+        shadow: Option<&mut apparition::Apparition>, target: [u16; 2], position: [i32; 3],
+        bounds: CollisionBox, stuck: bool,
+    ) -> Result<()> {
+        self.sidewind_contact(r, m, position[0]);
+        if !stuck {
+            self.body_hit(r, target, position)?;
+        }
+        self.hurricane_roll_hit(r, w, target, position, bounds)?;
+        if let Some(shadow) = shadow {
+            self.pursuit(r, m, w, shadow, target, position, bounds)?;
+        }
+        Ok(())
+    }
+
     /// 75EA69 仅登记破碎之锤的真实接触，已在首段弹起的对象须先离开此阶段。
     pub(in crate::jobs) fn contact_landing(
         &mut self,
@@ -219,7 +237,9 @@ impl Monk {
         landed: bool,
         now: i32,
     ) -> Result<()> {
-        if r.controlling && !r.hp.dead && self.objects.landing.check(target, landed, now).is_some()
+        if IsMyControlObject(r)
+            && !r.hp.dead
+            && self.objects.landing.check(target, landed, now).is_some()
         {
             self.objects
                 .emit(r, w, m, 33, [position[0], position[1], 0])?;
@@ -235,9 +255,10 @@ impl Monk {
     ) -> Result<()> {
         // 75EDAE…75EEAA 第一拳仅牵引 Y 较大者，第二拳仅牵引 Y 较小者，终点取命中时的世界坐标。
         if self.skill == 75 {
-            let y = r.position()[1];
+            let y = GetYPos(r);
             if self.hit == 0 && position[1] > y || self.hit == 1 && position[1] < y {
-                self.contacts.attach(
+                crate::global::motion::AtrractionForce(
+                    &mut self.contacts,
                     target,
                     [0, y],
                     [0, self.sd.int("hc y velocity")?],
@@ -314,14 +335,14 @@ impl Monk {
         let mut effect = self.objects.extra.referenced(
             r.resources.now_ms,
             pos,
-            r.resources.facing == Direction::Right,
+            GetDirection(&r.resources) == Direction::Right,
             reference.map(|id| GraphicReference {
                 object: GraphicObject::Network(id),
                 before: false,
             }),
         )?;
         let sample = self.objects.visual_sample(r.resources.now_ms);
-        effect.animation.rotation = corkscrew_rotation(i, sample);
+        SetfRotateAngle(&mut effect.animation, corkscrew_rotation(i, sample));
         w.effects.push(effect);
         shadow.contact_extra(
             r,
@@ -350,7 +371,7 @@ impl Monk {
             _ => return Ok(false),
         };
         if N != 0
-            || r.controlling
+            || IsMyControlObject(r)
             || r.hp.dead
             || p.owner != r.network_identity
             || p.direction != ObjectDirection::Neutral
@@ -359,11 +380,8 @@ impl Monk {
             } else {
                 self.skill != 76 || self.objects.crush_sent
             })
-            || !r
-                .skills
-                .skills
-                .get(&id)
-                .is_some_and(|s| s.level > 0 && s.fixed_damage(1, Some(m)) == p.parameter)
+            || !GetSkill(&r.skills, id)
+                .is_some_and(|s| s.level > 0 && GetPower(s, 1, Some(m)) == p.parameter)
         {
             return Ok(false);
         }

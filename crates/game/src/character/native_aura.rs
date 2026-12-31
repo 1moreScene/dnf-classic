@@ -21,11 +21,11 @@ impl CNAuraChangeStatusMaster {
             module: CNRDAuraModule::new(
                 ItemAura {
                     radius,
-                    change: changes.first().cloned().unwrap_or(ChangeStatus {
-                        kind: 0,
-                        value: 0.,
-                        percent: false,
-                    }),
+                    change: changes.first().cloned().unwrap_or(crate::global::status::CreateChangeStatus(
+                        0,
+                        false,
+                        0.,
+                    )),
                 },
                 None,
                 None,

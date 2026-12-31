@@ -1,4 +1,9 @@
 //! CNPokeThrown 和 CNDragonSpearAppendage 绑定实际受击者，控制席负责确认，接收席只复现对应阶段。
+use crate::global::animation::{GetCurrentFrameIndex, GetCustomAni, SetCustomRotate};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::GetAttackBonusRate;
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::grab::{Grab, GrabPose},
@@ -35,7 +40,7 @@ pub(in crate::jobs) struct Poke {
 fn landing(r: &CharacterRuntime) -> [i32; 3] {
     let [x, y, _] = r.position();
     [
-        x + if r.resources.facing == MovementDirection::Right {
+        x + if GetDirection(&r.resources) == MovementDirection::Right {
             73
         } else {
             -73
@@ -73,10 +78,15 @@ impl Poke {
     pub(in crate::jobs) fn contact(&mut self, r: &mut CharacterRuntime, key: u32) {
         if self.trying
             && self.selected.is_none()
-            && (!r.controlling
+            && (!IsMyControlObject(r)
                 || r.pending_request().is_none()
-                    && r.queue
-                        .request(r.action.state, vec![1, key as i32], 4, true, false))
+                    && AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        GetState(&r.action),
+                        vec![1, key as i32],
+                        4,
+                        true,
+                    ))
         {
             self.selected = Some(key);
         }
@@ -105,11 +115,7 @@ impl Poke {
                 basic::begin_motion(r, 6, data.try_attack)?;
                 super::super::melee::Melee::stop(r, 2, speed(r, 65, m))?;
                 basic::finish_motion(r, e)?;
-                let body = r
-                    .resources
-                    .motions
-                    .body_motion(ActionMotion::Extra, 6)
-                    .context("missing PokeThrowTry")?;
+                let body = GetCustomAni(&r.resources.motions, 6).context("missing PokeThrowTry")?;
                 self.distance = r.resources.motions.weapon_image_right(body, 5);
                 fx.animations[data.layer].offset = [self.distance, -41];
                 show(r, fx, data.layer)?;
@@ -122,22 +128,24 @@ impl Poke {
             &[1, key] if self.trying && self.selected == Some(key as u32) => {
                 basic::begin_motion(r, 7, data.attack)?;
                 super::super::melee::Melee::stop(r, 2, 1.)?;
-                r.resources.motions.attack.damage_bonus =
-                    r.skills.skills[&65].attack_percent(0, Some(m)) - 100;
+                SetCurrentAttackBonusRate(
+                    &mut r.resources.motions.attack,
+                    GetAttackBonusRate(&r.skills.skills[&65], 0, Some(m)) - 100,
+                );
                 basic::finish_motion(r, e)?;
                 self.trying = false;
                 self.grabbed = self.selected.take();
                 impacts.expect(Some([((key as u32) >> 16) as u16, key as u16]), 0);
                 fx.animations[data.layer].attached = false;
-                let right = r.resources.facing == MovementDirection::Right;
+                let right = GetDirection(&r.resources) == MovementDirection::Right;
                 let mut p = r.position();
                 p[0] += if right { self.distance } else { -self.distance };
                 p[2] += 43;
-                w.effects.push(data.hit.independent(now, p, right)?);
-                let mut smash = data.smash.following(now, r.position(), [0; 3], right)?;
+                w.effects.push(data.hit.CreateDrawOnlyObject(now, p, right)?);
+                let mut smash = data.smash.AddDrawOnlyAniFromParent(now, r.position(), [0; 3], right)?;
                 smash
                     .animation
-                    .change_speed(r.resources.animation_percent, now)?;
+                    .setSpeedRate(r.resources.animation_percent, now)?;
                 w.effects.push(smash);
                 r.resources.play("WZ_CIRCLED_02");
             }
@@ -155,13 +163,13 @@ impl Poke {
         w: &mut ObjectWorld,
         impacts: &mut impact::Impacts,
     ) -> Result<()> {
-        if r.action.state.job::<MageState>() != Some(MageState::PokeThrow) {
+        if GetState(&r.action).job::<MageState>() != Some(MageState::PokeThrow) {
             return Ok(());
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        if !self.sounded && body.frame >= if self.trying { 4 } else { 2 } {
+        if !self.sounded && GetCurrentFrameIndex(&body) >= if self.trying { 4 } else { 2 } {
             r.resources.play(if self.trying {
                 "R_CIRCLED_PUSH"
             } else {
@@ -169,9 +177,9 @@ impl Poke {
             });
             self.sounded = true;
         }
-        if !self.trying && !self.impact && body.frame >= 8 {
+        if !self.trying && !self.impact && GetCurrentFrameIndex(&body) >= 8 {
             self.impact = true;
-            if self.grabbed.is_some() && r.controlling {
+            if self.grabbed.is_some() && IsMyControlObject(r) {
                 impacts.create(r, m, w, 23028, landing(r), None)?;
             }
             r.resources.play("NANK_CRASH");
@@ -179,7 +187,7 @@ impl Poke {
                 w.outputs.push((
                     0,
                     r.position(),
-                    r.resources.facing == MovementDirection::Right,
+                    GetDirection(&r.resources) == MovementDirection::Right,
                     crate::action::Command::Shake(shake),
                 ));
             }
@@ -204,7 +212,7 @@ impl Poke {
         }
         let f = r.resources.motions.motion_snapshot()?.frame;
         let h = height / 2;
-        let cos = (30f64.to_radians().cos() as f32 * h as f32) as i32;
+        let cos = (crate::global::math::Cos(crate::global::math::ToRadian(30f64)) as f32 * h as f32) as i32;
         let (x, z) = match f {
             ..=3 => (self.distance, (43 - height * 2 / 3).max(0)),
             4 => (self.distance - 22, (43 - height * 2 / 3).max(0)),
@@ -229,11 +237,11 @@ impl Poke {
         r: &CharacterRuntime,
         key: u32,
     ) -> Option<CollisionBox> {
-        if !r.controlling || !self.strike(key, false) {
+        if !IsMyControlObject(r) || !self.strike(key, false) {
             return None;
         }
         let [x, y, z] = landing(r);
-        Some(CollisionBox::from_bounds([x, y, z, 0, 0, 0]))
+        Some(crate::global::attack::GetBoundRect(x, y, z))
     }
     /// 仅保留尚待受体解抓的记录，清掉本次动作的引用和允许位。
     pub(super) fn clear(&mut self, fx: &mut PlayerEffects) {
@@ -253,7 +261,7 @@ impl BattleMage {
     }
     /// 身份在命中回调登记，不能用下次遍历时排在前面的其他目标替换。
     pub(in crate::jobs) fn grab(&mut self, r: &mut CharacterRuntime, id: [u16; 2]) {
-        let key = (u32::from(id[0]) << 16) | u32::from(id[1]);
+        let key = crate::global::network::GetObjectId(id);
         if self.poke.trying {
             self.poke.contact(r, key);
         } else {
@@ -307,7 +315,7 @@ impl BattleMage {
         let [dx, dy, dz] = self.offset(r, key, height)?;
         let [x, y, z] = r.position();
         Some([
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 dx
             } else {
                 -dx
@@ -328,7 +336,7 @@ impl BattleMage {
             rotation,
             down: frame >= 6,
             landing: landing(r),
-            release_facing: Some(r.resources.facing),
+            release_facing: Some(GetDirection(&r.resources)),
             clear_status: None,
         })
     }
@@ -360,10 +368,10 @@ impl BattleMage {
             if let Some(g) = grip {
                 grips.insert(id, g);
             }
-            if target.runtime.action.state == CharacterState::Down {
+            if GetState(&target.runtime.action) == CharacterState::Down {
                 Grab::follow(r, &mut target.runtime, offset)?;
                 if let Some(p) = self.pose(r) {
-                    target.runtime.resources.motions.set_rotation(p.rotation);
+                    SetCustomRotate(&mut target.runtime.resources.motions, p.rotation);
                     if p.down {
                         Grab::overturn(&mut target.runtime)?;
                     }
@@ -374,7 +382,7 @@ impl BattleMage {
         let poke = self.poke.grips.remove(&id);
         let landing_point = poke.map(|_| landing(r));
         if let Some(g) = poke.or_else(|| self.spear.grips.remove(&id)) {
-            target.runtime.resources.motions.set_rotation(0.);
+            SetCustomRotate(&mut target.runtime.resources.motions, 0.);
             if poke.is_none()
                 && target
                     .runtime
@@ -382,32 +390,35 @@ impl BattleMage {
                     .deferred_death
                     .take()
                     .is_some_and(|d| d.pending)
-                && target.runtime.controlling
+                && IsMyControlObject(&target.runtime)
             {
                 target.runtime.request_hp(0, true)?;
             }
             let (dir, release) = if landing_point.is_some() {
-                (r.resources.facing, [1, 0, 100])
+                (GetDirection(&r.resources), [1, 0, 100])
             } else {
                 (MovementDirection::Stopped, [1, 300, 300])
             };
             // 5D822B 没有攻击者。若职业仍拒绝抓取，5D82E8 只请求站立。
             let t = &mut target.runtime;
             if poke.is_none()
-                && t.controlling
+                && IsMyControlObject(t)
                 && !t.hp.dead
-                && t.action.state == CharacterState::Down
+                && GetState(&t.action) == CharacterState::Down
                 && !Grab::eligible(t)
             {
-                t.resources
-                    .motions
-                    .set_damage_type_override(None, t.resources.now_ms)?;
-                t.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                SetCustomDamageType(&mut t.resources.motions, None, t.resources.now_ms)?;
+                AddSetStatePacketActiveObject(
+                    &mut t.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             } else {
                 g.release_at(map, dir, t, release, 1, landing_point)?;
             }
-            if target.runtime.controlling {
+            if IsMyControlObject(&target.runtime) {
                 target.apply_state_notification(out)?;
             }
         }

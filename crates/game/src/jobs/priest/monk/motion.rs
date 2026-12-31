@@ -1,4 +1,11 @@
 //! 76C701/761C7B 动作安装和推进，远端只执行已获确认的 05 阶段。
+use crate::global::attack::SetAttackInfoHitDelayRateDamager;
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttacknUpForce};
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 
 /// 将已证实的相对名称同时编译为静态路径，缓存实例不泄漏动态字符串。
@@ -40,7 +47,7 @@ fn axis(
     acceleration: i32,
     steer: bool,
 ) -> Result<()> {
-    r.movement.set_axis_parameters(
+    r.movement.SetStaticMoveInfo(
         i,
         MovementAxisControl {
             parameters: MovementAxisParameters {
@@ -62,7 +69,7 @@ fn dash(r: &mut CharacterRuntime, m: &mut SkillModifierChain, id: i32, column: i
         modifier: m,
     };
     axis(r, 0, v.data(id, column), v.data(id, column + 1), false)?;
-    basic::directions(r, [r.resources.facing, Direction::Stopped])
+    basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])
 }
 
 impl Monk {
@@ -73,16 +80,16 @@ impl Monk {
         modifier: &mut SkillModifierChain,
         target_x: i32,
     ) {
-        if self.skill != 77 || r.action.state.job::<State>() != Some(State::Sidewind) {
+        if self.skill != 77 || GetState(&r.action).job::<State>() != Some(State::Sidewind) {
             return;
         }
-        let x = r.position()[0];
-        let front = match r.resources.facing {
+        let x = GetXPos(r);
+        let front = match GetDirection(&r.resources) {
             Direction::Right => target_x > x,
             Direction::Left => target_x < x,
             _ => false,
         };
-        let distance = x.wrapping_sub(target_x).wrapping_abs();
+        let distance = crate::global::math::Abs(x.wrapping_sub(target_x));
         let mut values = Values {
             skills: &r.skills,
             modifier,
@@ -111,10 +118,10 @@ impl Monk {
                 .iter()
                 .find(|&&id| action(id, 0).is_some_and(|v| v.0 == job))?,
         };
-        if !r.skills.skills.get(&id).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, id) <= 0 {
             return None;
         }
-        let active = r.action.state == state && self.skill == id;
+        let active = GetState(&r.action) == state && self.skill == id;
         let phase = match (id, args) {
             (30, [1, 0 | 1]) if active && self.phase == 0 => 1,
             (4 | 77 | 78, [p @ 1..=2]) if active && self.phase + 1 == *p => *p,
@@ -122,7 +129,7 @@ impl Monk {
             (30 | 4 | 77 | 78, [0]) if !active => 0,
             (56..=58, [_])
                 if matches!(
-                    r.action.state.job::<State>(),
+                    GetState(&r.action).job::<State>(),
                     Some(State::Ducking | State::Sway)
                 ) =>
             {
@@ -130,7 +137,7 @@ impl Monk {
             }
             (33, [])
                 if matches!(
-                    r.action.state.job::<State>(),
+                    GetState(&r.action).job::<State>(),
                     Some(State::Ducking | State::Sway)
                 ) =>
             {
@@ -140,10 +147,10 @@ impl Monk {
             _ => return None,
         };
         // 75C3BE 和 75C839…75CB37。远端收到的攻击也只能访问已学精通，错误序列不能拆除当前阶段。
-        if id != 30 && !r.skill_effects.priest_13 {
+        if id != 30 && r.resources.motions.isCarryWeapon() {
             return None;
         }
-        let requirement = match (id, phase, r.action.state.job::<State>()) {
+        let requirement = match (id, phase, GetState(&r.action).job::<State>()) {
             (30, 1, _) if args.get(1) == Some(&1) => Some((14, 1)),
             (33, _, Some(State::Ducking)) => Some((14, 2)),
             (56..=58, _, Some(State::Sway)) => Some((14, id - 53)),
@@ -152,8 +159,8 @@ impl Monk {
             _ => None,
         };
         if let Some((passive, column)) = requirement {
-            let s = r.skills.skills.get(&passive)?;
-            if s.level <= 0 || s.level < s.static_data(column, Some(&mut modifier)) {
+            let s = GetSkill(&r.skills, passive)?;
+            if s.level <= 0 || s.level < GetIntData(s, column, Some(&mut modifier)) {
                 return None;
             }
         }
@@ -170,7 +177,7 @@ impl Monk {
         let time = v.value(self.skill, 2);
         ensure!(time > 0, "invalid weave duration");
         self.end_ms = time + v.data(self.skill, 0);
-        self.footstep.start(0);
+        self.footstep.resetInstant(0);
         let distances = [v.value(self.skill, 0), v.value(self.skill, 1)];
         for (i, distance) in distances.into_iter().enumerate() {
             let acceleration = distance.wrapping_mul(-2_000_000) / time / time;
@@ -182,7 +189,7 @@ impl Monk {
                 false,
             )?;
         }
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let vertical = r.resources.input_directions[1];
         basic::directions(
             r,
@@ -190,7 +197,7 @@ impl Monk {
                 if self.skill == 2 {
                     facing
                 } else {
-                    facing.opposite()
+                    GetOppositeDirection(facing)
                 },
                 vertical,
             ],
@@ -220,19 +227,19 @@ impl Monk {
         if id == 30 && self.manual {
             pct = pct * v.value(14, 2) / 100;
         }
-        atk.damage_bonus = pct - 100;
+        SetCurrentAttackBonusRate(atk, pct - 100);
         match id {
             57 => {
-                atk.hit_scale = v.value(id, 1) as f32 * 0.001;
+                SetAttackInfoHitDelayRateDamager(atk, v.value(id, 1) as f32 * 0.001);
                 let status = &mut atk.active_status[0];
                 status.status = 3;
                 status.probability = v.value(id, 2) as f32 * 0.1;
                 status.level = v.value(id, 3);
                 status.duration = v.value(id, 4);
             }
-            58 => atk.lift_up = v.value(id, 1),
-            31 if self.hit == 2 => atk.hit_scale = v.value(id, 4) as f32 * 0.001,
-            33 => atk.lift_up = v.value(id, 2),
+            58 => SetCurrentAttacknUpForce(atk, v.value(id, 1)),
+            31 if self.hit == 2 => SetAttackInfoHitDelayRateDamager(atk, v.value(id, 4) as f32 * 0.001),
+            33 => SetCurrentAttacknUpForce(atk, v.value(id, 2)),
             _ => {}
         }
         Ok(())
@@ -245,11 +252,11 @@ impl Monk {
             modifier: m,
         };
         if self.skill == 4 {
-            let mut field = PullField::new(v.value(4, 3) / 2, [v.value(4, 4); 2], v.data(4, 1));
+            let mut field = crate::global::motion::AttractToMe(v.value(4, 3) / 2, [v.value(4, 4); 2], v.data(4, 1));
             field.offset = [self.sd.int("hrl attraction pos")?, 0];
             self.pull = Some(field);
         } else if self.skill == 78 && v.learned(14, 0) {
-            let mut field = PullField::new(
+            let mut field = crate::global::motion::AttractToMe(
                 v.value(14, 3) / 2,
                 [v.value(14, 4), v.value(14, 5)],
                 v.data(14, 6),
@@ -313,7 +320,7 @@ impl Monk {
         } else {
             1.
         };
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [if matches!(id, 2 | 3) { 0 } else { 2 }; 2],
             [1000; 2],
             [rate; 2],
@@ -391,7 +398,7 @@ impl Monk {
                 self.jab = input::Jab::default();
                 let max = v.data(78, 1);
                 let interval = v.data(78, 3) * 1000 / r.resources.attributes.attack_speed.max(1);
-                self.jab.attacks.configure(interval, max, false, false);
+                self.jab.attacks.setParameter(interval, max, false, false);
                 r.resources.play("PR_MJAP");
             }
             _ => {}
@@ -472,7 +479,7 @@ impl Monk {
         self.protect(r, m, true)?;
         if self.skill == 31 {
             r.resources.play(if hit == 1 { "GC_012" } else { "GC_03" });
-            if hit == 2 && r.controlling {
+            if hit == 2 && IsMyControlObject(r) {
                 use crate::character::skill_availability::SkillAvailabilityContext;
                 let mut a = SkillAvailabilityContext {
                     skills: &mut r.skills,
@@ -498,36 +505,33 @@ impl Monk {
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        if r.action.state.job::<State>() == Some(State::LuckyStraight) {
+        if GetState(&r.action).job::<State>() == Some(State::LuckyStraight) {
             return self.protect(r, m, false);
         }
-        if self.skill == 0 || !handles(r.action.state) {
+        if self.skill == 0 || !handles(GetState(&r.action)) {
             return Ok(());
         }
         // 762830、7630B9、764A6F 均查询 +1E28。动作重入重置，受击停顿延后起点。
-        let elapsed = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms);
+        let elapsed = r.resources.GetStateTimer();
         let Some(snap) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        let frame = snap.frame;
+        let frame = GetCurrentFrameIndex(&snap);
         let mut end = snap.finished;
         match (self.skill, self.phase) {
             (2 | 3, _) => {
                 // 756E28、76CE94 的 B2FA40 从零开始。762855、762B14 均经 +4F8(1) 取当前地形的小粒子。
-                if self.footstep.check(elapsed) {
+                if self.footstep.isOnEvent(elapsed) {
                     let mut at = r.position();
                     at[1] += 7;
                     let path = r.resources.surface.landing_particle(false);
                     w.outputs.push((
                         0,
                         at,
-                        r.resources.facing == Direction::Left,
+                        GetDirection(&r.resources) == Direction::Left,
                         crate::action::Command::Particle(path.into(), [0; 3]),
                     ));
                 }
@@ -540,10 +544,10 @@ impl Monk {
             // 76199A…761AB3 腹拳到第 2 帧在当时脚点创建独立图形，无需命中。
             (57, _) if frame >= 2 && !self.emitted => {
                 self.emitted = true;
-                w.effects.push(self.objects.body_blow.independent(
+                w.effects.push(self.objects.body_blow.CreateDrawOnlyObject(
                     r.resources.now_ms,
                     r.position(),
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                 )?);
             }
             (31 | 75, _) => self.combination(r, m, frame)?,
@@ -563,8 +567,8 @@ impl Monk {
                 self.objects.crush(r, w, m)?;
             }
             (78, 0) => {
-                if self.jab.attacks.check(elapsed)
-                    && self.jab.attacks.count() != self.jab.attacks.limit()
+                if self.jab.attacks.isOnEvent(elapsed)
+                    && self.jab.attacks.count() != self.jab.attacks.getEventMaxCount()
                 {
                     r.resources.motions.hit_history.reset_for_attack();
                 }
@@ -580,14 +584,19 @@ impl Monk {
                     r.resources.motions.hit_history.reset_for_attack();
                     r.resources.play("R_HR_ATK");
                 }
-                if end && r.controlling {
+                if end && IsMyControlObject(r) {
                     let now = r.resources.now_ms;
                     let finish = self.hit as i32 + 1 >= self.end_ms
                         || (now.wrapping_sub(self.started) >= 1000
                             && self.repeat.rate(now)
                                 < f64::from(self.sd.floats["hrl need input frequency"]));
-                    r.queue
-                        .request(r.action.state, vec![i32::from(finish)], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        GetState(&r.action),
+                        vec![i32::from(finish)],
+                        0,
+                        true,
+                    );
                 }
                 end = false;
             }
@@ -599,8 +608,13 @@ impl Monk {
         }
         self.protect(r, m, false)?;
         if end {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::Standing,
+                vec![],
+                0,
+                r.controlling,
+            );
         }
         Ok(())
     }

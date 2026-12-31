@@ -1,4 +1,5 @@
 //! 场景粒子管理。一次创建请求独立持有生成时钟，已生成粒子的寿命与生成器分开。
+use crate::global::animation::{AnimationProc, CreateAnimation, IsEnd, SetfRotateAngle};
 use crate::{
     action::Command,
     animation::{AnimationClip, CNRDAnimation},
@@ -79,7 +80,7 @@ impl GraphicSource {
             if let Graphic::Animation(_, clip) = graphic
                 && let Some(frame) = Arc::make_mut(clip).frames.first_mut()
             {
-                frame.delay_ms = delay;
+                crate::global::animation::SetFrameDelayTime(frame, delay);
             }
         }
     }
@@ -127,7 +128,7 @@ impl GraphicSource {
 
     /// 预载重复使用的图像粒子，物理和动画时钟仍按每个实例独立创建。
     pub fn load(a: &Archive, path: &str) -> Result<Arc<Self>> {
-        let d = ParticleDocument::parse_for_playback(&a.read(path)?)?;
+        let d = crate::global::particle::GetParticleInfo(a, path)?;
         ensure!(
             d.diagnostics.is_empty() && d.kind == "[animation]",
             "invalid graphic particle {path}"
@@ -225,7 +226,7 @@ impl ParticleScene {
         let source = if let Some(source) = self.graphics.get(path) {
             Source::Graphics(source.clone())
         } else {
-            let d = ParticleDocument::parse_for_playback(&a.read(path)?)?;
+            let d = crate::global::particle::GetParticleInfo(a, path)?;
             ensure!(d.diagnostics.is_empty(), "{path}: {:?}", d.diagnostics);
             match d.kind.as_str() {
                 "[passive object]" => Source::Passive(ObjectEmitter::load(a, path)?),
@@ -250,26 +251,11 @@ impl ParticleScene {
     }
 }
 impl Generator {
-    /// 456960 绑定实际宿主。表压缩后按编号恢复缓存的位置，不跨帧持有实例引用。
-    fn parent<'a>(
-        world: &'a ObjectWorld,
-        id: Option<u32>,
-        slot: &mut usize,
-    ) -> Option<&'a crate::passive_object::PassiveObject> {
-        let owner = id?;
-        let objects = &world.instances;
-        if objects.get(*slot).is_none_or(|o| o.id != owner) {
-            *slot = objects.iter().position(|o| o.id == owner)?;
-        }
-        let object = &objects[*slot];
-        (!object.dead).then_some(object)
-    }
-
     /// 6B8B40…6B8BD4 对每个发射器的三轴两组运动参数先作有符号乘法再除以 100。
     /// 6B8A10…6B8A2C 只调整新发射的动画。共用的 PTL 与 ANI 继续保留原值。
     fn bind(&mut self, world: &ObjectWorld, offset: [i32; 3]) {
         self.attached = Some(offset);
-        let Some(percent) = Self::parent(world, self.owner, &mut self.owner_index)
+        let Some(percent) = crate::global::object::GetMoveParent(world, self.owner, &mut self.owner_index)
             .and_then(|o| o.attached_particle_percent())
         else {
             return;
@@ -329,7 +315,7 @@ impl Generator {
             || matches!(self.source, Source::Passive(_))
             || (doc.max_count <= 0 && doc.max_time <= 0)
         {
-            Self::parent(world, self.owner, &mut self.owner_index).map(|o| o.position())
+            crate::global::object::GetMoveParent(world, self.owner, &mut self.owner_index).map(|o| o.position())
         } else {
             None
         };
@@ -410,9 +396,9 @@ impl GraphicSource {
                 Graphic::Missing(_) if g.document.life.unwrap_or_default() == 0 => continue,
                 Graphic::Missing(_) | Graphic::Empty => Visual::Empty,
                 Graphic::Animation(path, clip) => {
-                    let mut animation = CNRDAnimation::new(clip.clone(), spawn.at)?;
+                    let mut animation = CreateAnimation(clip.clone(), spawn.at)?;
                     animation.image_rate = image_rate;
-                    animation.rotation=rotation;
+                    SetfRotateAngle(&mut animation, rotation);
                     Visual::Animation(path.clone(), animation)
                 }
                 Graphic::Image(path, frame) => Visual::Image(path.clone(), *frame),
@@ -424,8 +410,8 @@ impl GraphicSource {
                 overlay_order:g.overlay_order,
                 overlay: match overlay {
                     Some((path, clip, img)) => {
-                        let mut layer=CNRDAnimation::new(clip.clone(),spawn.at)?;
-                        layer.rotation=rotation;
+                        let mut layer = CreateAnimation(clip.clone(), spawn.at)?;
+                        SetfRotateAngle(&mut layer, rotation);
                         Some(Box::new((path.clone(),layer,img.clone())))
                     }
                     None => None,
@@ -455,7 +441,7 @@ impl ParticleScene {
         for p in &mut self.particles[first..] {
             p.attachment = Some(Attachment {
                 parent: parent.clone(),
-                offset: RelativePosition::bind(p.motion.spawn.position.map(|v| v as i32), origin),
+                offset: crate::global::motion::moveWithParent(p.motion.spawn.position.map(|v| v as i32), origin),
             });
         }
         Ok(alive)
@@ -518,7 +504,19 @@ pub(crate) struct MotionEmitter {
     clock: Option<Emitter>,
 }
 
+#[allow(non_snake_case)]
 impl MotionEmitter {
+    /// A307 取此发射器实际使用的 PTL 参数，只读，不重复加载原文件。
+    fn getParticleInfo(&self) -> &ParticleDocument {
+        &self.source.document
+    }
+
+    /// A308 450D40 只更新下一次发射的三轴原点，已生成粒子的运动保持独立。
+    pub(crate) fn SetPos(&mut self, point: [i32; 3]) {
+        self.point = point;
+    }
+
+
     /// 同一份 PTL 在不同原点使用独立发射时钟，共享不可变资源。
     pub(crate) fn new(source:&Arc<GraphicSource>,point:[i32;3],scale:f32,start:i32)->Self {
         Self {source:source.clone(),point,screen_area:None,scale,start,enabled:true,clock:None}
@@ -527,7 +525,7 @@ impl MotionEmitter {
     /// 48F660、48F6C0 取粒子层的相机偏移。水平起点为画面中心，纵向保留调用方的原偏移。
     pub(crate) fn screen_centered(source: &Arc<GraphicSource>, y: i32, start: i32) -> Self {
         let mut stream = Self::new(source, [0, y, 0], 1., start);
-        stream.screen_area = Some(source.document.area[0]);
+        stream.screen_area = Some(stream.getParticleInfo().area[0]);
         stream
     }
 
@@ -535,17 +533,16 @@ impl MotionEmitter {
     fn emission_point(&mut self, frame: EffectFrame) -> [i32; 3] {
         use crate::world::{VIEW_WIDTH, WORLD_Y_OFFSET};
         let Some(area) = self.screen_area else { return self.point };
-        let [x, y] = frame.layer_origin(&self.source.document).unwrap_or([0, WORLD_Y_OFFSET]);
+        let [x, y] = frame.layer_origin(self.getParticleInfo()).unwrap_or([0, WORLD_Y_OFFSET]);
         let width = (area * frame.view_width + VIEW_WIDTH / 2) / VIEW_WIDTH;
-        if self.source.document.area[0] != width {
+        if self.getParticleInfo().area[0] != width {
             Arc::make_mut(&mut self.source).parameters().area[0] = width;
         }
         [frame.view_width / 2 - x, self.point[1] + WORLD_Y_OFFSET - y, self.point[2]]
     }
 
-    /// 456910 重置当前发射器，再经 450D40 重新定位。已交给场景的粒子保留各自的寿命。
-    pub(crate) fn restart_at(&mut self, point: [i32; 3], now: i32) {
-        self.point = point;
+    /// 456910 只重启发射时钟，已交给场景的粒子保留各自的寿命。
+    pub(crate) fn Restart(&mut self, now: i32) {
         self.start = now;
         if let Some(clock) = &mut self.clock {
             clock.restart(now);
@@ -614,7 +611,7 @@ impl ParticleScene {
             overlay_order: 0,
             scale: 1.,
             motion: ParticleMotion::new(spawn, true),
-            visual: Visual::Animation(path.into(), CNRDAnimation::new(clip.clone(), at)?),
+            visual: Visual::Animation(path.into(), CreateAnimation(clip.clone(), at)?),
             document: BARE.clone(),
         });
         Ok(self.particles.last_mut().unwrap())
@@ -717,7 +714,7 @@ impl ParticleScene {
             doc.frequency == Some(-1.) && doc.max_count > 0,
             "expected finite attack particle"
         );
-        self.emit_at_position(source, point, right, now);
+        crate::global::particle::CreateParticle(self, source, point, right, now);
         Ok(doc.sound.clone())
     }
     /// 520160 在给定位置启动独立的场景粒子，保留单批或限时连续发射的 PTL 时钟。
@@ -761,7 +758,7 @@ impl ParticleScene {
         if let Some(source) = self.graphics.get(path) {
             return Ok(source.clone());
         }
-        let source = GraphicSource::load(a, path)?;
+        let source = crate::global::particle::CreateParticleCreater(a, path)?;
         self.graphics.insert(path.to_owned(), source.clone());
         Ok(source)
     }
@@ -808,7 +805,7 @@ impl ParticleScene {
             position[0] = map_width / 2;
         }
         // 621CCC 和 62D45D 都经 +28 覆盖三轴，局部鱼群、气泡和灯光同样不叠加 creation pos。
-        self.emit_at_position(&source, position, true, elapsed.wrapping_neg());
+        crate::global::particle::CreateParticle(self, &source, position, true, elapsed.wrapping_neg());
         Ok(())
     }
 
@@ -836,7 +833,7 @@ impl ParticleScene {
         // 678E3A..678EEA 弹体运动之后才把发射点交给粒子流，已经发出的粒子不再跟随。
         let shot=obj.gunner_bullet.then(||obj.position());
         for stream in &mut obj.motion_emitters {
-            if let Some(point)=shot {stream.point=point;}
+            if let Some(point)=shot {crate::global::particle::SetCNRDObjectParticlePos(stream, point);}
             if !stream.enabled {continue;}
             let point = stream.emission_point(self.frame());
             let clock=stream.clock.get_or_insert_with(||self.emitter(stream.start));
@@ -956,7 +953,7 @@ impl ParticleScene {
                     let particle = if c.particle.is_empty() {
                         None
                     } else {
-                        let d = ParticleDocument::parse_for_playback(&a.read(&c.particle)?)?;
+                        let d = crate::global::particle::GetParticleInfo(a, &c.particle)?;
                         ensure!(
                             d.diagnostics.is_empty(),
                             "invalid ACT movement particle {}",
@@ -1006,7 +1003,7 @@ impl ParticleScene {
                             rotation,
                             variation: Default::default(),
                         };
-                        world.spawn_registered(
+                        crate::global::projectile::AddObject(world,
                             crate::passive_object::ObjectSpawn {
                                 definition: definition.into(),
                                 level: c.level,
@@ -1150,11 +1147,11 @@ impl Particle {
         }
         let alive = p.motion.advance(&p.document, now)?;
         if let Some(layer) = p.overlay.as_mut() {
-            layer.1.advance_visual(now)?;
+            AnimationProc(&mut layer.1, now)?;
         }
         let done = if let Visual::Animation(_, clock) = &mut p.visual {
-            clock.advance_visual(now)?;
-            clock.finished && p.document.life.unwrap_or_default() == 0
+            AnimationProc(clock, now)?;
+            IsEnd(clock) && p.document.life.unwrap_or_default() == 0
         } else {
             false
         };
@@ -1171,3 +1168,7 @@ impl Particle {
             .map(|v| v.unwrap_or(Layer::Normal))
     }
 }
+
+#[cfg(test)]
+#[path = "particle_scene/members_test.rs"]
+mod members_test;

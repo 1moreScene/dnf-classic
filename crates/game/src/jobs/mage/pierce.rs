@@ -1,5 +1,13 @@
 //! 748D0B、73F9D2 和 739C20：RandomPierceStrike 的阶段、连按采样及原两字节速度通知。
-use crate::{character::{StateRequestQueue,action_entry::{ActionEntryEnvironment,ActionEntryRequest,ActionMotion,CommonActionState},
+use crate::global::animation::{
+    CreateAnimation, GetCurrentFrameIndex, GetCustomAni, ProcAnimation, Rewind,
+};
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCustomDamageType};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::{character::{StateRequestQueue,action_entry::{ActionEntryEnvironment,ActionEntryRequest,CommonActionState},
     actions::{CommonActionControl,CommonCommandMatches},movement::MovementDirection,
     player_skill_environment::PlayerSkillEnvironment,repeat_input::RepeatInput,runtime::CharacterRuntime,
     skill_control::{PlayerSkillControl,PlayerSkillInput},state::{CharacterState,PauseKind}},
@@ -10,10 +18,20 @@ use dnf_protocol::peer::SkillEffectPacket;
 use dnf_pvf::Archive;
 
 /// 73FAB6 先把每秒次数乘一千，再在静态列规定的次数和速度之间作整数有限插值。
-pub(super) fn loop_values(s:&CNRDSkill,rate:i32,modifier:&mut SkillModifierChain)->(i32,i32) {
-    let maximum=s.static_data(1,Some(modifier)).wrapping_mul(1000);
-    let lerp=|first,last|crate::numeric::truncate_i32(crate::random::interpolate_range(first as f32,last as f32,rate,maximum));
-    (lerp(s.static_data(3,Some(modifier)),s.static_data(4,Some(modifier))),lerp(100,s.static_data(2,Some(modifier))))
+pub(super) fn loop_values(
+    s: &CNRDSkill,
+    rate: i32,
+    modifier: &mut SkillModifierChain,
+) -> (i32, i32) {
+    let maximum = GetIntData(s, 1, Some(modifier)).wrapping_mul(1000);
+    let lerp = |first, last| GetUniformVelocity(first as f32, last as f32, rate, maximum);
+    (
+        lerp(
+            GetIntData(s, 3, Some(modifier)),
+            GetIntData(s, 4, Some(modifier)),
+        ),
+        lerp(100, GetIntData(s, 2, Some(modifier))),
+    )
 }
 
 struct Resources {attacks:[u32;2],swing:usize,hit:EffectClip,dust:EffectClip}
@@ -38,17 +56,46 @@ impl Pierce {
     }
 
     /// 三个主体、两份 ATK 和三种图形来自同一个法师 CHR 与原字符串引用。
-    pub fn load(&mut self,a:&Archive,r:&mut CharacterRuntime,effects:&mut PlayerEffects)->Result<()> {
-        if !r.skills.skills.get(&66).is_some_and(|s|s.level>0) || self.resources.is_some(){return Ok(());}
-        for motion in 12..=14 {r.resources.motions.load_extra(a,motion,r.resources.now_ms)?;}
-        let mut attacks=[0;2];
-        for (handle,index) in attacks.iter_mut().zip([12,13]) {*handle=r.resources.load_attack(a,
-            crate::character::motion_player::AttackSelection::Extra(index))?.context("missing RandomPierceStrike ATK")?;}
-        let path="character/mage/effect/animation/randompiercestrike/swing.ani";
-        let clip=crate::animation::AnimationClip::from_animation(&dnf_pvf::ani::Animation::parse(&a.read(path)?)?)?;
-        let swing=effects.animations.len();
-        effects.animations.push(EffectAnimation{variation:None,ground:false,alpha:None,layer:1,path:path.into(),
-            animation:crate::animation::CNRDAnimation::new(std::sync::Arc::new(clip),r.resources.now_ms)?,attached:false,offset:[0;2],scale:1.});
+    pub fn load(
+        &mut self,
+        a: &Archive,
+        r: &mut CharacterRuntime,
+        effects: &mut PlayerEffects,
+    ) -> Result<()> {
+        if GetSkillLevel(&r.skills, 66) <= 0 || self.resources.is_some() {
+            return Ok(());
+        }
+        for motion in 12..=14 {
+            r.resources
+                .motions
+                .load_extra(a, motion, r.resources.now_ms)?;
+        }
+        let mut attacks = [0; 2];
+        for (handle, index) in attacks.iter_mut().zip([12, 13]) {
+            *handle = r
+                .resources
+                .load_attack(
+                    a,
+                    crate::character::motion_player::AttackSelection::Extra(index),
+                )?
+                .context("missing RandomPierceStrike ATK")?;
+        }
+        let path = "character/mage/effect/animation/randompiercestrike/swing.ani";
+        let clip = crate::animation::AnimationClip::from_animation(
+            &dnf_pvf::ani::Animation::parse(&a.read(path)?)?,
+        )?;
+        let swing = effects.animations.len();
+        effects.animations.push(EffectAnimation {
+            variation: None,
+            ground: false,
+            alpha: None,
+            layer: 1,
+            path: path.into(),
+            animation: CreateAnimation(std::sync::Arc::new(clip), r.resources.now_ms)?,
+            attached: false,
+            offset: [0; 2],
+            scale: 1.,
+        });
         // 749219 的第七参为零，刀光由 743DB2 的状态退出卸除。
         effects.animations[swing].animation.detach_on_finish=false;
         self.resources=Some(Resources{attacks,swing,hit:EffectClip::load(a,"character/mage/effect/animation/randompiercestrike/hit.ani")?,
@@ -65,18 +112,38 @@ impl Pierce {
             }
             return Ok(false);
         }
-        let current=self.current.as_ref().context("missing RandomPierceStrike stage")?;
-        let finished=res.motions.motion_snapshot().is_some_and(|m|m.finished);
-        if current.stage==0 && finished {queue.request(CharacterState::Standing,vec![],0,true,false);}
-        if !self.accepting_presses(){return Ok(false);}
-        if commands.attack || input.match_skill(66)?.is_some(){self.repeat.press(elapsed);}
-        if commands.jump {queue.request(CharacterState::Standing,vec![],0,true,false);}
+        let current = self
+            .current
+            .as_ref()
+            .context("missing RandomPierceStrike stage")?;
+        let finished = res.motions.motion_snapshot().is_some_and(|m| m.finished);
+        if current.stage == 0 && finished {
+            AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 0, true);
+        }
+        if !self.accepting_presses() {
+            return Ok(false);
+        }
+        if commands.attack || input.match_skill(66)?.is_some() {
+            self.repeat.press(elapsed);
+        }
+        if commands.jump {
+            AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 0, true);
+        }
         if finished {
-            let rate=self.repeat.integer(elapsed,1000.);
-            let s=input.skills.skills.get(&66).context("missing RandomPierceStrike skill")?;
-            let (count,speed)=loop_values(s,rate,&mut input.environment.modifier);
-            if current.count<count {self.pending=Some(speed.try_into()?);}
-            else {queue.request(CharacterState::for_job(super::MageState::RandomPierceStrike),vec![2],1,true,false);}
+            let rate = self.repeat.integer(elapsed, 1000.);
+            let s = GetSkill(input.skills, 66).context("missing RandomPierceStrike skill")?;
+            let (count, speed) = loop_values(s, rate, &mut input.environment.modifier);
+            if current.count < count {
+                self.pending = Some(speed.try_into()?);
+            } else {
+                AddSetStatePacketActiveObject(
+                    queue,
+                    CharacterState::for_job(super::MageState::RandomPierceStrike),
+                    vec![2],
+                    1,
+                    true,
+                );
+            }
         }
         Ok(false)
     }
@@ -90,30 +157,54 @@ impl Pierce {
         effects.animations[resources.swing].attached=false;
         if self.current.as_ref().is_some_and(|c|c.stage!=0){r.resources.stop_sound_group(23);}
         basic::begin_extra(r,12+usize::from(stage),(stage>0).then(||resources.attacks[usize::from(stage)-1]))?;
-        r.resources.motions.set_damage_type_override(Some(1),r.resources.now_ms)?;
+        SetCustomDamageType(&mut r.resources.motions, Some(1),r.resources.now_ms)?;
         if stage<2 {
             CommonActionState::zero_axes(&mut r.movement,&mut r.physics)?;
-            r.movement.set_rates([2;2],[1000;2],[1.;2],&mut r.physics,&mut r.resources)?;
+            r.movement.SetStaticSpeedInfo([2;2],[1000;2],[1.;2],&mut r.physics,&mut r.resources)?;
             basic::directions(r,[MovementDirection::Stopped;2])?;
         }
-        let skill=r.skills.skills.get(&66).filter(|s|s.level>0).context("RandomPierceStrike not learned")?;
+        let skill=GetSkill(&r.skills, 66).filter(|s|s.level>0).context("RandomPierceStrike not learned")?;
         if stage==1 {
-            self.repeat.reset(r.elapsed_ms());
-            r.resources.motions.attack.damage_bonus=r.resources.motions.attack.damage_bonus.wrapping_add(skill.attack_percent(0,Some(modifier))-100);
-        } else if stage==2 {
-            let low=skill.static_data(3,Some(modifier));let high=skill.static_data(4,Some(modifier));
-            let percent=crate::numeric::truncate_i32(crate::random::interpolate_range(skill.attack_percent(1,Some(modifier)) as f32,
-                skill.attack_percent(2,Some(modifier)) as f32,count-low,high-low));
-            r.resources.motions.attack.damage_bonus=r.resources.motions.attack.damage_bonus.wrapping_add(percent-100);
+            self.repeat.reset(GetObjectTime(r));
+            r.resources.motions.attack.damage_bonus =
+                GetCurrentAttackBonusRate(&r.resources.motions.attack)
+                    .wrapping_add(GetAttackBonusRate(skill, 0, Some(modifier)) - 100);
+        } else if stage == 2 {
+            let low = GetIntData(skill, 3, Some(modifier));
+            let high = GetIntData(skill, 4, Some(modifier));
+            let percent = GetUniformVelocity(
+                GetAttackBonusRate(skill, 1, Some(modifier)) as f32,
+                GetAttackBonusRate(skill, 2, Some(modifier)) as f32,
+                count - low,
+                high - low,
+            );
+            r.resources.motions.attack.damage_bonus =
+                GetCurrentAttackBonusRate(&r.resources.motions.attack).wrapping_add(percent - 100);
         }
-        basic::finish_motion(r,entry)?;
-        let motion=r.resources.motions.body_motion(ActionMotion::Extra,12+usize::from(stage)).context("missing pierce body")?;
-        let extent=if stage>0 {r.resources.motions.weapon_attack_extent(motion,if stage==1{5}else{6},false)}else{0};
-        if stage==0 {r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StatusLoop("WZ_THUNDER_01".into(),23));}
-        if stage==2 {
+        basic::finish_motion(r, entry)?;
+        let motion = GetCustomAni(&r.resources.motions, 12 + usize::from(stage))
+            .context("missing pierce body")?;
+        let extent = if stage > 0 {
+            r.resources
+                .motions
+                .weapon_attack_extent(motion, if stage == 1 { 5 } else { 6 }, false)
+        } else {
+            0
+        };
+        if stage == 0 {
+            r.resources.outputs.push(
+                crate::character::runtime_resources::ActionOutput::StatusLoop(
+                    "WZ_THUNDER_01".into(),
+                    23,
+                ),
+            );
+        }
+        if stage == 2 {
             r.resources.play("WZ_THUNDER_02");
-            let layer=&mut effects.animations[resources.swing];layer.animation.restart(r.resources.now_ms)?;
-            layer.animation.advance(r.resources.now_ms)?;layer.attached=true;
+            let layer = &mut effects.animations[resources.swing];
+            Rewind(&mut layer.animation, r.resources.now_ms)?;
+            ProcAnimation(&mut layer.animation, r.resources.now_ms)?;
+            layer.attached = true;
             // DE1FD4 的原单精度比例，作用于同一刀光 ANI 的横纵缩放。
             layer.scale=extent as f32*0.004651162773370743_f32;
         }
@@ -136,38 +227,69 @@ impl Pierce {
         Ok(())
     }
     /// 接收方不能借速度通知进入新动作，也不能突破该技能静态列允许的范围。
-    pub fn receive(&mut self,r:&mut CharacterRuntime,p:SkillEffectPacket<2>,modifier:&mut SkillModifierChain)->Result<bool> {
-        if r.controlling || r.hp.dead || Some(p.identity)!=r.network_identity || p.skill!=66
-            || r.action.state.job::<super::MageState>()!=Some(super::MageState::RandomPierceStrike)
-            || !self.accepting_presses() {return Ok(false);}
-        let speed=u16::from_le_bytes(p.data);let s=r.skills.skills.get(&66).context("missing pierce skill")?;
-        if i32::from(speed)<100 || i32::from(speed)>s.static_data(2,Some(modifier))
-            || self.current.as_ref().is_some_and(|c|c.count>=s.static_data(4,Some(modifier))){return Ok(false);}
-        self.effect(r,speed)?;Ok(true)
+    pub fn receive(
+        &mut self,
+        r: &mut CharacterRuntime,
+        p: SkillEffectPacket<2>,
+        modifier: &mut SkillModifierChain,
+    ) -> Result<bool> {
+        if IsMyControlObject(r)
+            || r.hp.dead
+            || Some(p.identity) != r.network_identity
+            || p.skill != 66
+            || GetState(&r.action).job::<super::MageState>()
+                != Some(super::MageState::RandomPierceStrike)
+            || !self.accepting_presses()
+        {
+            return Ok(false);
+        }
+        let speed = u16::from_le_bytes(p.data);
+        let s = GetSkill(&r.skills, 66).context("missing pierce skill")?;
+        if i32::from(speed) < 100
+            || i32::from(speed) > GetIntData(s, 2, Some(modifier))
+            || self
+                .current
+                .as_ref()
+                .is_some_and(|c| c.count >= GetIntData(s, 4, Some(modifier)))
+        {
+            return Ok(false);
+        }
+        self.effect(r, speed)?;
+        Ok(true)
     }
     /// 原帧一和帧三图形均独立登记；受击或换动作只撤掉仍依附本体的刀光和覆盖。
     pub fn advance(&mut self,r:&mut CharacterRuntime,effects:&mut PlayerEffects,world:&mut ObjectWorld)->Result<()> {
         self.clear_if_left(r,effects)?;
-        let active=r.action.state.job::<super::MageState>()==Some(super::MageState::RandomPierceStrike);
+        let active=GetState(&r.action).job::<super::MageState>()==Some(super::MageState::RandomPierceStrike);
         if !active {return Ok(());}
         let Some(current)=&mut self.current else{return Ok(())};
         let Some(frame)=r.resources.motions.motion_snapshot() else{return Ok(())};
-        if current.emit && ((current.stage==1 && frame.frame>0)||(current.stage==2 && frame.frame>2)) {
-            let resources=self.resources.as_ref().unwrap();let mut position=r.position();let right=r.resources.facing==MovementDirection::Right;
+        if current.emit && ((current.stage==1 && GetCurrentFrameIndex(&frame)>0)||(current.stage==2 && GetCurrentFrameIndex(&frame)>2)) {
+            let resources=self.resources.as_ref().unwrap();let mut position=r.position();let right=GetDirection(&r.resources)==MovementDirection::Right;
             let clip=if current.stage==1 {position[0]+=if right{current.extent-35}else{35-current.extent};position[2]+=40;
                 r.resources.play("R_THUNDERC_ATK");&resources.hit}else {r.resources.play("CHASERP_SWING");&resources.dust};
-            world.effects.push(clip.independent(r.resources.now_ms,position,right)?);current.emit=false;
+            world.effects.push(clip.CreateDrawOnlyObject(r.resources.now_ms,position,right)?);current.emit=false;
         }
-        if frame.finished && current.stage==0 {r.queue.request(CharacterState::for_job(super::MageState::RandomPierceStrike),vec![1],1,r.controlling,false);}
-        if frame.finished && current.stage==2 {r.queue.request(CharacterState::Standing,vec![],0,r.controlling,false);}
+        if frame.finished && current.stage==0 {AddSetStatePacketActiveObject(&mut r.queue, CharacterState::for_job(super::MageState::RandomPierceStrike),vec![1],1,r.controlling);}
+        if frame.finished && current.stage==2 {AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing,vec![],0,r.controlling);}
         Ok(())
     }
     /// 743DB2 在离开二十七号状态时立即撤销 +2FC 覆盖、声音组和依附刀光。
-    pub fn clear_if_left(&mut self,r:&mut CharacterRuntime,effects:&mut PlayerEffects)->Result<()> {
-        if r.action.state.job::<super::MageState>()!=Some(super::MageState::RandomPierceStrike) && self.current.take().is_some() {
-            self.pending=None;
-            r.resources.motions.set_damage_type_override(None,r.resources.now_ms)?;r.resources.stop_sound_group(23);
-            if let Some(v)=&self.resources{effects.animations[v.swing].attached=false;}
+    pub fn clear_if_left(
+        &mut self,
+        r: &mut CharacterRuntime,
+        effects: &mut PlayerEffects,
+    ) -> Result<()> {
+        if GetState(&r.action).job::<super::MageState>()
+            != Some(super::MageState::RandomPierceStrike)
+            && self.current.take().is_some()
+        {
+            self.pending = None;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
+            r.resources.stop_sound_group(23);
+            if let Some(v) = &self.resources {
+                effects.animations[v.swing].attached = false;
+            }
         }
         Ok(())
     }

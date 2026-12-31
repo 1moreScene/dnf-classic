@@ -196,7 +196,7 @@ fn expeller_proximity_peer() -> Result<()> {
             assert_eq!(m.knight_grabbable(), now >= end);
             assert_eq!(m.display().categories.contains(&24), now < end);
             assert!(m.data.display.categories.contains(&24));
-            assert_eq!(m.animation.is_paused(), now < 2300);
+            assert_eq!(m.animation.IsPause(), now < 2300);
             if now < end {
                 assert_eq!(m.state_packet().state, 22);
                 assert_eq!(m.layers().len(), 1);
@@ -270,9 +270,9 @@ fn expeller_heaven_call() -> Result<()> {
     for battle in [&mut host, &mut guest] {
         let m = &mut battle.monsters[1];
         assert!(m.advance_knight_wake(end + 1999)?);
-        assert!(m.animation.is_paused());
+        assert!(m.animation.IsPause());
         assert!(m.advance_knight_wake(end + 2000)?);
-        assert!(!m.animation.is_paused());
+        assert!(!m.animation.IsPause());
     }
     Ok(())
 }
@@ -300,7 +300,7 @@ fn expeller_armor_stages() -> Result<()> {
         for t in [0, 500] {
             a.runtime.resources.now_ms = t;
             a.runtime.resources.motions.hit_history.reset_for_attack();
-            let packet = hit::contact_packet(
+            let packet = crate::global::network::SendHitObjectPacket(
                 &mut a,
                 [0x111, 11],
                 m.identity(),
@@ -321,9 +321,9 @@ fn expeller_armor_stages() -> Result<()> {
             assert_eq!(m.hp, hp);
         }
         assert!(m.advance_knight_wake(1999)?);
-        assert!(m.animation.is_paused());
+        assert!(m.animation.IsPause());
         assert!(m.advance_knight_wake(2000)?);
-        assert!(!m.animation.is_paused());
+        assert!(!m.animation.IsPause());
         assert!(!m.advance_knight_wake(2000 + m.animation.clip.duration_ms())?);
     }
     a.runtime.attack_enabled = false;
@@ -397,7 +397,7 @@ fn expeller_immediate() -> Result<()> {
         let m = &mut b.monsters[0];
         assert_eq!(m.info.monster_index, id);
         let end = m.animation.clip.duration_ms();
-        assert!(!m.animation.is_paused());
+        assert!(!m.animation.IsPause());
         assert!(m.advance_knight_wake(end - 1)?);
         assert_eq!(m.layers().len(), 1);
         assert!(!m.advance_knight_wake(end)?);

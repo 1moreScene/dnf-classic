@@ -1,8 +1,9 @@
 //! 6B4480 的创建附加数据和 6B37A0 的状态变化。范围只在状态 3 存在。
+use crate::global::animation::{AnimationSetPause, IsEnd, SetAnimationCurrentTimeByFrame};
 use super::*;
 use crate::character::weapon::PriestWeapon;
-use crate::character::equipment_effects::{AuraActor, CNRDAuraModule, object_distance};
-use dnf_pvf::equipment::{ChangeStatus, ItemAura};
+use crate::character::equipment_effects::{AuraActor, CNRDAuraModule};
+use dnf_pvf::equipment::ItemAura;
 
 /// 6B4062 与 6B3440 共用重插的第一帧延迟。
 const REPLANT_MS: i32 = 0x46;
@@ -45,10 +46,12 @@ impl PassiveObject {
     pub(crate) fn place_weapon(&mut self, layers: &[AttachedClip], now: i32) -> Result<()> {
         for layer in layers {
             let mut instance = layer.start(now, 0.)?;
-            instance
-                .clock
-                .seek_to_frame(layer.clip.frames.len() as i32 - 1, now)?;
-            instance.clock.set_paused(true, now)?;
+            SetAnimationCurrentTimeByFrame(
+                &mut instance.clock,
+                layer.clip.frames.len() as i32 - 1,
+                now,
+            )?;
+            AnimationSetPause(&mut instance.clock, true, now)?;
             self.attached.push(instance);
         }
         Ok(())
@@ -108,11 +111,11 @@ impl PassiveObject {
         );
         let value = f32::from(u16::from_le_bytes([data[2], data[3]]));
         let impact = i32::from(u16::from_le_bytes([data[4], data[5]])) / 2;
-        let change = ChangeStatus {
-            kind: [15, 0, 10, 11, 33][weapon.index()],
-            percent: false,
-            value: value * [0.1, 1., 1., 1., -0.1][weapon.index()],
-        };
+        let change = crate::global::status::CreateChangeStatus(
+            [15, 0, 10, 11, 33][weapon.index()],
+            false,
+            value * [0.1, 1., 1., 1., -0.1][weapon.index()],
+        );
         self.will_driver = Some(Box::new(Field {
             phase: data[0],
             weapon,
@@ -213,7 +216,7 @@ impl PassiveObject {
             && !self
                 .attached
                 .iter()
-                .any(|v| clips[1].owns(&v.clock) && !v.clock.finished)
+                .any(|v| clips[1].owns(&v.clock) && !IsEnd(&v.clock))
         {
             for slot in 7..=8 {
                 self.attached
@@ -230,7 +233,7 @@ impl PassiveObject {
         if !self.attack_enabled
             || field.struck
             || pos[2] > 0
-            || object_distance(self.position(), pos) > field.impact
+            || crate::global::motion::GetDistanceObject(self.position(), pos, false) > field.impact
         {
             return None;
         }

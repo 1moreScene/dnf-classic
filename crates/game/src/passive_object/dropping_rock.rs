@@ -1,5 +1,7 @@
 //! 60B960、60BA00 的 CNDroppingRockTrigger 与 CNDroppingRock。
 //! 命中通知只置共享标志，下一次对象更新由控制者按 MAP 的普通图块落石。
+use crate::global::attack::{SetCurrentAttackPower, SetCurrentAttackeDamageAct};
+use crate::global::object::GetZPos;
 use super::*;
 use crate::world::CNRDMap;
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket};
@@ -167,7 +169,7 @@ impl PassiveObject {
                 let x = tile as i32 * 224 + (random() % 224) as i32;
                 let y = 100 + (random() % 200) as i32;
                 let z = 500 + (random() % 200) as i32;
-                if !self.can_move_to([x, y, self.position()[2]], Some(map), bodies, &mut None) {
+                if !self.can_move_to([x, y, GetZPos(self)], Some(map), bodies, &mut None) {
                     continue;
                 }
                 if variant < 5 {
@@ -270,10 +272,13 @@ impl PassiveObject {
         let Some(attack) = &mut self.attack else {
             return false;
         };
-        attack.damage = self.definition.document.int_data[self.level as usize] as f32;
+        SetCurrentAttackPower(
+            attack,
+            self.definition.document.int_data[self.level as usize] as f32,
+        );
         if attack.damage == 0. || matches!(monster, Some((1 | 2 | 3 | 6 | 7 | 8, _))) {
-            attack.damage = 0.;
-            attack.damage_reaction = 0;
+            SetCurrentAttackPower(attack, 0.);
+            SetCurrentAttackeDamageAct(attack, 0);
         } else if monster.is_some_and(|(_, team)| team != 0) {
             attack.damage *= 0.1;
         }

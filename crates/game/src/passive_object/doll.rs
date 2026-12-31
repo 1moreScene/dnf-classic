@@ -1,4 +1,5 @@
 //! 5F5ED0、5F61C0 的 CNProvocationDollCreater。召唤声明随后由原来源角色的公共入口发布。
+use crate::global::object::GetZPos;
 use super::*;
 use crate::{character::runtime::CharacterRuntime,skill::SkillModifierChain};
 use dnf_protocol::peer::{SummonPacket,SummonParameters};
@@ -21,9 +22,9 @@ impl PassiveObject {
         if doc.axes[0].first==[0;2] {return Ok(false)}
         let position=self.position();
         let point=if self.can_move_to([position[0],position[1],0],Some(map),bodies,&mut None) {Some([position[0],position[1]])}
-            else {crate::world::CNRDMap::find_position([position[0],position[1]],100,|x,y|self.can_move_to([x,y,0],Some(map),bodies,&mut None))};
+            else {crate::global::motion::SimpleMoveToNearMovablePos([position[0],position[1]],100,|x,y|self.can_move_to([x,y,0],Some(map),bodies,&mut None))};
         let Some([x,y])=point else{return Ok(false)};
-        let mut doc=(**doc).clone();doc.axes[0].first=[0;2];let doc=Arc::new(doc);
+        let mut doc=(**doc).clone();crate::global::particle::SetSpeedToMoveParticle(&mut doc, 0, 0);let doc=Arc::new(doc);
         let mut origin=self.motion.spawn.position.map(round_coordinate);
         origin[0]=x;origin[1]=y;
         let motion=super::moving::movement(&doc,origin,self.motion.right)?;
@@ -39,7 +40,7 @@ impl PassiveObject {
         if *elapsed<0 || doc.axes[0].first==[0;2] || doc.life.is_some_and(|life|life>0 && *elapsed>life) {return Ok(false)}
         let position=std::array::from_fn(|i|i32::from_le_bytes(bytes[i*4..i*4+4].try_into().unwrap()));
         if position[2]!=round_coordinate(self.motion.spawn.position[2]) {return Ok(false)}
-        let mut doc=(**doc).clone();doc.axes[0].first=[0;2];let doc=Arc::new(doc);
+        let mut doc=(**doc).clone();crate::global::particle::SetSpeedToMoveParticle(&mut doc, 0, 0);let doc=Arc::new(doc);
         let motion=super::moving::movement(&doc,position,self.motion.right)?;
         if motion.raw_block()!=*bytes {return Ok(false)}
         self.install_particle_motion(doc,&motion,*elapsed,now)?;Ok(true)
@@ -83,7 +84,7 @@ impl PassiveObject {
         if self.dead || self.doll.as_ref().is_none_or(|s|s.delivered.get()){return Ok(None);}
         let Some(source)=self.doll.as_ref().unwrap().source else{return Ok(None)};
         if !self.scene.iter().any(|c|c.network==Some(source) && c.alive) {self.destroy()?;return Ok(None);}
-        if self.remote || self.position()[2]!=0{return Ok(None);}
+        if self.remote || GetZPos(self)!=0{return Ok(None);}
         let declaration=self.doll_declaration()?;
         if declaration.is_some() {self.destroy()?;}
         Ok(declaration)

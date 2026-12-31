@@ -1,4 +1,7 @@
 //! CNRDSkillInfoWindow，快捷栏上下文 0。预览对象不进入战斗技能集合。
+use crate::global::draw::releaseClip;
+use dnf_game::global::object::getJob;
+use dnf_game::global::skill::GetCastTime;
 use super::{
     info::{InfoPage, decimal},
     quickslot::SkillIcon,
@@ -117,7 +120,7 @@ impl SkillInfoReport {
             );
         }
         self.page.rows += 1;
-        let cast = skill.casting_time(&mut owner.modifier);
+        let cast = GetCastTime(&skill, &mut owner.modifier);
         let casting = if cast > 0 {
             seconds(strings.getStr(0x47a)?, cast)
         } else {
@@ -433,7 +436,7 @@ impl CNRDSkillInfoWindow {
         counts: &std::collections::BTreeMap<i32, i32>,
     ) {
         if let Some(old) = &self.owner {
-            if old.modifier.job != player.job {
+            if old.modifier.job != getJob(player) {
                 let materials = std::mem::take(&mut self.materials);
                 *self = Self {
                     materials,
@@ -622,17 +625,17 @@ impl Scene {
             let x = if right + w <= view.left + view.width { right } else { sx - w - 9 };
             visible.rect = [x.clamp(view.left,view.left+view.width-w), (sy-h/2).clamp(0,480-h), w,h];
             window.touch_rect = Some(visible.rect);
-            let clip = canvas.clip(None);
+            let clip = releaseClip(canvas, None);
             let result = visible.draw(assets,font,canvas);
-            canvas.clip(clip);
+            releaseClip(canvas, clip);
             result?;
             report.page = visible;
             return Ok(Some(report));
         }
         let report = window.show(assets, font, skill)?;
-        let clip = canvas.clip(None);
+        let clip = releaseClip(canvas, None);
         let result = report.page.draw(assets, font, canvas);
-        canvas.clip(clip);
+        releaseClip(canvas, clip);
         result?;
         Ok(Some(report.clone()))
     }

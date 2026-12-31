@@ -1,4 +1,8 @@
 //! 603F70 → D867B4。远古粒子炮的状态、攻击时钟和 1Ah 通知。
+use crate::global::animation::{AnimationProc, IsEnd, ProcAnimation, Rewind};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetXPos, GetYPos};
 use super::*;
 use crate::{character::pull::PullActor, interval_timer::IntervalTimer};
 use dnf_protocol::peer::SkillEffectPacket;
@@ -137,7 +141,7 @@ impl Resources {
             velocity: sd.int("at y velocity")?,
             fire: (1..=4)
                 .map(|i| {
-                    crate::particle_scene::GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("passiveobject/common/particle/fireexplosionparticle{i}.ptl"),
                     )
@@ -242,16 +246,11 @@ impl PassiveObject {
         let s = self.ancient_trigger.as_ref()?;
         let dx = match self.received_state? {
             2 => 50,
-            3 => crate::numeric::truncate_i32(crate::random::interpolate_range(
-                50.,
-                250.,
-                now.wrapping_sub(s.start),
-                300,
-            )),
+            3 => GetUniformVelocity(50., 250., now.wrapping_sub(s.start), 300),
             _ if s.gauge == 3 => 400,
             _ => 250,
         };
-        Some(self.position()[0] + if self.motion.right { dx } else { -dx })
+        Some(GetXPos(self) + if self.motion.right { dx } else { -dx })
     }
 
     /// 65B7D0 用本次计数与上限的比例决定显示档，只有跨档才发送。
@@ -347,7 +346,7 @@ impl PassiveObject {
     /// 65DC5D、65DCB7、65C3D9 切换 ATK 副本，原创建的等级伤害不重新采样。
     fn ancient_attack(&mut self, d: &Resources, p: Parameters, slot: usize) {
         let mut atk = d.attack[slot].clone();
-        atk.damage = p.damage[slot] as f32;
+        SetCurrentAttackPower(&mut atk, p.damage[slot] as f32);
         atk.stuck += p.stuck;
         self.attack = Some(atk);
     }
@@ -361,7 +360,7 @@ impl PassiveObject {
             return;
         };
         if let Some(v) = s.before_dragon.take() {
-            atk.damage = v;
+            SetCurrentAttackPower(atk, v);
         }
         if before && dragon && self.received_state == Some(5) {
             s.before_dragon = Some(atk.damage);
@@ -388,7 +387,7 @@ impl PassiveObject {
         targets: &[PullActor],
         out: &mut Vec<(Identity, [i32; 2])>,
     ) {
-        let y = self.position()[1];
+        let y = GetYPos(self);
         let factory::Class::CNAncientTrigger(d) = &self.definition.class else {
             return;
         };
@@ -509,9 +508,9 @@ impl PassiveObject {
             .context("missing Ancient Trigger state")?;
         let age = now.wrapping_sub(s.start);
         for a in &mut s.background {
-            a.clock.advance_visual(now)?;
+            AnimationProc(&mut a.clock, now)?;
         }
-        s.background.retain(|a| !a.clock.finished);
+        s.background.retain(|a| !IsEnd(&a.clock));
         let mut next = None;
         let mut retire = false;
         match stage {
@@ -548,12 +547,12 @@ impl PassiveObject {
                 if frame >= 13 && s.step == 1 {
                     self.history.reset_for_attack();
                     if let Some(a) = &mut self.animation {
-                        a.restart(now)?;
-                        a.advance(now)?;
+                        Rewind(a, now)?;
+                        ProcAnimation(a, now)?;
                     }
                     s.step = 2;
                 }
-                if s.step == 2 && self.animation.as_ref().is_some_and(|a| a.finished) {
+                if s.step == 2 && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                     self.attack_enabled = false;
                     self.animation = None;
                     s.step = 3;
@@ -578,26 +577,25 @@ impl PassiveObject {
                 {
                     s.shake(self, now, [4, 200]);
                 }
-                if s.step == 1 && s.hit.check(age) {
+                if s.step == 1 && s.hit.isOnEvent(age) {
                     self.history.reset_for_attack();
                 }
-                if s.hit.count() >= s.hit.limit()
-                    && s.hit.previous().is_some_and(|t| age >= t + 200)
+                if s.hit.count() >= s.hit.getEventMaxCount()
+                    && s.hit.getLastEventTime().is_some_and(|t| age >= t + 200)
                 {
                     next = Some(6);
                 }
             }
             6 => {
-                if s.burst.check(age) {
+                if s.burst.isOnEvent(age) {
                     let [x, y, z] = self.position();
                     let (dx, dz) =
                         [(110, 80), (-20, 120), (220, 130)][s.burst.count() as usize - 1];
                     let at = [x + if self.motion.right { dx } else { -dx }, y, z + dz];
                     for fire in &d.fire {
-                        self.motion_emitters
-                            .push(crate::particle_scene::MotionEmitter::new(
+                        crate::global::particle::AddParticleObject(crate::particle_scene::MotionEmitter::new(
                                 fire, at, 1.2, now,
-                            ));
+                            ), &mut self.motion_emitters);
                     }
                     s.shake(self, now, [3, 50]);
                     self.class_sound("FIRE_EXPLOSION_CREATE");

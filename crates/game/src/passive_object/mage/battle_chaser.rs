@@ -1,10 +1,17 @@
 //! 68ADE0 CNChaser、5FBA9B CNChasersExplosion。控制席与观察席消费同一组 05 状态和 15h 创建字节。
+use crate::global::animation::IsEnd;
+use crate::global::attack::{
+    AddHitObject, SetCurrentAttackPower, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
+};
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::object::GetDirection;
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::*;
 use crate::{
     character::movement::MovementDirection,
     numeric::truncate_i32,
     particle_scene::{GraphicSource, MotionEmitter},
-    random::{interpolate_curve, interpolate_range},
+    random::interpolate_range,
 };
 
 pub(in crate::passive_object) struct ChaserDefinition {
@@ -66,7 +73,7 @@ impl CNChaser {
     }
     /// BD2FA4 写入单精度三角表，BD2E60 与 BD2E80 均先按 360 取正余数。
     pub(crate) fn angle(degrees: i32) -> (f64, f64) {
-        crate::numeric::degree_sin_cos(degrees)
+        (crate::global::math::SinTable(degrees), crate::global::math::CosTable(degrees))
     }
     /// 4FA8F0 按角色朝向把相对偏移转为实际坐标。
     fn relative(&self, [x, y, z]: [i32; 3]) -> [i32; 3] {
@@ -81,7 +88,7 @@ impl CNChaser {
         let mut delta = [0; 3];
         for (axis, half, range) in [(0, 400, 3.), (2, 70, 5.)] {
             let t = crate::animation::triangle_phase(elapsed.max(0) as u64, half)?;
-            delta[axis] = truncate_i32(interpolate_range(-range, range, t as i32, half as i32));
+            delta[axis] = GetUniformVelocity(-range, range, t as i32, half as i32);
         }
         Ok(delta)
     }
@@ -137,7 +144,7 @@ impl ChaserDefinition {
             target: EffectClip::load(a, "character/mage/effect/animation/chaser/target.ani")?,
             hits: (1..=[5, 4, 3, 2, 4][group])
                 .map(|i| {
-                    GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("character/mage/effect/particle/chaser{name}{i}.ptl"),
                     )
@@ -192,14 +199,13 @@ impl PassiveObject {
         } else {
             CNChaser::SKILLS[group]
         };
-        let s = r
-            .skills
-            .skills
-            .get(&skill)
-            .context("missing CNChaser skill")?;
-        let boosted=data.len()==3 && data[2]==1 && !bellatrix && r.resources.equipment_damage.specific.chaser();
-        ensure!(data.len()==2 || boosted,"invalid chaser skill level");
-        let rank=s.level+i32::from(boosted);
+        let s = GetSkill(&r.skills, skill).context("missing CNChaser skill")?;
+        let boosted = data.len() == 3
+            && data[2] == 1
+            && !bellatrix
+            && r.resources.equipment_damage.specific.chaser();
+        ensure!(data.len() == 2 || boosted, "invalid chaser skill level");
+        let rank = s.level + i32::from(boosted);
         let large = self.level >= 10000;
         let ratio = f32::from(u16::from_le_bytes(data[..2].try_into()?)) * 0.01;
         let scale = ratio
@@ -211,19 +217,22 @@ impl PassiveObject {
                 1.
             };
         let life = if bellatrix {
-            s.static_data(4, Some(m))
+            GetIntData(s, 4, Some(m))
         } else {
-            s.level_data(0, rank, Some(m))
+            GetLevelData(s, 0, rank, Some(m))
         };
         let a = self.attack.as_mut().context("missing CNChaser ATK")?;
-        a.damage = s.damage_data(if bellatrix { 11 } else { 1 },rank,true,Some(m)) as f32
-            * if large { 2. } else { 1. }
-            * ratio;
-        let mut lv = |i| s.level_data(i, rank, Some(m));
+        SetCurrentAttackPower(
+            a,
+            s.damage_data(if bellatrix { 11 } else { 1 }, rank, true, Some(m)) as f32
+                * if large { 2. } else { 1. }
+                * ratio,
+        );
+        let mut lv = |i| GetLevelData(s, i, rank, Some(m));
         match group {
             0 | 2 | 3 => {
-                a.push_aside = lv(2);
-                a.lift_up = lv(3);
+                SetCurrentAttacknBackForce(a, lv(2));
+                SetCurrentAttacknUpForce(a, lv(3));
             }
             1 => {
                 let slow = a
@@ -249,7 +258,7 @@ impl PassiveObject {
             buff: false,
             consumed: false,
             owner: r.position(),
-            right: r.resources.facing == MovementDirection::Right,
+            right: GetDirection(&r.resources) == MovementDirection::Right,
             target: None,
             unpublished: Vec::new(),
             origin: [0; 3],
@@ -424,9 +433,10 @@ impl PassiveObject {
                         .any(|t| t.candidate.key == Key::Character(id))
                 {
                     self.history.reset_for_attack();
-                    self.history
-                        .objects
-                        .insert(crate::combat::hit_history::HitHistory::party_target(id));
+                    AddHitObject(
+                        &mut self.history,
+                        crate::combat::hit_history::HitHistory::party_target(id),
+                    );
                 }
                 self.class_sound(
                     [
@@ -468,8 +478,7 @@ impl PassiveObject {
         self.chaser_motion(&d, Some(3), now)?;
         let position = self.position();
         for hit in &d.hits {
-            self.motion_emitters
-                .push(MotionEmitter::new(hit, position, scale, now));
+            crate::global::particle::AddParticleObject(MotionEmitter::new(hit, position, scale, now), &mut self.motion_emitters);
         }
         Ok(())
     }
@@ -518,7 +527,7 @@ impl PassiveObject {
         if let Some(scale) = self.mage_chaser_explosion.take()
             && let factory::Class::CNChasersExplosion(clip) = &self.definition.class
         {
-            let mut fx = clip.independent(now, self.position(), self.motion.right)?;
+            let mut fx = clip.CreateDrawOnlyObject(now, self.position(), self.motion.right)?;
             fx.scale = scale;
             effects.push(fx);
         }
@@ -532,16 +541,14 @@ impl PassiveObject {
         let elapsed = now.wrapping_sub(c.start).max(0);
         let dt = now.wrapping_sub(c.previous).max(0);
         c.previous = now;
-        let ended = self.animation.as_ref().is_some_and(|a| a.finished);
+        let ended = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         let curve = |from: [i32; 3], to: [i32; 3], t: i32, max: i32, slow: bool| {
             std::array::from_fn(|i| {
-                truncate_i32(interpolate_curve(
-                    from[i] as f32,
+                GetAccel(from[i] as f32,
                     to[i] as f32,
                     t,
                     max,
-                    slow,
-                )) as f32
+                    slow) as f32
             })
         };
         match c.phase {
@@ -569,9 +576,9 @@ impl PassiveObject {
                 let [x, y, z] = t.candidate.position;
                 let goal = [x, y, z + t.height / 2];
                 if !self.remote
-                    && crate::character::equipment_effects::object_distance(
+                    && crate::global::motion::GetDistanceObject(
                         self.motion.position.map(|v| v as i32),
-                        goal,
+                        goal, false,
                     ) > 480
                 {
                     self.return_chaser(now)?;
@@ -579,8 +586,8 @@ impl PassiveObject {
                 }
                 if !c.launched {
                     c.launched = true;
-                    effects.push(d.start.independent(c.start, c.origin, true)?);
-                    let mut mark = d.target.independent(c.start, goal, true)?;
+                    effects.push(d.start.CreateDrawOnlyObject(c.start, c.origin, true)?);
+                    let mut mark = d.target.CreateDrawOnlyObject(c.start, goal, true)?;
                     mark.follow_target = c.target;
                     mark.follow_offset = Some([0, 1, t.height / 2]);
                     effects.push(mark);
@@ -643,13 +650,8 @@ impl PassiveObject {
                     let t = elapsed.saturating_sub(first);
                     (
                         angle.wrapping_add(elapsed.wrapping_mul(360) / period),
-                        truncate_i32(interpolate_range(distance as f32, 0., t, end - first)),
-                        truncate_i32(interpolate_range(
-                            height as f32,
-                            gather as f32,
-                            t,
-                            end - first,
-                        )),
+                        GetUniformVelocity(distance as f32, 0., t, end - first),
+                        GetUniformVelocity(height as f32, gather as f32, t, end - first),
                     )
                 };
                 let (sn, cs) = CNChaser::angle(angle);

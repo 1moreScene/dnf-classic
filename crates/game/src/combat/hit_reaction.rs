@@ -1,4 +1,6 @@
 //! 原 4BE410、4C9960 的公共受击选择与硬直计算；职业只提供资源和阶段帧。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager, SetCurrentAttackeHitStunTime};
+use crate::global::attack::GetCurrentAttackeDamageAct;
 use crate::{attack::AttackInfo, numeric::truncate_i32};
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, character::WeaponHitInfo, parameter::EtcParameterDocument};
@@ -139,12 +141,13 @@ impl CharacterHitInfo {
             attack.blood = self.blood;
         }
         if attack.hit_integer == -1 {
-            attack.hit_integer = self.pause_ms;
+            SetCurrentAttackeHitStunTime(attack, self.pause_ms);
         }
-        if f64::from(attack.hit_scale).abs() * f64::from(f32::EPSILON)
-            >= (f64::from(attack.hit_scale) + 1.).abs()
+        let rate = GetAttackInfoHitDelayRateDamager(attack);
+        if f64::from(rate).abs() * f64::from(f32::EPSILON)
+            >= (f64::from(rate) + 1.).abs()
         {
-            attack.hit_scale = self.scale;
+            SetAttackInfoHitDelayRateDamager(attack, self.scale);
         }
     }
 }
@@ -158,7 +161,7 @@ pub fn living_character_reaction(
         (0..=3).contains(&attack.damage_reaction),
         "unknown damage reaction"
     );
-    Ok(match attack.damage_reaction {
+    Ok(match GetCurrentAttackeDamageAct(attack) {
         0 => None,
         1 | 3 => Some(airborne_or_down),
         2 => Some(true),

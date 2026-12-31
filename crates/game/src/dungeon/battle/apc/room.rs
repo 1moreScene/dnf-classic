@@ -1,4 +1,5 @@
 //! 550997..550A1B 按直接来源移交随行 APC，区分地图友军与装备召唤。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::character::{
     action_entry::ActionEntryRequest, equipment_effects::summon::Summons, state::CharacterState,
@@ -85,7 +86,7 @@ impl Battle {
                     || a.expired(now)
                 {
                     ids.remove(&old);
-                    if a.summoned.is_some() && a.player.runtime.controlling {
+                    if a.summoned.is_some() && IsMyControlObject(&a.player.runtime) {
                         self.summons
                             .removed
                             .push(ObjectMessage::Destroy([APC_NETWORK, uid]).message()?);

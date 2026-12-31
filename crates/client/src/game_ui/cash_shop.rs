@@ -1,4 +1,5 @@
 //! A6E81A 进入赛丽亚商城，使用 NewCashShop 的货号顺序及 EQU 价格，不发送本地报价。
+use crate::global::window::SetEnableControl;
 use super::{GameUi, avatar_ability::option_name, item_inventory::item_icon, mail::editor, window};
 use crate::{
     assets::Assets,
@@ -100,7 +101,7 @@ fn button(
         )?,
         assets,
     )?;
-    scene.set_disabled(id, disabled)
+    SetEnableControl(scene, id, !(disabled))
 }
 
 /// EBF5F0 的八个商品位，菜单起点由 A8A5D8 和 A8A5E2 给出。
@@ -174,7 +175,7 @@ fn combo(
             .collect(),
     )?;
     scene.set_text(id, prompt, font)?;
-    scene.set_disabled(id, empty)
+    SetEnableControl(scene, id, !(empty))
 }
 
 /// 按字体实测长度裁剪并对齐卡片、金额与页码。
@@ -755,7 +756,7 @@ impl GameUi {
                     )?,
                     assets,
                 )?;
-                scene.set_disabled(id, disabled || unavailable)?;
+                SetEnableControl(scene, id, !(disabled || unavailable))?;
             }
         }
         if let Some(order) = &w.order {

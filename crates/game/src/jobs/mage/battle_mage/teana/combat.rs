@@ -1,4 +1,6 @@
 //! 73714D 标记实际命中的受体，743C77 在横扫动作离开时逐一提交爆炸。
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower};
 use super::*;
 use crate::{
     action::{Candidate, Key, Kind, Subject},
@@ -49,7 +51,7 @@ fn payload(target: Target, [x, y, z]: [i32; 3]) -> [u8; 37] {
     data[17] = 1;
     let hit = CNTemporaryHitData {
         target,
-        contact: CollisionBox::from_bounds([x, y, z, 0, 0, 0]),
+        contact: crate::global::attack::GetBoundRect(x, y, z),
         reaction: true,
     };
     data[18..36].copy_from_slice(&hit.encode());
@@ -63,7 +65,7 @@ fn spawn(
     world: &mut ObjectWorld,
     p: StationaryObjectPacket<37>,
 ) -> Result<()> {
-    let binding = (!r.controlling).then_some((p.identity[0], Some(p.identity[1])));
+    let binding = (!IsMyControlObject(r)).then_some((p.identity[0], Some(p.identity[1])));
     let id = world.stationary_with_binding(
         ObjectSpawn {
             definition: t.explosion.clone(),
@@ -80,8 +82,8 @@ fn spawn(
         .iter_mut()
         .find(|o| o.id == id)
         .context("missing Bellatrix explosion")?;
-    o.apply_creator_data(&p.data, r.controlling)?;
-    if r.controlling && p.owner.is_some() {
+    o.apply_creator_data(&p.data, IsMyControlObject(r))?;
+    if IsMyControlObject(r) && p.owner.is_some() {
         o.stationary_creation = Some(Box::new(StationaryCreation::Additional(
             StationaryObjectPacket {
                 owner: p.owner,
@@ -125,10 +127,10 @@ impl Swing {
         if self.marked.contains_key(&id) {
             return Ok(false);
         }
-        let mut spark = t.spark.independent(
+        let mut spark = t.spark.CreateDrawOnlyObject(
             r.resources.now_ms,
             [pos[0], pos[1] + 1, pos[2] + height / 2],
-            r.resources.facing == MovementDirection::Right,
+            GetDirection(&r.resources) == MovementDirection::Right,
         )?;
         spark.follow_offset = Some([0, 1, height / 2]);
         spark.follow_target = Some(id);
@@ -146,7 +148,7 @@ impl Swing {
         m: &mut SkillModifierChain,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if !r.controlling || self.pending.is_empty() {
+        if !IsMyControlObject(r) || self.pending.is_empty() {
             return Ok(());
         }
         for (target, (fallback, h)) in std::mem::take(&mut self.pending) {
@@ -169,8 +171,8 @@ impl Swing {
                     owner: r.network_identity,
                     identity: [u16::MAX; 2],
                     index: EXPLOSION,
-                    parameter: r.skills.skills[&TEANA].fixed_damage(15, Some(m)),
-                    direction: (r.resources.facing == MovementDirection::Right).into(),
+                    parameter: GetPower(&r.skills.skills[&TEANA], 15, Some(m)),
+                    direction: (GetDirection(&r.resources) == MovementDirection::Right).into(),
                     position: position.map(|v| v as i16),
                     data: payload(target, position),
                 },
@@ -193,10 +195,10 @@ impl Teana {
             && let Some(t) = &self.loaded
         {
             let [x, _, z] = bounds.center();
-            world.effects.push(t.hit.independent(
+            world.effects.push(t.hit.CreateDrawOnlyObject(
                 r.resources.now_ms,
                 [x, pos[1], z],
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
             )?);
         }
         Ok(())
@@ -212,11 +214,11 @@ impl Teana {
         if stage > 0 {
             let skill = &r.skills.skills[&GROOVE];
             let column = i32::from(stage - 1) * 2;
-            let changes = [(0, column), (27, column + 1)].map(|(kind, col)| ChangeStatus {
+            let changes = [(0, column), (27, column + 1)].map(|(kind, col)| crate::global::status::CreateChangeStatus(
                 kind,
-                percent: false,
-                value: skill.level_data(col, skill.level, Some(m)) as f32,
-            });
+                false,
+                GetLevelData(skill, col, skill.level, Some(m)) as f32,
+            ));
             r.common_skills
                 .linked_changes
                 .insert(GROOVE, changes.into());
@@ -234,7 +236,7 @@ impl Teana {
         if learned(r, GROOVE) {
             let skill = &r.skills.skills[&GROOVE];
             for col in 0..6 {
-                if count < skill.static_data(col, Some(m)) {
+                if count < GetIntData(skill, col, Some(m)) {
                     break;
                 }
                 stage += 1;
@@ -262,8 +264,8 @@ impl PlayerCharacter {
     pub(crate) fn teana_hit(&mut self, id: Target, pos: [i32; 3], height: i32) -> Result<()> {
         let r = &mut self.runtime;
         if !active(r)
-            || !r.controlling
-            || r.action.state.job::<MageState>() != Some(MageState::BellatrixSwing)
+            || !IsMyControlObject(r)
+            || GetState(&r.action).job::<MageState>() != Some(MageState::BellatrixSwing)
             || r.network_identity == Some(id)
             || !self.objects.action_scene().is_empty()
                 && target_candidate(&self.objects, r, id).is_none()
@@ -297,13 +299,13 @@ impl PlayerCharacter {
         let r = &mut self.runtime;
         let [a, b, c, d] = p.data;
         let id = [u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d])];
-        if r.controlling
+        if IsMyControlObject(r)
             || !active(r)
             || r.hp.dead
             || r.network_identity != Some(p.identity)
             || p.skill != TEANA as u8
             || p.identity == id
-            || r.action.state.job::<MageState>() != Some(MageState::BellatrixSwing)
+            || GetState(&r.action).job::<MageState>() != Some(MageState::BellatrixSwing)
         {
             return Ok(false);
         }
@@ -342,7 +344,7 @@ impl PlayerCharacter {
         };
         let t = &mut mage.teana;
         let target = CNTemporaryHitData::decode(&p.data[18..36])?.target;
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -359,8 +361,11 @@ impl PlayerCharacter {
             || !t.swing.pending.contains_key(&target)
             || p.data != payload(target, p.position.map(i32::from))
             || p.parameter
-                != r.skills.skills[&TEANA]
-                    .fixed_damage(15, Some(&mut self.skill_environment.modifier))
+                != GetPower(
+                    &r.skills.skills[&TEANA],
+                    15,
+                    Some(&mut self.skill_environment.modifier),
+                )
             || !self
                 .objects
                 .permits_creation(p.owner.map(Key::Character), u32::from(EXPLOSION))
@@ -386,7 +391,7 @@ impl PlayerCharacter {
         let Some(mage) = &mut self.mage else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || Some(p.identity) != r.network_identity
             || p.skill != GROOVE as u8

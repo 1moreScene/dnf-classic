@@ -1,19 +1,30 @@
 //! 六职业共用的角色构造、控制和通知接收。
+use crate::global::animation::{CreateAnimation, CurrentAnimationProc, GetCurrentAnimation, IsEnd, ProcAnimation, Rewind};
+use crate::global::attack::SetCustomDamageType;
+use crate::global::effects::{EndDrawCastGauge, flashScreen};
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{
+    GetDirection, GetObjectTime, GetObjectWeight, GetState, GetXPos, GetYPos, GetZPos,
+    IsMyControlObject, getGrowType, getJob,
+};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 mod context;
 mod fighter_projectiles;
 mod fighter_strikes;
 mod nen_aura;
 mod revival;
+mod skill_effect;
+pub use skill_effect::dispatch_character_effect;
 pub use context::{ContextCommand, ContextSkills, ShortcutStatus};
 
 use crate::combat::target_kind::TargetKind;
-use super::basic::{BasicJob, LaunchPhase};
-use super::gunner::at_ranger_sonic::AirRaid;
-use super::melee::{Melee, MeleeMotion};
+use super::{BasicJob, basic::LaunchPhase};
+use super::gunner::Gunner;
+use super::melee::MeleeEnd;
 use super::swordman::{
-    CNSwordman, SwordmanComboContext,
+    SwordmanComboContext,
     state::{SwordmanAttackState, SwordmanState},
-    upper_slash::{UpperSlashAnimation, UpperSlashEnvironment, UpperSlashState},
 };
 use crate::{
     animation::{AnimationClip, CNRDAnimation},
@@ -27,7 +38,6 @@ use crate::{
         player_skill_environment::PlayerSkillEnvironment,
         runtime::{CharacterRuntime, RuntimeDefinition},
         runtime_resources::RuntimeAttributes,
-        skill_availability::SkillAvailabilityContext,
         skill_control::PlayerSkillControl,
         skill_use::{SkillShortcut, SkillUseOptions, SkillUseState},
         state::{CharacterState, PauseKind},
@@ -36,8 +46,8 @@ use crate::{
     jobs::CharacterJob,
     physics::GravityParameters,
     skill::{
-        CNRDSkill, CoolTimeRequest, SkillDataSource, SkillDataTables, SkillModifierChain,
-        SkillModifierSlot, SkillValueModifier, commands::SkillCommandBindings,
+        CNRDSkill, CoolTimeRequest, SkillDataTables, SkillModifierChain,
+        SkillModifierSlot,
     },
     world::CNRDMap,
 };
@@ -65,10 +75,31 @@ pub struct EffectAnimation {
     pub scale: f32,
 }
 impl EffectAnimation {
+    /// A275 6FD8D0 → ADB0B0 按已选实例解除挂接。职业缓存仍拥有实例及播放进度。
+    #[allow(non_snake_case)]
+    pub(super) fn removeLayerAnimation(&mut self) {
+        self.attached = false;
+    }
+
+    /// 附层独立推进，先提取本次声音，只有声明结束即撤下的实例才解除挂接。
+    fn advance_attached(&mut self, now_ms: i32, play: impl FnOnce(&str)) -> Result<()> {
+        if !self.attached {
+            return Ok(());
+        }
+        ProcAnimation(&mut self.animation, now_ms)?;
+        if let Some(tag) = self.animation.take_frame_sound() {
+            play(tag);
+        }
+        if IsEnd(&self.animation) && self.animation.detach_on_finish {
+            self.removeLayerAnimation();
+        }
+        Ok(())
+    }
+
     /// 4C9216..4C9250 只向 +104 末参为真的在场附层通知新速度，沿用当前进度。
     pub(super) fn inherit_speed(&mut self, r: &CharacterRuntime) -> Result<()> {
         if self.attached {
-            self.animation.change_speed(r.resources.animation_percent, r.resources.now_ms)?;
+            self.animation.setSpeedRate(r.resources.animation_percent, r.resources.now_ms)?;
         }
         Ok(())
     }
@@ -157,9 +188,34 @@ pub struct PlayerEffects {
     pub body: crate::character::action_effects::ActionEffects,
 }
 impl PlayerEffects {
+    /// A781 的角色状态附层。只为本次动作新建实例，随主体当前速度起播，不改动缓存附层。
+    #[allow(non_snake_case)]
+    pub(in crate::jobs) fn AddStateLayerAnimation(
+        &mut self,
+        r: &CharacterRuntime,
+        layer: i32,
+        clip: &crate::passive_object::EffectClip,
+        offset: [i32; 2],
+    ) -> Result<()> {
+        let mut effect = EffectAnimation {
+            variation: None,
+            ground: false,
+            alpha: None,
+            layer,
+            path: clip.path.into(),
+            animation: clip.start(r.resources.now_ms)?,
+            attached: true,
+            offset,
+            scale: 1.,
+        };
+        effect.inherit_speed(r)?;
+        self.animations.push(effect);
+        Ok(())
+    }
+
     /// 600F60 的第二个参数决定是否检查视口。保留全屏闪光的真实发生点，画面外不会抑制全屏分支。
     pub(crate) fn flash_screen(&mut self, check_view: bool, flash: crate::character::action_effects::FlashScreen) {
-        if check_view { self.flashes.push(flash); } else { self.screen_flashes.push(flash); }
+        if check_view { crate::global::effects::addFlashScreen(&mut self.flashes, flash); } else { crate::global::effects::addFlashScreen(&mut self.screen_flashes, flash); }
     }
 
     /// 652870 跳到闪屏的最后一段，或按 +64(0) 直接注销。保留同帧其他来源的实例。
@@ -167,11 +223,7 @@ impl PlayerEffects {
         let Some(i) = self.screen_flashes.iter().position(|f| f.origin==src.origin && f.start==src.start
             && f.spans==src.spans && f.layer==src.layer && f.rgba==src.rgba && f.effect==src.effect) else {return};
         if let Some(now)=fade {
-            if now.wrapping_sub(src.start) < src.spans[0]+src.spans[1] {
-                let f=&mut self.screen_flashes[i];
-                f.start=now;
-                f.spans=[0,0,src.spans[2]];
-            }
+            self.screen_flashes[i].fadeOut(now);
         } else {self.screen_flashes.remove(i);}
     }
 
@@ -232,13 +284,13 @@ impl PlayerEffects {
         full:Option<bool>,offset:[i32;2])->Result<()> {
         r.resources.stop_sound_group(17);
         let group = &mut self.animations[start..start + 4];
-        for e in &mut *group { e.attached = false; }
+        for e in &mut *group { e.removeLayerAnimation(); }
         let Some(full) = full else {return Ok(())};
         let index = usize::from(full) * 2;
         for e in &mut group[index..index + 2] {
-            e.animation.restart(r.resources.now_ms)?;
+            Rewind(&mut e.animation, r.resources.now_ms)?;
             e.animation.set_speed(100.)?;
-            e.animation.advance(r.resources.now_ms)?;
+            ProcAnimation(&mut e.animation, r.resources.now_ms)?;
             e.attached = true;
             e.offset = offset;
             e.scale = 1.;
@@ -279,7 +331,7 @@ impl PlayerEffects {
     /// 离开状态时同时解除提前打断和仍在循环的图层。
     pub(crate) fn clear_phase(&mut self) {
         for (i, layer) in self.animations.iter_mut().enumerate().skip(self.melee_start) {
-            if !self.persistent_slots.contains(&i) { layer.attached = false; }
+            if !self.persistent_slots.contains(&i) { layer.removeLayerAnimation(); }
         }
     }
     /// 使用角色的动画速度和当前时钟重启所选图层。
@@ -294,70 +346,15 @@ impl PlayerEffects {
         for e in layers {
             e.offset = offset;
             e.scale = scale;
-            e.animation.restart(now)?;
+            Rewind(&mut e.animation, now)?;
             e.animation.set_speed(r.resources.animation_percent)?;
             e.animation.seek_elapsed(elapsed, now)?;
-            e.animation.advance(now)?;
-            e.attached = !e.animation.finished;
+            ProcAnimation(&mut e.animation, now)?;
+            e.attached = !IsEnd(&e.animation);
         }
         Ok(())
     }
 }
-struct EffectEnvironment<'a> {
-    effects: &'a mut PlayerEffects,
-    motions: &'a mut crate::character::motion_player::CharacterMotionPlayer,
-    modifier: &'a mut SkillModifierChain,
-    now_ms: i32,
-    animation_percent: f32,
-}
-impl SkillValueModifier for EffectEnvironment<'_> {
-    /// 攻击等级列和其它技能值共用所有者的实际修正链。
-    fn modify(&mut self, value: i32, index: i32, source: SkillDataSource, skill: i32) -> i32 {
-        self.modifier.modify(value, index, source, skill)
-    }
-}
-impl UpperSlashEnvironment for EffectEnvironment<'_> {
-    /// 两份原缓存 ANI 同时保留自己的缩放状态。
-    fn set_effect_scale(&mut self, animation: UpperSlashAnimation, scale: f32) -> Result<()> {
-        self.effects.animations[match animation {
-            UpperSlashAnimation::First => 0,
-            UpperSlashAnimation::Second => 1,
-        }]
-        .scale = scale;
-        Ok(())
-    }
-    /// +2FC 的第二个参数是覆盖类别，独立于 +2DE0 的一次性防御。
-    fn set_super_armor(&mut self, enabled: bool, parameter: bool) -> Result<()> {
-        self.motions
-            .set_damage_type_override(enabled.then_some(i16::from(parameter)), self.now_ms)
-    }
-    /// 原 attach 重置并启动同一缓存实例，末项一继承角色动画速度。
-    fn attach_first_effect(&mut self, offset: [i32; 2]) -> Result<()> {
-        let first = &mut self.effects.animations[0];
-        first.attached = true;
-        first.offset = offset;
-        first.animation.restart(self.now_ms)?;
-        first
-            .animation
-            .change_speed(self.animation_percent, self.now_ms)?;
-        first.animation.advance(self.now_ms)?;
-        Ok(())
-    }
-    /// 缓存结束位独立于当前是否仍在附加列表。
-    fn first_effect_finished(&self) -> bool {
-        self.effects.animations[0].animation.finished
-    }
-    /// 移除不销毁缓存，下次上挑继续使用同一个实例。
-    fn remove_effect(&mut self, animation: UpperSlashAnimation) -> Result<()> {
-        self.effects.animations[match animation {
-            UpperSlashAnimation::First => 0,
-            UpperSlashAnimation::Second => 1,
-        }]
-        .attached = false;
-        Ok(())
-    }
-}
-
 pub use crate::character::charge::SkillHold;
 
 /// 完整属性重算后的当前值处理。限时上限附加必须在重算前保存比例。
@@ -399,25 +396,8 @@ pub struct PlayerCharacter {
     pub(crate) crusader_awakening: Option<Box<super::priest::crusader::awakening::Awakening>>,
     pub(in crate::jobs) priest_apparition: Option<super::priest::monk::apparition::Apparition>,
     pub(crate) will_driver: Option<super::priest::will_driver::WillDriver>,
-    pub(in crate::jobs) random_shoot: Option<super::gunner::at_ranger_dance::RandomShoot>,
-    pub(crate) desperado: Option<super::gunner::ranger_awakening::Desperado>,
-    ranger_hawk: Option<super::gunner::ranger_hawk::RangerHawk>,
-    pub(crate) ranger_rapid: Option<super::gunner::ranger_rapid::Rapid>,
     pub(in crate::jobs) gunner: Option<super::gunner::Gunner>,
-    pub(in crate::jobs) tactical: Option<super::gunner::spitfire_tactical::Tactical>,
-    pub(crate) at_mechanic: Option<Box<super::at_gunner::at_mechanic::AtMechanic>>,
-    pub(crate) mechanic_awakening: Option<Box<super::gunner::mechanic::awakening::Awakening>>,
-    pub(crate) mechanic_air: Option<super::gunner::mechanic::air::Air>,
-    pub(crate) gseries: Option<Box<super::gunner::mechanic::gseries::GSeries>>,
-    pub(crate) ordnance: Option<super::gunner::ordnance::Ordnance>,
-    pub(super) emp_storm: Option<super::at_gunner::at_spitfire::EmpStorm>,
-    pub(in crate::jobs) spitfire_squad: Option<super::gunner::spitfire_squad::Squad>,
-    pub(in crate::jobs) satellite: Option<super::gunner::launcher_satellite::Satellite>,
-    pub(super) at_launcher: Option<super::at_gunner::at_launcher::AncientTrigger>,
-    heavy: Option<super::gunner::heavy::Heavy>,
-    twin: Option<Box<super::at_gunner::at_ranger::TwinGunblade>>,
-    veiled_cut: Option<Box<super::at_gunner::at_ranger_cut::VeiledCut>>,
-    punisher: Option<super::gunner::punisher::Punisher>,
+    pub(crate) gunner_actions: super::gunner::Actions,
     gunner_hold: Option<(crate::character::grab::Grab, [i32; 3])>,
     /// 9447B5 受体尾回调发生时刻，下一次同步受体位置时交给当前拘束。
     held_impact: Option<i32>,
@@ -425,21 +405,14 @@ pub struct PlayerCharacter {
     pub(crate) fighter_illusions: super::fighter::illusion::Pending,
     profession: Profession,
     skill_list: String,
-    upper_attack: u32,
-    melee: Option<MeleeMotion>,
+    launch_attack: u32,
     weapon: WeaponSubType,
 }
 enum Profession {
     Swordman(Box<Swordman>),
     Basic(BasicJob),
 }
-pub struct Swordman {
-    pub defense: super::swordman::defense::SwordmanDefense,
-    job: CNSwordman,
-    techniques: super::swordman::techniques::Techniques,
-    attack_state: SwordmanAttackState,
-    upper_slash: Option<UpperSlashState>,
-}
+pub use super::swordman::Swordman;
 impl Profession {
     /// 职业刷新只修改本实例的输入集合。
     fn refresh(&self, r: &mut CharacterRuntime) -> Result<()> {
@@ -453,7 +426,9 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     /// 6E0699 寸拳只将有效伤害目标登记到命中表。
     fn body_checks_defense(&self) -> bool {
         use super::fighter::FighterState;
-        self.fighter.is_some() && self.runtime.action.state.job::<FighterState>() == Some(FighterState::ClosePunch)
+        self.fighter.is_some()
+            && GetState(&self.runtime.action).job::<FighterState>()
+                == Some(FighterState::ClosePunch)
     }
     /// 73975C 只在本体命中活动对象时比较死亡位。
     fn body_life_event(&mut self,stage:crate::combat::hit_receive::HitCallback,target:[u16;2],position:[i32;3],dead:bool,stuck:bool,controlled:bool)->Result<()> {
@@ -481,14 +456,8 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         // 6E0D7D 对 STUCK 也更新闪电之舞的目标顺序。怪物和角色在这里合流。
         if stage==HitCallback::Attacker {
             if let Some(s)=&mut self.monk {
-                s.sidewind_contact(&mut self.runtime,&mut self.skill_environment.modifier,position[0]);
-                if !stuck {
-                    s.body_hit(&self.runtime,target,position)?;
-                }
-                s.hurricane_roll_hit(&self.runtime,&mut self.objects,target,position,bounds)?;
-                if let Some(shadow)=&mut self.priest_apparition {
-                    s.pursuit(&self.runtime,&mut self.skill_environment.modifier,&mut self.objects,shadow,target,position,bounds)?;
-                }
+                s.onAttack_Monk(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects,
+                    self.priest_apparition.as_mut(), target, position, bounds, stuck)?;
             }
             self.dance_contact(target,position)?;
             if !stuck {
@@ -496,19 +465,15 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
                 if !target_controls { self.expect_priest_damage(target, bounds); }
             }
         }
-        let Some(f)=&mut self.fighter else{return Ok(())};
-        match stage {
-            HitCallback::AttackerBefore=>{
-                f.striker.before(&mut self.runtime);
-                f.suplex.holds.spike_contact_damage(&mut self.runtime,&mut self.skill_environment.modifier,target);
+        if let Some(f) = &mut self.fighter {
+            match stage {
+                HitCallback::AttackerBefore => f.onBeforeAttack_Fighter(
+                    &mut self.runtime, &mut self.skill_environment.modifier, target),
+                HitCallback::Attacker => f.onAttack_Fighter(
+                    &mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects,
+                    target, position, bounds, stuck, controller, target_controls)?,
+                _ => {}
             }
-            HitCallback::Attacker=>{
-                f.striker.adjust_distance(&mut self.runtime,position);
-                if stuck { return Ok(()); }
-                f.strikes.crash_contact(&self.runtime,&mut self.objects,bounds,position[1])?;
-                f.striker.contact(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,target,position[1],bounds,controller,target_controls)?;
-            }
-            _=>{}
         }
         Ok(())
     }
@@ -531,8 +496,9 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     /// 708125 角色和怪物共用的本体击倒出口。等级与装备取本次受体命中时的值。
     fn body_fall_arguments(&mut self, direction:crate::character::movement::MovementDirection,
         previous:Option<crate::character::state::DamagePhase>) -> Option<Vec<i32>> {
-        let raid = self.melee.as_ref()?.air_raid.as_ref()?;
-        raid.fall_arguments(&self.runtime, &mut self.skill_environment.modifier, direction, previous)
+        self.gunner.as_ref()?.melee.as_ref()?.fall_arguments(
+            &self.runtime, &mut self.skill_environment.modifier, direction, previous,
+        )
     }
     /// CNDecoy的加速与强制17从受体自己的世界输出，远端发射物仍保留原角色来源。
     fn consume_passive_attack(&mut self,object:&mut crate::passive_object::PassiveObject,source:Option<&CharacterRuntime>)->Result<()> {
@@ -593,16 +559,21 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         self.query_defense(attacker, Some(attack))
     }
     /// 946D55 同时允许剑士屏障、格斗家受击被动，后者的抽签只在控制端进行。
-    fn has_hit_appendages(&self)->bool{
-        (self.ordnance.is_some() && self.runtime.controlling && self.runtime.skills.skills.get(&42).is_some_and(|s|s.level>0))
-            || self.runtime.common_skills.barrier.is_some() || (self.fighter.is_some() && self.runtime.controlling
-            && self.runtime.skills.skills.get(&65).is_some_and(|s|s.level>0))
+    fn has_hit_appendages(&self) -> bool {
+        (self.gunner_actions.ordnance.is_some()
+            && IsMyControlObject(&self.runtime)
+            && GetSkillLevel(&self.runtime.skills, 42) > 0)
+            || self.runtime.common_skills.barrier.is_some()
+            || (self.fighter.is_some()
+                && IsMyControlObject(&self.runtime)
+                && GetSkillLevel(&self.runtime.skills, 65) > 0)
     }
     /// 946D55 在控制端与接收端分别扣一次承受次数，耗尽时同帧解除附加对象。
     fn receive_hit_appendages(&mut self, attack: &crate::attack::AttackInfo, stuck: bool) -> Result<()> {
-        if self.ordnance.is_some() { self.crisis_hit(attack)?; }
-        if self.fighter.is_some() {
-            crate::jobs::fighter::brawler::on_hit(self,attack)?;
+        match self.profession {
+            Profession::Basic(job) if job.gunner() => self.crisis_hit(attack)?,
+            Profession::Basic(BasicJob::Fighter) => super::fighter::brawler::on_hit(self, attack)?,
+            _ => {}
         }
         if self.runtime.common_skills.barrier.is_some() {
             let kind = self.runtime.hit_damage_type();
@@ -630,7 +601,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     fn before_defense(&mut self, hit: crate::combat::character_hit::DefenseHit<'_>) -> Result<()> {
         if let Some(s)=&mut self.monk {s.before_hit(&mut self.runtime,hit);}
         if self.fighter.is_some(){self.try_nen_shield(hit)?;}
-        if let Some(hawk) = &mut self.ranger_hawk {
+        if let Some(hawk) = &mut self.gunner_actions.ranger_hawk {
             hawk.before_hit(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects, hit)?;
         }
         if let Profession::Swordman(s) = &mut self.profession {
@@ -651,7 +622,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         if let Some(s)=&mut self.monk {s.after_hit();}
 
         if let Some(f)=&mut self.fighter {f.flower.shield.after_hit(&self.runtime);}
-        if let Some(hawk) = &mut self.ranger_hawk { hawk.finish_hit(); }
+        if let Some(hawk) = &mut self.gunner_actions.ranger_hawk { hawk.finish_hit(); }
         if let Profession::Swordman(s) = &mut self.profession {
             s.techniques.asura.mind_flash(&mut self.runtime, &mut self.skill_environment.modifier,
                 &mut self.effects, &self.objects, attacker)?;
@@ -666,19 +637,27 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     /// 6E0BE8 使用受击方的防御响应，6E0FE8 另检查 +310 和 4F91C0。
     fn body_status_contact(&mut self,target:&mut dyn crate::combat::character_hit::HitCharacter,bounds:crate::collision::CollisionBox,stuck:bool)->Result<()>{
         if self.crusader_attacks.is_some() && !stuck {
-            let t=target.runtime_mut();
-            if let Some(id)=t.network_identity && !t.hp.dead {
-                let grounded=t.action.state!=CharacterState::Damage && (t.floating_height>0 || t.position()[2]<=0);
-                self.crusader_impact(id,t.position(),t.height,TargetKind::HumanArmor,
-                    if grounded { Some(t.knockback_recovery()?) } else { None }, &mut t.damage)?;
+            let t = target.runtime_mut();
+            if let Some(id) = t.network_identity
+                && !t.hp.dead
+            {
+                let grounded = GetState(&t.action) != CharacterState::Damage
+                    && (t.floating_height > 0 || GetZPos(t) <= 0);
+                self.crusader_impact(
+                    id,
+                    t.position(),
+                    t.height,
+                    TargetKind::HumanArmor,
+                    if grounded {
+                        Some(t.knockback_recovery()?)
+                    } else {
+                        None
+                    },
+                    &mut t.damage,
+                )?;
             }
         }
-        if self.tactical.is_some() && !stuck{
-            let t=target.runtime();
-            if let Some(id)=t.network_identity && !t.hp.dead{
-                self.c4_contact(crate::action::Key::Character(id),t.position(),t.height,TargetKind::HumanArmor,true,bounds)?;
-            }
-        }
+        self.gunner_body_contact(|| target.runtime().body_target(), bounds, stuck)?;
         if self.tackle_active() && !stuck {
             let defense=target.defense_against(1,&self.runtime.resources.motions.attack)?;
             let t=target.runtime();
@@ -686,21 +665,43 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
                 && let Some(id)=t.network_identity {self.tackle_body(id)?;}
         }
         if self.neck_active() && !stuck {
-            let t=target.runtime_mut();
-            if let Some(id)=t.network_identity && t.can_receive_checked_hit(){
-                self.neck_contact(id,t.position(),t.height,TargetKind::HumanArmor,false,
-                    t.action.state==CharacterState::Damage || t.floating_height<=0 && t.position()[2]>0,t.resources.facing,&mut t.damage)?;
+            let t = target.runtime_mut();
+            if let Some(id) = t.network_identity
+                && t.can_receive_checked_hit()
+            {
+                self.neck_contact(
+                    id,
+                    t.position(),
+                    t.height,
+                    TargetKind::HumanArmor,
+                    false,
+                    GetState(&t.action) == CharacterState::Damage
+                        || t.floating_height <= 0 && GetZPos(t) > 0,
+                    GetDirection(&t.resources),
+                    &mut t.damage,
+                )?;
             }
         }
-        if !self.brawler_striking(){return Ok(());}
-        let defense=target.defense_against(1,&self.runtime.resources.motions.attack)?;
-        let t=target.runtime_mut();
-        let accepts=t.can_receive_checked_hit() && defense.kind!=2;
-        let x=t.position()[0];
-        self.brawler_contact(bounds,stuck,defense.damage_percent,Some(super::fighter::brawler_strikes::Contact{
-            damage:&mut t.damage,kind:crate::combat::target_kind::TargetKind::HumanArmor,
-            can_pull:true,accepts,x,facing:t.resources.facing,
-        }))
+        if !self.brawler_striking() {
+            return Ok(());
+        }
+        let defense = target.defense_against(1, &self.runtime.resources.motions.attack)?;
+        let t = target.runtime_mut();
+        let accepts = t.can_receive_checked_hit() && defense.kind != 2;
+        let x = GetXPos(t);
+        self.brawler_contact(
+            bounds,
+            stuck,
+            defense.damage_percent,
+            Some(super::fighter::brawler_strikes::Contact {
+                damage: &mut t.damage,
+                kind: crate::combat::target_kind::TargetKind::HumanArmor,
+                can_pull: true,
+                accepts,
+                x,
+                facing: GetDirection(&t.resources),
+            }),
+        )
     }
     /// 6E0323 的踏击使用实际接触点和目标脚底纵深，普通命中与 STUCK 都交付。
     fn attack_contact_point(&mut self, bounds: crate::collision::CollisionBox, y: i32) -> Result<()> {
@@ -719,24 +720,44 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         bounds: crate::collision::CollisionBox,
     ) -> Result<()> {
         // 70A563…70A68D 的 +268 主体回调。DesperadoCrash.atk 的 [damage reaction] 是 [none]。
-        if target.runtime().controlling && let Some(s)=&self.desperado
-            && let Some(lift)=s.crash_lift(&self.runtime, &mut self.skill_environment.modifier, target.runtime().position()[2])
-            && crate::character::grab::GrabCheck::IgnoreGrabFlag.contact(target,1)?
+        if IsMyControlObject(target.runtime())
+            && let Some(s) = &self.gunner_actions.desperado
+            && let Some(lift) = s.crash_lift(
+                &self.runtime,
+                &mut self.skill_environment.modifier,
+                GetZPos(target.runtime()),
+            )
+            && crate::character::grab::GrabCheck::IgnoreGrabFlag.contact(target, 1)?
         {
-            target.runtime_mut().queue.request(CharacterState::Damage,vec![4,0,0,0,lift],0,true,false);
+            AddSetStatePacketActiveObject(
+                &mut target.runtime_mut().queue,
+                CharacterState::Damage,
+                vec![4, 0, 0, 0, lift],
+                0,
+                true,
+            );
         }
-        self.mage_melee_contact(bounds,target.runtime().position(),target.runtime().network_identity)?;
-        if self.mage.is_some() && let Some(id)=target.runtime().network_identity {
-            let t=target.runtime();
-            self.chaser_character_hit(id,t.resources.facing==self.runtime.resources.facing)?;
-            self.teana_hit(id,t.position(),t.height)?;
+        self.mage_melee_contact(
+            bounds,
+            target.runtime().position(),
+            target.runtime().network_identity,
+        )?;
+        if self.mage.is_some()
+            && let Some(id) = target.runtime().network_identity
+        {
+            let t = target.runtime();
+            self.chaser_character_hit(
+                id,
+                GetDirection(&t.resources) == GetDirection(&self.runtime.resources),
+            )?;
+            self.teana_hit(id, t.position(), t.height)?;
         }
         self.record_palm_body(target)?;
         if self.probing_grab()
             && let Some(id) = target.runtime().network_identity
             // APC 的 13 由施放端发送，副本只记录试探命中的身份，仍须等同一目标的 05。
-            && (self.runtime.controlling && self.runtime.queue.pending.is_none()
-                || (!self.runtime.controlling && (self.skill_environment.modifier.ai.is_some()
+            && (IsMyControlObject(&self.runtime) && self.runtime.queue.pending.is_none()
+                || (!IsMyControlObject(&self.runtime) && (self.skill_environment.modifier.ai.is_some()
                     || target.skill_source().modifier.ai.is_some() || self.holds_until_release()
                     || self.exorcist.as_ref().is_some_and(|x|x.probing(&self.runtime)))))
         {
@@ -750,16 +771,31 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             if eligibility.contact(target,1)? {
                 let t=target.runtime();
                 if !resisted {
-                    self.grab_contact_with_state(id, bounds, t.action.state == CharacterState::Damage,
-                        t.resources.statuses.abnormal_count(), t.position(), t.resources.facing, t.resources.motions.mount_offset())?;
-                    self.observe_grab_body(id,t.position(),t.height);
-                    if self.holds_until_release() && let Some(mage) = &mut self.mage {
-                        let key = (u32::from(id[0]) << 16) | u32::from(id[1]);
+                    self.grab_contact_with_state(
+                        id,
+                        bounds,
+                        GetState(&t.action) == CharacterState::Damage,
+                        t.resources.statuses.abnormal_count(),
+                        t.position(),
+                        GetDirection(&t.resources),
+                        t.resources.motions.mount_offset(),
+                    )?;
+                    self.observe_grab_body(id, t.position(), t.height);
+                    if self.holds_until_release()
+                        && let Some(mage) = &mut self.mage
+                    {
+                        let key = crate::global::network::GetObjectId(id);
                         mage.battle.attach_spear(key, target.runtime_mut());
                     }
                 } else if t.can_receive_checked_hit() {
-                    self.grab_resisted(id,t.position(),t.resources.facing,false,bounds)?;
-                    self.observe_grab_body(id,t.position(),t.height);
+                    self.grab_resisted(
+                        id,
+                        t.position(),
+                        GetDirection(&t.resources),
+                        false,
+                        bounds,
+                    )?;
+                    self.observe_grab_body(id, t.position(), t.height);
                 }
             }
         }
@@ -783,14 +819,14 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         stuck: bool,
     ) -> Result<()> {
         // 5A67D5 读取本次 13 的 STUCK，无碰撞时没有这次回调。
-        if callback==crate::combat::hit_receive::HitCallback::Attacker && stuck && self.runtime.controlling
+        if callback==crate::combat::hit_receive::HitCallback::Attacker && stuck && IsMyControlObject(&self.runtime)
             && self.runtime.has_weapon_effect(33061) && !self.runtime.hp.dead
-            && self.runtime.action.state.job::<super::mage::MageState>()==Some(super::mage::MageState::Swing)
+            && GetState(&self.runtime.action).job::<super::mage::MageState>()==Some(super::mage::MageState::Swing)
             && self.runtime.damage.random_value()%100<5 {
             self.runtime.request_hp(0,true)?;
         }
         if callback==crate::combat::hit_receive::HitCallback::Attacker
-            && let Some(melee)=&mut self.melee {
+            && let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut()) {
             melee.hit(&mut self.runtime,&mut self.skill_environment.modifier,stuck)?;
         }
         if callback==crate::combat::hit_receive::HitCallback::Attacker
@@ -805,13 +841,13 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         if callback == crate::combat::hit_receive::HitCallback::Attacker
             && !stuck
             && matches!(self.profession, Profession::Basic(BasicJob::Mage))
-            && self.runtime.action.state == CharacterState::DashAttack
+            && GetState(&self.runtime.action) == CharacterState::DashAttack
         {
             self.runtime.resources.play("WZ_DASH_HIT");
             self.mage_dash_hit = true;
         }
         if callback == crate::combat::hit_receive::HitCallback::TargetAfter {
-            if self.runtime.action.state == CharacterState::Down {
+            if GetState(&self.runtime.action) == CharacterState::Down {
                 self.held_impact = Some(self.runtime.resources.now_ms);
             }
             self.effects.body.receive_hit(&self.runtime);
@@ -871,7 +907,7 @@ impl PlayerCharacter {
         if self.crusader_attacks.is_some() && let Some(h)=self.objects.instances.iter().find_map(|o|o.spear_hold(id)) {
             return Some(Some(h));
         }
-        if self.heavy.is_some() && let Some(h)=self.objects.instances.iter().find_map(|o|o.extruder_hold(id)) {return Some(Some(h));}
+        if self.gunner_actions.heavy.is_some() && let Some(h)=self.objects.instances.iter().find_map(|o|o.extruder_hold(id)) {return Some(Some(h));}
         if let Some(mage)=&self.mage {
             if self.objects.instances.iter().any(|o|o.holds_collider_target(id,self.runtime.resources.now_ms)){return Some(None);}
             return mage.broom.hold(&self.runtime,id).map(Some);
@@ -901,8 +937,8 @@ impl PlayerCharacter {
     /// 施放、追加操作和持续按住共用角色实例，同一帧只查询一次蓄力阶段。
     fn shortcut_action(&mut self, id: i32, hold: Option<SkillHold>) -> SkillShortcut {
         let r = &self.runtime;
-        let Some(skill) = r.skills.skills.get(&id) else { return SkillShortcut::Disabled };
-        if !r.controlling || r.hp.dead || r.movement.pause_kind == PauseKind::Full
+        let Some(skill) = GetSkill(&r.skills, id) else { return SkillShortcut::Disabled };
+        if !IsMyControlObject(r) || r.hp.dead || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
             || !r.accepts_shortcuts() || skill.level <= 0
             || skill.data.skill_type != crate::skill::SkillType::Active
         {
@@ -913,16 +949,16 @@ impl PlayerCharacter {
             return SkillShortcut::InputOnly;
         }
         // 凡是再次走 56B360 的输入都服从同一允许位，快捷栏不能绕过角色的接续帧。
-        if !skill.enabled_for_state {
+        if !skill.IsCommandEnable() {
             return SkillShortcut::Disabled;
         }
         if self.priest_awakening.is_some() && id == super::priest::monk::awakening::PUNCH
-            && r.action.state == super::priest::monk::awakening::state()
+            && GetState(&r.action) == super::priest::monk::awakening::state()
         {
             return SkillShortcut::InputOnly;
         }
         // 703920、722D1B 触屏预览与输入都在已满时关闭新的设置，不中断本次蓄力。
-        if self.ordnance.as_ref().is_some_and(|o|o.robots>=30)
+        if self.gunner_actions.ordnance.as_ref().is_some_and(|o|o.robots>=30)
             && super::gunner::mechanic::robots::SET_SKILLS.contains(&id) {
             return SkillShortcut::Disabled;
         }
@@ -932,62 +968,77 @@ impl PlayerCharacter {
         }
         if self.monk.as_ref().is_some_and(|s|s.continuation(r,id)) {return SkillShortcut::InputOnly;}
         // 726C34 缺少原机体时，桌面和触屏预览与实际 +78C 入口共用同一项检查。
-        if id == 96 && self.skill_environment.job == 5
-            && (self.at_mechanic.is_none() || !super::gunner::mechanic::gseries::can_start_g0(self)) {
+        if id == 96
+            && getJob(&self.skill_environment) == 5
+            && (self.gunner_actions.at_mechanic.is_none() || !super::gunner::mechanic::gseries::can_start_g0(self))
+        {
             return SkillShortcut::Disabled;
         }
-        if let Some(mode)=self.gseries.as_ref().and_then(|g|g.shortcut(id,r.resources.now_ms,&self.objects)){return mode;}
-        if let Some(t) = &self.twin && let Some(action) = t.shortcut(r, id) {
+        if let Some(mode)=self.gunner_actions.gseries.as_ref().and_then(|g|g.shortcut(id,r.resources.now_ms,&self.objects)){return mode;}
+        if let Some(t) = &self.gunner_actions.twin && let Some(action) = t.shortcut(r, id) {
             return action;
         }
         // 72842B 登炮后再次匹配只增加连按次数，不检查首次施放的冷却和材料。
-        if id == super::at_gunner::at_launcher::SKILL && r.action.state == super::at_gunner::at_launcher::state()
-            && let Some(cannon) = &self.at_launcher {
-            return if cannon.firing(&self.objects) { SkillShortcut::InputOnly } else { SkillShortcut::Disabled };
-        }
-        // 723B68 已经存在队伍时 56B360 只提交集中火力，触控与桌面共用同一允许位。
-        if id == super::gunner::spitfire_squad::ROSE
-            && self.spitfire_squad.is_some() && self.objects.black_rose_available()
+        if id == super::at_gunner::at_launcher::SKILL
+            && GetState(&r.action) == super::at_gunner::at_launcher::state()
+            && let Some(cannon) = &self.gunner_actions.at_launcher
         {
-            return SkillShortcut::InputOnly;
-        }
-        // 724133…72420C 已装填时只查 +3930 间隔，不再调用 +78C。空仓才走装填消耗。
-        if self.ordnance.is_some()
-            && let Some(slot) = super::gunner::ordnance::GRENADE_SKILLS.iter().position(|&v| v == id)
-            && r.skill_effects.grenades[slot].0 > 0
-        {
-            return if r.skill_effects.grenade_ready(id, r.elapsed_ms()) {
+            return if cannon.firing(&self.objects) {
                 SkillShortcut::InputOnly
             } else {
                 SkillShortcut::Disabled
             };
         }
-        if id==77 && self.tactical.as_ref().is_some_and(|t|t.c4.active){
-            return SkillShortcut::Use(crate::character::skill_use::SkillUseOptions::NO_COST);
-        }
-        if id==78 && let Some(t)=&self.tactical && t.niel.scope.is_some(){
-            return if self.objects.instances.iter().any(|o|!o.dead && Some(o.id)==t.niel.scope && o.scope_ready(r.resources.now_ms)){
-                SkillShortcut::InputOnly
-            }else{SkillShortcut::Disabled};
-        }
-        if id==51 && self.ranger_hawk.is_some() && r.action.state==super::gunner::ranger_hawk::double::state() {
+        // 723B68 已经存在队伍时 56B360 只提交集中火力，触控与桌面共用同一允许位。
+        if id == super::gunner::spitfire_squad::ROSE
+            && self.gunner_actions.spitfire_squad.is_some() && self.objects.black_rose_available()
+        {
             return SkillShortcut::InputOnly;
         }
-        if id == 64 && let Some(s) = &self.desperado {
+        // 724133…72420C 已装填时只查 +3930 间隔，不再调用 +78C。空仓才走装填消耗。
+        if self.gunner_actions.ordnance.is_some()
+            && let Some(load) = r.skill_effects.getSkillLoad(id)
+            && load.getRemainLoadNumber() > 0
+        {
+            return if !load.isCooling(GetObjectTime(r)) {
+                SkillShortcut::InputOnly
+            } else {
+                SkillShortcut::Disabled
+            };
+        }
+        if let Some(t) = self.gunner.as_ref().and_then(Gunner::tactical)
+            && let Some(shortcut) = t.shortcut(id, r.resources.now_ms, &self.objects)
+        {
+            return shortcut;
+        }
+        if id == 51
+            && self.gunner_actions.ranger_hawk.is_some()
+            && GetState(&r.action) == super::gunner::ranger_hawk::double::state()
+        {
+            return SkillShortcut::InputOnly;
+        }
+        if id == 64 && let Some(s) = &self.gunner_actions.desperado {
             if s.can_repeat() { return SkillShortcut::InputOnly; }
             if r.resources.gunner_weapon == Some(crate::character::weapon::GunnerWeapon::HandCannon) {
                 return SkillShortcut::Disabled;
             }
         }
-        if id==15 && let Some(rapid)=&self.ranger_rapid && rapid.walking() {
+        if id==15 && let Some(rapid)=&self.gunner_actions.ranger_rapid && rapid.walking() {
             return SkillShortcut::InputOnly;
         }
-        if id==72 && self.gunner.is_some() && let Some(kind)=r.resources.gunner_weapon
-            && skill.static_data(4+i32::from(kind),Some(&mut self.skill_environment.modifier))<=0 {
+        if id == 72
+            && self.gunner.is_some()
+            && let Some(kind) = r.resources.gunner_weapon
+            && GetIntData(
+                skill,
+                4 + i32::from(kind),
+                Some(&mut self.skill_environment.modifier),
+            ) <= 0
+        {
             return SkillShortcut::Disabled;
         }
-        if id == 9 && self.random_shoot.as_ref().is_some_and(|d| d.active())
-            || id == 12 && self.heavy.as_ref().is_some_and(|h| h.firing_gatling())
+        if id == 9 && self.gunner_actions.random_shoot.as_ref().is_some_and(|d| d.active())
+            || id == 12 && self.gunner_actions.heavy.as_ref().is_some_and(|h| h.firing_gatling())
             || r.personal_cast().is_some_and(|cast| cast.skill == id)
         {
             return SkillShortcut::InputOnly;
@@ -1038,11 +1089,21 @@ impl PlayerCharacter {
         if let Some(x) = &self.exorcist && let Some(hold) = x.hold(&self.runtime, id) {
             return Some(hold);
         }
-        if id==77 && let Some(t)=&self.tactical{return Some(t.c4.hold(&self.runtime,&self.objects));}
-        if id==73 && let Some(g)=&self.gunner {return g.cannon_hold(&self.runtime);}
-        if matches!(self.skill_environment.job,2|5) && id==53 {return self.napalm_hold();}
+        if let Some(t) = self.gunner.as_ref().and_then(Gunner::tactical)
+            && let Some(hold) = t.hold(id, &self.runtime, &self.objects)
+        {
+            return Some(hold);
+        }
+        if id == 73
+            && let Some(g) = &self.gunner
+        {
+            return g.cannon_hold(&self.runtime);
+        }
+        if matches!(getJob(&self.skill_environment), 2 | 5) && id == 53 {
+            return self.napalm_hold();
+        }
         let r = &self.runtime;
-        if id == 3 && r.common_skills.active(100) && let Some(t) = &self.twin {
+        if id == 3 && r.common_skills.active(100) && let Some(t) = &self.gunner_actions.twin {
             return Some(t.hold(r));
         }
         if let Some(f)=&self.fighter && id==18 {return Some(f.suplex.holds.spire_hold(r));}
@@ -1052,17 +1113,23 @@ impl PlayerCharacter {
         if let Some(f) = &self.fighter && id == 12 {
             return f.projectiles.skill_hold(r);
         }
-        if matches!(self.skill_environment.job, 2 | 5) && id==50 {
-            return Some(super::gunner::mechanic::commands::Commands::hold(r,&mut self.skill_environment.modifier));
+        if matches!(getJob(&self.skill_environment), 2 | 5) && id == 50 {
+            return Some(super::gunner::mechanic::commands::Commands::hold(
+                r,
+                &mut self.skill_environment.modifier,
+            ));
         }
-        if let Some(o) = &self.ordnance && id == 28 && matches!(self.skill_environment.job, 2 | 5) {
-            return Some(o.mechanic.hold(r,&mut self.skill_environment.modifier));
+        if let Some(o) = &self.gunner_actions.ordnance
+            && id == 28
+            && matches!(getJob(&self.skill_environment), 2 | 5)
+        {
+            return Some(o.mechanic.hold(r, &mut self.skill_environment.modifier));
         }
-        if let Some(h) = &self.heavy && let Some(hold) = h.skill_hold(r, id) {
+        if let Some(h) = &self.gunner_actions.heavy && let Some(hold) = h.skill_hold(r, id) {
             return Some(hold);
         }
         if id == super::common::QUICK {
-            return Some(if r.action.state == CharacterState::QuickStanding {
+            return Some(if GetState(&r.action) == CharacterState::QuickStanding {
                 SkillHold::active(
                     crate::character::charge::ChargeTime::elapsed(&r.resources),
                     r.common_skills.quick_standing_limit(),
@@ -1084,7 +1151,7 @@ impl PlayerCharacter {
         }
         if id == super::priest::will_driver::SKILL && self.will_driver.is_some() {
             return Some(SkillHold {
-                active: r.action.state == super::priest::will_driver::state(),
+                active: GetState(&r.action) == super::priest::will_driver::state(),
                 progress: 0.,
             });
         }
@@ -1094,7 +1161,7 @@ impl PlayerCharacter {
     /// 5AC550 同帧多个施放者先共用目标快照，完成扫描后再交付位移。
     pub(crate) fn collect_pulls(&mut self, now: i32, actors: &[crate::character::pull::PullActor],
         output: &mut Vec<([u16; 2], [i32; 2])>) {
-        if self.at_launcher.is_some() {
+        if self.gunner_actions.at_launcher.is_some() {
             for o in &mut self.objects.instances {
                 if !o.dead && o.definition.index == 22270 { o.ancient_pulls(now, actors, output); }
             }
@@ -1103,10 +1170,14 @@ impl PlayerCharacter {
         if let Some(p)=self.monk.as_mut().and_then(|s|s.pull.as_mut())
             && let Some(a)=actors.iter().find(|a|Some(a.point.identity)==self.runtime.network_identity) {
             // 5ABE35 有方向标志的实例随当前面向投影到世界坐标，不能累计取反。
-            let local=p.offset[0];
-            if self.runtime.resources.facing==crate::character::movement::MovementDirection::Left {p.offset[0]=-local;}
-            p.advance(now,a.point,actors,output);
-            p.offset[0]=local;
+            let local = p.offset[0];
+            if GetDirection(&self.runtime.resources)
+                == crate::character::movement::MovementDirection::Left
+            {
+                p.offset[0] = -local;
+            }
+            p.advance(now, a.point, actors, output);
+            p.offset[0] = local;
         }
         if self.crusader_attacks.is_some() {
             self.objects.collect_deflect_pulls(now,actors,output);
@@ -1149,21 +1220,14 @@ impl PlayerCharacter {
             || self.runtime.has_baekho()
             || self.runtime.fountain_aura().is_some()
             || self.robotics(self.runtime.resources.now_ms).is_some()
-            || self.crusader_awakening.is_some() && self.runtime.skills.skills.get(&86).is_some_and(|s|s.level>0)
-            || self.satellite.is_some() && self.runtime.skills.skills.get(&65).is_some_and(|s| s.level > 0)
-            || (self.mage.is_some() && self.runtime.skills.skills.get(&48).is_some_and(|s|s.level>0))
+            || self.crusader_awakening.is_some() && GetSkillLevel(&self.runtime.skills, 86) > 0
+            || self.gunner_actions.satellite.is_some() && GetSkillLevel(&self.runtime.skills, 65) > 0
+            || (self.mage.is_some() && GetSkillLevel(&self.runtime.skills, 48) > 0)
             || self.runtime.common_skills.active(super::swordman::buff::DOT_AREA)
-            || self.mechanic_awakening.is_some() && self.objects.instances.iter().any(|o|
-                !o.dead && o.definition.index==u32::from(super::gunner::mechanic::awakening::OBJECT))
-            || self.objects.object_auras().next().is_some()
-            || self.objects.instances.iter().any(|o|!o.dead && (o.rasa_binding().is_some() || o.c4_target().is_some()))
+            || self.gunner.as_ref().is_some_and(|g| g.needs_robotics(&self.objects))
+            || self.objects.has_object_auras()
             || (matches!(self.profession, Profession::Swordman(_))
-                && self
-                    .runtime
-                    .skills
-                    .skills
-                    .get(&89)
-                    .is_some_and(|s| s.level > 0))
+                && GetSkillLevel(&self.runtime.skills, 89) > 0)
     }
 
     /// 以本帧的施法者身份和队伍为准。接收端只投影能力，不额外发送命中或扣血。
@@ -1174,7 +1238,7 @@ impl PlayerCharacter {
         actors: &[crate::character::equipment_effects::AuraActor],
         changes: &mut crate::character::equipment_effects::AuraChanges,
     ) {
-        if let Some(s) = &mut self.satellite {
+        if let Some(s) = &mut self.gunner_actions.satellite {
             s.scan(&self.runtime, &mut self.skill_environment, now, owner, actors, changes);
         }
         super::priest::crusader::fountain(&mut self.runtime, now, owner, actors, changes);
@@ -1189,7 +1253,7 @@ impl PlayerCharacter {
             s.techniques.scan_swamp(now, owner, actors, changes);
             super::swordman::techniques::asura::scan_dot_area(&mut self.runtime, now, owner, actors, changes);
             s.techniques.dark_aura.advance(
-                self.runtime.skills.skills.get(&89),
+                GetSkill(&self.runtime.skills, 89),
                 &mut self.skill_environment,
                 now,
                 owner,
@@ -1203,7 +1267,7 @@ impl PlayerCharacter {
         anyhow::ensure!(divisor>0,"invalid revival divisor");
         let runtime=&mut self.runtime;
         // 4CA0D0 的死亡动作会暂停主体并同时关闭攻击和受击。
-        if runtime.action.state == crate::character::state::CharacterState::Dead {
+        if GetState(&runtime.action) == crate::character::state::CharacterState::Dead {
             runtime.resources.motions.set_paused(false, runtime.resources.now_ms)?;
             runtime.attack_enabled = true;
             runtime.hit_enabled = true;
@@ -1280,7 +1344,7 @@ impl PlayerCharacter {
         equipment: &[crate::character::character_entry::SkillLevelAdjustment],
     ) -> Result<()> {
         let paths = numbered_paths(&archive.read(&self.skill_list)?)?;
-        let job = self.skill_environment.job.try_into()?;
+        let job = getJob(&self.skill_environment).try_into()?;
         let mut loaded = Vec::new();
         for &index in self.runtime.skills.skills.keys() {
             let path = paths
@@ -1309,7 +1373,7 @@ impl PlayerCharacter {
             skill.data = data;
         }
         self.runtime.skills.recalculate_levels(
-            self.skill_environment.job,
+            getJob(&self.skill_environment),
             &self.skill_environment.skill_maximum_levels,
             equipment,
             &self.runtime.character.temporary_skill_levels,
@@ -1319,10 +1383,17 @@ impl PlayerCharacter {
             super::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
         }
         if self.gunner.is_some() {
-            super::gunner::ammo::load(archive, &mut self.runtime, &mut self.effects, self.skill_environment.job == 5)?;
-            if self.skill_environment.job == 5 && self.twin.is_none()
-                && self.runtime.skills.skills.get(&100).is_some_and(|s| s.level > 0) {
-                self.twin = Some(Box::new(super::at_gunner::at_ranger::TwinGunblade::load(
+            super::gunner::ammo::load(
+                archive,
+                &mut self.runtime,
+                &mut self.effects,
+                getJob(&self.skill_environment) == 5,
+            )?;
+            if getJob(&self.skill_environment) == 5
+                && self.gunner_actions.twin.is_none()
+                && GetSkillLevel(&self.runtime.skills, 100) > 0
+            {
+                self.gunner_actions.twin = Some(Box::new(super::at_gunner::at_ranger::TwinGunblade::load(
                     archive, &mut self.runtime, &mut self.effects)?));
             }
         }
@@ -1339,31 +1410,19 @@ impl PlayerCharacter {
 
     /// B1C906、434EB5 在交战和本人复活时调用 4E0950。仅对已学技能启动正值及关联冷却。
     pub fn pvp_start_cool_times(&mut self, now_ms: i32) -> Result<()> {
-        let skills = &mut self.runtime.skills;
-        for index in skills.skills.keys().copied().collect::<Vec<_>>() {
-            let s = &skills.skills[&index];
-            let duration = s.start_cool_time_ms(-1);
-            if s.level > 0 && duration > 0 {
-                skills.start_cool_time(
-                    index,
-                    CoolTimeRequest {
-                        level: -1,
-                        multiplier: 1.,
-                        duration_override_ms: Some(duration),
-                        now_ms,
-                    },
-                    None,
-                )?;
-            }
-        }
-        Ok(())
+        crate::global::skill::SetStartCoolTime(&mut self.runtime.skills, now_ms)
     }
 
     /// 本地怪物直击没有对等收包，只有存在按命中抽样的技能时才构造接触通知。
     pub(crate) fn needs_defense_seed(&self, stuck: bool) -> bool {
-        self.runtime.controlling && matches!(self.profession, Profession::Swordman(_))
-            && ((!stuck && self.runtime.common_skills.active(super::swordman::buff::AUTO_GUARD))
-                || self.runtime.skills.skills.get(&7).is_some_and(|s| s.level > 0))
+        IsMyControlObject(&self.runtime)
+            && matches!(self.profession, Profession::Swordman(_))
+            && ((!stuck
+                && self
+                    .runtime
+                    .common_skills
+                    .active(super::swordman::buff::AUTO_GUARD))
+                || GetSkillLevel(&self.runtime.skills, 7) > 0)
     }
 
     /// 944C42 经原 +27C 分派给实际攻击角色，使用本次伤害报告对应的技能资料。
@@ -1377,7 +1436,8 @@ impl PlayerCharacter {
     }
 
     /// IRDCharacter 虚表 +644 → 4DCBD0。角色创建和换装时已按当前武器核对 CHR 下标。
-    pub fn weapon_sub_type(&self) -> i32 {
+    #[allow(non_snake_case)]
+    pub fn getWeaponSubType(&self) -> i32 {
         self.weapon.native_code()
     }
 
@@ -1399,7 +1459,7 @@ impl PlayerCharacter {
 
     /// 1A 的职业效果先在控制端执行，同一段只发一次。
     pub(crate) fn take_swordman_effect(&mut self) -> Option<dnf_protocol::peer::SkillEffectPacket<1>> {
-        if let Some(h) = &mut self.heavy { return h.notification.take(); }
+        if let Some(h) = &mut self.gunner_actions.heavy { return h.notification.take(); }
         let Profession::Swordman(s) = &mut self.profession else { return None };
         s.techniques.illusion.notification.take()
     }
@@ -1427,9 +1487,16 @@ impl PlayerCharacter {
     }
 
     /// 77EAF0 只返回仍在蓄血且尚未开始终结动作的角色。
-    pub fn absorbing_blood(&self)->bool {
-        !self.runtime.hp.dead && self.runtime.common_skills.meter.as_ref().is_some_and(|m|m.skill==85)
-            && self.runtime.action.state.job::<SwordmanState>()!=Some(SwordmanState::HellbenterFinish)
+    pub fn absorbing_blood(&self) -> bool {
+        !self.runtime.hp.dead
+            && self
+                .runtime
+                .common_skills
+                .meter
+                .as_ref()
+                .is_some_and(|m| m.skill == 85)
+            && GetState(&self.runtime.action).job::<SwordmanState>()
+                != Some(SwordmanState::HellbenterFinish)
     }
 
     /// 5C69B0 只为出血目标计时，已结束的目标会在同一扫描移除。
@@ -1465,8 +1532,12 @@ impl PlayerCharacter {
     /// 63A0C0 只有本机控制的怖拉修本体击杀会触发，沼泽、同主其他物件和补充伤害不重复发球。
     pub fn object_kill(&mut self, attacker: [u16; 2], position: [i32; 3], height: i32) {
         use crate::combat::character_hit::HitCharacter;
-        if self.runtime.controlling && let Some(o) = self.objects.instances.iter()
-            .find(|o| o.local_identity() == attacker)
+        if IsMyControlObject(&self.runtime)
+            && let Some(o) = self
+                .objects
+                .instances
+                .iter()
+                .find(|o| o.local_identity() == attacker)
         {
             self.object_defeated_target(o.definition.index as u32, position, height);
         }
@@ -1488,30 +1559,46 @@ impl PlayerCharacter {
         false
     }
 
+    /// 945D8B 空载荷交给实际受体职业。不同职业共享的技能号不能互相解释。
+    pub fn receive_empty_skill_effect(&mut self, p: dnf_protocol::peer::SkillEffectPacket<0>) -> Result<bool> {
+        match self.profession {
+            Profession::Basic(BasicJob::Gunner | BasicJob::AtGunner) => self.receive_gunner_effect(p),
+            Profession::Basic(BasicJob::Fighter) => self.receive_fighter_effect(p),
+            Profession::Basic(BasicJob::Priest) => Ok(self.receive_fighting_aura(p)),
+            _ => Ok(false),
+        }
+    }
+
+    /// 两字节的调整速度等通知有独立的接收条件。不能将相同编号的空通知送入此处。
+    pub fn receive_word_skill_effect(&mut self, p: dnf_protocol::peer::SkillEffectPacket<2>) -> Result<bool> {
+        match self.profession {
+            Profession::Basic(BasicJob::Fighter) => self.receive_fighter_speed(p),
+            Profession::Basic(BasicJob::Mage) => self.receive_mage_effect(p),
+            _ => Ok(false),
+        }
+    }
+
     /// 1A 由实际角色接收，职业入口根据当前状态、技能和阶段检查附加字节。
-    pub fn receive_skill_effect(&mut self,p:dnf_protocol::peer::SkillEffectPacket<1>)->Result<bool>{
-        if p.skill == 100 && let Some(t) = &mut self.twin { return t.receive_effect(&self.runtime, p); }
-        if self.skill_environment.job == 5 && i32::from(p.skill) == super::gunner::at_launcher_overheat::OVERHEAT {
-            return Ok(self.receive_overheat_effect(p));
-        }
-        if self.mage.is_some() && p.skill==84 {return self.receive_combo_mastery(p);}
-        if let Some(mage)=&mut self.mage && p.skill==91 {
-            return mage.broom.receive(&mut self.runtime,self.weapon,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,p);
-        }
-        if self.mage.is_some() && p.skill==97 {return Ok(super::mage::witch::receive_candy(&mut self.runtime,p));}
-        if self.fighter.is_some() && p.skill==72{return self.receive_nen_shield(p);}
-        if let Some(h) = &mut self.heavy {
-            if self.runtime.controlling || self.runtime.hp.dead || Some(p.identity) != self.runtime.network_identity
-                || p.skill != 12 { return Ok(false); }
-            return h.receive_direction(&mut self.runtime, &mut self.effects, p.data[0]);
+    pub fn receive_skill_effect(
+        &mut self,
+        p: dnf_protocol::peer::SkillEffectPacket<1>,
+    ) -> Result<bool> {
+        match self.profession {
+            Profession::Basic(job) if job.gunner() => return self.onChangeSkillEffect_Gunner(p),
+            Profession::Basic(BasicJob::Mage) => return self.onChangeSkillEffect_Mage(p),
+            Profession::Basic(BasicJob::Fighter) if i32::from(p.skill) == super::fighter::nen_flower::NEN_SHIELD => return self.receive_nen_shield(p),
+            _ => {}
         }
         if let Profession::Swordman(s) = &mut self.profession {
-            if self.runtime.controlling || self.runtime.hp.dead || Some(p.identity) != self.runtime.network_identity {
+            if IsMyControlObject(&self.runtime)
+                || self.runtime.hp.dead
+                || Some(p.identity) != self.runtime.network_identity
+            {
                 return Ok(false);
             }
             return s.techniques.illusion.receive_effect(&mut self.runtime, p);
         }
-        if self.runtime.controlling || self.runtime.hp.dead || Some(p.identity)!=self.runtime.network_identity
+        if IsMyControlObject(&self.runtime) || self.runtime.hp.dead || Some(p.identity)!=self.runtime.network_identity
             || i32::from(p.skill)!=super::priest::will_driver::SKILL || p.data[0]>1 {return Ok(false);}
         let Some(s)=&mut self.will_driver else{return Ok(false)};
         s.effect(&mut self.runtime,&mut self.objects,&mut self.skill_environment,p.data[0]==1)
@@ -1519,7 +1606,7 @@ impl PlayerCharacter {
 
     /// 离屏观察端复用本房 15 的去重记录，创建和销毁若同帧到达仍能验证实际接收。
     pub fn received_twin_objects(&self) -> impl Iterator<Item=(u16,[u16;2])> + '_ {
-        self.twin.iter().flat_map(|t| t.seen.iter().map(|(id, index)| (*index,*id)))
+        self.gunner_actions.twin.iter().flat_map(|t| t.seen.iter().map(|(id, index)| (*index,*id)))
     }
 
     /// 15 定点技能物件只接受发送席位的空闲编号，具体附加数据由职业验证。
@@ -1528,27 +1615,13 @@ impl PlayerCharacter {
             || self.objects.instances.iter().any(|o|o.peer_id==Some(p.identity)) {
             return Ok(false);
         }
-        if p.index==super::gunner::ranger_hawk::double::INDEX && let Some(hawk)=&mut self.ranger_hawk {
-            return hawk.double.receive(&self.runtime,&mut self.skill_environment.modifier,&mut self.objects,p,now,self.particles.quality as usize);
-        }
-        if matches!(p.index, 22273..=22277) && let Some(t) = &mut self.twin {
-            return t.receive(&self.runtime, &mut self.skill_environment.modifier, &mut self.objects, p, now);
-        }
-        if matches!(p.index, 22263..=22268) && let Some(cut) = &mut self.veiled_cut {
-            return cut.receive(&self.runtime, &mut self.skill_environment.modifier, &mut self.objects, p, now);
-        }
-        if let Some(t)=&mut self.tactical && matches!(p.index,22242..=22246) {
-            return t.receive(&self.runtime,&mut self.skill_environment.modifier,&mut self.objects,p,now);
-        }
-        if matches!(p.index, 22269 | 22271 | 22272) && let Some(a) = &mut self.at_mechanic {
-            return a.receive(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects, &mut self.effects, p, now);
-        }
-        if p.index == super::gunner::mechanic::awakening::OBJECT && let Some(a) = &mut self.mechanic_awakening {
-            return a.receive(&self.runtime, &mut self.skill_environment.modifier, &mut self.objects, p, now);
+        if matches!(self.profession, Profession::Basic(job) if job.gunner()) {
+            return self.gunner_actions.receive_stationary(&mut self.runtime, &mut self.gunner, &mut self.objects,
+                &mut self.effects, &mut self.skill_environment.modifier, p, now, self.particles.quality);
         }
         if let Some(f) = &mut self.fighter {
             if p.index==48028 && N==4 {
-                if self.runtime.controlling || self.runtime.hp.dead || p.owner.is_none() || p.owner!=self.runtime.network_identity
+                if IsMyControlObject(&self.runtime) || self.runtime.hp.dead || p.owner.is_none() || p.owner!=self.runtime.network_identity
                     || p.direction!=dnf_protocol::peer::ObjectDirection::Neutral {return Ok(false);}
                 let Some(&damage)=f.grappler.bodies.get(&(p.parameter as u32)) else{return Ok(false)};
                 if p.data.as_slice()!=damage.to_le_bytes(){return Ok(false);}
@@ -1608,14 +1681,14 @@ impl PlayerCharacter {
     }
     /// 944F0D 接收枪炮师运动块或预警。附加区仅由持有原技能资源的角色核验。
     pub fn receive_launcher_bomb(&mut self, body: &[u8], seat: u8) -> Result<bool> {
-        let Some(heavy) = &mut self.heavy else { return Ok(false) };
+        let Some(heavy) = &mut self.gunner_actions.heavy else { return Ok(false) };
         heavy.receive_bomb(&self.runtime, &mut self.objects, body, seat)
     }
     /// 944F0D 的法师完整 PTL 入口保留变速、重力与角度，不经直线投射物缩减编码。
     pub fn receive_mage_moving(&mut self,p:dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,seat:u8,_now:i32)->Result<bool> {
         let Some(mage)=&self.mage else{return Ok(false)};
         if matches!(p.index,23018|30552){
-            if self.runtime.controlling {return Ok(false)}
+            if IsMyControlObject(&self.runtime) {return Ok(false)}
             return mage.support.receive_moving(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,p,seat);
         }
         if p.index==23066 {return mage.devices.receive_moving(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,p,seat);}
@@ -1651,27 +1724,39 @@ impl PlayerCharacter {
     }
     /// 94500B 卫星射线按是否附带命中率变化读取不同长度的附加区。
     pub fn receive_satellite(&mut self, body: &[u8], seat: u8) -> Result<bool> {
-        let Some(s) = &mut self.satellite else { return Ok(false) };
+        let Some(s) = &mut self.gunner_actions.satellite else { return Ok(false) };
         let (p, data) = dnf_protocol::peer::StationaryObjectPacket::<0>::decode_stationary_data(body)?;
         s.receive(&self.runtime, &mut self.objects, p, data, seat)
     }
 
     /// 724684、665FB0 的附加区为六个 WORD，接收方还会核对来源与当前动作。
     pub fn receive_extruder(&mut self, p: dnf_protocol::peer::StationaryObjectPacket<12>, seat:u8)->Result<bool>{
-        let Some(h)=&mut self.heavy else {return Ok(false)};
+        let Some(h)=&mut self.gunner_actions.heavy else {return Ok(false)};
         h.receive_flame(&self.runtime, &mut self.skill_environment.modifier, &mut self.objects, &p, seat)
     }
     /// 94500B 普通定点创建共用身份校验，载荷由实际职业和当前动作解释。
-    pub fn receive_gunner_stationary(&mut self, p: dnf_protocol::peer::StationaryObjectPacket<0>, seat: u8) -> Result<bool> {
-        if self.runtime.controlling || p.owner != self.runtime.network_identity || p.owner.is_none()
-            || p.identity[0] != dnf_protocol::peer::passive_network(seat) || p.identity[1] == u16::MAX
-            || self.objects.instances.iter().any(|o| o.network_identity() == Some(p.identity)) {
+    pub fn receive_gunner_stationary(
+        &mut self,
+        p: dnf_protocol::peer::StationaryObjectPacket<0>,
+        seat: u8,
+    ) -> Result<bool> {
+        if IsMyControlObject(&self.runtime)
+            || p.owner != self.runtime.network_identity
+            || p.owner.is_none()
+            || p.identity[0] != dnf_protocol::peer::passive_network(seat)
+            || p.identity[1] == u16::MAX
+            || self
+                .objects
+                .instances
+                .iter()
+                .any(|o| o.network_identity() == Some(p.identity))
+        {
             return Ok(false);
         }
-        if p.index == 22207 && let Some(t) = &mut self.punisher {
+        if p.index == 22207 && let Some(t) = &mut self.gunner_actions.punisher {
             return t.receive_shock(&self.runtime, &mut self.skill_environment.modifier, &mut self.objects, p);
         }
-        if matches!(p.index, 22017 | 22201 | 22204) && let Some(h) = &mut self.heavy {
+        if matches!(p.index, 22017 | 22201 | 22204) && let Some(h) = &mut self.gunner_actions.heavy {
             return h.receive_flame(&self.runtime, &mut self.skill_environment.modifier, &mut self.objects, &p, seat);
         }
         Ok(false)
@@ -1681,7 +1766,7 @@ impl PlayerCharacter {
     pub fn receive_mage_stationary<const N:usize>(&mut self,p:dnf_protocol::peer::StationaryObjectPacket<N>,seat:u8,_now:i32)->Result<bool> {
         let Some(mage)=&mut self.mage else{return Ok(false)};
         if matches!((p.index,N),(30550,27)|(30551,21)|(48011,25)) || (p.index==48012 && N==41 && p.data[..2]==23019u16.to_le_bytes()) {
-            if self.runtime.controlling {return Ok(false)}
+            if IsMyControlObject(&self.runtime) {return Ok(false)}
             return mage.support.receive(&self.runtime,&mut self.objects,&mut self.skill_environment.modifier,p,seat);
         }
         if p.index==48012 {return mage.storm.receive_warning(&self.runtime,&mage.spells,&mut self.objects,&mut self.skill_environment.modifier,p,seat);}
@@ -1754,7 +1839,7 @@ impl PlayerCharacter {
         if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<18>::decode_body(body)
             && p.index==23025 {return self.receive_mage_stationary(p,seat,now);}
         if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<22>::decode_body(body) {
-            if p.index!=23026 || p.owner!=self.runtime.network_identity || self.runtime.controlling {return Ok(false);}
+            if p.index!=23026 || p.owner!=self.runtime.network_identity || IsMyControlObject(&self.runtime) {return Ok(false);}
             return self.objects.receive_frost_explosion(p,dnf_protocol::peer::passive_network(seat),now);
         }
         if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<2>::decode_body(body) {
@@ -1766,7 +1851,7 @@ impl PlayerCharacter {
         }
         if let Ok(p)=dnf_protocol::peer::StationaryObjectPacket::<4>::decode_body(body) {
             if p.index==23028 {return self.receive_mage_stationary(p,seat,now);}
-            if p.index != 23016 || self.runtime.controlling || p.owner != self.runtime.network_identity {
+            if p.index != 23016 || IsMyControlObject(&self.runtime) || p.owner != self.runtime.network_identity {
                 return Ok(false);
             }
             return self.objects.receive_mage_explosion(p,dnf_protocol::peer::passive_network(seat),now);
@@ -1800,7 +1885,7 @@ impl PlayerCharacter {
     }
     /// 技能效果通知 1A 只启动走射的延时发射，不创建接收端本地弹体。
     pub fn receive_walk_shoot(&mut self,p:dnf_protocol::peer::SkillEffectPacket<0>)->bool {
-        let (Some(rapid),Some(gun))=(&mut self.ranger_rapid,&self.gunner) else{return false};
+        let (Some(rapid),Some(gun))=(&mut self.gunner_actions.ranger_rapid,&self.gunner) else{return false};
         rapid.receive_effect(&self.runtime,gun,&mut self.skill_environment.modifier,p)
     }
     /// 70F795 的 15 保留 PTL 的落地方式。与普通装备投射物共用完整运动资料，不接受其它席位或第二发。
@@ -1809,8 +1894,8 @@ impl PlayerCharacter {
         p: dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,
         seat: u8,
     ) -> Result<bool> {
-        let Some(h) = &self.heavy else { return Ok(false) };
-        if self.runtime.controlling || self.runtime.network_identity != Some(p.owner) || p.index != 22203
+        let Some(h) = &self.gunner_actions.heavy else { return Ok(false) };
+        if IsMyControlObject(&self.runtime) || self.runtime.network_identity != Some(p.owner) || p.index != 22203
             || p.identity[0] != dnf_protocol::peer::passive_network(seat) || p.identity[1] == u16::MAX
             || !h.steyr.pending.load(std::sync::atomic::Ordering::Relaxed)
             || self.objects.instances.iter().any(|o| o.network_identity() == Some(p.identity))
@@ -1829,14 +1914,14 @@ impl PlayerCharacter {
     ) -> Result<bool> {
         use crate::passive_object::ObjectFactory;
         let Some(gun) = &self.gunner else { return Ok(false) };
-        if self.runtime.controlling || self.runtime.network_identity != Some(p.owner) || !gun.supports(p.index) {
+        if IsMyControlObject(&self.runtime) || self.runtime.network_identity != Some(p.owner) || !gun.supports(p.index) {
             return Ok(false);
         }
-        if let Some(dance) = &self.random_shoot && dance.active() {
+        if let Some(dance) = &self.gunner_actions.random_shoot && dance.active() {
             return dance.permits_origin(&self.runtime, &mut self.skill_environment.modifier, map, p.motion.position);
         }
-        let walking = self.ranger_rapid.as_ref().and_then(|s| s.walking_skill(&self.runtime));
-        if walking == Some(64) && !self.desperado.as_ref().is_some_and(|s| s.can_repeat()) {
+        let walking = self.gunner_actions.ranger_rapid.as_ref().and_then(|s| s.walking_skill(&self.runtime));
+        if walking == Some(64) && !self.gunner_actions.desperado.as_ref().is_some_and(|s| s.can_repeat()) {
             return Ok(false);
         }
         Ok(gun.permits_muzzle_origin(&self.runtime, map, p, walking.is_some()))
@@ -1845,26 +1930,26 @@ impl PlayerCharacter {
     /// 接收已登记的被动对象发射器。
     pub fn receive_passive(&mut self, p: dnf_protocol::peer::PassiveObjectPacket) -> Result<()> {
         use crate::passive_object::ObjectFactory;
-        if let (Some(t), Some(gun)) = (&mut self.punisher, &self.gunner)
+        if let (Some(t), Some(gun)) = (&mut self.gunner_actions.punisher, &self.gunner)
             && t.shot_target().is_some() && gun.supports(p.index) {
             return t.receive_bullet(&mut self.runtime, &mut self.objects, &mut self.skill_environment.modifier, gun, p);
         }
-        if let (Some(dance), Some(gun)) = (&mut self.random_shoot, &self.gunner)
+        if let (Some(dance), Some(gun)) = (&mut self.gunner_actions.random_shoot, &self.gunner)
             && dance.active() && gun.supports(p.index) {
             return dance.receive(&mut self.runtime, &mut self.objects, &mut self.skill_environment.modifier, gun, p);
         }
-        if let (Some(s), Some(gun)) = (&mut self.desperado, &self.gunner)
+        if let (Some(s), Some(gun)) = (&mut self.gunner_actions.desperado, &self.gunner)
             && gun.supports(p.index) && s.receive(&mut self.runtime, &mut self.objects,
                 &mut self.skill_environment.modifier, gun, &p)? {
             return Ok(());
         }
-        if let (Some(rapid),Some(gun))=(&mut self.ranger_rapid,&self.gunner) && gun.supports(p.index)
+        if let (Some(rapid),Some(gun))=(&mut self.gunner_actions.ranger_rapid,&self.gunner) && gun.supports(p.index)
             && rapid.receive(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,gun,&p)? {
             return Ok(())
         }
         let factories = [
             self.gunner.as_ref().map(|f| f as &dyn ObjectFactory),
-            self.heavy.as_ref().map(|f| f as &dyn ObjectFactory),
+            self.gunner_actions.heavy.as_ref().map(|f| f as &dyn ObjectFactory),
             self.missile.as_ref().map(|f| f as &dyn ObjectFactory),
         ];
         factories
@@ -1881,22 +1966,22 @@ impl PlayerCharacter {
     }
     /// 74E9A0 星弹在创建前瞄准。杰克爆弹、冰霜雪人则由场上的物件请求本帧敌方几何。
     pub fn set_projectile_targets(&mut self, battle:&crate::dungeon::battle::Battle) {
-        if self.ranger_rapid.as_ref().is_some_and(|v|v.walking()) {
+        if self.gunner_actions.ranger_rapid.as_ref().is_some_and(|v|v.walking()) {
             let targets=battle.projectile_targets(self);
             if let Some(gun)=&mut self.gunner {gun.rapid.targets=targets;}
             return;
         }
-        if self.at_mechanic.as_ref().is_some_and(|a| a.aiming()) {
+        if self.gunner_actions.at_mechanic.as_ref().is_some_and(|a| a.aiming()) {
             let targets = battle.g0_targets(self);
-            self.at_mechanic.as_mut().unwrap().targets = targets;
+            self.gunner_actions.at_mechanic.as_mut().unwrap().targets = targets;
         }
         if self.gunner.as_ref().is_some_and(|g|g.aiming_cannon()){
             let targets=battle.projectile_targets(self);
             self.gunner.as_mut().unwrap().cannon.targets=targets;
         }
-        if self.heavy.as_ref().is_some_and(|h| h.steyr_aim()) {
+        if self.gunner_actions.heavy.as_ref().is_some_and(|h| h.steyr_aim()) {
             let targets=battle.projectile_targets(self);
-            self.heavy.as_mut().unwrap().steyr.targets=targets;
+            self.gunner_actions.heavy.as_mut().unwrap().steyr.targets=targets;
         }
         if self.missile.is_none() { return; }
         let preparing = self.runtime.casting.is_some_and(|c| c.item_style == 0
@@ -1908,12 +1993,12 @@ impl PlayerCharacter {
     }
     /// 场景提供敌对角色，只在释放当帧使用当前快照。
     pub fn set_aim_targets<'a>(&mut self, enemies: impl Iterator<Item = &'a CharacterRuntime>) {
-        if self.ranger_rapid.as_ref().is_some_and(|v|v.walking()) && let Some(gun)=&mut self.gunner {
+        if self.gunner_actions.ranger_rapid.as_ref().is_some_and(|v|v.walking()) && let Some(gun)=&mut self.gunner {
             gun.rapid.targets.clear();
             gun.rapid.targets.extend(enemies.filter_map(crate::passive_object::AimTarget::character));
             return;
         }
-        if self.at_mechanic.as_ref().is_some_and(|a| a.aiming()) {
+        if self.gunner_actions.at_mechanic.as_ref().is_some_and(|a| a.aiming()) {
             return self.g0_player_targets(enemies);
         }
         if let Some(g)=&mut self.gunner && g.aiming_cannon(){
@@ -1921,7 +2006,7 @@ impl PlayerCharacter {
             g.cannon.targets.extend(enemies.filter_map(crate::passive_object::AimTarget::character));
             return;
         }
-        if let Some(h)=&mut self.heavy {
+        if let Some(h)=&mut self.gunner_actions.heavy {
             h.steyr.targets.clear();
             if h.steyr_aim(){ h.steyr.targets.extend(enemies.filter_map(crate::passive_object::AimTarget::character)); }
             return;
@@ -1953,7 +2038,7 @@ impl PlayerCharacter {
         let Some([domain, uid]) = target.runtime.network_identity else {
             return Ok(None);
         };
-        let key = u32::from(domain) << 16 | u32::from(uid);
+        let key = crate::global::network::GetObjectId([domain, uid]);
         self.sync_monk_landing(&target.runtime)?;
         if self.smasher.is_some() {
             return self.sync_target_with(target, key, map, out);
@@ -1978,20 +2063,29 @@ impl PlayerCharacter {
         }
         if let Some(f) = &mut self.fighter {
             let t = &target.runtime;
-            if !t.hp.dead && t.action.state == CharacterState::Damage
-                && t.damage.landed_after_bounce(t.action.damage_phase)
+            if !t.hp.dead
+                && GetState(&t.action) == CharacterState::Damage
+                && t.damage.landed_after_bounce(crate::global::state::GetDownState(&t.action))
                 && let Some(identity) = t.network_identity {
                 f.suplex.holds.landing(&self.runtime,&mut self.skill_environment.modifier,&mut self.objects,identity,t.position())?;
             }
             f.suplex.brawler.track_character(&mut self.runtime,id,&target.runtime);
             let hit = f.suplex.sync(&self.runtime, target, id, map, out)?;
-            if hit.is_none() && target.runtime.network_identity.is_some_and(|k| self.fighter_direct_target(k)) {
-                return Ok(self.direct_contact(target.runtime.network_identity.unwrap(),target.runtime.position()[1]));
+            if hit.is_none()
+                && target
+                    .runtime
+                    .network_identity
+                    .is_some_and(|k| self.fighter_direct_target(k))
+            {
+                return Ok(self.direct_contact(
+                    target.runtime.network_identity.unwrap(),
+                    GetYPos(&target.runtime),
+                ));
             }
             return Ok(hit);
         }
         if let Some(mage)=&mut self.mage {return mage.battle.sync(&self.runtime,target,id,map,out);}
-        if self.punisher.is_some() {
+        if self.gunner_actions.punisher.is_some() {
             self.sync_gunner_grab(target, id, map, out)?;
             return Ok(None);
         }
@@ -2003,7 +2097,7 @@ impl PlayerCharacter {
 
     /// 946D55 → 729440 只更新当前受体对应的附加对象。受击者和攻击者可以分属不同控制席。
     pub(crate) fn grab_impact(&self, key: u32, now: i32) {
-        if let Some(h) = &self.heavy {
+        if let Some(h) = &self.gunner_actions.heavy {
             h.impact(key, now);
         }
     }
@@ -2036,10 +2130,17 @@ impl PlayerCharacter {
                 let t = &mut target.runtime;
                 if let Some([x,y,z]) = self.grab_position([(id >> 16) as u16, id as u16], g.origin, t.height) {
                     let [ox,oy,oz] = self.runtime.position();
-                    if t.action.state == CharacterState::Down {
-                        let dx = if self.runtime.resources.facing == MovementDirection::Right { x-ox } else { ox-x };
-                        Grab::follow(&self.runtime, t, [dx,y-oy,z-oz])?;
-                        if let Some(p) = &mut self.punisher { p.pose(&self.runtime, t)?; }
+                    if GetState(&t.action) == CharacterState::Down {
+                        let dx =
+                            if GetDirection(&self.runtime.resources) == MovementDirection::Right {
+                                x - ox
+                            } else {
+                                ox - x
+                            };
+                        Grab::follow(&self.runtime, t, [dx, y - oy, z - oz])?;
+                        if let Some(p) = &mut self.gunner_actions.punisher {
+                            p.pose(&self.runtime, t)?;
+                        }
                     }
                     return Ok(());
                 }
@@ -2048,16 +2149,22 @@ impl PlayerCharacter {
         if let Some((g, release)) = self.gunner_hold.take() {
             self.lose_gunner_target(id);
             g.release_phase(map, &self.runtime, &mut target.runtime, release)?;
-            if target.runtime.controlling { target.apply_state_notification(out)?; }
+            if IsMyControlObject(&target.runtime) {
+                target.apply_state_notification(out)?;
+            }
         }
         Ok(())
     }
 
     /// +538、+530、+534 使用实时受体阶段。玩家与 APC 无论有无抓取均可被观察。
-    fn sync_monk_landing(&mut self,t:&CharacterRuntime)->Result<()>{
-        if self.monk.is_some()&&!t.hp.dead && let Some(id)=t.network_identity{
-            let landed=t.action.state==CharacterState::Damage&&t.damage.landed_after_bounce(t.action.damage_phase);
-            self.check_landing(id,t.position(),landed,self.runtime.resources.now_ms)?;
+    fn sync_monk_landing(&mut self, t: &CharacterRuntime) -> Result<()> {
+        if self.monk.is_some()
+            && !t.hp.dead
+            && let Some(id) = t.network_identity
+        {
+            let landed = GetState(&t.action) == CharacterState::Damage
+                && t.damage.landed_after_bounce(crate::global::state::GetDownState(&t.action));
+            self.check_landing(id, t.position(), landed, self.runtime.resources.now_ms)?;
         }
         Ok(())
     }
@@ -2088,10 +2195,21 @@ impl PlayerCharacter {
             .filter(|o| o.body_target == Some(id) && !o.dead && o.definition.index!=23029)
         {
             o.follow_thrown_body(t)?;
-            if o.thrown_by_skill() && let Some(target)=t.network_identity {
-                o.follow_throw(target,crate::combat::hit_history::HitHistory::party_target(target),t.position(),
-                    t.resources.facing==crate::character::movement::MovementDirection::Right,t.height,t.resources.attributes.weight,
-                    t.horizontal_motion==crate::physics::AxisMotionState::Blocked,self.runtime.resources.now_ms,&mut self.objects.effects)?;
+            if o.thrown_by_skill()
+                && let Some(target) = t.network_identity
+            {
+                o.follow_throw(
+                    target,
+                    crate::combat::hit_history::HitHistory::party_target(target),
+                    t.position(),
+                    GetDirection(&t.resources)
+                        == crate::character::movement::MovementDirection::Right,
+                    t.height,
+                    GetObjectWeight(&t.resources.attributes),
+                    t.horizontal_motion == crate::physics::AxisMotionState::Blocked,
+                    self.runtime.resources.now_ms,
+                    &mut self.objects.effects,
+                )?;
             }
         }
         Ok(hit)
@@ -2114,7 +2232,7 @@ impl PlayerCharacter {
     pub fn attack_state_code(&self) -> i32 {
         match &self.profession {
             Profession::Swordman(s) => s.attack_state.native_code(),
-            Profession::Basic(_) => self.runtime.action.current_attack_skill,
+            Profession::Basic(_) => self.runtime.action.getCurrentSkillIndex(),
         }
     }
     /// 职业只提供对应技能目录，正式资料与初装复用公共命令绑定和可用性刷新。
@@ -2140,7 +2258,7 @@ impl PlayerCharacter {
                 let source = SkillDocument::parse(&archive.read(&format!("skill/{path}"))?)?;
                 let data = SkillDataTables::from_document(
                     &source,
-                    self.skill_environment.job.try_into()?,
+                    getJob(&self.skill_environment).try_into()?,
                     self.skill_environment.modifier.mode.try_into()?,
                 )?;
                 let mut skill = CNRDSkill::new(index, data);
@@ -2178,14 +2296,23 @@ impl PlayerCharacter {
             }
             return Err(error);
         }
-        if let Some(h) = &mut self.heavy {
-            h.draw_atk.load(archive, &mut self.runtime, self.skill_environment.job == 5)?;
-            if self.skill_environment.job == 2 && self.runtime.skills.skills.contains_key(&62) {
-                super::gunner::launcher::load_buff(archive,&mut self.effects,self.runtime.resources.now_ms)?;
+        if let Some(h) = &mut self.gunner_actions.heavy {
+            h.draw_atk.load(
+                archive,
+                &mut self.runtime,
+                getJob(&self.skill_environment) == 5,
+            )?;
+            if getJob(&self.skill_environment) == 2 && self.runtime.skills.skills.contains_key(&62)
+            {
+                super::gunner::launcher::load_buff(
+                    archive,
+                    &mut self.effects,
+                    self.runtime.resources.now_ms,
+                )?;
             }
         }
         self.runtime.skills.recalculate_levels(
-            self.skill_environment.job,
+            getJob(&self.skill_environment),
             &self.skill_environment.skill_maximum_levels,
             equipment,
             &self.runtime.character.temporary_skill_levels,
@@ -2196,70 +2323,121 @@ impl PlayerCharacter {
             s.techniques.load(archive, &mut self.runtime, &mut self.effects)?;
         }
         if self.gunner.is_some() {
-            super::gunner::ammo::load(archive, &mut self.runtime, &mut self.effects, self.skill_environment.job == 5)?;
-            if self.skill_environment.job == 5 && self.twin.is_none()
-                && self.runtime.skills.skills.get(&100).is_some_and(|s| s.level > 0) {
-                self.twin = Some(Box::new(super::at_gunner::at_ranger::TwinGunblade::load(
+            super::gunner::ammo::load(
+                archive,
+                &mut self.runtime,
+                &mut self.effects,
+                getJob(&self.skill_environment) == 5,
+            )?;
+            if getJob(&self.skill_environment) == 5
+                && self.gunner_actions.twin.is_none()
+                && GetSkillLevel(&self.runtime.skills, 100) > 0
+            {
+                self.gunner_actions.twin = Some(Box::new(super::at_gunner::at_ranger::TwinGunblade::load(
                     archive, &mut self.runtime, &mut self.effects)?));
             }
         }
         // 首次学会 G 系才装载六个 OBJ 和 G1.ptl。刷新技能、装备时保持当前机体与计时器。
-        if self.gunner.is_some() && self.gseries.is_none()
-            && (79..=81).any(|id| self.runtime.skills.skills.get(&id).is_some_and(|s| s.level > 0)) {
-            self.gseries = Some(Box::new(super::gunner::mechanic::gseries::GSeries::load(
-                archive, self.skill_environment.job == 5)?));
+        if self.gunner.is_some()
+            && self.gunner_actions.gseries.is_none()
+            && (79..=81).any(|id| GetSkillLevel(&self.runtime.skills, id) > 0)
+        {
+            self.gunner_actions.gseries = Some(Box::new(super::gunner::mechanic::gseries::GSeries::load(
+                archive,
+                getJob(&self.skill_environment) == 5,
+            )?));
         }
         // 没有学会 96 的角色无需分配 22269 的 69 个动作、子弹、烟迹和锁定贴图。
-        if self.skill_environment.job == 5 && self.at_mechanic.is_none()
-            && self.runtime.skills.skills.get(&96).is_some_and(|s| s.level > 0) {
-            self.at_mechanic = Some(Box::new(
-                super::at_gunner::at_mechanic::AtMechanic::load(archive, &mut self.runtime)?));
+        if getJob(&self.skill_environment) == 5
+            && self.gunner_actions.at_mechanic.is_none()
+            && GetSkillLevel(&self.runtime.skills, 96) > 0
+        {
+            self.gunner_actions.at_mechanic = Some(Box::new(super::at_gunner::at_mechanic::AtMechanic::load(
+                archive,
+                &mut self.runtime,
+            )?));
         }
-        // 只在男枪手学会 67 或 68 后装入机械战神的角色动作、附层和 22228 工厂。
-        if self.skill_environment.job == 2 && self.mechanic_awakening.is_none()
-            && [super::gunner::mechanic::awakening::PUNCH, super::gunner::mechanic::awakening::SPIRIT]
-                .iter().any(|id| self.runtime.skills.skills.get(id).is_some_and(|s| s.level > 0)) {
-            self.mechanic_awakening = Some(Box::new(
-                super::gunner::mechanic::awakening::Awakening::load(archive, &mut self.runtime)?));
+        if let Some(g) = &mut self.gunner {
+            g.load_awakening(archive, &mut self.runtime)?;
         }
-        if self.skill_environment.job == 2 && self.satellite.is_none()
-            && [54, 65].iter().any(|id| self.runtime.skills.skills.contains_key(id)) {
-            self.satellite = Some(super::gunner::launcher_satellite::Satellite::load(archive, &mut self.runtime, &mut self.effects)?);
+        if getJob(&self.skill_environment) == 2
+            && self.gunner_actions.satellite.is_none()
+            && [54, 65]
+                .iter()
+                .any(|id| self.runtime.skills.skills.contains_key(id))
+        {
+            self.gunner_actions.satellite = Some(super::gunner::launcher_satellite::Satellite::load(
+                archive,
+                &mut self.runtime,
+                &mut self.effects,
+            )?);
         }
-        if (matches!(self.skill_environment.job, 2 | 5) && self.runtime.skills.skills.contains_key(&48))
-            || (self.skill_environment.job == 2
+        if (matches!(getJob(&self.skill_environment), 2 | 5)
+            && self.runtime.skills.skills.contains_key(&48))
+            || (getJob(&self.skill_environment) == 2
                 && self.runtime.skills.skills.contains_key(&super::gunner::spitfire_squad::ROSE)) {
-            if self.spitfire_squad.is_none() {
-                self.spitfire_squad=Some(super::gunner::spitfire_squad::Squad::load(archive,&mut self.runtime,&mut self.effects,self.skill_environment.job == 5)?);
+            if self.gunner_actions.spitfire_squad.is_none() {
+                self.gunner_actions.spitfire_squad = Some(super::gunner::spitfire_squad::Squad::load(
+                    archive,
+                    &mut self.runtime,
+                    &mut self.effects,
+                    getJob(&self.skill_environment) == 5,
+                )?);
             }
-            if self.skill_environment.job==2 && let Some(s)=&mut self.spitfire_squad {s.learn(archive,&mut self.runtime,&mut self.effects)?;}
+            if getJob(&self.skill_environment) == 2
+                && let Some(s) = &mut self.gunner_actions.spitfire_squad
+            {
+                s.learn(archive, &mut self.runtime, &mut self.effects)?;
+            }
         }
-        if self.skill_environment.job == 5 && self.at_launcher.is_none()
-            && self.runtime.skills.skills.get(&97).is_some_and(|s| s.level > 0) {
-            self.at_launcher = Some(super::at_gunner::at_launcher::AncientTrigger::load(archive, &mut self.runtime)?);
+        if getJob(&self.skill_environment) == 5
+            && self.gunner_actions.at_launcher.is_none()
+            && GetSkillLevel(&self.runtime.skills, 97) > 0
+        {
+            self.gunner_actions.at_launcher = Some(super::at_gunner::at_launcher::AncientTrigger::load(
+                archive,
+                &mut self.runtime,
+            )?);
         }
-        if self.skill_environment.job == 5 && self.emp_storm.is_none()
-            && self.runtime.skills.skills.get(&98).is_some_and(|s| s.level > 0) {
-            self.emp_storm = Some(super::at_gunner::at_spitfire::EmpStorm::load(archive)?);
+        if getJob(&self.skill_environment) == 5
+            && self.gunner_actions.emp_storm.is_none()
+            && GetSkillLevel(&self.runtime.skills, 98) > 0
+        {
+            self.gunner_actions.emp_storm = Some(super::at_gunner::at_spitfire::EmpStorm::load(archive)?);
         }
-        if self.skill_environment.job == 5 && self.veiled_cut.is_none()
-            && self.runtime.skills.skills.contains_key(&super::at_gunner::at_ranger_cut::SKILL) {
-            self.veiled_cut = Some(super::at_gunner::at_ranger_cut::VeiledCut::load(archive)?);
+        if getJob(&self.skill_environment) == 5
+            && self.gunner_actions.veiled_cut.is_none()
+            && self
+                .runtime
+                .skills
+                .skills
+                .contains_key(&super::at_gunner::at_ranger_cut::SKILL)
+        {
+            self.gunner_actions.veiled_cut = Some(super::at_gunner::at_ranger_cut::VeiledCut::load(archive)?);
         }
         if let Some(mage)=&mut self.mage {mage.load(archive,&mut self.runtime,&mut self.effects)?;}
         if let Some(physical) = &mut self.priest_physical {
             physical.learn(archive, &mut self.runtime)?;
         }
-        if self.skill_environment.job == 4 {
+        if getJob(&self.skill_environment) == 4 {
             super::priest::crusader::Blessings::load(&mut self.blessings,archive,&mut self.runtime,&mut self.effects)?;
         }
-        if self.skill_environment.job == 4 && self.priest_cast.is_none()
-            && self.runtime.skills.skills.keys().any(|id| super::priest::cast::SPELLS.contains(id)) {
+        if getJob(&self.skill_environment) == 4
+            && self.priest_cast.is_none()
+            && self
+                .runtime
+                .skills
+                .skills
+                .keys()
+                .any(|id| super::priest::cast::SPELLS.contains(id))
+        {
             self.priest_cast = Some(super::priest::cast::PriestCast::load(
                 archive, &mut self.runtime, &mut self.effects.animations)?);
         }
-        if self.skill_environment.job == 4 && self.exorcist.is_none()
-            && super::priest::exorcist::needed(&self.runtime) {
+        if getJob(&self.skill_environment) == 4
+            && self.exorcist.is_none()
+            && super::priest::exorcist::needed(&self.runtime)
+        {
             self.exorcist = Some(Box::new(super::priest::exorcist::Exorcist::load(
                 archive, &mut self.runtime, &mut self.effects)?));
         }
@@ -2272,7 +2450,7 @@ impl PlayerCharacter {
             super::priest::crusader::awakening::Awakening::load(
                 &mut self.crusader_awakening, archive, &mut self.runtime)?;
         }
-        if self.skill_environment.job == 4 {
+        if getJob(&self.skill_environment) == 4 {
             self.exorcist_mastery.load(archive, &mut self.runtime)?;
             super::priest::evil::load(archive, &self.runtime, &mut self.effects)?;
         }
@@ -2281,7 +2459,7 @@ impl PlayerCharacter {
             self.crusader_attacks.get_or_insert_with(Default::default)
                 .load(archive, &mut self.runtime, &mut self.effects)?;
         }
-        if self.skill_environment.job == 4 {
+        if getJob(&self.skill_environment) == 4 {
             super::priest::monk::apparition::Apparition::load(&mut self.priest_apparition, archive,
                 &mut self.runtime, &mut self.effects)?;
         }
@@ -2312,7 +2490,7 @@ impl PlayerCharacter {
             .push(SkillLevelAdjustment { job, skill, amount });
         r.skills.clear_temporary_levels();
         r.skills.apply_level_adjustments(
-            self.skill_environment.job,
+            getJob(&self.skill_environment),
             &self.skill_environment.skill_maximum_levels,
             &r.character.temporary_skill_levels,
         );
@@ -2338,7 +2516,7 @@ impl PlayerCharacter {
     }
     /// 70633D 将这些动作交给主动画的 ADE670 有序插入，不重复画成角色前景。
     pub fn equipment_animation_slots(&self) -> std::ops::Range<usize> {
-        self.heavy.as_ref().map_or(0..0, |h|h.equipment_slots())
+        self.gunner_actions.heavy.as_ref().map_or(0..0, |h|h.equipment_slots())
     }
     /// 查询职业射击表，非枪手没有该表。
     pub fn gun_parameters(&self) -> Option<&[i32; 10]> {
@@ -2347,7 +2525,7 @@ impl PlayerCharacter {
     /// 70ABB4 反击本体命中时才查技能，普通弹体沿用创建时的快照。
     pub(crate) fn sudden_death_contact(&mut self, index:Option<usize>, target:[u16;2], position:[i32;3],
         hp:i32, human:bool, seed:u32, contact:crate::collision::CollisionBox) -> Result<bool> {
-        let counter=self.gunner.as_ref().filter(|_| self.skill_environment.job==2 && self.runtime.action.state.job::<super::gunner::GunnerState>()==Some(super::gunner::GunnerState::CounterShoot));
+        let counter=self.gunner.as_ref().filter(|_| getJob(&self.skill_environment)==2 && GetState(&self.runtime.action).job::<super::gunner::GunnerState>()==Some(super::gunner::GunnerState::CounterShoot));
         super::gunner::ranger_awakening::sudden_death_contact(&mut self.objects,index,&mut self.runtime,
             &mut self.skill_environment.modifier,counter.map(|g|&g.sudden_death),target,position,hp,human,seed,contact)
     }
@@ -2407,10 +2585,10 @@ impl PlayerCharacter {
             .unwrap_or_default();
         if matches!(self.profession, Profession::Swordman(_))
             && equipment.slot == 9
-            && let Some(skill) = self.runtime.skills.skills.get(&37)
+            && let Some(skill) = GetSkill(&self.runtime.skills, 37)
             && skill.level > 0
         {
-            let percent = skill.level_data(0, skill.level, Some(&mut self.skill_environment));
+            let percent = GetLevelData(skill, 0, skill.level, Some(&mut self.skill_environment));
             return duration.wrapping_mul(percent) / 100;
         }
         duration
@@ -2419,7 +2597,7 @@ impl PlayerCharacter {
     /// 488CB8 仅在战斗中主动申请穿脱时查询。已经受理的装备更新不再按到达时的动作拒绝。
     pub fn can_change_equipment(&self, slot: u16) -> bool {
         match self.weapon {
-            WeaponSubType::Gunner(_) => super::gunner::can_change_equipment(slot, self.runtime.action.state),
+            WeaponSubType::Gunner(_) => super::gunner::can_change_equipment(slot, GetState(&self.runtime.action)),
             _ => true,
         }
     }
@@ -2431,8 +2609,11 @@ impl PlayerCharacter {
         document: &Document,
         kind: usize,
     ) -> Result<()> {
-        let weapon = WeaponSubType::from_native(self.skill_environment.job.try_into()?, kind.try_into()?)
-            .context("invalid weapon sub type for job")?;
+        let weapon = WeaponSubType::from_native(
+            getJob(&self.skill_environment).try_into()?,
+            kind.try_into()?,
+        )
+        .context("invalid weapon sub type for job")?;
         if self.weapon == weapon {
             return Ok(());
         }
@@ -2486,20 +2667,12 @@ impl PlayerCharacter {
                 .get(&u32::from(id))
                 .context("job skill list missing")?
         );
-        let profession = match weapon {
+        let mut profession = match weapon {
             WeaponSubType::Swordman(kind) => {
-                let mut job = CNSwordman::new();
-                job.input_state.weapon_kind = kind;
-                Profession::Swordman(Box::new(Swordman {
-                    job,
-                    defense: Default::default(),
-                    techniques: Default::default(),
-                    attack_state: SwordmanAttackState::Normal,
-                    upper_slash: None,
-                }))
+                Profession::Swordman(Box::new(Swordman::new(kind)))
             }
             WeaponSubType::Fighter(_) => Profession::Basic(BasicJob::Fighter),
-            WeaponSubType::Gunner(_) if id == 5 => Profession::Basic(BasicJob::AtGunner),
+            WeaponSubType::Gunner(_) if id == BasicJob::AtGunner.native_code() => Profession::Basic(BasicJob::AtGunner),
             WeaponSubType::Gunner(_) => Profession::Basic(BasicJob::Gunner),
             WeaponSubType::Mage(_) => Profession::Basic(BasicJob::Mage),
             WeaponSubType::Priest(_) => Profession::Basic(BasicJob::Priest),
@@ -2574,14 +2747,8 @@ impl PlayerCharacter {
         runtime.resources.sounds = table.sounds;
         let weapon_multipliers = Self::install_weapon_tables(&mut runtime, &document, weapon_kind)?;
         runtime.refresh_base_attributes()?;
-        let upper_attack = match &profession {
-            Profession::Swordman(_) => runtime
-                .resources
-                .load_attack(
-                    archive,
-                    crate::character::motion_player::AttackSelection::Extra(11),
-                )?
-                .context("UpperSlash ATK missing")?,
+        let launch_attack = match &profession {
+            Profession::Swordman(_) => Swordman::load_attack(&mut runtime, archive)?,
             Profession::Basic(j) => j.load(&mut runtime, archive)?,
         };
         let key_indexes =
@@ -2615,7 +2782,7 @@ impl PlayerCharacter {
             let mut skill = CNRDSkill::new(index, data);
             skill.set_learned_level(learned.get(&index).copied().unwrap_or(0));
             if skill.level > 0 {
-                skill.command_bindings = SkillCommandBindings::from_document(
+                skill.command_bindings = crate::global::input::ApplySkillCommand(
                     &source,
                     scene,
                     &key_indexes,
@@ -2625,28 +2792,12 @@ impl PlayerCharacter {
             runtime.skills.skills.insert(index, skill);
         }
         // 未进入网络会话的角色按原声明分配。正式入场由通知 19 覆盖，包括玩家保存的空槽。
-        let mut occupied = [false; dnf_protocol::skill::SKILL_SLOT_COUNT];
-        runtime.skill_input.entries.resize(occupied.len(), None);
-        for entry in initial
-            .skills
-            .as_deref()
-            .unwrap_or_default()
-            .iter()
-            .filter(|s| s.level > 0)
-        {
-            let skill = runtime
-                .skills
-                .skills
-                .get(&entry.skill)
-                .context("missing initial skill")?;
-            let slot = crate::skill::slots::allocate_slot(
-                entry.skill.try_into()?,
-                &skill.data,
-                &occupied,
-            )?;
-            occupied[slot as usize] = true;
-            runtime.skill_input.entries[slot as usize] = Some(entry.skill);
-        }
+        runtime.skill_input.install_initial(
+            &runtime.skills,
+            initial.skills.as_deref().unwrap_or_default().iter()
+                .filter(|entry| entry.level > 0)
+                .map(|entry| entry.skill),
+        )?;
         let maximum_mp = value("[mp max]")?;
         let modifier = SkillModifierChain {
             job: id.into(),
@@ -2685,24 +2836,20 @@ impl PlayerCharacter {
         };
         let mut effects = Vec::new();
         let paths: &[&str] = match &profession {
-            Profession::Swordman(_) => &[
-                "character/swordman/effect/animation/upperslash1.ani",
-                "character/swordman/effect/animation/upperslash2.ani",
-            ],
+            Profession::Swordman(_) => Swordman::ATTACK_EFFECTS,
             Profession::Basic(j) => j.launch().effects,
         };
-        let melee = match profession {
-            Profession::Swordman(_) => Some(Melee::HardAttack),
-            Profession::Basic(BasicJob::Fighter) => Some(Melee::SingleKick),
-            Profession::Basic(BasicJob::Gunner) => Some(Melee::FastKnee { female:false }),
-            Profession::Basic(BasicJob::AtGunner) => Some(Melee::FastKnee { female:true }),
-            _ => None,
-        }
-        .map(|kind| kind.load(archive, &mut runtime))
-        .transpose()?;
         let mut missile = None;
         let mut smasher = None;
-        let melee_paths = match profession {
+        let mut gunner_melee = None;
+        let melee_paths = match &mut profession {
+            Profession::Swordman(s) => s.load_melee(archive, &mut runtime)?,
+            Profession::Basic(BasicJob::Fighter) => super::fighter::Fighter::MELEE_EFFECTS,
+            Profession::Basic(job @ (BasicJob::Gunner | BasicJob::AtGunner)) => {
+                let female = *job == BasicJob::AtGunner;
+                gunner_melee = Some(super::gunner::Melee::load(archive, &mut runtime, female)?);
+                super::gunner::Melee::paths(female)
+            }
             Profession::Basic(BasicJob::Mage) => {
                 missile = Some(super::mage::missile::MagicMissile::load(
                     archive,
@@ -2717,7 +2864,6 @@ impl PlayerCharacter {
                 )?);
                 super::priest::smasher::EFFECTS
             }
-            _ => melee.as_ref().map_or(&[][..], MeleeMotion::paths),
         };
         for &path in paths.iter().chain(melee_paths) {
             let source = Animation::parse(&archive.read(path)?)?;
@@ -2725,9 +2871,13 @@ impl PlayerCharacter {
                 variation: None,
                 ground: false,
                 alpha: None,
-                layer: if effects.len()<paths.len(){1}else{melee.as_ref().map_or(1,|m|m.layer(effects.len()-paths.len()))},
+                layer: if effects.len() < paths.len() {
+                    1
+                } else {
+                    gunner_melee.as_ref().map_or(1, |m| m.layer(effects.len() - paths.len()))
+                },
                 path: path.to_owned(),
-                animation: CNRDAnimation::new(
+                animation: CreateAnimation(
                     Arc::new(AnimationClip::from_animation(&source)?),
                     now_ms,
                 )?,
@@ -2742,27 +2892,14 @@ impl PlayerCharacter {
         let is_gunner = matches!(&profession, Profession::Basic(job) if job.gunner());
         let female_gunner = matches!(profession, Profession::Basic(BasicJob::AtGunner));
         let melee_end = effects.len();
+        let (gunner_actions, tactical) = if is_gunner {
+            let (actions, tactical) = super::gunner::Actions::load(archive, &mut runtime, &mut effects, female_gunner)?;
+            (actions, Some(tactical))
+        } else {
+            (Default::default(), None)
+        };
         let mut actor = Self {
-            twin: None,
-            veiled_cut: None,
-            random_shoot: is_gunner.then(|| super::gunner::at_ranger_dance::RandomShoot::load(
-                archive, &mut runtime, &mut effects, female_gunner)).transpose()?,
-            desperado: (is_gunner && !female_gunner).then(|| super::gunner::ranger_awakening::Desperado::load(archive, &mut runtime, &mut effects)).transpose()?,
-            ranger_hawk: is_gunner.then(|| super::gunner::ranger_hawk::RangerHawk::load(archive, &mut runtime, &mut effects, female_gunner)).transpose()?,
-            satellite: None,
-            spitfire_squad: None,
-            tactical: is_gunner.then(||super::gunner::spitfire_tactical::Tactical::load(archive,&mut runtime)).transpose()?,
-            at_mechanic: None,
-            mechanic_awakening: None,
-            emp_storm: None,
-            // 717A60、718BCF 两性共用 59/83，女枪在同一施法分支切换语音。
-            mechanic_air: is_gunner.then(|| super::gunner::mechanic::air::Air::load(archive, &mut runtime)).transpose()?,
-            ranger_rapid: is_gunner.then(||super::gunner::ranger_rapid::Rapid::load(archive,&mut runtime)).transpose()?,
-            gseries: None,
-            ordnance: is_gunner.then(|| super::gunner::ordnance::Ordnance::load(archive, &mut runtime, female_gunner)).transpose()?,
-            at_launcher: None,
-            heavy: is_gunner.then(|| super::gunner::heavy::Heavy::load(archive, &mut runtime, female_gunner)).transpose()?,
-            punisher: is_gunner.then(|| super::gunner::punisher::Punisher::load(archive, &mut runtime, &mut effects, female_gunner)).transpose()?,
+            gunner_actions,
             gunner_hold: None,
             held_impact: None,
             session_maxima: None,
@@ -2793,7 +2930,10 @@ impl PlayerCharacter {
             camera_return:None,
             gunner: match (&profession, weapon) {
                 (Profession::Basic(job), WeaponSubType::Gunner(gun)) => {
-                    Some(super::gunner::Gunner::load(archive, *job, gun)?)
+                    let mut gunner = Gunner::load(archive, *job, gun)?;
+                    gunner.melee = gunner_melee;
+                    gunner.tactical = tactical;
+                    Some(gunner)
                 }
                 _ => None,
             },
@@ -2849,8 +2989,7 @@ impl PlayerCharacter {
                 melee_start: paths.len(),
                 body: Default::default(),
             },
-            upper_attack,
-            melee,
+            launch_attack,
             weapon,
         };
         if is_gunner {
@@ -2884,8 +3023,8 @@ impl PlayerCharacter {
         Ok(match &mut self.profession {
             Profession::Swordman(s) => s
                 .defense
-                .apply(base, self.runtime.action.state.native_code()),
-            Profession::Basic(_) => self.ranger_hawk.as_ref().map_or(base, |hawk| hawk.defend(base)),
+                .apply(base, GetState(&self.runtime.action).native_code()),
+            Profession::Basic(_) => self.gunner_actions.ranger_hawk.as_ref().map_or(base, |hawk| hawk.defend(base)),
         })
     }
     /// 过图新建 ObjectWorld 时也要提供当前攻击资料，不能等下次换装才赋值。
@@ -2938,7 +3077,7 @@ impl PlayerCharacter {
         let hp = self.runtime.attributes.integer("[hp max]")?;
         let mp = self.skill_environment.maximum_mp;
         let previous = self.session_maxima.replace((hp, mp));
-        if !self.runtime.controlling || self.runtime.hp.dead {
+        if !IsMyControlObject(&self.runtime) || self.runtime.hp.dead {
             return Ok(());
         }
         let (hp, mp) = match (change, previous) {
@@ -2954,10 +3093,10 @@ impl PlayerCharacter {
             // 首份详情由入场初始化。副本普通重算只更新上限。
             _ => return Ok(()),
         };
-        self.skill_environment.controlling = self.runtime.controlling;
+        self.skill_environment.controlling = IsMyControlObject(&self.runtime);
         self.skill_environment.network_identity = self.runtime.network_identity;
         self.runtime.request_hp(hp, true)?;
-        self.usage.mp.request(mp, true, &mut self.skill_environment)?;
+        self.usage.mp.sendSetMpPacket(mp, true, &mut self.skill_environment)?;
         Ok(())
     }
     /// 重装所属 CHR 的真实初始属性；不重建角色或回满当前 HP/MP。
@@ -2983,10 +3122,10 @@ impl PlayerCharacter {
         level: i8,
         grow_type: u8,
     ) -> Result<crate::character::attributes::CharacterAttributes> {
-        if self.skill_environment.modifier.mode == 4 && let Some(table) = &self.skill_table {
+        if crate::global::stage::checkModuleType(&self.skill_environment.modifier, 4) && let Some(table) = &self.skill_table {
             let (_, doc) = dnf_pvf::character::Document::for_job(
                 archive,
-                self.skill_environment.job.try_into()?,
+                getJob(&self.skill_environment).try_into()?,
             )?;
             crate::character::attributes::CharacterAttributes::from_pvp(
                 &doc, level, grow_type, None, table,
@@ -3054,7 +3193,7 @@ impl PlayerCharacter {
                 &mut self.skill_environment.modifier,
             );
         }
-        if self.skill_environment.job == 4 {
+        if getJob(&self.skill_environment) == 4 {
             let modifier = &mut self.skill_environment.modifier;
             super::priest::monk::technical(&mut self.runtime, modifier);
             super::priest::crusader::refresh_passive(&mut self.runtime, modifier);
@@ -3068,7 +3207,7 @@ impl PlayerCharacter {
         if let Some(a) = &self.priest_awakening {
             a.prepare(&mut self.runtime, &mut self.skill_environment)?;
         }
-        if let Some(t) = &self.twin { t.refresh(&mut self.runtime)?; }
+        if let Some(t) = &self.gunner_actions.twin { t.refresh(&mut self.runtime)?; }
         if let Some(mage) = &mut self.mage {
             mage.broom.refresh(&mut self.runtime, self.weapon)?;
         }
@@ -3093,20 +3232,27 @@ impl PlayerCharacter {
             s.techniques.blache_particles(&mut self.objects, &mut self.particles, self.runtime.resources.now_ms)?;
         }
         for (path, point, right, start) in self.effects.bursts.drain(..) {
-            let source = crate::particle_scene::GraphicSource::load(archive, path)?;
+            let source = crate::global::particle::CreateParticleCreater(archive, path)?;
             self.particles.emit_at(&source, point, right, start)?;
         }
         for effect in &mut self.effects.recovery {
             effect.advance(archive, &mut self.runtime, &mut self.particles)?;
         }
-        self.effects.recovery.retain(|v| !v.effect.animation.finished);
+        self.effects
+            .recovery
+            .retain(|v| !IsEnd(&v.effect.animation));
         use crate::character::{
             movement::MovementDirection, runtime_resources::ActionOutput, state::DamagePhase,
         };
         let position = self.runtime.position();
         let res = &mut self.runtime.resources;
-        res.statuses
-            .advance_visuals(archive, &mut self.particles, position, res.facing == MovementDirection::Right, res.now_ms)?;
+        res.statuses.advance_visuals(
+            archive,
+            &mut self.particles,
+            position,
+            GetDirection(res) == MovementDirection::Right,
+            res.now_ms,
+        )?;
         self.runtime
             .appendages
             .advance_visuals(archive, res.now_ms)?;
@@ -3122,7 +3268,7 @@ impl PlayerCharacter {
                 self.objects.outputs.push((
                     0,
                     self.runtime.position(),
-                    res.facing == MovementDirection::Right,
+                    GetDirection(res) == MovementDirection::Right,
                     crate::action::Command::Particle(path.into(), [0; 3]),
                 ));
             }
@@ -3181,19 +3327,18 @@ impl PlayerCharacter {
                     weapon_kind: s.job.input_state.weapon_kind,
                     alternate_combo: s.techniques.frenzy_combo,
                 },
-                self.runtime.action.attack_index,
+                self.runtime.action.getAttackIndex(),
             )?,
             Profession::Basic(j) => j
-                .normal_attack(&self.runtime, self.runtime.action.attack_index, &self.skill_environment.modifier)
+                .normal_attack(&self.runtime, self.runtime.action.getAttackIndex(), &self.skill_environment.modifier)
                 .combo
-                .get(self.runtime.action.attack_index as usize)
-                .copied(),
+                .GetAttackCancelStartFrame(self.runtime.action.getAttackIndex()),
         };
         self.skill_environment.now_ms = now_ms;
         self.skill_environment.mp_protection_start.take_if(|start| {
             now_ms.wrapping_sub(*start) >= self.usage.mp.decrease_block_limit_ms
         });
-        self.skill_environment.controlling = self.runtime.controlling;
+        self.skill_environment.controlling = IsMyControlObject(&self.runtime);
         self.runtime.advance_common_frame(
             now_ms,
             &mut self.usage.mp,
@@ -3210,7 +3355,9 @@ impl PlayerCharacter {
                 &mut self.skill_environment.modifier,
             )?;
         }
-        if let Some(melee)=&mut self.melee {melee.frame_commands(&mut self.runtime)?;}
+        if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut()) {
+            melee.frame_commands(&mut self.runtime)?;
+        }
         if let Some(fighter) = &mut self.fighter {
             fighter.strikes.prepare(&mut self.runtime)?;
             fighter.strongest.prepare(&mut self.runtime)?;
@@ -3221,16 +3368,16 @@ impl PlayerCharacter {
             a.advance(&mut self.runtime, &mut self.effects, &mut self.objects,
                 self.particles.frame().local_owner && self.skill_environment.modifier.ai.is_none())?;
         }
-        if let Some(gun) = &self.at_launcher { gun.prepare(&mut self.runtime)?; }
-        if let Some(heavy) = &self.heavy {
+        if let Some(gun) = &self.gunner_actions.at_launcher { gun.prepare(&mut self.runtime)?; }
+        if let Some(heavy) = &self.gunner_actions.heavy {
             heavy.prepare_commands(&mut self.runtime)?;
         }
-        if let Some(hawk) = &self.ranger_hawk {
+        if let Some(hawk) = &self.gunner_actions.ranger_hawk {
             hawk.double.prepare_commands(&mut self.runtime)?;
         }
         // 瞄准间隔刚到时就同步开放 X、Z 和 78，避免仲裁后才开窗而丢失按下沿。
-        if let Some(t) = &self.tactical {
-            t.niel.allow_fire(&mut self.runtime, &self.objects)?;
+        if let Some(t) = self.gunner.as_ref().and_then(Gunner::tactical) {
+            t.prepare_input(&mut self.runtime, &self.objects)?;
         }
         if let Some(a) = &self.priest_awakening {
             a.prepare(&mut self.runtime, &mut self.skill_environment)?;
@@ -3249,7 +3396,7 @@ impl PlayerCharacter {
         )?;
         self.skill_environment.input_direction = self.runtime.resources.input_directions[0];
         self.runtime.advance_target_cursor(elapsed)?;
-        self.skill_environment.facing = self.runtime.resources.facing;
+        self.skill_environment.facing = GetDirection(&self.runtime.resources);
         self.runtime.resources.advance_frame_sounds();
         if matches!(self.profession, Profession::Basic(BasicJob::Mage)) {
             super::mage::update_mage(&mut self.runtime, self.mage_dash_hit)?;
@@ -3265,7 +3412,7 @@ impl PlayerCharacter {
             self.end_limit_control();
         }
         for effect in &mut self.effects.following {
-            effect.animation.advance(now_ms)?;
+            ProcAnimation(&mut effect.animation, now_ms)?;
         }
         self.effects.afterimages.retain(|a|a.color(now_ms).is_some());
         if self.effects.frame_afterimages.is_some() {
@@ -3275,75 +3422,36 @@ impl PlayerCharacter {
             if frames.finished(){self.effects.frame_afterimages=None;}
         }
         self.advance_awakening_auras(now_ms)?;
-        self.effects.flashes.retain(|flash| flash.sample(now_ms).is_some());
-        self.effects.screen_flashes.retain(|flash| flash.sample(now_ms).is_some());
-        for a in &mut self.effects.screen_animations {a.clock.advance(now_ms)?;}
-        self.effects.screen_animations.retain(|a|!a.clock.finished);
-        if self.effects.mono_layer.as_ref().is_some_and(|layer| layer.expired(now_ms)) {
+        self.effects
+            .flashes
+            .retain(|flash| flash.sample(now_ms).is_some());
+        self.effects
+            .screen_flashes
+            .retain(|flash| flash.sample(now_ms).is_some());
+        for a in &mut self.effects.screen_animations {
+            ProcAnimation(&mut a.clock, now_ms)?;
+        }
+        self.effects.screen_animations.retain(|a| !IsEnd(&a.clock));
+        if self
+            .effects
+            .mono_layer
+            .as_ref()
+            .is_some_and(|layer| layer.expired(now_ms))
+        {
             self.effects.mono_layer = None;
         }
-        self.effects.following.retain(|e| !e.animation.finished);
-        if let (Some(s), Some(gun)) = (&mut self.desperado, &self.gunner) {
-            s.advance(&mut self.runtime, &mut self.objects, &mut self.effects, &mut self.skill_environment, gun, map)?;
+        self.effects.following.retain(|e| !IsEnd(&e.animation));
+        if matches!(self.profession, Profession::Basic(job) if job.gunner()) {
+            self.gunner_actions.onProc_Gunner(&mut self.runtime, &mut self.gunner, &mut self.skill_environment,
+                &mut self.effects, &mut self.objects, &mut self.particles, held, map)?;
         }
-        if let Some(gunner) = &mut self.gunner {
-            gunner.sample_napalm(&self.runtime,&self.skill_environment,held);
-            gunner.update(
-                &mut self.runtime,
-                &mut self.objects,
-                &mut self.effects,
-                &mut self.skill_environment.modifier,
-                self.particles.frame(),
-            )?;
-        }
-        if let Some(t) = &mut self.twin {
-            t.advance(&mut self.runtime, &mut self.effects, &mut self.objects, &mut self.skill_environment.modifier,
-                self.particles.frame().local_owner, self.gunner.as_ref().context("missing gun")?)?;
-        }
-        if let (Some(rapid),Some(gun))=(&mut self.ranger_rapid,&self.gunner){
-            rapid.advance(&mut self.runtime,&mut self.objects,&mut self.effects,&mut self.skill_environment.modifier,gun)?;
-        }
-        if let Some(gun) = &mut self.at_launcher { gun.advance(&mut self.runtime, &self.objects, map); }
-        if let Some(h) = &mut self.heavy {
-            h.advance(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.effects,
-                &mut self.objects, held, &mut self.particles)?;
-        }
-        if let (Some(dance), Some(gun)) = (&mut self.random_shoot, &self.gunner) {
-            dance.advance(&mut self.runtime, &mut self.objects, &mut self.skill_environment.modifier,
-                gun, self.particles.quality)?;
-        }
-        if let Some(hawk) = &mut self.ranger_hawk {
-            hawk.advance(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.effects, &mut self.objects)?;
-            if let Some(gun)=&self.gunner {
-                hawk.double.advance(&mut self.runtime,&mut self.skill_environment.modifier,&mut self.objects,gun,self.particles.quality as usize)?;
-            }
-        }
-        if let Some(s) = &mut self.spitfire_squad {
-            s.advance(&mut self.runtime,&mut self.skill_environment.modifier,&mut self.objects,&mut self.particles,
-                &mut self.effects,self.gunner.as_ref().context("missing gun")?)?;
-        }
-        if let Some(a) = &mut self.at_mechanic {
-            a.advance(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects, &mut self.effects, held, map)?;
-        }
-        if let Some(a) = &mut self.mechanic_awakening {
-            a.advance(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects)?;
-        }
-        if let Some(o) = &mut self.ordnance {
-            let down = o.mechanic.keys.held_by(&self.skill_environment.bindings,held,&self.runtime.resources);
-            o.advance(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects,down,&mut self.effects)?;
-        }
-        if let Some(t) = &mut self.punisher {
-            t.advance(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects,
-                map, self.gunner.as_ref().context("missing gun")?, self.veiled_cut.as_deref_mut())?;
-        }
-        if let Some(g)=&mut self.gseries{g.advance(&mut self.runtime,&mut self.skill_environment.modifier,&mut self.objects)?;}
         Casting::update_gauge(&mut self.runtime, &mut self.effects.following)?;
         super::common::select_party_target(&mut self.runtime,&mut self.skill_environment)?;
         if self.fighter.is_some() {
             self.advance_nen_attack(held, map)?;
             self.advance_nen_flower()?;
         }
-        let aiming=if let Some(o)=&self.ordnance {
+        let aiming=if let Some(o)=&self.gunner_actions.ordnance {
             o.mechanic.commands.aiming(&mut self.runtime,&mut self.skill_environment,held)?
         }else{false};
         if !aiming {Casting::update(&mut self.runtime);}
@@ -3355,7 +3463,7 @@ impl PlayerCharacter {
         }
         super::common::advance(self, held)?;
         // 71ABF6 的状态恢复必须在本帧的公共限时附加对象回收后、再次读取技能输入前完成。
-        if let Some(t) = &mut self.twin { t.prepare(&mut self.runtime, &mut self.effects)?; }
+        if let Some(t) = &mut self.gunner_actions.twin { t.prepare(&mut self.runtime, &mut self.effects)?; }
         if let Some(mage)=&mut self.mage {mage.buffs.advance(&mut self.runtime,&mut self.skill_environment,&mut self.effects)?;}
         self.advance_super_armor()?;
         self.advance_fighting_aura();
@@ -3395,14 +3503,14 @@ impl PlayerCharacter {
             s.attacks.advance(&mut self.runtime)?;
             s.update(&mut self.runtime, &mut self.objects, &mut self.skill_environment, kind, held)?;
         }
-        if let Some(h) = &self.heavy {
+        if let Some(h) = &self.gunner_actions.heavy {
             h.update_stinger_input(&self.runtime, &self.skill_environment.bindings, held, &mut self.objects);
         }
-        if let Some(s) = &mut self.satellite {
+        if let Some(s) = &mut self.gunner_actions.satellite {
             s.advance_marks(now_ms)?;
             self.objects.screen_origin_y = self.particles.frame().origins.map(|v| v[0][1]);
         }
-        if self.heavy.is_some(){
+        if self.gunner_actions.heavy.is_some(){
             self.objects.advance_steyr(&self.runtime,&mut self.skill_environment.modifier)?;
         }
         // 66300C 使用当前效果档，自动切档不重置已经启动的对象计时器。
@@ -3412,7 +3520,7 @@ impl PlayerCharacter {
         }
         self.objects.advance_with_source(now_ms, self.runtime.position(), !self.runtime.hp.dead, map,
             Some(crate::skill::SkillSource { skills: &self.runtime.skills, modifier: &mut self.skill_environment.modifier }))?;
-        if let Some(h) = &mut self.heavy {
+        if let Some(h) = &mut self.gunner_actions.heavy {
             h.disjoin_stinger(&self.runtime, &mut self.objects, &mut self.particles)?;
         }
         if self.mage.is_some(){
@@ -3424,31 +3532,48 @@ impl PlayerCharacter {
         }
         if let Some(fighter) = &mut self.fighter { fighter.aura.prepare(&mut self.runtime, &self.objects)?; }
         if let Some(missile) = &self.missile
-            && self.runtime.controlling && self.objects.has_pending_aim()
+            && IsMyControlObject(&self.runtime)
+            && self.objects.has_pending_aim()
         {
-            self.objects.initialize_aimed_projectiles(&missile.targets,
-                self.runtime.resources.facing == crate::character::movement::MovementDirection::Right, true, now_ms)?;
+            self.objects.initialize_aimed_projectiles(
+                &missile.targets,
+                GetDirection(&self.runtime.resources)
+                    == crate::character::movement::MovementDirection::Right,
+                true,
+                now_ms,
+            )?;
         }
         self.install_source_parameters()?;
         // 6431E0 在对象换段时只提交一次，闪屏随后在角色已有的可视区和寿命检查中推进。
         for object in &mut self.objects.instances {
             if let Some(flash) = object.pending_flash.take() {
-                self.effects.flash_screen(object.flash_check_view, flash);
+                flashScreen(&mut self.effects, object.flash_check_view, flash);
             }
         }
-        if let Some(x) = &mut self.exorcist && self.runtime.controlling && self.skill_environment.modifier.ai.is_none() {
-            x.magic.objects.feedback(&mut self.objects, &mut self.effects, now_ms);
-        }
-        if self.skill_environment.job == 5 {
-            self.objects.g0_feedback(&mut self.effects, now_ms,
-                self.runtime.controlling && self.skill_environment.modifier.ai.is_none());
-        }
-        if self.mechanic_awakening.is_some() && self.runtime.controlling
+        if let Some(x) = &mut self.exorcist
+            && IsMyControlObject(&self.runtime)
             && self.skill_environment.modifier.ai.is_none()
         {
-            self.effects.receive_gaebolg_zoom(&mut self.objects, now_ms, |_| true);
+            x.magic
+                .objects
+                .feedback(&mut self.objects, &mut self.effects, now_ms);
         }
-        if self.emp_storm.is_some() && self.runtime.controlling {
+        if getJob(&self.skill_environment) == 5 {
+            self.objects.g0_feedback(
+                &mut self.effects,
+                now_ms,
+                IsMyControlObject(&self.runtime) && self.skill_environment.modifier.ai.is_none(),
+            );
+        }
+        if let Some(a) = self.gunner.as_mut().and_then(Gunner::awakening_mut) {
+            a.feedback(
+                &mut self.effects,
+                &mut self.objects,
+                now_ms,
+                IsMyControlObject(&self.runtime) && self.skill_environment.modifier.ai.is_none(),
+            );
+        }
+        if self.gunner_actions.emp_storm.is_some() && IsMyControlObject(&self.runtime) {
             for object in &mut self.objects.instances {object.emp_zoom(&mut self.effects,now_ms);}
         }
         if let Profession::Swordman(s)=&mut self.profession {
@@ -3474,19 +3599,38 @@ impl PlayerCharacter {
             fighter.advance_periodic(&mut self.runtime, &mut self.effects, mage_commands, &mut self.skill_environment.modifier)?;
             fighter.striker.advance(&mut self.runtime, &mut self.objects, map, &objects)?;
         }
-        let gseries_position=self.runtime.position();
-        let mage_elapsed=self.runtime.elapsed_ms();
-        if self.mage.is_some() {self.process_chasers()?;}
-        let basic_attack=mage_commands.attack;
-        if let Some(mage)=&mut self.mage {mage.warp.prepare_input(&mut self.runtime,map,&objects,&mut self.skill_environment.modifier)?;}
-        if let Some(mage)=&mut self.mage {
-            mage.broom.flight_input(&mut self.runtime,self.weapon,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,held,mage_commands)?;
+        let gseries_position = self.runtime.position();
+        let mage_elapsed = GetObjectTime(&self.runtime);
+        if self.mage.is_some() {
+            self.process_chasers()?;
         }
-        self.check_fighting_spirit()?;
+        let basic_attack = mage_commands.attack;
+        if let Some(mage) = &mut self.mage {
+            mage.warp.prepare_input(
+                &mut self.runtime,
+                map,
+                &objects,
+                &mut self.skill_environment.modifier,
+            )?;
+        }
+        if let Some(mage) = &mut self.mage {
+            mage.broom.flight_input(
+                &mut self.runtime,
+                self.weapon,
+                &mut self.skill_environment.modifier,
+                &mut self.effects,
+                &mut self.objects,
+                held,
+                mage_commands,
+            )?;
+        }
+        if let Some(a) = self.gunner.as_mut().and_then(Gunner::awakening_mut) {
+            a.check_passive(&mut self.runtime, &mut self.usage, &mut self.skill_environment)?;
+        }
         let baekho = self.exorcist.as_ref().map(|_| self.baekho_placement());
-        let mut dance_random = self.random_shoot.as_ref()
+        let dance_random = self.gunner_actions.random_shoot.as_ref()
             .map(|_| (self.runtime.damage.random.clone(), self.runtime.damage.clock));
-        let g0_active = self.at_mechanic.is_some() && self.runtime.attributes.grow_type == 3
+        let g0_active = self.gunner_actions.at_mechanic.is_some() && getGrowType(&self.runtime.attributes) == 3
             && super::gunner::mechanic::gseries::can_start_g0(self);
         let mut overstrain = None;
         let mut after_use = |skills: &crate::skill::SkillCollection, id, env: &mut PlayerSkillEnvironment| {
@@ -3520,27 +3664,20 @@ impl PlayerCharacter {
                         &mut self.runtime.queue,
                     )?;
                 }
-                s.techniques.advance_eye(&mut self.runtime, &mut self.effects, self.particles.quality)?;
-                s.techniques.advance_frenzy_visual(&self.runtime, &mut self.effects)?;
-                s.techniques.advance_balls(&mut self.runtime,&mut self.effects,&mut self.skill_environment.modifier, self.particles.quality as usize)?;
-                s.techniques.draw_hell(&mut self.runtime,&mut self.effects)?;
-                s.techniques.advance_rave(&mut self.runtime,&mut self.effects,&mut self.objects,&mut self.skill_environment.modifier)?;
-                s.techniques.advance_stand_alone(&mut self.runtime, &mut self.effects,
-                    &mut self.objects, &mut self.skill_environment.modifier)?;
-                s.techniques.advance_outrage(&mut self.runtime,&mut self.effects,&mut self.objects,map,&objects)?;
-                s.techniques.advance_hop(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,map,&objects)?;
-                s.techniques.advance_cast_armor(&mut self.runtime)?;
-                s.techniques.advance_wave_area(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
-                s.techniques.advance_bead(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
-                s.techniques.advance_charge(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
-                s.techniques.advance_blood(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.objects)?;
-                s.techniques.advance_vane(&mut self.runtime,&mut self.effects,&mut self.skill_environment.modifier,&mut self.objects)?;
-                s.techniques.advance_gore(&mut self.runtime,&self.effects,&mut self.skill_environment.modifier,&mut self.objects)?;
-                s.techniques.advance_hundred(self.particles.quality, &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
-                s.techniques.advance_ashen(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
-                s.techniques.advance_guard(&mut self.runtime, &mut self.effects,
-                    &mut self.skill_environment.modifier, s.job.input_state.weapon_kind, &mut self.objects)?;
-                s.techniques.emit(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
+                s.onProc_Swordman(&mut self.runtime, &mut self.effects, &mut self.objects,
+                    &mut self.skill_environment.modifier, self.particles.quality, map, &objects)?;
+            }
+            Profession::Basic(j) if j.gunner() => {
+                self.gunner_actions.process(
+                    *j, &control, &mut input, &mut self.runtime.queue, &mut self.gunner,
+                    &mut self.runtime.resources, &self.runtime.skill_effects, &mut self.objects,
+                    super::gunner::InputFrame {
+                        held, commands: mage_commands, elapsed: mage_elapsed, position: gseries_position,
+                        rate: self.runtime.movement.animation_rate, network: self.runtime.network_identity,
+                        grow: getGrowType(&self.runtime.attributes), now_ms, g0_active,
+                        common: &self.runtime.common_skills, dance_random,
+                    },
+                )?;
             }
             Profession::Basic(j) => {
                 let requested = matches!(j, BasicJob::Priest) && super::priest::cast::process(
@@ -3552,7 +3689,7 @@ impl PlayerCharacter {
                     && super::priest::monk::apparition::process(&control, &mut input, &mut self.runtime.queue)?;
                 let requested = requested || match &mut self.will_driver {
                     Some(driver) => driver.process(&control, &mut input, &mut self.runtime.queue,
-                        self.runtime.skill_effects.priest_13)?,
+                        !self.runtime.resources.motions.isCarryWeapon())?,
                     None => false,
                 };
                 let requested = requested || if let Some(x) = &mut self.exorcist {
@@ -3561,13 +3698,13 @@ impl PlayerCharacter {
                 } else { false };
                 let requested = requested || if let Some(s)=&mut self.monk {
                     // 7687F1、7689A2 和 767EB5 读取当前状态的 +1E28，独立于角色创建时间。
-                    let state_elapsed=self.runtime.resources.now_ms.wrapping_sub(self.runtime.resources.state_started_ms);
+                    let state_elapsed=self.runtime.resources.GetStateTimer();
                     s.process(&control,&mut input,&mut self.runtime.queue,mage_commands,
-                        self.runtime.skill_effects.priest_13,state_elapsed,self.runtime.regeneration_clock,self.runtime.resources.attributes.attack_speed)?
+                        !self.runtime.resources.motions.isCarryWeapon(),state_elapsed,self.runtime.regeneration_clock,self.runtime.resources.attributes.attack_speed)?
                 } else {false};
                 let requested = requested || if let Some(a) = &mut self.priest_awakening {
                     a.process(&control, &mut input, &mut self.runtime.queue, basic_attack,
-                        self.runtime.skill_effects.priest_13)?
+                        !self.runtime.resources.motions.isCarryWeapon())?
                 } else { false };
                 let requested = requested || if let Some(s) = &self.blessings {
                     s.process(&control, &mut input, &mut self.runtime.queue)?
@@ -3578,182 +3715,66 @@ impl PlayerCharacter {
                 let requested = requested || if let Some(cast) = &self.crusader_awakening {
                     cast.process(&control, &mut input, &mut self.runtime.queue)?
                 } else { false };
-                let requested = requested || if let Some(t) = &mut self.twin {
-                    t.process(&control, &mut input, &mut self.runtime.queue, held, &self.runtime.resources,
-                        mage_commands, self.runtime.common_skills.active(100))?
-                } else { false };
                 let requested=if let Some(mage)=&mut self.mage {
                     requested || mage.process(&control,&mut input,&mut self.runtime.queue,held,&self.runtime.resources,mage_commands,mage_elapsed,self.runtime.common_skills.active(37),self.runtime.common_skills.active(30))?
                 } else {requested};
-                // 7215CA…721FA1 的近身技与射击先于 7224F8 的重火器、机器人和弹药查询。
-                let requested=requested || j.gunner() && super::gunner::windmill::Windmill::process_window(
-                    &control,&mut input,&mut self.runtime.queue,basic_attack)?;
-                let requested=requested || j.gunner() && j.process(&control, &mut input, &mut self.runtime.queue)?;
-                let requested=requested||if let (Some(rapid),Some(gun))=(&mut self.ranger_rapid,&self.gunner){
-                    rapid.process(&control,&mut input,&mut self.runtime.queue,&mut self.runtime.resources,gun,mage_commands)?
-                }else{false};
-                let requested = requested || if let (Some(dance), Some((rng, clock))) =
-                    (&mut self.random_shoot, &mut dance_random) {
-                    dance.process(&control, &mut input, &mut self.runtime.queue, mage_commands, mage_elapsed,
-                        &self.runtime.resources, self.runtime.movement.animation_rate,
-                        || crate::random::next_time_random(None, &mut rng.borrow_mut(), clock))?
-                } else { false };
-                let requested = requested || self.desperado.is_some() && super::gunner::ranger_awakening::process(
-                    &control, &mut input, &mut self.runtime.queue, self.runtime.resources.gunner_weapon)?;
-                let requested = requested || if let Some(hawk) = &mut self.ranger_hawk {
-                    hawk.process(&control, &mut input, &mut self.runtime.queue)?
-                        || hawk.double.process(&control,&mut input,&mut self.runtime.queue,&self.runtime.resources,basic_attack)?
-                } else {false};
-                let requested = requested || if let Some(g) = &mut self.gunner {
-                    g.process_napalm(&control,&mut input,&mut self.runtime.queue)?
-                        || g.process_cannon(&control,&mut input,&mut self.runtime.queue,held,&self.runtime.resources,self.runtime.network_identity)?
-                } else {false};
-                let requested = requested || if let Some(h) = &mut self.heavy {
-                    h.process(&control, &mut input, &mut self.runtime.queue, held, &self.runtime.resources)?
-                } else { false };
-                let requested = requested || if let Some(s)=&mut self.spitfire_squad {
-                    s.process(&control,&mut input,&mut self.runtime.queue,&self.objects)?
-                } else {false};
-                let requested = requested || if let Some(o) = &mut self.ordnance {
-                    o.process(&control, &mut input, &mut self.runtime.queue, &self.runtime.resources,
-                        &self.runtime.skill_effects, mage_elapsed)?
-                } else { false };
-                let requested = requested || if let Some(h) = &self.heavy {
-                    h.process_uranium(&control, &mut input, &mut self.runtime.queue)?
-                } else { false };
-                let requested = requested || self.satellite.is_some()
-                    && super::gunner::launcher_satellite::process(&control, &mut input, &mut self.runtime.queue)?;
-                let requested = requested || if let Some(t)=&mut self.tactical {
-                    t.process(&control,&mut input,&mut self.runtime.queue,mage_commands)?
-                } else {false};
-                let requested = requested || if let Some(g)=&mut self.gseries {
-                    g.process(&control,&mut input,&mut self.runtime.queue,now_ms,gseries_position,&mut self.objects)?
-                }else{false};
-                let requested = requested || self.mechanic_air.is_some()
-                    && super::gunner::mechanic::air::process(&control, &mut input, &mut self.runtime.queue)?;
-                let requested = requested || self.at_mechanic.is_some()
-                    && self.runtime.attributes.grow_type == 3
-                    && super::at_gunner::at_mechanic::AtMechanic::process(
-                        &control, &mut input, &mut self.runtime.queue, g0_active)?;
-                let requested = requested || self.mechanic_awakening.is_some()
-                    && super::gunner::mechanic::awakening::Awakening::process(&control, &mut input, &mut self.runtime.queue)?;
-                let requested = requested || j.gunner()
-                    && super::gunner::ammo::process(&control, &mut input, &mut self.runtime.queue)?;
-                let requested = requested || if let Some(gun) = &self.at_launcher
-                    && self.runtime.attributes.grow_type == 2 {
-                    gun.process(&control, &mut input, &mut self.runtime.queue, basic_attack,
-                        &mut self.objects, self.runtime.resources.now_ms)?
-                } else { false };
-                let requested = requested || self.emp_storm.is_some() && self.runtime.attributes.grow_type == 4
-                    && super::at_gunner::at_spitfire::process(&control, &mut input, &mut self.runtime.queue)?;
                 let requested = requested || if let Some(fighter) = &mut self.fighter {
                     fighter.process(&control, self.runtime.resources.input_directions[1], &mut input, &mut self.runtime.queue)?
                         || fighter.suplex.holds.process(&control,&mut input,&mut self.runtime.queue,held,&self.runtime.resources,mage_commands)?
                         || fighter.grappler.process(&control, &mut input, &mut self.runtime.queue, held, &self.runtime.resources)?
                 } else {false};
-                if !requested && !j.gunner() {
-                    j.process(&control, &mut input, &mut self.runtime.queue)?;
+                if !requested {
+                    j.process(&control, &mut input, &mut self.runtime.queue, basic_attack)?;
                 }
             }
         }
         // 76A04B 传递本帧按键样本，先于同帧的 05 提交，禁止滞后到下一段出拳。
         if let Some(s)=&mut self.monk {s.sample(&mut self.runtime,&mut self.skill_environment.modifier)?;}
-        if let Some(t)=&mut self.tactical{
-            t.c4.advance(&mut self.runtime,&mut self.skill_environment,&mut self.objects,&mut self.effects,held)?;
-            t.niel.advance(&mut self.runtime,&mut self.skill_environment.modifier,&mut self.objects,&mut self.effects,map,elapsed,self.particles.quality)?;
+        if let Some(t)=self.gunner.as_mut().and_then(Gunner::tactical_mut){
+            t.advance(&mut self.runtime, &mut self.skill_environment, &mut self.objects,
+                &mut self.effects, held, map, elapsed, self.particles.quality)?;
         }
         if let Some(a) = &mut self.priest_awakening {
             a.success(&self.runtime, &mut self.effects)?;
         }
         if let Some(level)=overstrain {super::fighter::brawler::stun(self,level)?;}
-        if let (Some(rapid),Some(gun))=(&mut self.ranger_rapid,&self.gunner){
+        if let (Some(rapid),Some(gun))=(&mut self.gunner_actions.ranger_rapid,&self.gunner){
             rapid.flush_walk(&self.runtime,gun,&mut self.skill_environment.modifier);
         }
-        if let Some(mage)=&mut self.mage {
-            mage.pierce.flush(&mut self.runtime)?;
-            super::mage::summoner::advance(&mut self.runtime, &mut self.skill_environment.summoner)?;
-        }
-        if self.mage.is_some() && self.runtime.controlling && self.runtime.queue.unsent().is_some() {
-            super::mage::witch::prepare(&mut self.runtime,&mut self.skill_environment.modifier)?;
+        if let Some(mage) = &mut self.mage {
+            mage.onProc_Mage(&mut self.runtime, &mut self.skill_environment)?;
         }
         for effect in &mut self.effects.animations {
-            if effect.attached {
-                effect.animation.advance(now_ms)?;
-                if let Some(tag) = effect.animation.take_frame_sound() {
-                    self.runtime.resources.play(tag);
-                }
-                if effect.animation.finished && effect.animation.detach_on_finish {
-                    effect.attached = false;
-                }
-            }
+            effect.advance_attached(now_ms, |tag| self.runtime.resources.play(tag))?;
         }
         self.launch_phase
             .update(&mut self.runtime, &mut self.effects, self.weapon)?;
-        if let Some(m) = &mut self.melee {
-            m.advance(&mut self.runtime, &mut self.effects)?;
-            if let Some(raid) = &mut m.air_raid {
-                raid.advance(&mut self.runtime, &mut self.skill_environment.modifier, map, &objects)?;
-            }
-        }
-        if let Some(fighter) = &mut self.fighter {
-            let modifier = &mut self.skill_environment.modifier;
-            fighter.projectiles.advance(&mut self.runtime, &mut self.objects, &mut self.effects, modifier)?;
-            fighter.venom.advance(&mut self.runtime, &mut self.objects, &mut self.effects, modifier)?;
-            fighter.strongest.advance(&mut self.runtime, &mut self.effects, &mut self.objects, modifier)?;
-            fighter.advance(&mut self.runtime, modifier)?;
-            fighter.grappler.update_effects(&mut self.runtime,&mut self.objects,&mut self.effects)?;
-            fighter.suplex.holds.lift(&mut self.runtime,&self.objects,map);
-            fighter.suplex.advance(&mut self.runtime, &mut self.skill_environment, &mut self.usage.mp, &mut self.objects, &mut self.effects)?;
-            if let Some(map)=map {fighter.suplex.brawler.check_exit(&self.runtime,map,&objects);}
-            fighter.strikes.advance(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.effects, &mut self.objects, map, &objects)?;
-        }
-        let state = self.runtime.action.state;
-        if (matches!(self.profession,Profession::Basic(job) if state==job.launch().state)
-                && !self.heavy.as_ref().is_some_and(|h| h.confirmed())
-            || self
-                .melee
-                .as_ref()
-                .is_some_and(|motion| motion.state() == state && !(matches!(&self.profession,Profession::Swordman(s) if s.techniques.charged_attack(state)))))
-            && self
-                .runtime
-                .resources
-                .motions
-                .motion_snapshot()
-                .is_some_and(|m| m.finished)
-        {
-            self.runtime.queue.request(
-                CharacterState::Standing,
-                Vec::new(),
-                0,
-                self.runtime.controlling,
-                false,
-            );
-        }
-        if let Profession::Swordman(s) = &mut self.profession
-            && let Some(upper) = &mut s.upper_slash
-            && self.runtime.action.state == CharacterState::NormalAttack
-            && s.attack_state == SwordmanAttackState::UpperSlash
-        {
-            let frame = self
-                .runtime
-                .resources
-                .motions
-                .motion_snapshot()
-                .map_or(-1, |motion| motion.frame);
-            upper.update(
-                frame,
-                Some(s.job.input_state.weapon_kind),
-                &mut EffectEnvironment {
-                    effects: &mut self.effects,
-                    motions: &mut self.runtime.resources.motions,
-                    modifier: &mut self.skill_environment.modifier,
-                    now_ms,
-                    animation_percent: self.runtime.resources.animation_percent,
-                },
+        if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut()) {
+            melee.advance(
+                &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier,
+                map, &objects,
             )?;
         }
+        if let Some(fighter) = &mut self.fighter {
+            fighter.onProc_Fighter(&mut self.runtime, &mut self.skill_environment, &mut self.usage.mp,
+                &mut self.effects, &mut self.objects, map, &objects)?;
+        }
+        let state = GetState(&self.runtime.action);
+        if (matches!(self.profession,Profession::Basic(job) if state==job.launch().state)
+                && !self.gunner_actions.heavy.as_ref().is_some_and(|h| h.confirmed())
+            || self.melee_end(state) == Some(MeleeEnd::Standing))
+            && GetCurrentAnimation(&self.runtime.resources.motions).is_some_and(|(_, body)| IsEnd(body))
+        {
+            let controlling = IsMyControlObject(&self.runtime);
+            AddSetStatePacketActiveObject(
+                &mut self.runtime.queue, CharacterState::Standing, Vec::new(), 0, controlling,
+            );
+        }
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.advance_attack(&mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier)?;
+        }
         // 原绘制检查会在动作切换后选择时间零处的帧，不能让新 Move/Jump 主体空一帧。
-        self.runtime.resources.motions.advance(now_ms)?;
+        CurrentAnimationProc(&mut self.runtime.resources.motions, now_ms)?;
         // 844096 被抛者以自身双标识创建身体碰撞物，逐帧读取本人动作。
         for o in self.objects.instances.iter_mut().filter(|o| !o.dead && o.definition.index == 30250 && o.body_target.is_some()) {
             o.follow_thrown_body(&self.runtime)?;
@@ -3766,12 +3787,8 @@ impl PlayerCharacter {
         notification: &crate::character::skill_use::SkillUseNotification,
     ) -> Result<()> {
         let index = i32::from(notification.skill);
-        let skill = self
-            .runtime
-            .skills
-            .skills
-            .get(&index)
-            .context("received skill instance missing")?;
+        let skill =
+            GetSkill(&self.runtime.skills, index).context("received skill instance missing")?;
         // 77DAF5 再次使用开关技能的通知只结束效果，不重复扣除材料。
         if self.runtime.common_skills.sustained_for(index, self.runtime.resources.now_ms).is_some() {
             // 4E4700 移除维持技能前，先结算到关闭时刻。
@@ -3792,7 +3809,7 @@ impl PlayerCharacter {
         }
         let auto_cooltime = skill.data.auto_cooltime_apply;
         // 945C54 → 77DA70 → 4D1490 → 4E9CE0。仅控制者在耐久和冷却前遍历实际穿戴的 23 个部位。
-        if self.runtime.controlling {
+        if IsMyControlObject(&self.runtime) {
             use crate::character::equipment_effects::attack::SkillUseEffect;
             let modifier = &mut self.skill_environment.modifier;
             for i in 0..modifier.slots.len() {
@@ -3814,7 +3831,7 @@ impl PlayerCharacter {
         // 4E9DCB → 4BBCA0 在技能磨损后写入当前技能号。
         self.runtime.action.current_attack_skill = index;
         if auto_cooltime == 1 {
-            let duration_override_ms = if self.twin.is_some() && self.runtime.common_skills.active(100) {
+            let duration_override_ms = if self.gunner_actions.twin.is_some() && self.runtime.common_skills.active(100) {
                 super::at_gunner::at_ranger::cooldown(&self.runtime, &mut self.skill_environment.modifier, index)
             } else if matches!(self.profession, Profession::Swordman(_)) {
                 if self.runtime.common_skills.active(88) && (20..=22).contains(&index) {
@@ -3854,29 +3871,33 @@ impl PlayerCharacter {
         if let Some(fighter) = &mut self.fighter {
             fighter.status.used(&mut self.runtime, &mut self.skill_environment, &mut self.effects, index, kind)?;
         }
-        self.observe_fighting_spirit(index)?;
-        if index==42 && self.ordnance.is_some() { self.crisis_used()?; }
+        if let Some(a) = self.gunner.as_mut().and_then(Gunner::awakening_mut) {
+            a.observe_skill(index, &self.runtime, &mut self.skill_environment.modifier)?;
+        }
+        if index==42 && self.gunner_actions.ordnance.is_some() { self.crisis_used()?; }
         if let Some(a) = &mut self.priest_awakening {
             a.used(&mut self.runtime, &mut self.skill_environment, &mut self.effects, index, kind)?;
         }
         self.effects.body.receive_skill(&self.runtime, kind);
         if self.skill_environment.modifier.ai.is_none() {
-            self.effects.skill_cutscenes.push((index, self.runtime.resources.facing));
+            self.effects
+                .skill_cutscenes
+                .push((index, GetDirection(&self.runtime.resources)));
         }
         Ok(())
     }
     /// 48F8FF 调 +F8 取得跟随坐标。6D9E98 仅在状态六十且龙头尚存在时覆盖公共坐标。
     pub fn camera_position(&self)->[i32;3] {
-        if let Some(pos) = self.at_mechanic.as_ref().and_then(|a| a.camera()) { return pos; }
-        if let Some(pos) = self.at_launcher.as_ref().and_then(|g| g.camera(&self.runtime, &self.objects)) { return pos; }
-        if let Some(pos)=self.tactical.as_ref().and_then(|t|t.niel.focus){return pos;}
+        if let Some(pos) = self.gunner_actions.at_mechanic.as_ref().and_then(|a| a.camera()) { return pos; }
+        if let Some(pos) = self.gunner_actions.at_launcher.as_ref().and_then(|g| g.camera(&self.runtime, &self.objects)) { return pos; }
+        if let Some(pos)=self.gunner.as_ref().and_then(Gunner::tactical).and_then(|t|t.focus()){return pos;}
         if let Some(pos)=self.mine_camera(){return pos;}
-        if self.runtime.action.state.job::<super::fighter::FighterState>()==Some(super::fighter::FighterState::LightningDragon)
+        if GetState(&self.runtime.action).job::<super::fighter::FighterState>()==Some(super::fighter::FighterState::LightningDragon)
             && let Some(pos)=self.lightning_dragon_position() {return pos;}
         let body=self.runtime.position();
         if let Some(point)=self.mage.as_ref().and_then(|m|m.storm.camera(&self.runtime)){return point;}
         if let Some(pos)=self.mage.as_ref().and_then(|m|m.awakening.camera_position(&self.runtime)){return pos;}
-        if self.runtime.action.state.job::<super::mage::MageState>()==Some(super::mage::MageState::CasillasSword)
+        if GetState(&self.runtime.action).job::<super::mage::MageState>()==Some(super::mage::MageState::CasillasSword)
             && let Some([x,y,_])=self.skill_environment.summoner.camera {return [x,y,body[2]];}
         self.camera_return.as_ref().map_or(body,|camera|camera.position(body,self.runtime.resources.now_ms))
     }
@@ -3885,14 +3906,14 @@ impl PlayerCharacter {
         self.exorcist_mastery.clear_reports();
         if let Some(s)=&mut self.monk {
             s.clear_room();
-            if super::priest::monk::handles(self.runtime.action.state){
+            if super::priest::monk::handles(GetState(&self.runtime.action)) {
                 self.runtime.queue.clear();
                 self.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
             }
         }
         let Some(smasher) = &mut self.smasher else { return Ok(()) };
         smasher.leave_room();
-        let state = self.runtime.action.state;
+        let state = GetState(&self.runtime.action);
         if super::priest::physical::handles(state)
             || state == super::priest::smasher::state()
             || state == super::priest::launch().state
@@ -3913,7 +3934,7 @@ impl PlayerCharacter {
         self.awakening_recipient = None;
         if let Some(cast) = &mut self.crusader_awakening {
             cast.reset();
-            if self.runtime.action.state == super::priest::crusader::awakening::state() {
+            if GetState(&self.runtime.action) == super::priest::crusader::awakening::state() {
                 self.runtime.queue.clear();
                 self.receive_state(&StateRequest { state: CharacterState::Standing,
                     arguments: vec![], priority: 0, sent: true })?;
@@ -3923,23 +3944,23 @@ impl PlayerCharacter {
         super::priest::evil::leave(&mut self.effects);
         if let Some(a) = &mut self.priest_awakening {
             a.reset(&mut self.skill_environment);
-            if self.runtime.action.state == super::priest::monk::awakening::state() {
+            if GetState(&self.runtime.action) == super::priest::monk::awakening::state() {
                 self.runtime.queue.clear();
                 self.receive_state(&StateRequest { state: CharacterState::Standing,
                     arguments: vec![], priority: 0, sent: true })?;
             }
         }
         self.objects.cancel_room_followers();
-        if let Some(s) = &mut self.satellite {
+        if let Some(s) = &mut self.gunner_actions.satellite {
             s.leave(&mut self.runtime, &mut self.effects, false);
             s.reset(&mut self.runtime);
         }
-        if let Some(h) = &mut self.heavy { h.clear_steyr(); }
-        if let Some(a) = &mut self.at_mechanic { a.leave(&mut self.effects, &mut self.objects, true); }
-        if let Some(dance) = &mut self.random_shoot {
+        if let Some(h) = &mut self.gunner_actions.heavy { h.clear_steyr(); }
+        if let Some(a) = &mut self.gunner_actions.at_mechanic { a.leave(&mut self.effects, &mut self.objects, true); }
+        if let Some(dance) = &mut self.gunner_actions.random_shoot {
             dance.leave(&mut self.runtime, CharacterState::Standing, &mut self.effects);
         }
-        if let Some(a) = &mut self.mechanic_awakening { a.reset(&mut self.effects); }
+        if let Some(a) = self.gunner.as_mut().and_then(Gunner::awakening_mut) { a.reset(&mut self.effects); }
         if let Some(mage)=&mut self.mage {
             mage.teana.clear(&mut self.runtime,&mut self.effects,&mut mage.chaser)?;
             mage.chaser.clear(&mut self.runtime,&mut self.effects);
@@ -3955,10 +3976,8 @@ impl PlayerCharacter {
             self.reset_nen_flower();
             if let Some(f) = &mut self.fighter { f.venom.reset(&mut self.runtime); }
         }
-        if let Some(o) = &mut self.ordnance {
-            if let Some(g)=&mut self.gseries {g.clear(&mut self.runtime);}
-            o.reset(&mut self.runtime, true);
-            if let Some(air) = &mut self.mechanic_air { air.reset(); }
+        if self.gunner_actions.ordnance.is_some() {
+            self.gunner_actions.reset_ordnance(&mut self.runtime, &mut self.effects, true);
             self.gunner_hold = None;
         }
         self.effects.recovery.clear();
@@ -3967,45 +3986,50 @@ impl PlayerCharacter {
         self.refresh_job_passives();
         Ok(())
     }
+    /// 旧房间的请求不能继续提交。站立直接走接收与确认，避免另发一次 05h。
+    fn stand_on_room_exit(&mut self) -> Result<()> {
+        self.runtime.queue.clear();
+        self.receive_state(&StateRequest {
+            state: CharacterState::Standing, arguments: Vec::new(), priority: 0, sent: true,
+        })
+    }
     /// 房间物件销毁前先退出绑定旧目标或旧坐标的动作，角色与 APC 走同一清理路径。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
         if self.crusader_attacks.as_mut().is_some_and(|v|v.exit_room(&self.runtime)) {
-            self.runtime.queue.clear();
-            self.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+            self.stand_on_room_exit()?;
         }
         self.runtime.sync_baekho(false,now);
         self.awakening_recipient = None;
         if let Some(b)=&mut self.blessings {
             b.leave_room(&mut self.effects);
-            if self.runtime.action.state == CharacterState::for_job(super::priest::PriestState::HealWind)
-                || self.runtime.casting.is_some_and(|cast| cast.item_style==0 && matches!(cast.skill,19..=24|45)) {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+            if GetState(&self.runtime.action)
+                == CharacterState::for_job(super::priest::PriestState::HealWind)
+                || self
+                    .runtime
+                    .casting
+                    .is_some_and(|cast| cast.item_style == 0 && matches!(cast.skill, 19..=24 | 45))
+            {
+                self.stand_on_room_exit()?;
             }
         }
         if let Some(cast) = &mut self.crusader_awakening {
             cast.reset();
-            if self.runtime.action.state == super::priest::crusader::awakening::state() {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest { state: CharacterState::Standing,
-                    arguments: vec![], priority: 0, sent: true })?;
+            if GetState(&self.runtime.action) == super::priest::crusader::awakening::state() {
+                self.stand_on_room_exit()?;
             }
         }
         self.leave_priest_melee()?;
         if let Some(a) = &mut self.priest_awakening {
             a.reset(&mut self.skill_environment);
-            if self.runtime.action.state == super::priest::monk::awakening::state() {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest { state: CharacterState::Standing,
-                    arguments: vec![], priority: 0, sent: true })?;
+            if GetState(&self.runtime.action) == super::priest::monk::awakening::state() {
+                self.stand_on_room_exit()?;
             }
         }
         if let Some(x) = &mut self.exorcist {
             let leave = x.active(&self.runtime);
             x.reset();
             if leave {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+                self.stand_on_room_exit()?;
             }
         }
         self.objects.cancel_room_followers();
@@ -4016,65 +4040,58 @@ impl PlayerCharacter {
         self.runtime.skill_effects.overheat_sealed = false;
         if let Some(s) = &mut self.priest_apparition
             && s.leave_room(&self.runtime,&mut self.effects) {
-            self.runtime.queue.clear();
-            self.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+            self.stand_on_room_exit()?;
         }
         self.leave_driver_scene(false)?;
-        if let Some(s)=&mut self.spitfire_squad && s.clear_room(&self.runtime){
-            self.runtime.queue.clear();
-            self.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+        if let Some(s)=&mut self.gunner_actions.spitfire_squad && s.clear_room(&self.runtime){
+            self.stand_on_room_exit()?;
         }
-        if let Some(t)=&mut self.tactical{
-            t.c4.clear_room(&mut self.runtime,&mut self.skill_environment,&mut self.objects)?;
-            if self.runtime.action.state.job::<super::gunner::GunnerState>()==Some(super::gunner::GunnerState::C4Remote){
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
-            }
+        if let Some(t) = self.gunner.as_mut().and_then(Gunner::tactical_mut)
+            && t.clear_room(&mut self.runtime, &mut self.skill_environment, &mut self.objects)?
+        {
+            self.stand_on_room_exit()?;
         }
-        if let Some(h) = &mut self.heavy { h.clear_steyr(); }
+        if let Some(h) = &mut self.gunner_actions.heavy { h.clear_steyr(); }
         if let Some(g) = &mut self.gunner {
             g.end_cannon_draw(&mut self.runtime)?;
-            if g.cancel_cannon(&mut self.effects) && self.runtime.action.state == CharacterState::NormalAttack {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {
-                    state: CharacterState::Standing, arguments: vec![], priority: 0, sent: true,
-                })?;
+            if g.cancel_cannon(&mut self.effects)
+                && GetState(&self.runtime.action) == CharacterState::NormalAttack
+            {
+                self.stand_on_room_exit()?;
             }
         }
         self.reset_napalm()?;
-        if let Some(raid) = self.melee.as_mut().and_then(|m| m.air_raid.as_mut())
-            && raid.leave_room(&mut self.runtime) {
+        if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut())
+            && melee.leave_room(&mut self.runtime) {
             self.receive_state(&StateRequest {
                 state: CharacterState::Standing, arguments: vec![], priority: 0, sent: true,
             })?;
         }
-        if let Some(h) = &mut self.heavy && (h.reset_bombs(&self.runtime) || h.laser_active()) {
-            self.runtime.queue.clear();
-            self.receive_state(&StateRequest {state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+        if let Some(h) = &mut self.gunner_actions.heavy && (h.reset_bombs(&self.runtime) || h.laser_active()) {
+            self.stand_on_room_exit()?;
         }
-        if let Some(a) = &mut self.at_mechanic { a.leave(&mut self.effects, &mut self.objects, true); }
-        if let Some(gun) = &mut self.at_launcher { gun.leave(&mut self.runtime, &mut self.objects); }
-        if let Some(rapid)=&mut self.ranger_rapid && rapid.active() {
+        if let Some(a) = &mut self.gunner_actions.at_mechanic { a.leave(&mut self.effects, &mut self.objects, true); }
+        if let Some(gun) = &mut self.gunner_actions.at_launcher { gun.leave(&mut self.runtime, &mut self.objects); }
+        if let Some(rapid)=&mut self.gunner_actions.ranger_rapid && rapid.active() {
             rapid.notification=None;
-            self.runtime.queue.clear();
-            self.receive_state(&StateRequest {state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+            self.stand_on_room_exit()?;
         }
-        if let Some(t) = &mut self.twin {
+        if let Some(t) = &mut self.gunner_actions.twin {
             t.room(&mut self.effects);
-            if super::at_gunner::at_ranger::handles(self.runtime.action.state) {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+            if super::at_gunner::at_ranger::handles(GetState(&self.runtime.action)) {
+                self.stand_on_room_exit()?;
             }
         }
-        if let Some(hawk)=&mut self.ranger_hawk {
+        if let Some(hawk)=&mut self.gunner_actions.ranger_hawk {
             hawk.double.reset();
-            if hawk.handles(self.runtime.action.state) || self.runtime.action.state==super::gunner::ranger_hawk::double::state() {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
+            if hawk.handles(GetState(&self.runtime.action))
+                || GetState(&self.runtime.action) == super::gunner::ranger_hawk::double::state()
+            {
+                self.stand_on_room_exit()?;
             }
         }
         self.runtime.resources.statuses.emp.clear();
-        if let Some(a) = &mut self.mechanic_awakening { a.reset(&mut self.effects); }
+        if let Some(a) = self.gunner.as_mut().and_then(Gunner::awakening_mut) { a.reset(&mut self.effects); }
         self.runtime.damage.brawler=Default::default();
         if let Some(f)=&mut self.fighter{f.brawler_strikes.lose_targets();}
         self.effects.camera_zoom=None;
@@ -4084,71 +4101,27 @@ impl PlayerCharacter {
         }
         if self.priest_cast.is_some() && self.runtime.casting.is_some_and(|c|
             c.item_style == 0 && super::priest::cast::SPELLS.contains(&c.skill)) {
-            self.runtime.queue.clear();
-            self.receive_state(&StateRequest {
-                state: CharacterState::Standing, arguments: vec![], priority: 0, sent: true,
-            })?;
+            self.stand_on_room_exit()?;
         }
         self.runtime.common_skills.leave_room();
-        if let Some(mage)=&mut self.mage {
-            mage.buffs.leave_room();
-            mage.spells.potions.reset();
-            self.skill_environment.summoner=Default::default();
-            self.objects.casillas_command=None;
-            self.objects.skill_circle=None;
-            mage.summoning.reset();
-            mage.support.leave_room();
-            mage.melee.leave_room();
-            mage.battle.leave_room(&mut self.runtime,&mut self.effects)?;
-            mage.broom.leave_room(&mut self.runtime,&mut self.effects)?;
-            mage.teana.leave_room(&mut self.runtime,&mut self.effects,&mut mage.chaser)?;
-            mage.chaser.leave_room(&mut self.runtime,&mut self.effects);
-            mage.warp.leave_room();
-            mage.devices.leave_room(&mut self.runtime,&mut self.effects)?;
-            self.runtime.drop_target_cursor();
-            // 旧房间的攻击或蓄力不能继续命中新场景的目标。走正常离开入口卸掉附层与受击覆盖。
-            if self.runtime.casting.is_some() || self.runtime.action.state.job::<super::mage::MageState>().is_some() {
-                mage.caster.clear(&mut self.runtime,&mut self.effects);
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {state:CharacterState::Standing,arguments:vec![],priority:0,sent:true})?;
-            }
+        if let Some(mage) = &mut self.mage
+            && mage.onEndMap_Mage(&mut self.runtime, &mut self.skill_environment, &mut self.effects, &mut self.objects)? {
+            self.stand_on_room_exit()?;
         }
         if self.fighter.is_some() {
             self.fighter_illusions.clear();
             self.reset_nen_flower();
-            if let Some(f) = &mut self.fighter {
-                f.suplex.holds.throw_cooldown(&mut self.runtime,&mut self.skill_environment,CharacterState::Standing)?;
-                f.suplex.reset(&mut self.runtime,&mut self.effects)?;
-                f.grappler.locks.clear();
-                f.aura.reset();
-            }
-            if self.runtime.action.state.job::<super::fighter::FighterState>().is_some()
-                || self.runtime.casting.is_some_and(|c| c.item_style == 0 && matches!(c.skill, 8 | 12 | 13 | 15 | 16 | 30 | 31 | 36 | 40 | 42 | 55 | 69)) {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {
-                    state: CharacterState::Standing, arguments: Vec::new(), priority: 0, sent: true,
-                })?;
+            if let Some(f) = &mut self.fighter
+                && f.onEndMap_Fighter(&mut self.runtime, &mut self.skill_environment, &mut self.effects)? {
+                self.stand_on_room_exit()?;
             }
         }
         if let Some(f)=&mut self.fighter { f.venom.reset(&mut self.runtime); }
-        if let Some(o) = &mut self.ordnance {
-            if let Some(s) = &mut self.satellite { s.reset(&mut self.runtime); }
-            super::gunner::ammo::detach(&mut self.effects);
-            if let Some(g)=&mut self.gseries {g.clear(&mut self.runtime);}
-            o.reset(&mut self.runtime, false);
-            if let Some(air) = &mut self.mechanic_air { air.reset(); }
-            if let Some(emp) = &mut self.emp_storm { emp.clear(); }
+        if self.gunner_actions.ordnance.is_some() {
+            self.gunner_actions.reset_ordnance(&mut self.runtime, &mut self.effects, false);
             self.gunner_hold = None;
-            // 51F313 → 704D00 → 4BDD8A 以状态零入场，28 转成的普攻也须退出。
-            if matches!(self.runtime.action.state, CharacterState::JobSpecific(_) | CharacterState::Buff
-                    | CharacterState::NormalAttack | CharacterState::DashAttack | CharacterState::JumpAttack)
-                || self.satellite.is_some() && self.runtime.casting.is_some_and(|c| c.item_style == 0 && c.skill == 54)
-                || self.emp_storm.is_some() && self.runtime.casting.is_some_and(|c| c.item_style == 0 && c.skill == 98)
-                || self.runtime.casting.is_some_and(|c| c.item_style == 0 && matches!(c.skill, 1 | 2 | 27 | 30 | 31 | 38 | 43 | 50 | 56..=59 | 76..=81 | 83)) {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {
-                    state: CharacterState::Standing, arguments: Vec::new(), priority: 0, sent: true,
-                })?;
+            if self.gunner_actions.needs_room_exit(&self.runtime) {
+                self.stand_on_room_exit()?;
             }
         }
         self.effects.frame_afterimages=None;
@@ -4157,61 +4130,69 @@ impl PlayerCharacter {
         self.effects.screen_animations.clear();
         self.effects.tails.clear();
         self.effects.bursts.clear();
-        if matches!(self.profession, Profession::Swordman(_)) {
-            if matches!(
-                self.runtime.action.state.job::<SwordmanState>(),
-                Some(
-                    SwordmanState::VaneSlash | SwordmanState::BloodLust | SwordmanState::GrandWave | SwordmanState::ReflectGuard
-                        | SwordmanState::HundredSwordReady
-                        | SwordmanState::StandAloneWave
-                        | SwordmanState::HundredSwordMove
-                        | SwordmanState::HundredSwordFinish
-                        | SwordmanState::GhostStepSlash
-                        | SwordmanState::ShockWaveArea
-                        | SwordmanState::WaveSpinAreaBomb
-                )
-            ) || self.runtime.casting.is_some_and(|c|c.skill==74 && c.item_style==0) {
-                self.runtime.queue.clear();
-                self.receive_state(&StateRequest {
-                    state: CharacterState::Standing,
-                    arguments: vec![],
-                    priority: 0,
-                    sent: true,
-                })?;
-            }
-            if let Profession::Swordman(s) = &mut self.profession {
-                self.runtime.common_skills.waves.leave_room();
-                s.techniques.forget_room(&mut self.effects);
-            }
+        if let Profession::Swordman(s) = &self.profession && s.needs_room_exit(&self.runtime) {
+            self.stand_on_room_exit()?;
+        }
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.onEndMap_Swordman(&mut self.runtime, &mut self.effects);
         }
         self.camera_return=None;
         if let Some(f)=&mut self.fighter { f.projectiles.nen.reset_room(); }
         self.runtime.leave_room_objects(now)
     }
     /// 远端换段可能早于本地准备动作的末帧，按收包时的地形重查该方向的可达位置。
-    pub(crate) fn receive_state_on_map(&mut self, request: &StateRequest, map: &CNRDMap) -> Result<()> {
-        if let Some(gun) = &mut self.at_launcher { gun.check_exit(&self.runtime, map); }
-        if let Some(mage)=&mut self.mage {mage.battle.check_exit(&self.runtime,map);}
-        if let Some(f)=&mut self.fighter && self.runtime.action.state.job::<super::fighter::FighterState>()==Some(super::fighter::FighterState::Mount) {
-            let active = self.objects.instances.iter().filter_map(crate::world::PassiveObjectCollision::from_instance).collect::<Vec<_>>();
-            f.suplex.brawler.check_exit(&self.runtime,map,&active);
+    pub(crate) fn receive_state_on_map(
+        &mut self,
+        request: &StateRequest,
+        map: &CNRDMap,
+    ) -> Result<()> {
+        if let Some(gun) = &mut self.gunner_actions.at_launcher {
+            gun.check_exit(&self.runtime, map);
+        }
+        if let Some(mage) = &mut self.mage {
+            mage.battle.check_exit(&self.runtime, map);
+        }
+        if let Some(f) = &mut self.fighter
+            && GetState(&self.runtime.action).job::<super::fighter::FighterState>()
+                == Some(super::fighter::FighterState::Mount)
+        {
+            let active = self
+                .objects
+                .instances
+                .iter()
+                .filter_map(crate::world::PassiveObjectCollision::from_instance)
+                .collect::<Vec<_>>();
+            f.suplex.brawler.check_exit(&self.runtime, map, &active);
         }
         if request.state.job::<SwordmanState>() == Some(SwordmanState::GhostStepSlash)
-            && request.arguments == [1] && self.runtime.action.state == request.state
-            && let Profession::Swordman(s) = &mut self.profession {
-            s.techniques.prepare_slash_move(&self.runtime, &self.objects, Some(map), &mut self.skill_environment.modifier);
+            && request.arguments == [1]
+            && GetState(&self.runtime.action) == request.state
+            && let Profession::Swordman(s) = &mut self.profession
+        {
+            s.techniques.prepare_slash_move(
+                &self.runtime,
+                &self.objects,
+                Some(map),
+                &mut self.skill_environment.modifier,
+            );
         }
-        if let Some(t) = &mut self.punisher {
+        if let Some(t) = &mut self.gunner_actions.punisher {
             t.prepare_shot(&self.runtime, &self.objects, Some(map), request);
         }
-        if request.state.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::AirRaid)
-            && let Some(raid) = self.melee.as_mut().and_then(|m| m.air_raid.as_mut())
-            && AirRaid::accepts(&self.runtime, request) {
-            let active = self.objects.instances.iter().filter_map(crate::world::PassiveObjectCollision::from_instance).collect::<Vec<_>>();
-            raid.prepare(&self.runtime, &mut self.skill_environment.modifier, Some(map), &active);
+        if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut()) {
+            melee.prepare(&self.runtime, request, &mut self.skill_environment.modifier, map, &self.objects);
         }
         self.receive_state(request)
     }
+    /// 同一份职业判断供主体结束和附层退出使用，避免同号状态串入其他职业。
+    fn melee_end(&self, state: CharacterState) -> Option<MeleeEnd> {
+        match &self.profession {
+            Profession::Swordman(s) => s.melee_end(state),
+            Profession::Basic(BasicJob::Fighter) => self.fighter.as_ref()?.melee_end(state),
+            Profession::Basic(_) => self.gunner.as_ref()?.melee.as_ref()?.melee_end(state),
+        }
+    }
+
     /// 公共收状态先保存命中停顿，再进入所属职业的状态分派。
     pub fn receive_state(&mut self, request: &StateRequest) -> Result<()> {
         if let Some(x)=&self.exorcist {x.validate(&self.runtime,request)?;}
@@ -4238,74 +4219,26 @@ impl PlayerCharacter {
             ensure!(self.priest_awakening.as_ref()
                 .is_some_and(|a| a.accepts(&self.runtime, &request.arguments)), "invalid BigBangPunch sequence");
         }
-        // 先核对阶段再撤旧动作，旧包、错误席位和无机体的 43 不能复位 79。
-        if self.gunner.is_some() && request.state == super::at_gunner::at_mechanic::state() {
-            ensure!(self.at_mechanic.as_ref().is_some_and(|a| a.accepts(&request.arguments))
-                && (request.arguments != [0] || super::gunner::mechanic::gseries::can_start_g0(self)),
-                "invalid G0 sequence");
+        let shot_skill = match self.profession {
+            Profession::Basic(job) if job.gunner() => self.gunner_actions.validate_state(
+                &self.runtime, request, &self.gunner, &self.objects, job == BasicJob::AtGunner,
+                || super::gunner::mechanic::gseries::can_start_g0(self),
+            )?,
+            _ => None,
+        };
+        let stop_frame_afterimages = self.gunner.as_ref()
+            .is_some_and(|g| g.stop_frame_afterimages(&self.runtime, request));
+        if let Profession::Swordman(s) = &self.profession {
+            s.validate_state(&self.runtime, request)?;
         }
-        if self.gunner.is_some() && request.state == super::at_gunner::at_launcher::state() {
-            ensure!(self.at_launcher.as_ref().is_some_and(|gun|
-                gun.accepts(&self.runtime, &request.arguments, &self.objects)), "invalid Ancient Trigger state");
-        }
-        if let Some(rapid)=&self.ranger_rapid {
-            ensure!(rapid.accepts(&self.runtime,request),"invalid WalkShoot or MultiHeadShot transition");
-        }
-        if matches!(self.profession, Profession::Basic(BasicJob::AtGunner))
-            && super::at_gunner::at_ranger::handles(request.state) {
-            anyhow::ensure!(self.twin.as_ref().is_some_and(|t| t.accepts(&self.runtime, request)),
-                "invalid TwinGunblade transition");
-        }
-        if self.gunner.is_some() && request.state.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::AirRaid) {
-            ensure!(AirRaid::accepts(&self.runtime, request), "invalid AirRaid transition");
-        }
-        // 723E56 和 7112B5 检查男枪手本人已学的技能与无参状态。无效 05h 不得撤销原动作或重置创建资格。
-        if self.gunner.is_some() && request.state.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::GaebolgPunch) {
-            ensure!(self.mechanic_awakening.is_some() && request.arguments.is_empty()
-                && self.runtime.skills.skills.get(&super::gunner::mechanic::awakening::PUNCH).is_some_and(|s| s.level > 0)
-                && self.runtime.action.state != request.state, "invalid GaebolgPunch transition");
-        }
-        // 70BE00…70BE30 瞬踢退出只停发，状态二十八沿原连续链保留该附加对象。
-        let stop_frame_afterimages=matches!(self.profession,Profession::Basic(job) if job.gunner())
-            && ((self.runtime.action.state.job::<super::gunner::GunnerState>()==Some(super::gunner::GunnerState::FastKnee)
-                && request.state.job::<super::gunner::GunnerState>()!=Some(super::gunner::GunnerState::NormalAttackSkill))
-                // 70BAE9 浮空弹退出拔枪段（包括同状态换发射段）也停止新增快照。
-                || (self.runtime.action.state==CharacterState::NormalAttack
-                    && self.gunner.as_ref().is_some_and(|g|g.shooting_skill())));
-        if let Profession::Swordman(s) = &self.profession
-            && matches!(request.state.job::<SwordmanState>(), Some(SwordmanState::VaneSlash | SwordmanState::BloodLust))
-        {
-            ensure!(
-                s.techniques.grab.accepts(&self.runtime, request),
-                "invalid swordman grab target"
-            );
-        }
-        if let Some(f) = &self.fighter && super::fighter::throw::Suplex::handles(request.state) {
-            ensure!(f.suplex.accepts(&self.runtime, request), "invalid suplex transition {:?} -> {:?} {:?}", self.runtime.action.state, request.state, request.arguments);
-        }
-        if let Some(f) = &self.fighter && super::fighter::grappler::strikes::Strikes::handles(request.state) {
-            ensure!(f.grappler.accepts(&self.runtime, request.state, &request.arguments), "invalid grappler strike");
-        }
-        if let Some(dance) = &self.random_shoot && dance.handles(request.state) {
-            ensure!(dance.accepts(&self.runtime, request), "invalid RandomShoot transition");
-        }
-        if self.ordnance.is_some() && super::gunner::ranger_awakening::Desperado::handles(request.state, &request.arguments) {
-            ensure!(self.desperado.as_ref().is_some_and(|s| s.accepts(&self.runtime, request)), "invalid Desperado transition");
-        }
-        if let Some(hawk)=&self.ranger_hawk && request.state==super::gunner::ranger_hawk::double::state() {
-            ensure!(hawk.double.accepts(&self.runtime,self.gunner.as_ref().context("missing gun")?,request),"invalid DoubleGunhawk transition");
-        }
-        if let Some(hawk) = &self.ranger_hawk && hawk.handles(request.state) {
-            ensure!(hawk.accepts(&self.runtime, request), "invalid gunner transition");
-        }
-        if let Some(t) = &self.punisher && t.handles(request.state) {
-            ensure!(t.accepts(&self.runtime, request), "invalid tread shoot transition");
+        if let Some(fighter) = &self.fighter {
+            fighter.validate_state(&self.runtime, request)?;
         }
         let pause = self.runtime.suspend_hit_pause_for_state()?;
         let temporary = !self.runtime.character.temporary_skill_levels.is_empty();
         let newly_dead = self.blessings.is_some() && request.state == CharacterState::Dead
-            && self.runtime.action.state != CharacterState::Dead;
-        let result = self.receive_state_entry(request).and_then(|()| {
+            && GetState(&self.runtime.action) != CharacterState::Dead;
+        let result = self.receive_state_entry(request, shot_skill).and_then(|()| {
             if newly_dead {self.sacrifice_soul()?;}
             Ok(())
         });
@@ -4325,8 +4258,10 @@ impl PlayerCharacter {
             .restore_hit_pause_after_state(pause, request.state)?;
         // 4A8B20 → AD8290 对新挂接附层检查零时刻的当前帧。实例内的播放位保证同帧更新不重复。
         if result.is_ok() {
-            if let Some(melee)=&mut self.melee {melee.state_entered(&self.runtime,&mut self.skill_environment.modifier);}
-            if stop_frame_afterimages && let Some(frames)=&mut self.effects.frame_afterimages {frames.stop();}
+            if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut()) {
+                melee.state_entered(&self.runtime, &mut self.skill_environment.modifier);
+            }
+            if stop_frame_afterimages && let Some(frames)=&mut self.effects.frame_afterimages {frames.endCreateSpectrum();}
             for layer in self.effects.animations.iter_mut().filter(|e| e.attached) {
                 if let Some(tag) = layer.animation.take_frame_sound() {
                     self.runtime.resources.play(tag);
@@ -4342,8 +4277,8 @@ impl PlayerCharacter {
             || matches!(&self.profession, Profession::Swordman(s) if s.techniques.grab.trying(&self.runtime))
             || self.mage.as_ref().is_some_and(|m| m.broom.collecting() || m.battle.checking())
             || self.fighter.as_ref().is_some_and(|f| f.suplex.trying())
-            || self.punisher.as_ref().is_some_and(|t| t.trying(&self.runtime))
-            || self.heavy.as_ref().is_some_and(|h| h.trying(&self.runtime))
+            || self.gunner_actions.punisher.as_ref().is_some_and(|t| t.trying(&self.runtime))
+            || self.gunner_actions.heavy.as_ref().is_some_and(|h| h.trying(&self.runtime))
     }
 
     /// 在试探和首帧绑定时沿用同一虚表入口。70A4F8 踏射传零，70A713 的 BBQ 传一。
@@ -4353,7 +4288,7 @@ impl PlayerCharacter {
         if let Some(f) = &self.fighter {
             return f.suplex.grab_check();
         }
-        if self.punisher.as_ref().is_some_and(|t| t.trying(&self.runtime) || t.target().is_some()) {
+        if self.gunner_actions.punisher.as_ref().is_some_and(|t| t.trying(&self.runtime) || t.target().is_some()) {
             return GrabCheck::IgnoreGrabFlag;
         }
         // 73705C、737218 均调用 +310，圆舞棍 736F9D 仍走 +30C(1)。
@@ -4411,9 +4346,9 @@ impl PlayerCharacter {
             s.techniques.grab.contact(&mut self.runtime, target, bounds);
         } else if let Some(f) = &mut self.fighter {
             f.suplex.contact(&mut self.runtime, target);
-        } else if let Some(t) = &mut self.punisher && t.trying(&self.runtime) {
+        } else if let Some(t) = &mut self.gunner_actions.punisher && t.trying(&self.runtime) {
             t.contact(&mut self.runtime, target);
-        } else if let Some(h) = &mut self.heavy && h.trying(&self.runtime) {
+        } else if let Some(h) = &mut self.gunner_actions.heavy && h.trying(&self.runtime) {
             h.contact(&mut self.runtime, target);
         }
     }
@@ -4424,12 +4359,12 @@ impl PlayerCharacter {
 
     /// 锁链截击只登记本次动作实际命中且能被吸附的受体。
     pub(crate) fn twin_contact(&mut self, id: [u16; 2], pos: [i32; 3], can_pull: bool) {
-        if let Some(t) = &mut self.twin { t.contact(&self.runtime, id, pos, can_pull); }
+        if let Some(t) = &mut self.gunner_actions.twin { t.contact(&self.runtime, id, pos, can_pull); }
     }
 
     /// 6855E1、6858BD、685DB8 先取主视角，再由物件类型选择本地刀光或闪屏。
     pub(crate) fn twin_object_contact(&mut self, i:usize, bounds:crate::collision::CollisionBox)->Result<()> {
-        if self.particles.frame().local_owner && let Some(t)=&mut self.twin {
+        if self.particles.frame().local_owner && let Some(t)=&mut self.gunner_actions.twin {
             let index=self.objects.instances[i].definition.index;
             t.object_impact(&self.runtime,&mut self.effects,&mut self.objects,index,bounds)?;
         }
@@ -4438,7 +4373,7 @@ impl PlayerCharacter {
 
     /// 有效接触使用当帧相交范围，和受击随机计数分开处理。
     pub(crate) fn draw_contact_effect(&mut self,bounds:crate::collision::CollisionBox,y:i32,movable:bool)->Result<()> {
-        if let Some(t) = &mut self.twin { t.impact(&self.runtime, &mut self.objects, bounds, y, self.particles.frame().local_owner, movable)?; }
+        if let Some(t) = &mut self.gunner_actions.twin { t.impact(&self.runtime, &mut self.objects, bounds, y, self.particles.frame().local_owner, movable)?; }
         if let Profession::Swordman(s)=&self.profession {
             s.techniques.rave_contact_effect(&mut self.runtime,&mut self.objects,bounds,y)?;
         }
@@ -4447,7 +4382,7 @@ impl PlayerCharacter {
 
     /// 返回 5AC9A0 的目标点和两轴速度，动作中断时自动解除绑定。
     pub(crate) fn suction(&self,id:[u16;2])->Option<SuctionTarget>{
-        if let Some(t) = &self.twin { return t.suction(&self.runtime, id); }
+        if let Some(t) = &self.gunner_actions.twin { return t.suction(&self.runtime, id); }
         let Profession::Swordman(s)=&self.profession else{return None};
         s.techniques.suction(&self.runtime,id)
     }
@@ -4498,13 +4433,22 @@ impl PlayerCharacter {
 
     /// 6EFD36、6E8070 和 6EA5B9 的两项开关均为一，伏虎各次直击仍检查防御和 STUCK。
     pub fn checked_direct_hit(&self) -> bool {
-        self.runtime.common_skills.delayed_hits.direct_offset.is_some() || self.dance_striking() || self.fighter.is_some() && self.runtime.action.state.job::<super::fighter::FighterState>()==Some(super::fighter::FighterState::Mount)
+        self.runtime
+            .common_skills
+            .delayed_hits
+            .direct_offset
+            .is_some()
+            || self.dance_striking()
+            || self.fighter.is_some()
+                && GetState(&self.runtime.action).job::<super::fighter::FighterState>()
+                    == Some(super::fighter::FighterState::Mount)
     }
 
     /// 763622、763917 的两次直击检查受体 +308，但不抽 STUCK。只供已经选出直击点的主体调用。
     pub fn direct_hit_flags(&self) -> [bool; 2] {
-        if self.exorcist.is_some() && self.runtime.action.state.job::<super::priest::PriestState>()
-            == Some(super::priest::PriestState::HomeRun)
+        if self.exorcist.is_some()
+            && GetState(&self.runtime.action).job::<super::priest::PriestState>()
+                == Some(super::priest::PriestState::HomeRun)
         {
             [true, false]
         } else {
@@ -4518,16 +4462,22 @@ impl PlayerCharacter {
     }
 
     /// 已验证受体身份后为需要倒地图像的职业动作提供本帧姿态。
-    pub fn bind_peer_grab_pose(&mut self, target:&CharacterRuntime) {
-        if !self.runtime.controlling && let Some(f)=&mut self.fighter {f.suplex.brawler.bind_pose(target);}
+    pub fn bind_peer_grab_pose(&mut self, target: &CharacterRuntime) {
+        if !IsMyControlObject(&self.runtime)
+            && let Some(f) = &mut self.fighter
+        {
+            f.suplex.brawler.bind_pose(target);
+        }
     }
 
     /// 只有收到已验证的确认状态才能把非控制端的试探转为抓取，不能在接收旧 13 时自行发起。
     pub fn bind_peer_grab(&mut self, target: [u16; 2], state: u8) -> bool {
-        if self.runtime.controlling { return false; }
+        if IsMyControlObject(&self.runtime) {
+            return false;
+        }
         let action = CharacterState::from_native(state.into());
-        let key = u32::from(target[0]) << 16 | u32::from(target[1]);
-        if action==self.runtime.action.state && action.job::<super::priest::PriestState>()==Some(super::priest::PriestState::HomeRun)
+        let key = crate::global::network::GetObjectId(target);
+        if action==GetState(&self.runtime.action) && action.job::<super::priest::PriestState>()==Some(super::priest::PriestState::HomeRun)
             && let Some(x)=&mut self.exorcist {return x.bind_peer(&self.runtime,key);}
         if let Some(mage)=&mut self.mage && action.job::<super::mage::MageState>()==Some(super::mage::MageState::PokeThrow){return mage.battle.poke.bind(key);}
         if let Some(f)=&mut self.fighter && f.suplex.brawler.trying() {
@@ -4537,42 +4487,64 @@ impl PlayerCharacter {
         if let Some(f) = &mut self.fighter && action.job::<super::fighter::FighterState>() == Some(super::fighter::FighterState::Suplex) {
             return f.suplex.bind_peer(key);
         }
-        if let Some(t) = &mut self.punisher && action.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::TreadShoot) {
+        if let Some(t) = &mut self.gunner_actions.punisher && action.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::TreadShoot) {
             return t.bind_peer(&self.runtime, key);
         }
-        if let Some(h) = &mut self.heavy && action.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::AerialKnee) {
+        if let Some(h) = &mut self.gunner_actions.heavy && action.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::AerialKnee) {
             return h.bind_peer(&self.runtime, key);
         }
-        if self.runtime.action.state != action {
+        if GetState(&self.runtime.action) != action {
             return false;
         }
         match &mut self.profession {
-            Profession::Swordman(s) => s.techniques.grab.bind_peer(&self.runtime, u32::from(target[0]) << 16 | u32::from(target[1])),
-            _ => self.smasher.as_ref().is_some_and(|s|s.trying(&self.runtime)),
+            Profession::Swordman(s) => s
+                .techniques
+                .grab
+                .bind_peer(&self.runtime, crate::global::network::GetObjectId(target)),
+            _ => self
+                .smasher
+                .as_ref()
+                .is_some_and(|s| s.trying(&self.runtime)),
         }
     }
 
     /// 70D8C0 确认后从膝撞第二帧继续判交。枪手抓取只跟随受体，不消费 4FAF50 的直击次数。
     pub fn held_knee_contact(&self, id: [u16; 2]) -> bool {
-        !self.runtime.controlling && self.heavy.as_ref().is_some_and(|h| {
-            h.confirmed() && h.target() == Some(u32::from(id[0]) << 16 | u32::from(id[1]))
-        })
+        !IsMyControlObject(&self.runtime)
+            && self.gunner_actions.heavy.as_ref().is_some_and(|h| {
+                h.confirmed() && h.target() == Some(crate::global::network::GetObjectId(id))
+            })
     }
 
     /// 4FAF50 的主动直击只绑定本次职业动作已经确认的目标。
     pub fn receive_direct(&mut self, id: [u16; 2]) -> bool {
-        if !self.runtime.controlling && let Some(x)=&mut self.exorcist && x.receive_direct(u32::from(id[0])<<16 | u32::from(id[1])) {return true;}
+        if !IsMyControlObject(&self.runtime)
+            && let Some(x) = &mut self.exorcist
+            && x.receive_direct(u32::from(id[0]) << 16 | u32::from(id[1]))
+        {
+            return true;
+        }
         let hits = &mut self.runtime.common_skills.delayed_hits;
         if !self.runtime.controlling && hits.started && hits.targets.contains_key(&id) {
             return hits.received.insert(id);
         }
-        if let Some(mage)=&mut self.mage {return !self.runtime.controlling && mage.battle.poke.strike(u32::from(id[0])<<16|u32::from(id[1]),true);}
+        if let Some(mage) = &mut self.mage {
+            return !IsMyControlObject(&self.runtime)
+                && mage
+                    .battle
+                    .poke
+                    .strike(u32::from(id[0]) << 16 | u32::from(id[1]), true);
+        }
         if let Some(f) = &mut self.fighter {
-            if f.combo.receive_direct(&self.runtime,id) {return true;}
-            return !self.runtime.controlling && f.suplex.strike(u32::from(id[0]) << 16 | u32::from(id[1]), true);
+            if f.combo.receive_direct(&self.runtime, id) {
+                return true;
+            }
+            return !IsMyControlObject(&self.runtime)
+                && f.suplex
+                    .strike(crate::global::network::GetObjectId(id), true);
         }
         let Profession::Swordman(s) = &mut self.profession else {return false};
-        !self.runtime.controlling && s.techniques.grab.receive_direct(u32::from(id[0]) << 16 | u32::from(id[1]))
+        !IsMyControlObject(&self.runtime) && s.techniques.grab.receive_direct(crate::global::network::GetObjectId(id))
     }
 
     /// 多目标抓取按组合身份逐个核对附着状态。
@@ -4588,26 +4560,38 @@ impl PlayerCharacter {
             Profession::Basic(BasicJob::Mage)=>self.mage.as_ref()?.battle.target(),
             Profession::Basic(BasicJob::Fighter) => self.fighter.as_ref()?.suplex.target(),
             Profession::Swordman(s) => s.techniques.grab.target(),
-            _ => self.punisher.as_ref().and_then(|t| t.target())
-                .or_else(|| self.heavy.as_ref().and_then(|h| h.target())),
+            _ => self.gunner_actions.punisher.as_ref().and_then(|t| t.target())
+                .or_else(|| self.gunner_actions.heavy.as_ref().and_then(|h| h.target())),
         }
     }
     /// 5CD864 在背摔强化下不反转受体；姿势和释放参数取同一个方向。
     pub(crate) fn held_facing(&self) -> crate::character::movement::MovementDirection {
-        let facing = self.runtime.resources.facing;
-        if self.fighter.as_ref().is_some_and(|f| f.suplex.same_facing()) {facing} else {facing.opposite()}
+        let facing = GetDirection(&self.runtime.resources);
+        if self
+            .fighter
+            .as_ref()
+            .is_some_and(|f| f.suplex.same_facing())
+        {
+            facing
+        } else {
+            GetOppositeDirection(facing)
+        }
     }
 
     /// 5D11C0 首次绑定时按受体实际底面试探落点。角色与怪物使用同一个墙边判定。
     pub(crate) fn check_grab_wall(&self, key:u32, map:&CNRDMap, foot:crate::world::CollisionFootprint, height:i32) {
-        if let Some(h) = &self.heavy && h.target() == Some(key) {
+        if let Some(h) = &self.gunner_actions.heavy && h.target() == Some(key) {
             h.check_wall(&self.runtime, map, foot, height);
         }
     }
     /// 受体死亡或不再属于当前活动表后，清除对应的后续射击资格。
-    fn lose_gunner_target(&mut self, key:u32) {
-        if let Some(p) = &mut self.punisher { p.lost(key, self.runtime.controlling); }
-        if let Some(h) = &mut self.heavy { h.lost(key, self.runtime.controlling); }
+    fn lose_gunner_target(&mut self, key: u32) {
+        if let Some(p) = &mut self.gunner_actions.punisher {
+            p.lost(key, IsMyControlObject(&self.runtime));
+        }
+        if let Some(h) = &mut self.gunner_actions.heavy {
+            h.lost(key, IsMyControlObject(&self.runtime));
+        }
     }
     /// 只在抓取中按组合身份查询本帧活动表，不把不可再次抓取的状态九视为已离场。
     pub(crate) fn check_grab_target(&mut self, scene:&[crate::action::Candidate]) {
@@ -4623,7 +4607,7 @@ impl PlayerCharacter {
                 }
             }
         }
-        if (self.fighter.is_some() || self.punisher.is_some()) && let Some(key) = self.grab_target() {
+        if (self.fighter.is_some() || self.gunner_actions.punisher.is_some()) && let Some(key) = self.grab_target() {
             let id = [(key >> 16) as u16, key as u16];
             let found = scene.iter().find(|c| c.network == Some(id));
             if let Some(f) = &mut self.fighter {
@@ -4641,8 +4625,10 @@ impl PlayerCharacter {
         if let Some(v)=self.exorcist.as_ref().and_then(|x|x.release()){return Some(v);}
         self.fighter.as_ref()?.suplex.holds.release}
     /// 5D80E0 仅煌龙偃月的附加状态在解除时补交致死请求。
-    pub(crate) fn holds_until_release(&self)->bool {
-        self.mage.is_some() && self.runtime.action.state.job::<super::mage::MageState>()==Some(super::mage::MageState::DragonSpear)
+    pub(crate) fn holds_until_release(&self) -> bool {
+        self.mage.is_some()
+            && GetState(&self.runtime.action).job::<super::mage::MageState>()
+                == Some(super::mage::MageState::DragonSpear)
     }
     /// 状态四的第三项由抓取动作决定，未指定时沿用普通击飞。
     pub(crate) fn grab_release_mode(&self)->i32{self.fighter.as_ref().map_or(1,|f|f.suplex.holds.release_mode())}
@@ -4653,17 +4639,19 @@ impl PlayerCharacter {
         if let Some(s)=&self.smasher {return s.release_speed();}
         if let Some(mage)=&self.mage {return if mage.battle.target().is_some(){[1,0,100]}else{[1,300,300]};}
         if let Some(f)=&self.fighter { return f.suplex.holds.release.unwrap_or_else(||f.suplex.brawler.release()); }
-        if self.punisher.as_ref().and_then(|t| t.target()).is_some() { return [2, 0, 0]; }
+        if self.gunner_actions.punisher.as_ref().and_then(|t| t.target()).is_some() { return [2, 0, 0]; }
         let [push, lift] = match &self.profession {
             Profession::Swordman(s) => s.techniques.grab.release_speed(),
-            _ => self.heavy.as_ref().expect("gunner grab").release_speed(),
+            _ => self.gunner_actions.heavy.as_ref().expect("gunner grab").release_speed(),
         };
         [0, push, lift]
     }
     /// 抓取期间从怪物本帧状态表同步出血标志，使用组合身份防止错绑。
     pub(crate) fn observe_grab_status(&mut self, target: [u16; 2], bleeding: bool) {
         if let Profession::Swordman(s) = &mut self.profession {
-            s.techniques.grab.observe_status(u32::from(target[0]) << 16 | u32::from(target[1]), bleeding);
+            s.techniques
+                .grab
+                .observe_status(crate::global::network::GetObjectId(target), bleeding);
         }
     }
     /// 无双击的受体先退出抓取再取得末击坐标，仍以当前所有者为准。
@@ -4677,20 +4665,20 @@ impl PlayerCharacter {
         origin: [i32; 3],
         height: i32,
     ) -> Option<[i32; 3]> {
-        let key = (u32::from(target[0]) << 16) | u32::from(target[1]);
+        let key = crate::global::network::GetObjectId(target);
         match &self.profession {
             Profession::Basic(BasicJob::Priest)=>self.exorcist.as_ref().and_then(|x|x.position(&self.runtime,key,origin,height))
                 .or_else(||self.smasher.as_ref()?.follow(&self.runtime,key,height)),
             Profession::Basic(BasicJob::Mage)=>self.mage.as_ref()?.battle.position(&self.runtime,key,height),
             Profession::Basic(BasicJob::Fighter) => self.fighter.as_ref()?.suplex.follow(&self.runtime, key, height),
             Profession::Swordman(s) => s.techniques.grab.follow(&self.runtime, key, origin, height),
-            _ => self.punisher.as_ref().and_then(|t| t.follow(&self.runtime, key))
-                .or_else(|| self.heavy.as_ref().and_then(|h| h.follow(&self.runtime, key, origin, height))),
+            _ => self.gunner_actions.punisher.as_ref().and_then(|t| t.follow(&self.runtime, key))
+                .or_else(|| self.gunner_actions.heavy.as_ref().and_then(|h| h.follow(&self.runtime, key, origin, height))),
         }
     }
     /// 5D4F72 只有踏射的抓取者会按受体重量触发踩踏声。
     pub(crate) fn tread_step_sounds(&self) -> bool {
-        self.punisher.as_ref().is_some_and(|t| t.stomps())
+        self.gunner_actions.punisher.as_ref().is_some_and(|t| t.stomps())
     }
     /// CNTrodden 按施放帧切换受击动作，BBQ 维持状态九的普通受击姿势。
     pub(crate) fn grab_frame(&self) -> Option<crate::character::grab::GrabFrame> {
@@ -4698,8 +4686,8 @@ impl PlayerCharacter {
             return Some(crate::character::grab::GrabFrame::Damage1);
         }
         if let Some(f) = &self.fighter {return f.suplex.brawler.frame(&self.runtime);}
-        self.punisher.as_ref().and_then(|t| t.grab_frame(&self.runtime))
-            .or_else(|| self.heavy.as_ref()?.target().map(|_| crate::character::grab::GrabFrame::Damage1))
+        self.gunner_actions.punisher.as_ref().and_then(|t| t.grab_frame(&self.runtime))
+            .or_else(|| self.gunner_actions.heavy.as_ref()?.target().map(|_| crate::character::grab::GrabFrame::Damage1))
     }
     /// 5CD7E0 返回本帧受体姿态，6DDA34 在解绑前留下供受体控制端查询的地图落点。
     pub(crate) fn grab_pose(&self, y: i32, height: i32) -> Option<crate::character::grab::GrabPose> {
@@ -4720,7 +4708,7 @@ impl PlayerCharacter {
         target: [u16; 2],
         y: i32,
     ) -> Option<crate::collision::CollisionBox> {
-        let key = (u32::from(target[0]) << 16) | u32::from(target[1]);
+        let key = crate::global::network::GetObjectId(target);
         if let Some(x)=&mut self.exorcist && let Some(hit)=x.direct(&self.runtime,key,y){return Some(hit);}
         if let Some(mage)=&mut self.mage{return mage.battle.poke.direct(&self.runtime,key);}
         if let Some(f) = &mut self.fighter { return f.suplex.direct(&self.runtime, key, y); }
@@ -4738,7 +4726,7 @@ impl PlayerCharacter {
     ) -> Result<()> {
         if let Profession::Swordman(s) = &mut self.profession {
             // 78585E 检查当前职业子状态 +333C，切回普攻后不能沿用之前的技能通知。
-            if self.runtime.action.state == CharacterState::NormalAttack
+            if GetState(&self.runtime.action) == CharacterState::NormalAttack
                 && s.attack_state != SwordmanAttackState::WeaponCombo && !s.techniques.frenzy_combo
             {
                 return Ok(());
@@ -4760,27 +4748,22 @@ impl PlayerCharacter {
         let Profession::Swordman(s) = &mut self.profession else {
             return false;
         };
-        !self.runtime.controlling
+        !IsMyControlObject(&self.runtime)
             && s.techniques
                 .receive_dual(&mut self.objects, p, self.runtime.resources.now_ms)
     }
     /// 对等端只接受已习得技能对应的对象顺序、暂停种类和时长，不能由远端任意指定持续时间。
     pub(crate) fn accepts_pause(&self, pair: &[dnf_protocol::peer::ObjectPause; 2]) -> bool {
-        !self.runtime.controlling
+        !IsMyControlObject(&self.runtime)
             && self.runtime.network_identity == Some(pair[0].identity)
             && matches!(self.profession, Profession::Swordman(_))
-            && self
-                .runtime
-                .skills
-                .skills
-                .get(&7)
-                .is_some_and(|s| s.level > 0)
+            && GetSkillLevel(&self.runtime.skills, 7) > 0
             && *pair == super::swordman::techniques::hit_back_pauses(pair.map(|p| p.identity))
     }
 
     /// 77D030 只撤销本次防御覆盖。
     pub(crate) fn finish_guard(&mut self) {
-        if let Some(hawk) = &mut self.ranger_hawk { hawk.finish_hit(); }
+        if let Some(hawk) = &mut self.gunner_actions.ranger_hawk { hawk.finish_hit(); }
         if let Profession::Swordman(s) = &mut self.profession {
             s.defense.finish_hit();
         }
@@ -4788,7 +4771,7 @@ impl PlayerCharacter {
     /// 7855BF 仅角色自己的跳跃攻击登记命中。被动对象命中不得重新登记。
     pub(crate) fn jump_contact(&mut self, target: [u16; 2], landed: bool, height: i32) {
         if let Some(s)=&mut self.monk{s.contact_landing(target,landed,height,self.runtime.resources.now_ms);}
-        if self.runtime.action.state == CharacterState::JumpAttack
+        if GetState(&self.runtime.action) == CharacterState::JumpAttack
             && let Profession::Swordman(s) = &mut self.profession
         {
             s.techniques
@@ -4839,8 +4822,8 @@ impl PlayerCharacter {
     }
 
     /// 职业入口在公共收状态暂停处理之内执行，不能直接从发送请求处跳入。
-    fn receive_state_entry(&mut self, request: &StateRequest) -> Result<()> {
-        if self.skill_environment.job == 4 {
+    fn receive_state_entry(&mut self, request: &StateRequest, shot_skill: Option<i32>) -> Result<()> {
+        if getJob(&self.skill_environment) == 4 {
             self.exorcist_mastery.before_entry(&mut self.runtime, request)?;
         }
         if let Some(mage)=&mut self.mage {
@@ -4861,50 +4844,53 @@ impl PlayerCharacter {
         if let Profession::Swordman(s) = &mut self.profession {
             s.techniques.leave_wave_area(&mut self.runtime,&mut self.objects,state)?;
         }
-        if matches!(self.runtime.action.state, CharacterState::JobSpecific(_)) {
-            self.runtime.set_skill_gauge(None, false);
+        if matches!(
+            GetState(&self.runtime.action),
+            CharacterState::JobSpecific(_)
+        ) {
+            EndDrawCastGauge(&mut self.runtime);
         }
         self.runtime.resources.reset_frame_sounds();
-        if self.runtime.action.state == CharacterState::Down && state != CharacterState::Down {
+        if GetState(&self.runtime.action) == CharacterState::Down && state != CharacterState::Down {
             let res = &mut self.runtime.resources;
             res.motions.set_paused(false, res.now_ms)?;
-            res.motions.set_damage_type_override(None, res.now_ms)?;
+            SetCustomDamageType(&mut res.motions, None, res.now_ms)?;
         }
-        if let Some(t)=&mut self.tactical{
-            t.c4.transition(&mut self.runtime,&mut self.skill_environment,&mut self.objects,&mut self.effects,state)?;
+        if let Some(t)=self.gunner.as_mut().and_then(Gunner::tactical_mut){
+            t.transition(&mut self.runtime,&mut self.skill_environment,&mut self.objects,&mut self.effects,state)?;
         }
-        if let Some(dance) = &mut self.random_shoot {
+        if let Some(dance) = &mut self.gunner_actions.random_shoot {
             dance.leave(&mut self.runtime, state, &mut self.effects);
         }
         if let Some(s) = &mut self.crusader_attacks {
             s.leave(&mut self.runtime, &mut self.effects, &mut self.objects,
                 state == CharacterState::Casting && request.arguments == [1])?;
         }
-        if self.punisher.is_some() { super::gunner::ammo::detach(&mut self.effects); }
-        if let Some(s) = &mut self.satellite {
+        if self.gunner_actions.punisher.is_some() { super::gunner::ammo::detach(&mut self.effects); }
+        if let Some(s) = &mut self.gunner_actions.satellite {
             s.leave(&mut self.runtime, &mut self.effects, state == CharacterState::Casting && request.arguments == [1]);
         }
-        if let Some(t) = &mut self.twin { t.leave(&mut self.runtime, &mut self.effects, state); }
+        if let Some(t) = &mut self.gunner_actions.twin { t.leave(&mut self.runtime, &mut self.effects, state); }
         super::gunner::ranger::detach(&mut self.effects,state);
         let mobile=if let Some(mage)=&mut self.mage && self.runtime.casting.is_some() {
             mage.transition(&mut self.runtime,&mut self.skill_environment,state)?
         } else {false};
-        if self.heavy.is_some() && self.runtime.casting.is_some_and(|c| c.skill == 45)
+        if self.gunner_actions.heavy.is_some() && self.runtime.casting.is_some_and(|c| c.skill == 45)
             && (state != CharacterState::Casting || request.arguments.first() == Some(&0)) {
-            self.runtime.clear_target_cursor();
+            self.runtime.RemoveAimPointMark();
         }
         // 连续 05 中若另一技能的准备向量直接接替旧动作，就在覆盖前释放上一套施法资源。
         // 同一施法的选点、出手、天雷及极冰盛宴的多段准备仍保留旧实例。
-        let replace_cast = (self.mage.is_some() || self.skill_environment.job == 4)
+        let replace_cast = (self.mage.is_some() || getJob(&self.skill_environment) == 4)
             && state == CharacterState::Casting
             && matches!(request.arguments.as_slice(), [0,style,id,_,_,_,_,_,..]
                 if self.runtime.casting.is_some_and(|c| c.item_style != *style || c.skill != *id));
         if self.runtime.casting.is_some() && (state != CharacterState::Casting || replace_cast) && !mobile {
-            if let Some(t)=&mut self.tactical && let Some(pos)=t.leave(&mut self.runtime,&mut self.effects,&mut self.objects)?{
+            if let Some(t)=self.gunner.as_mut().and_then(Gunner::tactical_mut) && let Some(pos)=t.leave(&mut self.runtime,&mut self.effects,&mut self.objects)?{
                 self.camera_return=Some(super::camera::Return::new(pos,self.runtime.resources.now_ms,300));
             }
-            if let Some(emp) = &mut self.emp_storm { emp.clear(); }
-            if matches!(self.skill_environment.job, 2 | 5) && self.runtime.casting.is_some_and(|c|c.skill==50 && c.phase==crate::character::state::CastingPhase::Preparing) {
+            if let Some(emp) = &mut self.gunner_actions.emp_storm { emp.clear(); }
+            if matches!(getJob(&self.skill_environment), 2 | 5) && self.runtime.casting.is_some_and(|c|c.skill==50 && c.phase==crate::character::state::CastingPhase::Preparing) {
                 self.runtime.drop_target_cursor();
             }
             if let Some(cast) = &self.priest_cast {
@@ -4912,106 +4898,44 @@ impl PlayerCharacter {
             }
             super::gunner::ammo::leave(&mut self.runtime, &mut self.skill_environment)?;
             if let Some(mage)=&mut self.mage {mage.clear_cast(&mut self.runtime,&mut self.effects)?;}
-            // 7931DC 准备刻印时若被打断，离开施法就开始冷却。正常释放则延后至关闭。
-            if matches!(self.profession, Profession::Swordman(_))
-                && self.runtime.casting.is_some_and(|c| c.skill == 47 && c.phase == crate::character::state::CastingPhase::Preparing)
-            {
-                self.runtime.skills.start_cool_time(47, CoolTimeRequest {
-                    level: -1, multiplier: 1., duration_override_ms: None,
-                    now_ms: self.runtime.resources.now_ms,
-                }, Some(&mut self.skill_environment.owner()))?;
+            if let Profession::Swordman(s) = &self.profession {
+                s.onEndState_Casting(&mut self.runtime, &mut self.skill_environment)?;
             }
             if let Some(f)=&mut self.fighter { f.projectiles.nen.leave_cast(&mut self.objects)?; }
             self.runtime.casting = None;
             self.effects.clear_phase();
         }
         // 进入公共增益、快速起身或投掷物也会离开职业动作。
-        if let Profession::Swordman(s)=&mut self.profession {
-            // 7930A0、792EE0 离开整套动作才开始冷却，连段内部重入不能启动。
-            // 799C19 松手开始冷却，793B1B 在未出手就中断时补记。
-            let ending = if self.runtime.action.state.job::<SwordmanState>() == Some(SwordmanState::GrandWave)
-                && s.techniques.grand.phase != 2
-                && (state != self.runtime.action.state || request.arguments.first() == Some(&2)) {
-                Some(50)
-            } else if self.runtime.action.state.job::<SwordmanState>() == Some(SwordmanState::TripleSlash)
-                && state != self.runtime.action.state {
-                Some(8)
-            } else if self.runtime.action.state.job::<SwordmanState>() == Some(SwordmanState::RapidMoveSlash)
-                && state != self.runtime.action.state {
-                Some(72)
-            } else if self.runtime.action.state == CharacterState::NormalAttack
-                && state != CharacterState::NormalAttack
-                && s.techniques.finish_combo(&mut self.runtime) {
-                Some(67)
-            } else {
-                None
-            };
-            if let Some(index) = ending
-                && let Some(skill) = self.runtime.skills.skills.get(&index)
-                && skill.level > 0 {
-                self.runtime.skills.start_cool_time(index, CoolTimeRequest {
-                    level: skill.level, multiplier: 1., duration_override_ms: None,
-                    now_ms: self.runtime.resources.now_ms,
-                }, Some(&mut self.skill_environment.owner()))?;
-            }
-            // 793BAD 连段不摘除上一段的月光斩，离开状态 42 才同时摘除三层。
-            // 793196 波动爆发转入出手段时保留两层动画和霸体，离开状态 10 才清除。
-            let release_wave = state == CharacterState::Casting
-                && request.arguments.as_slice() == [1]
-                && self.runtime.casting.is_some_and(|c| c.item_style == 0 && c.skill == 32);
-            if state != self.runtime.action.state
-                || (state.job::<SwordmanState>() != Some(SwordmanState::MoonlightSlash) && !release_wave)
-            {
-                s.techniques.leave_hop(&mut self.runtime, state, &mut self.skill_environment.modifier)?;
-                s.techniques.leave(&mut self.runtime, &mut self.effects)?;
-                s.techniques.exit_ghost(&mut self.runtime, &mut self.effects, state)?;
-            }
+        if let Profession::Swordman(s) = &mut self.profession {
+            s.onEndState_Swordman(&mut self.runtime, &mut self.skill_environment, &mut self.effects, request)?;
         }
-        if let (Some(rapid),Some(gun))=(&mut self.ranger_rapid,&self.gunner){
-            rapid.leave(&mut self.runtime,&mut self.skill_environment,&mut self.effects,gun,state)?;
+        if matches!(self.profession, Profession::Basic(job) if job.gunner()) {
+            self.gunner_actions.onEndState_Gunner(&mut self.runtime, request, &mut self.gunner,
+                &mut self.skill_environment, &mut self.effects, &mut self.objects, &mut self.camera_return)?;
         }
-        if let Some(s) = &mut self.desperado {
-            s.leave(&mut self.runtime, &mut self.effects, &mut self.objects, request, &mut self.skill_environment.modifier)?;
+        if IsMyControlObject(&self.runtime)
+            && state != GetState(&self.runtime.action)
+            && let Some(origin) = self.mine_camera()
+        {
+            self.camera_return = Some(super::camera::Return::new(
+                origin,
+                self.runtime.resources.now_ms,
+                300,
+            ));
         }
-        if let Some(gun) = &mut self.at_launcher && self.runtime.action.state == super::at_gunner::at_launcher::state()
-            && state != self.runtime.action.state {
-            if self.runtime.controlling && let Some(origin) = gun.camera(&self.runtime, &self.objects) {
-                self.camera_return = Some(super::camera::Return::new(origin, self.runtime.resources.now_ms, 200));
-            }
-            gun.leave(&mut self.runtime, &mut self.objects);
-        }
-        if let Some(h) = &mut self.heavy {
-            h.leave(&mut self.runtime, request, &mut self.effects, &mut self.objects)?;
-        }
-        if let Some(hawk) = &mut self.ranger_hawk {
-            hawk.leave(&self.runtime, &mut self.effects);
-            hawk.double.leave(&self.runtime,&mut self.effects);
-        }
-        if let Some(a) = &mut self.at_mechanic
-            && (state == CharacterState::Dead || self.runtime.action.state == super::at_gunner::at_mechanic::state() && state != super::at_gunner::at_mechanic::state()) {
-            a.leave(&mut self.effects, &mut self.objects, state == CharacterState::Dead);
-        }
-        if let Some(s)=&mut self.spitfire_squad {s.leave(&self.runtime,&mut self.effects);}
-        if let Some(a) = &mut self.mechanic_awakening {
-            if state == CharacterState::Dead { a.reset(&mut self.effects); }
-            else if self.runtime.action.state.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::GaebolgPunch) {
-                a.leave(&mut self.effects);
-            }
-        }
-        if let Some(o) = &mut self.ordnance {
-            o.leave(&mut self.runtime, state, &mut self.skill_environment, &mut self.effects, &mut self.objects)?;
-        }
-        if let Some(t) = &mut self.punisher {
-            t.leave(&mut self.runtime, state, &mut self.effects)?;
-        }
-        if self.runtime.controlling && state!=self.runtime.action.state && let Some(origin)=self.mine_camera(){
-            self.camera_return=Some(super::camera::Return::new(origin,self.runtime.resources.now_ms,300));
-        }
-        if self.runtime.action.state.job::<super::fighter::FighterState>() == Some(super::fighter::FighterState::LightningDragon)
-            && state != self.runtime.action.state {
+        if GetState(&self.runtime.action).job::<super::fighter::FighterState>()
+            == Some(super::fighter::FighterState::LightningDragon)
+            && state != GetState(&self.runtime.action)
+        {
             // 650CD7 只在主人控制端保存龙头的最后坐标。退出前取得，不能在销毁之后再查找。
-            if self.runtime.controlling && let Some(origin)=self.lightning_dragon_position() {
-                self.camera_return=Some(super::camera::Return::new(origin,self.runtime.resources.now_ms,500));
+            if IsMyControlObject(&self.runtime)
+                && let Some(origin) = self.lightning_dragon_position()
+            {
+                self.camera_return = Some(super::camera::Return::new(
+                    origin,
+                    self.runtime.resources.now_ms,
+                    500,
+                ));
             }
             let fighter=self.fighter.as_mut().context("missing dragon owner")?;
             fighter.projectiles.leave_dragon(&mut self.objects)?;
@@ -5022,7 +4946,9 @@ impl PlayerCharacter {
         if let Some(s) = &self.priest_apparition {
             s.detach_cast(&self.runtime,&mut self.effects);
         }
-        if self.runtime.action.state == CharacterState::Casting && self.effects.priest_evil.is_some() {
+        if GetState(&self.runtime.action) == CharacterState::Casting
+            && self.effects.priest_evil.is_some()
+        {
             super::priest::evil::leave(&mut self.effects);
         }
         super::common::exit(self, request)?;
@@ -5042,8 +4968,12 @@ impl PlayerCharacter {
             cast.leave(&mut self.runtime, &mut self.effects);
             if state == CharacterState::Dead { cast.reset(); }
         }
-        if let Some(s)=&mut self.monk {s.leave(&mut self.runtime,&mut self.effects,state)?;}
-        if let Some(s) = &self.will_driver && self.runtime.action.state == CharacterState::NormalAttack {
+        if let Some(s) = &mut self.monk {
+            s.leave(&mut self.runtime, &mut self.effects, state)?;
+        }
+        if let Some(s) = &self.will_driver
+            && GetState(&self.runtime.action) == CharacterState::NormalAttack
+        {
             s.attacks.leave(&mut self.effects);
         }
         if let Some(s) = &self.will_driver
@@ -5063,9 +4993,7 @@ impl PlayerCharacter {
         if state == CharacterState::Dead && let Some(s) = &mut self.will_driver {
             s.reset(&mut self.runtime, &mut self.effects);
         }
-        if let Some(motion) = &self.melee
-            && motion.handles(self.runtime.action.state)
-        {
+        if self.melee_end(GetState(&self.runtime.action)).is_some() {
             self.effects.clear_phase();
         }
         if matches!(state, CharacterState::Buff | CharacterState::QuickStanding) {
@@ -5093,42 +5021,17 @@ impl PlayerCharacter {
             }
             return self.finish_state(state);
         }
-        if self.at_mechanic.is_some() && state == super::at_gunner::at_mechanic::state()
+        if self.gunner_actions.at_mechanic.is_some() && state == super::at_gunner::at_mechanic::state()
             && request.arguments == [1] {
             super::gunner::mechanic::gseries::start_g0(self)?;
         }
-        let melee = self.melee.as_mut().filter(|motion| motion.handles(state));
         match &mut self.profession {
             Profession::Basic(job) => {
                 // 职业枚举是值，释放阶段可以同时访问施法者、本次场景与受体的投递队列。
                 let basic_job = *job;
                 let job = &basic_job;
-                let previous_state=self.runtime.action.state;
-                // 70CE6D..70CE94 的状态 28 先改写成普攻；后续同状态请求只携带射击方向。
-                let shooting_skill = job.gunner()
-                    && state.job::<super::gunner::GunnerState>()
-                        == Some(super::gunner::GunnerState::NormalAttackSkill);
-                let shot_skill = if shooting_skill {
-                    ensure!(
-                        matches!(request.arguments.as_slice(),
-                            [1,super::gunner::HEAD_SHOT|super::gunner::LIFT_SHOT|super::gunner::ranger::TURNING_SHOOT|73]
-                            |[0,super::gunner::ranger::FAST_SHOOT])
-                            || request.arguments==[1,53],
-                        "unsupported shooting skill"
-                    );
-                    let binding = request.arguments[1];
-                    ensure!(
-                        [binding, super::gunner::ranger::use_index(binding)].into_iter()
-                            .all(|id| self.runtime.skills.skills.get(&id).is_some_and(|s| s.level > 0)),
-                        "missing shooting skill"
-                    );
-                    Some(binding)
-                }else{None};
-                let state = if shooting_skill {
-                    CharacterState::NormalAttack
-                } else {
-                    state
-                };
+                let previous_state = GetState(&self.runtime.action);
+                let state = if shot_skill.is_some() { CharacterState::NormalAttack } else { state };
                 let entry = ActionEntryRequest {
                     state,
                     arguments: request.arguments.clone(),
@@ -5137,107 +5040,24 @@ impl PlayerCharacter {
                 };
                 let z = job.launch();
                 self.launch_phase = LaunchPhase::Complete;
-                if self.runtime.action.state == z.state {
+                if GetState(&self.runtime.action) == z.state {
                     for (i,e) in self.effects.animations.iter_mut().enumerate() {
-                        if !self.effects.persistent_slots.contains(&i) { e.attached = false; }
+                        if !self.effects.persistent_slots.contains(&i) { e.removeLayerAnimation(); }
                     }
                 }
                 if *job == BasicJob::Mage && state == CharacterState::DashAttack {
                     self.mage_dash_hit = super::mage::finish_attack_enabled(&self.runtime);
                 }
-                if let Some(t) = &mut self.twin && super::at_gunner::at_ranger::handles(state) {
-                    t.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.effects,
-                        &mut self.objects, self.gunner.as_ref().context("missing gun")?)?;
-                } else if let Some(t) = &mut self.punisher && t.handles(state) {
-                    t.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier,
-                        &mut self.effects, &mut self.objects, self.gunner.as_ref().context("missing gun")?, self.weapon, &mut self.particles)?;
-                } else if let Some(dance) = &mut self.random_shoot && dance.handles(state) {
-                    dance.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.effects,
-                        self.gunner.as_ref().context("missing gun")?, self.particles.quality)?;
-                } else if let Some(s) = &mut self.desperado
-                    && super::gunner::ranger_awakening::Desperado::handles(state, &entry.arguments) {
-                    s.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.effects,
-                        self.gunner.as_ref().context("missing gun")?)?;
-                } else if let Some(hawk)=&mut self.ranger_hawk && state==super::gunner::ranger_hawk::double::state() {
-                    hawk.double.enter(&mut self.runtime,entry,&mut self.skill_environment.modifier,&mut self.effects,
-                        self.gunner.as_ref().context("missing gun")?,&mut self.objects,self.particles.quality as usize)?;
-                } else if let Some(hawk) = &mut self.ranger_hawk && hawk.handles(state) {
-                    hawk.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.effects)?;
-                } else if let Some(s) = &mut self.satellite && super::gunner::launcher_satellite::handles(&self.runtime, &entry) {
-                    s.enter(&mut self.runtime, entry, &mut self.skill_environment, &mut self.effects, &mut self.objects)?;
-                } else if let Some(h) = &mut self.heavy && h.casts_uranium(&self.runtime, &entry) {
-                    h.cast_uranium(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.objects)?;
-                } else if let Some(gun) = &mut self.at_launcher && state == super::at_gunner::at_launcher::state() {
-                    gun.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.objects)?;
-                } else if let Some(h) = &mut self.heavy && h.handles(&entry) {
-                    h.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.effects, &mut self.objects)?;
-                } else if let Some(s)=&mut self.spitfire_squad
-                    && s.enter(&mut self.runtime,entry.clone(),&mut self.skill_environment.modifier,
-                        &mut self.effects,self.gunner.as_ref().context("missing gun")?,&mut self.objects)? {
-                } else if let Some(t)=&mut self.tactical
-                    && t.enter(&mut self.runtime,entry.clone(),&mut self.skill_environment,&mut self.objects,&mut self.effects,self.particles.quality)? {
-                } else if let Some(a) = &mut self.at_mechanic && state == super::at_gunner::at_mechanic::state() {
-                    a.enter(&mut self.runtime, entry, &mut self.skill_environment, &mut self.effects)?;
-                } else if let Some(a) = &mut self.mechanic_awakening
-                    && state.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::GaebolgPunch) {
-                    a.enter(&mut self.runtime, entry, &mut self.effects)?;
-                } else if let Some(g)=&mut self.gseries
-                    && g.enter(&mut self.runtime,entry.clone(),&mut self.skill_environment,&mut self.objects)? {
-                } else if let Some(air) = &mut self.mechanic_air
-                    && air.enter(&mut self.runtime, entry.clone(), &mut self.skill_environment, &mut self.objects)? {
-                } else if let Some(o) = &mut self.ordnance
-                    && o.enter(&mut self.runtime, entry.clone(), &mut self.skill_environment, &mut self.effects, &mut self.objects)? {
-                } else if let Some(emp) = &mut self.emp_storm
-                    && emp.enter(&mut self.runtime, &entry, &mut self.skill_environment, &mut self.objects)? {
-                } else if let (Some(rapid),Some(gun))=(&mut self.ranger_rapid,&self.gunner) && rapid.handles(&entry) {
-                    rapid.enter(&mut self.runtime,entry,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,gun)?;
-                } else if job.gunner() && super::gunner::ammo::handles(&self.runtime, &entry) {
-                    super::gunner::ammo::cast(&mut self.runtime, entry, &mut self.skill_environment)?;
-                } else if (state == CharacterState::Casting
-                    || state.job::<super::fighter::FighterState>() == Some(super::fighter::FighterState::LightningDragon))
-                    && let Some(fighter) = &mut self.fighter {
-                    if fighter.suplex.holds.cannon_cast(&self.runtime,&entry) {
-                        fighter.suplex.holds.enter_cannon(&mut self.runtime,entry,&mut self.skill_environment.modifier,&mut self.objects)?;
-                    } else if super::fighter::illusion::handles(&self.runtime, &entry) {
-                        self.fighter_illusions.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier)?;
-                    } else if super::fighter::nen_buff::handles(&self.runtime, &entry) {
-                        super::fighter::nen_buff::enter(&mut self.runtime, entry, &mut self.skill_environment.modifier)?;
-                    } else if fighter.aura.handles(&self.runtime, &entry) {
-                        fighter.aura.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.objects, self.particles.quality)?;
-                    } else {
-                        fighter.projectiles.enter(&mut self.runtime, entry, &mut self.effects,
-                            &mut self.skill_environment.modifier, &mut self.objects, self.particles.quality)?;
-                    }
-                } else if super::fighter::Fighter::handles(state)
-                    && let Some(fighter)=&mut self.fighter
-                {
-                    fighter.combo.bind_target(&entry, &self.objects);
-                    fighter.enter(&mut self.runtime,entry,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,self.particles.quality)?;
-                } else if *job==BasicJob::Mage && state==CharacterState::Casting && self.mage.is_some() {
-                    let mage=self.mage.as_mut().unwrap();
-                    let (cast,fraction)=mage.caster.enter(&mut self.runtime,entry,
-                        &mut self.skill_environment.modifier,&mut self.effects)?;
-                    if matches!(cast.skill,43|99|101) {
-                        mage.spells.potions.enter(&self.runtime,cast,&request.arguments,&mut self.effects)?;
-                    }
-                    if matches!(cast.skill,49|50|81) {
-                        mage.support.cast(&mut self.runtime,cast,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects)?;
-                    } else if matches!(cast.skill,26|31|58) {
-                        mage.dark.cast(&mut self.runtime,cast,fraction,&request.arguments,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects)?;
-                    } else if matches!(cast.skill,55|56|59) {
-                        mage.storm.cast(&mut self.runtime,cast,fraction,&request.arguments,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,&mage.spells)?;
-                    } else if cast.skill==74 {
-                        mage.awakening.cast(&mut self.runtime,cast,fraction,&request.arguments,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects)?;
-                    } else if cast.skill==104 {
-                        mage.devices.drill_cast(&mut self.runtime,cast,&request.arguments,&mut self.skill_environment.modifier,&mut self.objects)?;
-                    } else if matches!(cast.skill,28|41|97) {
-                        mage.buffs.cast(&mut self.runtime,&mut self.skill_environment.modifier,cast,&request.arguments,&mut self.effects,&mut self.objects)?;
-                    } else if cast.skill==super::mage::MAGIC_MISSILE {
-                        self.missile.as_ref().context("missing magic missile")?.entered(&mut self.runtime,cast,
-                            &mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,false,fraction)?;
-                    } else {
-                        mage.spells.entered(&mut self.runtime,cast,fraction,mage.caster.air,&mut self.skill_environment.modifier,&mut self.objects)?;
-                    }
+                if job.gunner() && self.gunner_actions.onSetState_Gunner(
+                    &mut self.runtime, &entry, &mut self.gunner, &mut self.skill_environment,
+                    &mut self.effects, &mut self.objects, &mut self.particles, self.weapon,
+                )? {
+                } else if let Some(fighter) = &mut self.fighter
+                    && fighter.onSetState_Fighter(&mut self.runtime, &entry, &mut self.fighter_illusions,
+                        &mut self.skill_environment.modifier, &mut self.effects, &mut self.objects, self.particles.quality)? {
+                } else if *job == BasicJob::Mage && state == CharacterState::Casting && let Some(mage) = &mut self.mage {
+                    mage.onSetState_Casting(&mut self.runtime, entry, &request.arguments, self.missile.as_ref(),
+                        &mut self.skill_environment.modifier, &mut self.effects, &mut self.objects)?;
                 } else if *job==BasicJob::Mage && let Some(mage)=&mut self.mage
                     && mage.enter(&mut self.runtime,entry.clone(),self.weapon,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects)? {
                 } else if state == CharacterState::Casting
@@ -5298,16 +5118,12 @@ impl PlayerCharacter {
                         &mut self.effects,
                         &mut self.objects,
                     )?;
-                } else if job.gunner() && state.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::AirRaid) {
-                    let raid = melee.and_then(|m| m.air_raid.as_mut()).context("missing AirRaid motion")?;
-                    raid.enter(&mut self.runtime, entry, &mut self.skill_environment.modifier, &mut self.effects, &mut self.objects)?;
-                } else if let Some(motion) = melee {
-                    motion.enter(
-                        &mut self.runtime,
-                        entry,
-                        &mut self.skill_environment.modifier,
-                        &mut self.effects,
-                        self.particles.quality,
+                } else if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut())
+                    && melee.melee_end(state).is_some()
+                {
+                    melee.enter(
+                        &mut self.runtime, entry, &mut self.skill_environment.modifier,
+                        &mut self.effects, self.particles.quality, &mut self.objects,
                     )?;
                 } else if *job == BasicJob::Mage
                     && state.job::<super::mage::MageState>() == Some(super::mage::MageState::Tumble)
@@ -5317,7 +5133,7 @@ impl PlayerCharacter {
                     self.launch_phase = job.enter(
                         &mut self.runtime,
                         entry,
-                        self.upper_attack,
+                        self.launch_attack,
                         &mut self.skill_environment.modifier,
                     )?;
                     if !matches!(self.launch_phase, LaunchPhase::AntiairUpper) {
@@ -5355,12 +5171,8 @@ impl PlayerCharacter {
                     if let Some(mage) = &self.mage {
                         mage.battle.select(&mut self.runtime, &entry);
                     }
-                    // 712CDA…712D85 从劫击直接进入空中段，跳过起跳准备仍须恢复普通跳跃参数。
-                    if job.gunner() && state == CharacterState::Jump
-                        && previous_state.job::<super::gunner::GunnerState>() == Some(super::gunner::GunnerState::AirRaid) {
-                        self.runtime.action.prepare_normal_jump();
-                        self.runtime.action.jump_attack_count = 0;
-                        self.runtime.action.jump_attack_limit = 1;
+                    if let Some(melee) = self.gunner.as_ref().and_then(|g| g.melee.as_ref()) {
+                        melee.prepare_jump(&mut self.runtime, previous_state, state);
                     }
                     self.runtime.enter_common_action(entry)?;
                     match job {
@@ -5380,7 +5192,7 @@ impl PlayerCharacter {
                         BasicJob::Gunner | BasicJob::AtGunner => {}
                     }
                 }
-                if let Some(cut) = &mut self.veiled_cut {
+                if let Some(cut) = &mut self.gunner_actions.veiled_cut {
                     cut.enter(&self.runtime, previous_state, &request.arguments,
                         &mut self.skill_environment.modifier, &mut self.objects)?;
                 }
@@ -5399,10 +5211,10 @@ impl PlayerCharacter {
                     mage.broom.after_entry(&mut self.runtime,self.weapon,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,previous_state,&request.arguments)?;
                 }
                 job.refresh(&mut self.runtime)?;
-                if let Some(t) = &self.twin && state == CharacterState::Running {
+                if let Some(t) = &self.gunner_actions.twin && state == CharacterState::Running {
                     t.running(&mut self.runtime, &mut self.effects)?;
                 }
-                if let Some(t) = &self.twin { t.refresh(&mut self.runtime)?; }
+                if let Some(t) = &self.gunner_actions.twin { t.refresh(&mut self.runtime)?; }
                 if let Some(s) = &self.smasher {
                     s.refresh(&mut self.runtime)?;
                 }
@@ -5419,162 +5231,10 @@ impl PlayerCharacter {
                     }
                 }
             }
-            Profession::Swordman(s) => {
-                if state==CharacterState::Casting {
-                    s.techniques.enter_cast(&mut self.runtime,&mut self.effects,&mut self.skill_environment.modifier,request)?;
-                    s.techniques.emit(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
-                    s.techniques.advance_cast_armor(&mut self.runtime)?;
-                    self.runtime.refresh_availability(&s.job)?;
-                    // 79E738 在公共状态刷新之后单独设置 +2330，只有落碑出手时允许跳跃中止。
-                    if self.runtime.controlling && self.runtime.casting.is_some_and(|c|
-                        c.skill==44 && c.phase==crate::character::state::CastingPhase::Casting) {
-                        self.runtime.checker.commands[self.runtime.bindings.jump].enabled=true;
-                    }
-                    return self.finish_state(state);
-                }
-                let mut requested = state;
-                let mut arguments = request.arguments.clone();
-                if state.job::<SwordmanState>() == Some(SwordmanState::NormalAttackSkill) {
-                    requested = CharacterState::NormalAttack;
-                }
-                let technique = super::swordman::techniques::Techniques::handles(requested)
-                    || (requested.job::<SwordmanState>()==Some(SwordmanState::HardAttack)
-                         && request.arguments.first().is_some_and(|&n|n!=0));
-                ensure!(
-                    technique || melee.is_some() || !matches!(requested, CharacterState::JobSpecific(_)),
-                    "unsupported swordman state in basic actions"
-                );
-                if self.runtime.action.state == CharacterState::NormalAttack
-                    && s.attack_state == SwordmanAttackState::UpperSlash
-                    && let Some(upper) = &mut s.upper_slash
-                {
-                    upper.leave(&mut EffectEnvironment {
-                        effects: &mut self.effects,
-                        motions: &mut self.runtime.resources.motions,
-                        modifier: &mut self.skill_environment.modifier,
-                        now_ms: self.runtime.resources.now_ms,
-                        animation_percent: self.runtime.resources.animation_percent,
-                    })?;
-                }
-                // 792F1C..792F2C：离开状态八时，原职业入口明确将 +333C 写回负一。
-                if self.runtime.action.state == CharacterState::NormalAttack
-                    && requested != CharacterState::NormalAttack
-                {
-                    s.attack_state = SwordmanAttackState::Normal;
-                }
-                if technique {
-                    s.techniques.enter(
-                        &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier,
-                        s.job.input_state.weapon_kind, request,
-                    )?;
-                    // 79A614 把本次阶段写回 +3BB8，78271F 仅开放月光斩前两段的续招键。
-                    if state.job::<SwordmanState>() == Some(SwordmanState::MoonlightSlash) {
-                        s.job.input_state.moonlight_slash_phase =
-                            super::swordman::state::MoonlightSlashPhase::from_native(request.arguments[0]);
-                    }
-                    if state.job::<SwordmanState>() == Some(SwordmanState::StandAloneWave) {
-                        s.job.input_state.stand_alone_wave_phase =
-                            super::swordman::state::StandAloneWavePhase::from_native(request.arguments[0]);
-                    }
-                    s.techniques.advance_hundred(self.particles.quality, &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier, &mut self.objects)?;
-                    s.techniques.emit(&mut self.runtime,&mut self.objects,&mut self.skill_environment.modifier,s.job.input_state.weapon_kind)?;
-                    if state.job::<SwordmanState>() == Some(SwordmanState::GhostStepSlash) {
-                        s.techniques.commit_slash_stage(&mut self.runtime, &mut self.effects, &mut self.objects)?;
-                    }
-                    self.runtime.refresh_availability(&s.job)?;
-                    return self.finish_state(state);
-                }
-                if let Some(motion) = melee {
-                    motion.enter(
-                        &mut self.runtime,
-                        ActionEntryRequest {
-                            state,
-                            arguments,
-                            reset_state_timer: true,
-                            reset_body_motion: true,
-                        },
-                        &mut self.skill_environment.modifier,
-                        &mut self.effects,
-                        self.particles.quality,
-                    )?;
-                    self.runtime.refresh_availability(&s.job)?;
-                    return self.finish_state(state);
-                }
-                if requested == CharacterState::NormalAttack {
-                    ensure!(!arguments.is_empty(), "normal attack index missing");
-                    s.attack_state =
-                        SwordmanAttackState::from_native(arguments.get(1).copied().unwrap_or(-1));
-                }
-                s.techniques.prepare(&mut self.runtime, requested, &arguments, s.job.input_state.weapon_kind, &mut self.skill_environment.modifier)?;
-                // 793E4C 保存 +20E4，793E9E 暂换，79CFF9 在公共入口之后立即恢复。
-                let upper = requested == CharacterState::NormalAttack
-                    && s.attack_state == SwordmanAttackState::UpperSlash;
-                let saved = upper.then(|| {
-                    std::mem::replace(
-                        &mut self.runtime.action.attack_sound,
-                        "SM_UPPER_SLASH".into(),
-                    )
-                });
-                let entered = self.runtime.enter_common_action(ActionEntryRequest {
-                    state: requested,
-                    arguments: std::mem::take(&mut arguments),
-                    reset_state_timer: true,
-                    reset_body_motion: true,
-                });
-                self.runtime.resources.attack_motion = None;
-                if let Some(sound) = saved {
-                    self.runtime.action.attack_sound = sound;
-                }
-                entered?;
-                self.runtime.refresh_availability(&s.job)?;
-                if requested == CharacterState::NormalAttack
-                    && !matches!(
-                        s.attack_state,
-                        SwordmanAttackState::Normal | SwordmanAttackState::WeaponCombo
-                    )
-                {
-                    // 79D01C..79D039：技能攻击完成公共入口后明确关闭职业取消表。
-                    disable_cancel(
-                        &s.job,
-                        &mut self.runtime,
-                        &mut self.skill_environment.modifier,
-                    )?;
-                }
-                if requested == CharacterState::NormalAttack
-                    && s.attack_state == SwordmanAttackState::UpperSlash
-                {
-                    self.runtime
-                        .resources
-                        .install_attack_info(Some(self.upper_attack))?;
-                    let skill = self
-                        .runtime
-                        .skills
-                        .skills
-                        .get(&46)
-                        .context("UpperSlash skill missing")?;
-                    let attributes = &mut self.runtime.resources;
-                    let mut attack = std::mem::take(&mut attributes.motions.attack);
-                    let started = UpperSlashState::begin(
-                        skill,
-                        &mut attack,
-                        Some(s.job.input_state.weapon_kind),
-                        &mut EffectEnvironment {
-                            effects: &mut self.effects,
-                            motions: &mut attributes.motions,
-                            modifier: &mut self.skill_environment.modifier,
-                            now_ms: attributes.now_ms,
-                            animation_percent: attributes.animation_percent,
-                        },
-                    );
-                    attributes.motions.attack = attack;
-                    s.upper_slash = Some(started?);
-                }
-                s.techniques.after_common(
-                    &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier,
-                    s.job.input_state.weapon_kind, s.attack_state, request,
-                )?;
-                super::swordman::attack_sounds(&mut self.runtime, upper);
-            }
+            Profession::Swordman(s) => s.enter_action(
+                request, &mut self.runtime, &mut self.effects, &mut self.skill_environment.modifier,
+                &mut self.objects, self.particles.quality, self.launch_attack,
+            )?,
         }
         self.finish_state(state)
     }
@@ -5588,20 +5248,14 @@ impl PlayerCharacter {
             mage.broom.refresh(&mut self.runtime,self.weapon)?;
         }
         if let Some(fighter) = &mut self.fighter {
-            fighter.aura.after_entry(&mut self.runtime, &mut self.skill_environment.modifier, &mut self.effects)?;
-            fighter.strikes.after_entry(&mut self.runtime, &mut self.skill_environment.modifier)?;
-            fighter.strongest.prepare(&mut self.runtime)?;
-            fighter.status.after_entry(&mut self.runtime, &mut self.effects)?;
-            fighter.prepare_shift(&mut self.runtime)?;
-            fighter.combo.drain(&mut self.objects);
-            fighter.flower.shield.after_entry(&mut self.runtime,&mut self.skill_environment.modifier);
-            super::fighter::buff::refresh_passive(&mut self.runtime, &mut self.skill_environment.modifier);
+            fighter.onAfterSetState_Fighter(&mut self.runtime, &mut self.skill_environment.modifier,
+                &mut self.effects, &mut self.objects)?;
         }
         self.runtime.queue.acknowledge(state);
-        self.runtime
-            .resources
-            .motions
-            .advance(self.runtime.resources.now_ms)?;
+        CurrentAnimationProc(
+            &mut self.runtime.resources.motions,
+            self.runtime.resources.now_ms,
+        )?;
         // 首段状态可能在本帧更新后才收到。零时长登记在首次绘制前就已读满，动作仍按补时推进。
         if matches!(state, CharacterState::Casting | CharacterState::Buff) {
             Casting::update_gauge(&mut self.runtime, &mut self.effects.following)?;
@@ -5623,24 +5277,14 @@ impl PlayerCharacter {
     }
 }
 /// 79D01C 与 717248 共同通过 +798 关闭技能普攻期间的强制技能。
-fn disable_cancel(
+pub(super) fn disable_cancel(
     job: &impl CharacterJob,
     r: &mut CharacterRuntime,
     modifier: &mut SkillModifierChain,
 ) -> Result<()> {
     r.common_skills.cancel_requested = false;
     let mut availability = r.availability_state();
-    job.set_cancel_availability(
-        &mut availability,
-        false,
-        &mut SkillAvailabilityContext {
-            skills: &mut r.skills,
-            entries: &r.skill_input.entries,
-            checker: &mut r.checker,
-            bindings: &mut r.bindings,
-            modifier: Some(modifier),
-        },
-    )
+    job.set_cancel_availability(&mut availability, false, &mut r.availability_access(Some(modifier)))
 }
 
 impl PlayerCharacter {
@@ -5670,8 +5314,8 @@ impl PlayerCharacter {
         {
             let ani = dnf_pvf::ani::Animation::parse_for_playback(&archive.read(Self::SILENCE)?)?;
             let clip = crate::animation::AnimationClip::from_animation(&ani)?;
-            let mut animation = crate::animation::CNRDAnimation::new(clip.into(), now)?;
-            animation.advance(now)?;
+            let mut animation = CreateAnimation(clip.into(), now)?;
+            ProcAnimation(&mut animation, now)?;
             self.effects.following.push(FollowingEffect {
                 path: Self::SILENCE.into(),
                 animation,
@@ -5711,15 +5355,15 @@ impl PlayerCharacter {
 impl crate::passive_object::PassiveObject {
     /// 6B6337、6B6462 以被投掷者的受击框替换本体攻击框，恢复阶段移除碰撞物。
     pub(crate) fn follow_thrown_body(&mut self, t: &CharacterRuntime) -> Result<()> {
-        if t.action.state != CharacterState::Damage
+        if GetState(&t.action) != CharacterState::Damage
             || t.hp.dead
-            || t.action.damage_phase == crate::character::state::DamagePhase::Recovery
+            || crate::global::state::GetDownState(&t.action) == crate::character::state::DamagePhase::Recovery
         {
             self.destroy()?;
         } else {
             self.copy_body_boxes(
                 t.position(),
-                t.resources.facing == crate::character::movement::MovementDirection::Right,
+                GetDirection(&t.resources) == crate::character::movement::MovementDirection::Right,
                 t.resources.motions.current_frame(),
             );
         }
@@ -5739,21 +5383,23 @@ impl PlayerCharacter {
         let r = &self.runtime;
         match &self.profession {
             Profession::Swordman(s)
-                if r.action.state.job::<SwordmanState>() == Some(SwordmanState::TripleSlash)
+                if GetState(&r.action).job::<SwordmanState>()
+                    == Some(SwordmanState::TripleSlash)
                     && s.techniques.phase == 2 =>
             {
                 Some(Combo::TripleSlash)
             }
             Profession::Basic(BasicJob::Fighter)
                 if matches!(
-                    r.action.state.job::<FighterState>(),
+                    GetState(&r.action).job::<FighterState>(),
                     Some(FighterState::Suplex | FighterState::JumpSuplex | FighterState::Mount)
                 ) =>
             {
                 Some(Combo::EarthQuake)
             }
             Profession::Basic(BasicJob::Priest)
-                if r.action.state == CharacterState::NormalAttack && r.action.attack_index >= 3 =>
+                if GetState(&r.action) == CharacterState::NormalAttack
+                    && r.action.getAttackIndex() >= 3 =>
             {
                 Some(Combo::PriestFinish)
             }
@@ -5788,8 +5434,8 @@ impl PlayerCharacter {
                     30,
                 )?;
                 super::fighter::nen_buff::Personal::Light {
-                    power: s.level_data(0, 5, None) - 100,
-                    duration: s.level_data(1, 5, None),
+                    power: GetLevelData(s, 0, 5, None) - 100,
+                    duration: GetLevelData(s, 1, 5, None),
                 }
                 .apply(r, r.resources.now_ms, false)?;
             }
@@ -5798,3 +5444,7 @@ impl PlayerCharacter {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "player/layers_test.rs"]
+mod members_test;

@@ -1,4 +1,8 @@
 //! 4CEEA0 → 547660 使用独立目的地时钟。先从脚本设置的对象表选中心，再产生方向键。
+use crate::global::motion::IsMovablePosCollisionObject;
+use crate::global::object::{GetDirection, GetState};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::IsValidActiveStatus;
 use super::super::ai::Actor;
 use super::*;
 use crate::character::state::CharacterState;
@@ -148,7 +152,7 @@ impl Route {
                         _ => false,
                     }
             })
-            .min_by_key(|a| object_distance(from, a.position))
+            .min_by_key(|a| crate::global::motion::GetDistanceObject(from, a.position, false))
     }
     /// 54786C 距离近时先检查两侧通行；在墙边持续向另一边跑，直到另一侧有足够空间。
     fn avoid(
@@ -225,7 +229,8 @@ impl Route {
             }
         };
         let valid = |[x, y]: [i32; 2]| {
-            map.can_place_character(
+            IsMovablePosCollisionObject(
+                map,
                 &crate::world::CollisionFootprint {
                     position: [x, y, 0],
                     ..foot
@@ -241,7 +246,7 @@ impl Route {
                 let point = [x + sign * (width / 2), y];
                 // 547C61…547CAA 仅直接来源具备 21h 时，在半宽落点附近以步长 3 搜索。
                 if source.is_some() && scene.iter().any(|(id, a)| *id == source && a.kind == 3) {
-                    CNRDMap::find_position(point, 100, |x, y| valid([x, y])).unwrap_or(point)
+                    crate::global::motion::SimpleMoveToNearMovablePos(point, 100, |x, y| valid([x, y])).unwrap_or(point)
                 } else {
                     point
                 }
@@ -344,7 +349,7 @@ impl Route {
             self.calculate(
                 mode,
                 foot,
-                r.resources.facing == MovementDirection::Right,
+                GetDirection(&r.resources) == MovementDirection::Right,
                 t.map(|t| (t.position(), t.width(), t.right())),
                 source,
                 scene,
@@ -353,7 +358,7 @@ impl Route {
                 ai.scripts.character.pattern.keep_distance,
                 ai.scripts.character.profile.keep_range,
                 now,
-                r.has_active_status(ActiveStatus::Confuse),
+                IsValidActiveStatus(r, ActiveStatus::Confuse),
                 &mut run,
                 || r.damage.random_value(),
             );
@@ -391,12 +396,12 @@ impl Route {
             CharacterState::Standing
         };
         if matches!(
-            r.action.state,
+            GetState(&r.action),
             CharacterState::Standing | CharacterState::Running
-        ) && r.action.state != next
+        ) && GetState(&r.action) != next
             && r.queue.pending.is_none()
         {
-            r.queue.request(next, vec![], 0, r.controlling, false);
+            AddSetStatePacketActiveObject(&mut r.queue, next, vec![], 0, r.controlling);
         }
     }
 }

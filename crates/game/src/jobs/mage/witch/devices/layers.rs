@@ -1,7 +1,8 @@
 //! 74B88D、74C670、74CF52 与 74A63B 逐实例建立主体附层，切换时只卸本组。
+use crate::global::animation::{CreateAnimation, ProcAnimation, Rewind};
 use super::*;
 use crate::{
-    animation::{AnimationClip, CNRDAnimation},
+    animation::AnimationClip,
     jobs::player::EffectAnimation,
 };
 use std::{ops::Range, sync::Arc};
@@ -27,7 +28,7 @@ impl Layers {
         let clip = AnimationClip::from_animation(&dnf_pvf::ani::Animation::parse_for_playback(
             &a.read(&path)?,
         )?)?;
-        let mut animation = CNRDAnimation::new(Arc::new(clip), now)?;
+        let mut animation = CreateAnimation(Arc::new(clip), now)?;
         if flip {
             animation.set_flip_type(3);
         }
@@ -186,8 +187,8 @@ impl Layers {
         }
         if let Some(slots) = self.slots.get(&(id, group)) {
             for x in &mut e.animations[slots.clone()] {
-                x.animation.restart(now)?;
-                x.animation.advance(now)?;
+                Rewind(&mut x.animation, now)?;
+                ProcAnimation(&mut x.animation, now)?;
                 x.attached = true;
             }
             self.current = Some(slots.clone());
@@ -210,14 +211,14 @@ impl Layers {
             for x in &mut e.animations[slots.clone()] {
                 if group == 3 {
                     if wind && !x.attached {
-                        x.animation.restart(now)?;
-                        x.animation.advance(now)?;
+                        Rewind(&mut x.animation, now)?;
+                        ProcAnimation(&mut x.animation, now)?;
                     }
                     x.attached = wind;
                 } else if !(4..=6).contains(&x.layer) {
                     continue;
                 }
-                x.animation.change_speed(speed, now)?;
+                x.animation.setSpeedRate(speed, now)?;
             }
         }
         Ok(())

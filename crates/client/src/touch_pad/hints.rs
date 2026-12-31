@@ -87,7 +87,7 @@ impl Hints {
             [-128; 2],
             size / (2. * RADIUS),
             TouchImage::Icon,
-            [255, 255, 255, opacity],
+            crate::global::draw::ALPHA(i32::from(opacity)).to_le_bytes(),
         );
     }
 
@@ -105,7 +105,7 @@ impl Hints {
             return;
         }
         let t = (elapsed_ms % PERIOD) as f32 / PERIOD as f32;
-        let down = 0.5 - 0.5 * (t * std::f32::consts::TAU).cos();
+        let down = 0.5 - 0.5 * dnf_game::global::math::Cos(t * std::f32::consts::TAU);
         let gap = (to[1] - from[1]).max(0) as f32;
         let width = width as f32;
         let scale = (gap / 72.).clamp(width * 0.75 / 192., width / 192.);
@@ -121,7 +121,7 @@ impl Hints {
             [-96, -36],
             scale,
             TouchImage::Icon,
-            [255, 255, 255, opacity],
+            crate::global::draw::ALPHA(i32::from(opacity)).to_le_bytes(),
         );
     }
 }

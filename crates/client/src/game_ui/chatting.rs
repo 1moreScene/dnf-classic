@@ -1,4 +1,5 @@
 //! CNRDChatting 的输入、收发、分页、筛选与左上角显示。
+use crate::global::window::SetEnableControl;
 mod input;
 #[cfg(all(test, not(mobile_platform)))]
 mod tests;
@@ -424,15 +425,12 @@ impl CNRDChatting {
         });
         let changed = visible != self.visible || hover_row != self.hover_row;
         self.hover_row = hover_row;
-        self.visible = visible;
-        if !visible {
-            self.close_filter();
-        }
+        crate::global::window::SetGlobalChattingVisible(self, visible);
         changed
     }
 
     /// A68E40 切页和移出时同时关闭两级筛选。
-    fn close_filter(&mut self) {
+    pub(crate) fn close_filter(&mut self) {
         self.filter_tab = None;
         self.system_menu = false;
     }
@@ -531,7 +529,7 @@ impl CNRDChatting {
             let top = y - if active { 18 } else { 16 };
             let id = Self::button(scene, assets, &format!("tab:{tab}"), [x, top], frames)?;
             if tab == 1 && !self.party_enabled {
-                scene.set_disabled(id, true)?;
+                SetEnableControl(scene, id, false)?;
             }
             // A58F20 仅禁用页签本体，独立加号仍可设置该页的过滤。
             Self::button(

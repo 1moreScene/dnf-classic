@@ -1,4 +1,6 @@
 //! A4AFC0 的局部图与 9F6360 的 CNRDDungeonMap 共用已建立的房间和 DGN 图集。
+use dnf_game::global::motion::GetUniformVelocity;
+use dnf_game::global::object::GetMapIndex;
 use super::{ActiveCharacter, Assets, DungeonScene, Scene};
 use crate::{
     game_ui::{GameUi, IRDWindow, WindowKind},
@@ -195,7 +197,7 @@ impl DungeonScene {
                     0
                 };
                 let lit = current == [x, y] || (next && now / 250 % 2 == 0);
-                let frame = room_frame(shape, loaded.map_or(0, |r| r.map_index), [x, y], lit);
+                let frame = room_frame(shape, loaded.map_or(0, |r| GetMapIndex(r)), [x, y], lit);
                 let pos = [576 + dx * STEP, 58 + dy * STEP];
                 let id =
                     layout::image(scene, assets, &format!("minimap-base-{x}-{y}"), UI, 0, pos)?;
@@ -210,12 +212,8 @@ impl DungeonScene {
             let id = layout::additive_image(scene, assets, "minimap-glow", UI, 166, [546, 34])?;
             let phase = (now % 1000) as i32;
             let intensity = if alpha > 102 {
-                truncate_i32(interpolate_range(
-                    alpha as f32,
-                    (alpha - 102) as f32,
-                    (phase - 500).abs(),
-                    500,
-                )) as u8
+                GetUniformVelocity(alpha as f32, (alpha - 102) as f32, (phase - 500).abs(), 500)
+                    as u8
             } else {
                 alpha
             };
@@ -392,7 +390,7 @@ impl DungeonScene {
                 } else if let Some(loaded) = self.entry.loaded_room(point) {
                     let frame = room_frame(
                         maze.cell([x, y])?,
-                        loaded.map_index,
+                        GetMapIndex(loaded),
                         point,
                         point == current,
                     );

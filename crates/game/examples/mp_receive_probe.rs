@@ -34,7 +34,7 @@ impl MpEnvironment for Environment {
         self.dead
     }
     /// 原接收不钳制最大值。
-    fn maximum_mp(&mut self) -> i32 {
+    fn getMpMax(&mut self) -> i32 {
         self.calls.push(json!(["maximum"]));
         self.maximum_mp[0]
     }

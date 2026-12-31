@@ -1,4 +1,5 @@
 //! CNSwordman 的施法语音、等级列与附加效果。施法中断、重放、图标和寿命沿用公共状态 14。
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     character::{
         player_skill_environment::PlayerSkillEnvironment, runtime_resources::CharacterResources,
@@ -7,7 +8,6 @@ use crate::{
     skill::CNRDSkill,
 };
 use anyhow::Result;
-use dnf_pvf::equipment::ChangeStatus;
 use crate::character::equipment_effects::{AuraActor, AuraChanges, CNRDAuraModule};
 
 /// 791E70 → 7A27C0。恐惧光环的扫描记录由施法者持有，不借用脚下的被动对象。
@@ -30,17 +30,17 @@ impl DarkAura {
             return;
         };
         // 791F0F..791F20 有符号整除二，5C21E0 写入 577E00 比较的半径。
-        let radius = s.static_data(0, Some(env)) / 2;
-        let dark = ChangeStatus {
-            kind: 22,
-            percent: false,
-            value: -s.level_data(0, s.level, Some(env)) as f32,
-        };
-        let speed = ChangeStatus {
-            kind: 10,
-            percent: true,
-            value: -s.level_data(1, s.level, Some(env)) as f32 * 0.1,
-        };
+        let radius = GetIntData(s, 0, Some(env)) / 2;
+        let dark = crate::global::status::CreateChangeStatus(
+            22,
+            false,
+            -GetLevelData(s, 0, s.level, Some(env)) as f32,
+        );
+        let speed = crate::global::status::CreateChangeStatus(
+            10,
+            true,
+            -GetLevelData(s, 1, s.level, Some(env)) as f32 * 0.1,
+        );
         let module = self.0.get_or_insert_with(|| CNRDAuraModule::new(
             dnf_pvf::equipment::ItemAura { radius, change: dark.clone() }, None, None,
         ));
@@ -69,16 +69,16 @@ pub(crate) fn critical(
     skills: &crate::skill::SkillCollection,
     env: &mut PlayerSkillEnvironment,
 ) -> Option<crate::jobs::SkillStatusChange> {
-    let s = skills.skills.get(&91).filter(|s| s.level > 0)?;
+    let s = GetSkill(skills, 91).filter(|s| s.level > 0)?;
     Some(crate::jobs::SkillStatusChange {
         kind: 0x42,
-        duration: s.static_data(1, Some(env)),
-        change: ChangeStatus {
-            kind: 5,
-            percent: false,
-            value: s.level_data(0, s.level, Some(env)).wrapping_neg() as f32,
-        },
-        limit: s.static_data(0, Some(env)),
+        duration: GetIntData(s, 1, Some(env)),
+        change: crate::global::status::CreateChangeStatus(
+            5,
+            false,
+            GetLevelData(s, 0, s.level, Some(env)).wrapping_neg() as f32,
+        ),
+        limit: GetIntData(s, 0, Some(env)),
         dispellable: true,
     })
 }
@@ -109,7 +109,7 @@ pub(crate) fn finish(
     effect: &mut TimedEffect,
     resources: &mut CharacterResources,
 ) -> Result<()> {
-    let mut value = |column| skill.level_data(column, skill.level, Some(env));
+    let mut value = |column| GetLevelData(skill, column, skill.level, Some(env));
     match skill.index {
         AUTO_GUARD => {
             // 4725C2 的 D1FDAC +40 为空，7924CB 挂接也未设置死亡注销位 +6C。
@@ -129,24 +129,24 @@ pub(crate) fn finish(
                 (0, false, value(1)), (5, true, -value(2)), (32, true, -value(3)),
                 (1, false, -value(4)), (11, false, value(5)), (10, false, value(6)),
             ] {
-                effect.changes.push(ChangeStatus { kind, percent, value: amount as f32 });
+                effect.changes.push(crate::global::status::CreateChangeStatus(
+                    kind,
+                    percent,
+                    amount as f32,
+                ));
             }
-            effect.changes.push(ChangeStatus { kind: 26, percent: false, value: value(7) as f32 });
+            effect.changes.push(crate::global::status::CreateChangeStatus(
+                26,
+                false,
+                value(7) as f32,
+            ));
             resources.play("BUFF_CONGESTION");
         }
         OVERDRIVE => {
             effect.duration = value(0);
             effect.changes = vec![
-                ChangeStatus {
-                    kind: 4,
-                    percent: false,
-                    value: value(2) as f32,
-                },
-                ChangeStatus {
-                    kind: 15,
-                    percent: false,
-                    value: value(3) as f32 * 0.1,
-                },
+                crate::global::status::CreateChangeStatus(4, false, value(2) as f32),
+                crate::global::status::CreateChangeStatus(15, false, value(3) as f32 * 0.1),
             ];
             effect.icon = 7;
             effect.register_skill(0);
@@ -164,19 +164,13 @@ pub(crate) fn refresh_wear(
     env: &mut PlayerSkillEnvironment,
 ) {
     r.skills.initialize_passive(29, &mut env.modifier);
-    r.resources.statuses.wear.weapon_reduction = r
-        .skills
-        .skills
-        .get(&39)
+    r.resources.statuses.wear.weapon_reduction = GetSkill(&r.skills, 39)
         .filter(|s| s.level > 0)
-        .map_or(0, |s| s.level_data(0, s.level, Some(env)));
+        .map_or(0, |s| GetLevelData(s, 0, s.level, Some(env)));
     // 791DE6、791E53。技能 55 的第三项只写 +3BF4。
-    r.resources.statuses.wear.armor_reduction = r
-        .skills
-        .skills
-        .get(&55)
+    r.resources.statuses.wear.armor_reduction = GetSkill(&r.skills, 55)
         .filter(|s| s.level > 0)
-        .map_or(0, |s| s.static_data(2, Some(env)));
+        .map_or(0, |s| GetIntData(s, 2, Some(env)));
 }
 
 /// 791B6C、791CC0、791F76 随有效等级重建的常驻附加能力，换装和决斗场共用。
@@ -185,7 +179,7 @@ pub(crate) fn passive_defense(
     modifier: &mut crate::skill::SkillModifierChain,
 ) -> crate::character::mastery::PassiveDefense {
     let mut defense = crate::character::mastery::PassiveDefense::default();
-    let learned = |id| skills.skills.get(&id).filter(|s| s.level > 0);
+    let learned = |id| GetSkill(skills, id).filter(|s| s.level > 0);
     if let Some(&[dark, light, ..]) = skills.passive_values(29) {
         defense.resistances.extend([
             ("[dark resistance]", dark),
@@ -195,12 +189,12 @@ pub(crate) fn passive_defense(
     if let Some(s) = learned(55) {
         defense
             .resistances
-            .push(("[blind resistance]", s.static_data(0, Some(modifier))));
-        defense.back_stuck = s.static_data(1, Some(modifier)) as f32 * 0.1;
+            .push(("[blind resistance]", GetIntData(s, 0, Some(modifier))));
+        defense.back_stuck = GetIntData(s, 1, Some(modifier)) as f32 * 0.1;
     }
     if let Some(s) = learned(92) {
         // 791FF4 先保存单精度百分数，7A0C8E 再乘十并截断成 +150 点数。
-        let percent = s.level_data(0, s.level, Some(modifier)) as f32 * 0.1;
+        let percent = GetLevelData(s, 0, s.level, Some(modifier)) as f32 * 0.1;
         defense.counter_stuck = crate::numeric::truncate_i32(f64::from(percent) * 10.);
     }
     defense

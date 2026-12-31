@@ -1,4 +1,5 @@
 //! 7DAC70、7D8A10。四种骷髅的状态 17、18 沿用攻击槽 3 的冷却和控制权。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use super::*;
 
 #[derive(Default)]
@@ -84,7 +85,9 @@ impl Monster {
         }
         let max_hp = self.max_hp();
         let Some(b) = self.attack_motion.underground.as_mut() else {
-            if self.animation.frame.is_some_and(|f| f >= 10) || self.animation.finished {
+            if GetAnimationFrameIndex(&self.animation).is_some_and(|f| f >= 10)
+                || IsEnd(&self.animation)
+            {
                 self.underground(now)?;
             }
             return Ok(());

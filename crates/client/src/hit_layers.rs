@@ -1,4 +1,6 @@
 //! 4A8C30 的附加动画按命中顺序绘制。同一批的同路径 ANI 共用时钟、插值和解码后的帧。
+use crate::global::draw::{releaseClip, setClip};
+use dnf_game::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -104,7 +106,7 @@ impl HitLayers {
                             uses: 0,
                             visual: None,
                             path,
-                            clock: CNRDAnimation::new(assets.game_animation(path)?, now)?,
+                            clock: CreateAnimation(assets.game_animation(path)?, now)?,
                             player: Player::new(assets.animation(path)?),
                         });
                         *e.insert(id)
@@ -125,10 +127,10 @@ impl HitLayers {
         for batch in &mut self.batches {
             let mut ended = false;
             for track in &mut batch.tracks {
-                if !track.clock.finished {
-                    track.clock.advance(now)?;
-                    ended |= track.clock.finished;
-                    if !track.clock.finished {
+                if !IsEnd(&track.clock) {
+                    ProcAnimation(&mut track.clock, now)?;
+                    ended |= IsEnd(&track.clock);
+                    if !IsEnd(&track.clock) {
                         track.player.apply_game_frame(&track.clock)?;
                         track.prepare(assets)?;
                     } else {
@@ -139,7 +141,7 @@ impl HitLayers {
             if ended {
                 batch
                     .placements
-                    .retain(|p| !batch.tracks[p.track].clock.finished);
+                    .retain(|p| !IsEnd(&batch.tracks[p.track].clock));
             }
         }
         self.batches.retain(|batch| !batch.placements.is_empty());
@@ -263,12 +265,15 @@ impl HitDraw {
                 }
             }
             let old = clip.map(|[dx, dy, w, h]| {
-                canvas.intersect_clip([
-                    x.saturating_add(dx.into()),
-                    y.saturating_add(dy.into()),
-                    w.into(),
-                    h.into(),
-                ])
+                setClip(
+                    canvas,
+                    [
+                        x.saturating_add(dx.into()),
+                        y.saturating_add(dy.into()),
+                        w.into(),
+                        h.into(),
+                    ],
+                )
             });
             if !canvas.gpu_recording && canvas.camera_zoom.is_none()
                 && let Some(cache) = &frame.raster
@@ -281,7 +286,7 @@ impl HitDraw {
                 canvas.sprite_anchored(&frame.sprite, [x, y], frame.anchor, style);
             }
             if let Some(old) = old {
-                canvas.clip(old);
+                releaseClip(canvas, old);
             }
         }
         self.positions.len()

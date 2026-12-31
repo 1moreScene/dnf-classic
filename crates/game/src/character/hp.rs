@@ -61,6 +61,18 @@ pub trait HpRequestEnvironment: HpEnvironment {
     fn synchronize_hp(&mut self, packet: HpPacket);
 }
 impl HpState {
+    /// A158 7A6D50 只取受体当前值，保留构造时的负一状态。
+    #[allow(non_snake_case)]
+    pub(crate) fn getHp(&self) -> i32 {
+        self.value
+    }
+
+    /// A159 7A6D30 恢复数值不会清除死亡位，由复活流程单独解除。
+    #[allow(non_snake_case)]
+    pub(crate) fn isDead(&self) -> bool {
+        self.dead
+    }
+
     /// 原 7A5180 将当前 HP/MP 置为负一；4C0570 的死亡标记零、同步标记负一。
     pub fn new() -> Self {
         Self {
@@ -77,14 +89,14 @@ impl HpState {
         reset_synchronization: bool,
         environment: &mut impl HpEnvironment,
     ) {
-        let old = self.value;
+        let old = self.getHp();
         let decrease = old.wrapping_sub(requested);
         let mut value = requested.max(0);
         if environment.maximum_hp() < value {
             value = environment.maximum_hp();
         }
         self.value = value;
-        if value < 1 && !self.dead {
+        if value < 1 && !self.isDead() {
             self.dead = true;
             environment.became_dead();
         }
@@ -122,18 +134,19 @@ impl HpState {
         immediate: bool,
         environment: &mut impl HpRequestEnvironment,
     ) -> bool {
-        if !environment.controlling() || self.dead {
+        if !environment.controlling() || self.isDead() {
             return false;
         }
-        let decrease = self.value.wrapping_sub(requested);
+        let current = self.getHp();
+        let decrease = current.wrapping_sub(requested);
         if requested < 0
-            && fatal_overkill(self.value, requested, environment.maximum_hp())
+            && fatal_overkill(current, requested, environment.maximum_hp())
             && environment.overkill_protection_eligible()
         {
             environment.fatal_overkill();
         }
         if !immediate && requested > 0 {
-            if self.value != requested && self.synchronization_started_ms == -1 {
+            if current != requested && self.synchronization_started_ms == -1 {
                 self.synchronization_started_ms = environment.elapsed_ms();
             }
         } else {
@@ -152,14 +165,14 @@ impl HpState {
         if self.synchronization_started_ms != -1
             && self.synchronization_started_ms.wrapping_add(1000) < environment.elapsed_ms()
         {
-            return self.request(self.value, true, environment);
+            return self.request(self.getHp(), true, environment);
         }
         false
     }
     /// 4BFD60 的属性重算末尾仅处理超过上限的 HP；增加上限不会治疗。
     pub fn attributes_changed(&mut self, environment: &mut impl HpEnvironment) {
-        if self.value > environment.maximum_hp() {
-            self.assign(self.value, true, environment);
+        if self.getHp() > environment.maximum_hp() {
+            self.assign(self.getHp(), true, environment);
         }
     }
     /// 原初始化的明确回满入口；普通正数写入和属性重算都不能代替初始化。

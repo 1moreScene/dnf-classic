@@ -1,4 +1,13 @@
 //! CNGunner 状态 20 的 BBQ 和状态 26 的重火器共用装配、发射、收招。
+use crate::global::attack::SetAttackInfoHitDelayRateDamager;
+use crate::global::animation::{AnimationSetPause, GetCurrentAnimation, SetfRotateAngle};
+use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttacknUpForce};
+use crate::global::motion::{GetUniformVelocity, IsMovablePosCollisionObject};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::GunnerState;
 use crate::{
     character::{
@@ -38,7 +47,7 @@ use std::{collections::BTreeSet, sync::Arc};
 #[path = "launcher_bomb.rs"]
 mod launcher_bomb;
 use launcher_bomb::{Bombs, STINGER};
-const GATLING: i32 = 12;
+pub(in crate::jobs::gunner) const GATLING: i32 = 12;
 const FLAME: i32 = 13;
 const BBQ: i32 = 14;
 const BOOST: i32 = 36;
@@ -100,10 +109,7 @@ fn state() -> CharacterState {
     CharacterState::for_job(GunnerState::SubWeapon)
 }
 
-/// 原组合标识的高位为网络号。
-fn key([network, id]: [u16; 2]) -> u32 {
-    u32::from(network) << 16 | u32::from(id)
-}
+use crate::global::network::GetObjectId;
 
 /// 70F4D6…70F4EB 保留原除法、乘法与截断次序。
 pub(super) fn draw_rate(duration: i32, draw: i32, speed: i32) -> i32 {
@@ -124,14 +130,9 @@ fn aerial_offset(close: bool, age: i32, height: i32) -> [i32; 3] {
     let half = height / 2;
     if close && age >= 610 {
         return [
-            truncate_i32(interpolate_range(128., 150., age - 610, 40)),
+            GetUniformVelocity(128., 150., age - 610, 40),
             -1,
-            truncate_i32(interpolate_range(
-                (188 - half) as f32,
-                (155 - half) as f32,
-                age - 610,
-                40,
-            )),
+            GetUniformVelocity((188 - half) as f32, (155 - half) as f32, age - 610, 40),
         ];
     }
     let (x, y, z, rise, fall, apex) = if close {
@@ -146,8 +147,8 @@ fn aerial_offset(close: bool, age: i32, height: i32) -> [i32; 3] {
         interpolate_curve(top, z as f32, age - rise, fall, false)
     };
     [
-        truncate_i32(interpolate_range(0., x, age, rise + fall)),
-        truncate_i32(interpolate_range(0., y, age, rise + fall)),
+        GetUniformVelocity(0., x, age, rise + fall),
+        GetUniformVelocity(0., y, age, rise + fall),
         truncate_i32(dz),
     ]
 }
@@ -261,7 +262,7 @@ impl Heavy {
                 ObjectEmitter::load(a, "character/gunner/particle/subweapon/gatlingup.ptl")?,
                 ObjectEmitter::load(a, "character/gunner/particle/subweapon/gatlingaerial.ptl")?,
             ],
-            shells: GraphicSource::load(a, "character/gunner/effect/particle/gatlingshell.ptl")?,
+            shells: crate::global::particle::CreateParticleCreater(a, "character/gunner/effect/particle/gatlingshell.ptl")?,
             flame: ObjectDefinition::load(a, 22201)?.into(),
             fire: FireClips::load(a)?,
             focus: ObjectDefinition::load(a,22204)?.into(),
@@ -313,7 +314,7 @@ impl Heavy {
     /// 702A7B…702ABA 在 12 的射击阶段同步开放 +2304、+2330 和技能指令。
     pub(in crate::jobs) fn prepare_commands(&self, r: &mut CharacterRuntime) -> Result<()> {
         use crate::character::skill_availability::BasicCommand;
-        if self.firing_gatling() && r.movement.pause_kind != PauseKind::Full {
+        if self.firing_gatling() && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full {
             r.set_follow_up_commands(GATLING, 0, &[BasicCommand::Attack, BasicCommand::Jump])?;
         }
         Ok(())
@@ -392,7 +393,7 @@ impl Heavy {
                 _ => false,
             };
             if release {
-                queue.request(state(), vec![self.skill, 1], 0, true, false);
+                AddSetStatePacketActiveObject(queue, state(), vec![self.skill, 1], 0, true);
             }
         }
         Ok(false)
@@ -484,27 +485,21 @@ impl Heavy {
         let motion = if id == STEYR {17} else if self.up { 23 } else { 19 } + phase as usize;
         let time = ChargeTime::elapsed(&r.resources);
         basic::begin_extra(r, motion, None)?;
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned SubWeapon skill")?;
         let mut rate = 1000;
         let now = r.resources.now_ms;
         self.stage = if phase == 0 {
-            let duration = r
-                .resources
-                .motions
-                .current()
+            let duration = GetCurrentAnimation(&r.resources.motions)
                 .context("missing SubWeapon body")?
                 .1
                 .clip
                 .duration_ms();
             let draw = match id {
-                GATLING => s.level_data(1, s.level, Some(m)),
-                FLAME | BOOST => s.static_data(1, Some(m)),
-                STEYR => s.level_data(2,s.level,Some(m)),
+                GATLING => GetLevelData(s, 1, s.level, Some(m)),
+                FLAME | BOOST => GetIntData(s, 1, Some(m)),
+                STEYR => GetLevelData(s, 2, s.level, Some(m)),
                 _ => duration,
             };
             ensure!(draw > 0, "invalid SubWeapon draw duration");
@@ -531,8 +526,8 @@ impl Heavy {
             r.resources.sound_at_frame(3, "SUBWEAPON_GRAB");
             Stage::Draw
         } else if end {
-            let base = s.static_data(i32::from(id == GATLING), Some(m));
-            self.max_time = truncate_i32(interpolate_range(0., base as f32, time, self.max_time));
+            let base = GetIntData(s, i32::from(id == GATLING), Some(m));
+            self.max_time = GetUniformVelocity(0., base as f32, time, self.max_time);
             if id == GATLING {
                 r.resources.play("MACHINEGUN_OVERHIT");
             }
@@ -541,9 +536,9 @@ impl Heavy {
             self.count = 0;
             match id {
                 GATLING => {
-                    let freq = s.static_data(0, Some(m));
+                    let freq = GetIntData(s, 0, Some(m));
                     ensure!(freq > 0, "invalid Gatling frequency");
-                    self.max_time = s.level_data(2, s.level, Some(m));
+                    self.max_time = GetLevelData(s, 2, s.level, Some(m));
                     self.interval = 1000 / freq;
                     self.maximum = freq.wrapping_mul(self.max_time) / 1000;
                     self.repeat.reset(now);
@@ -552,12 +547,12 @@ impl Heavy {
                 STEYR => {},
                 BBQ => {
                     self.interval = 100;
-                    self.maximum = s.static_data(0, Some(m));
+                    self.maximum = GetIntData(s, 0, Some(m));
                     self.max_time = self.maximum.wrapping_mul(self.interval).wrapping_add(200);
                     self.stream = Some(Emitter::new(now));
                 }
                 _ => {
-                    self.max_time = s.level_data(1, s.level, Some(m));
+                    self.max_time = GetLevelData(s, 1, s.level, Some(m));
                     r.resources.play("FLAMETHROWER_FIRE");
                     r.resources
                         .outputs
@@ -566,7 +561,7 @@ impl Heavy {
             }
             Stage::Firing
         };
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0; 2],
             [1000, rate],
             [1.; 2],
@@ -590,11 +585,11 @@ impl Heavy {
         }
         if matches!(id,FLAME | BOOST)
             && self.stage == Stage::Firing
-            && r.controlling
+            && IsMyControlObject(r)
             && w.permits_creation(r.network_identity.map(crate::action::Key::Character), u32::from(self.flame_index()))
         {
             let [x, y, z] = r.position();
-            let right = r.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             // 710678…7106D0 调 +2CC 之前按职业和武器选择喷口相对坐标。
             let [dx, dz] = match (id, self.female) {
                 (BOOST, true) => [158, 60],
@@ -614,7 +609,7 @@ impl Heavy {
         // 71074F 在物件创建之后、控制席和接收席共用的移动入口取本次等级列。
         if id == BOOST && self.stage == Stage::Firing {
             let skill = &r.skills.skills[&id];
-            let speed = skill.level_data(3, skill.level, Some(m));
+            let speed = GetLevelData(skill, 3, skill.level, Some(m));
             super::launcher::focus_movement(r, speed)?;
         }
         Ok(())
@@ -645,16 +640,19 @@ impl Heavy {
         };
         basic::begin_motion(r, 11, self.knee)?;
         let speed = if confirmed.is_none() {
-            let s = r.skills.skills.get(&4).context("missing knee skill")?;
+            let s = GetSkill(&r.skills, 4).context("missing knee skill")?;
             basic::set_skill_damage(
                 &mut r.resources.motions.attack,
-                s.attack_percent(0, Some(m)),
-                s.fixed_damage(3, Some(m)),
+                GetAttackBonusRate(s, 0, Some(m)),
+                GetPower(s, 3, Some(m)),
             )?;
-            r.resources.motions.attack.lift_up = s.level_data(2, s.level, Some(m));
+            SetCurrentAttacknUpForce(
+                &mut r.resources.motions.attack,
+                GetLevelData(s, 2, s.level, Some(m)),
+            );
             r.resources
                 .play(if self.female { "R_FG_BBQ" } else { "R_GN_BBQ" });
-            1. + s.level_data(1, s.level, Some(m)) as f32 * 0.01
+            1. + GetLevelData(s, 1, s.level, Some(m)) as f32 * 0.01
         } else {
             1.
         };
@@ -672,8 +670,8 @@ impl Heavy {
             Stage::Knee
         };
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
-        r.movement.set_rates(
+        basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
+        r.movement.SetStaticSpeedInfo(
             [if confirmed.is_some() { 0 } else { 3 }; 2],
             [1000; 2],
             [speed; 2],
@@ -689,15 +687,15 @@ impl Heavy {
 
     /// 70A6A7 只响应尚未确认的膝撞，在控制端把组合身份拆成两个整数发布。
     pub(in crate::jobs) fn contact(&mut self, r: &mut CharacterRuntime, id: [u16; 2]) {
-        if r.controlling
+        if IsMyControlObject(r)
             && self.trying(r)
             && self.pending.is_none()
-            && r.queue.request(
-                r.action.state,
+            && AddSetStatePacketActiveObject(
+                &mut r.queue,
+                GetState(&r.action),
                 vec![BBQ, id[0].into(), id[1].into()],
                 4,
                 true,
-                false,
             )
         {
             self.pending = Some(id);
@@ -706,11 +704,11 @@ impl Heavy {
     /// 与正常膝撞共享状态号，技能四不能进入此处。
     pub(in crate::jobs) fn trying(&self, r: &CharacterRuntime) -> bool {
         self.stage == Stage::Knee
-            && r.action.state.job::<GunnerState>() == Some(GunnerState::AerialKnee)
+            && GetState(&r.action).job::<GunnerState>() == Some(GunnerState::AerialKnee)
     }
     /// 远端先由场景核验接触与阵营，再关联 05 的两段身份。
     pub(in crate::jobs) fn bind_peer(&mut self, r: &CharacterRuntime, id: u32) -> bool {
-        if !self.trying(r) || r.controlling {
+        if !self.trying(r) || IsMyControlObject(r) {
             return false;
         }
         self.pending = Some([(id >> 16) as u16, id as u16]);
@@ -718,7 +716,7 @@ impl Heavy {
     }
     /// 20 → 26 → 26 之间传递同一目标，普通回收不依赖创建者的当前动作。
     pub(in crate::jobs) fn target(&self) -> Option<u32> {
-        self.caught.held().map(|(id, _)| key(id))
+        self.caught.held().map(|(id, _)| GetObjectId(id))
     }
     /// 9447B5 → 946D55 → 729440，受体当前有效的拘束接收 13，包括 STUCK 与其他攻击者。
     pub(in crate::jobs) fn impact(&self, id: u32, now_ms: i32) {
@@ -744,7 +742,7 @@ impl Heavy {
             self.close.get_or_init(|| {
                 let [x, y, _] = r.position();
                 foot.position = [
-                    x + if r.resources.facing == MovementDirection::Right {
+                    x + if GetDirection(&r.resources) == MovementDirection::Right {
                         214
                     } else {
                         -214
@@ -752,7 +750,7 @@ impl Heavy {
                     y,
                     0,
                 ];
-                !map.can_place_character(&foot, floating_height, &[])
+                !IsMovablePosCollisionObject(map, &foot, floating_height, &[])
             });
         }
     }
@@ -765,7 +763,7 @@ impl Heavy {
         height: i32,
     ) -> Option<[i32; 3]> {
         let (target, start) = self.caught.held()?;
-        if key(target) != id || r.hp.dead {
+        if GetObjectId(target) != id || r.hp.dead {
             return None;
         }
         let [x, y, z] = r.position();
@@ -773,7 +771,7 @@ impl Heavy {
         let [dx, dy, dz] = aerial_offset(self.close.get() == Some(&true), age, height);
         let shift = impact_offset(*self.impact_ms.lock().unwrap(), r.resources.now_ms);
         Some([
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 dx + shift
             } else {
                 -dx - shift
@@ -813,7 +811,7 @@ impl Heavy {
     fn clear_layers(&self, e: &mut PlayerEffects) {
         if let Some(range) = self.slots.clone() {
             for layer in &mut e.animations[range] {
-                layer.attached = false;
+                layer.removeLayerAnimation();
             }
         }
     }
@@ -859,7 +857,7 @@ impl Heavy {
 
     /// 707114…707347 设置拔击附层的局部偏移和角度。方向切换只恢复已过时间。
     fn attach_draw(&mut self, r: &CharacterRuntime, e: &mut PlayerEffects, id:i32, up:bool, elapsed:i32) -> Result<()> {
-        if id == BBQ || !r.skills.skills.get(&34).is_some_and(|s| s.level > 0) {
+        if id == BBQ || GetSkillLevel(&r.skills, 34) <= 0 {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -883,7 +881,7 @@ impl Heavy {
         };
         layer.animation = self.layers[29].start(now)?;
         if id == STINGER || id == GATLING && up {
-            layer.animation.rotation = std::f32::consts::FRAC_PI_4;
+            SetfRotateAngle(&mut layer.animation, std::f32::consts::FRAC_PI_4);
         }
         layer.animation.seek_elapsed(elapsed, now)?;
         layer.attached = true;
@@ -902,10 +900,7 @@ impl Heavy {
         self.reserve_slots(now, e)?;
         self.clear_layers(e);
         let slots = &mut e.animations[self.slots.clone().unwrap()];
-        let motion = &r
-            .resources
-            .motions
-            .current()
+        let motion = &GetCurrentAnimation(&r.resources.motions)
             .context("missing rapid motion")?
             .1
             .clip;
@@ -941,7 +936,7 @@ impl Heavy {
                 28 if self.female => [-24, 8],
                 // 703303 直接对绘制坐标加 (13,14)，抵消 draw_attachment 对左向的横轴翻转。
                 17 if self.female => [
-                    if r.resources.facing == MovementDirection::Left {
+                    if GetDirection(&r.resources) == MovementDirection::Left {
                         -13
                     } else {
                         13
@@ -957,10 +952,10 @@ impl Heavy {
                 a.replace_instance_clip(Arc::new(clip));
                 // ADE670 的两个装备层等 6FD8D0 明确解除，循环射击不能在第一轮末帧脱枪。
                 a.detach_on_finish = false;
-                a.change_speed(r.resources.animation_percent, now)?;
+                a.setSpeedRate(r.resources.animation_percent, now)?;
                 a.seek_elapsed(elapsed, now)?;
                 if self.stage == Stage::End {
-                    a.set_paused(true, now)?;
+                    AnimationSetPause(&mut a, true, now)?;
                 }
             }
             layer.animation = a;
@@ -1019,16 +1014,21 @@ impl Heavy {
         if let Some(laser) = &mut self.laser && laser.active() {
             return laser.advance(r, m, e, w);
         }
-        if self.stage == Stage::Idle || r.movement.pause_kind == PauseKind::Full {
+        if self.stage == Stage::Idle || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         if self.skill == STINGER {
             return self.advance_stinger(r, e);
         }
         if self.skill == BBQ && self.stage != Stage::Knee && self.caught.shot().is_none() {
-            if r.controlling {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            if IsMyControlObject(r) {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             return Ok(());
         }
@@ -1039,7 +1039,7 @@ impl Heavy {
             && r.resources.now_ms.wrapping_sub(start) >= 610
         {
             let [x, y, z] = r.position();
-            let right = r.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             w.effects.push(self.bounce.referenced(
                 r.resources.now_ms,
                 [x + if right { 128 } else { -128 }, y, z + 188],
@@ -1054,7 +1054,7 @@ impl Heavy {
         }
         self.commands = CommonCommandMatches::from_checker(&r.checker, &r.bindings);
         let age = self.elapsed(r);
-        if r.controlling
+        if IsMyControlObject(r)
             && self.skill == GATLING
             && matches!(self.stage, Stage::Draw | Stage::Firing)
         {
@@ -1085,7 +1085,7 @@ impl Heavy {
                 }
             } else if self.count < self.maximum {
                 let now = r.resources.now_ms;
-                let right = r.resources.facing == MovementDirection::Right;
+                let right = GetDirection(&r.resources) == MovementDirection::Right;
                 let origin = self.shell_origin(r.position(), right);
                 if age >= self.count * self.interval {
                     self.fire(r, m, w, right)?;
@@ -1096,7 +1096,7 @@ impl Heavy {
                 }
             }
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             let finished = r
                 .resources
                 .motions
@@ -1104,19 +1104,34 @@ impl Heavy {
                 .is_some_and(|v| v.finished);
             match self.stage {
                 Stage::Caught if ChargeTime::elapsed(&r.resources) >= 200 => {
-                    r.queue.request(state(), vec![BBQ, 0], 0, true, false);
+                    AddSetStatePacketActiveObject(&mut r.queue, state(), vec![BBQ, 0], 0, true);
                 }
                 Stage::Draw if finished => {
-                    r.queue
-                        .request(state(), vec![self.skill, 1], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        state(),
+                        vec![self.skill, 1],
+                        0,
+                        true,
+                    );
                 }
                 Stage::Firing if age >= self.max_time && self.skill != BBQ => {
-                    r.queue
-                        .request(state(), vec![self.skill, 1], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        state(),
+                        vec![self.skill, 1],
+                        0,
+                        true,
+                    );
                 }
                 Stage::Firing | Stage::End if age >= self.max_time => {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
                 }
                 _ => {}
             }
@@ -1147,8 +1162,8 @@ impl Heavy {
         let dz = dz - v;
         let i = usize::from(self.up) * 2 + (r.damage.random_value() % 2) as usize;
         w.effects
-            .push(self.flashes[i].independent(now, [x + dx, y + dy, z + dz], right)?);
-        if r.controlling {
+            .push(self.flashes[i].CreateDrawOnlyObject(now, [x + dx, y + dy, z + dz], right)?);
+        if IsMyControlObject(r) {
             let mode = if self.skill == BBQ {
                 2
             } else {
@@ -1182,15 +1197,16 @@ impl Heavy {
         let atk = o.attack.as_mut().context("missing SubWeapon ATK")?;
         basic::set_skill_damage(
             atk,
-            s.attack_percent(s.static_data(2, None), Some(m)),
-            s.fixed_damage(0, Some(m)),
+            GetAttackBonusRate(s, GetIntData(s, 2, None), Some(m)),
+            GetPower(s, 0, Some(m)),
         )?;
-        let rate=super::launcher::attack_rate(r,m,s.index);
-        atk.damage_bonus=truncate_i32(f64::from(atk.damage_bonus+100)*rate-100.);
+        let rate = super::launcher::attack_rate(r, m, s.index);
+        atk.damage_bonus =
+            truncate_i32(f64::from(GetCurrentAttackBonusRate(atk) + 100) * rate - 100.);
         atk.damage *= rate as f32;
         atk.stuck -= super::launcher::accuracy(r);
         if s.index == FLAME {
-            atk.hit_scale = s.level_data(3, s.level, Some(m)) as f32 * 0.01;
+            SetAttackInfoHitDelayRateDamager(atk, GetLevelData(s, 3, s.level, Some(m)) as f32 * 0.01);
         }
         Ok(())
     }
@@ -1203,12 +1219,8 @@ impl Heavy {
         mode: usize,
         receive: bool,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&self.skill)
-            .context("missing gun skill")?;
-        Self::damage(r,o, s, m)?;
+        let s = GetSkill(&r.skills, self.skill).context("missing gun skill")?;
+        Self::damage(r, o, s, m)?;
         o.hit_effect = Some(if mode == 0 {
             "character/gunner/effect/animation/hiteffect/updefault.ani"
         } else {
@@ -1230,7 +1242,7 @@ impl Heavy {
         right: bool,
         peer: Option<[u16; 2]>,
     ) -> Result<()> {
-        let s = r.skills.skills.get(&self.skill).context("missing flame skill")?;
+        let s = GetSkill(&r.skills, self.skill).context("missing flame skill")?;
         let now = r.resources.now_ms;
         let id = w.stationary_with_binding(
             ObjectSpawn {
@@ -1251,7 +1263,7 @@ impl Heavy {
         Self::damage(r,o, s, m)?;
         o.start_subweapon_flame(
             if self.skill == BOOST {self.focused_fire.clone()} else {self.fire.clone()},
-            s.level_data(2, s.level, Some(m)),
+            GetLevelData(s, 2, s.level, Some(m)),
             self.max_time,
             now,
         )?;
@@ -1291,9 +1303,9 @@ impl Heavy {
         if matches!(p.index,22017|22237) && let Some(laser) = &mut self.laser {
             return laser.receive(r, m, w, p, seat);
         }
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         if N != 0
-            || r.controlling
+            || IsMyControlObject(r)
             || self.stage != Stage::Firing
             || !matches!(self.skill,FLAME|BOOST)
             || self.fire_object.is_some()

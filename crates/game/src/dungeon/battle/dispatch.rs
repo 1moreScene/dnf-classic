@@ -1,4 +1,5 @@
 //! 4FAF50 先提交接触，944433 在本机和远端完成同一组命中回调。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::combat::direct::DirectRequest;
 use dnf_protocol::nudp::PeerMessage;
@@ -69,7 +70,8 @@ impl Battle {
         replies: &mut Vec<PeerMessage>,
     ) -> Result<Option<SubmittedCreation>> {
         let p = &hit.packet;
-        if !player.runtime.controlling || player.runtime.network_identity != Some(hit.owner) {
+        if !IsMyControlObject(&player.runtime) || player.runtime.network_identity != Some(hit.owner)
+        {
             return Ok(None);
         }
         let Some(i) = player.objects.instances.iter().position(|o| {
@@ -151,7 +153,8 @@ impl Battle {
         child: SubmittedCreation,
         now: i32,
     ) -> Result<Option<SubmittedContact>> {
-        if !owner.runtime.controlling || owner.runtime.network_identity != Some(child.owner) {
+        if !IsMyControlObject(&owner.runtime) || owner.runtime.network_identity != Some(child.owner)
+        {
             return Ok(None);
         }
         let Some(i) = owner
@@ -251,27 +254,17 @@ impl Battle {
             return Ok(None);
         }
         let attacker = o.local_identity();
-        let stuck = if check_stuck {
-            let rate = m.stuck_chance(
+        let packet = if check_stuck {
+            crate::global::network::SendHitObjectPacketByAttackInfo(
+                &mut owner.runtime.damage, attacker, m.identity(), contact,
                 o.attack.as_ref().context("missing direct attack")?,
-                o.direction(m.position()[0]),
-                o.history.objects.len(),
-                id,
-                false,
-                owner.runtime.attributes.stuck_on_attack,
-                now,
-            );
-            StuckAttackValues::roll(rate, || owner.runtime.damage.random_value())
+                |info| m.stuck_chance(info, o.direction(m.position()[0]), o.history.objects.len(),
+                    id, false, owner.runtime.attributes.stuck_on_attack, now),
+            )
         } else {
-            false
+            crate::global::network::SendHitObjectPacketWithNoStuck(owner, attacker, m.identity(), contact)
         };
-        Ok(Some(hit::contact_packet(
-            owner,
-            attacker,
-            m.identity(),
-            contact,
-            stuck,
-        )))
+        Ok(Some(packet))
     }
 
     /// 944433 不重新抽取命中，不把观察席或旧房间的资格交给新控制者。
@@ -306,7 +299,7 @@ impl Battle {
         }) else {
             return Ok(false);
         };
-        let local = owner.runtime.controlling;
+        let local = IsMyControlObject(&owner.runtime);
         let before = m.hp;
         let events = local.then_some(hit::LocalHit {
             score: &mut self.score,

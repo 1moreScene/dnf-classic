@@ -293,8 +293,13 @@ fn fighter_suplex_champion_defense() -> Result<()> {
         assert!(m.eligible_for_grab());
         assert_eq!(m.monster_defense(&p.runtime.resources.motions.attack, false).damage_percent == 0, immune);
         let [x, y, z] = m.position();
-        let packet = hit::contact_packet(&mut p, owner, m.identity(),
-            CollisionBox::from_bounds([x, y, z, 1, 1, 1]), false);
+        let packet = crate::global::network::SendHitObjectPacket(
+            &mut p,
+            owner,
+            m.identity(),
+            CollisionBox::from_bounds([x, y, z, 1, 1, 1]),
+            false,
+        );
         assert!(m.receive_attack(&mut p, &packet, true, &b.rules, &mut b.effects, None)?);
         p.apply_local_notifications()?;
         assert_eq!(p.grab_target().is_some(), !immune);

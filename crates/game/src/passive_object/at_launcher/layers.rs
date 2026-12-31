@@ -1,4 +1,6 @@
 //! 65D6E0、65BD10、65C3A0。OBJ 数组槽与层号来自固定映像，所有图形用公共动画实例。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 
 // 65D4E2 和 65D56A 分别读取 DBE638 固定偏移和 DBE678 展开距离。
@@ -92,7 +94,10 @@ impl PassiveObject {
             .iter()
             .find(|a| d.clips[index].owns(&a.clock))
             .map_or((0, false), |a| {
-                (a.clock.frame.unwrap_or_default(), a.clock.finished)
+                (
+                    GetAnimationFrameIndex(&a.clock).unwrap_or_default(),
+                    IsEnd(&a.clock),
+                )
             })
     }
 
@@ -119,7 +124,7 @@ impl PassiveObject {
     pub(super) fn ancient_sub_offsets(&mut self, d: &Resources) {
         for a in &mut self.attached {
             if let Some(i) = d.clips[30..38].iter().position(|c| c.owns(&a.clock)) {
-                let scale = match a.clock.frame {
+                let scale = match GetAnimationFrameIndex(&a.clock) {
                     Some(8) => 0.5,
                     Some(9..=13) => 1.,
                     _ => 0.,
@@ -166,7 +171,7 @@ impl PassiveObject {
             }
         }
         if a.iter()
-            .any(|v| d.clips[41].owns(&v.clock) && v.clock.frame.is_some_and(|i| i >= 2))
+            .any(|v| d.clips[41].owns(&v.clock) && GetAnimationFrameIndex(&v.clock).is_some_and(|i| i >= 2))
             && !a.iter().any(|v| d.clips[43].owns(&v.clock))
         {
             for i in 0..BASE.len() {
@@ -188,13 +193,13 @@ impl PassiveObject {
                 .iter()
                 .find(|v| d.clips[i + 30].owns(&v.clock))
                 .context("missing subbody")?;
-            let [x, y] = d.muzzle[sub.clock.frame.context("missing nozzle frame")?];
+            let [x, y] =
+                d.muzzle[GetAnimationFrameIndex(&sub.clock).context("missing nozzle frame")?];
             let [dx, dy] = sub.clock.image_position_offset;
             *point = [x + dx + 72, y + dy - 60];
         }
         let t = fade.unwrap_or_default();
-        let alpha =
-            crate::numeric::truncate_i32(crate::random::interpolate_range(255., 0., t, 320)) as u8;
+        let alpha = GetUniformVelocity(255., 0., t, 320) as u8;
         let mut counts = [0usize; 8];
         for v in a {
             let Some(slot) = d.clips[38..46].iter().position(|clip| clip.owns(&v.clock)) else {
@@ -215,7 +220,7 @@ impl PassiveObject {
                 // 65BD6C、65C050 前四束的纵向倍率从 0.8 起，后四束从 1.0 起。
                 let rate =
                     crate::random::interpolate_range(if tube < 4 { 0.8 } else { 1. }, 0., t, 320);
-                v.clock.image_rate = Some([1., rate as f32]);
+                v.clock.setImageRate([1., rate as f32]);
             }
         }
         Ok(())
@@ -351,7 +356,7 @@ impl PassiveObject {
             (2, -75, -50),
             (2, 130, -40),
         ] {
-            let mut effect = d.disappear[i].independent(now, [x + sign * dx, y + dy, z], right)?;
+            let mut effect = d.disappear[i].CreateDrawOnlyObject(now, [x + sign * dx, y + dy, z], right)?;
             if i == 0 {
                 effect.depth_offset = 35;
             } else {

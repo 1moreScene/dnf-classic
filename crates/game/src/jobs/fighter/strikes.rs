@@ -1,4 +1,13 @@
 //! 6EC9B0 的下段踢、鹰踏、疾风追击、金刚碎。动作、命中与 05/15 通知使用同一活动角色。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager};
+use crate::global::animation::SetfRotateAngle;
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackeDamageAct};
+use crate::global::input::IsEnterCommand;
+use crate::global::object::{GetDirection, GetState, GetYPos, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{CNFighter, FighterState as State};
 use crate::{
     character::{
@@ -175,23 +184,22 @@ impl Strikes {
         r: &mut CharacterRuntime,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.action.state == CharacterState::Jump && r.action.jump_phase == JumpPhase::Preparing {
+        if GetState(&r.action) == CharacterState::Jump
+            && r.action.jump_phase == JumpPhase::Preparing
+        {
             self.stomp_count = 0;
-            self.stomp_limit = r
-                .skills
-                .skills
-                .get(&STOMP)
+            self.stomp_limit = GetSkill(&r.skills, STOMP)
                 .filter(|s| s.level > 0)
-                .map_or(0, |s| s.level_data(1, s.level, Some(modifier)));
+                .map_or(0, |s| GetLevelData(s, 1, s.level, Some(modifier)));
         }
-        let first = r.action.state == CharacterState::DashAttack;
-        if (first || r.action.state.job::<State>() == Some(State::DashAfterDash))
-            && r.skills.skills.get(&DASH).is_some_and(|s| s.level > 0)
+        let first = GetState(&r.action) == CharacterState::DashAttack;
+        if (first || GetState(&r.action).job::<State>() == Some(State::DashAfterDash))
+            && GetSkillLevel(&r.skills, DASH) > 0
         {
             if first {
-                r.resources.motions.attack.damage_reaction = 1;
+                SetCurrentAttackeDamageAct(&mut r.resources.motions.attack, 1);
             }
-            if r.controlling {
+            if IsMyControlObject(r) {
                 Self::set_dash_cancel(r, modifier, true)?;
             }
         }
@@ -200,23 +208,23 @@ impl Strikes {
 
     /// 6DCBC1 仅允许普通空中阶段，6EB426 逐帧按主体动作开启追击。
     pub(in crate::jobs) fn prepare(&self, r: &mut CharacterRuntime) -> Result<()> {
-        if r.controlling
-            && r.action.state == CharacterState::Jump
+        if IsMyControlObject(r)
+            && GetState(&r.action) == CharacterState::Jump
             && let Some(skill) = r.skills.skills.get_mut(&STOMP)
         {
-            skill.set_enabled_for_state(
+            skill.setCommandEnable(
                 r.action.jump_phase == JumpPhase::Airborne
                     && r.action.jump_mode == JumpMode::Normal
                     && self.stomp_count < self.stomp_limit,
                 &mut r.checker,
             )?;
         }
-        let first = r.action.state == CharacterState::DashAttack;
+        let first = GetState(&r.action) == CharacterState::DashAttack;
         let start = if first {
             Some(2)
-        } else if r.action.state.job::<State>() == Some(State::DashAfterDash) {
+        } else if GetState(&r.action).job::<State>() == Some(State::DashAfterDash) {
             [2, 3, 3].get(self.dash_index).copied().filter(|_| {
-                self.dash_index == 0 || r.skills.skills.get(&FOLLOW).is_some_and(|s| s.level > 0)
+                self.dash_index == 0 || GetSkillLevel(&r.skills, FOLLOW) > 0
             })
         } else {
             return Ok(());
@@ -348,32 +356,32 @@ impl Strikes {
         fx: &mut PlayerEffects,
         id: i32,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned DamageLowKick")?;
-        let scale = (f64::from(s.static_data(0, Some(m))) * 0.001) as f32;
-        let percent = s.attack_percent(1, Some(m));
-        let fixed = (id == LOW).then(|| s.fixed_damage(2, Some(m)));
+        let scale = (f64::from(GetIntData(s, 0, Some(m))) * 0.001) as f32;
+        let percent = GetAttackBonusRate(s, 1, Some(m));
+        let fixed = (id == LOW).then(|| GetPower(s, 2, Some(m)));
         // 6EDF74..6EE0AF，碎骨的第三列开始写第一条减速，不能按下段踢当成固定攻击。
         let slow = (id == CRASH).then(|| {
-            let mut column = |i| s.level_data(i, s.level, Some(m));
+            let mut column = |i| GetLevelData(s, i, s.level, Some(m));
             [column(2), column(3), column(4), column(5), column(6)]
         });
-        let rate = (f64::from(s.level_data(0, s.level, Some(m))) * f64::from(0.01_f32) + 1.) as f32;
-        let normal = r.action.state == CharacterState::NormalAttack;
+        let rate =
+            (f64::from(GetLevelData(s, 0, s.level, Some(m))) * f64::from(0.01_f32) + 1.) as f32;
+        let normal = GetState(&r.action) == CharacterState::NormalAttack;
         self.crash_active = id == CRASH;
         if self.crash_active {
             basic::begin_motion(r, 1, self.crash_attack)?;
         } else {
             basic::begin_motion(r, 3, self.low_attack)?;
         }
-        r.resources.motions.attack.hit_scale *= scale;
+        let attack = &mut r.resources.motions.attack;
+        let hit_rate = GetAttackInfoHitDelayRateDamager(attack) * scale;
+        SetAttackInfoHitDelayRateDamager(attack, hit_rate);
         if let Some([chance, level, duration, move_rate, attack_rate]) = slow {
             let atk = &mut r.resources.motions.attack;
-            atk.damage_bonus = percent.wrapping_sub(100);
+            SetCurrentAttackBonusRate(atk, percent.wrapping_sub(100));
             let status = &mut atk.active_status[0];
             status.probability = chance as f32 * 0.1;
             status.level = level;
@@ -387,14 +395,14 @@ impl Strikes {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         let [speed, accel] = if normal { super::TABLE.release } else { [0, 0] };
         basic::decelerate(r, 0, speed, accel)?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [2; 2],
             [1000; 2],
             [rate; 2],
             &mut r.physics,
             &mut r.resources,
         )?;
-        basic::directions(r, [r.resources.facing, Direction::Stopped])?;
+        basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
         basic::finish_motion(r, req)?;
         if self.crash_active {
             fx.attach_melee_range(r, 1., [0; 2], self.crash_layer..self.crash_layer + 1)?;
@@ -414,10 +422,7 @@ impl Strikes {
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&STOMP)
+        let s = GetSkill(&r.skills, STOMP)
             .filter(|s| s.level > 0)
             .context("unlearned Stomp")?;
         // 6EA901..6EA918 的空中柔化绕过普通跳跃次数门。6EFE4E 仍递增原计数，
@@ -428,17 +433,17 @@ impl Strikes {
             "Stomp limit reached"
         );
         let last = self.stomp_count + 1 == self.stomp_limit;
-        let percent = s.attack_percent(if last { 2 } else { 0 }, Some(m));
-        let fixed = s.fixed_damage(if last { 4 } else { 3 }, Some(m));
+        let percent = GetAttackBonusRate(s, if last { 2 } else { 0 }, Some(m));
+        let fixed = GetPower(s, if last { 4 } else { 3 }, Some(m));
         basic::begin_motion(r, 11, self.stomp_attack)?;
         basic::set_skill_damage(&mut r.resources.motions.attack, percent, fixed)?;
         r.movement
-            .set_rates([1, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([1, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         for (axis, mut speeds) in r.action.jump_base_speeds.into_iter().enumerate() {
             if axis == 1 {
                 speeds = speeds.map(|v| v / 2);
             }
-            r.movement.set_axis_parameters(
+            r.movement.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters: MovementAxisParameters {
@@ -452,7 +457,7 @@ impl Strikes {
                 &mut r.physics,
             )?;
         }
-        r.action.set_gravity(
+        r.action.SetZAccel(
             GravityMode::WeightAdjusted,
             0,
             &mut r.physics,
@@ -476,10 +481,7 @@ impl Strikes {
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let s = r
-            .skills
-            .skills
-            .get(&DASH)
+        let s = GetSkill(&r.skills, DASH)
             .filter(|s| s.level > 0)
             .context("unlearned DashAfterDash")?;
         ensure!(
@@ -494,10 +496,10 @@ impl Strikes {
             },
             "invalid DashAfterDash stage"
         );
-        let percent = s.attack_percent(index as i32, Some(m));
+        let percent = GetAttackBonusRate(s, index as i32, Some(m));
         let input = r.resources.input_directions[0];
-        let movement = if r.controlling && matches!(index, 0 | 2) {
-            let col = if input == r.resources.facing {
+        let movement = if IsMyControlObject(r) && matches!(index, 0 | 2) {
+            let col = if input == GetDirection(&r.resources) {
                 Some(index as i32)
             } else if input == Direction::Stopped {
                 Some(4)
@@ -505,7 +507,7 @@ impl Strikes {
                 None
             };
             Some(col.map_or([0, 0], |n| {
-                [s.static_data(n, Some(m)), s.static_data(n + 1, Some(m))]
+                [GetIntData(s, n, Some(m)), GetIntData(s, n + 1, Some(m))]
             }))
         } else {
             None
@@ -513,11 +515,11 @@ impl Strikes {
         basic::begin_motion(r, 62 + index, self.dash_attacks[index])?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if let Some([speed, accel]) = movement {
             basic::decelerate(r, 0, speed, accel)?;
         }
-        r.resources.motions.attack.damage_bonus = percent.wrapping_sub(100);
+        SetCurrentAttackBonusRate(&mut r.resources.motions.attack, percent.wrapping_sub(100));
         if index < 3 {
             r.resources.play("R_FT_ATK");
             r.resources.motions.attack.hit_wav = r.resources.weapon_sound(3);
@@ -538,7 +540,7 @@ impl Strikes {
         stuck: bool,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.action.state.job::<State>() == Some(State::DashAfterDash)
+        if GetState(&r.action).job::<State>() == Some(State::DashAfterDash)
             && self.dash_index != 0
             && !self.contacted
             && !stuck
@@ -546,10 +548,10 @@ impl Strikes {
             self.contacted = true;
             world
                 .effects
-                .push(self.dash_hits[self.dash_index - 1].independent(
+                .push(self.dash_hits[self.dash_index - 1].CreateDrawOnlyObject(
                     r.resources.now_ms,
                     r.position(),
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                 )?);
         }
         Ok(())
@@ -563,13 +565,13 @@ impl Strikes {
         bounds: crate::collision::CollisionBox,
         y: i32,
     ) -> Result<()> {
-        if !self.crash_active || r.action.state.job::<State>() != Some(State::DamageLowKick) {
+        if !self.crash_active || GetState(&r.action).job::<State>() != Some(State::DamageLowKick) {
             return Ok(());
         }
         let [x, _, z] = bounds.center();
         let now = r.resources.now_ms;
-        let right = r.resources.facing == Direction::Right;
-        let mut hit = self.bones[0].independent(now, [x, y.max(r.position()[1]), z], right)?;
+        let right = GetDirection(&r.resources) == Direction::Right;
+        let mut hit = self.bones[0].CreateDrawOnlyObject(now, [x, y.max(GetYPos(r)), z], right)?;
         hit.attached.push(crate::passive_object::AttachedAnimation {
             layer: 1,
             offset: [0; 2],
@@ -591,36 +593,38 @@ impl Strikes {
         bounds: crate::collision::CollisionBox,
         y: i32,
     ) -> Result<()> {
-        if r.action.state.job::<State>() != Some(State::Stomp) {
+        if GetState(&r.action).job::<State>() != Some(State::Stomp) {
             return Ok(());
         }
         let [x, _, z] = bounds.center();
         let pos = [x, y, z];
-        let right = r.resources.facing == Direction::Right;
-        let mut hit = self.stomp_hit.independent(r.resources.now_ms, pos, right)?;
+        let right = GetDirection(&r.resources) == Direction::Right;
+        let mut hit = self.stomp_hit.CreateDrawOnlyObject(r.resources.now_ms, pos, right)?;
         let draw = crate::random::next_time_random(
             None,
             &mut r.damage.random.borrow_mut(),
             &mut r.damage.clock,
         ) % 100;
-        hit.animation.rotation =
-            crate::random::interpolate_range(-0.8, 0.8, draw as i32, 99) as f32;
+        SetfRotateAngle(
+            &mut hit.animation,
+            crate::random::interpolate_range(-0.8, 0.8, draw as i32, 99) as f32,
+        );
         w.effects.push(hit);
         if !self.contacted && self.stomp_count == self.stomp_limit {
             self.contacted = true;
             w.effects.push(
                 self.stomp_last
-                    .independent(r.resources.now_ms, pos, right)?,
+                    .CreateDrawOnlyObject(r.resources.now_ms, pos, right)?,
             );
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             let power = r.resources.attributes.jump_power.wrapping_mul(8) / 10;
-            r.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::Jump,
                 JumpPhase::Airborne.arguments(JumpMode::Normal, power),
                 1,
                 true,
-                false,
             );
         }
         Ok(())
@@ -636,20 +640,20 @@ impl Strikes {
         map: Option<&CNRDMap>,
         objects: &[PassiveObjectCollision],
     ) -> Result<()> {
-        if r.controlling
-            && (r.action.state == CharacterState::DashAttack
-                || r.action.state.job::<State>() == Some(State::DashAfterDash))
-            && r.checker.commands[r.bindings.jump].matched()
+        if IsMyControlObject(r)
+            && (GetState(&r.action) == CharacterState::DashAttack
+                || GetState(&r.action).job::<State>() == Some(State::DashAfterDash))
+            && IsEnterCommand(&r.checker.commands[r.bindings.jump])
         {
             Self::set_dash_cancel(r, m, false)?;
         }
-        let Some(state) = r.action.state.job::<State>() else {
+        let Some(state) = GetState(&r.action).job::<State>() else {
             return Ok(());
         };
         if state == State::EarthBreak {
             return self.earth.advance(r, m, fx, world, map, objects);
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let done = r
@@ -664,17 +668,22 @@ impl Strikes {
                 } else {
                     JumpPhase::Airborne
                 };
-                r.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::Jump,
                     phase.arguments(JumpMode::Normal, 0),
                     0,
                     true,
-                    false,
                 );
             }
             State::DamageLowKick | State::DashAfterDash if done => {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             _ => {}
         }
@@ -690,18 +699,18 @@ impl Strikes {
     ) -> Result<()> {
         let aerial =
             |s: CharacterState| s == CharacterState::Jump || s.job::<State>() == Some(State::Stomp);
-        let skill = if aerial(r.action.state) && !aerial(next) && self.stomp_count > 0 {
+        let skill = if aerial(GetState(&r.action)) && !aerial(next) && self.stomp_count > 0 {
             self.stomp_count = 0;
             self.stomp_limit = 0;
             STOMP
-        } else if r.action.state.job::<State>() == Some(State::DashAfterDash)
-            && next != r.action.state
+        } else if GetState(&r.action).job::<State>() == Some(State::DashAfterDash)
+            && next != GetState(&r.action)
         {
             DASH
         } else {
             return Ok(());
         };
-        if let Some(s) = r.skills.skills.get(&skill).filter(|s| s.level > 0) {
+        if let Some(s) = GetSkill(&r.skills, skill).filter(|s| s.level > 0) {
             r.skills.start_cool_time(
                 skill,
                 CoolTimeRequest {

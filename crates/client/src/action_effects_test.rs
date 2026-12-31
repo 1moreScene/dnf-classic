@@ -306,12 +306,12 @@ fn armor_override() -> Result<()> {
     actor.resources.motions.advance(336)?;
     assert_eq!(actor.resources.motions.frame_damage_type(), 0);
     assert_eq!(actor.hit_damage_type(), 1);
-    let frame = actor.resources.motions.current().unwrap().1.frame;
+    let frame = actor.resources.motions.getCurrentAnimation().unwrap().1.frame;
     actor
         .resources
         .motions
         .set_damage_type_override(None, 336)?;
-    assert_eq!(actor.resources.motions.current().unwrap().1.frame, frame);
+    assert_eq!(actor.resources.motions.getCurrentAnimation().unwrap().1.frame, frame);
     assert_eq!(actor.hit_damage_type(), 0);
     assert!(!actor.shows_super_armor());
     Ok(())
@@ -369,7 +369,7 @@ fn cancel_pixels() -> Result<()> {
             scene.advance(16);
             test.update(&mut scene, &mut assets, &mut font)?;
         }
-        let (motion, clock) = test.actor.runtime.resources.motions.current().unwrap();
+        let (motion, clock) = test.actor.runtime.resources.motions.getCurrentAnimation().unwrap();
         let original = clock.frame.unwrap();
         assert_eq!(motion.action, ActionMotion::NormalAttack);
         test.physical_key_state("KeyZ", true);
@@ -452,7 +452,7 @@ fn armor_crowd() -> Result<()> {
         ];
         let (mut actor, view) = TestAppearance::load(&mut assets, 4, i as u16, pos, 0)?;
         let motions = &mut actor.runtime.resources.motions;
-        motions.select_body(Some(
+        motions.setCurrentAnimation(Some(
             motions
                 .body_motion(ActionMotion::Extra, 1)
                 .context("missing antiairupper")?,
@@ -732,3 +732,6 @@ fn common_skill_effects() -> Result<()> {
     }
     Ok(())
 }
+
+#[path = "../../../tests/skill_architecture/skills/client_test.rs"]
+mod skills_test;

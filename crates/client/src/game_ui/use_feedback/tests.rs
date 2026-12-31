@@ -86,7 +86,7 @@ fn use_feedback() -> Result<()> {
             assert_eq!(player.usage.mp.value, 2000);
         }
     }
-    assert!(!player.runtime.skills.skills[&index].is_in_cool_time(0));
+    assert!(!player.runtime.skills.skills[&index].isInCoolTime(0));
     let rows = player.skill_environment.inventory.take_request().unwrap();
     assert_eq!(
         rows,
@@ -126,7 +126,7 @@ fn use_feedback() -> Result<()> {
     assert!(player.usage.mp.value < 2000);
     let mut sent = Vec::new();
     assert!(player.apply_notifications(Some(&mut sent))?.is_some());
-    assert!(player.runtime.skills.skills[&index].is_in_cool_time(0));
+    assert!(player.runtime.skills.skills[&index].isInCoolTime(0));
     assert!(!sent.is_empty());
 
     let rule = catalog.1.stackables[&1004].cool_time;

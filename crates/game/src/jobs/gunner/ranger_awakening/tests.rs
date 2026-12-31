@@ -50,9 +50,9 @@ fn gunner_ranger_awakening_peer() -> Result<()> {
         let mut height = 0;
         let mut powers = [0; 2];
         for now in (10..=30000).step_by(10) {
-            let stage = p.desperado.as_ref().unwrap().stage;
+            let stage = p.gunner_actions.desperado.as_ref().unwrap().stage;
             let b = &mut p.skill_environment.bindings;
-            let press = repeat && p.desperado.as_ref().unwrap().can_repeat() && now % 50 == 0;
+            let press = repeat && p.gunner_actions.desperado.as_ref().unwrap().can_repeat() && now % 50 == 0;
             input
                 .primary
                 .set_key(b.shortcuts[0], now == 10 || press && stage == Stage::Aerial);
@@ -75,7 +75,7 @@ fn gunner_ranger_awakening_peer() -> Result<()> {
                         if rates == 0 {
                             let frequency = f32::from_le_bytes(rate.data);
                             assert_eq!(frequency > 0., repeat);
-                            assert_eq!(p.desperado.as_ref().unwrap().timer.count(), 4);
+                            assert_eq!(p.gunner_actions.desperado.as_ref().unwrap().timer.count(), 4);
                             eprintln!("first Desperado rate at {now}ms: {frequency}");
                         }
                         assert!(q.receive_desperado_speed(rate)?);
@@ -96,7 +96,7 @@ fn gunner_ranger_awakening_peer() -> Result<()> {
                         let packet = PassiveObjectPacket::decode_body(&msg.body)?;
                         let id = packet.identity;
                         q.receive_passive(packet)?;
-                        let n = match q.desperado.as_ref().unwrap().stage {
+                        let n = match q.gunner_actions.desperado.as_ref().unwrap().stage {
                             Stage::Walk(n) => n,
                             Stage::Aerial => 2,
                             s => panic!("unexpected 15 in {s:?}"),
@@ -134,15 +134,15 @@ fn gunner_ranger_awakening_peer() -> Result<()> {
                     spent += row.amount;
                 }
             }
-            let (local, peer) = (p.desperado.as_ref().unwrap(), q.desperado.as_ref().unwrap());
+            let (local, peer) = (p.gunner_actions.desperado.as_ref().unwrap(), q.gunner_actions.desperado.as_ref().unwrap());
             assert_eq!(local.stage, peer.stage);
             assert_eq!(local.speed, peer.speed);
             for owner in [&p, &q] {
                 assert_eq!(
-                    owner.runtime.skill_effects.check(2, 64),
+                    owner.runtime.skill_effects.check_attached_effect(2, 64),
                     local.stage != Stage::Idle
                 );
-                assert!(!owner.runtime.skill_effects.check(2, 15));
+                assert!(!owner.runtime.skill_effects.check_attached_effect(2, 15));
             }
             if local.stage == Stage::Idle && !states.is_empty() {
                 break;
@@ -300,7 +300,7 @@ fn gunner_ranger_awakening_interruption() -> Result<()> {
         p.receive_state(&request(GunnerState::WalkShoot, 64))?;
         assert!(p.runtime.hit_pause_enabled);
         p.update(10, &Default::default(), None)?;
-        p.desperado
+        p.gunner_actions.desperado
             .as_mut()
             .unwrap()
             .victims
@@ -315,9 +315,9 @@ fn gunner_ranger_awakening_interruption() -> Result<()> {
                 sent: true,
             })?;
         }
-        let s = p.desperado.as_ref().unwrap();
+        let s = p.gunner_actions.desperado.as_ref().unwrap();
         assert_eq!(s.stage, Stage::Idle);
-        assert!(!p.runtime.skill_effects.check(2, 64) && !p.runtime.skill_effects.check(2, 15));
+        assert!(!p.runtime.skill_effects.check_attached_effect(2, 64) && !p.runtime.skill_effects.check_attached_effect(2, 15));
         assert!(s.victims.is_empty() && s.pending.is_none());
         assert!(
             !p.effects.animations[s.first..s.first + 4]
@@ -411,7 +411,7 @@ fn gunner_ranger_awakening_finish_and_defense() -> Result<()> {
                 priority: 0,
                 sent: true,
             })?;
-            let skill = p.desperado.as_ref().unwrap();
+            let skill = p.gunner_actions.desperado.as_ref().unwrap();
             assert_eq!(
                 skill.crash_lift(&p.runtime, &mut p.skill_environment.modifier, 20),
                 (part <= 2).then_some(height - 20)
@@ -434,12 +434,12 @@ fn gunner_ranger_awakening_finish_and_defense() -> Result<()> {
             .runtime
             .resources
             .motions
-            .current()
+            .getCurrentAnimation()
             .unwrap()
             .1
-            .frame_time_ms(4);
+            .GetFrameStartTime(4);
         p.update(origin + age, &Default::default(), None)?;
-        assert!(p.desperado.as_ref().unwrap().victims.is_empty());
+        assert!(p.gunner_actions.desperado.as_ref().unwrap().victims.is_empty());
         assert_eq!(
             p.objects
                 .effects
@@ -480,7 +480,7 @@ fn gunner_ranger_awakening_offset() {
 
 /// 709B20 的同一目标重复登记不得生成两个爆裂特效。
 fn skill_record(p: &mut PlayerCharacter) {
-    let targets = &p.desperado.as_ref().unwrap().victims;
+    let targets = &p.gunner_actions.desperado.as_ref().unwrap().victims;
     for _ in 0..2 {
         targets.record([0x211, 4], [200, 240, 0], 100);
     }

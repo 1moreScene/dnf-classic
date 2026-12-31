@@ -1,4 +1,5 @@
 //! WeaponReinforce.skl 的四条 +268。读的是命中时的枪手，支援者只负责装填参数。
+use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetPower, GetSkill};
 use super::*;
 use crate::{character::active_status::ActiveStatus, collision::CollisionBox, skill::SkillSource};
 use dnf_protocol::peer::StationaryObjectPacket;
@@ -25,31 +26,25 @@ impl SkillSource<'_> {
         if self.modifier.job != 5 {
             return None;
         }
-        let skill = self
-            .skills
-            .skills
-            .get(&WEAPON_REINFORCE)
-            .filter(|s| s.level > 0)?;
+        let skill = GetSkill(self.skills, WEAPON_REINFORCE).filter(|s| s.level > 0)?;
         let (damage, first, status) = match kind {
             Ammunition::Flame => (
-                skill.attack_percent(0, Some(self.modifier)),
+                GetAttackBonusRate(skill, 0, Some(self.modifier)),
                 2,
                 ActiveStatus::Burn,
             ),
             Ammunition::Grenade => (
-                skill.fixed_damage(1, Some(self.modifier)),
+                GetPower(skill, 1, Some(self.modifier)),
                 9,
                 ActiveStatus::Burn,
             ),
             Ammunition::Silver => (
-                skill.attack_percent(16, Some(self.modifier)),
+                GetAttackBonusRate(skill, 16, Some(self.modifier)),
                 18,
                 ActiveStatus::Lightning,
             ),
             Ammunition::Napalm => (
-                skill
-                    .attack_percent(17, Some(self.modifier))
-                    .wrapping_sub(100),
+                GetAttackBonusRate(skill, 17, Some(self.modifier)).wrapping_sub(100),
                 22,
                 ActiveStatus::Lightning,
             ),
@@ -58,7 +53,7 @@ impl SkillSource<'_> {
         let mut read = |column| {
             let owner = (status == ActiveStatus::Burn)
                 .then_some(&mut *self.modifier as &mut dyn crate::skill::SkillValueModifier);
-            skill.level_data(column, skill.level, owner)
+            GetLevelData(skill, column, skill.level, owner)
         };
         let mut tail = vec![status as u8];
         let chance = (f64::from(read(first)) * f64::from(0.1_f32)) as f32;

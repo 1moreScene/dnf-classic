@@ -1358,9 +1358,22 @@ fn chandelier_switch_peer() -> Result<()> {
         for (battle, world, player) in [(&host, &mut lights, &mut local), (&peer, &mut replica, &mut guest)] {
             player.runtime.attack_enabled = true;
             player.runtime.resources.now_ms = n;
-            player.runtime.resources.motions.hit_history.reset_for_attack();
-            let packet = hit::contact_packet(player, [0x111, 11], world.instances[0].local_identity(),
-                CollisionBox { origin: [1092., 214., 0.], size: [1.; 3] }, false);
+            player
+                .runtime
+                .resources
+                .motions
+                .hit_history
+                .reset_for_attack();
+            let packet = crate::global::network::SendHitObjectPacket(
+                player,
+                [0x111, 11],
+                world.instances[0].local_identity(),
+                CollisionBox {
+                    origin: [1092., 214., 0.],
+                    size: [1.; 3],
+                },
+                false,
+            );
             assert!(battle.receive_map_hit(player, world, &packet)?);
             assert!(!battle.receive_map_hit(player, world, &packet)?);
         }
@@ -1427,7 +1440,7 @@ fn chandelier_monster_hit() -> Result<()> {
         let (f, h) = m.animation.clip.frames.iter().enumerate()
             .find_map(|(f, a)| a.attack_boxes.first().map(|v| (f, *v)))
             .context("missing attack box")?;
-        m.animation.sample_elapsed(m.animation.frame_time_ms(f as i32) + 1, 0)?;
+        m.animation.sample_elapsed(m.animation.GetFrameStartTime(f as i32) + 1, 0)?;
         m.position = [(1092 + d[0] + d[3] / 2 - h[0] - h[3] / 2) as f32,
             (214 + d[1] + d[4] / 2 - h[1] - h[4] / 2) as f32, 0.];
     }
@@ -1468,7 +1481,7 @@ fn tau_beast_ready_and_roar() -> Result<()> {
             && *offset == [0; 2]
             && a.clock.speed_percent == m.animation.speed_percent));
         assert_eq!(m.attached[2].0.path, m.attached[3].0.path);
-        let t = m.attached[0].0.clock.frame_time_ms(1);
+        let t = m.attached[0].0.clock.GetFrameStartTime(1);
         m.advance_layers(&[], t - 1)?;
         assert!(m.attached.iter().all(|(a, _)| a.clock.frame == Some(0)));
         m.advance_layers(&[], t)?;
@@ -1481,7 +1494,7 @@ fn tau_beast_ready_and_roar() -> Result<()> {
         for slot in [1, 2, 2] {
             m.switch(State::Attack(m.data.attack_slot(slot).unwrap()), t)?;
             assert!(m.attached.is_empty());
-            m.animation.set_frame(1)?;
+            m.animation.setCurrentFrame(1)?;
             for _ in 0..2 {
                 m.derived_effects(&mut player, t)?;
             }

@@ -36,14 +36,14 @@ impl Monster {
 
     /// 50C3F0 先筛除自身、异队和死亡对象。501ED0 用对象距离和视野的 1.4 倍。
     pub(super) fn sees_ally(&self, other: &Monster) -> bool {
-        if std::ptr::eq(self, other) || self.team() != other.team() {
+        if crate::global::object::isSameObject(self, other) || self.team() != other.team() {
             return false;
         }
         let sight = self.sight.unwrap_or(0);
         if sight == 0 {
             return true;
         }
-        let distance = object_distance(self.position(), other.position());
+        let distance = crate::global::motion::GetDistanceObject(self.position(), other.position(), false);
         if let Some(n) = &self.data.native {
             if n.keep_distance > 0 && f64::from(distance) <= f64::from(n.keep_distance) * 1.4 {
                 return true;

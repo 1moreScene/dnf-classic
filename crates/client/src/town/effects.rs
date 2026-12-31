@@ -1,4 +1,5 @@
 //! 51F090 按父对象前后插入普通层。521B70、522D96 以其坐标为原点跟随。
+use dnf_game::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
 use crate::{
     assets::Assets,
     scene::{ControlId, Scene},
@@ -52,8 +53,8 @@ impl AttachedAnimations {
             return Ok(false);
         }
         let next = super::disguise::Costume::load(assets, target)?;
-        let mut clock = CNRDAnimation::new(assets.game_animation(CLOUD)?, now as i32)?;
-        clock.advance(now as i32)?;
+        let mut clock = CreateAnimation(assets.game_animation(CLOUD)?, now as i32)?;
+        ProcAnimation(&mut clock, now as i32)?;
         self.animations.retain(|a| a.path != CLOUD);
         self.animations.push(AttachedAnimation {
             path: CLOUD, behind: false, clock, control: Cell::new(None),
@@ -134,8 +135,8 @@ impl AttachedAnimations {
             ("Common/CommonEffect/Animation/Blast2.ani", false),
             ("Common/CommonEffect/Animation/LevelUp.ani", false),
         ] {
-            let mut clock = CNRDAnimation::new(assets.game_animation(path)?, now_ms as i32)?;
-            clock.advance(now_ms as i32)?;
+            let mut clock = CreateAnimation(assets.game_animation(path)?, now_ms as i32)?;
+            ProcAnimation(&mut clock, now_ms as i32)?;
             self.animations.push(AttachedAnimation {
                 path,
                 behind,
@@ -158,15 +159,15 @@ impl AttachedAnimations {
             scene.audio.play("JOB_CONVERTER");
         }
         for effect in &mut self.animations {
-            effect.clock.advance(scene.elapsed_ms as i32)?;
-            if effect.clock.finished {
+            ProcAnimation(&mut effect.clock, scene.elapsed_ms as i32)?;
+            if IsEnd(&effect.clock) {
                 ended = true;
             } else if let Some(id) = effect.control.get() {
                 scene.sync_game_animation(id, &effect.clock, false, 1.)?;
             }
         }
         if ended {
-            self.animations.retain(|effect| !effect.clock.finished);
+            self.animations.retain(|effect| !IsEnd(&effect.clock));
         }
         Ok(ended)
     }

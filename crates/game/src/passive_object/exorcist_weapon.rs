@@ -1,4 +1,6 @@
 //! 615BC3…615CE0 五个原生物件。同一个 15h 初始化入口与实例时钟供玩家、伙伴和观察席共用。
+use crate::global::animation::IsEnd;
+use crate::global::attack::SetCurrentAttackBonusRate;
 use super::*;
 use crate::interval_timer::IntervalTimer;
 
@@ -83,7 +85,7 @@ impl PassiveObject {
             .as_mut()
             .context("missing CNThrowWeapon move attack")?
             .damage_bonus = self.level;
-        still.damage_bonus = self.level;
+        SetCurrentAttackBonusRate(&mut still, self.level);
         let end_x = self.motion.spawn.position[0]
             + flight_range as f32 * if self.motion.right { 1. } else { -1. };
         self.additional.thrown_weapon = Some(Box::new(Throw {
@@ -113,7 +115,7 @@ impl PassiveObject {
             return Ok(());
         };
         let age = self.last.wrapping_sub(self.motion.spawn.at);
-        if self.attack_enabled && t.timer.check(self.last) {
+        if self.attack_enabled && t.timer.isOnEvent(self.last) {
             self.history.reset_for_attack();
         }
         if age >= t.flight && t.stationary.is_some() {
@@ -127,7 +129,7 @@ impl PassiveObject {
                 self.attack_enabled = false;
                 self.attached.clear();
                 self.play_effect_motion(&t.disappear, self.last)?;
-            } else if self.animation.as_ref().is_none_or(|a| a.finished) {
+            } else if self.animation.as_ref().is_none_or(|a| IsEnd(a)) {
                 self.stop_motion_sound();
                 return self.request_native_removal();
             }

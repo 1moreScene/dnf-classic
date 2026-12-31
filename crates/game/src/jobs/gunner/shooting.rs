@@ -1,7 +1,21 @@
 //! CNGunner 的普通、向下及跳跃射击使用相同的对象发射器。
+use crate::global::animation::{
+    CreateAnimation, GetAniFrameNumber, GetAnimationFrameIndex, GetCurrentAnimation, IsEnd,
+    ProcAnimation,
+};
+use crate::global::attack::{
+    GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCurrentAttackDirection, SetCurrentAttackeDamageAct,
+    SetCurrentAttacknBackForce, SetCurrentAttacknUpForce, SetCustomDamageType,
+};
+use crate::global::motion::{GetOppositeDirection, GetVelocity, SetZVelocity};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::super::{basic::BasicJob, player::{FollowingEffect,PlayerEffects}};
 use super::{HEAD_SHOT,LIFT_SHOT,ranger::{self,FAST_SHOOT,TURNING_SHOOT}};
-use crate::animation::{AnimationClip, CNRDAnimation};
+use crate::animation::AnimationClip;
 use crate::skill::SkillModifierChain;
 use crate::{
     character::{
@@ -43,7 +57,9 @@ pub(super) fn draw_sound(resources: &crate::character::runtime_resources::Charac
 mod advanced;
 mod launcher_cannon;
 mod spitfire_napalm;
-use spitfire_napalm::{Napalm,NAPALM};
+use spitfire_napalm::Napalm;
+pub(in crate::jobs) use launcher_cannon::ID as LAUNCHER_CANNON;
+pub(in crate::jobs) use spitfire_napalm::NAPALM;
 
 struct Shot {
     mode: usize,
@@ -121,6 +137,9 @@ impl GunResources {
 }
 
 pub struct Gunner {
+    pub(in crate::jobs) melee: Option<super::Melee>,
+    pub(in crate::jobs) tactical: Option<Box<super::spitfire::Tactical>>,
+    pub(super) awakening: Option<Box<super::mechanic::awakening::Awakening>>,
     pub(in crate::jobs) cannon:launcher_cannon::Cannon,
     napalm: Option<Napalm>,
     pub(in crate::jobs) rapid: super::ranger_rapid::Resources,
@@ -239,6 +258,9 @@ impl Gunner {
             defaults: info.integers,
             info,
             emitters,
+            melee: None,
+            tactical: None,
+            awakening: None,
             female,
             delay_rate,
             draw_rate,
@@ -302,7 +324,7 @@ impl Gunner {
     }
     /// 71BCBC、71C383 地面看动作序号，跳射看本次已发射的次数。收发与地图边缘检查使用同一规则。
     fn last_shot(count: i32, r: &CharacterRuntime, mode: usize) -> bool {
-        if mode == 2 { count % 2 == 1 } else { r.action.attack_index == 1 }
+        if mode == 2 { count % 2 == 1 } else { r.action.getAttackIndex() == 1 }
     }
 
     /// 944F1F 接收的是实际枪弹原点。项目边界检查只反推可行的施放中心，不要求与观察席的 04 坐标相等。
@@ -320,9 +342,10 @@ impl Gunner {
             let (Stage::Firing(shot) | Stage::Reload(shot)) = &self.current else {
                 return false;
             };
-            if !matches!((r.action.state, shot.mode),
-                (CharacterState::NormalAttack, 0 | 1) | (CharacterState::JumpAttack, 2))
-                || matches!(shot.skill, Some(launcher_cannon::ID | NAPALM))
+            if !matches!(
+                (GetState(&r.action), shot.mode),
+                (CharacterState::NormalAttack, 0 | 1) | (CharacterState::JumpAttack, 2)
+            ) || matches!(shot.skill, Some(launcher_cannon::ID | NAPALM))
             {
                 return false;
             }
@@ -339,7 +362,7 @@ impl Gunner {
             let dx = if right { x } else { -x };
             let Some(x) = pos[0].checked_sub(delta[0]).and_then(|n| n.checked_sub(dx)) else { return false };
             let Some(y) = pos[1].checked_sub(delta[1]).and_then(|n| n.checked_sub(y)) else { return false };
-            i64::from(pos[2]) >= i64::from(delta[2]) + i64::from(z) && map.contains_position([x, y])
+            i64::from(pos[2]) >= i64::from(delta[2]) + i64::from(z) && crate::global::motion::IsinMapArea(map, [x, y])
         };
         if walking {
             // 1A 与 15 独立到达。两只手的轴偏移必须成对匹配，不按本机换手帧推断发射时刻。
@@ -380,21 +403,32 @@ impl Gunner {
             (f64::from(base)+f64::from(bonus)*f64::from(0.01_f32))).max(1)
     }
     /// 71AF43、71C247、71DFE6 只为已学左轮精通的左轮枪挂独立火光，沿用枪口的世界偏移。
-    pub(super) fn revolver_flash(&self,r:&mut CharacterRuntime,fx:&mut PlayerEffects,mode:usize,offset:[i32;3])->Result<()> {
-        if self.ammo.kind!=GunnerWeapon::Revolver || !r.skills.skills.get(&22).is_some_and(|s|s.level>0) {
+    pub(super) fn revolver_flash(
+        &self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        mode: usize,
+        offset: [i32; 3],
+    ) -> Result<()> {
+        if self.ammo.kind != GunnerWeapon::Revolver || GetSkillLevel(&r.skills, 22) <= 0 {
             return Ok(());
         }
         let flash=&self.revolver_flashes[mode];
         let mut animation=flash.start(r.resources.now_ms)?;
         // EffectClip::start 已进入首帧，沿用 ADE170 的运行时变速并保留当前时钟。
-        animation.change_speed(r.resources.animation_percent,r.resources.now_ms)?;
-        animation.advance(r.resources.now_ms)?;
+        animation.setSpeedRate(r.resources.animation_percent,r.resources.now_ms)?;
+        ProcAnimation(&mut animation, r.resources.now_ms)?;
         fx.following.push(FollowingEffect {
-            variation:[0;2],path:flash.path.into(),animation,offset,
-            mirrored:r.resources.facing==MovementDirection::Left,
+            variation: [0; 2],
+            path: flash.path.into(),
+            animation,
+            offset,
+            mirrored: GetDirection(&r.resources) == MovementDirection::Left,
         });
         // 71B055 的音效只在地面射击调用；跳射及移动射击没有该调用。
-        if mode!=2 && r.action.state==CharacterState::NormalAttack {r.resources.play("R_PANING");}
+        if mode != 2 && GetState(&r.action) == CharacterState::NormalAttack {
+            r.resources.play("R_PANING");
+        }
         Ok(())
     }
     /// 6FFAC0 普攻、快速拔枪接受回枪，其他以普攻实现的射击技能不能接枪。
@@ -441,30 +475,44 @@ impl Gunner {
     ) -> Result<()> {
         let old = std::mem::take(&mut self.current);
         // 70BBC6、7172F6 只在地面射击回站立、跳射回跳跃时按现用武器收枪，同状态续段不播。
-        if matches!((previous_state, r.action.state),
+        if matches!(
+            (previous_state, GetState(&r.action)),
             (CharacterState::NormalAttack, CharacterState::Standing)
             | (CharacterState::JumpAttack, CharacterState::Jump))
         {
             r.resources.play(sounds(self.ammo.kind).holster);
         }
-        if start_skill.is_some() || r.action.state!=CharacterState::NormalAttack {self.cannon.leave(fx);}
-        ensure!(start_skill!=Some(launcher_cannon::ID) || self.ammo.kind==GunnerWeapon::HandCannon,"CannonBall requires HandCannon");
-        if let Some(n)=&mut self.napalm && (start_skill.is_some() || r.action.state!=CharacterState::NormalAttack){
-            n.leave(r,fx)?;
+        if start_skill.is_some() || GetState(&r.action) != CharacterState::NormalAttack {
+            self.cannon.leave(fx);
         }
-        let jump = r.action.state == CharacterState::JumpAttack;
-        if start_skill.is_some() || previous_state!=CharacterState::NormalAttack || r.action.state!=CharacterState::NormalAttack {
-            self.turning=start_skill==Some(TURNING_SHOOT);
-            self.fast=start_skill==Some(FAST_SHOOT);
+        ensure!(
+            start_skill != Some(launcher_cannon::ID) || self.ammo.kind == GunnerWeapon::HandCannon,
+            "CannonBall requires HandCannon"
+        );
+        if let Some(n) = &mut self.napalm
+            && (start_skill.is_some() || GetState(&r.action) != CharacterState::NormalAttack)
+        {
+            n.leave(r, fx)?;
+        }
+        let jump = GetState(&r.action) == CharacterState::JumpAttack;
+        if start_skill.is_some()
+            || previous_state != CharacterState::NormalAttack
+            || GetState(&r.action) != CharacterState::NormalAttack
+        {
+            self.turning = start_skill == Some(TURNING_SHOOT);
+            self.fast = start_skill == Some(FAST_SHOOT);
         }
         let start_skill = start_skill.map(ranger::use_index);
-        if !jump && r.action.state==CharacterState::NormalAttack && (previous_state!=CharacterState::NormalAttack || start_skill.is_some()) {
+        if !jump
+            && GetState(&r.action) == CharacterState::NormalAttack
+            && (previous_state != CharacterState::NormalAttack || start_skill.is_some())
+        {
             // 7162AB 只在首次进入本次射击时更新，后续拔枪、发射与换弹保留同一标记。
             self.triple_clutch=start_skill==Some(LIFT_SHOT) && previous_state.job::<super::GunnerState>()==Some(super::GunnerState::FastKnee);
         }
-        if !jump && r.action.state != CharacterState::NormalAttack {
+        if !jump && GetState(&r.action) != CharacterState::NormalAttack {
             self.count = 0;
-            if r.action.state == CharacterState::DashAttack {
+            if GetState(&r.action) == CharacterState::DashAttack {
                 let Stage::Sliding(slide) = old else {
                     anyhow::bail!("missing gunner dash attack entry")
                 };
@@ -473,7 +521,7 @@ impl Gunner {
             }
             return Ok(());
         }
-        let last = !jump && r.action.attack_index == 1;
+        let last = !jump && r.action.getAttackIndex() == 1;
         if jump {
             r.action.jump_attack_limit = super::ammo::jump_limit(r,self.ammo.kind,self.info.integers[1],modifier);
             // 原跳射次数只统计实际射击，准备和收招再次收到同一状态号都不算一发。
@@ -495,14 +543,19 @@ impl Gunner {
             let mut rate = self.draw_rate(r);
             if self.fast {
                 // 716EB1…716ED5 快速拔枪直接增加整数速率，末发再次拔枪也读当前列。
-                let s=r.skills.skills.get(&FAST_SHOOT).filter(|s|s.level>0).context("unlearned FastShoot")?;
-                rate=rate.wrapping_add(s.level_data(0,s.level,Some(modifier)));
+                let s = GetSkill(&r.skills, FAST_SHOOT)
+                    .filter(|s| s.level > 0)
+                    .context("unlearned FastShoot")?;
+                rate = rate.wrapping_add(GetLevelData(s, 0, s.level, Some(modifier)));
             }
             // 716F8C…716FEB 保留原 [0,0] 速度来源及等级一列倍率，交公共移动控制处理。
-            let multiplier=if start_skill==Some(HEAD_SHOT) {
-                1.+r.skills.skills[&HEAD_SHOT].level_data(1,r.skills.skills[&HEAD_SHOT].level,Some(modifier)) as f32*0.01
-            }else{1.};
-            r.movement.set_rates(
+            let multiplier = if start_skill == Some(HEAD_SHOT) {
+                let shot = GetSkill(&r.skills, HEAD_SHOT).context("missing head shot skill")?;
+                1. + GetLevelData(shot, 1, shot.level, Some(modifier)) as f32 * 0.01
+            } else {
+                1.
+            };
+            r.movement.SetStaticSpeedInfo(
                 [i32::from(jump), 0],
                 [rate; 2],
                 [multiplier; 2],
@@ -531,10 +584,17 @@ impl Gunner {
             } else if let Some(skill)=start_skill {
                 // 7161DD、716FF1、7171DB，末发拔枪从第 2 帧开始；技能语音与握枪声分别触发。
                 self.count = 0;
-                let first=if skill==LIFT_SHOT && self.triple_clutch {
-                    r.resources.motions.current().context("missing shot body")?.1.clip.frames.len() as i32-3
-                }else{2};
-                r.resources.motions.seek_frame(first,r.resources.now_ms)?;
+                let first = if skill == LIFT_SHOT && self.triple_clutch {
+                    GetAniFrameNumber(
+                        GetCurrentAnimation(&r.resources.motions)
+                            .context("missing shot body")?
+                            .1,
+                    ) as i32
+                        - 3
+                } else {
+                    2
+                };
+                r.resources.motions.seek_frame(first, r.resources.now_ms)?;
                 if self.turning {
                     ranger::turn(r,fx,self.female)?;
                 } else if skill!=launcher_cannon::ID {r.resources.play(match (skill,self.female) {
@@ -546,9 +606,17 @@ impl Gunner {
                     (_,true)=>"FG_RISINGSHOT",
                 });}
                 // 7161F5 只对地图本机主角调用 5609F0；APC 控制权不等于本机角色。
-                if skill==HEAD_SHOT && r.controlling && modifier.ai.is_none()
-                    && let Some(shake)=r.skills.skills[&HEAD_SHOT].shake_screen(-1) {
-                    world.outputs.push((0,r.position(),r.resources.facing==MovementDirection::Right,crate::action::Command::Shake(shake)));
+                if skill == HEAD_SHOT
+                    && IsMyControlObject(r)
+                    && modifier.ai.is_none()
+                    && let Some(shake) = GetSkill(&r.skills, HEAD_SHOT).and_then(|s| s.shake_screen(-1))
+                {
+                    world.outputs.push((
+                        0,
+                        r.position(),
+                        GetDirection(&r.resources) == MovementDirection::Right,
+                        crate::action::Command::Shake(shake),
+                    ));
                 }
             }
             return Ok(());
@@ -572,7 +640,7 @@ impl Gunner {
             r.action.jump_attack_count = self.count;
         }
         r.movement
-            .set_rates([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         Self::select(
             r,
             if jump {
@@ -587,20 +655,15 @@ impl Gunner {
             ranger::attach(fx,r,if last {3+mode} else {1+mode},0)?;
         }
         // 717643 的跳射沿用跳跃状态计时，702E90 返回的延时加在当前已用时间上。
-        let draw = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms)
+        let draw = r.resources.GetStateTimer()
             + self.delay(r,modifier,0);
         let next = draw + self.delay(r,modifier,1);
         let rate = self.reload_rate(r,modifier);
         let end = next
             + if skill==Some(LIFT_SHOT) {
                 // 7165D5..716632，收招用本职业 SKL 静态列零和 702FB0 的速率。
-                r.skills.skills[&LIFT_SHOT]
-                    .static_data(0, Some(modifier))
-                    .wrapping_mul(1000)
-                    / rate
+                let shot = GetSkill(&r.skills, LIFT_SHOT).context("missing shot skill")?;
+                GetIntData(shot, 0, Some(modifier)).wrapping_mul(1000) / rate
             } else if last {
                 100000 / rate
             } else {
@@ -628,7 +691,7 @@ impl Gunner {
     /// 7169CF 与 717520 分别装入装填和空中结束主体。
     fn finish(&mut self, r: &mut CharacterRuntime, jump: bool,modifier:&mut SkillModifierChain) -> Result<()> {
         let rate = self.reload_rate(r,modifier);
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0; 2],
             [1000, rate],
             [1.; 2],
@@ -658,17 +721,17 @@ impl Gunner {
             movement::MovementAxisParameters, movement_control::MovementAxisControl,
             state::GravityMode,
         };
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let input = r.resources.input_directions[0];
         let power = self.info.integers[2];
         let speed = if input == facing {
             0
-        } else if input == facing.opposite() {
+        } else if input == GetOppositeDirection(facing) {
             power + 286 * r.resources.attributes.movement_speed / 1000
         } else {
             power
         };
-        r.movement.set_axis_parameters(
+        r.movement.SetStaticMoveInfo(
             0,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -681,15 +744,18 @@ impl Gunner {
             },
             &mut r.physics,
         )?;
-        super::super::basic::directions(r, [facing.opposite(), MovementDirection::Stopped])?;
-        r.action.set_gravity(
+        super::super::basic::directions(
+            r,
+            [GetOppositeDirection(facing), MovementDirection::Stopped],
+        )?;
+        r.action.SetZAccel(
             GravityMode::WeightAdjusted,
             0,
             &mut r.physics,
             &mut r.resources,
         )?;
-        r.physics
-            .set_velocity(2, r.physics.axes[2].velocity * 0.5 + power as f32)?;
+        let velocity = GetVelocity(&r.physics, 2) * 0.5 + power as f32;
+        SetZVelocity(&mut r.physics, velocity)?;
         Ok(())
     }
     /// 720FEB..721394 在准备末帧重新请求同状态，71AEAE、71BF6D 各自仅发射一次。
@@ -701,49 +767,55 @@ impl Gunner {
         modifier: &mut SkillModifierChain,
         frame: crate::particle_quality::EffectFrame,
     ) -> Result<()> {
-        if r.movement.pause_kind != PauseKind::None {
+        if crate::global::state::GetPauseType(&r.movement) != PauseKind::None {
             return Ok(());
         }
         let now = r.resources.now_ms;
         if self.advance_napalm(r,world,fx,modifier)? { return Ok(()); }
-        let elapsed = now.wrapping_sub(r.resources.state_started_ms);
+        let elapsed = r.resources.GetStateTimer();
         if matches!(self.current, Stage::Firing(Shot{skill:Some(launcher_cannon::ID),..})){
             return self.update_cannon(r,modifier,world,fx,elapsed,frame.grade);
         }
         let down = i32::from(r.resources.input_directions[1] == MovementDirection::Down);
-        let Some((_, body)) = r.resources.motions.current() else {
+        let Some((_, body)) = GetCurrentAnimation(&r.resources.motions) else {
             return Ok(());
         };
-        let frame = body.frame;
-        let last_frame = Some(body.clip.frames.len() - 1);
-        let finished = body.finished;
+        let frame = GetAnimationFrameIndex(body);
+        let last_frame = Some(GetAniFrameNumber(body) - 1);
+        let finished = IsEnd(body);
+        let controlling = IsMyControlObject(r);
         let landed = r.vertical_motion == crate::physics::AxisMotionState::Blocked;
         let s = match &mut self.current {
             Stage::Sliding(slide) => {
                 return slide.update(&self.slide, r, world, fx, elapsed);
             }
-            Stage::Drawing {skill} => {
-                if *skill==Some(launcher_cannon::ID) && !self.cannon.armor {
-                    r.resources.motions.set_damage_type_override(Some(1),now)?;
-                    self.cannon.armor=true;
+            Stage::Drawing { skill } => {
+                if *skill == Some(launcher_cannon::ID) && !self.cannon.armor {
+                    SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
+                    self.cannon.armor = true;
                 }
                 // 6FE704 让地狱烈炎总是走下射，即使没有向下输入。
                 let down=if *skill==Some(NAPALM){1}else{down};
                 if frame == last_frame {
-                    r.queue.request(
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
                         CharacterState::NormalAttack,
-                        vec![r.action.attack_index, down],
+                        vec![r.action.getAttackIndex(), down],
                         0,
-                        r.controlling,
-                        false,
+                        controlling,
                     );
                 }
                 return Ok(());
             }
             Stage::JumpDrawing => {
                 if finished && !landed {
-                    r.queue
-                        .request(CharacterState::JumpAttack, vec![], 0, r.controlling, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::JumpAttack,
+                        vec![],
+                        0,
+                        controlling,
+                    );
                 }
                 return Ok(());
             }
@@ -765,7 +837,7 @@ impl Gunner {
             } else {
                 r.resources.motions.seek_frame(1, now)?;
             }
-            let right = r.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             self.revolver_flash(r,fx,mode,self.offset(mode,last,true,right))?;
             // 71BB17..71BBD3、71C147..71C22E 先建立火光，随后由控制端发射独立对象。
             if let Some(skill)=skill {
@@ -780,9 +852,9 @@ impl Gunner {
                 });
             }
             let (path, clip) = &self.flashes[mode];
-            let mut animation = CNRDAnimation::new(clip.clone(), now)?;
+            let mut animation = CreateAnimation(clip.clone(), now)?;
             animation.set_speed(r.resources.animation_percent)?;
-            animation.advance(now)?;
+            ProcAnimation(&mut animation, now)?;
             fx.following.push(FollowingEffect {
                 // 705FC7..706002 传入 (0,728EE0())，无特殊弹药的返回值为 4。
                 variation: [0, super::ammo::variation(r)],
@@ -810,7 +882,7 @@ impl Gunner {
             // 71BCBC 的普通/末发选择与 71C383 跳射都不依赖本机是否创建子弹。
             r.resources
                 .play(&self.info.strings[3 + usize::from(!jump && last)]);
-            if !r.controlling {
+            if !IsMyControlObject(r) {
                 return Ok(());
             }
             let offset = self.offset(mode, last, false, right);
@@ -839,24 +911,34 @@ impl Gunner {
             // 72135D 再读取当前附加与枪械。滞空中效果到期时也能按真实上限收招。
             r.action.jump_attack_limit=super::ammo::jump_limit(r,self.ammo.kind,self.info.integers[1],modifier);
             if elapsed >= s.next && (self.count >= r.action.jump_attack_limit || attack) {
-                r.queue
-                    .request(CharacterState::JumpAttack, vec![], 0, r.controlling, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::JumpAttack,
+                    vec![],
+                    0,
+                    controlling,
+                );
             }
         } else if !last && elapsed >= s.next && attack {
             let final_index = i32::from(self.count >= self.info.integers[0] - 1);
-            r.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::NormalAttack,
                 vec![final_index, down],
                 0,
-                r.controlling,
-                false,
+                controlling,
             );
         } else if elapsed >= s.end {
             if last && skill!=Some(LIFT_SHOT) {
                 self.finish(r, false,modifier)?;
             } else {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    controlling,
+                );
             }
         }
         Ok(())
@@ -878,43 +960,50 @@ impl Gunner {
         let now = r.resources.now_ms;
         // 677546..677552、677A6A..677AC7。普通弹只在地面普攻索引 1 时追加末发效果。
         if let Some(attack) = &mut object.attack {
-            attack.attack_direction = if mode == 0 { 1 } else { 2 };
+            SetCurrentAttackDirection(attack, if mode == 0 { 1 } else { 2 });
             if skill==Some(HEAD_SHOT) {
                 // 677567…67768C 叠加普通弹倍率、贯穿和暴击，不覆盖已有固定伤害。
-                let skill=&r.skills.skills[&HEAD_SHOT];
-                attack.stuck=-1000.;
-                let mut percent=skill.attack_percent(0,Some(modifier));
-                if self.turning && let Some(turn)=r.skills.skills.get(&TURNING_SHOOT).filter(|s|s.level>0) {
-                    percent=percent.wrapping_mul(turn.level_data(0,turn.level,Some(modifier)))/100;
+                let skill = GetSkill(&r.skills, HEAD_SHOT).context("missing head shot skill")?;
+                attack.stuck = -1000.;
+                let mut percent = GetAttackBonusRate(skill, 0, Some(modifier));
+                if self.turning
+                    && let Some(turn) = GetSkill(&r.skills, TURNING_SHOOT).filter(|s| s.level > 0)
+                {
+                    percent =
+                        percent.wrapping_mul(GetLevelData(turn, 0, turn.level, Some(modifier)))
+                            / 100;
                 }
-                attack.damage_bonus=attack.damage_bonus.wrapping_add(percent-100);
-                attack.critical_hit+=skill.level_data(2,skill.level,Some(modifier)) as f32*0.1;
-                object.add_piercing_power(skill.level_data(3,skill.level,Some(modifier)));
-            } else if skill==Some(9) {
+                SetCurrentAttackBonusRate(attack, GetCurrentAttackBonusRate(attack).wrapping_add(percent - 100));
+                attack.critical_hit +=
+                    GetLevelData(skill, 2, skill.level, Some(modifier)) as f32 * 0.1;
+                object.add_piercing_power(GetLevelData(skill, 3, skill.level, Some(modifier)));
+            } else if skill == Some(9) {
                 super::at_ranger_dance::install_bullet(attack, r, modifier, self.female)?;
             } else if skill==Some(6) {
                 super::punisher::install_bullet(attack,r,modifier)?;
             } else if skill==Some(LIFT_SHOT) {
                 // 677794..677898、677A8E。技能弹覆盖四项，跳过普通末发加成。
-                let skill = r
-                    .skills
-                    .skills
-                    .get(&LIFT_SHOT)
-                    .context("missing shot skill")?;
-                attack.damage_reaction = 2;
-                attack.lift_up = skill.level_data(0, skill.level, Some(modifier));
-                attack.push_aside = skill.level_data(1, skill.level, Some(modifier));
+                let skill = GetSkill(&r.skills, LIFT_SHOT).context("missing shot skill")?;
+                SetCurrentAttackeDamageAct(attack, 2);
+                SetCurrentAttacknUpForce(
+                    attack,
+                    GetLevelData(skill, 0, skill.level, Some(modifier)),
+                );
+                SetCurrentAttacknBackForce(
+                    attack,
+                    GetLevelData(skill, 1, skill.level, Some(modifier)),
+                );
                 super::super::basic::set_skill_damage(
                     attack,
-                    skill.attack_percent(2, Some(modifier)),
-                    skill.fixed_damage(3, Some(modifier)),
+                    GetAttackBonusRate(skill, 2, Some(modifier)),
+                    GetPower(skill, 3, Some(modifier)),
                 )?;
-                if self.triple_clutch && let Some(triple)=r.skills.skills.get(&32).filter(|s|s.level>0) {
-                    super::super::basic::multiply_skill_damage(attack,triple.level_data(1,triple.level,Some(modifier)));
+                if self.triple_clutch {
+                    super::common::apply_triple_clutch(&r.skills, modifier, attack, 1);
                 }
             } else if !jump && last {
-                attack.damage_bonus = attack.damage_bonus.wrapping_add(200);
-                attack.damage_reaction = 2;
+                SetCurrentAttackBonusRate(attack, GetCurrentAttackBonusRate(attack).wrapping_add(200));
+                SetCurrentAttackeDamageAct(attack, 2);
             }
         }
         if !self.female {
@@ -994,7 +1083,7 @@ impl crate::passive_object::ObjectFactory for Gunner {
         p: dnf_protocol::peer::PassiveObjectPacket,
     ) -> Result<()> {
         ensure!(
-            !r.controlling && r.network_identity == Some(p.owner),
+            !IsMyControlObject(r) && r.network_identity == Some(p.owner),
             "invalid PTL owner"
         );
         // 远端动画时钟可先进入装填，15 的角度、模板和身份仍须按本次末发校验。

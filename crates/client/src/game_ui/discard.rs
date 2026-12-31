@@ -1,4 +1,5 @@
 //! 953540 拖出普通物品栏。数量窗与销毁确认只保存槽位快照。
+use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow};
 use super::{
     GameUi, InventoryCommand, WindowKind, item_info::ItemAddress, stack_number::CNRDStackNumberSet,
 };
@@ -13,7 +14,7 @@ use dnf_protocol::inventory::Material;
 impl GameUi {
     /// 9A89E0 对应的窗口 36 独占输入。
     pub(crate) fn confirming_discard(&self) -> bool {
-        self.manager.find(WindowKind::Popup(36)).is_some()
+        IsPopupWindowOpened(&self.manager, 36)
     }
 
     /// 关闭或取消都不提交丢弃指令。
@@ -65,7 +66,7 @@ impl GameUi {
         // 触屏独立按钮无论丢在地面还是销毁均需确认。居中放置，防止连续轻点命中确定。
         self.inventory.discard_kind = Some(kind);
         let pointer = if assets.touch_controls { [346, 248] } else { pointer };
-        self.manager.open(WindowKind::Popup(36), pointer)?;
+        OpenPopupWindow(&mut self.manager, 36, pointer)?;
         self.manager.proc();
         Ok(None)
     }

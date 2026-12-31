@@ -192,7 +192,12 @@ fn mage_elementalist_dark_monster_hit() -> Result<()> {
         .with_context(|| format!("missing intersection for {skill}"))?;
         let before = m.hp;
         let target = m.identity();
-        let packet = hit::contact_packet(&mut remote, attacker, target, bounds, false);
+        let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+            &mut remote,
+            attacker,
+            target,
+            bounds,
+        );
         let packet = HitPacket::decode_body(&packet.encode_body())?;
         assert!(!packet.stuck);
         let curse = if skill == 26 {

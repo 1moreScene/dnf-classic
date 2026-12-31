@@ -1,7 +1,6 @@
 //! 5EA150、5E8270。主光环拥有范围表，角色预警和怪物的属性附加分别计时。
 use super::*;
 use crate::action::Appendage;
-use dnf_pvf::equipment::ChangeStatus;
 
 pub(super) struct Graphics {
     aura: Arc<GraphicSource>,
@@ -11,8 +10,8 @@ impl Graphics {
     /// 5E9C17、5E9CFB 按各自 PTL 的目录绑定动画。
     pub(super) fn load(pvf: &Archive) -> Result<Arc<Self>> {
         Ok(Arc::new(Self {
-            aura: GraphicSource::load(pvf, "common/etc/particle/aura/curseaura.ptl")?,
-            warning: GraphicSource::load(pvf, "monster/ghoul/particle/ghoulcurse.ptl")?,
+            aura: crate::global::particle::CreateParticleCreater(pvf, "common/etc/particle/aura/curseaura.ptl")?,
+            warning: crate::global::particle::CreateParticleCreater(pvf, "monster/ghoul/particle/ghoulcurse.ptl")?,
         }))
     }
 }
@@ -207,11 +206,7 @@ impl Battle {
             else {
                 continue;
             };
-            let changes = vec![ChangeStatus {
-                kind: 10,
-                percent: true,
-                value: 300.,
-            }];
+            let changes = vec![crate::global::status::CreateChangeStatus(10, true, 300.)];
             let effect = if enter {
                 m.assign_act_hp(super::super::act::restored(m.hp, m.max_hp(), 1, true), now)?;
                 Appendage::Change {
@@ -227,7 +222,7 @@ impl Battle {
             let recipient = m.instance_candidate();
             m.act_attributes
                 .get_or_insert_with(Default::default)
-                .attach(recipient, effect, now);
+                .Append(recipient, effect, now);
         }
         Ok(())
     }

@@ -1,4 +1,5 @@
 //! 8185A0 的职业雕像与 CNSoldier 共用接近、受击、等待和起身时钟。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::interval_timer::IntervalTimer;
 use crate::passive_object::{ObjectDefinition, launch_jol};
@@ -42,7 +43,7 @@ impl Parameters {
             } else {
                 None
             },
-            broken: GraphicSource::load(pvf, "monster/characterstatue/particle/brokenparts.ptl")?,
+            broken: crate::global::particle::CreateParticleCreater(pvf, "monster/characterstatue/particle/brokenparts.ptl")?,
             repeat: if id == 80 {
                 Some(row.integer(1)?)
             } else {
@@ -110,7 +111,7 @@ impl Monster {
         if let Some(timer) = &mut self.statue_repeat
             && let Some(delay) = self.data.statue.as_ref().and_then(|p| p.repeat)
         {
-            timer.configure(delay, -1, true, false);
+            timer.setParameter(delay, -1, true, false);
         }
     }
 
@@ -118,7 +119,7 @@ impl Monster {
     pub(super) fn advance_statue_repeat(&mut self, now: i32) {
         if matches!(self.state, State::Attack(_))
             && let Some(timer) = &mut self.statue_repeat
-            && timer.check(now.wrapping_sub(self.created))
+            && timer.isOnEvent(now.wrapping_sub(self.created))
         {
             self.consumed = false;
             self.champion_contacts.clear();
@@ -135,7 +136,7 @@ impl Monster {
     ) -> Result<()> {
         if party.controller
             && !self.native.fired
-            && self.animation.frame.is_some_and(|f| f > 2)
+            && GetAnimationFrameIndex(&self.animation).is_some_and(|f| f > 2)
             && let Some((def, spec, position)) = self.statue_jol()
         {
             let direction = self.right.into();

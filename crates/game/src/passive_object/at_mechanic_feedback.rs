@@ -1,4 +1,5 @@
 //! +198 与地图 +114 的 +48 相同时才影响本机视角。网络对象的伤害控制权不等于镜头归属。
+use crate::global::effects::flashScreen;
 use super::{ObjectWorld, PassiveObject};
 use crate::{action::Command, character::action_effects::FlashScreen, jobs::player::PlayerEffects};
 
@@ -56,7 +57,8 @@ impl ObjectWorld {
                 Feedback::Launch | Feedback::Laser => (80, 40),
                 Feedback::Missile => continue,
             };
-            effects.flash_screen(
+            flashScreen(
+                effects,
                 false,
                 FlashScreen {
                     origin: point,

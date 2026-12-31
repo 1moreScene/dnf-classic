@@ -1,12 +1,21 @@
 //! 6E413D 连打采样、1A 的两项无符号短整数与五阶段动作。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager};
+use crate::global::animation::{
+    CurrentAnimationProc, GetAnimationFrameIndex, GetCurrentFrameIndex, GetCustomAni,
+    SetAnimationCurrentTimeByFrame,
+};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::input::IsEnterCommand;
+use crate::global::motion::{GetUniformVelocity, SetZVelocity};
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetSkill};
 use super::*;
 use crate::character::{
-    action_effects::{FlashScreen, FrameAfterimageParameters, FrameAfterimages},
+    action_effects::{FlashScreen, FrameAfterimageParameters},
     movement::MovementAxisParameters,
     movement_control::MovementAxisControl,
     repeat_input::RepeatInput,
 };
-use crate::{numeric::truncate_i32, random::interpolate_range};
 use dnf_protocol::peer::SkillEffectPacket;
 
 const PATHS: [&str; 7] = [
@@ -35,7 +44,7 @@ pub(super) struct Beat {
 
 /// 43F720 以 BC7400 插值，C5C294 向零截断。
 fn mix(lo: i32, hi: i32, n: i32, total: i32) -> i32 {
-    truncate_i32(interpolate_range(lo as f32, hi as f32, n, total))
+    GetUniformVelocity(lo as f32, hi as f32, n, total)
 }
 
 impl Beat {
@@ -98,21 +107,18 @@ impl Beat {
             phase == 0 || r.action.state == req.state,
             "RandomKick sequence without start"
         );
-        let s = r
-            .skills
-            .skills
-            .get(&BEAT)
+        let s = GetSkill(&r.skills, BEAT)
             .filter(|s| s.level > 0)
             .context("missing RandomKick")?;
-        let min = s.static_data(2, Some(m));
-        let max = s.static_data(3, Some(m));
-        let scale = (f64::from(s.static_data(10, Some(m))) * f64::from(0.001_f32)) as f32;
+        let min = GetIntData(s, 2, Some(m));
+        let max = GetIntData(s, 3, Some(m));
+        let scale = (f64::from(GetIntData(s, 10, Some(m))) * f64::from(0.001_f32)) as f32;
         ensure!(min > 0 && max >= min, "invalid RandomKick limit");
         let damage = match phase {
-            1 => s.attack_percent(0, Some(m)).wrapping_sub(100),
+            1 => GetAttackBonusRate(s, 0, Some(m)).wrapping_sub(100),
             2 => mix(
-                s.attack_percent(1, Some(m)).wrapping_sub(100),
-                s.attack_percent(2, Some(m)).wrapping_sub(100),
+                GetAttackBonusRate(s, 1, Some(m)).wrapping_sub(100),
+                GetAttackBonusRate(s, 2, Some(m)).wrapping_sub(100),
                 self.count,
                 max,
             ),
@@ -121,7 +127,7 @@ impl Beat {
         self.phase = phase;
         self.follow = req.arguments.get(1) == Some(&1);
         if phase == 0 {
-            self.repeat.reset(r.elapsed_ms());
+            self.repeat.reset(GetObjectTime(r));
             self.limit = min;
             self.count = 0;
             self.packet = None;
@@ -130,7 +136,7 @@ impl Beat {
             basic::begin_extra(r, 56, None)?;
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             if quality > 1 {
-                fx.frame_afterimages = Some(FrameAfterimages::new(FrameAfterimageParameters {
+                fx.frame_afterimages = Some(crate::global::animation::SetParameterOcularSpectrum(FrameAfterimageParameters {
                     duration: 400,
                     interval: 160,
                     rgb_ms: 300,
@@ -139,45 +145,44 @@ impl Beat {
             }
         } else if phase == 1 {
             basic::begin_motion(r, 57, self.attacks[0])?;
-            r.resources.motions.attack.damage_bonus = damage;
-            r.resources.motions.attack.hit_scale *= scale;
-            r.physics.set_velocity(2, 0.)?;
-            self.timer.start(0);
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, damage);
+            let attack = &mut r.resources.motions.attack;
+            let hit_rate = GetAttackInfoHitDelayRateDamager(attack) * scale;
+            SetAttackInfoHitDelayRateDamager(attack, hit_rate);
+            SetZVelocity(&mut r.physics, 0.)?;
+            self.timer.resetInstant(0);
         } else if phase == 2 {
             r.resources.play("CHASERP_SWING");
             r.resources.play("FT_BEAT_DRIVE_SPIN");
             basic::begin_motion(r, 58, self.attacks[1])?;
-            r.resources.motions.attack.damage_bonus = damage;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, damage);
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             for dust in self.dust.iter().take(quality) {
-                world.push(dust.independent(
+                world.push(dust.CreateDrawOnlyObject(
                     r.resources.now_ms,
                     r.position(),
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                 )?);
             }
             if let Some(frames) = &mut fx.frame_afterimages {
-                frames.stop();
+                frames.endCreateSpectrum();
             }
         } else {
             r.character
-                .begin_common_entry(r.action.state, &mut r.resources);
+                .begin_common_entry(GetState(&r.action), &mut r.resources);
             r.action.begin_common_entry(&mut r.resources);
             if phase == 3 {
                 req.reset_body_motion = false;
             } else {
-                let body = r
-                    .resources
-                    .motions
-                    .body_motion(ActionMotion::Extra, 59)
-                    .context("missing RandomKick punch")?;
-                r.resources.motions.select_body(Some(body))?;
+                let body =
+                    GetCustomAni(&r.resources.motions, 59).context("missing RandomKick punch")?;
+                r.resources.motions.setCurrentAnimation(Some(body))?;
                 r.resources.play("H_COUNTER");
                 self.punch = 1;
             }
         }
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, req)?;
         let i = self.base;
         match phase {
@@ -193,10 +198,14 @@ impl Beat {
                     .resources
                     .motions
                     .motion_snapshot()
-                    .map_or(0, |b| b.frame.max(0));
+                    .map_or(0, |b| GetCurrentFrameIndex(&b).max(0));
                 for n in i + 1..i + 4 {
                     if let Some(layer) = fx.melee_layer_mut(n) {
-                        layer.animation.seek_to_frame(frame, r.resources.now_ms)?;
+                        SetAnimationCurrentTimeByFrame(
+                            &mut layer.animation,
+                            frame,
+                            r.resources.now_ms,
+                        )?;
                     }
                 }
             }
@@ -221,7 +230,7 @@ impl Beat {
             let layer = fx
                 .melee_layer_mut(index)
                 .context("missing RandomKick layer")?;
-            layer.animation.change_speed(speed as f32, now)?;
+            layer.animation.setSpeedRate(speed as f32, now)?;
         }
         Ok(())
     }
@@ -238,12 +247,12 @@ impl Beat {
             next(r, vec![2], 1);
             return Ok(());
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             let s = &r.skills.skills[&BEAT];
-            let mut col = |i| s.static_data(i, Some(m));
+            let mut col = |i| GetIntData(s, i, Some(m));
             let [x, y] = r.resources.input_directions;
             let cols = [
-                if x == r.resources.facing {
+                if x == GetDirection(&r.resources) {
                     Some(6)
                 } else if x == Direction::Stopped {
                     Some(4)
@@ -254,7 +263,7 @@ impl Beat {
             ];
             for (axis, index) in cols.into_iter().enumerate() {
                 let [speed, acceleration] = index.map_or([0, 0], |i| [col(i), col(i + 1)]);
-                r.movement.set_axis_parameters(
+                r.movement.SetStaticMoveInfo(
                     axis,
                     MovementAxisControl {
                         parameters: MovementAxisParameters {
@@ -272,9 +281,9 @@ impl Beat {
             let max_speed = col(1);
             let min = col(2);
             let max = col(3);
-            basic::directions(r, [r.resources.facing, y])?;
-            if self.timer.check(elapsed(r)) {
-                let n = self.repeat.integer(r.elapsed_ms(), 1000.);
+            basic::directions(r, [GetDirection(&r.resources), y])?;
+            if self.timer.isOnEvent(elapsed(r)) {
+                let n = self.repeat.integer(GetObjectTime(r), 1000.);
                 let speed = mix(100, max_speed, n, period);
                 let limit = mix(min, max, n, period);
                 self.update_rate(r, fx, speed, limit)?;
@@ -299,7 +308,7 @@ impl Beat {
         {
             self.count += 1;
             r.resources.motions.seek_frame(0, r.resources.now_ms)?;
-            r.resources.motions.advance(r.resources.now_ms)?;
+            CurrentAnimationProc(&mut r.resources.motions, r.resources.now_ms)?;
             r.resources.play("R_LIGHTNING_DANCE");
             if self.count < self.limit {
                 r.resources.motions.hit_history.reset_for_attack();
@@ -320,7 +329,7 @@ impl Beat {
             .motions
             .motion_snapshot()
             .context("RandomKick without body")?;
-        let follow = r.controlling && r.checker.commands[r.bindings.skill].matched();
+        let follow = IsMyControlObject(r) && IsEnterCommand(&r.checker.commands[r.bindings.skill]);
         match self.phase {
             0 if body.finished => next(r, vec![1], 1),
             1 => self.kicking(r, fx, m, follow)?,
@@ -329,18 +338,18 @@ impl Beat {
             3 if body.finished => next(r, vec![4], 1),
             4 => {
                 let i = self.base + 6;
-                if self.punch == 1 && body.frame >= 2 {
+                if self.punch == 1 && GetCurrentFrameIndex(&body) >= 2 {
                     r.resources.play("FT_BEAT_DRIVE_FIN");
                     fx.attach_melee_range(r, 1., [60, -65], i..i + 1)?;
                     self.punch = 2;
                 } else if matches!(self.punch, 2 | 3)
                     && fx
                         .melee_layer_mut(i)
-                        .and_then(|l| l.animation.frame)
+                        .and_then(|l| GetAnimationFrameIndex(&l.animation))
                         .is_some_and(|f| f >= self.punch as usize - 1)
                 {
                     // 6E46A1 只对本机玩家操作镜头。玩家和 APC 共用 0111 网络号。
-                    if r.controlling && m.ai.is_none() {
+                    if IsMyControlObject(r) && m.ai.is_none() {
                         fx.zoom(
                             r.resources.now_ms,
                             if self.punch == 2 { 1.2 } else { 1.05 },
@@ -350,7 +359,7 @@ impl Beat {
                             [true; 3],
                         );
                     }
-                    fx.flashes.push(FlashScreen {
+                    crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
                         origin: r.position(),
                         start: r.resources.now_ms,
                         spans: [0, 0, if self.punch == 2 { 20 } else { 120 }],
@@ -372,7 +381,7 @@ impl Beat {
     /// 6ED864 撤销残影采样及阶段标志，已登记的独立图形继续播放。
     pub(super) fn leave(&mut self, fx: &mut PlayerEffects) {
         if let Some(frames) = &mut fx.frame_afterimages {
-            frames.stop();
+            frames.endCreateSpectrum();
         }
         self.phase = 0;
         self.repeat = RepeatInput::default();

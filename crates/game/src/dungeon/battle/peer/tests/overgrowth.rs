@@ -54,7 +54,7 @@ fn noirpera_overgrowth_original()->Result<()> {
         }
         if slot==2 {
             let mut random=row["random"].as_array().unwrap().iter().map(|v|v.as_u64().unwrap() as u32);
-            let mut doc=dnf_pvf::particle::ParticleDocument::parse_for_playback(&pvf.read("monster/cosmofiend/particle/seed.ptl")?)?;
+            let mut doc=crate::global::particle::GetParticleInfo(&pvf, "monster/cosmofiend/particle/seed.ptl")?;
             for e in expected {
                 let seed=data.overgrowth.as_ref().unwrap().seed_projectile(&mut doc,||random.next().unwrap());
                 let expected=e["motion"].as_str().unwrap().as_bytes().chunks_exact(2)
@@ -129,9 +129,8 @@ fn noirpera_overgrowth_flower_peer()->Result<()> {
 /// 同能力、同数值的两只原生附加分别保留，删除一个来源只撤销自身，切房解除剩余实例。
 #[test]
 fn noirpera_native_change_sources() {
-    use dnf_pvf::equipment::ChangeStatus;
     let mut a=crate::action::appendage::Appendages::default();
-    let change=ChangeStatus {kind:31,percent:true,value:-100.};
+    let change=crate::global::status::CreateChangeStatus(31, true, -100.);
     let first=Key::Passive(Some([0x211,10]),1);let second=Key::Passive(Some([0x211,10]),2);
     a.set_native_change(first,vec![change.clone()]);a.set_native_change(second,vec![change.clone()]);
     assert_eq!(a.changes().count(),2);

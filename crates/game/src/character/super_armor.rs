@@ -53,7 +53,7 @@ pub(crate) struct SuperArmorAppendages {
 impl SuperArmorAppendages {
     /// 5BBBA0 固定读取的 GraphicSource 只解析一次，各解除发射器分别持有运行状态。
     pub(crate) fn load(&mut self, archive: &Archive) -> Result<()> {
-        self.particle = Some(GraphicSource::load(archive, BREAK_PARTICLE)?);
+        self.particle = Some(crate::global::particle::CreateParticleCreater(archive, BREAK_PARTICLE)?);
         Ok(())
     }
 

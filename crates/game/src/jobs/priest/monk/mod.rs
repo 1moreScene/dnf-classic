@@ -1,4 +1,7 @@
 //! 75C370、76C701。神击系共享状态和技能派生。
+use crate::global::attack::SetCustomDamageType;
+use crate::global::object::GetState;
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkillLevel};
 pub(in crate::jobs) mod apparition;
 pub(in crate::jobs) mod awakening;
 pub(in crate::jobs) mod basic_attack;
@@ -30,6 +33,8 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 use std::collections::BTreeMap;
+/// MachineGunJab 由 1Ah 发送和接收同一个技能号，附加区为原单精度攻速。
+pub(in crate::jobs) const MACHINE_GUN_JAB: i32 = 78;
 mod input;
 mod mastery;
 mod motion;
@@ -60,8 +65,8 @@ pub(in crate::jobs) fn availability(
                 (Some(HolyCounter), Some(0)) => Some((30, 14, 1)),
                 (Some(HurricaneRoll), Some(0)) => Some((4, 0, 0)),
                 (Some(Sidewind), Some(0)) => Some((77, 17, 1)),
-                (Some(MachineGunJab), Some(0)) => Some((78, 0, 0)),
-                (Some(MachineGunJab), Some(1)) => Some((78, 17, 2)),
+                (Some(MachineGunJab), Some(0)) => Some((MACHINE_GUN_JAB, 0, 0)),
+                (Some(MachineGunJab), Some(1)) => Some((MACHINE_GUN_JAB, 17, 2)),
                 _ => None,
             };
             if let Some((id, passive, column)) = choice {
@@ -70,7 +75,7 @@ pub(in crate::jobs) fn availability(
                         && a.skill_level(passive)? >= a.skill_static_data(passive, column)?);
                 a.set_optional_skill_enabled(id, enabled)?;
                 a.set_basic_enabled(BasicCommand::Attack, enabled)?;
-                if id == 78 && s.first_state_argument == Some(0) {
+                if id == MACHINE_GUN_JAB && s.first_state_argument == Some(0) {
                     a.set_basic_enabled(BasicCommand::Skill, true)?;
                 }
             }
@@ -82,11 +87,11 @@ pub(in crate::jobs) fn availability(
         for id in [30, 37] {
             a.set_optional_skill_enabled(id, true)?;
         }
-        for id in [2, 3, 4, 31, 35, 75, 76, 77, 78, 90] {
+        for id in [2, 3, 4, 31, 35, 75, 76, 77, MACHINE_GUN_JAB, 90] {
             a.set_optional_skill_enabled(id, s.priest_13)?;
         }
     } else if s.state == CharacterState::NormalAttack && !s.priest_13 {
-        for id in [2, 3, 4, 31, 77, 78] {
+        for id in [2, 3, 4, 31, 77, MACHINE_GUN_JAB] {
             a.set_optional_skill_enabled(id, false)?;
         }
     }
@@ -111,11 +116,11 @@ fn action(id: i32, phase: i32) -> Option<(State, usize, Option<usize>)> {
         (75, 0) => (HeavenlyCombination, 39, Some(30)),
         (76, 0) => (DivineCrush, 40, Some(33)),
         (77, p @ 0..=1) => (Sidewind, 48 + p as usize, Some(42 + p as usize)),
-        (78, p @ 0..=2) => (MachineGunJab, 50 + p as usize, Some(44 + p as usize)),
+        (MACHINE_GUN_JAB, p @ 0..=2) => (MachineGunJab, 50 + p as usize, Some(44 + p as usize)),
         _ => return None,
     })
 }
-const ACTIVE: [i32; 13] = [2, 3, 56, 57, 58, 30, 31, 33, 4, 75, 76, 77, 78];
+const ACTIVE: [i32; 13] = [2, 3, 56, 57, 58, 30, 31, 33, 4, 75, 76, 77, MACHINE_GUN_JAB];
 
 /// 只解释本职业已登记的状态，不能把相同的其他职业状态编号当作技能。
 pub(in crate::jobs) fn handles(state: CharacterState) -> bool {
@@ -134,20 +139,20 @@ struct Values<'a> {
 impl Values<'_> {
     /// 技能不存在时不能通过等级门。
     fn level(&self, id: i32) -> i32 {
-        self.skills.skills.get(&id).map_or(0, |s| s.level)
+        GetSkillLevel(self.skills, id)
     }
     /// 读取静态资料时也经装备修正链。
     fn data(&mut self, id: i32, i: i32) -> i32 {
-        self.skills.skills[&id].static_data(i, Some(self.modifier))
+        GetIntData(&self.skills.skills[&id], i, Some(self.modifier))
     }
     /// 只查有效等级对应的原列。
     fn value(&mut self, id: i32, i: i32) -> i32 {
         let s = &self.skills.skills[&id];
-        s.level_data(i, s.level, Some(self.modifier))
+        GetLevelData(s, i, s.level, Some(self.modifier))
     }
     /// 物理攻击倍率由攻击力列修正，区别于直接读取状态参数。
     fn percent(&mut self, id: i32, i: i32) -> i32 {
-        self.skills.skills[&id].attack_percent(i, Some(self.modifier))
+        GetAttackBonusRate(&self.skills.skills[&id], i, Some(self.modifier))
     }
     /// 精通等级不足或未学时不开放额外效果。
     fn learned(&mut self, id: i32, i: i32) -> bool {
@@ -266,10 +271,12 @@ impl Monk {
         fx: &mut PlayerEffects,
         next: CharacterState,
     ) -> Result<()> {
-        if !handles(r.action.state) && r.action.state.job::<State>() != Some(State::LuckyStraight) {
+        if !handles(GetState(&r.action))
+            && GetState(&r.action).job::<State>() != Some(State::LuckyStraight)
+        {
             return Ok(());
         }
-        let rolling = self.skill == 4 && next == r.action.state;
+        let rolling = self.skill == 4 && next == GetState(&r.action);
         for (&name, &i) in &self.layers {
             if !rolling || !name.starts_with("hurricaneroll/area") {
                 fx.animations[i].attached = false;
@@ -281,12 +288,10 @@ impl Monk {
         r.skill_effects.quick_parry = None;
         self.counter = false;
         if self.armor {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
             self.armor = false;
         }
-        if r.action.state != next {
+        if GetState(&r.action) != next {
             self.pull = None;
             self.skill = 0;
         }
@@ -301,7 +306,7 @@ pub(in crate::jobs) fn needed(r: &CharacterRuntime) -> bool {
     ACTIVE
         .iter()
         .chain([14, 16, 17, 18, 42].iter())
-        .any(|id| r.skills.skills.get(id).is_some_and(|s| s.level > 0))
+        .any(|id| GetSkillLevel(&r.skills, *id) > 0)
 }
 impl Monk {
     /// 清除技能在本房登记的命中对象身份、等待队列与未发送的连按通知。
@@ -318,7 +323,7 @@ impl Monk {
         r: &mut CharacterRuntime,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.action.state.job::<State>() == Some(State::LuckyStraight) {
+        if GetState(&r.action).job::<State>() == Some(State::LuckyStraight) {
             self.protect(r, m, true)?
         }
         Ok(())

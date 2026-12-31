@@ -1,4 +1,8 @@
 //! 767B50 → 76E4AB → 7627EB。技能输入、主体动作和 15 的创建资料。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{PriestState, monk::basic_attack::BasicAttack};
 use crate::jobs::player::PlayerEffects;
 use crate::{
@@ -57,26 +61,27 @@ pub(crate) struct WillDriver {
 impl WillDriver {
     /// 75E2C9…75E3DA 将武器层交给物件，三项个人增益与场地的同队属性分开。
     pub(in crate::jobs) fn place(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> Result<()> {
-        use dnf_pvf::equipment::ChangeStatus;
-        if r.skill_effects.priest_13 {
+        if !r.resources.motions.isCarryWeapon() {
             return Ok(());
         }
-        let skill = r.skills.skills.get(&SKILL).context("missing WillDriver")?;
+        let skill = GetSkill(&r.skills, SKILL).context("missing WillDriver")?;
         let changes = [(10, false), (11, false), (8, true)].into_iter().enumerate()
             .map(|(column, (kind, percent))| {
-                let raw = skill.static_data(column as i32, Some(m)) as f32;
-                ChangeStatus {kind, percent, value: if percent {raw * 0.1} else {raw}}
+                let raw = GetIntData(skill, column as i32, Some(m)) as f32;
+                crate::global::status::CreateChangeStatus(
+                    kind,
+                    percent,
+                    if percent {raw * 0.1} else {raw},
+                )
             }).collect();
-        r.resources.motions.detach_weapon(true);
-        r.skill_effects.priest_13 = true;
+        r.resources.motions.setCarryWeapon(false);
         r.common_skills.linked_changes.insert(SKILL, changes);
         Ok(())
     }
 
     /// 75E202…75E226 恢复当前穿戴层并撤销 +3490，不影响其他角色施加的增益。
     pub(in crate::jobs) fn restore(r: &mut CharacterRuntime) {
-        r.resources.motions.detach_weapon(false);
-        r.skill_effects.priest_13 = false;
+        r.resources.motions.setCarryWeapon(true);
         r.common_skills.linked_changes.remove(&SKILL);
     }
 
@@ -156,7 +161,7 @@ impl WillDriver {
         basic::begin_extra(r, 12 + usize::from(self.phase), None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         if self.phase == 0 {
             r.resources.play("PR_DRIVER");
@@ -170,7 +175,7 @@ impl WillDriver {
         r: &CharacterRuntime,
         world: &mut ObjectWorld,
     ) -> Result<bool> {
-        if r.action.state != state() || self.phase != 0 {
+        if GetState(&r.action) != state() || self.phase != 0 {
             return Ok(false);
         }
         let Some(o) = world.instances.iter_mut().find(|o| o.driver_present()) else {
@@ -187,14 +192,14 @@ impl WillDriver {
         modifier: &mut SkillModifierChain,
         kind: PriestWeapon,
     ) -> Result<(i32, [u8; 6])> {
-        let skill = r.skills.skills.get(&SKILL).context("missing WillDriver")?;
+        let skill = GetSkill(&r.skills, SKILL).context("missing WillDriver")?;
         ensure!(skill.level > 0, "invalid WillDriver source");
-        let value = skill.level_data(i32::from(kind), skill.level, Some(modifier)) as u16;
-        let diameter = skill.static_data(4, Some(modifier)) as u16;
+        let value = GetLevelData(skill, i32::from(kind), skill.level, Some(modifier)) as u16;
+        let diameter = GetIntData(skill, 4, Some(modifier)) as u16;
         let mut data = [self.phase, kind as u8, 0, 0, 0, 0];
         data[2..4].copy_from_slice(&value.to_le_bytes());
         data[4..].copy_from_slice(&diameter.to_le_bytes());
-        Ok((skill.static_data(3, Some(modifier)), data))
+        Ok((GetIntData(skill, 3, Some(modifier)), data))
     }
 
     /// 76280D 跨过第三帧也只创建一次。受控端由 15 创建，不能按本机动画重复发射。
@@ -206,7 +211,7 @@ impl WillDriver {
         kind: PriestWeapon,
         held: &std::collections::BTreeSet<i32>,
     ) -> Result<()> {
-        if r.action.state != state() || r.movement.pause_kind == PauseKind::Full {
+        if GetState(&r.action) != state() || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let Some(motion) = r.resources.motions.motion_snapshot() else {
@@ -215,11 +220,11 @@ impl WillDriver {
         // 767D1B 的短按分支跳过本次 +168 结束检查。重插刚定位第 4 帧，
         // 不能用定位前的结束位提前提交站立，否则远端会先收到 05 再收到 15。
         let already_decided = self.decided;
-        if r.controlling && self.phase == 1 && !self.decided {
+        if IsMyControlObject(r) && self.phase == 1 && !self.decided {
             let remove = env
                 .bindings
                 .all_down(&self.bindings, held, &r.resources.shortcut_down);
-            if motion.frame >= if remove { 3 } else { 1 } {
+            if GetCurrentFrameIndex(&motion) >= if remove { 3 } else { 1 } {
                 if !self.effect(r, world, env, remove)? {
                     return Ok(());
                 }
@@ -229,17 +234,23 @@ impl WillDriver {
                     data: [u8::from(remove)],
                 });
                 if remove {
-                    r.queue
-                        .request(CharacterState::Standing, vec![], 0, true, false);
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
+                        CharacterState::Standing,
+                        vec![],
+                        0,
+                        true,
+                    );
                     return Ok(());
                 }
             }
         }
-        if r.controlling
+        if IsMyControlObject(r)
             && !self.emitted
-            && ((self.phase == 0 && motion.frame >= 3) || (self.phase == 1 && self.decided))
+            && ((self.phase == 0 && GetCurrentFrameIndex(&motion) >= 3)
+                || (self.phase == 1 && self.decided))
         {
-            let right = r.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&r.resources) == MovementDirection::Right;
             let mut position = r.position();
             let (x, y) = if self.phase == 0 { (37, 7) } else { (70, 0) };
             position[0] += if right { x } else { -x };
@@ -262,11 +273,17 @@ impl WillDriver {
             self.emitted = true;
         }
         // 767C49 不等第一段 ANI 的两个 10000 毫秒占位帧结束。
-        if r.controlling
-            && ((self.phase == 0 && motion.frame >= 5) || (self.phase == 1 && already_decided && motion.finished))
+        if IsMyControlObject(r)
+            && ((self.phase == 0 && GetCurrentFrameIndex(&motion) >= 5)
+                || (self.phase == 1 && already_decided && motion.finished))
         {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::Standing,
+                vec![],
+                0,
+                r.controlling,
+            );
         }
         Ok(())
     }
@@ -279,10 +296,10 @@ impl WillDriver {
         env: &mut PlayerSkillEnvironment,
         remove: bool,
     ) -> Result<bool> {
-        if r.action.state != state()
+        if GetState(&r.action) != state()
             || self.phase != 1
             || self.decided
-            || !r.skill_effects.priest_13
+            || r.resources.motions.isCarryWeapon()
         {
             return Ok(false);
         }
@@ -327,9 +344,9 @@ impl WillDriver {
         now: i32,
         p: StationaryObjectPacket<6>,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
-            || r.action.state != state()
+            || GetState(&r.action) != state()
             || (self.phase == 1 && !self.decided)
             || self.emitted
             || p.index != INDEX
@@ -384,9 +401,9 @@ impl crate::jobs::player::PlayerCharacter {
         if self.will_driver.is_none() {
             return Ok(());
         }
-        let current = self.runtime.action.state;
+        let current = GetState(&self.runtime.action);
         if current == state()
-            || self.runtime.skill_effects.priest_13
+            || !self.runtime.resources.motions.isCarryWeapon()
                 && matches!(current, CharacterState::NormalAttack | CharacterState::JumpAttack)
         {
             self.runtime.queue.clear();

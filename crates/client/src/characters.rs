@@ -1,4 +1,7 @@
 //! 选择角色与创建角色页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
+use crate::global::window::{GetStateCashShop, SetEnableControl};
+use dnf_game::global::motion::IsMovablePosCollisionObject;
+use dnf_game::global::object::getGrowType;
 mod account;
 mod opening;
 mod channel;
@@ -889,8 +892,8 @@ impl Network {
 impl CharacterFlow {
     /// 只在副本的评分、经验展示和翻牌期间由结算接管界面输入。
     fn fullscreen_result(&self) -> bool {
-        self.state.page == Page::Dungeon
-            && self.dungeon.as_ref().is_some_and(DungeonScene::fullscreen_result)
+        crate::global::stage::IsInBattle(self.state.page)
+            && crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(DungeonScene::fullscreen_result)
     }
 
     /// 选图、组队编辑和确认窗口保留自己的物理键，不能提前吞掉改绑的物品键。
@@ -1358,24 +1361,28 @@ impl CharacterFlow {
             [135, 438],
             90,
         )?;
-        scene.set_disabled(
+        SetEnableControl(
+            scene,
             create,
-            self.state.pending
+            !(self.state.pending
                 || (self.connection.is_some() && !self.state.connected)
                 || self.state.characters.len() >= MAX_CHARACTERS
-                || self.state.character_session.is_some(),
+                || self.state.character_session.is_some()),
         )?;
-        scene.set_disabled(
+        SetEnableControl(
+            scene,
             delete,
-            self.state.pending
+            !(self.state.pending
                 || (self.connection.is_some() && !self.state.connected)
                 || self.state.selected.is_none()
-                || self.state.character_session.is_some(),
-        )?;
+                || self.state.character_session.is_some()))?;
         layout::numbered_button(scene, assets, font, "choose-channel", 21289, [429, 438], 90)?;
-        scene.set_disabled(
+        SetEnableControl(
+            scene,
             scene.find("choose-channel")?,
-            self.state.pending || !self.state.connected || self.state.character_session.is_some(),
+            !(self.state.pending
+                || !self.state.connected
+                || self.state.character_session.is_some()),
         )?;
         let quit = layout::numbered_button(scene, assets, font, "quit", 21288, [507, 438], 90)?;
         scene.set_button_audio(quit, "CLICK_BUTTON3", None)?;
@@ -1395,7 +1402,7 @@ impl CharacterFlow {
                 assets,
             )?;
             scene.set_button_audio(id, "CLICK_BUTTON4", None)?;
-            scene.set_disabled(id, self.state.pending || !self.state.connected)?;
+            SetEnableControl(scene, id, !(self.state.pending || !self.state.connected))?;
         }
         Ok(())
     }
@@ -1465,9 +1472,10 @@ impl CharacterFlow {
         scene.register_scroll_region(scroll, [-276, -3, 285, 142])?;
         let create =
             layout::numbered_button(scene, assets, font, "confirm-job", 21285, [350, 332], 66)?;
-        scene.set_disabled(
+        SetEnableControl(
+            scene,
             create,
-            self.state.pending || self.state.characters.len() >= MAX_CHARACTERS,
+            !(self.state.pending || self.state.characters.len() >= MAX_CHARACTERS),
         )?;
         let back = layout::numbered_button(scene, assets, font, "back", 21286, [447, 332], 66)?;
         scene.set_button_audio(back, "CLICK_BUTTON3", None)?;
@@ -1487,7 +1495,7 @@ impl CharacterFlow {
                 )?,
                 assets,
             )?;
-            scene.set_disabled(id, self.state.pending)?;
+            SetEnableControl(scene, id, !(self.state.pending))?;
         }
         Ok(())
     }
@@ -1569,8 +1577,8 @@ impl CharacterFlow {
                 [324, 341],
                 12,
             )?;
-            scene.set_disabled(ok, self.state.pending)?;
-            scene.set_disabled(cancel, self.state.pending)?;
+            SetEnableControl(scene, ok, !(self.state.pending))?;
+            SetEnableControl(scene, cancel, !(self.state.pending))?;
             return Ok(());
         }
         if let Modal::Lottery { window, item, .. } = modal {
@@ -1632,7 +1640,7 @@ impl CharacterFlow {
         }
         let fullscreen_result = self.fullscreen_result();
         let experience = self.game_ui.experience_percent(assets)?;
-        let mut scene = if self.state.page == Page::Dungeon {
+        let mut scene = if crate::global::stage::IsInBattle(self.state.page) {
             if let Some(room) = &mut self.dungeon {
                 room.status_hud.experience = experience;
                 room.status_hud.hidden = self.game_ui.options.hidden;
@@ -1643,7 +1651,7 @@ impl CharacterFlow {
                 .scene(
                     assets,
                     font,
-                    self.active.as_ref().context("missing player")?,
+                    crate::global::stage::GetMyMasterCharacter(&self.active).context("missing player")?,
                 )?
         } else if self.state.page == Page::Town {
             let town = self.town.as_mut().context("town scene missing")?;
@@ -1668,7 +1676,7 @@ impl CharacterFlow {
             let mut scene = town.scene_with_inventory(assets, font, character, self.game_ui.data.inventory.cargo_capacity)?;
             if !self.pvp.waiting() && self.worldmap.is_none() && !self.game_ui.options.hidden{self.game_ui.draw_shops(&mut scene,assets,font,town)?;}
             if self.worldmap.is_none() && !self.game_ui.options.hidden {
-                crate::game_ui::ActiveStatusHud::town(&mut scene, assets, self.active.as_ref(), experience)?;
+                crate::game_ui::ActiveStatusHud::town(&mut scene, assets, crate::global::stage::getMyCharacter(&self.active), experience)?;
             }
             if self.worldmap.is_none() {
                 town.install_entering_title(&mut scene, assets)?;
@@ -1691,7 +1699,7 @@ impl CharacterFlow {
                     .selected
                     .and_then(|index| self.state.characters.get(index))
                     .context("selected town character missing")?;
-                let status = self.active.as_ref().map(|active| active.status());
+                let status = crate::global::stage::getMyCharacter(&self.active).map(|active| active.status());
                 // 房间目录和等待室的面板在稍后构建，状态区要先留出相同的横向空间。
                 if scene.right_offset() > 0 && self.worldmap.is_none() && !self.game_ui.options.hidden {
                     scene.hud_right_reserve = self.pvp.panel_width();
@@ -1701,7 +1709,7 @@ impl CharacterFlow {
                     && !self.game_ui.options.hidden
                     && let Some(local) = &status
                 {
-                    if let Some(battle) = self.dungeon.as_ref().filter(|_| self.pvp.in_battle()) {
+                    if let Some(battle) = crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).filter(|_| self.pvp.in_battle()) {
                         extra_bar_height = battle.draw_pvp_bars(
                             &mut scene,
                             assets,
@@ -1723,7 +1731,7 @@ impl CharacterFlow {
                             assets,
                             font,
                             local,
-                            self.dungeon.as_ref(),
+                            crate::global::stage::GetGlobaludpModuleStage(&self.dungeon),
                         )?;
                     }
                 }
@@ -1743,7 +1751,7 @@ impl CharacterFlow {
                         }
                     }
                 }
-                if self.state.page == Page::Dungeon {
+                if crate::global::stage::IsInBattle(self.state.page) {
                     self.game_ui.check_shop_owner(&scene)?;
                 }
                 if self.game_ui.dialog_player != character.name {
@@ -1755,7 +1763,7 @@ impl CharacterFlow {
                 }
                 self.pad.reserve_status_space(&mut scene);
                 self.game_ui.build_with_dungeon(
-                    &mut scene, assets, font, character, status.as_ref(), self.dungeon.as_ref(),
+                    &mut scene, assets, font, character, status.as_ref(), crate::global::stage::GetGlobaludpModuleStage(&self.dungeon),
                     |scene, assets, font| {
                         // 比赛时钟、出战提示和房间列表都在常驻层，不能压到物品栏或导航弹窗上。
                         if let Some(session)=&self.practice && let Some(room)=&self.dungeon {
@@ -1771,7 +1779,7 @@ impl CharacterFlow {
                 if let Some(town) = &self.town {
                     self.game_ui.draw_town_map(&mut scene, assets, font, town)?;
                 }
-                if self.state.page == Page::Dungeon && let Some(room) = &self.dungeon {
+                if crate::global::stage::IsInBattle(self.state.page) && let Some(room) = &self.dungeon {
                     let available = !self.game_ui.options.modal()
                         && !self.game_ui.npc_modal()
                         && !self.game_ui.shop_open()
@@ -1803,7 +1811,7 @@ impl CharacterFlow {
                     && let Some(active) = &self.active
                 {
                     self.party
-                        .build(&mut scene, assets, font, active.actor_id, self.state.page == Page::Dungeon, &self.pvp)?;
+                        .build(&mut scene, assets, font, active.actor_id, crate::global::stage::IsInBattle(self.state.page), &self.pvp)?;
                 }
                 if let Some(selection) = &mut self.worldmap {
                     selection.build(&mut scene, assets, font)?;
@@ -1823,14 +1831,16 @@ impl CharacterFlow {
             scene.audio.stage.push("M_CHARACTER_SELECT".into());
         }
         scene.windowed = cfg!(windows) && assets.options.game.0[18] == 0;
-        scene.allow_window_drag = self.state.page != Page::Dungeon;
+        scene.allow_window_drag = !crate::global::stage::IsInBattle(self.state.page);
         // 暂存被结算遮住的提示，翻牌结束再交还焦点。
         if self.pvp.blocked() {
             self.draw_pvp(&mut scene, assets, font)?;
             self.pvp.focus_new_form(&mut scene)?;
         }
         if matches!(self.state.page, Page::Town | Page::Dungeon)
-            && !scene.fullscreen_cutscene && !self.game_ui.cash_open() && !self.game_ui.options.hidden
+            && !scene.fullscreen_cutscene
+            && !GetStateCashShop(&self.game_ui)
+            && !self.game_ui.options.hidden
         {
             self.premium_banner.draw(&mut scene, assets)?;
         }
@@ -1950,7 +1960,7 @@ impl CharacterFlow {
         if self.state.pending || self.practice.is_some() { return Ok(()) }
         let ground = if kind == dnf_game::inventory::DiscardKind::Drop {
             let Some(active) = &self.active else {return Ok(())};
-            if active.player.runtime.hp.dead || !self.dungeon.as_ref().is_some_and(DungeonScene::ready) {
+            if active.player.runtime.hp.dead || !crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(DungeonScene::ready) {
                 return Ok(())
             }
             let [x, y, _] = active.player.runtime.position();
@@ -1965,7 +1975,7 @@ impl CharacterFlow {
         if let Some(flag) = self.game_ui.tutorial_flag.take() {
             self.network.as_ref().context("missing channel")?.requests
                 .send(Request::ChangeTutorialFlag(flag)).context("network worker stopped")?;
-            if self.dungeon.as_ref().is_some_and(DungeonScene::tutorial) {
+            if crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(DungeonScene::tutorial) {
                 if flag.module == 11 {
                     return self.send(Request::FinishTutorial);
                 }
@@ -2085,7 +2095,7 @@ impl CharacterFlow {
         self.game_ui.close_dungeon_map()?;
         self.clear_inspection()?;
         self.game_ui.close_npc()?;
-        if self.dungeon.as_ref().is_some_and(DungeonScene::tutorial) {
+        if crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(DungeonScene::tutorial) {
             self.game_ui.completed_modules.extend([30, 31]);
             self.game_ui.tutorial_flag = None;
         }
@@ -2417,7 +2427,7 @@ impl CharacterFlow {
             self.dirty = true;
         }
         let dungeon = self.dungeon.as_mut().context("missing dungeon")?;
-        if dungeon.needs_confirmation(scene.elapsed_ms, self.state.page == Page::Dungeon) {
+        if dungeon.needs_confirmation(scene.elapsed_ms, crate::global::stage::IsInBattle(self.state.page)) {
             dungeon.await_finish()?;
             self.send(Request::FinishLoading)?;
         } else if self.state.page == Page::Town && dungeon.cutscene_finished(scene.elapsed_ms) {
@@ -2515,7 +2525,7 @@ impl CharacterFlow {
                 self.game_ui.stackable_cool_times.start(cell.id, stk.cool_time, now, true, false);
             }
         } else if self.practice.is_some() {
-            if stk.recovery.is_some() || stk.projectile.is_some() || stk.consumable.is_some() {
+            if dnf_game::global::status::IsItemRecover(stk) || stk.projectile.is_some() || stk.consumable.is_some() {
                 self.apply_dungeon_item(assets, cell.id, now)?;
             }
         } else if let Some(costs) = dnf_game::inventory::use_costs(&self.game_ui.data.inventory, cell.slot, stk) {
@@ -2668,8 +2678,11 @@ impl CharacterFlow {
                         self.dirty |= !events.is_empty();
                         return Ok(());
                     }
-                    if self.game_ui.cash_open(){
-                        if let Some(req) = self.game_ui.cash_events(assets, &events, scene.elapsed_ms)? {
+                    if GetStateCashShop(&self.game_ui) {
+                        if let Some(req) =
+                            self.game_ui
+                                .cash_events(assets, &events, scene.elapsed_ms)?
+                        {
                             self.send(Request::Cash(req))?;
                         }
                         self.dirty |= !events.is_empty();
@@ -2898,7 +2911,7 @@ impl CharacterFlow {
                     if let Some(request) = request {
                         self.send(Request::Enchant(request))?;
                     }
-                } else if (town || self.dungeon.as_ref().is_some_and(DungeonScene::ready))
+                } else if (town || crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(DungeonScene::ready))
                     && !self.state.pending
                     && let Some(active) = &mut self.active
                     && !active.player.throw_pending()
@@ -2909,7 +2922,7 @@ impl CharacterFlow {
                         &mut active.player,
                         &mut self.state.modal,
                         quick_use,
-                        self.dungeon.as_ref().map(|room| &room.equipment_cool_times),
+                        crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).map(|room| &room.equipment_cool_times),
                         self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32,
                     )?
                 {
@@ -2920,7 +2933,7 @@ impl CharacterFlow {
                         InventoryCommand::IncreaseStatus(cell, town_potion) if town => self.send(Request::IncreaseStatus(cell, town_potion))?,
                         InventoryCommand::Megaphone(command) => {
                             if let Some(key) = self.channels.megaphone_restriction(self.state.channel.as_ref()) {
-                                self.game_ui.chatting.system_notice(23, assets.strings.getStr(key)?.to_owned());
+                                crate::global::window::AddMessage(&mut self.game_ui, assets, 23, key)?;
                             } else {
                                 self.game_ui.chatting.start_megaphone(command);
                             }
@@ -3003,14 +3016,14 @@ impl CharacterFlow {
             if self.state.pending {
                 continue;
             }
-            if event.name == "dungeon-map-toggle" && self.state.page == Page::Dungeon
+            if event.name == "dungeon-map-toggle" && crate::global::stage::IsInBattle(self.state.page)
                 && !self.game_ui.options.modal() && let Some(room) = &self.dungeon
             {
                 self.game_ui.toggle_dungeon_map(room)?;
                 self.dirty = true;
                 continue;
             }
-            if self.state.page == Page::Dungeon
+            if crate::global::stage::IsInBattle(self.state.page)
                 && let Some(action) = event.name.strip_prefix("eplp-action-")
                 && let Some(room) = &mut self.dungeon
             {
@@ -3153,7 +3166,7 @@ impl CharacterFlow {
         while self.state.pending
             || self.training_load.entering
             || self.game_ui.hud.pending_skill_change.is_some()
-            || self.dungeon.as_ref().is_some_and(|d| d.materials.pending())
+            || crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(|d| d.materials.pending())
         {
             ensure!(Instant::now() < deadline, "character request timed out");
             self.update(scene, assets, font)?;
@@ -3177,8 +3190,8 @@ impl CharacterFlow {
             serde_json::to_value(scene.skill_slots.values().filter(|s| dnf_protocol::skill::QUICK_SLOTS.contains(&s.slot)).collect::<Vec<_>>())?;
         ui["skill_inventory"] = serde_json::to_value(scene.skill_slots.values()
             .filter(|s| !dnf_protocol::skill::QUICK_SLOTS.contains(&s.slot)).collect::<Vec<_>>())?;
-        ui["status"] = serde_json::to_value(self.active.as_ref().map(|active| active.status()))?;
-        let active = self.active.as_ref().map(|active| {
+        ui["status"] = serde_json::to_value(crate::global::stage::getMyCharacter(&self.active).map(|active| active.status()))?;
+        let active = crate::global::stage::getMyCharacter(&self.active).map(|active| {
             serde_json::json!({
                 "status":active.status(), "network_identity":active.player.runtime.network_identity,
                 "movement_speed":active.player.runtime.resources.attributes.movement_speed,
@@ -3189,7 +3202,7 @@ impl CharacterFlow {
         let dungeon = self
             .dungeon
             .as_ref()
-            .zip(self.active.as_ref())
+            .zip(crate::global::stage::getMyCharacter(&self.active))
             .map(|(d, a)| d.inspect(a));
         Ok(
             serde_json::json!({"flow":self.state,"touch_pad":self.pad.inspect(),"comic":self.comic,"party":self.party,"invitation":self.party.invitation(),"screen_fade":scene.screen_fade,"dungeon":dungeon,"town":self.town,"town_disguise":self.town.as_ref().map(crate::town::TownScene::disguise),"worldmap":self.worldmap,"active_character":active,"game_ui":ui,"control_names":scene.document().controls.iter().map(|c|c.name.clone()).collect::<Vec<_>>(),"ui":scene.render(assets,font,canvas)?,"audio":scene.audio}),
@@ -3244,7 +3257,7 @@ impl CharacterFlow {
                     })
                     && expected["grow_type"]
                         .as_u64()
-                        .is_none_or(|value| u64::from(status.attributes.grow_type) == value)
+                        .is_none_or(|value| u64::from(getGrowType(status.attributes)) == value)
                     && expected["stats_outdated"]
                         .as_bool()
                         .is_none_or(|value| self.game_ui.data.stats_outdated == value)
@@ -3409,7 +3422,7 @@ impl CharacterFlow {
                 && let Some(character) = self.party.characters.get(&id)
                 && character.name == name
                 && self.worldmap.is_none()
-                && (self.state.page == Page::Town || self.state.page == Page::Dungeon
+                && (self.state.page == Page::Town || crate::global::stage::IsInBattle(self.state.page)
                     && self.party.own.is_some_and(|p| p.seat(id).is_some()))
             {
                 let profile = self.party.profiles.get(&id).copied().unwrap_or_default();
@@ -3498,7 +3511,7 @@ impl CharacterFlow {
             self.state.modal = Some(Modal::Notice { message: assets.strings.getStr(21484)?.to_owned() });
             self.dirty = true;
         } else if frame.opcode == dnf_protocol::guild::GUILD_AGIT_DELETED {
-            self.game_ui.chatting.system_notice(31, assets.strings.getStr(21488)?.to_owned());
+            crate::global::window::AddMessage(&mut self.game_ui, assets, 31, 21488)?;
             if let Some(town) = &self.town
                 && let Some(entry) = dnf_game::town::deleted_agit_exit(
                     &assets.pvf, &town.entry, town.agit_origin,
@@ -3530,7 +3543,7 @@ impl CharacterFlow {
                 for details in dnf_protocol::player::CharacterDetails::parse(&frame.body)? {
                     self.dirty |= self.game_ui.refresh_inspected_equipment(assets, &details)?;
                     if let Some(room) = &mut self.dungeon {
-                        self.dirty |= room.member_equipment_in_scene(assets, details, self.active.as_ref())?;
+                        self.dirty |= room.member_equipment_in_scene(assets, details, crate::global::stage::getMyCharacter(&self.active))?;
                     }
                 }
             }
@@ -3631,7 +3644,7 @@ impl CharacterFlow {
                     &assets.pvf,
                     character,
                     details,
-                    self.state.page == Page::Dungeon,
+                    crate::global::stage::IsInBattle(self.state.page),
                 )?;
                 active.sync_inventory(data)?;
                 if let Some(room) = &mut self.dungeon {
@@ -3675,7 +3688,7 @@ impl Controller for CharacterFlow {
     }
     /// 商城覆盖城镇期间隐藏帧率和网络延迟，退出后沿用之前的采样。
     fn show_metrics(&self) -> bool {
-        !self.game_ui.cash_open()
+        !GetStateCashShop(&self.game_ui)
     }
 
     /// 登录页与进入游戏后的窗口共用本机位置。
@@ -3793,13 +3806,13 @@ impl Controller for CharacterFlow {
             return !matches!(key, "Enter" | "Escape" | "Space" | " ")
                 && !self.state.pending && self.state.modal.is_none()
                 && self.game_ui.manager.accepts_gameplay_input()
-                && self.dungeon.as_mut().zip(self.active.as_ref()).is_some_and(|(room, active)| {
+                && self.dungeon.as_mut().zip(crate::global::stage::getMyCharacter(&self.active)).is_some_and(|(room, active)| {
                     !self.game_ui.dungeon_input_blocked(room.tutorial())
                         && room.key_state(&active.player.skill_environment.bindings, key, down)
                 });
         }
         // 替补空格优先于可改绑的物品、技能键。按下交给页面申请，松开仍清理原按键。
-        if down && key == "Space" && self.dungeon.as_ref().is_some_and(DungeonScene::pvp_waiting) {
+        if down && key == "Space" && crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(DungeonScene::pvp_waiting) {
             return false;
         }
         // 练习只拦截已启用的召唤、清除按键，其余交给副本共用的物品、技能和窗口。
@@ -3828,7 +3841,7 @@ impl Controller for CharacterFlow {
             {
                 return false;
             }
-            return self.active.as_ref().is_some_and(|active| {
+            return crate::global::stage::getMyCharacter(&self.active).is_some_and(|active| {
                 (down && self.practice.is_none() && dungeon.coin_key(active, key))
                     || dungeon.key_state(&active.player.skill_environment.bindings, key, down)
             });
@@ -4058,7 +4071,7 @@ impl Controller for CharacterFlow {
                 return Ok(false);
             }
         }
-        if (self.state.page == Page::Town || self.state.page == Page::Dungeon && self.party.menu_open())
+        if (self.state.page == Page::Town || crate::global::stage::IsInBattle(self.state.page) && self.party.menu_open())
             && self.state.modal.is_none()
             && self.worldmap.is_none()
             && ((self.game_ui.npc_dialog.is_none() && self.game_ui.navigation.map.is_none()) || self.party.asking())
@@ -4088,7 +4101,7 @@ impl Controller for CharacterFlow {
         let before = self.game_ui.manager.visible().count();
         let dialog = self.game_ui.npc_dialog.is_some();
         // A49E1E 通过 CNKeyMapper 读取动作 16，按下沿和右上角按钮走同一个入口。
-        if self.state.page == Page::Dungeon && self.state.modal.is_none()
+        if crate::global::stage::IsInBattle(self.state.page) && self.state.modal.is_none()
             && !scene.is_editing() && !dialog && !self.game_ui.options.modal()
             && !self.game_ui.options.hidden
             && crate::game_ui::options::index(key)
@@ -4107,13 +4120,13 @@ impl Controller for CharacterFlow {
             && let Some((group, name)) = crate::game_ui::options::index(key)
                 .and_then(|k| self.game_ui.options.current.keys.action(k))
                 .and_then(crate::game_ui::navigation::Menu::shortcut)
-            && group.enabled(name, &self.game_ui, self.state.page == Page::Dungeon)
+            && group.enabled(name, &self.game_ui, crate::global::stage::IsInBattle(self.state.page))
         {
             self.game_ui.navigation.shortcut = Some((group, name));
             return Ok(true);
         }
         // 54F02C..54F063：动作 61 切换 DUNGEON PROCESS INFO，复用账号设置的保存流程。
-        if self.state.page == Page::Dungeon && self.state.modal.is_none()
+        if crate::global::stage::IsInBattle(self.state.page) && self.state.modal.is_none()
             && !scene.is_editing() && !dialog && !self.game_ui.options.modal()
             && crate::game_ui::options::index(key)
                 .and_then(|k| self.game_ui.options.current.keys.action(k)) == Some(61)
@@ -4265,7 +4278,7 @@ impl CharacterFlow {
         self.advance_repeat_keys(scene, font)?;
         if let Some((group, name)) = self.game_ui.navigation.shortcut.take()
             && matches!(self.state.page, Page::Town | Page::Dungeon)
-            && group.enabled(name, &self.game_ui, self.state.page == Page::Dungeon)
+            && group.enabled(name, &self.game_ui, crate::global::stage::IsInBattle(self.state.page))
         {
             self.navigation_command(name, scene, assets)?;
         }
@@ -4283,7 +4296,7 @@ impl CharacterFlow {
         {
             selection.update_hover(scene);
         }
-        if (self.state.page == Page::Town || self.state.page == Page::Dungeon && self.party.menu_open())
+        if (self.state.page == Page::Town || crate::global::stage::IsInBattle(self.state.page) && self.party.menu_open())
             && !scene.fullscreen_cutscene
             && !self.game_ui.options.modal()
             && !self.game_ui.options.hidden
@@ -4407,7 +4420,7 @@ impl CharacterFlow {
                         .game_ui
                         .finish_item_move(!matches!(reply, Reply::Rejected(_)))
                         && self.worldmap.is_none()
-                        && self.dungeon.as_ref().is_none_or(DungeonScene::ready)
+                        && crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_none_or(DungeonScene::ready)
                     {
                         self.send(Request::Avatar(next))?;
                     }
@@ -4514,7 +4527,7 @@ impl CharacterFlow {
                         Err(22) => 697,
                         Err(_) => 6559,
                     };
-                    self.game_ui.chatting.system_notice(31, assets.strings.getStr(id)?.to_owned());
+                    crate::global::window::AddMessage(&mut self.game_ui, assets, 31, id)?;
                     self.dirty = true;
                 }
                 Response::ItemAttr(request, error, frames) => {
@@ -4766,7 +4779,7 @@ impl CharacterFlow {
                                     &assets.pvf,
                                     character,
                                     details,
-                                    self.state.page == Page::Dungeon,
+                                    crate::global::stage::IsInBattle(self.state.page),
                                 )?;
                                 active.sync_inventory(&self.game_ui.data)?;
                             }
@@ -4807,7 +4820,7 @@ impl CharacterFlow {
                                 &assets.pvf,
                                 character,
                                 details,
-                                self.state.page == Page::Dungeon,
+                                crate::global::stage::IsInBattle(self.state.page),
                             )?;
                             active.sync_inventory(&self.game_ui.data)?;
                             active.player.runtime.resources.play("ITEM_BREAK");
@@ -5091,7 +5104,7 @@ impl CharacterFlow {
                             if let Ok(change) =
                                 dnf_protocol::peer::LevelPacket::decode_body(&packet.body)
                                 && change.identity == [0x111, sender]
-                                && self.active.as_ref().is_some_and(|a| a.actor_id != sender)
+                                && crate::global::stage::getMyCharacter(&self.active).is_some_and(|a| a.actor_id != sender)
                             {
                                 // 地下城中 0F 更新对方的战斗实例。城镇仍需身份通知配对。
                                 if let Some(room) = &mut self.dungeon {
@@ -5242,7 +5255,7 @@ impl CharacterFlow {
             self.sample_touch(scene);
         }
         // 4A8B75 的 +194 在城镇走虚拟角色 4B6FF0，战斗状态帧仅由房间更新驱动。
-        if self.state.page == Page::Dungeon
+        if crate::global::stage::IsInBattle(self.state.page)
             && let (Some(dungeon), Some(active)) = (&mut self.dungeon, &mut self.active)
             && dungeon.ready()
             && scene.path == dungeon.world.map_path
@@ -5285,14 +5298,14 @@ impl CharacterFlow {
             }
             self.dirty = true;
         }
-        if self.state.page == Page::Dungeon
+        if crate::global::stage::IsInBattle(self.state.page)
             && let Some(active) = &mut self.active
             && let Some(id) = active.player.take_repeated_cooldown()
         {
             let now = self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32;
             self.game_ui.stackable_cool_times.start(id, active.catalog.1.stackables[&id].cool_time, now, true, false);
         }
-        if self.state.page == Page::Dungeon && !self.state.pending
+        if crate::global::stage::IsInBattle(self.state.page) && !self.state.pending
             && (self.practice.is_some() || self.network.is_some())
             && let Some(active)=&mut self.active
             && let Some(cell)=active.player.release_throw()
@@ -5320,8 +5333,8 @@ impl CharacterFlow {
         };
         scene.audio.interface_loop(4, (opening == Some(51)).then_some("GAMBLE_OPEN_LOOP"));
         scene.audio.interface_loop(8, (opening == Some(106)).then_some("DANJIN_GAMBLE_JAR"));
-        let rolling = self.state.page == Page::Dungeon
-            && self.dungeon.as_ref().is_some_and(|d| d.rolling_score());
+        let rolling = crate::global::stage::IsInBattle(self.state.page)
+            && crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).is_some_and(|d| d.rolling_score());
         scene
             .audio
             .interface_loop(0x821f, rolling.then_some("RESULT_SCORE_UP_LOOP"));
@@ -5580,9 +5593,9 @@ impl CharacterFlow {
             self.dirty |= self.game_ui.chatting.update(
                 font,
                 now,
-                self.state.page == Page::Dungeon && !self.pvp.in_battle(),
+                crate::global::stage::IsInBattle(self.state.page) && !self.pvp.in_battle(),
                 self.pvp.current().map_or(self.party.own.is_some(), |room| {
-                    self.active.as_ref().and_then(|a| room.chat_team(a.actor_id)).is_some()
+                    crate::global::stage::getMyCharacter(&self.active).and_then(|a| room.chat_team(a.actor_id)).is_some()
                 }),
             )?;
             let enabled = self.state.modal.is_none()
@@ -5596,7 +5609,7 @@ impl CharacterFlow {
                 && self.worldmap.is_none()
                 && !self.party.blocked();
             self.dirty |= self.game_ui.chatting.sync_input(scene, font, enabled)?;
-            self.dirty |= self.game_ui.chatting.pointer(scene, enabled);
+            self.dirty |= crate::global::window::GetGlobalChatControl(&mut self.game_ui).pointer(scene, enabled);
         }
         if self.state.page==Page::Town && self.game_ui.guild_window.open && self.game_ui.guild_window.refresh && !self.game_ui.guild_window.pending {
             self.game_ui.guild_window.refresh=false;
@@ -5648,7 +5661,7 @@ impl CharacterFlow {
         )? {
             self.send(Request::ItemAttr(request))?;
         }
-        if self.game_ui.cash_open() {
+        if GetStateCashShop(&self.game_ui) {
             self.dirty |= self.game_ui.cash_tick(scene, || {
                 let character = self.state.selected.and_then(|i| self.state.characters.get(i))
                     .context("selected character missing")?;
@@ -5671,7 +5684,7 @@ impl CharacterFlow {
                 next.inherit_pointer_input(scene);
             }
             next.audio.inherit(&mut scene.audio);
-            if self.state.page == Page::Dungeon
+            if crate::global::stage::IsInBattle(self.state.page)
                 && let Some(active) = &mut self.active
             {
                 next.audio.actor(active.actor_id.into(), &mut active.player);
@@ -5696,7 +5709,7 @@ impl CharacterFlow {
         }
         if matches!(self.state.page, Page::Town | Page::Dungeon) {
             scene.items.bind_item_cool_times(
-                self.dungeon.as_ref().map(|room| &room.equipment_cool_times),
+                crate::global::stage::GetGlobaludpModuleStage(&self.dungeon).map(|room| &room.equipment_cool_times),
                 &self.game_ui.stackable_cool_times,
                 self.session_elapsed.wrapping_add(scene.elapsed_ms) as i32,
             );
@@ -6066,7 +6079,12 @@ pub fn run_cli(args: &[String]) -> Result<()> {
                                                                 team: 0,
                                                                 bounded_by_map: true,
                                                             };
-                                                        if map.can_place_character(&actor, 0, &[]) {
+                                                        if IsMovablePosCollisionObject(
+                                                            map,
+                                                            &actor,
+                                                            0,
+                                                            &[],
+                                                        ) {
                                                             '1'
                                                         } else {
                                                             '0'

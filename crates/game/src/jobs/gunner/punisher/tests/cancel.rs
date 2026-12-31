@@ -87,7 +87,7 @@ impl Fixture {
         p.runtime.skill_input.entries[0] = Some(i32::from(skill));
         p.update(0, &Default::default(), None)?;
         p.apply_local_notifications()?;
-        assert_eq!(p.weapon_sub_type(), kind as i32);
+        assert_eq!(p.getWeaponSubType(), kind as i32);
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
         assert_eq!(
             p.runtime
@@ -162,7 +162,7 @@ fn common_cancel_inputs(job: u8) -> Result<()> {
                     "{case}"
                 );
                 assert_eq!(
-                    p.runtime.skills.skills[&i32::from(skill)].enabled_for_state,
+                    p.runtime.skills.skills[&i32::from(skill)].IsCommandEnable(),
                     learned,
                     "{case}"
                 );
@@ -234,10 +234,10 @@ fn rising_windmill_inputs(job: u8) -> Result<()> {
                     p.update(now, &Default::default(), None)?;
                 }
                 assert!(
-                    !players[0].runtime.skills.skills[&3].enabled_for_state,
+                    !players[0].runtime.skills.skills[&3].IsCommandEnable(),
                     "{case}"
                 );
-                if players[1].runtime.skills.skills[&3].enabled_for_state {
+                if players[1].runtime.skills.skills[&3].IsCommandEnable() {
                     for (i, p) in players.iter_mut().enumerate() {
                         assert_eq!(p.runtime.action.state, CharacterState::Damage, "{case}");
                         let before = p.usage.mp.value;

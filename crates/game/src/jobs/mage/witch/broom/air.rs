@@ -1,4 +1,12 @@
 //! 738A70 掌握扫把的普通、飘浮、平飞、斜飞四种模式。三份 PTL 各自保留发射时钟。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::SetCurrentAttacknUpForce;
+use crate::global::motion::{GetVelocity, SetVelocity, SetZVelocity, SetZVelocityByHeight};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::state::{
+    AddSetStatePacketActiveObject, GetJumpDownStartFrame, GetJumpLandStartFrame,
+    GetJumpUpStartFrame,
+};
 use super::*;
 
 const SIDE: &str = "character/mage/effect/animation/equipbroom/airdashside1.ani";
@@ -47,7 +55,7 @@ impl Broom {
         r: &CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if !learned(r, 91) || self.layers.contains_key(SIDE) {
+        if !learned(r, BROOM_SKILL) || self.layers.contains_key(SIDE) {
             return Ok(());
         }
         self.combo_term =
@@ -59,7 +67,7 @@ impl Broom {
             self.clips.insert(p, EffectClip::load(a, p)?);
         }
         for p in [TRAIL, RISE, BURST] {
-            self.particles.insert(p, GraphicSource::load(a, p)?);
+            self.particles.insert(p, crate::global::particle::CreateParticleCreater(a, p)?);
         }
         Ok(())
     }
@@ -75,7 +83,7 @@ impl Broom {
         begin: bool,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let right = facing == MovementDirection::Right;
         if self.air.upward() {
             r.resources.stop_sound_group(26);
@@ -89,47 +97,48 @@ impl Broom {
         let prev = std::mem::replace(&mut self.air.mode, mode);
         if mode < 2 {
             if mode == 0 {
-                r.action.set_gravity(
+                r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,
                     &mut r.resources,
                 )?;
                 if prev == 3 {
-                    r.physics.set_velocity(2, 0.)?;
+                    SetZVelocity(&mut r.physics, 0.)?;
                 }
-                if r.action.state == CharacterState::Jump && prev != 0 {
+                if GetState(&r.action) == CharacterState::Jump && prev != 0 {
                     let body = r
                         .resources
                         .motions
                         .body_motion(ActionMotion::Jump, 0)
                         .context("missing jump motion")?;
-                    r.resources.motions.select_body(Some(body))?;
+                    r.resources.motions.setCurrentAnimation(Some(body))?;
                     let f = r.resources.jump_frames;
-                    let frame = if r.physics.axes[2].velocity > 0. {
-                        f.start.max(f.fall - 1)
+                    let frame = if GetVelocity(&r.physics, 2) > 0. {
+                        GetJumpUpStartFrame(f).max(GetJumpDownStartFrame(f) - 1)
                     } else {
-                        f.fall.max(f.landing - 1)
+                        GetJumpDownStartFrame(f).max(GetJumpLandStartFrame(f) - 1)
                     };
                     r.resources.motions.set_paused(false, now)?;
                     r.resources.motions.seek_frame(frame, now)?;
                 }
             } else {
-                if r.action.state == CharacterState::Jump {
+                if GetState(&r.action) == CharacterState::Jump {
                     basic::select_extra_motion(r, 32)?;
                 }
-                if r.action.state != CharacterState::JumpAttack || r.action.attack_index != 1 {
-                    r.action.set_gravity(
+                if GetState(&r.action) != CharacterState::JumpAttack || r.action.getAttackIndex() != 1 {
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         0,
                         &mut r.physics,
                         &mut r.resources,
                     )?;
-                    r.physics.set_velocity(2, value(r, m, 91, 1) as f32)?;
+                    let velocity = value(r, m, BROOM_SKILL, 1) as f32;
+                    SetZVelocity(&mut r.physics, velocity)?;
                 }
                 if begin {
                     self.air.float_count += 1;
-                    self.air.float_end = Some(now.wrapping_add(value(r, m, 91, 2)));
+                    self.air.float_end = Some(now.wrapping_add(value(r, m, BROOM_SKILL, 2)));
                 }
                 self.air.need_release = true;
             }
@@ -149,30 +158,30 @@ impl Broom {
         let side = mode == 2;
         self.air.dash_used |= side;
         basic::select_extra_motion(r, if side { 30 } else { 31 })?;
-        self.air.min = now.wrapping_add(value(r, m, 91, if side { 6 } else { 11 }));
-        self.air.max = now.wrapping_add(value(r, m, 91, if side { 7 } else { 12 }));
+        self.air.min = now.wrapping_add(value(r, m, BROOM_SKILL, if side { 6 } else { 11 }));
+        self.air.max = now.wrapping_add(value(r, m, BROOM_SKILL, if side { 7 } else { 12 }));
         let (x, z) = if side {
-            (value(r, m, 91, 4), 0.)
+            (value(r, m, BROOM_SKILL, 4), 0.)
         } else {
-            velocity(value(r, m, 91, 8), value(r, m, 91, 10))
+            velocity(value(r, m, BROOM_SKILL, 8), value(r, m, BROOM_SKILL, 10))
         };
-        let y = value(r, m, 91, if side { 5 } else { 9 });
+        let y = value(r, m, BROOM_SKILL, if side { 5 } else { 9 });
         axis(r, 0, [x; 2], false)?;
         axis(r, 1, [y; 2], true)?;
         r.action
-            .set_gravity(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
-        r.physics.set_velocity(2, z)?;
+            .SetZAccel(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
+        SetZVelocity(&mut r.physics, z)?;
         basic::directions(r, [facing, MovementDirection::Stopped])?;
         self.attach(r, fx, if side { SIDE } else { UP }, 1, [0, 0], None, true)?;
         let mut p = r.position();
         if side {
             p[2] += 42;
             for path in [SIDE2, SIDE3] {
-                w.effects.push(self.clips[path].independent(now, p, right)?);
+                w.effects.push(self.clips[path].CreateDrawOnlyObject(now, p, right)?);
             }
             r.resources.play("BROOM_CONTROL_DASH");
         } else {
-            w.effects.push(self.clips[UP2].independent(now, p, right)?);
+            w.effects.push(self.clips[UP2].CreateDrawOnlyObject(now, p, right)?);
             r.resources
                 .outputs
                 .push(ActionOutput::StatusLoop("BROOM_CONTROL_JUMP".into(), 26));
@@ -191,47 +200,52 @@ impl Broom {
         held: &BTreeSet<i32>,
         commands: CommonCommandMatches,
     ) -> Result<()> {
-        if !r.controlling || r.movement.pause_kind == PauseKind::Full {
+        if !IsMyControlObject(r) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let ready = broom(r, weapon);
-        if r.action.state == CharacterState::Running
+        if GetState(&r.action) == CharacterState::Running
             && commands.jump
             && ready
-            && !r.skills.skills[&91].command_blocked
+            && GetSkill(&r.skills, BROOM_SKILL).is_some_and(|s| !s.isSealFunction())
         {
-            r.queue
-                .request(CharacterState::Jump, vec![1, 0, 0, 3], 1, true, false);
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
+                CharacterState::Jump,
+                vec![1, 0, 0, 3],
+                1,
+                true,
+            );
             return Ok(());
         }
-        let jumping = r.action.state == CharacterState::Jump
+        let jumping = GetState(&r.action) == CharacterState::Jump
             && r.action.jump_phase == JumpPhase::Airborne
             && r.action.jump_mode == JumpMode::Normal;
-        if !jumping && r.action.state != CharacterState::JumpAttack {
+        if !jumping && GetState(&r.action) != CharacterState::JumpAttack {
             return Ok(());
         }
         let now = r.resources.now_ms;
         if jumping && ready && !self.air.dash_used && commands.dash.contains(&true) {
             self.mode(r, m, fx, w, 2, false)?;
-            self.notify(r, 91, [2]);
+            self.notify(r, BROOM_SKILL as u8, [2]);
         }
         if jumping
             && self.air.dashing()
             && now >= self.air.min
             && (!ready
-                || r.resources.input_directions[0] != r.resources.facing
+                || r.resources.input_directions[0] != GetDirection(&r.resources)
                 || now >= self.air.max)
         {
             self.mode(r, m, fx, w, 0, false)?;
-            self.notify(r, 91, [0]);
+            self.notify(r, BROOM_SKILL as u8, [0]);
         }
         if self.air.flew && !self.air.dashing() {
             let dir = r.resources.input_directions[0];
             let v = value(
                 r,
                 m,
-                91,
-                if dir == r.resources.facing {
+                BROOM_SKILL,
+                if dir == GetDirection(&r.resources) {
                     15
                 } else if dir == MovementDirection::Stopped {
                     14
@@ -239,9 +253,10 @@ impl Broom {
                     13
                 },
             );
-            r.physics.set_velocity(
+            SetVelocity(
+                &mut r.physics,
                 0,
-                if r.resources.facing == MovementDirection::Right {
+                if GetDirection(&r.resources) == MovementDirection::Right {
                     v
                 } else {
                     -v
@@ -257,18 +272,18 @@ impl Broom {
         if self.air.mode == 1 {
             if !within || !ready || !down {
                 self.mode(r, m, fx, w, 0, false)?;
-                self.notify(r, 91, [0]);
+                self.notify(r, BROOM_SKILL as u8, [0]);
             }
         } else if ready && down && r.action.air_turn_lock == 0 {
             let begin = !within;
             if (!begin && self.air.mode == 0)
                 || (begin
                     && !self.air.need_release
-                    && (self.air.mode != 0 || r.physics.axes[2].velocity <= 0.)
-                    && self.air.float_count < value(r, m, 91, 3))
+                    && (self.air.mode != 0 || GetVelocity(&r.physics, 2) <= 0.)
+                    && self.air.float_count < value(r, m, BROOM_SKILL, 3))
             {
                 self.mode(r, m, fx, w, 1, begin)?;
-                self.notify(r, 91, [1, u8::from(begin)]);
+                self.notify(r, BROOM_SKILL as u8, [1, u8::from(begin)]);
             }
         }
         if !ready || !commands.attack || r.action.jump_attack_count >= r.action.jump_attack_limit {
@@ -283,24 +298,24 @@ impl Broom {
                         .is_some_and(|(i, t)| i == 0 && now <= t.wrapping_add(self.combo_term)),
             )
         } else {
-            let index = r.action.attack_index as usize;
+            let index = r.action.getAttackIndex() as usize;
             if index > 1
                 || !r
                     .resources
                     .motions
                     .motion_snapshot()
-                    .is_some_and(|s| s.frame >= [4, 3][index])
+                    .is_some_and(|s| GetCurrentFrameIndex(&s) >= [4, 3][index])
             {
                 return Ok(());
             }
             1 - index
         };
-        r.queue.request(
+        AddSetStatePacketActiveObject(
+            &mut r.queue,
             CharacterState::JumpAttack,
             vec![next as i32],
             1,
             true,
-            false,
         );
         Ok(())
     }
@@ -332,13 +347,13 @@ impl Broom {
         }
         let active =
             powder::kind(r, weapon).is_some() && !crate::jobs::mage::battle_mage::teana::active(r);
-        match r.action.state {
+        match GetState(&r.action) {
             CharacterState::NormalAttack
                 if active
-                    && !(r.action.attack_index == 1
+                    && !(r.action.getAttackIndex() == 1
                         && crate::jobs::mage::finish_attack_enabled(r)) =>
             {
-                basic::select_extra_motion(r, 22 + r.action.attack_index as usize)?
+                basic::select_extra_motion(r, 22 + r.action.getAttackIndex() as usize)?
             }
             CharacterState::DashAttack if active => basic::select_extra_motion(r, 25)?,
             s if s.job::<MageState>() == Some(MageState::UpperSwing) && active => {
@@ -357,7 +372,7 @@ impl Broom {
                         ..Default::default()
                     };
                 }
-                r.action.jump_attack_limit = value(r, m, 91, 0);
+                r.action.jump_attack_limit = value(r, m, BROOM_SKILL, 0);
                 let mode = if args.get(3) == Some(&3) {
                     3
                 } else if self.air.mode == 1 {
@@ -389,37 +404,39 @@ impl Broom {
                 self.air.previous = Some((idx as usize, now));
                 let wav = r.resources.weapon_sound(1);
                 if idx == 0 {
-                    r.movement.set_rates(
+                    r.movement.SetStaticSpeedInfo(
                         [1, 3],
                         [1000; 2],
                         [1., 1.5],
                         &mut r.physics,
                         &mut r.resources,
                     )?;
-                    r.resources.motions.attack.lift_up = value(r, m, 91, 16);
+                    let power = value(r, m, BROOM_SKILL, 16);
+                    SetCurrentAttacknUpForce(&mut r.resources.motions.attack, power);
                 } else {
                     if !active {
                         basic::select_extra_motion(r, 21)?;
                     }
                     r.resources.install_attack_info(Some(self.attacks[&23]))?;
-                    r.action.set_gravity(
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         -1500,
                         &mut r.physics,
                         &mut r.resources,
                     )?;
-                    r.physics.set_vertical_distance_velocity(value(
+                    let height = value(
                         r,
                         m,
-                        91,
+                        BROOM_SKILL,
                         if flight { 17 } else { 18 },
-                    ))?;
+                    );
+                    SetZVelocityByHeight(&mut r.physics, height)?;
                     let mut pos = r.position();
                     pos[2] += 30;
-                    let mut burst = self.clips[DOUBLE].independent(
+                    let mut burst = self.clips[DOUBLE].CreateDrawOnlyObject(
                         now,
                         pos,
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                     )?;
                     burst.animation.set_flip_type(3);
                     w.effects.push(burst);
@@ -445,13 +462,13 @@ impl Broom {
         r: &CharacterRuntime,
         scene: &mut ParticleScene,
     ) -> Result<()> {
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let now = r.resources.now_ms;
         if let Some(pos) = self.air.burst.take() {
             let mut clock = scene.emitter(now);
             scene.emit_directed(&self.particles[BURST], &mut clock, pos, right, now, None)?;
         }
-        if !self.air.dashing() || r.action.state != CharacterState::Jump {
+        if !self.air.dashing() || GetState(&r.action) != CharacterState::Jump {
             return Ok(());
         }
         let (path, x, z) = if self.air.upward() {

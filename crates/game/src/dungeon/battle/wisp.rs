@@ -16,7 +16,7 @@ fn nearest<'a>(
     worlds
         .flat_map(|w| &w.instances)
         .filter(|o| o.wisp_light_source())
-        .map(|o| (object_distance(p, o.position()), o))
+        .map(|o| (crate::global::motion::GetDistanceObject(p, o.position(), false), o))
         .filter(|&(distance, _)| distance < 500)
         .min_by_key(|&(distance, _)| distance)
         .map(|(_, o)| o)

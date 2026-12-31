@@ -1,4 +1,5 @@
 //! 根据现有的地面碰撞规则划分角色能走到的区域，供散射结束时批量校正落点。
+use crate::global::motion::IsMovablePosCollisionObject;
 use super::{CNRDMap, CollisionFootprint};
 
 /// 仅在足迹跨越格边、虚拟移动区或被动对象边缘时通行结果才会变化。
@@ -61,7 +62,7 @@ impl CNRDMap {
                 continue;
             }
             actor.position = [xs[i], ys[j], 0];
-            if !self.can_place_character(&actor, 0, &[]) {
+            if !IsMovablePosCollisionObject(self, &actor, 0, &[]) {
                 continue;
             }
             connected[j * nx + i] = true;

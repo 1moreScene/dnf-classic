@@ -14,7 +14,7 @@ pub(super) fn is_device(o: &PassiveObject) -> bool {
 /// 51F058 只登记有当前受击框的物件。局部草丛另走 61C278。
 fn target_active(o: &PassiveObject) -> bool {
     !o.dead
-        && o.locally_controlled()
+        && o.isMyControlObject()
         && !o.local_grass()
         && o.map_target()
         && !o.damage_boxes().is_empty()
@@ -193,7 +193,7 @@ impl Battle {
         let (Some(source), Some(target)) = (source, target) else {
             return Ok(None);
         };
-        if target.locally_controlled() || sender == self.roster.local {
+        if target.isMyControlObject() || sender == self.roster.local {
             return Ok(Some(false));
         }
         let accepted = Pair {

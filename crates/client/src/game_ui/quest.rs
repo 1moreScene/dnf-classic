@@ -1,4 +1,5 @@
 //! NPC 的任务菜单、任务文本和提交。内容与服务端共用同一个 QST 索引。
+use crate::global::window::{SetEnableControl, SetVisibleControl};
 use super::{GameUi, WindowKind};
 use crate::{
     assets::Assets,
@@ -967,7 +968,7 @@ impl GameUi {
         }
         // 107 已经 begin_modal，只有本页的奖励可以提交悬停说明。
         scene.items.window = Some(self.item_info.clone());
-        scene.set_visible(body, false)?;
+        SetVisibleControl(scene, body, false)?;
         const UI: &str = "interface/npc_dialog_ui.img";
         layout::image(
             scene,
@@ -1255,7 +1256,7 @@ impl GameUi {
                 start,
             )?;
             if max == 0 {
-                scene.set_disabled(scene.find("game-window:quest-info:scroll")?, true)?;
+                SetEnableControl(scene, scene.find("game-window:quest-info:scroll")?, false)?;
             }
         }
         for (i, line) in lines.iter().skip(start).take(visible).enumerate() {
@@ -1324,13 +1325,13 @@ impl GameUi {
             key
         };
         let action = layout::numbered_button(scene, assets, font, key, id, [x + 57, y + 238], 12)?;
-        scene.set_disabled(
+        SetEnableControl(
+            scene,
             action,
-            self.quest.pending
+            !(self.quest.pending
                 || (manual.is_some() && self.quest.in_dungeon)
                 || (manual.is_some() && !active && !self.manual_can_accept(q.id))
-                || (active && !finish && !self.may_give_up(q.id)),
-        )?;
+                || (active && !finish && !self.may_give_up(q.id))))?;
         layout::numbered_button(
             scene,
             assets,

@@ -1,4 +1,6 @@
 //! 610710 的 22273、22274 和 22275…22277。定点子弹没有运动块，刀刃的两次飞行各有一份 PTL。
+use crate::global::animation::SetfRotateAngle;
+use crate::global::motion::GetUniformVelocity;
 use super::*;
 use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
 
@@ -96,10 +98,8 @@ impl Flight {
                     let n =
                         crate::random::next_time_random(None, &mut random, &mut || o.last as u32)
                             % 100;
-                    let angle = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                        -10., 10., n as i32, 99,
-                    ));
-                    (angle as f64).to_radians() as f32
+                    let angle = GetUniformVelocity(-10., 10., n as i32, 99);
+                    crate::global::math::ToRadian(angle as f64) as f32
                 })
                 .collect();
             self.trail = Some(std::cell::RefCell::new(
@@ -170,7 +170,7 @@ impl PassiveObject {
         }
         // 685755、685976、685E76 的 Y 取受体 +9C，指定追击登记仍保存三轴接触中心。
         let mut fx =
-            hit.independent(now, [point[0], t.position[1], point[2]], self.motion.right)?;
+            hit.CreateDrawOnlyObject(now, [point[0], t.position[1], point[2]], self.motion.right)?;
         // 6148B9、6148F5、614931 → 602A80 → 5EBA30。三种枪口共用一个类型，+87C 对应 0、1、2。
         match self.definition.index {
             22273 | 22274 => {
@@ -179,8 +179,10 @@ impl PassiveObject {
                     let n =
                         crate::random::next_time_random(None, &mut f.visual, &mut || now as u32)
                             % 100;
-                    fx.animation.rotation =
-                        crate::random::interpolate_range(-0.8, 0.8, n as i32, 99) as f32;
+                    SetfRotateAngle(
+                        &mut fx.animation,
+                        crate::random::interpolate_range(-0.8, 0.8, n as i32, 99) as f32,
+                    );
                 }
             }
             22276 => {
@@ -192,11 +194,13 @@ impl PassiveObject {
                 {
                     let pos = self.position();
                     let src = owner.candidate.position;
-                    fx.animation.rotation =
-                        f64::from(pos[2] - src[2]).atan2(f64::from(pos[0] - src[0])) as f32;
+                    SetfRotateAngle(
+                        &mut fx.animation,
+                        crate::global::math::Atan2(f64::from(pos[2] - src[2]), f64::from(pos[0] - src[0])) as f32,
+                    );
                 }
             }
-            22277 => fx.animation.rotation = -std::f32::consts::FRAC_PI_4,
+            22277 => SetfRotateAngle(&mut fx.animation, -std::f32::consts::FRAC_PI_4),
             _ => {}
         }
         self.contact_effects.push(fx);
@@ -239,9 +243,7 @@ impl PassiveObject {
         }
         // D83114+14 → 684D60…684E05 的 AD79D0 同时作用于主体及其 ETC 0，追击物件没有此覆盖。
         if b.delay.is_none() {
-            let alpha = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                0., 255., remaining, 100,
-            ));
+            let alpha = GetUniformVelocity(0., 255., remaining, 100);
             self.motion.alpha = alpha as f32 / 255.;
         }
         for (&id, hit) in &mut f.hits {

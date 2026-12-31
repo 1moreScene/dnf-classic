@@ -1,4 +1,5 @@
 //! 6003B0 的 22238。未满蓄使用自身判交，满蓄 +268、+288、+194 共用一次 600460。
+use crate::global::animation::SetfRotateAngle;
 use super::*;
 use dnf_protocol::peer::StationaryObjectPacket;
 
@@ -36,7 +37,7 @@ impl PassiveObject {
             self.attack.as_mut().context("CannonBall ATK")?.damage_bonus = bonus;
             if let Some(clock) = &mut self.animation {
                 let [yaw, pitch, _] = self.motion.spawn.rotation;
-                clock.rotation = crate::particle::screen_rotation([yaw, pitch]);
+                SetfRotateAngle(clock, crate::particle::screen_rotation([yaw, pitch]));
             }
             self.scale_motion(f32::from(scale) * 0.01)?;
             None
@@ -100,7 +101,7 @@ impl ObjectWorld {
         }
         for (def, p, bytes) in children {
             if self.permits_creation(p.owner.map(Key::Character), def.index) {
-                self.spawn_skill_stationary(def, p, bytes.to_vec(), now, true)?;
+                crate::global::projectile::SendCreatePassiveObjectPacketPos(self, def, p, bytes.to_vec(), now, true)?;
             }
         }
         Ok(())
@@ -141,7 +142,7 @@ impl ObjectWorld {
                 direction: p.direction,
                 data: [],
             };
-            self.spawn_skill_stationary(def, head, p.data.to_vec(), now, false)?;
+            crate::global::projectile::SendCreatePassiveObjectPacketPos(self, def, head, p.data.to_vec(), now, false)?;
             return Ok(true);
         }
         Ok(false)

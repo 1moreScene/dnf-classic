@@ -1,4 +1,6 @@
 //! CNSzakSkeleton 的 7D7CC0、7D7E50、7DB090。模式 22 与可同步的动作 19 分开。
+use crate::global::animation::IsEnd;
+use crate::global::object::{GetDirection, GetState};
 use super::*;
 use crate::action::Key;
 
@@ -51,9 +53,9 @@ impl Monster {
                 .map(|p| {
                     (
                         p.runtime.position(),
-                        p.runtime.action.state.native_code(),
+                        GetState(&p.runtime.action).native_code(),
                         true,
-                        p.runtime.resources.facing == MovementDirection::Right,
+                        GetDirection(&p.runtime.resources) == MovementDirection::Right,
                     )
                 }),
             Key::Monster(id) => party
@@ -77,7 +79,7 @@ impl Monster {
             return Ok(());
         };
         if self.szak_guarding() {
-            let mode = if self.animation.finished {
+            let mode = if IsEnd(&self.animation) {
                 Some(13)
             } else if !self.native_ai_mode_due(now) {
                 None
@@ -101,7 +103,7 @@ impl Monster {
             && self.native_ai_mode.mode != 22
             && let Some((position, state, character)) = target
             && (matches!(state, 7 | 8) || character && state == 12)
-            && object_distance(self.position(), position) < 100
+            && crate::global::motion::GetDistanceObject(self.position(), position, false) < 100
             && ((roll() % 100) as i32) < enter
         {
             self.change_native_ai_mode(22, now)?;

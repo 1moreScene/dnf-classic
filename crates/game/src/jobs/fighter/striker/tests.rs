@@ -101,9 +101,9 @@ fn fighter_striker_shortcuts() -> Result<()> {
         press(&mut a, id, 10)?;
         assert_eq!(a.runtime.action.state.job::<State>(), Some(state), "{id}");
         assert!(a.usage.mp.value < mp);
-        assert!(a.runtime.skills.skills[&id].is_in_cool_time(10));
+        assert!(a.runtime.skills.skills[&id].isInCoolTime(10));
         let m = &a.runtime.resources.motions;
-        assert_eq!(m.current().unwrap().0.index, motion);
+        assert_eq!(m.getCurrentAnimation().unwrap().0.index, motion);
         assert_eq!(m.attack.damage_bonus, bonus);
         if id == 1 {
             for (d, expected) in [(0, 373), (25, 351), (50, 330), (100, 330)] {
@@ -437,7 +437,7 @@ fn fighter_striker_weapons() -> Result<()> {
         let before = a.runtime.movement.animation_rate;
         let started = a.runtime.resources.state_started_ms;
         a.change_weapon(&pvf, &doc, eq.weapon_index()?)?;
-        assert_eq!(a.weapon_sub_type(), kind);
+        assert_eq!(a.getWeaponSubType(), kind);
         a.runtime.attributes = a.runtime.growth_attributes(&pvf, 60, 2)?;
         eq.install_modifiers(&mut a.skill_environment.modifier);
         a.install_skills_with_equipment(
@@ -580,7 +580,7 @@ fn fighter_striker_forced_skills() -> Result<()> {
                     "技能 {id} 追击 {chase} 强制 {learned}"
                 );
                 assert_eq!(a.usage.mp.value < mp, learned);
-                assert_eq!(a.runtime.skills.skills[&id].is_in_cool_time(10), learned);
+                assert_eq!(a.runtime.skills.skills[&id].isInCoolTime(10), learned);
             }
         }
     }
@@ -646,7 +646,7 @@ fn fighter_striker_commands() -> Result<()> {
             Some(state),
             "技能 {id}"
         );
-        assert!(a.runtime.skills.skills[&id].is_in_cool_time(time));
+        assert!(a.runtime.skills.skills[&id].isInCoolTime(time));
         assert!(before > a.usage.mp.value);
     }
     Ok(())

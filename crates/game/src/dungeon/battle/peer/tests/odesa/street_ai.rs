@@ -45,7 +45,7 @@ fn street_contact(
         hit_integer: 0,
         ..Default::default()
     };
-    let packet = hit::contact_packet(
+    let packet = crate::global::network::SendHitObjectPacket(
         p,
         [0x111, 11],
         m.identity(),

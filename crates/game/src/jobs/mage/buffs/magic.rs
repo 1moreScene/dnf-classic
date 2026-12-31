@@ -1,8 +1,10 @@
 //! 750877、751FF8。目标施法的恢复队列和范围施法的双标识表。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData};
 use super::*;
 use crate::character::{
     casting::Casting,
-    equipment_effects::{Restore, object_distance},
+    equipment_effects::Restore,
     movement::MovementDirection,
     state::CastingPhase,
 };
@@ -23,17 +25,13 @@ impl Dispel {
     /// 7398C7..739979 三项速度共同计时，每个目标独立拥有解除上限。
     fn new(targets: Vec<[u16; 2]>, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Self {
         let s = &r.skills.skills[&28];
-        let mut value = |i| s.level_data(i, s.level, Some(m));
+        let mut value = |i| GetLevelData(s, i, s.level, Some(m));
         Self {
             targets,
             limit: value(1),
             boost: [2, 3, 4].map(&mut value),
             slow: (5..=7)
-                .map(|i| ChangeStatus {
-                    kind: i + 5,
-                    value: -value(i) as f32,
-                    percent: false,
-                })
+                .map(|i| crate::global::status::CreateChangeStatus(i + 5, false, -value(i) as f32))
                 .collect(),
             duration: value(8),
         }
@@ -45,11 +43,11 @@ impl Dispel {
         }
         let count = count.min(self.limit);
         let changes = (0..2)
-            .map(|i| ChangeStatus {
-                kind: i as i32,
-                value: self.boost[i].wrapping_mul(count) as f32,
-                percent: false,
-            })
+            .map(|i| crate::global::status::CreateChangeStatus(
+                i as i32,
+                false,
+                self.boost[i].wrapping_mul(count) as f32,
+            ))
             .collect();
         // 739AC5 每次成功都新建附加，739BCA 的类别为 0，FD63D8[0] 不限制份数。
         r.common_skills
@@ -78,7 +76,11 @@ impl Buffs {
     /// 5A1E60 固定施法者本人。不向未学技能表中写入临时等级。
     pub(in crate::jobs) fn equipment_book(&mut self,pvf:&dnf_pvf::Archive,r:&mut CharacterRuntime,m:&mut SkillModifierChain,s:&crate::skill::CNRDSkill,level:i32)->Result<()> {
         self.load_book(pvf)?;
-        self.book_values(r,r.network_identity,[0,1,2,3].map(|i|s.level_data(i,level,Some(m))))
+        self.book_values(
+            r,
+            r.network_identity,
+            [0, 1, 2, 3].map(|i| GetLevelData(s, i, level, Some(m))),
+        )
     }
     /// 75209D 第一份恢复指向所选目标。智力增益始终有施法者一份，选中队友再给队友一份。
     fn book(
@@ -95,10 +97,10 @@ impl Buffs {
                 .find(|(id, _)| i32::from(id[1]) == *object)
                 .context("missing book target")?;
             let s = &r.skills.skills[&41];
-            let need = s.static_data(1, Some(m));
+            let need = GetIntData(s, 1, Some(m));
             ensure!(
                 r.skills.skills.get(&86).is_some_and(|v| v.level >= need)
-                    && object_distance(r.position(), *pos) < s.static_data(2, Some(m)) / 2,
+                    && crate::global::motion::GetDistanceObject(r.position(), *pos, false) < crate::global::skill::GetIntData(s, 2, Some(m)) / 2,
                 "invalid book target"
             );
             Some(*id)
@@ -106,17 +108,13 @@ impl Buffs {
             r.network_identity
         };
         let s = &r.skills.skills[&41];
-        let values=[0,1,2,3].map(|i|s.level_data(i,s.level,Some(m)));
-        self.book_values(r,target,values)
+        let values = [0, 1, 2, 3].map(|i| GetLevelData(s, i, s.level, Some(m)));
+        self.book_values(r, target, values)
     }
     /// 75209D 后半段统一挂接智力、恢复和图标。
     fn book_values(&self,r:&mut CharacterRuntime,target:Option<[u16;2]>,[time,mp,duration,intelligence]:[i32;4])->Result<()> {
         let now=r.resources.now_ms;
-        let changes = vec![ChangeStatus {
-            kind: 1,
-            value: intelligence as f32,
-            percent: false,
-        }];
+        let changes = vec![crate::global::status::CreateChangeStatus(1, false, intelligence as f32)];
         let restore = Restore::new(false, false, mp, 0, time, now);
         let clips = self.book_clips.as_ref().context("missing book layers")?;
         let layer = |clip: &EffectClip| -> Result<_> {
@@ -190,22 +188,22 @@ impl Buffs {
             (28, CastingPhase::Casting) => {
                 self.hide(fx, "disenchantcast1");
                 let s = &r.skills.skills[&28];
-                let diameter = s.level_data(0, s.level, Some(m));
+                let diameter = GetLevelData(s, 0, s.level, Some(m));
                 let (cast, areas) = self
                     .dispel_clips
                     .as_ref()
                     .context("missing disenchant layers")?;
-                let right = r.resources.facing == MovementDirection::Right;
+                let right = GetDirection(&r.resources) == MovementDirection::Right;
                 world
                     .effects
-                    .push(cast.independent(now, r.position(), right)?);
+                    .push(cast.CreateDrawOnlyObject(now, r.position(), right)?);
                 for clip in areas {
-                    let mut e = clip.independent(now, r.position(), right)?;
-                    e.animation.image_rate = Some([diameter as f32 * (1. / 530.); 2]);
+                    let mut e = clip.CreateDrawOnlyObject(now, r.position(), right)?;
+                    e.animation.setImageRate([diameter as f32 * (1. / 530.); 2]);
                     world.effects.push(e);
                 }
-                self.awaiting = !r.controlling;
-                if r.controlling
+                self.awaiting = !IsMyControlObject(r);
+                if IsMyControlObject(r)
                     && let Some(identity) = r.network_identity
                 {
                     let targets = world.collect_area(
@@ -236,7 +234,7 @@ impl Buffs {
         p: SkillTargetPacket,
     ) -> Result<bool> {
         if !self.awaiting
-            || r.controlling
+            || IsMyControlObject(r)
             || r.network_identity != Some(p.identity)
             || p.skill != 28
         {

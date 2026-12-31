@@ -1,4 +1,8 @@
 //! UI 控件工厂、生命周期和公开操作接口；控件绘制及输入均复用公共机制。
+use dnf_game::global::animation::{
+    AnimationSetPause, CreateAnimation, GetAniFrameNumber, GetAnimationFrameIndex, IsEnd,
+    ProcAnimation, Rewind, SetAnimationCurrentTimeByFrame,
+};
 #[cfg(test)]
 #[path="scene_darksteel_tests.rs"]
 mod darksteel_tests;
@@ -19,6 +23,19 @@ use serde::Serialize;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct ControlId(pub(crate) usize);
 impl ControlId {
+    /// A564 控件只比较当前命中的编号。场景负责可见、启用、模态范围与逆绘制顺序。
+    #[allow(non_snake_case)]
+    pub(crate) fn IsOver(self, scene: &Scene) -> bool {
+        scene.hit().is_some_and(|(index, _)| self.0 == index)
+    }
+
+    /// A576 当前拖动捕获可持续到指针移出，不能用悬停或按住状态推断。
+    #[allow(non_snake_case)]
+    pub(crate) fn IsDrag(self, scene: &Scene) -> bool {
+        scene.drag.is_some_and(|(index, _, _)| self.0 == index)
+    }
+
+
     /// 返回当前场景内的稳定序号；销毁后的序号不复用。
     pub fn index(self) -> usize {
         self.0
@@ -121,6 +138,39 @@ pub struct State {
     pub animation: Option<Playback>,
     pub time: [i32; 3],
 }
+#[allow(non_snake_case)]
+impl State {
+    /// A572 BC9966 读取控件自身的可见位。窗口层次和模态门另由场景判断。
+    pub(crate) fn IsVisible(&self) -> bool {
+        self.visible
+    }
+
+    /// A573 BC9970 取正向启用位，沿用现有序列化的禁用字段。
+    pub(crate) fn IsEnable(&self) -> bool {
+        !self.disabled
+    }
+
+    /// A581 551620 只写可见位。场景先处理页签归属和隐藏时的输入取消。
+    fn SetVisible(&mut self, visible: bool) {
+        self.visible = visible;
+    }
+
+    /// A582 BC9520 启用极性在控件内部换算，场景保留禁用时释放焦点的顺序。
+    fn SetEnable(&mut self, enabled: bool) {
+        self.disabled = !enabled;
+    }
+
+    /// A583 BC99C8 读取布局更新后的控件横坐标，不叠加滚动区局部偏移。
+    pub(crate) fn GetXPos(&self) -> i32 {
+        self.position[0]
+    }
+
+    /// A584 BC99D4 读取控件纵坐标，命中时由请求方叠加子区域偏移。
+    pub(crate) fn GetYPos(&self) -> i32 {
+        self.position[1]
+    }
+}
+
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Action {
@@ -436,7 +486,7 @@ impl Scene {
     pub fn cursor_owns_pointer(&self) -> bool {
         (self.cursor.is_some() || self.fullscreen_cutscene)
             && self.window_focused
-            && self.pointer.is_some()
+            && crate::global::window::IsMousePtInWindowRect(self.pointer)
     }
     /// 页面切换仍保留平台指针位置与焦点；仅同一场景的指针对象续接按键和空闲状态。
     pub fn inherit_pointer_input(&mut self, previous: &Self) {
@@ -894,7 +944,7 @@ impl Scene {
         if self.pressed.is_some_and(|p| p.0 == index) {
             self.pressed = None;
         }
-        if self.drag.is_some_and(|p| p.0 == index) {
+        if ControlId(index).IsDrag(self) {
             self.drag = None;
         }
         if self.open_combo == Some(index) {
@@ -910,7 +960,7 @@ impl Scene {
         if !value {
             self.cancel_control_input(id.0);
         }
-        self.states[id.0].visible = value;
+        self.states[id.0].SetVisible(value);
         Ok(())
     }
     /// 修改可用性；禁用控件同时退出输入状态。
@@ -919,7 +969,7 @@ impl Scene {
         if value {
             self.cancel_control_input(id.0);
         }
-        self.states[id.0].disabled = value;
+        self.states[id.0].SetEnable(!value);
         Ok(())
     }
     /// 修改位置，子元素及命中区域在下一帧统一更新。
@@ -1159,12 +1209,12 @@ impl Scene {
     pub fn play_animation(&mut self, id: ControlId, playing: bool, restart: bool) -> Result<()> {
         self.id(id.0)?;
         if let Some(clock) = self.game_players.get_mut(&id.0) {
-            let finished = !restart && clock.finished;
+            let finished = !restart && IsEnd(clock);
             if restart {
-                clock.restart(self.elapsed_ms as i32)?;
+                Rewind(clock, self.elapsed_ms as i32)?;
             }
-            let entered = clock.set_paused(!playing, self.elapsed_ms as i32)?;
-            let newly_finished = !finished && clock.finished;
+            let entered = AnimationSetPause(clock, !playing, self.elapsed_ms as i32)?;
+            let newly_finished = !finished && IsEnd(clock);
             return self.apply_game_animation(id.0, entered, newly_finished);
         }
         let p = self.players[id.0]
@@ -1182,10 +1232,14 @@ impl Scene {
         self.id(id.0)?;
         if let Some(clock) = self.game_players.get_mut(&id.0) {
             ensure!(frame < clock.clip.frames.len(), "ANI seek out of range");
-            let mut entered = clock.seek_to_frame(i32::try_from(frame)?, self.elapsed_ms as i32)?;
+            let mut entered = SetAnimationCurrentTimeByFrame(
+                clock,
+                i32::try_from(frame)?,
+                self.elapsed_ms as i32,
+            )?;
             // 原定位后由当前帧检查选择实际帧；暂停中的定位可能已经完成这次选择。
-            entered.extend(clock.advance(self.elapsed_ms as i32)?);
-            let newly_finished = clock.finished;
+            entered.extend(ProcAnimation(clock, self.elapsed_ms as i32)?);
+            let newly_finished = IsEnd(clock);
             return self.apply_game_animation(id.0, entered, newly_finished);
         }
         let p = self.players[id.0]
@@ -1206,10 +1260,7 @@ impl Scene {
         let Parameters::Animation { path } = &self.specs[id.0] else {
             anyhow::bail!("control is not animation");
         };
-        let clock = dnf_game::animation::CNRDAnimation::new(
-            assets.game_animation(path)?,
-            self.elapsed_ms as i32,
-        )?;
+        let clock = CreateAnimation(assets.game_animation(path)?, self.elapsed_ms as i32)?;
         self.synced_animations.remove(&id.0);
         self.game_players.insert(id.0, clock);
         if mirrored {
@@ -1227,7 +1278,7 @@ impl Scene {
     /// ADE170 对一组角色图层设定同一播放速度，保留时间轴和局部循环状态。
     pub(crate) fn set_game_speed(&mut self, id: ControlId, percent: f32) -> Result<()> {
         let clock = self.game_players.get_mut(&id.0).context("missing game animation")?;
-        let entered = clock.change_speed(percent, self.elapsed_ms as i32)?;
+        let entered = clock.setSpeedRate(percent, self.elapsed_ms as i32)?;
         self.apply_game_animation(id.0, entered, false)
     }
 
@@ -1244,7 +1295,7 @@ impl Scene {
         self.id(id.0)?;
         let player = self.players[id.0].as_ref().context("control is not animation")?;
         let count = player.clip.frames.len();
-        if count == 0 || count == clock.clip.frames.len() {
+        if count == 0 || count == GetAniFrameNumber(clock) {
             return self.sync_game_layer(id, clock, mirrored, scale);
         }
         let Parameters::Animation { path } = &self.specs[id.0] else {
@@ -1263,10 +1314,19 @@ impl Scene {
         scale: f32,
     ) -> Result<()> {
         self.id(id.0)?;
-        let player=self.players[id.0].as_ref().context("control is not animation")?;
-        if player.clip.frames.get(clock.frame.unwrap_or(0)).is_none() {
-            self.empty_game_layers.entry(id.0).or_insert(self.states[id.0].visible);
-            self.states[id.0].visible=false;
+        let player = self.players[id.0]
+            .as_ref()
+            .context("control is not animation")?;
+        if player
+            .clip
+            .frames
+            .get(GetAnimationFrameIndex(clock).unwrap_or(0))
+            .is_none()
+        {
+            self.empty_game_layers
+                .entry(id.0)
+                .or_insert(self.states[id.0].IsVisible());
+            self.states[id.0].SetVisible(false);
             self.game_players.remove(&id.0);
             self.synced_animations.insert(id.0);
             return Ok(());
@@ -1292,7 +1352,7 @@ impl Scene {
             self.states[id.0].animation_rgb=Some(rgb.map(Some));
         }
         if let Some(visible)=self.empty_game_layers.remove(&id.0) {
-            self.states[id.0].visible=visible;
+            self.states[id.0].SetVisible(visible);
         }
         self.states[id.0].animation = Some(player.state.clone());
         self.game_players.remove(&id.0);
@@ -1351,9 +1411,9 @@ impl Scene {
                 .game_players
                 .get_mut(&index)
                 .expect("game animation registered");
-            let finished = clock.finished;
-            let entered = clock.advance(self.elapsed_ms as i32)?;
-            let newly_finished = !finished && clock.finished;
+            let finished = IsEnd(clock);
+            let entered = ProcAnimation(clock, self.elapsed_ms as i32)?;
+            let newly_finished = !finished && IsEnd(clock);
             self.apply_game_animation(index, entered, newly_finished)?;
         }
         Ok(())
@@ -1481,11 +1541,11 @@ impl Scene {
                     .and_then(|(key, _)| previous.appearance_groups.get(key))
                     .and_then(|(id, _)| previous.game_players.get(id));
                 let now = self.elapsed_ms as i32;
-                clock.restart(now)?;
+                Rewind(clock, now)?;
                 if let Some(body) = body {
                     let elapsed = body.frame_start_ms.wrapping_add(body.frame_elapsed_ms());
                     clock.seek_elapsed(elapsed, now)?;
-                    clock.advance(now)?;
+                    ProcAnimation(clock, now)?;
                     // 立即更新本次绘制，跳过定位途中已经过去的音效和帧通知。
                     self.apply_game_animation(index, Vec::new(), false)?;
                 }
@@ -1612,7 +1672,7 @@ fn inherit_reordered_animation_instances() -> Result<()> {
     }
     old.destroy(ControlId(0))?;
     old.use_game_animation(ControlId(1), &mut assets, false)?;
-    let clock = dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?, 0)?;
+    let clock = CreateAnimation(assets.game_animation(path)?, 0)?;
     old.sync_game_animation(ControlId(4), &clock, false, 1.)?;
     let mut next = build(&mut assets, &["b", "a", "a", "a", "a"])?;
     next.sync_game_animation(ControlId(1), &clock, false, 1.)?;
@@ -1630,18 +1690,34 @@ fn inherit_reordered_animation_instances() -> Result<()> {
 /// AD8BD0的显式附层帧越界只隐藏该层；真实主体时钟的越界仍报错，防止掩盖错误来源。
 #[cfg(test)]
 #[test]
-fn noirpera_fighter_equipment_missing_layer_frame()->Result<()> {
-    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
-    let mut assets=Assets::open(&root)?;
-    let path=crate::dungeon::pvp::COUNT_PATH;
-    let mut scene=Scene::from_document("native-equipment-frame",Document {encoding:"utf-8-bom",
-        controls:vec![Control::new("layer",[0,0],Parameters::Animation {path:path.into()})?]},&mut assets)?;
-    let player=scene.players[0].as_mut().unwrap();
-    std::sync::Arc::make_mut(&mut player.clip).frames.truncate(1);
-    let mut clock=dnf_game::animation::CNRDAnimation::new(assets.game_animation(path)?,0)?;
-    clock.frame=Some(1);
-    assert!(scene.sync_game_animation(ControlId(0),&clock,false,1.).is_err());
-    scene.sync_game_layer(ControlId(0),&clock,false,1.)?;
+fn noirpera_fighter_equipment_missing_layer_frame() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut assets = Assets::open(&root)?;
+    let path = crate::dungeon::pvp::COUNT_PATH;
+    let mut scene = Scene::from_document(
+        "native-equipment-frame",
+        Document {
+            encoding: "utf-8-bom",
+            controls: vec![Control::new(
+                "layer",
+                [0, 0],
+                Parameters::Animation { path: path.into() },
+            )?],
+        },
+        &mut assets,
+    )?;
+    let player = scene.players[0].as_mut().unwrap();
+    std::sync::Arc::make_mut(&mut player.clip)
+        .frames
+        .truncate(1);
+    let mut clock = CreateAnimation(assets.game_animation(path)?, 0)?;
+    clock.frame = Some(1);
+    assert!(
+        scene
+            .sync_game_animation(ControlId(0), &clock, false, 1.)
+            .is_err()
+    );
+    scene.sync_game_layer(ControlId(0), &clock, false, 1.)?;
     assert!(!scene.states[0].visible);
     let mut font=Font::new(assets.font()?)?;
     let mut canvas=Canvas::new(32,32)?;
@@ -1655,3 +1731,7 @@ fn noirpera_fighter_equipment_missing_layer_frame()->Result<()> {
     assert!(scene.states[0].visible);
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "scene_members_test.rs"]
+mod members_test;

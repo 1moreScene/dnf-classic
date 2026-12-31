@@ -4,6 +4,10 @@ use dnf_pvf::attack::{AttackDocument, AttackValue};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
+#[cfg(test)]
+#[path = "attack_test.rs"]
+mod members_test;
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct AttackActiveStatus {
     pub status: i32,
@@ -121,6 +125,32 @@ fn install_enum(destination: &mut i32, text: &str, values: &[&str]) {
     }
 }
 impl AttackInfo {
+    /// 899A30 的火、水、暗、光之后是无属性编号。
+    pub(crate) const NO_ELEMENT: i32 = 4;
+
+    /// A331 只改当前 ATK 的攻击种类。武器、伤害反应和元素位分别由各自字段控制。
+    #[allow(non_snake_case)]
+    pub(crate) fn setAttackType(&mut self, value: i32) {
+        self.attack_type = value;
+    }
+
+    /// A332 472480 只投影四个有效属性，936650 的无属性要求四者全部缺失。
+    #[allow(non_snake_case)]
+    pub(crate) fn isValidElement(&self, element: i32) -> bool {
+        if element == Self::NO_ELEMENT {
+            self.elemental_properties.range(0..Self::NO_ELEMENT).next().is_none()
+        } else {
+            (0..Self::NO_ELEMENT).contains(&element) && self.elemental_properties.contains(&element)
+        }
+    }
+
+    /// A334 按 85852B 的完整替换顺序清空再写入。装备附加元素和脚本逐项装填保留并集。
+    #[allow(non_snake_case)]
+    pub(crate) fn setElement(&mut self, element: i32) {
+        self.elemental_properties.clear();
+        self.elemental_properties.insert(element);
+    }
+
     /// 4700D0 检查 +1C、+00 和 +08。4FD2C0 未通过时返回零伤害，仍可产生受击动作。
     pub fn has_damage(&self) -> bool {
         self.weapon_damage_apply || self.damage > 0. || self.absolute_damage > 0
@@ -227,7 +257,7 @@ impl AttackInfo {
                 }
                 ("[elemental property]", AttackValue::Text(value)) => {
                     let element = dnf_pvf::attack::elemental_property(value);
-                    if element != 4 {
+                    if element != Self::NO_ELEMENT {
                         result.elemental_properties.insert(element);
                     } else {
                         result.elemental_properties.clear();
@@ -293,8 +323,8 @@ impl AttackInfo {
                         "[no blood]" => result.blood = false,
                         _ => {}
                     }
-                    result.hit_integer = value.integer;
-                    result.hit_scale = value.scale;
+                    crate::global::attack::SetCurrentAttackeHitStunTime(&mut result, value.integer);
+                    crate::global::attack::SetAttackInfoHitDelayRateDamager(&mut result, value.scale);
                 }
                 ("[hit direction]", AttackValue::Text(value)) => install_enum(
                     &mut result.hit_direction,

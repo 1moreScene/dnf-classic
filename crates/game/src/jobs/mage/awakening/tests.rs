@@ -165,8 +165,8 @@ fn mage_elementalist_awakening_input_and_room() -> Result<()> {
                     .casting
                     .with_context(|| format!("未发动 74，指令 {command}"))?;
                 assert_eq!(cast.skill, 74);
-                assert_eq!(cast.release_ms(), -1);
-                release_at = Some(now + cast.preparation_ms());
+                assert_eq!(cast.getThrowShootTime(), -1);
+                release_at = Some(now + cast.getThrowChargeTime());
                 assert!(!p.runtime.skill_effects.ungrabbable);
             }
         }
@@ -174,7 +174,7 @@ fn mage_elementalist_awakening_input_and_room() -> Result<()> {
         assert!(p.runtime.skill_effects.ungrabbable);
         assert!(p.camera_position()[0] > p.runtime.position()[0]);
         assert!(p.effects.mono_layer.is_some());
-        assert!(p.runtime.skills.skills[&74].is_in_cool_time(2500));
+        assert!(p.runtime.skills.skills[&74].isInCoolTime(2500));
         p.leave_room_objects(2500)?;
         assert!(p.runtime.casting.is_none() && p.effects.mono_layer.is_none());
         assert!(p.runtime.cursor_effects().next().is_none());

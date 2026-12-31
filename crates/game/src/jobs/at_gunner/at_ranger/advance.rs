@@ -1,4 +1,14 @@
 //! 71FE90…720EB0 处理双方可见的帧事件，7271D8…72828B 的状态提交仅由控制方执行。
+use crate::global::animation::{
+    GetCurrentAnimation, GetCurrentFrameIndex, IsEnd, ProcAnimation, Rewind, SetEnumDrawLayer,
+    SetfRotateAngle,
+};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::effects::flashScreen;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, GetZPos, IsMyControlObject};
+use crate::global::skill::GetIntData;
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 
 impl TwinGunblade {
@@ -45,15 +55,10 @@ impl TwinGunblade {
     fn finish_limit(&mut self, r: &Runtime, m: &mut SkillModifierChain) -> i32 {
         let s = &r.skills.skills[&ID];
         let rate = self.presses.integer(r.resources.now_ms, 1000.);
-        let total = s.static_data(13, Some(m)) * 1000;
-        let from = s.static_data(14, Some(m));
-        let to = s.static_data(15, Some(m));
-        crate::numeric::truncate_i32(crate::random::interpolate_range(
-            from as f32,
-            to as f32,
-            rate,
-            total,
-        ))
+        let total = GetIntData(s, 13, Some(m)) * 1000;
+        let from = GetIntData(s, 14, Some(m));
+        let to = GetIntData(s, 15, Some(m));
+        GetUniformVelocity(from as f32, to as f32, rate, total)
     }
 
     /// 动作结束复用角色状态队列。低优先级退出不得覆盖同帧的攻击接续或受击。
@@ -70,12 +75,10 @@ impl TwinGunblade {
             self.clear_shade(e, None);
         }
         self.viewer = viewer;
-        if !handles(r.action.state) || r.movement.pause_kind == PauseKind::Full {
+        if !handles(GetState(&r.action)) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        let g = r
-            .action
-            .state
+        let g = GetState(&r.action)
             .job::<G>()
             .context("missing TwinGunblade action")?;
         let elapsed = ChargeTime::elapsed(&r.resources);
@@ -84,7 +87,7 @@ impl TwinGunblade {
             .motions
             .motion_snapshot()
             .context("missing TwinGunblade motion")?;
-        let frame = body.frame;
+        let frame = GetCurrentFrameIndex(&body);
         let mut end = body.finished;
         let mut next = C::Standing;
         let mut args = Vec::new();
@@ -97,10 +100,11 @@ impl TwinGunblade {
             }
             (TwinKnife, 3) if frame >= 2 && self.event == 0 => {
                 r.resources.install_attack_info(Some(self.attacks[4]))?;
-                r.resources.motions.attack.damage = damage(r, m, 12)? as f32;
+                let power = damage(r, m, 12)? as f32;
+                SetCurrentAttackPower(&mut r.resources.motions.attack, power);
                 self.event = 1;
             }
-            (TwinJumpKnife, _) if frame == 0 && r.position()[2] <= 0 => {
+            (TwinJumpKnife, _) if frame == 0 && GetZPos(r) <= 0 => {
                 r.resources.motions.seek_frame(1, r.resources.now_ms)?;
             }
             (TwinGun, 0) => end = self.update_gun(r, e, w, m, elapsed, gun)?,
@@ -117,12 +121,12 @@ impl TwinGunblade {
                     self.shot(r, w, m, 22276, 15, offset, self.event == 3)?;
                     self.event += 1;
                 }
-                end = frame >= 4 && r.position()[2] <= 0;
+                end = frame >= 4 && GetZPos(r) <= 0;
                 next = C::SittingMotion;
             }
             (TwinSomersault, 0) => end = false,
             (TwinJumpGun, _) | (TwinSomersault, 1) => {
-                let phase = if r.position()[2] <= 0 {
+                let phase = if GetZPos(r) <= 0 {
                     JumpPhase::Landing
                 } else {
                     JumpPhase::Airborne
@@ -139,27 +143,24 @@ impl TwinGunblade {
                     r.resources.play("TWINGUN_FIN");
                     self.event = 1;
                 }
-                next = r.action.state;
+                next = GetState(&r.action);
                 args.push(1);
             }
             (TwinFinish, 1 | 2) => {
                 if self.phase == 1 {
                     self.rapid_layers(r, e)?;
                 }
-                let clock = &r
-                    .resources
-                    .motions
-                    .current()
+                let clock = &GetCurrentAnimation(&r.resources.motions)
                     .context("missing finish motion")?
                     .1;
                 if self
                     .timer
-                    .check(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()))
+                    .isOnEvent(clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms()))
                 {
                     r.resources.motions.hit_history.reset_for_attack();
                 }
-                if end && r.controlling {
-                    next = r.action.state;
+                if end && IsMyControlObject(r) {
+                    next = GetState(&r.action);
                     args.push(if self.phase == 2 {
                         3
                     } else if self.rapid >= self.finish_limit(r, m) - 1 {
@@ -176,14 +177,15 @@ impl TwinGunblade {
                     self.sd.int("tb finish x velocity")?,
                     self.sd.int("tb finish x accel")?,
                 )?;
-                basic::directions(r, [r.resources.facing, D::Stopped])?;
+                basic::directions(r, [GetDirection(&r.resources), D::Stopped])?;
                 // 720CD2 比较地图主视角与角色。接收席只推进身体和位移，不在自己的屏幕上闪白。
                 if self.viewer {
                     self.clear_shade(e, None);
                     // 720D02…720EB0 的两层屏幕闪光、镜头与独立图形不参与攻击判定。
                     let now = r.resources.now_ms;
                     let pos = r.position();
-                    e.flash_screen(
+                    flashScreen(
+                        e,
                         false,
                         FlashScreen {
                             origin: pos,
@@ -194,7 +196,8 @@ impl TwinGunblade {
                             layer: dnf_pvf::town::Layer::Cover,
                         },
                     );
-                    e.flash_screen(
+                    flashScreen(
+                        e,
                         false,
                         FlashScreen {
                             origin: pos,
@@ -206,22 +209,22 @@ impl TwinGunblade {
                         },
                     );
                     e.zoom(now, 1.1, 100, 0, pos, [true; 3]);
-                    let mut final_fx = self.final_effect.following(
+                    let mut final_fx = self.final_effect.AddDrawOnlyAniFromParent(
                         now,
                         pos,
                         [0, 0, 50],
-                        r.resources.facing == D::Right,
+                        GetDirection(&r.resources) == D::Right,
                     )?;
                     final_fx.animation.set_flip_type(3);
-                    final_fx.set_map_layer(dnf_pvf::town::Layer::Cover);
+                    SetEnumDrawLayer(&mut final_fx, dnf_pvf::town::Layer::Cover);
                     w.effects.push(final_fx);
                 }
                 self.event = 1;
             }
             _ => {}
         }
-        if end && r.controlling {
-            r.queue.request(next, args, 0, true, false);
+        if end && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, next, args, 0, true);
         }
         Ok(())
     }
@@ -233,7 +236,7 @@ impl TwinGunblade {
         for (n, group) in self.rapid_slots.iter().enumerate() {
             for &i in &[group[0], group[2]] {
                 let a = &mut e.animations[i].animation;
-                a.restart(now)?;
+                Rewind(a, now)?;
                 a.sample_elapsed(a.clip.duration_ms() * n as i32 / 4, now)?;
             }
         }
@@ -246,27 +249,25 @@ impl TwinGunblade {
         for g in &self.rapid_slots {
             for indices in [&g[..2], &g[2..]] {
                 let a = &mut e.animations[indices[0]].animation;
-                a.advance(now)?;
-                if !a.finished {
+                ProcAnimation(a, now)?;
+                if !IsEnd(a) {
                     continue;
                 }
                 let mut draw = |lo: i32, hi: i32| {
                     let n =
                         crate::random::next_time_random(None, &mut self.visual, &mut || now as u32)
                             % 100;
-                    crate::numeric::truncate_i32(crate::random::interpolate_range(
-                        lo as f32, hi as f32, n as i32, 99,
-                    ))
+                    GetUniformVelocity(lo as f32, hi as f32, n as i32, 99)
                 };
-                let angle = (draw(-10, 10) as f64).to_radians() as f32;
+                let angle = crate::global::math::ToRadian(draw(-10, 10) as f64) as f32;
                 let point = [draw(130, 240), draw(-200, 20)];
                 for &i in indices {
                     let fx = &mut e.animations[i];
                     fx.layer = if i == g[0] { 1 } else { 2 };
                     fx.offset = point;
-                    fx.animation.restart(now)?;
-                    fx.animation.rotation = angle;
-                    fx.animation.advance(now)?;
+                    Rewind(&mut fx.animation, now)?;
+                    SetfRotateAngle(&mut fx.animation, angle);
+                    ProcAnimation(&mut fx.animation, now)?;
                     fx.attached = true;
                 }
             }

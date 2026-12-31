@@ -1,4 +1,5 @@
 //! 79040E..790684 的连续输入与 79A609..79AA8C 的月光斩入口。
+use crate::global::object::GetDirection;
 use super::*;
 
 /// 实际转职和武器配置下验证 77 的两段及 80 的满月斩入口，检查方向修正和等级列。
@@ -52,13 +53,13 @@ fn swordman_moonlight() -> Result<()> {
                 [61, 62, 65][i]
             );
             assert_eq!(r.movement.rate_sources, [4; 2]);
-            let atk = &r.resources.motions.attack;
+            let atk = crate::global::attack::GetCurrentAttackInfo(&r.resources.motions);
             let s = &r.skills.skills[&77];
-            let percent = s.level_data(i as i32, s.level, None);
+            let percent = crate::global::skill::GetLevelData(s, i as i32, s.level, None);
             assert_eq!(atk.damage_bonus, percent - 100);
             assert_eq!(
                 atk.damage as i32,
-                s.level_data(i as i32 + 3, s.level, None) * 100 / percent
+                crate::global::skill::GetLevelData(s, i as i32 + 3, s.level, None) * 100 / percent
             );
         }
         p.receive_state(&StateRequest {
@@ -95,7 +96,7 @@ impl Techniques {
             "unlearned moonlight slash"
         );
         ensure!(phase != 2 || v.rank(80) > 0, "unlearned full moon slash");
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         let mut speed = v.fixed(77, 0);
         let mut acceleration = v.fixed(77, 1);
         match r.resources.input_directions[0] {
@@ -122,7 +123,7 @@ impl Techniques {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::decelerate(r, 0, speed, acceleration)?;
         r.movement
-            .set_rates([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [facing, Direction::Stopped])?;
         basic::set_skill_damage(&mut r.resources.motions.attack, percent, fixed)?;
         match phase {

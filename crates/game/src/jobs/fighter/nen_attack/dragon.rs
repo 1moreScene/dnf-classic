@@ -1,4 +1,10 @@
 //! D782E4 的方向状态与采样队列、D7867C 的分节创建、跟随和结束。
+use crate::global::animation::{GetAnimationFrameIndex, GetCurrentFrameIndex, SetfRotateAngle};
+use crate::global::input::IsEnterCommand;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::{action_entry::CommonActionState, runtime_resources::ActionOutput},
@@ -118,7 +124,7 @@ fn velocity(s: &crate::skill::CNRDSkill, m: &mut SkillModifierChain, heading: u8
         1 | 4 | 6 | 9 => 4,
         _ => 6,
     };
-    let mut speed = [s.static_data(col, Some(m)), s.static_data(col + 1, Some(m))];
+    let mut speed = [GetIntData(s, col, Some(m)), GetIntData(s, col + 1, Some(m))];
     if (3..=7).contains(&heading) {
         speed[0] = -speed[0];
     }
@@ -157,12 +163,11 @@ impl Flight {
             }
             if at < next.at {
                 let xyz = std::array::from_fn(|i| {
-                    crate::numeric::truncate_i32(crate::random::interpolate_range(
+                    GetUniformVelocity(
                         prior.xyz[i] as f32,
                         next.xyz[i] as f32,
                         at - prior.at,
-                        next.at - prior.at,
-                    ))
+                        next.at - prior.at)
                 });
                 return Some(Sample {
                     at,
@@ -187,7 +192,7 @@ fn opacity(remaining: i32) -> f32 {
 /// 64FC31 与 650B97 使用对象自己的时钟和 B2FAA0 间隔，不能按动作帧重复重置命中。
 fn timer(interval: i32) -> IntervalTimer {
     let mut t = IntervalTimer::new(interval, -1, false, false);
-    t.start(0);
+    t.resetInstant(0);
     t
 }
 impl Dragon {
@@ -234,7 +239,7 @@ impl Dragon {
         basic::begin_extra(r, 78, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, req)?;
         fx.attach_melee_range(r, 1., [0; 2], first..first + 3)?;
         r.resources.play("NEN_DRAGONATK_START");
@@ -276,10 +281,10 @@ impl Dragon {
         received: Option<&[u8]>,
         quality: usize,
     ) -> Result<bool> {
-        let Some(skill) = r.skills.skills.get(&90).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, 90).filter(|s| s.level > 0) else {
             return Ok(false);
         };
-        let lv = |i, m: &mut SkillModifierChain| skill.level_data(i, skill.level, Some(m));
+        let lv = |i, m: &mut SkillModifierChain| GetLevelData(skill, i, skill.level, Some(m));
         let head = p.index == HEAD;
         if p.parameter != 0 || !p.direction.initial_right() || !p.direction.horizontal() {
             return Ok(false);
@@ -293,7 +298,7 @@ impl Dragon {
             let Some(f) = &self.flight else {
                 return Ok(false);
             };
-            let last = f.emission.limit();
+            let last = f.emission.getEventMaxCount();
             let slot = f.parts.len() as i32 + 1;
             if slot > last || (slot == last) != (p.index == TAIL) {
                 return Ok(false);
@@ -311,10 +316,10 @@ impl Dragon {
             return Ok(false);
         }
         let n = usize::from(p.index - HEAD);
-        let damage = skill.fixed_damage(n as i32, Some(m)) as u16;
+        let damage = GetPower(skill, n as i32, Some(m)) as u16;
         let scale = lv(4, m) as u16;
         let duration = self.flight.as_ref().map_or_else(|| lv(3, m), |f| f.limit) as u16;
-        let interval = skill.static_data(10, Some(m)) as u16;
+        let interval = GetIntData(skill, 10, Some(m)) as u16;
         let mut data = damage.to_le_bytes().to_vec();
         if head {
             data.extend(duration.to_le_bytes());
@@ -327,7 +332,7 @@ impl Dragon {
             ));
             data.extend(duration.to_le_bytes());
         }
-        data.push(u8::from(skill.static_data(11, Some(m)) != 0));
+        data.push(u8::from(GetIntData(skill, 11, Some(m)) != 0));
         if received.is_some_and(|bytes| bytes != data) {
             return Ok(false);
         }
@@ -360,14 +365,14 @@ impl Dragon {
             rotations: Vec::new(),
         };
         if head {
-            let heading = if r.resources.facing == Direction::Left {
+            let heading = if GetDirection(&r.resources) == Direction::Left {
                 5
             } else {
                 0
             };
             o.fighter_heading(&self.motions[0][heading as usize], now)?;
-            let mut emission = IntervalTimer::new(0, skill.static_data(9, Some(m)), false, false);
-            emission.start(0);
+            let mut emission = IntervalTimer::new(0, GetIntData(skill, 9, Some(m)), false, false);
+            emission.resetInstant(0);
             self.flight = Some(Flight {
                 head: part,
                 parts: Vec::new(),
@@ -375,7 +380,7 @@ impl Dragon {
                 history: VecDeque::new(),
                 velocity: velocity(skill, m, heading),
                 heading,
-                steering: timer(skill.static_data(8, Some(m))),
+                steering: timer(GetIntData(skill, 8, Some(m))),
                 emission,
                 limit: i32::from(duration),
                 first_tick: None,
@@ -407,41 +412,40 @@ impl NenAttack {
         quality: usize,
     ) -> Result<()> {
         let d = &mut self.dragon;
-        if r.action.state.job::<FighterState>() != Some(FighterState::LightningDragon) {
+        if GetState(&r.action).job::<FighterState>() != Some(FighterState::LightningDragon) {
             if d.flight.is_some() {
                 d.leave(w)?;
             }
             return Ok(());
         }
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        let Some(skill) = r.skills.skills.get(&90).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, 90).filter(|s| s.level > 0) else {
             return d.leave(w);
         };
-        let limit = skill.level_data(3, skill.level, Some(m));
+        let limit = GetLevelData(skill, 3, skill.level, Some(m));
         let mut xyz = r.position();
         xyz[2] += 60;
         // 6EBD6B 读取 +1E28，即本次状态起点，不能拿角色进入场景后的累计时间判断超时。
-        if r.controlling
+        if IsMyControlObject(r)
             && (crate::character::charge::ChargeTime::elapsed(&r.resources) >= limit + 1000
                 // 6EBDAD 调 B472E0，对 +2308 只接受已经启用且匹配值为 1 的公共跳跃指令。
-                || (d.emitted && r.checker.commands[r.bindings.jump].matched()))
+                || (d.emitted && IsEnterCommand(&r.checker.commands[r.bindings.jump])))
         {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
             return Ok(());
         }
         if !d.emitted
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|a| a.finished || a.frame >= 4)
+                .is_some_and(|a| a.finished || GetCurrentFrameIndex(&a) >= 4)
         {
             d.emitted = true;
             r.resources.play("FT_NEN_DRAGON");
             r.resources.play("NEN_DRAGONATK_SHOT");
-            if r.controlling {
+            if IsMyControlObject(r) {
                 d.spawn(
                     r,
                     w,
@@ -470,9 +474,14 @@ impl NenAttack {
             .find(|o| o.id == f.head.id && !o.dead && o.definition.index == 21041)
         else {
             d.leave(w)?;
-            if r.controlling {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            if IsMyControlObject(r) {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             return Ok(());
         };
@@ -493,7 +502,7 @@ impl NenAttack {
                     step,
                     Some(&mut |v| {
                         at[axis] = v;
-                        map.contains_position([at[0], at[1]])
+                        crate::global::motion::IsinMapArea(map, [at[0], at[1]])
                     }),
                 )?;
             } else {
@@ -504,23 +513,22 @@ impl NenAttack {
         let point = o.position();
         let start = *f.first_tick.get_or_insert(age);
         // 650C23 调 +8(主人,0) → 408580 → 4A6CE0，按场景纵深倍率先截断 Y 差。
-        if r.controlling
+        if IsMyControlObject(r)
             && age > start
             && !f.expired
-            && crate::character::equipment_effects::object_distance(point, xyz)
-                > skill.static_data(0, Some(m))
+            && crate::global::motion::GetDistanceObject(point, xyz, false)
+                > GetIntData(skill, 0, Some(m))
         {
             f.expired = true;
             f.limit = age + FADE;
         }
-        if age - start >= f.limit && r.controlling {
+        if age - start >= f.limit && IsMyControlObject(r) {
             // 650CD7 需在退出动作时读取头的最后坐标，不能在公共退出回调前销毁。
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
             return Ok(());
         }
-        let next = if r.controlling {
-            if f.steering.check(age) {
+        let next = if IsMyControlObject(r) {
+            if f.steering.isOnEvent(age) {
                 let target = requested(f.heading, r.resources.input_directions);
                 if target != f.heading {
                     let direction = turn(f.heading, target);
@@ -541,7 +549,7 @@ impl NenAttack {
             f.velocity = velocity(skill, m, direction);
             o.fighter_heading(&d.motions[0][direction as usize], now)?;
         }
-        if f.head.hits.check(age) {
+        if f.head.hits.isOnEvent(age) {
             o.history.reset_for_attack();
         }
         o.motion.alpha = opacity(f.limit - age);
@@ -552,8 +560,8 @@ impl NenAttack {
             direction: f.heading,
         };
         // 650B8F 完成创建和登记后，650BBB 才开始本帧的采样、回收、分节坐标更新。
-        if r.controlling && f.emission.check(age) {
-            let index = if f.emission.count() == f.emission.limit() {
+        if IsMyControlObject(r) && f.emission.isOnEvent(age) {
+            let index = if f.emission.count() == f.emission.getEventMaxCount() {
                 TAIL
             } else {
                 BODY
@@ -596,15 +604,16 @@ impl NenAttack {
             }
             segment.motion.alpha = opacity(f.limit - segment.motion.elapsed_ms(now));
             if let Some(layer) = segment.attached.first_mut()
-                && let Some(v) = layer.clock.frame.and_then(|i| p.rotations.get(i))
+                && let Some(v) =
+                    GetAnimationFrameIndex(&layer.clock).and_then(|i| p.rotations.get(i))
             {
-                layer.clock.rotation = *v;
+                SetfRotateAngle(&mut layer.clock, *v);
             }
         }
         for (index, p) in f.parts.iter_mut().enumerate() {
             if let Some(segment) = w.instances.iter_mut().find(|o| o.id == p.id && !o.dead)
                 && (index == 0 || segment.definition.index == 21043)
-                && p.hits.check(segment.motion.elapsed_ms(now))
+                && p.hits.isOnEvent(segment.motion.elapsed_ms(now))
             {
                 segment.with_collision_history_mut(|h| h.reset_for_attack());
             }

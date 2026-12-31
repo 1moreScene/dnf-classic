@@ -1,4 +1,12 @@
 //! 723B2C、719360、6FD440。首次发动沿用角色施法，集中火力另走职业状态 35。
+use crate::global::animation::{
+    CreateAnimation, GetCurrentAnimation, GetCurrentFrameIndex, GetDelaySum,
+    GetFrameStartTime, ProcAnimation, Rewind,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::{
     casting::Casting,
@@ -87,8 +95,8 @@ impl Rose {
             0,
             0,
             ROSE,
-            r.static_data(0, Some(m)),
-            r.static_data(1, Some(m)),
+            GetIntData(r, 0, Some(m)),
+            GetIntData(r, 1, Some(m)),
             1,
             3,
             3,
@@ -109,19 +117,25 @@ impl Rose {
             return Ok(false);
         }
         if world.black_rose_available() {
-            return Ok(q.request(
+            return Ok(AddSetStatePacketActiveObject(
+                q,
                 CharacterState::for_job(GunnerState::BlackRose),
                 vec![],
                 1,
                 true,
-                false,
             ));
         }
         if !input.use_skill(ROSE, SkillUseOptions::STANDARD)? {
             return Ok(false);
         }
         let args = Self::arguments(&input.skills.skills[&ROSE], &mut input.environment.modifier);
-        Ok(q.request(CharacterState::Casting, args, 1, true, false))
+        Ok(AddSetStatePacketActiveObject(
+            q,
+            CharacterState::Casting,
+            args,
+            1,
+            true,
+        ))
     }
 
     /// 7197FA…7199B2 出手时重新读所有者的有效等级和修正链，四组发射参数各占十一字节。
@@ -129,35 +143,32 @@ impl Rose {
         r: &CharacterRuntime,
         m: &mut SkillModifierChain,
     ) -> Result<(StationaryObjectPacket<0>, Vec<u8>)> {
-        let s = r
-            .skills
-            .skills
-            .get(&ROSE)
+        let s = GetSkill(&r.skills, ROSE)
             .filter(|s| s.level > 0)
             .context("missing BlackRose")?;
         let mut b = Vec::with_capacity(62);
         for i in 0..4 {
-            b.push(s.static_data(2 + i * 3, Some(m)) as u8);
-            b.extend(s.static_data(3 + i * 3, Some(m)).to_le_bytes());
-            b.extend((s.static_data(4 + i * 3, Some(m)).wrapping_add(100) as u16).to_le_bytes());
-            b.extend(s.fixed_damage(1 + i, Some(m)).to_le_bytes());
+            b.push(GetIntData(s, 2 + i * 3, Some(m)) as u8);
+            b.extend(GetIntData(s, 3 + i * 3, Some(m)).to_le_bytes());
+            b.extend((GetIntData(s, 4 + i * 3, Some(m)).wrapping_add(100) as u16).to_le_bytes());
+            b.extend(GetPower(s, 1 + i, Some(m)).to_le_bytes());
         }
         for i in 14..=16 {
-            b.extend((s.static_data(i, Some(m)) as u16).to_le_bytes());
+            b.extend((GetIntData(s, i, Some(m)) as u16).to_le_bytes());
         }
-        b.extend((s.level_data(5, s.level, Some(m)) as u16).to_le_bytes());
-        b.extend((s.level_data(6, s.level, Some(m)) as f32 * 0.1).to_le_bytes());
-        b.extend((s.level_data(7, s.level, Some(m)) as u16).to_le_bytes());
-        b.extend(s.level_data(8, s.level, Some(m)).to_le_bytes());
+        b.extend((GetLevelData(s, 5, s.level, Some(m)) as u16).to_le_bytes());
+        b.extend((GetLevelData(s, 6, s.level, Some(m)) as f32 * 0.1).to_le_bytes());
+        b.extend((GetLevelData(s, 7, s.level, Some(m)) as u16).to_le_bytes());
+        b.extend(GetLevelData(s, 8, s.level, Some(m)).to_le_bytes());
         Ok((
             StationaryObjectPacket {
                 owner: r.network_identity,
                 identity: [u16::MAX; 2],
                 index: MANAGER,
-                parameter: s.level_data(0, s.level, Some(m)),
+                parameter: GetLevelData(s, 0, s.level, Some(m)),
                 position: r.position().map(|x| x as i16),
                 // 719983 的方向四由 +2CC 的 4FA927 改为施放者朝向，再通过 4FAA21 发出。
-                direction: (r.resources.facing == Direction::Right).into(),
+                direction: (GetDirection(&r.resources) == Direction::Right).into(),
                 data: [],
             },
             b,
@@ -166,7 +177,7 @@ impl Rose {
 
     /// 70C45F 卸下角色施法附层。离开准备阶段没有创建权，出手后队伍独立活动。
     pub(super) fn leave(&mut self, r: &CharacterRuntime, fx: &mut PlayerEffects) {
-        if r.action.state == CharacterState::Casting {
+        if GetState(&r.action) == CharacterState::Casting {
             for f in &mut fx.animations[self.first..self.first + 4] {
                 f.attached = false;
             }
@@ -192,30 +203,28 @@ impl Rose {
             basic::begin_extra(r, 60, None)?;
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             basic::directions(r, [Direction::Stopped; 2])?;
-            r.action.set_gravity(
+            r.action.SetZAccel(
                 GravityMode::WeightAdjusted,
                 0,
                 &mut r.physics,
                 &mut r.resources,
             )?;
             r.movement
-                .set_rates([0, 0], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+                .SetStaticSpeedInfo([0, 0], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
             basic::finish_motion(r, e.clone())?;
-            let time = r
-                .resources
-                .motions
-                .current()
-                .context("missing BlackRose order motion")?
-                .1
-                .frame_time_ms(8);
+            let time = GetFrameStartTime(
+                GetCurrentAnimation(&r.resources.motions)
+                    .context("missing BlackRose order motion")?
+                    .1,
+                8,
+            );
             // 711B34、711C42 命令的玫瑰在一至八帧间飞行，升降时长分别向零取整。
-            let start = r
-                .resources
-                .motions
-                .current()
-                .context("missing BlackRose order motion")?
-                .1
-                .frame_time_ms(1);
+            let start = GetFrameStartTime(
+                GetCurrentAnimation(&r.resources.motions)
+                    .context("missing BlackRose order motion")?
+                    .1,
+                1,
+            );
             self.throw_rose(r, world, start, Some(time - start))?;
             world.black_rose_order(now.wrapping_add(time))?;
             self.voiced = false;
@@ -228,10 +237,7 @@ impl Rose {
             return Ok(false);
         }
         if e.arguments[0] == 0 {
-            let skill = r
-                .skills
-                .skills
-                .get(&ROSE)
+            let skill = GetSkill(&r.skills, ROSE)
                 .filter(|s| s.level > 0)
                 .context("missing BlackRose")?;
             ensure!(
@@ -248,11 +254,11 @@ impl Rose {
             }
             CastingPhase::Casting => {
                 PlayerEffects::start(&mut fx.animations[start + 2..start + 4], r, 1., 0, [0; 2])?;
-                let delay = fx.animations[start + 2].animation.scaled_duration_ms();
+                let delay = GetDelaySum(&fx.animations[start + 2].animation);
                 self.throw_rose(r, world, delay, None)?;
                 let (p, data) = Self::packet(r, m)?;
-                if r.controlling {
-                    world.spawn_skill_stationary(self.definition.clone(), p, data, now, true)?;
+                if IsMyControlObject(r) {
+                    crate::global::projectile::SendCreatePassiveObjectPacketPos(world, self.definition.clone(), p, data, now, true)?;
                 } else {
                     self.expected = Some((p, data));
                 }
@@ -272,7 +278,7 @@ impl Rose {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         let [x, y, z] = r.position();
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         for i in [0, 2] {
             if i == 2 && order.is_some() {
                 break;
@@ -282,7 +288,7 @@ impl Rose {
             } else {
                 [x + if right { 32 } else { -32 }, y, z + 104]
             };
-            let mut fx = self.effects[i].independent(now, pos, right)?;
+            let mut fx = self.effects[i].CreateDrawOnlyObject(now, pos, right)?;
             fx.attached.push(crate::passive_object::AttachedAnimation {
                 offset: [0; 2],
                 scale: 1.,
@@ -293,9 +299,9 @@ impl Rose {
             });
             if i == 0 {
                 for clock in [&mut fx.animation, &mut fx.attached[0].clock] {
-                    Arc::make_mut(&mut clock.clip).frames[0].delay_ms = delay;
-                    clock.restart(now)?;
-                    clock.advance(now)?;
+                    clock.setFrameDelay(0, delay)?;
+                    Rewind(clock, now)?;
+                    ProcAnimation(clock, now)?;
                 }
                 let (dx, height, times) = if let Some(t) = order {
                     ([29, 160], [67, 67 + 64, 116], [t * 6 / 10, t * 4 / 10])
@@ -313,7 +319,7 @@ impl Rose {
                 r.resources.play("BL_THROW_ROSE");
             } else {
                 // 7197CC 对 RoseEffect2 取第零帧延迟，声音随独立图形的时钟触发。
-                fx.delay_sound(fx.attached[0].clock.frame_time_ms(1), "BL_BIGROSE");
+                fx.delay_sound(GetFrameStartTime(&fx.attached[0].clock, 1), "BL_BIGROSE");
             }
             world.effects.push(fx);
         }
@@ -339,12 +345,7 @@ impl Rose {
         };
         let now = r.resources.now_ms;
         let t = now.wrapping_sub(launch);
-        let dx = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            from as f32,
-            to as f32,
-            t,
-            up + down,
-        ));
+        let dx = GetUniformVelocity(from as f32, to as f32, t, up + down);
         let height = if t < up {
             crate::random::interpolate_curve((z + start) as f32, (z + peak) as f32, t, up, true)
         } else {
@@ -365,7 +366,7 @@ impl Rose {
             for clock in std::iter::once(&mut fx.animation)
                 .chain(fx.attached.iter_mut().map(|a| &mut a.clock))
             {
-                clock.sample_elapsed(clock.frame_time_ms(2), now)?;
+                clock.sample_elapsed(GetFrameStartTime(clock, 2), now)?;
             }
             r.resources.play("BL_ROSE_BURST");
             self.flight = None;
@@ -381,18 +382,18 @@ impl Rose {
         gun: &Gunner,
     ) -> Result<()> {
         self.flight(r, world)?;
-        if r.action.state.job::<GunnerState>() == Some(GunnerState::BlackRose)
-            && r.movement.pause_kind != PauseKind::Full
+        if GetState(&r.action).job::<GunnerState>() == Some(GunnerState::BlackRose)
+            && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
             && let Some(s) = r.resources.motions.motion_snapshot()
         {
-            if !self.voiced && s.frame >= 8 {
+            if !self.voiced && GetCurrentFrameIndex(&s) >= 8 {
                 // 71F04F、71F059。取当前武器站立射击的枪口位置和火光变体，不产生实际子弹。
                 let now = r.resources.now_ms;
-                let right = r.resources.facing == Direction::Right;
+                let right = GetDirection(&r.resources) == Direction::Right;
                 let (path, clip) = &gun.flashes[0];
-                let mut animation = crate::animation::CNRDAnimation::new(clip.clone(), now)?;
+                let mut animation = CreateAnimation(clip.clone(), now)?;
                 animation.set_speed(r.resources.animation_percent)?;
-                animation.advance(now)?;
+                ProcAnimation(&mut animation, now)?;
                 fx.following.push(crate::jobs::player::FollowingEffect {
                     variation: [0, super::super::ammo::variation(r)],
                     path: path.clone(),
@@ -403,9 +404,14 @@ impl Rose {
                 r.resources.play("BL_CONCENTRIC_FIRE");
                 self.voiced = true;
             }
-            if r.controlling && s.finished {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+            if IsMyControlObject(r) && s.finished {
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
         }
         world.advance_black_rose(r)
@@ -433,7 +439,7 @@ impl Rose {
         if !p.matches_creation(e) || bytes != b {
             return Ok(false);
         }
-        world.spawn_skill_stationary(self.definition.clone(), p, b.clone(), now, false)?;
+        crate::global::projectile::SendCreatePassiveObjectPacketPos(world, self.definition.clone(), p, b.clone(), now, false)?;
         self.expected = None;
         Ok(true)
     }

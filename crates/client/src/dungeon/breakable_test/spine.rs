@@ -158,7 +158,7 @@ fn spine_wisp_scene() -> Result<()> {
         let received = &peer.combat.battle.monsters[0].objects.instances;
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].network_identity(), Some(header.identity));
-        assert!(!received[0].locally_controlled());
+        assert!(!received[0].isMyControlObject());
         accepted += 1;
     }
     assert_eq!(accepted, 1);

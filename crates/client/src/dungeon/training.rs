@@ -1,4 +1,5 @@
 //! 单人修炼使用副本首房的场景和通行区。场地保留地下城角色和装备数值。
+use dnf_game::global::object::{GetDirection, GetMapIndex};
 use super::*;
 use crate::game_ui::training::Training;
 use dnf_game::character::movement::MovementDirection;
@@ -73,7 +74,7 @@ impl DungeonScene {
 
     /// 返回已经装入的房间编号，区分下拉框预选与生效的地图。
     pub(crate) fn training_map_id(&self) -> Option<u16> {
-        self.entry.room().map(|r| r.map_index)
+        self.entry.room().map(|r| GetMapIndex(r))
     }
 
     /// 当前面板仅决定新对象的模板、等级、类型和出生生命，已在场的对象保持原值。
@@ -89,7 +90,7 @@ impl DungeonScene {
         let room = self.entry.room().context("missing practice room")?;
         let player = &active.player.runtime;
         let [x, y, _] = player.position();
-        let step = if player.resources.facing == MovementDirection::Left {
+        let step = if GetDirection(&player.resources) == MovementDirection::Left {
             -player.footprint[0]
         } else {
             player.footprint[0]
@@ -156,10 +157,7 @@ impl DungeonScene {
         }
         if ui.cooldown {
             for skill in actor.player.runtime.skills.skills.values_mut() {
-                // 561440 的 -1 代表动作尚未解锁。只清除已经开始计时的冷却。
-                if skill.remaining_cool_time(wall) > 0 {
-                    skill.set_cool_time(0, wall);
-                }
+                skill.resetCurrentCoolTime(wall);
             }
         }
         for m in &mut self.combat.battle.monsters {

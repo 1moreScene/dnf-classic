@@ -1,4 +1,5 @@
 //! 60A0C0 的牢笼。飞行、耐久和删除仍使用被动对象世界。
+use crate::global::animation::ProcAnimation;
 use super::*;
 
 pub(super) struct Cage {
@@ -54,9 +55,9 @@ impl PassiveObject {
         let [x, y, z] = self.position();
         if let Some(back) = self.scene_effects.first_mut() {
             back.position = [x, y - 2, z - 2];
-            back.animation.advance(now)?;
+            ProcAnimation(&mut back.animation, now)?;
         } else {
-            self.scene_effects.push(c.back.independent(
+            self.scene_effects.push(c.back.CreateDrawOnlyObject(
                 now,
                 [x, y - 2, z - 2],
                 self.motion.right,

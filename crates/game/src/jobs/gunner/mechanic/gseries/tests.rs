@@ -96,7 +96,7 @@ fn cast(p: &mut PlayerCharacter, id: i32) -> Result<()> {
 /// 单独推进物件时间以覆盖控制者与不同步的观察端帧率。
 fn tick(p: &mut PlayerCharacter, now: i32) -> Result<()> {
     p.runtime.resources.now_ms = now;
-    p.gseries.as_mut().unwrap().advance(
+    p.gunner_actions.gseries.as_mut().unwrap().advance(
         &mut p.runtime,
         &mut p.skill_environment.modifier,
         &mut p.objects,
@@ -314,7 +314,7 @@ fn gunner_mechanic_gseries_muzzle_lifetime() -> Result<()> {
             let w = &p.objects;
             let manager = object(
                 w,
-                p.gseries.as_ref().unwrap().active.as_ref().unwrap().manager,
+                p.gunner_actions.gseries.as_ref().unwrap().active.as_ref().unwrap().manager,
             )
             .context("连射期间机体消失")?;
             let (phase, _, changed) = manager.g_phase();
@@ -346,7 +346,7 @@ fn gunner_mechanic_gseries_muzzle_lifetime() -> Result<()> {
             }
         }
         assert!(shots > 1 && exploded);
-        let f = p.gseries.as_ref().unwrap().active.as_ref().unwrap();
+        let f = p.gunner_actions.gseries.as_ref().unwrap().active.as_ref().unwrap();
         let end = f.started + f.duration;
         for now in [end, end + 1000] {
             tick(&mut p, now)?;
@@ -457,7 +457,7 @@ fn gunner_mechanic_gseries_peer_and_raptor() -> Result<()> {
             tick(p, 701)?;
             assert!(p.objects.effects.iter().all(|e| !e.path.contains("/g1/")));
         }
-        let form = owner.gseries.as_mut().unwrap().active.as_mut().unwrap();
+        let form = owner.gunner_actions.gseries.as_mut().unwrap().active.as_mut().unwrap();
         assert_eq!(form.skill, RAPTOR);
         form.toggle(
             &mut owner.objects,
@@ -527,7 +527,7 @@ fn gunner_mechanic_gseries_peer_and_raptor() -> Result<()> {
             }
             assert_eq!(hits, 2);
         }
-        let f = owner.gseries.as_mut().unwrap().active.as_mut().unwrap();
+        let f = owner.gunner_actions.gseries.as_mut().unwrap().active.as_mut().unwrap();
         let id = f.children[0];
         f.toggle(
             &mut owner.objects,
@@ -582,7 +582,7 @@ fn gunner_mechanic_gseries_transform_refresh_mp() -> Result<()> {
         tick(&mut p, 401)?;
         tick(&mut p, 651)?;
         tick(&mut p, 652)?;
-        let form = p.gseries.as_ref().unwrap().active.as_ref().unwrap();
+        let form = p.gunner_actions.gseries.as_ref().unwrap().active.as_ref().unwrap();
         assert_eq!(form.skill, THUNDER);
         assert_eq!(form.age, 0);
         assert!(form.ready(&p.objects));
@@ -715,7 +715,7 @@ fn arena_charged() -> Result<(PlayerCharacter, PlayerCharacter)> {
 fn gunner_mechanic_gseries_expired_transform() -> Result<()> {
     let (mut owner, mut viewer) = arena_charged()?;
     assert_eq!(owner.runtime.skills.skills[&CORONA].data.static_data[2], 0);
-    let g = owner.gseries.as_ref().unwrap();
+    let g = owner.gunner_actions.gseries.as_ref().unwrap();
     let f = g.active.as_ref().unwrap();
     let start = f.started + f.duration - f.age - 1;
     let end = start + g.geometry.thunder_move;
@@ -730,7 +730,7 @@ fn gunner_mechanic_gseries_expired_transform() -> Result<()> {
     }
     assert_eq!(relay(&mut owner, &mut viewer, 1, end)?, [22247]);
     for p in [&viewer, &owner] {
-        let f = p.gseries.as_ref().unwrap().active.as_ref().unwrap();
+        let f = p.gunner_actions.gseries.as_ref().unwrap().active.as_ref().unwrap();
         assert_eq!(f.skill, CORONA);
         assert_eq!(f.age, f.duration + (end - start) - 1);
         assert!(object(&p.objects, f.manager).is_some());
@@ -739,7 +739,7 @@ fn gunner_mechanic_gseries_expired_transform() -> Result<()> {
     assert!(relay(&mut owner, &mut viewer, 1, end + 1)?.is_empty());
     tick(&mut viewer, end + 2)?;
     for p in [&viewer, &owner] {
-        assert!(p.gseries.as_ref().unwrap().active.is_none());
+        assert!(p.gunner_actions.gseries.as_ref().unwrap().active.is_none());
     }
     Ok(())
 }
@@ -758,7 +758,7 @@ fn gunner_mechanic_gseries_arena_relay() -> Result<()> {
         relay(&mut owner, &mut viewer, 1, at)?;
     }
     for p in [&owner, &viewer] {
-        let f = p.gseries.as_ref().unwrap().active.as_ref().unwrap();
+        let f = p.gunner_actions.gseries.as_ref().unwrap().active.as_ref().unwrap();
         assert_eq!(f.skill, RAPTOR);
         let Parameters::Raptor {
             from: Some(points), ..

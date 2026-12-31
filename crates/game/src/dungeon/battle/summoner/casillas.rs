@@ -1,4 +1,5 @@
 //! CNCasillas 的入场、追加操作及 MoveSlash。动画阶段由怪物控制席发 05h。
+use crate::global::animation::{GetFrameStartTime, IsEnd};
 use super::super::*;
 use dnf_protocol::peer::{SetStatePacket, StationaryObjectPacket};
 
@@ -353,13 +354,13 @@ impl Monster {
         let elapsed = self.animation.frame_start_ms + self.animation.frame_elapsed_ms();
         match slot {
             6 => {
-                let duration = self.animation.frame_time_ms(3).max(1);
+                let duration = GetFrameStartTime(&self.animation, 3).max(1);
                 let length = data.distance * elapsed.clamp(0, duration) / duration;
                 let [x, y, _] = s.target;
                 self.set_attack_position([x + if self.right { length } else { -length }, y, 0]);
             }
             7 => {
-                let interval = (self.animation.frame_time_ms(1) / data.strikes).max(1);
+                let interval = (GetFrameStartTime(&self.animation, 1) / data.strikes).max(1);
                 let due = (elapsed / interval).min(data.strikes - 1);
                 if s.fired < due {
                     s.fired = due;
@@ -371,7 +372,7 @@ impl Monster {
             _ => {}
         }
         // 7D315A、7D340C 不请求新的状态，收发两端在自己的 ANI 完成时切到准备或消失。
-        if self.animation.finished && matches!(slot, 3 | 4 | 7) {
+        if IsEnd(&self.animation) && matches!(slot, 3 | 4 | 7) {
             let dest = if slot == 7 {
                 8 + usize::from(self.back(self.casillas.as_ref().unwrap().origin[0]))
             } else {
@@ -389,7 +390,7 @@ impl Monster {
         if self.casillas.is_none() || !matches!(self.state, State::Custom(_)) {
             return Ok(false);
         }
-        if self.animation.finished {
+        if IsEnd(&self.animation) {
             let stage = phase(self.state);
             if matches!(stage, -1 | 4) {
                 self.switch(State::Waiting, now)?;

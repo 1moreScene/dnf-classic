@@ -1,4 +1,5 @@
 //! CNVapor 的 870CF0 原生发射、86F0B0 法阵及世界对象数量门。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::action::{Candidate, Kind};
 use crate::passive_object::ObjectDefinition;
@@ -140,7 +141,7 @@ impl Monster {
                 ready(0)
                     && !self.vapor.scene.iter().any(|c| {
                         matches!(c.kind,Kind::Monster(i)|Kind::Passive(i) if i==p.ints[6] as u32)
-                            && control::distance(self.position(), c.position) < p.ints[3]
+                            && crate::global::motion::GetDistanceObject(self.position(), c.position, false) < p.ints[3]
                     })
             }
             5 => count(p.ints[9]) <= 1 && ready(1),
@@ -168,7 +169,9 @@ impl Monster {
             4 | 5 => 5,
             _ => return Ok(()),
         };
-        if !self.vapor.armed || self.animation.frame.map_or(-1, |f| f as i32) < threshold {
+        if !self.vapor.armed
+            || GetAnimationFrameIndex(&self.animation).map_or(-1, |f| f as i32) < threshold
+        {
             return Ok(());
         }
         self.vapor.armed = false;

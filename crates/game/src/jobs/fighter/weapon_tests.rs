@@ -66,7 +66,7 @@ fn fighter_weapon_tables_and_bonus_skills() -> Result<()> {
         b.install_attacks(&mut p.runtime.resources);
         b.install_wear(&mut p.runtime, &doc)?;
         p.apply_growth_attributes(a)?;
-        assert_eq!(p.weapon_sub_type(), sub);
+        assert_eq!(p.getWeaponSubType(), sub);
         for [skill, _] in learned {
             let level = bonus
                 .filter(|(n, _)| *n == skill)

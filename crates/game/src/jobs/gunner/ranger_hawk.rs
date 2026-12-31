@@ -1,4 +1,9 @@
 //! 远程格挡、复仇反击及双鹰回旋。入口与阶段由角色状态驱动，受击响应仅存活一击。
+use crate::global::animation::{GetCurrentFrameIndex, SetfRotateAngle};
+use crate::global::attack::{GetAttackType, SetCurrentAttackBonusRate};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::GunnerState;
 use crate::{
     character::{
@@ -72,8 +77,8 @@ fn graphic(
     now: i32,
 ) -> Result<()> {
     // 70975A、71FB93、71373A 都按场景时间推进，角色退出动作后只保留尚未播完的帧。
-    let mut effect = clip.independent(now, position, !mirrored)?;
-    effect.animation.rotation = angle;
+    let mut effect = clip.CreateDrawOnlyObject(now, position, !mirrored)?;
+    SetfRotateAngle(&mut effect.animation, angle);
     world.effects.push(effect);
     Ok(())
 }
@@ -172,20 +177,20 @@ impl RangerHawk {
 
     /// 收包时不使用观察端的时钟二次判定。二段必须承接本次准备，避免重复安装攻击资料。
     pub(in crate::jobs) fn accepts(&self, r: &CharacterRuntime, req: &StateRequest) -> bool {
-        let learned = |id| r.skills.skills.get(&id).is_some_and(|s| s.level > 0);
+        let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         match (req.state.job::<GunnerState>(), req.arguments.as_slice()) {
             (Some(GunnerState::BulletGuard), []) => {
                 learned(GUARD)
                     && matches!(
-                        r.action.state,
+                        GetState(&r.action),
                         CharacterState::Standing | CharacterState::Running
                     )
             }
             (Some(GunnerState::CounterShoot), [0]) => {
-                learned(COUNTER) && r.action.state == CharacterState::Knockback
+                learned(COUNTER) && GetState(&r.action) == CharacterState::Knockback
             }
             (Some(GunnerState::CounterShoot), [1]) => {
-                self.phase == Phase::Ready && r.action.state == req.state
+                self.phase == Phase::Ready && GetState(&r.action) == req.state
             }
             _ => false,
         }
@@ -216,25 +221,24 @@ impl RangerHawk {
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         let mut speed = 1.;
         if self.phase != Phase::Guard {
-            let s = r
-                .skills
-                .skills
-                .get(&COUNTER)
-                .context("missing CounterShoot")?;
+            let s = GetSkill(&r.skills, COUNTER).context("missing CounterShoot")?;
             if self.phase == Phase::Ready {
-                speed = s.level_data(1, s.level, Some(m)) as f32 * 0.01;
+                speed = GetLevelData(s, 1, s.level, Some(m)) as f32 * 0.01;
             } else {
                 let attack = &mut r.resources.motions.attack;
-                attack.damage_bonus = s.attack_percent(0, Some(m)).wrapping_sub(100);
+                SetCurrentAttackBonusRate(
+                    attack,
+                    GetAttackBonusRate(s, 0, Some(m)).wrapping_sub(100),
+                );
                 if let Some(stun) = attack.active_status.iter_mut().find(|v| v.status == 18) {
                     stun.status = 3;
-                    stun.probability = s.level_data(2, s.level, Some(m)) as f32 * 0.1;
-                    stun.level = s.level_data(3, s.level, Some(m));
-                    stun.duration = s.level_data(4, s.level, Some(m));
+                    stun.probability = GetLevelData(s, 2, s.level, Some(m)) as f32 * 0.1;
+                    stun.level = GetLevelData(s, 3, s.level, Some(m));
+                    stun.duration = GetLevelData(s, 4, s.level, Some(m));
                 }
             }
         }
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [source; 2],
             [1000; 2],
             [1., speed],
@@ -256,19 +260,19 @@ impl RangerHawk {
         e: &mut PlayerEffects,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        if r.controlling
-            && r.action.state == CharacterState::Knockback
+        if IsMyControlObject(r)
+            && GetState(&r.action) == CharacterState::Knockback
             && let Some(s) = r
                 .skills
                 .skills
                 .get_mut(&COUNTER)
-                .filter(|s| s.level > 0 && s.enabled_for_state)
-            && ChargeTime::elapsed(&r.resources) >= s.static_data(0, Some(m))
+                .filter(|s| s.level > 0 && s.IsCommandEnable())
+            && ChargeTime::elapsed(&r.resources) >= GetIntData(s, 0, Some(m))
         {
-            s.set_enabled_for_state(false, &mut r.checker)?;
+            s.setCommandEnable(false, &mut r.checker)?;
         }
         if self.phase == Phase::Idle {
             return Ok(());
@@ -277,21 +281,21 @@ impl RangerHawk {
             return Ok(());
         };
         if self.phase == Phase::Fire {
-            if body.frame >= 1 && self.event == 0 {
+            if GetCurrentFrameIndex(&body) >= 1 && self.event == 0 {
                 // 71FA50 以性别在 DD4A74、DD476C 两张手部坐标表之间选择。
                 let hands = if m.job == 5 { [[52, -87], [-38, -84]] } else { [[74, -105], [-60, -93]] };
                 for (i, offset) in hands.into_iter().enumerate() {
                     let slot = self.first + 1 + i;
                     PlayerEffects::start(&mut e.animations[slot..=slot], r, 1., 0, offset)?;
                     if i == 1 {
-                        e.animations[slot].animation.image_rate = Some([-1., 1.]);
+                        e.animations[slot].animation.setImageRate([-1., 1.]);
                     }
                 }
                 self.event = 1;
             }
-            if body.frame >= 2 && self.event == 1 {
+            if GetCurrentFrameIndex(&body) >= 2 && self.event == 1 {
                 let [x, y, z] = r.position();
-                let left = r.resources.facing == MovementDirection::Left;
+                let left = GetDirection(&r.resources) == MovementDirection::Left;
                 // 71FAC2、71FB21 分别读 DD4A84/94 或 DD477C/8C 的两对偏移与浮点角度。
                 let shots = if m.job == 5 {
                     [(78, 87, false, 0.), (-57, 87, true, 0.)]
@@ -312,13 +316,13 @@ impl RangerHawk {
                 self.event = 2;
             }
         }
-        if r.controlling && body.finished {
+        if IsMyControlObject(r) && body.finished {
             let (next, args) = if self.phase == Phase::Ready {
                 (CharacterState::for_job(GunnerState::CounterShoot), vec![1])
             } else {
                 (CharacterState::Standing, vec![])
             };
-            r.queue.request(next, args, 0, true, false);
+            AddSetStatePacketActiveObject(&mut r.queue, next, args, 0, true);
         }
         Ok(())
     }
@@ -339,12 +343,12 @@ impl RangerHawk {
         {
             return Ok(());
         }
-        let Some(s) = r.skills.skills.get(&GUARD).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, GUARD).filter(|s| s.level > 0) else {
             return Ok(());
         };
-        let kind = hit.attack.attack_type;
+        let kind = GetAttackType(hit.attack);
         self.remaining = Some(if matches!(kind, 0 | 1) {
-            100 - s.level_data(kind, s.level, Some(m))
+            100 - GetLevelData(s, kind, s.level, Some(m))
         } else {
             100
         });
@@ -372,7 +376,7 @@ impl RangerHawk {
 
     /// 主体离开、受击打断和死亡共用此出口。独立图形维持原 ANI 寿命。
     pub(in crate::jobs) fn leave(&mut self, r: &CharacterRuntime, e: &mut PlayerEffects) {
-        if !self.handles(r.action.state) {
+        if !self.handles(GetState(&r.action)) {
             return;
         }
         for layer in &mut e.animations[self.first..self.first + 3] {

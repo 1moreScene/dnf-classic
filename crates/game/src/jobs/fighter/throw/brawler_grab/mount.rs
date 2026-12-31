@@ -1,4 +1,9 @@
 //! 6EF67A 的状态 27。普通连击通过重入状态换拳，狂 · 霸王拳在同一状态内切换动作。
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetPower};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 
 impl BrawlerGrab {
@@ -19,7 +24,7 @@ impl BrawlerGrab {
     fn seat(&mut self, r: &mut CharacterRuntime) {
         if let Some((position, facing, dx)) = self.run.initial {
             self.run.mounted_dx = dx;
-            r.resources.facing = facing.opposite();
+            crate::global::motion::SetCurrentDirection(GetOppositeDirection(facing), &r.movement, &mut r.resources.facing);
             self.track_target(r, position);
         }
     }
@@ -59,7 +64,7 @@ impl BrawlerGrab {
             && self.run.initial.is_none()
             && let Some(dx) = target.resources.motions.mount_offset()
         {
-            self.run.initial = Some((target.position(), target.resources.facing, dx));
+            self.run.initial = Some((target.position(), GetDirection(&target.resources), dx));
             self.seat(r);
         } else {
             self.track_target(r, target.position());
@@ -79,8 +84,8 @@ impl BrawlerGrab {
         let skill = if crazy { CRAZY } else { RIDE };
         let motion = if start {
             self.run.crazy = Some(crazy);
-            self.run.limit = r.skills.skills[&skill].static_data(0, Some(m));
-            self.run.protect = r.skills.skills[&RIDE].static_data(1, Some(m));
+            self.run.limit = GetIntData(&r.skills.skills[&skill], 0, Some(m));
+            self.run.protect = GetIntData(&r.skills.skills[&RIDE], 1, Some(m));
             if crazy {
                 self.run.stage = Stage::CrazyStart;
                 31
@@ -96,14 +101,14 @@ impl BrawlerGrab {
                 40
             } else {
                 self.run.stage = Stage::Punch;
-                self.run.pending = r.controlling;
+                self.run.pending = IsMyControlObject(r);
                 if self.run.punches % 2 == 1 { 9 } else { 10 }
             }
         };
         basic::begin_motion(r, motion, if crazy { self.crazy } else { self.mount })?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([2, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2, 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         if start {
             self.run.origin = r.position();
@@ -113,8 +118,10 @@ impl BrawlerGrab {
         if !crazy {
             r.resources.motions.attack.hit_wav = r.resources.weapon_sound(3);
         }
-        r.resources.motions.attack.damage_bonus =
-            r.skills.skills[&skill].attack_percent(0, Some(m)) - 100;
+        SetCurrentAttackBonusRate(
+            &mut r.resources.motions.attack,
+            GetAttackBonusRate(&r.skills.skills[&skill], 0, Some(m)) - 100,
+        );
         if start {
             if crazy {
                 r.resources.play("FT_CRAZY_VOLCAN");
@@ -148,19 +155,22 @@ impl BrawlerGrab {
         w.outputs.push((
             0,
             r.position(),
-            r.resources.facing == MovementDirection::Right,
+            GetDirection(&r.resources) == MovementDirection::Right,
             Command::Shake(shake),
         ));
         r.resources.play("R_FT_MOUNTAIN_ATK");
         r.resources.install_attack_info(Some(self.crazy))?;
         if last {
-            r.resources.motions.attack.damage = (r.skills.skills[&RIDE].fixed_damage(1, Some(m))
-                + r.skills.skills[&CRAZY].fixed_damage(2, Some(m)))
-                as f32;
+            SetCurrentAttackPower(
+                &mut r.resources.motions.attack,
+                (GetPower(&r.skills.skills[&RIDE], 1, Some(m))
+                    + GetPower(&r.skills.skills[&CRAZY], 2, Some(m))) as f32,
+            );
         } else {
-            r.resources.motions.attack.damage_bonus = self.crazy_power(r, m, false).0;
+            let power = self.crazy_power(r, m, false).0;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, power);
         }
-        if r.controlling {
+        if IsMyControlObject(r) {
             self.create(
                 r,
                 m,
@@ -192,28 +202,28 @@ impl BrawlerGrab {
                 if std::mem::take(&mut self.run.next_punch) {
                     self.shake(r, w, RIDE);
                 }
-                if finished && r.controlling {
-                    r.queue.request(
+                if finished && IsMyControlObject(r) {
+                    AddSetStatePacketActiveObject(
+                        &mut r.queue,
                         CharacterState::for_job(Mount),
                         vec![1, 65535, 0],
                         0,
                         true,
-                        false,
                     );
                 }
             }
             Stage::Finish => {
                 if !self.run.ending_effect {
                     self.run.ending_effect = true;
-                    w.effects.push(self.ending.independent(
+                    w.effects.push(self.ending.CreateDrawOnlyObject(
                         r.resources.now_ms,
                         r.position(),
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                     )?);
                 }
                 if !finished && frame >= 3 && std::mem::take(&mut self.run.next_punch) {
                     self.shake(r, w, RIDE);
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         self.create(r, m, w, 21024)?;
                         self.run.pending = true;
                     }

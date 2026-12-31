@@ -1,4 +1,6 @@
 //! 96 只在旧机体已装入时可启动，锁定阶段经共享 G 系对象状态收拢。
+use crate::global::object::{GetPassiveObject, IsMyControlObject};
+use crate::global::skill::GetSkill;
 use super::{CORONA, Form, ObjectWorld, PlayerCharacter, object, object_mut};
 use crate::{
     jobs::at_gunner::at_mechanic_gseries::{G0_ASSEMBLE_MS, g0_destination},
@@ -8,10 +10,15 @@ use anyhow::Result;
 
 /// 726C34 和 713B7A 按创建者的三个主对象引用查找。已发射的弹或单独的子件不能启动 G-0。
 fn registered(p: &PlayerCharacter) -> Option<(u32, u8)> {
-    let form = p.gseries.as_ref()?.active.as_ref()?;
+    let form = p.gunner_actions.gseries.as_ref()?.active.as_ref()?;
     let manager = object(&p.objects, form.manager)?;
-    if !p.objects.owned_skill_objects(manager.definition.index, p.runtime.network_identity)
-        .any(|o| o.id == form.manager) {
+    if !GetPassiveObject(
+        &p.objects,
+        manager.definition.index,
+        p.runtime.network_identity,
+    )
+    .any(|o| o.id == form.manager)
+    {
         return None;
     }
     let state = match manager.definition.index {
@@ -29,7 +36,7 @@ pub(crate) fn can_start_g0(p: &PlayerCharacter) -> bool {
 
 /// 713B7A 控制席只通知主对象，子件经主对象的 +238 在两端各切换一次。
 pub(crate) fn start_g0(p: &mut PlayerCharacter) -> Result<()> {
-    if !p.runtime.controlling {
+    if !IsMyControlObject(&p.runtime) {
         return Ok(());
     }
     if let Some((id, state)) = registered(p)
@@ -42,7 +49,7 @@ pub(crate) fn start_g0(p: &mut PlayerCharacter) -> Result<()> {
 
 /// 713BD9 → DF2844+750 → 4DB550 仅控制席以 0 覆盖冷却。56360A 只有 −1 才从表重算。
 fn reset_g1(p: &mut PlayerCharacter) -> Result<()> {
-    let Some(skill) = p.runtime.skills.skills.get(&CORONA) else {
+    let Some(skill) = GetSkill(&p.runtime.skills, CORONA) else {
         return Ok(());
     };
     p.runtime.skills.start_cool_time(

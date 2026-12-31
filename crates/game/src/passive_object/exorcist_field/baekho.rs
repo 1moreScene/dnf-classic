@@ -1,4 +1,7 @@
 //! 6A4500 按同队场地对象的创建顺序连接白虎。6A4DF0 以相邻两只的实际距离派生运动块。
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::particle_scene::{GraphicSource, MotionEmitter};
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket};
@@ -48,7 +51,7 @@ impl Flight {
             from,
             to,
             right,
-            life: (object_distance(from, to) * 1000 / speed).max(1),
+            life: (crate::global::motion::GetDistanceObject(from, to, false) * 1000 / speed).max(1),
         })
     }
 }
@@ -131,7 +134,7 @@ impl OrbResources {
         sd: &dnf_pvf::sd::Document,
     ) -> Result<Arc<Self>> {
         let smoke =
-            GraphicSource::load(a, &relative(&def.owner, "Particle/BaekHoThunderSmoke.ptl")?)?;
+            crate::global::particle::CreateParticleCreater(a, &relative(&def.owner, "Particle/BaekHoThunderSmoke.ptl")?)?;
         let send = EffectClip::load(
             a,
             "passiveobject/character/priest/animation/baekhothundersend.ani",
@@ -672,7 +675,7 @@ impl ObjectWorld {
         doc.life = Some(p.motion.life);
         let limits = [0, 2].map(|i| i32::from(u16::from_le_bytes([p.data[i], p.data[i + 1]])));
         let binding = peer.then_some((p.identity[0], Some(p.identity[1])));
-        self.spawn_registered(
+        crate::global::projectile::AddObject(self,
             ObjectSpawn {
                 definition: def,
                 master,
@@ -689,14 +692,14 @@ impl ObjectWorld {
             .context("missing BaekHoThunder ATK")?
             .damage_bonus = p.parameter;
         o.attached.push(orb.trail.start(now, 0.)?);
-        o.motion_emitters.push(MotionEmitter::new(
+        crate::global::particle::AddParticleObject(MotionEmitter::new(
             &orb.smoke,
             o.position(),
             orb.initial,
             now,
-        ));
+        ), &mut o.motion_emitters);
         o.scene_effects
-            .push(orb.send.place(now, o.position(), o.motion.right)?);
+            .push(orb.send.CreatePooledObject(now, o.position(), o.motion.right)?);
         o.additional.baekho_orb = Some(Box::new(Orb {
             limits,
             floor: i32::from(p.data[4]),
@@ -736,7 +739,7 @@ impl PlayerCharacter {
         let Ok(packet) = Packet::decode_particle(body) else {
             return Ok(false);
         };
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || packet.index != ORB
             || packet.identity[0] != passive_network(seat)
             || packet.identity[1] == u16::MAX
@@ -805,14 +808,9 @@ impl PassiveObject {
         if age > orb.limits[0] {
             let t = age - orb.limits[0];
             let span = orb.limits[1] - orb.limits[0];
-            let rate = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                100.,
-                orb.floor as f32,
-                t,
-                span,
-            ));
+            let rate = GetUniformVelocity(100., orb.floor as f32, t, span);
             if let Some(atk) = self.attack.as_mut() {
-                atk.damage_bonus = (self.level + 100).wrapping_mul(rate) / 100 - 100;
+                SetCurrentAttackBonusRate(atk, (self.level + 100).wrapping_mul(rate) / 100 - 100);
             }
             let size =
                 crate::random::interpolate_range(orb.res.initial, orb.res.reduced, t, span) as f32;
@@ -828,7 +826,7 @@ impl PassiveObject {
             }
         }
         for stream in &mut self.motion_emitters {
-            stream.point = position;
+            crate::global::particle::SetCNRDObjectParticlePos(stream, position);
             stream.scale = orb.scale;
         }
     }

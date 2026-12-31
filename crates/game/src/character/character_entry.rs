@@ -1,4 +1,6 @@
 //! 原 4E88D0 的角色层动作入口；通用碰撞对象入口之前和之后的处理不可省略。
+use crate::global::motion::GetVelocity;
+use crate::global::object::GetState;
 use super::state::{CharacterState, GravityMode, JumpPhase};
 use super::{
     action_entry::{ActionEntryEnvironment, ActionEntryRequest, ActionMotion, CommonActionState},
@@ -144,19 +146,19 @@ impl CharacterActionState {
         environment.install_attack_info(attack)?;
         let body = environment.body_motion(ActionMotion::DashAttack, 0);
         environment.install_body_motion(body)?;
-        movement.set_rates([1, 2], [1000, 1000], [1., 1.], physics, environment)?;
+        movement.SetStaticSpeedInfo([1, 2], [1000, 1000], [1., 1.], physics, environment)?;
         ensure!(
             environment.has_body_motion(),
             "native dash attack body missing"
         );
         let duration = environment.dash_attack_deceleration_time()?;
         // 原先对物理速度取绝对值再截断，负方向不能产生负的基础速度。
-        let speed = truncate_i32(f64::from(physics.axes[0].velocity).abs());
+        let speed = truncate_i32(f64::from(GetVelocity(physics, 0)).abs());
         let acceleration = speed
             .wrapping_mul(-1000)
             .checked_div(duration)
             .ok_or_else(|| anyhow::anyhow!("native dash attack division fault"))?;
-        movement.set_axis_parameters(
+        movement.SetStaticMoveInfo(
             0,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -169,7 +171,7 @@ impl CharacterActionState {
             },
             physics,
         )?;
-        movement.set_axis_parameters(
+        movement.SetStaticMoveInfo(
             1,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -213,7 +215,7 @@ impl CharacterActionState {
         environment: &mut impl CharacterEntryEnvironment,
     ) -> Result<()> {
         environment.refresh_skill_availability(actor)?;
-        if actor.state == requested {
+        if GetState(actor) == requested {
             for slot in 0..19 {
                 environment.character_state_event(slot, actor);
             }
@@ -268,7 +270,7 @@ impl CharacterActionState {
             ) || (actor.state == CharacterState::Dead && request.state == CharacterState::Standing),
             "state outside implemented character action entry"
         );
-        let old_state = actor.state;
+        let old_state = GetState(actor);
         let requested = request.state;
         self.begin_common_entry(old_state, environment);
         if requested == CharacterState::Running {
@@ -294,7 +296,7 @@ impl CharacterActionState {
             let body = environment.body_motion(ActionMotion::Dash, 0);
             environment.install_body_motion(body)?;
             for (axis, parameters) in running_parameters(modifiers)?.into_iter().enumerate() {
-                movement.set_axis_parameters(
+                movement.SetStaticMoveInfo(
                     axis,
                     MovementAxisControl {
                         parameters,
@@ -304,8 +306,8 @@ impl CharacterActionState {
                     physics,
                 )?;
             }
-            movement.set_rates([1, 1], [1000, 1000], [1., 1.], physics, environment)?;
-            actor.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
+            movement.SetStaticSpeedInfo([1, 1], [1000, 1000], [1., 1.], physics, environment)?;
+            actor.SetZAccel(GravityMode::WeightAdjusted, 0, physics, environment)?;
         }
         if requested == CharacterState::DashAttack {
             Self::install_dash_attack(movement, physics, environment)?;
@@ -340,7 +342,7 @@ impl CharacterActionState {
                 } else {
                     [0, 0]
                 };
-                movement.set_axis_parameters(
+                movement.SetStaticMoveInfo(
                     0,
                     MovementAxisControl {
                         parameters: MovementAxisParameters {
@@ -353,7 +355,7 @@ impl CharacterActionState {
                     },
                     physics,
                 )?;
-                movement.set_axis_parameters(
+                movement.SetStaticMoveInfo(
                     1,
                     MovementAxisControl {
                         parameters: MovementAxisParameters {
@@ -366,7 +368,7 @@ impl CharacterActionState {
                     },
                     physics,
                 )?;
-                movement.set_rates([2, 2], [1000, 1000], [1., 1.], physics, environment)?;
+                movement.SetStaticSpeedInfo([2, 2], [1000, 1000], [1., 1.], physics, environment)?;
                 let facing = environment.facing();
                 movement.set_directions(
                     [facing, MovementDirection::Stopped],

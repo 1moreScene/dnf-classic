@@ -178,7 +178,7 @@ fn at_launcher_roster_cancel() -> Result<()> {
                         .as_array()
                         .is_some_and(|rows| rows.iter().any(|row| row.as_u64() == Some(id.into())));
                     assert_eq!(
-                        r.skills.skills[&i32::from(id)].enabled_for_state,
+                        r.skills.skills[&i32::from(id)].IsCommandEnable(),
                         allow,
                         "job={job} state={state:?} passive={passive} id={id}"
                     );
@@ -234,7 +234,7 @@ fn at_launcher_roster_draw() -> Result<()> {
         peer_stage(&mut p, id, 0)?;
         let fx = layer(&p, "/hitonsubweaponat.ani");
         assert_eq!(fx.offset, offset);
-        let frames = &p.runtime.resources.motions.current().unwrap().1.clip.frames;
+        let frames = &p.runtime.resources.motions.getCurrentAnimation().unwrap().1.clip.frames;
         assert!(frames[2].attack_boxes.is_empty());
         assert!(
             frames[3..=4].iter().any(|f| !f.attack_boxes.is_empty()),
@@ -261,7 +261,7 @@ fn at_launcher_roster_draw() -> Result<()> {
             let fx = layer(&p, "/hitonsubweaponat.ani");
             assert_eq!(fx.offset, [95, 15]);
             assert_eq!(fx.animation.rotation, std::f32::consts::FRAC_PI_4);
-            let frames = &p.runtime.resources.motions.current().unwrap().1.clip.frames;
+            let frames = &p.runtime.resources.motions.getCurrentAnimation().unwrap().1.clip.frames;
             assert_eq!(frames[3].attack_boxes, first);
             assert_ne!(frames[4].attack_boxes, second);
             assert_eq!(p.runtime.resources.motions.attack.damage_bonus, 50);
@@ -291,7 +291,7 @@ fn at_launcher_roster_draw() -> Result<()> {
     assert_eq!(p.runtime.resources.motions.attack.damage_bonus, 67);
     p.install_skills(&a, &[[36, 1]])?;
     peer_stage(&mut p, 36, 0)?;
-    let frames = &p.runtime.resources.motions.current().unwrap().1.clip.frames;
+    let frames = &p.runtime.resources.motions.getCurrentAnimation().unwrap().1.clip.frames;
     assert!(frames[3..=4].iter().all(|f| f.attack_boxes.is_empty()));
     Ok(())
 }
@@ -634,7 +634,7 @@ fn at_launcher_roster_mp_order() -> Result<()> {
         });
         local.runtime.skill_input.entries[0] = Some(i32::from(id));
         let recovered = local.usage.mp.value;
-        assert!(local.usage.mp.request(recovered, true, &mut local.skill_environment)?);
+        assert!(local.usage.mp.sendSetMpPacket(recovered, true, &mut local.skill_environment)?);
         directed_update(&mut local, 10, true, false)?;
         let spent = local.usage.mp.value;
         assert!(spent < recovered);

@@ -1,4 +1,9 @@
 //! 7233FC、726548 的空投和工厂施法，7CFC76 的风暴创建者快照。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetPower, GetSkill,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     character::{
         StateRequestQueue,
@@ -27,8 +32,8 @@ mod tests;
 
 pub(crate) const DROP: u16 = 22223;
 pub(crate) const FACTORY: u16 = 22255;
-const AIR: i32 = 59;
-const SPARROW: i32 = 83;
+pub(in crate::jobs::gunner) const AIR: i32 = 59;
+pub(in crate::jobs::gunner) const SPARROW: i32 = 83;
 
 /// 7CFCE2…7CFF18 固定伤害、发射节拍、持续时间和散布各自按技能调用点读取。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,26 +54,23 @@ pub(crate) struct Tempester {
 
 /// 7CFC88 确认直接来源是神枪手后，先确定当时等级，再通过公共决斗场换算取得四列固定攻击。
 pub(crate) fn tempester(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<Tempester> {
-    let s = r
-        .skills
-        .skills
-        .get(&63)
+    let s = GetSkill(&r.skills, 63)
         .filter(|s| s.level > 0)
         .context("missing Tempester skill")?;
     Ok(Tempester {
         // 7114AD…7114CC 由本次施法者的 +2414 选模板，16h 也验证此值。
         template: if m.job == 5 { 60041 } else { 60018 },
-        gun: s.fixed_damage(1, Some(m)),
-        missile: s.fixed_damage(2, Some(m)),
-        blast: s.fixed_damage(3, Some(m)),
-        self_destruct: s.fixed_damage(4, Some(m)),
-        gun_timer: [0, 1].map(|c| s.static_data(c, Some(m))),
-        missile_timer: [2, 3].map(|c| s.static_data(c, Some(m))),
-        lifetime: s.level_data(5, s.level, Some(m)),
-        distance: s.static_data(4, Some(m)),
-        cooldown: s.static_data(5, Some(m)),
-        radius: s.static_data(6, Some(m)) / 2,
-        spread: [7, 8].map(|c| s.static_data(c, Some(m))),
+        gun: GetPower(s, 1, Some(m)),
+        missile: GetPower(s, 2, Some(m)),
+        blast: GetPower(s, 3, Some(m)),
+        self_destruct: GetPower(s, 4, Some(m)),
+        gun_timer: [0, 1].map(|c| GetIntData(s, c, Some(m))),
+        missile_timer: [2, 3].map(|c| GetIntData(s, c, Some(m))),
+        lifetime: GetLevelData(s, 5, s.level, Some(m)),
+        distance: GetIntData(s, 4, Some(m)),
+        cooldown: GetIntData(s, 5, Some(m)),
+        radius: GetIntData(s, 6, Some(m)) / 2,
+        spread: [7, 8].map(|c| GetIntData(s, c, Some(m))),
     })
 }
 
@@ -91,8 +93,8 @@ fn arguments(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
     let (col, motion) = if skill.index == AIR { (10, 1) } else { (0, 3) };
     Casting::arguments(
         skill.index,
-        skill.casting_time(env),
-        skill.static_data(col, Some(env)),
+        GetCastTime(skill, env),
+        GetIntData(skill, col, Some(env)),
         motion,
     )
 }
@@ -111,7 +113,13 @@ pub(in crate::jobs) fn process(
             && input.use_skill(skill, SkillUseOptions::STANDARD)?
         {
             let args = arguments(&input.skills.skills[&skill], input.environment);
-            return Ok(q.request(CharacterState::Casting, args.to_vec(), 1, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                q,
+                CharacterState::Casting,
+                args.to_vec(),
+                1,
+                true,
+            ));
         }
     }
     Ok(false)
@@ -131,37 +139,36 @@ impl Delivery {
         skill: i32,
         offset: i32,
     ) -> Result<Self> {
-        let s = r
-            .skills
-            .skills
-            .get(&skill)
+        let s = GetSkill(&r.skills, skill)
             .filter(|s| s.level > 0)
             .context("missing robot cast")?;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let mut pos = r.position();
         let mut data = Vec::new();
         let (index, parameter) = match skill {
             AIR => {
-                data.extend([0, 1, 2, 3].map(|c| s.static_data(c, Some(m)) as u8));
+                data.extend([0, 1, 2, 3].map(|c| GetIntData(s, c, Some(m)) as u8));
                 for c in [0, 1] {
-                    data.extend((s.level_data(c, s.level, Some(m)) as u16).to_le_bytes());
+                    data.extend((GetLevelData(s, c, s.level, Some(m)) as u16).to_le_bytes());
                 }
-                data.extend([2, 3, 4].map(|c| s.level_data(c, s.level, Some(m)) as u8));
-                data.push(s.static_data(9, Some(m)) as u8);
-                (DROP, s.static_data(8, Some(m)))
+                data.extend([2, 3, 4].map(|c| GetLevelData(s, c, s.level, Some(m)) as u8));
+                data.push(GetIntData(s, 9, Some(m)) as u8);
+                (DROP, GetIntData(s, 8, Some(m)))
             }
             SPARROW => {
-                data.extend((s.static_data(1, Some(m)) as u16).to_le_bytes());
-                data.push(s.static_data(2, Some(m)) as u8);
+                data.extend((GetIntData(s, 1, Some(m)) as u16).to_le_bytes());
+                data.push(GetIntData(s, 2, Some(m)) as u8);
                 for c in [3, 4] {
-                    data.extend(((s.static_data(c, Some(m)) / 2) as u16).to_le_bytes());
+                    data.extend(((GetIntData(s, c, Some(m)) / 2) as u16).to_le_bytes());
                 }
                 for c in [0, 2] {
-                    data.extend((s.level_data(c, s.level, Some(m)) as u16).to_le_bytes());
+                    data.extend((GetLevelData(s, c, s.level, Some(m)) as u16).to_le_bytes());
                 }
-                data.extend((s.attack_percent(5, Some(m)).wrapping_sub(100) as u16).to_le_bytes());
+                data.extend(
+                    (GetAttackBonusRate(s, 5, Some(m)).wrapping_sub(100) as u16).to_le_bytes(),
+                );
                 pos[0] += if right { offset } else { -offset };
-                (FACTORY, s.level_data(1, s.level, Some(m)))
+                (FACTORY, GetLevelData(s, 1, s.level, Some(m)))
             }
             _ => anyhow::bail!("unknown mechanic cast"),
         };
@@ -233,10 +240,7 @@ impl Air {
             }
             _ => return Ok(false),
         };
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0 && !r.hp.dead)
             .context("unavailable mechanic cast")?;
         if entry.arguments[0] == 0 {
@@ -261,7 +265,7 @@ impl Air {
             }),
             CastingPhase::Casting => {
                 let d = Delivery::read(r, &mut env.modifier, id, self.offset)?;
-                if !r.controlling {
+                if !IsMyControlObject(r) {
                     self.expected = Some(d);
                 } else if w.permits_creation(
                     r.network_identity.map(crate::action::Key::Character),
@@ -284,7 +288,7 @@ impl Air {
             self.factory.clone()
         };
         let (index, parameter) = (p.index, p.parameter);
-        w.spawn_skill_stationary_with(definition, p, d.data, now, !remote, |object, bytes| {
+        crate::global::projectile::SendCreatePassiveObjectPacket(w, definition, p, d.data, now, !remote, |object, bytes| {
             object.install_mechanic_air(self.settings.clone(), index, parameter, bytes, now)
         })?;
         Ok(())
@@ -293,13 +297,13 @@ impl Air {
 impl PlayerCharacter {
     /// 944F0D 收包检查相应状态的唯一出手机会、模板、位置、所有者和整个附加区。
     pub fn receive_mechanic_air(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
-        let Some(air) = self.mechanic_air.as_mut() else {
+        let Some(air) = self.gunner_actions.mechanic_air.as_mut() else {
             return Ok(false);
         };
         let Some(expected) = air.expected.as_ref() else {
             return Ok(false);
         };
-        if self.runtime.controlling || self.runtime.hp.dead {
+        if IsMyControlObject(&self.runtime) || self.runtime.hp.dead {
             return Ok(false);
         }
         // 944F66…944FC0 以发射端 15h 的坐标安装空投与工厂。接收端 04 的角色位置可以落后一帧。

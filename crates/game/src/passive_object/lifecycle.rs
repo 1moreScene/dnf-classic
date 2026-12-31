@@ -1,9 +1,10 @@
 //! 房间对象引用和控制权。跨实例执行时用对象标识重新查找，绝不把 Vec 下标当成网络号。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use dnf_protocol::peer::StationaryObjectPacket;
 
 /// 6BA400 在收到自身移除时产生的 0x15。原对象已经销毁，后续验证不能再从活动表读取它。
-pub(super) struct RemovalChild {
+pub(crate) struct RemovalChild {
     master: Key,
     parent: Option<Identity>,
     network: Option<u16>,
@@ -13,6 +14,28 @@ pub(super) struct RemovalChild {
     level:i32,
 }
 impl RemovalChild {
+    /// 在原实例退出后使用移除时的坐标与方向，只对具备网络身份的来源发布。
+    pub(crate) fn publish(self, world:&mut ObjectWorld, now:i32) -> Result<()> {
+        if let (Some(parent), Some(net)) = (self.parent, self.network) {
+            crate::global::projectile::SendCreatePassiveObjectPacketFromPassivePos(world,
+                parent,
+                net,
+                ObjectSpawn {
+                    definition: self.definition,
+                    level: self.level,
+                    master: Some(self.master),
+                },
+                self.position,
+                self.right.into(),
+                now,
+            )?;
+        } else {
+            world.create_at_level(self.definition, self.position.map(|v| v as f32), self.right, now,self.level)?;
+        }
+        Ok(())
+    }
+
+
     /// 原生结束回调和销毁回调共用单次后继验收，直接父对象仍取原调用中的怪物。
     pub(super) fn native(c:super::sunken::Creation, network:u16) -> Self {
         Self {master:Key::Monster(c.source),parent:Some(c.source),network:Some(network),
@@ -26,7 +49,7 @@ impl RemovalChild {
             factory::Class::CNCreateOnDestroyObject(Some(d),level)=>(d,*level,true),
             _=>return None,
         };
-        let (master, parent) = match o.master {
+        let (master, parent) = match o.getParent() {
             Some(key @ Key::Character(id)) => (key, Some(id)),
             Some(key) if let Some(c) = o.scene.iter().find(|c| c.key == key && c.alive) => {
                 (key, c.network)
@@ -56,6 +79,42 @@ impl RemovalChild {
     }
 }
 impl PassiveObject {
+    /// ACT 按 ANI 越过的帧、首次结束、每帧事件依次交付。换动作、注销或同刻循环跳帧时中止本次推进。
+    pub(super) fn advance_action_events(&mut self, now: i32) -> Result<bool> {
+        let finished = self.animation.as_ref().is_some_and(|v| IsEnd(v));
+        let mut frames = std::mem::take(&mut self.pending_frames);
+        if let Some(v) = &mut self.animation {
+            frames.extend(ProcAnimation(v, now)?);
+        }
+        let mut jumps = std::collections::BTreeSet::new();
+        'timeline: loop {
+            for frame in frames {
+                self.event(Event::Frame(frame), now)?;
+                if !self.started || self.dead {
+                    return Ok(false);
+                }
+                if let Some(&target) = self.pending_frames.first() {
+                    // 跳帧的声音和生成原点与目标帧同步。脚本在同一时刻循环跳转时，
+                    // 保留待处理帧到下次推进，避免在一次更新中无限执行。
+                    if !jumps.insert(target) {
+                        return Ok(false);
+                    }
+                    frames = std::mem::take(&mut self.pending_frames);
+                    continue 'timeline;
+                }
+            }
+            break;
+        }
+        if !finished && self.animation.as_ref().is_some_and(|v| IsEnd(v)) {
+            self.event(Event::End, now)?;
+        }
+        if !self.started || self.dead {
+            return Ok(false);
+        }
+        self.event(Event::Tick, now)?;
+        Ok(self.started && !self.dead)
+    }
+
     /// 9446C3…944736 用已安装的攻击资料回放 13h。延时光束的本地 ANI 只控制发起判交的时刻，
     /// 收件席可在预警末帧之前收到首击。主炮仍须先收到对应的开火状态，收炮后不得再命中。
     pub(crate) fn accepts_notified_attack(&self) -> bool {
@@ -195,7 +254,7 @@ impl PassiveObject {
     }
     /// 43ED20 返回 +528 中的直接父对象。父对象不再存在时不能退回到发起角色。
     pub(super) fn master_position(&self, point: [i32; 3], alive: bool) -> ([i32; 3], bool) {
-        match self.master {
+        match self.getParent() {
             Some(key) if Some(key) != self.owner.map(Key::Character) => self
                 .scene
                 .iter()
@@ -210,7 +269,7 @@ impl PassiveObject {
     }
     /// 读取 ACT 检查需要的实时数据，队伍优先取对象自己的覆盖值。
     pub fn candidate(&self) -> Candidate {
-        let master = self.master;
+        let master = self.getParent();
         Candidate {
             key: Key::Passive(self.owner, self.id),
             network: self.peer_id,
@@ -287,7 +346,7 @@ impl PassiveObject {
                 frame: self
                     .animation
                     .as_ref()
-                    .and_then(|a| a.frame)
+                    .and_then(|a| GetAnimationFrameIndex(a))
                     .map_or(-1, |i| i as i32),
                 me: self.candidate(),
                 objects: &self.scene,
@@ -311,7 +370,7 @@ impl PassiveObject {
             frame: self
                 .animation
                 .as_ref()
-                .and_then(|a| a.frame)
+                .and_then(|a| GetAnimationFrameIndex(a))
                 .map_or(-1, |i| i as i32),
             me,
             objects: &self.scene,
@@ -369,7 +428,78 @@ impl PassiveObject {
     }
 }
 
+/// 区分按登记号注销与已获准的强制销毁。两者共用同一个后继记录。
+enum Removal {
+    Registered,
+    Forced,
+}
+
 impl ObjectWorld {
+    /// 先通知移除并取出末动作的来源，再结算已到期预警。归档同帧生灭的投掷物后才能删父对象。
+    pub(super) fn retire_objects(&mut self, now: i32, warnings: Vec<(Warning, bool)>) -> Result<()> {
+        self.notify_removals(now)?;
+        self.create_removal_children(now)?;
+        self.create_oil_children(now)?;
+        let mut last_actions = Vec::new();
+        for object in self.instances.iter_mut().filter(|o| o.dead) {
+            if object.bead.is_some() {
+                object.remove_bead(now, &mut self.effects)?;
+            }
+            if let Some(last) = &object.definition.last_action {
+                // 4ADB1B 固定以21h登记末动作，沿408880复用父UID；父网络域可以是玩家/APC控制座位。
+                let source = object.peer_id.map(|id|[dnf_protocol::peer::MAP_OBJECT_NETWORK,id[1]]);
+                last_actions.push((last.clone(), object.position(), object.motion.right, source,object.creation_controller.or(object.peer_id)));
+            }
+        }
+        // 6CBEB9 的子对象创建先于标记销毁请求。
+        for (item, equipment_source) in warnings {
+            // 6CBDEA、6CBEDD 在延后发射子物件时恢复预警的装备来源。
+            if equipment_source {
+                self.with_equipment_source(|w| w.finish_warning(item, now))?;
+            } else {
+                self.finish_warning(item, now)?;
+            }
+        }
+        self.collect_outputs();
+        self.retired_shots.clear();
+        for o in self.instances.iter_mut().filter(|o| o.dead) {
+            if let Some(p) = o.creation.take() {
+                self.retired_shots.push((p, o.emitted_before_state));
+            }
+            if let Some(def) = &o.definition.breakable {
+                for clip in &def.removal {
+                    self.map_animations.push((o.position(), clip.start(now, 0.)?, None));
+                }
+            }
+            // AEBD44 的召唤与 AECE83 的销毁允许同帧。保留实际执行槽，供房主和接收端核对 16。
+            if o.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
+                && o.custom_program().is_some_and(|p| p.declarations().any(|c| matches!(c, Command::Summon(_)))
+                    && p.declarations().any(|c| matches!(c, Command::Destroy)))
+            {
+                self.last_sources.push((o.candidate(), o.definition.clone(), o.action));
+            }
+            if o.destroying && !o.definition.is_pooled()
+                && o.peer_id.is_some_and(|id| id[0] == dnf_protocol::peer::MAP_OBJECT_NETWORK)
+            {
+                self.destroyed_map_objects.push(o.definition.index);
+            }
+            self.released_vines
+                .extend(o.vine_targets.drain(..).map(|mut v| {
+                    v.ended = true;
+                    v
+                }));
+        }
+        self.collect_native_summons()?;
+        self.collect_native_target_commands();
+        self.preserve_creation_sources();
+        self.instances.retain(|o| !o.dead);
+        // 4ADA00..4ADB66 在移出场景时另建对象，沿用移除时的整数坐标和朝向。
+        for (last, position, right, source,controller) in last_actions {
+            self.spawn_last_action(last,position,right,source,controller,now)?;
+        }
+        Ok(())
+    }
+
     /// 4FA3A0 无 PTL 的对象从同一创建入口安装，控制端自动取号，对端沿用包内编号。
     pub fn create_stationary(
         &mut self,
@@ -425,7 +555,7 @@ impl ObjectWorld {
             rotation: [0.; 3],
             variation: Default::default(),
         };
-        self.spawn_registered(
+        crate::global::projectile::AddObject(self,
             spawn,
             None,
             ParticleMotion::new(motion, right),
@@ -442,7 +572,7 @@ impl ObjectWorld {
         now: i32,
         controlling: bool,
     ) -> Result<u32> {
-        self.spawn_skill_stationary_with(definition, packet, data, now, controlling, |object, bytes| {
+        crate::global::projectile::SendCreatePassiveObjectPacket(self, definition, packet, data, now, controlling, |object, bytes| {
             object.apply_creator_data(bytes, controlling)
         })
     }
@@ -551,22 +681,7 @@ impl ObjectWorld {
         }
         self.collect_outputs();
         for c in children {
-            if let (Some(parent), Some(net)) = (c.parent, c.network) {
-                self.send_child(
-                    parent,
-                    net,
-                    ObjectSpawn {
-                        definition: c.definition,
-                        level: c.level,
-                        master: Some(c.master),
-                    },
-                    c.position,
-                    c.right.into(),
-                    now,
-                )?;
-            } else {
-                self.create_at_level(c.definition, c.position.map(|v| v as f32), c.right, now,c.level)?;
-            }
+            crate::global::projectile::SendCreatePassiveObjectPacketFromPassive(self, c, now)?;
         }
         Ok(())
     }
@@ -1115,14 +1230,7 @@ impl ObjectWorld {
     pub(crate) fn receive_forced_removal(
         &mut self, id: Identity, permitted: impl Fn(&PassiveObject) -> bool,
     ) -> Result<bool> {
-        let Some(o) = self.instances.iter_mut().find(|o| !o.dead && o.peer_id == Some(id) && permitted(o))
-        else { return Ok(false); };
-        self.published.remove(&id);
-        o.destroy_with_request(false)?;
-        if let Some(child) = RemovalChild::from_removed(o) {
-            self.expected_removals.push(child);
-        }
-        Ok(true)
+        self.remove_peer_object(id, Removal::Forced, permitted)
     }
 
     /// 强制销毁只接受经过 13、方向和拦截窗口校验的那位角色，不回送 17。
@@ -1174,11 +1282,25 @@ impl ObjectWorld {
 
     /// 9459A1 在发射席和对象号核对后调用。怪物表可同时包含换主之前和之后的投掷物。
     pub(crate) fn receive_registered_removal(&mut self, id: Identity) -> Result<bool> {
-        let Some(o) = self.instances.iter_mut().find(|o| o.peer_id == Some(id) && !o.dead) else {
-            return Ok(false);
-        };
-        o.egg_pool();
-        o.destroy()?;
+        self.remove_peer_object(id, Removal::Registered, |_| true)
+    }
+
+    /// 17h 先核对双标识、存活和发起条件。只有普通移除触发蛋池，强制移除撤发布记录且不能回送。
+    fn remove_peer_object(
+        &mut self, id: Identity, kind: Removal, permitted: impl Fn(&PassiveObject) -> bool,
+    ) -> Result<bool> {
+        let Some(o) = self.instances.iter_mut().find(|o| !o.dead && o.peer_id == Some(id) && permitted(o))
+        else { return Ok(false); };
+        match kind {
+            Removal::Registered => {
+                o.egg_pool();
+                o.destroy()?;
+            }
+            Removal::Forced => {
+                self.published.remove(&id);
+                o.destroy_with_request(false)?;
+            }
+        }
         if let Some(child) = RemovalChild::from_removed(o) {
             self.expected_removals.push(child);
         }

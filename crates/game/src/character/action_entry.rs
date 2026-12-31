@@ -1,4 +1,7 @@
 //! 原公共动作状态入口；物理、移动、攻击信息与动画接口分开，职业入口在公共入口前后接入。
+use crate::global::motion::{GetOppositeDirection, GetVelocity, SetZVelocity, SetZVelocityByHeight};
+use crate::global::object::GetState;
+use crate::global::state::{GetJumpDownStartFrame, GetJumpLandStartFrame, GetJumpUpStartFrame};
 use super::state::{CharacterState, DamagePhase, GravityMode, JumpArguments, JumpMode, JumpPhase};
 use super::{
     movement::MovementDirection,
@@ -146,11 +149,43 @@ pub trait ActionEntryEnvironment: MovementEnvironment {
     /// 原旧受击状态的声音/效果恢复通知。
     fn notify_damage_recovery(&mut self);
     /// 原 +1E28 计时器 BC3C70 后 BC3BF0(0,0)。
-    fn reset_state_timer(&mut self);
+    #[allow(non_snake_case)]
+    fn ResetStateTimer(&mut self);
     /// 原 23 槽位 +E4；状态先写入再通知，回调可以影响后续对象状态。
     fn state_entered(&mut self, slot: usize, state: CharacterState, actor: &mut CommonActionState);
 }
 impl CommonActionState {
+    /// A139、A142 7A6DF0 只读已进入的活动状态。排队、待确认和上次状态分别保存。
+    #[allow(non_snake_case)]
+    pub fn getState(&self) -> CharacterState {
+        self.state
+    }
+
+    /// A148 7A6E10 读取当前普攻段号，技能子状态和动画帧号均不参与。
+    #[allow(non_snake_case)]
+    pub fn getAttackIndex(&self) -> i32 {
+        self.attack_index
+    }
+
+    /// A163 4E9DCB、4BBCA0 记录最近一次有效的当前攻击技能。与施法中技能和普攻段号分开。
+    #[allow(non_snake_case)]
+    pub fn getCurrentSkillIndex(&self) -> i32 {
+        self.current_attack_skill
+    }
+
+    /// A166 4CC25C 先核对状态零，再判断等待位，行走同属状态零。
+    #[allow(non_snake_case)]
+    pub fn isStay(&self) -> bool {
+        self.getState() == CharacterState::Standing && self.waiting
+    }
+
+    /// A157 7A6FA0 返回受击阶段，与外层 Damage 状态号分开。
+    #[allow(non_snake_case)]
+    pub fn getDownState(&self) -> DamagePhase {
+        self.damage_phase
+    }
+
+
     /// 4CA0D0 普通起跳与 712CF0 空中衔接在套用轴修正前写入同一组跳跃基值。
     pub(crate) fn prepare_normal_jump(&mut self) {
         self.jump_base_speeds = [[143, 119], [114, 95]];
@@ -162,7 +197,7 @@ impl CommonActionState {
         physics: &mut PhysicsControlState,
     ) -> Result<()> {
         for axis in 0..2 {
-            movement.set_axis_parameters(
+            movement.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters: super::movement::MovementAxisParameters {
@@ -178,8 +213,33 @@ impl CommonActionState {
         }
         Ok(())
     }
+    /// A631 4E9202 依次清除水平两轴、复位速率和方向。其间有纵轴操作的状态仍保留原顺序。
+    #[allow(non_snake_case)]
+    pub(crate) fn StopMove(
+        movement: &mut MovementControlState,
+        physics: &mut PhysicsControlState,
+        environment: &mut impl ActionEntryEnvironment,
+    ) -> Result<()> {
+        Self::zero_axes(movement, physics)?;
+        movement.SetStaticSpeedInfo([0, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
+        movement.set_directions([MovementDirection::Stopped; 2], false, physics, environment)
+    }
+
+    /// A632 空中停身先安装显式零重力，再走控制端的纵轴速度入口，不触碰水平参数。
+    #[allow(non_snake_case)]
+    pub(crate) fn ZStop(
+        &mut self,
+        physics: &mut PhysicsControlState,
+        environment: &mut impl ActionEntryEnvironment,
+    ) -> Result<()> {
+        self.SetZAccel(GravityMode::Explicit, 0, physics, environment)?;
+        SetZVelocity(physics, 0.)?;
+        Ok(())
+    }
+
     /// 原 4C9380：保存模式，控制端写加速度，随后无条件请求剩余时间 -1。
-    pub(crate) fn set_gravity(
+    #[allow(non_snake_case)]
+    pub(crate) fn SetZAccel(
         &mut self,
         mode: GravityMode,
         explicit: i32,
@@ -262,7 +322,7 @@ impl CommonActionState {
         if request.state == CharacterState::NormalAttack {
             ensure!(!request.arguments.is_empty(), "native attack index missing");
         }
-        let old_state = self.state;
+        let old_state = GetState(self);
         if environment.has_status(16)
             && request.state == CharacterState::Jump
             && jump_arguments.is_some_and(|arguments| arguments.phase == JumpPhase::Preparing)
@@ -283,7 +343,7 @@ impl CommonActionState {
                 environment.install_body_motion(body)?;
                 let modifiers = [environment.axis_modifier(0), environment.axis_modifier(1)];
                 movement.set_walking_axes(modifiers, physics)?;
-                movement.set_rates([1, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
+                movement.SetStaticSpeedInfo([1, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
                 movement.set_directions(
                     [MovementDirection::Stopped; 2],
                     false,
@@ -298,16 +358,16 @@ impl CommonActionState {
                     0
                 };
                 if offset == 0 {
-                    physics.set_velocity(2, 0.0)?;
-                    self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
+                    SetZVelocity(physics, 0.0)?;
+                    self.SetZAccel(GravityMode::WeightAdjusted, 0, physics, environment)?;
                 } else {
-                    self.set_gravity(
+                    self.SetZAccel(
                         GravityMode::Explicit,
                         if offset > 0 { -1000 } else { 1000 },
                         physics,
                         environment,
                     )?;
-                    physics.set_vertical_distance_velocity(offset)?;
+                    SetZVelocityByHeight(physics, offset)?;
                     physics.stop_acceleration_at_zero_velocity(2)?;
                 }
                 self.finish_ground_entry(old_state, environment);
@@ -317,10 +377,8 @@ impl CommonActionState {
                 let body = environment.body_motion(ActionMotion::GetItem, 0);
                 ensure!(body.is_some(), "missing [getitem motion]");
                 environment.install_body_motion(body)?;
-                Self::zero_axes(movement, physics)?;
-                movement.set_rates([0, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
-                movement.set_directions([MovementDirection::Stopped; 2], false, physics, environment)?;
-                self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
+                Self::StopMove(movement, physics, environment)?;
+                self.SetZAccel(GravityMode::WeightAdjusted, 0, physics, environment)?;
             }
             CharacterState::SittingMotion => {
                 let body = environment.body_motion(ActionMotion::Sitting, 0);
@@ -328,15 +386,15 @@ impl CommonActionState {
                 let compound = environment.compound_motion(ActionMotion::Sitting, 0);
                 environment.install_compound_motion(compound)?;
                 Self::zero_axes(movement, physics)?;
-                movement.set_rates([0, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
-                physics.set_velocity(2, 0.0)?;
+                movement.SetStaticSpeedInfo([0, 0], [1000, 1000], [1.0, 1.0], physics, environment)?;
+                SetZVelocity(physics, 0.0)?;
                 movement.set_directions(
                     [MovementDirection::Stopped; 2],
                     false,
                     physics,
                     environment,
                 )?;
-                self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
+                self.SetZAccel(GravityMode::WeightAdjusted, 0, physics, environment)?;
                 self.finish_ground_entry(old_state, environment);
             }
             CharacterState::Jump => {
@@ -361,7 +419,7 @@ impl CommonActionState {
                     JumpPhase::Preparing => {
                         self.prepare_normal_jump();
                         Self::zero_axes(movement, physics)?;
-                        movement.set_rates(
+                        movement.SetStaticSpeedInfo(
                             [1, 0],
                             [1000, 1000],
                             [1.0, 1.0],
@@ -374,7 +432,7 @@ impl CommonActionState {
                             physics,
                             environment,
                         )?;
-                        self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
+                        self.SetZAccel(GravityMode::WeightAdjusted, 0, physics, environment)?;
                     }
                     JumpPhase::Airborne => {
                         let power = arguments.power.expect("validated airborne power");
@@ -393,7 +451,7 @@ impl CommonActionState {
                                     ),
                                     acceleration: 0,
                                 };
-                                movement.set_axis_parameters(
+                                movement.SetStaticMoveInfo(
                                     axis,
                                     MovementAxisControl {
                                         parameters,
@@ -403,7 +461,7 @@ impl CommonActionState {
                                     physics,
                                 )?;
                             }
-                            movement.set_rates(
+                            movement.SetStaticSpeedInfo(
                                 [1, 0],
                                 [1000, 1000],
                                 [1.0, 1.0],
@@ -415,10 +473,12 @@ impl CommonActionState {
                                     environment.pause_body_motion(false)?;
                                 }
                                 let frames = environment.jump_frames();
-                                let frame = if physics.axes[2].velocity <= 0.0 {
-                                    frames.fall.max(frames.landing.wrapping_sub(1))
+                                let frame = if GetVelocity(physics, 2) <= 0.0 {
+                                    GetJumpDownStartFrame(frames)
+                                        .max(GetJumpLandStartFrame(frames).wrapping_sub(1))
                                 } else {
-                                    frames.start.max(frames.fall.wrapping_sub(1))
+                                    GetJumpUpStartFrame(frames)
+                                        .max(GetJumpDownStartFrame(frames).wrapping_sub(1))
                                 };
                                 Self::seek_jump_frame(environment, frame)?;
                             } else {
@@ -426,11 +486,11 @@ impl CommonActionState {
                                 environment.play_action_sound(ActionSound::CharacterJumpStart);
                                 let speed = environment.jump_speed();
                                 let weight = environment.weight();
-                                physics.set_velocity(
-                                    2,
+                                SetZVelocity(
+                                    physics,
                                     compute_lift_velocity(power, weight, speed)?,
                                 )?;
-                                let frame = environment.jump_frames().start;
+                                let frame = GetJumpUpStartFrame(environment.jump_frames());
                                 Self::pause_and_seek_jump(environment, false, frame)?;
                             }
                             request.reset_state_timer = false;
@@ -438,9 +498,9 @@ impl CommonActionState {
                             environment.play_action_sound(ActionSound::JumpStart);
                             environment.play_action_sound(ActionSound::SpecialJumpStart);
                             let weight = environment.weight();
-                            physics.set_velocity(2, compute_lift_velocity(power, weight, 100)?)?;
+                            SetZVelocity(physics, compute_lift_velocity(power, weight, 100)?)?;
                             for axis in 0..2 {
-                                movement.set_axis_parameters(
+                                movement.SetStaticMoveInfo(
                                     axis,
                                     MovementAxisControl {
                                         parameters: super::movement::MovementAxisParameters {
@@ -454,7 +514,7 @@ impl CommonActionState {
                                     physics,
                                 )?;
                             }
-                            movement.set_rates(
+                            movement.SetStaticSpeedInfo(
                                 [1, 0],
                                 [1000, 1000],
                                 [1.0, 1.0],
@@ -463,7 +523,7 @@ impl CommonActionState {
                             )?;
                             let facing = environment.facing();
                             movement.set_directions(
-                                [facing.opposite(), MovementDirection::Stopped],
+                                [GetOppositeDirection(facing), MovementDirection::Stopped],
                                 false,
                                 physics,
                                 environment,
@@ -476,11 +536,12 @@ impl CommonActionState {
                             Self::pause_and_seek_jump(
                                 environment,
                                 true,
-                                frames.fall.max(frames.landing.wrapping_sub(1)),
+                                GetJumpDownStartFrame(frames)
+                                    .max(GetJumpLandStartFrame(frames).wrapping_sub(1)),
                             )?;
                         }
                         request.reset_body_motion = false;
-                        self.set_gravity(
+                        self.SetZAccel(
                             if self.jump_mode == JumpMode::Normal {
                                 GravityMode::WeightAdjusted
                             } else {
@@ -506,7 +567,7 @@ impl CommonActionState {
                             environment.emit_landing_effect()?;
                         }
                         Self::zero_axes(movement, physics)?;
-                        movement.set_rates(
+                        movement.SetStaticSpeedInfo(
                             [0, 0],
                             [1000, 1000],
                             [1.0, 1.0],
@@ -519,8 +580,8 @@ impl CommonActionState {
                             physics,
                             environment,
                         )?;
-                        self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
-                        let frame = environment.jump_frames().landing;
+                        self.SetZAccel(GravityMode::WeightAdjusted, 0, physics, environment)?;
+                        let frame = GetJumpLandStartFrame(environment.jump_frames());
                         Self::pause_and_seek_jump(environment, false, frame)?;
                         request.reset_body_motion = false;
                         request.reset_state_timer = false;
@@ -537,7 +598,7 @@ impl CommonActionState {
                 environment.install_compound_motion(compound)?;
                 let attack = environment.attack_info(ActionMotion::JumpAttack, 0);
                 environment.install_attack_info(attack)?;
-                movement.set_rates([1, 3], [1000, 1000], [1.0, 1.0], physics, environment)?;
+                movement.SetStaticSpeedInfo([1, 3], [1000, 1000], [1.0, 1.0], physics, environment)?;
                 self.jump_attack_count = self.jump_attack_count.wrapping_add(1);
                 self.current_attack_skill = -1;
                 request.reset_state_timer = false;
@@ -545,23 +606,23 @@ impl CommonActionState {
             CharacterState::NormalAttack => {
                 environment.play_attack_sound(&self.attack_sound);
                 self.attack_index = request.arguments[0];
-                let attack = environment.attack_info(ActionMotion::NormalAttack, self.attack_index);
+                let attack = environment.attack_info(ActionMotion::NormalAttack, self.getAttackIndex());
                 if attack.is_some() {
                     environment.install_attack_info(attack)?;
                 }
                 Self::zero_axes(movement, physics)?;
-                movement.set_rates([2, 2], [1000, 1000], [1.0, 1.0], physics, environment)?;
-                physics.set_velocity(2, 0.0)?;
+                movement.SetStaticSpeedInfo([2, 2], [1000, 1000], [1.0, 1.0], physics, environment)?;
+                SetZVelocity(physics, 0.0)?;
                 movement.set_directions(
                     [MovementDirection::Stopped; 2],
                     false,
                     physics,
                     environment,
                 )?;
-                self.set_gravity(GravityMode::WeightAdjusted, 0, physics, environment)?;
+                self.SetZAccel(GravityMode::WeightAdjusted, 0, physics, environment)?;
                 let compound =
-                    environment.compound_motion(ActionMotion::NormalAttack, self.attack_index);
-                let body = environment.body_motion(ActionMotion::NormalAttack, self.attack_index);
+                    environment.compound_motion(ActionMotion::NormalAttack, self.getAttackIndex());
+                let body = environment.body_motion(ActionMotion::NormalAttack, self.getAttackIndex());
                 if compound.is_some() {
                     environment.install_body_motion(None)?;
                     environment.install_compound_motion(compound)?;
@@ -578,9 +639,9 @@ impl CommonActionState {
     }
     /// 原公共入口的旧状态处理，普通动作和受击动作共用同一声音与异常查询顺序。
     pub(crate) fn begin_common_entry(&mut self, environment: &mut impl ActionEntryEnvironment) {
-        if self.state == CharacterState::Standing {
+        if GetState(self) == CharacterState::Standing {
             environment.stop_sound_group(1);
-        } else if self.state == CharacterState::Damage {
+        } else if GetState(self) == CharacterState::Damage {
             environment.has_status(3);
         }
     }
@@ -591,7 +652,7 @@ impl CommonActionState {
         environment: &mut impl ActionEntryEnvironment,
     ) -> Result<()> {
         if request.reset_state_timer {
-            environment.reset_state_timer();
+            environment.ResetStateTimer();
         }
         if request.reset_body_motion && environment.has_body_motion() {
             environment.restart_body_motion()?;
@@ -599,14 +660,14 @@ impl CommonActionState {
         self.state = request.state;
         self.first_state_argument = request.arguments.first().copied();
         // 硬直到期只在 05h 真正提交时断连，同帧尚可被新命中覆盖的起身请求不能提前清空。
-        if self.state != CharacterState::Knockback {
+        if GetState(self) != CharacterState::Knockback {
             self.clear_standing_protection();
         }
         for slot in 0..23 {
             environment.state_entered(slot, request.state, self);
         }
         if self.damage_state_tracking {
-            if self.state == CharacterState::Damage
+            if GetState(self) == CharacterState::Damage
                 && self.damage_phase == DamagePhase::Recovery
                 && !self.damage_state_marked
             {
@@ -614,8 +675,10 @@ impl CommonActionState {
                 self.damage_state_started_ms = -1;
                 self.damage_state_marked = true;
             }
-            if !matches!(self.state, CharacterState::Damage | CharacterState::Down)
-                && self.damage_state_marked
+            if !matches!(
+                GetState(self),
+                CharacterState::Damage | CharacterState::Down
+            ) && self.damage_state_marked
             {
                 self.down_damage_total = 0;
                 self.damage_state_started_ms = -1;
@@ -625,3 +688,11 @@ impl CommonActionState {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "collision_state_test.rs"]
+mod collision_state_test;
+
+#[cfg(test)]
+#[path = "state_timer_test.rs"]
+mod state_timer_test;

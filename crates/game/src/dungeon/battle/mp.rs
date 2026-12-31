@@ -1,4 +1,5 @@
 //! 怪物与召唤物的 MP 属性、活动对象时钟及 0D 通知。结算共用 4BEC30 和 4BF320。
+use crate::global::object::IsBoss;
 use super::{Doc, Monster, State};
 use crate::{combat::mp::MpEnvironment, numeric::truncate_i32};
 use anyhow::Result;
@@ -58,7 +59,7 @@ impl MpEnvironment for Environment {
         self.dead
     }
     /// 返回本实例实际等级和召唤成长生效后的上限。
-    fn maximum_mp(&mut self) -> i32 {
+    fn getMpMax(&mut self) -> i32 {
         self.maximum
     }
     /// 普通 MOB 未启动 +21A0 减少保护计时器。
@@ -102,14 +103,14 @@ impl Monster {
             return;
         }
         let kind = self.info.monster_type;
-        if !crate::combat::is_boss(kind) && !crate::combat::is_champion(kind) {
+        if !IsBoss(kind) && !crate::combat::is_champion(kind) {
             return;
         }
         let pair = match self.target_regeneration {
             Some(pair) => pair,
             None => {
                 let base = self.data.hp_regeneration;
-                let values = if crate::combat::is_boss(kind) {
+                let values = if IsBoss(kind) {
                     let max = self.max_hp();
                     let rates = self.data.hp_regen_rate;
                     let custom = rates.iter().all(|&rate| rate >= 0.);
@@ -160,7 +161,7 @@ impl Monster {
     /// ACT 的 MP 恢复走控制端请求，同一帧只保留最后的绝对值，接收端不重复结算。
     pub(super) fn restore_act_mp(&mut self, value: i32, now: i32) -> Result<()> {
         let mut env = self.mp_environment(now, true);
-        self.mp.request(value, true, &mut env)?;
+        self.mp.sendSetMpPacket(value, true, &mut env)?;
         if let Some(packet) = env.packet {
             self.sync.outgoing_mp = Some(packet);
         }
@@ -213,7 +214,7 @@ impl Monster {
                 }
             } else {
                 self.mp
-                    .request(self.mp.value.wrapping_add(change), false, &mut env)?;
+                    .sendSetMpPacket(self.mp.value.wrapping_add(change), false, &mut env)?;
             }
         }
         self.sync
@@ -241,7 +242,7 @@ impl Monster {
             .accumulate_mp(mp_regeneration, elapsed as f32)
         {
             self.mp
-                .request(self.mp.value.wrapping_add(amount), false, &mut env)?;
+                .sendSetMpPacket(self.mp.value.wrapping_add(amount), false, &mut env)?;
             self.regeneration.mp_fraction -= amount as f32;
         }
         self.mp.flush(&mut env)?;

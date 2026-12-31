@@ -1,5 +1,8 @@
 //! 6037B0、6A1610、6A0BD0。天启之珠由 15h 创建，05h 推动阶段，17h 结束。
 //! 发光地面只参与同队扫描，激光和尾迹不登记碰撞体，两个无图的主体动作才提供攻击框。
+use crate::global::animation::IsEnd;
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
     character::{
@@ -121,17 +124,17 @@ impl PassiveObject {
         let direct = r.resources.statuses.mode == 4;
         let rows: [ChangeStatus; 6] = std::array::from_fn(|i| {
             let raw = [a, b, c, d, e, f][i];
-            ChangeStatus {
-                kind: [0, 1, 5, 32, 10, 11][i],
-                percent: i >= 4,
-                value: if i >= 4 {
+            crate::global::status::CreateChangeStatus(
+                [0, 1, 5, 32, 10, 11][i],
+                i >= 4,
+                if i >= 4 {
                     raw as f32 * 0.1
                 } else if direct {
                     raw as f32
                 } else {
                     (f64::from(raw) * r.attributes.scaling(CATEGORIES[i])) as f32
                 },
-            }
+            )
         });
         self.attack
             .as_mut()
@@ -160,7 +163,7 @@ impl PassiveObject {
             grade: grade.min(2),
             beams: None,
             beam_angles: [[0.; 2]; 12],
-            local: r.controlling,
+            local: IsMyControlObject(r),
             flashes: Vec::new(),
             shake: None,
         }));
@@ -252,7 +255,10 @@ impl PassiveObject {
             self.motion_path = Some(hit.path);
             if state == 6 {
                 let mut finish = res.finish.clone();
-                finish.damage = f.finish_damage as f32 * self.fixed_damage_scale;
+                SetCurrentAttackPower(
+                    &mut finish,
+                    f.finish_damage as f32 * self.fixed_damage_scale,
+                );
                 self.attack = Some(finish);
             }
             self.history.reset_for_attack();
@@ -316,12 +322,12 @@ impl PassiveObject {
             3 => age >= f.buff_ms,
             4 => age >= res.clips[40].clip.duration_ms(),
             5 => {
-                if f.hits.check(now) {
+                if f.hits.isOnEvent(now) {
                     self.history.reset_for_attack();
                 }
                 age >= f.laser_ms
             }
-            6 => self.animation.as_ref().is_some_and(|clock| clock.finished),
+            6 => self.animation.as_ref().is_some_and(|clock| IsEnd(clock)),
             _ => false,
         };
         if done && self.native_controls() {

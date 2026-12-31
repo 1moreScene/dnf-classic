@@ -1,4 +1,7 @@
 //! 7FABD0、7FB8C0 和 7FBEB0。施法状态 17 的参数与普通攻击槽是两张不同的表。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::object::IsMyControlObject;
+use crate::global::status::{IsSetActiveStatus, IsValidActiveStatus, ReleaseActiveStatus};
 use super::*;
 use crate::interval_timer::IntervalTimer;
 use crate::{
@@ -121,7 +124,7 @@ impl Parameters {
                 .transpose()?,
             power: (id == 38)
                 .then(|| {
-                    crate::particle_scene::GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         pvf,
                         "common/commoneffect/particle/attackpowerup.ptl",
                     )
@@ -186,7 +189,7 @@ impl Monster {
         let p = self.data.doll_master.as_ref().unwrap();
         let origin = self.position();
         let sight = self.sight.unwrap_or_default().max(1);
-        let distance = control::distance(origin, target) * 100 / sight;
+        let distance = crate::global::motion::GetDistanceObject(origin, target, false) * 100 / sight;
 
         let threshold = (self.max_hp() as f32 * (f64::from(p.ints[0]) * 0.01) as f32) as i32;
         let elapsed = now.wrapping_sub(self.created);
@@ -195,7 +198,7 @@ impl Monster {
         let linked = d.linked.is_some();
 
         let mid = (11..=50).contains(&distance);
-        let stoneable = hero.is_some_and(|a| !a.runtime.has_active_status(ActiveStatus::Stone));
+        let stoneable = hero.is_some_and(|a| !IsValidActiveStatus(&a.runtime, ActiveStatus::Stone));
         let mode = if !d.summoned && self.hp <= threshold {
             0
         } else if id == 40 && roll() % 100 < 10 && linked {
@@ -541,7 +544,7 @@ impl Monster {
         let d = self.doll_master.as_ref().unwrap();
         let ally = if let Some(id) = d.linked {
             // 7F94D0 对已绑定对象直接比较实际视野，失效当次不重新选取。
-            allies.find(|m| m.identity() == id && control::distance(origin, m.position()) <= sight)
+            allies.find(|m| m.identity() == id && crate::global::motion::GetDistanceObject(origin, m.position(), false) <= sight)
         } else {
             let elapsed = now.wrapping_sub(self.created);
             if elapsed.wrapping_sub(d.scan) < 500 {
@@ -553,7 +556,7 @@ impl Monster {
         };
         self.doll_master.as_mut().unwrap().linked = ally.map(Monster::identity);
         if let Some(ally) = ally
-            && control::distance(origin, ally.position()) > sight - 30
+            && crate::global::motion::GetDistanceObject(origin, ally.position(), false) > sight - 30
             && let Some(kind) = self.data.attack_kinds.first()
         {
             let step = ai_mode::source_axes(origin, ally.position(), kind.ranges);
@@ -586,11 +589,14 @@ impl Monster {
                     false,
                 )?;
             }
-            if self.state == State::Custom(0) && self.animation.frame == Some(6) {
+            if self.state == State::Custom(0) && GetAnimationFrameIndex(&self.animation) == Some(6)
+            {
                 self.release_doll_cast(player, party, map, now)?;
             }
         }
-        if let (State::Attack(i), Some(frame)) = (self.state, self.animation.frame) {
+        if let (State::Attack(i), Some(frame)) =
+            (self.state, GetAnimationFrameIndex(&self.animation))
+        {
             let d = self.doll_master.as_mut().unwrap();
             match (self.data.skills[i].index, frame, d.sound) {
                 (0, 1, false) => {
@@ -662,12 +668,13 @@ impl Monster {
         }
         c.age = (c.age + dt).min(p.ints[7]);
         let r = &mut player.runtime;
-        let local = r.controlling && c.targets.iter().any(|id| Some(*id) == r.network_identity);
+        let local =
+            IsMyControlObject(r) && c.targets.iter().any(|id| Some(*id) == r.network_identity);
         // 7FBF22 的扣血检查在发动判定之前，7FC249 的混乱检查在发动之后。
-        if c.age > 0 && c.drain.check(c.age) && local && r.hp.value > p.ints[16] {
+        if c.age > 0 && c.drain.isOnEvent(c.age) && local && r.hp.value > p.ints[16] {
             r.request_hp(r.hp.value - p.ints[16], true)?;
         }
-        if c.toggle.check(c.age) {
+        if c.toggle.isOnEvent(c.age) {
             d.confuse_phase = !d.confuse_phase;
             if d.confuse_phase {
                 if local {
@@ -678,12 +685,12 @@ impl Monster {
                     );
                     slot.level = i32::from(self.info.monster_level) + p.ints[15];
                     slot.probability = p.ints[14] as f32;
-                    r.try_active_status(&slot, source)?;
+                    IsSetActiveStatus(r, &slot, source)?;
                 }
                 Self::attach_layer(&mut c.layers, &p.layers[&5], 200, [0, 15], now)?;
             } else {
-                if local && r.has_active_status(ActiveStatus::Confuse) {
-                    r.remove_active_status(ActiveStatus::Confuse, true)?;
+                if local && IsValidActiveStatus(r, ActiveStatus::Confuse) {
+                    ReleaseActiveStatus(r, ActiveStatus::Confuse, true)?;
                 }
                 c.layers.retain(|(a, _)| a.path != p.layers[&5].body);
             }
@@ -749,11 +756,11 @@ impl Battle {
             };
             // 7FBAE1 退出动作同样调用 7FAA30，即使当前周期尚未到期。
             let r = &mut player.runtime;
-            if r.controlling
+            if IsMyControlObject(r)
                 && d.release.iter().any(|v| Some(*v) == r.network_identity)
-                && r.has_active_status(ActiveStatus::Confuse)
+                && IsValidActiveStatus(r, ActiveStatus::Confuse)
             {
-                r.remove_active_status(ActiveStatus::Confuse, true)?;
+                ReleaseActiveStatus(r, ActiveStatus::Confuse, true)?;
             }
             d.release.clear();
             if let Some(ids) = d.buff_targets.take() {

@@ -1,11 +1,13 @@
 //! 原 56B360 记录发动键，B47150 复查整组按键，BC3B90 读取状态计时器。
 //! 各技能自行决定达到上限时立即出手还是继续等待松键。
+use crate::global::animation::{GetAniFrameNumber, ProcAnimation, Rewind};
+use crate::global::motion::GetUniformVelocity;
 use super::{
     player_skill_environment::PlayerSkillEnvironment, runtime_resources::CharacterResources,
     skill_control::PlayerSkillControl,
 };
 use crate::{
-    animation::CNRDAnimation, input::KeyBinding, numeric::truncate_i32, random::interpolate_range,
+    animation::CNRDAnimation, input::KeyBinding,
 };
 use anyhow::{Result, ensure};
 use std::{collections::BTreeSet, sync::Arc};
@@ -63,11 +65,12 @@ impl ChargeInput {
         held: &BTreeSet<i32>,
         res: &CharacterResources,
     ) -> bool {
-        self.held_by(&input.environment.bindings, held, res)
+        self.isDownSkillLastKey(&input.environment.bindings, held, res)
     }
 
     /// 6FFA42 在物件更新期复查角色发动键组，不必重新匹配技能或借用消耗入口。
-    pub(crate) fn held_by(
+    #[allow(non_snake_case)]
+    pub(crate) fn isDownSkillLastKey(
         &self,
         bindings: &super::input::CharacterInputBindings,
         held: &BTreeSet<i32>,
@@ -104,9 +107,9 @@ impl ChargeTime {
     }
 
     /// 766F1A、788136 共用 4A2510，实际起始时刻由各自的蓄力状态指定。
-    pub(crate) fn pulse_color(elapsed_ms:i32) -> Result<Option<[u8; 4]>> {
-        let phase = crate::animation::triangle_phase(elapsed_ms.max(0) as u64, 100)? as i32;
-        let value = truncate_i32(interpolate_range(255., 220., phase, 100)) as u8;
+    pub(crate) fn pulse_color(elapsed_ms: i32) -> Result<Option<[u8; 4]>> {
+        let value =
+            crate::global::motion::GetShuttleValue(255, 220, elapsed_ms.max(0) as u64, 100)? as u8;
         Ok(Some([255, value, value, 255]))
     }
 
@@ -120,18 +123,18 @@ impl ChargeTime {
 
     /// 79A3A2..79A3EA 每帧写入基础时长整除帧数，保留动画自身的播放倍率。
     pub fn prepare_effect(self, clock: &mut CNRDAnimation, now: i32) -> Result<()> {
-        let delay = self.base_ms / clock.clip.frames.len() as i32;
+        let delay = self.base_ms / GetAniFrameNumber(clock) as i32;
         for frame in &mut Arc::make_mut(&mut clock.clip).frames {
-            frame.delay_ms = delay;
+            crate::global::animation::SetFrameDelayTime(frame, delay);
         }
-        clock.restart(now)?;
-        clock.advance(now)?;
+        Rewind(clock, now)?;
+        ProcAnimation(clock, now)?;
         Ok(())
     }
 
     /// BC3B90 从状态计时器读取经过时间，命中停顿已经由角色公共入口扣除。
     pub fn elapsed(res: &CharacterResources) -> i32 {
-        res.now_ms.wrapping_sub(res.state_started_ms).max(0)
+        res.GetStateTimer().max(0)
     }
 
     /// 78FC0A..78FC66 松手或达到上限，发送实际时间，保留跨帧超出的部分。
@@ -150,12 +153,7 @@ impl ChargeTime {
     pub(crate) fn resolve_fixed(limit: i32, elapsed: i32, low: i32, high: i32) -> Result<(i32, bool)> {
         ensure!(limit >= 0 && elapsed >= 0, "invalid charge time");
         Ok((
-            truncate_i32(interpolate_range(
-                low as f32,
-                high as f32,
-                elapsed,
-                limit,
-            )),
+            GetUniformVelocity(low as f32, high as f32, elapsed, limit),
             elapsed >= limit,
         ))
     }

@@ -1,4 +1,6 @@
 //! 首房与队友。地图使用公共 MAP 场景，角色继续使用选角时安装的职业执行器。
+use crate::global::window::SetVisibleControl;
+use dnf_game::global::object::{GetDuegonIndex, GetMapIndex, GetObjectTime, GetState, GetYPos, getJob};
 mod actor_dispatch;
 mod apc;
 mod dispatch;
@@ -110,6 +112,7 @@ mod fairy;
 mod field_hit;
 mod device_hit;
 mod result;
+pub(crate) use result::ResultWindow;
 use crate::{
     active_character::ActiveCharacter, actor_view::ActorView, assets::Assets,
     map_objects::MapObject, scene::Scene, town::MapScene,
@@ -383,7 +386,7 @@ impl MapScene {
         Self::mount_dungeon(assets)?;
         let registered = catalog
             .maps
-            .get(&room.map_index)
+            .get(&GetMapIndex(room))
             .context("missing registered room")?;
         // 493C1B 延续普通行和通道之后的网络编号。通道留在绘制表末尾供开门时替换。
         let gates = pathgates(assets, room, false)?;
@@ -685,7 +688,7 @@ impl DungeonScene {
             .confirmed_at
             .map_or(0, |start| scene.elapsed_ms.saturating_sub(start));
         let id = scene.find("dungeon-cutscene")?;
-        scene.set_visible(id, elapsed >= FADE_MS)?;
+        SetVisibleControl(scene, id, elapsed >= FADE_MS)?;
         let fade_in = |ms: u64| (ms * 255 / FADE_MS) as u8;
         scene.screen_fade = if elapsed < FADE_MS {
             fade_in(elapsed)
@@ -762,7 +765,7 @@ impl DungeonScene {
         let objects = &mut self.world.traps.as_mut()?.world.destroyed_map_objects;
         if objects.is_empty() { return None }
         let objects = std::mem::take(objects);
-        let dungeon = self.entry.dungeon_index()?;
+        let dungeon = GetDuegonIndex(&self.entry)?;
         if self.entry.destruction_clear() == Some(false) {
             // 同帧碰到房门时必须先交付本房的销毁，避免频道用下一房的 MAP 核验。
             let mut at = self.commands.iter().position(|(op, _)| *op == MOVE_MAP)
@@ -793,7 +796,7 @@ impl DungeonScene {
                 let r = &a.player.runtime;
                 !a.acknowledged
                     && r.hp.value > 0
-                    && (0..=11).contains(&r.action.state.native_code())
+                    && (0..=11).contains(&GetState(&r.action).native_code())
             })
             .map(|a| u32::from(a.info.monster_index))
             .collect();
@@ -1096,7 +1099,8 @@ impl DungeonScene {
         self.equipment_state_changed(active, &assets.pvf, now)?;
         // 公共指令先入队，只有成功安装拾取主体后才发 46。
         if let Some(uid) = pickup
-            && active.player.runtime.action.state == dnf_game::character::state::CharacterState::PickUp
+            && GetState(&active.player.runtime.action)
+                == dnf_game::character::state::CharacterState::PickUp
         {
             self.combat.begin_pickup(uid, active.player.runtime.position(), &mut self.commands)?;
         }
@@ -1195,7 +1199,7 @@ impl DungeonScene {
             .chain(self.others.iter_mut().map(|m| &mut m.active.player))
         {
             actor.runtime.refresh_room_motion(clear)?;
-            if matches!(actor.skill_environment.job,2|5){
+            if matches!(getJob(&actor.skill_environment),2|5){
                 self.summon_effects.extend_flashes(actor.objects.instances.iter_mut().filter_map(|o|
                     o.take_spitfire_flash(viewer,now,|p,margin|self.world.in_view_with_margin(p,margin))));
             }
@@ -1226,20 +1230,16 @@ impl DungeonScene {
         self.view.advance_career(actor, now)?;
         self.summon_effects.update(&mut self.summons, &self.world, actor, &assets.pvf, audio, now)?;
         actor.advance_particles(&assets.pvf)?;
-        let in_view = |p| self.world.in_view(p);
+        let in_view = |p| crate::global::draw::IsInScreenCollisionObject(&self.world, p);
         self.shake.consume_world(&mut actor.objects, now, in_view);
         for member in &mut self.others {
             self.shake.consume_world(&mut member.active.player.objects, now, in_view);
-            if member.active.player.skill_environment.job == 2 {
-                actor.effects.receive_gaebolg_zoom(&mut member.active.player.objects, now, in_view);
-            }
+            member.active.player.observe_object_zoom(&mut actor.effects, now, in_view);
         }
         for a in &mut self.combat.battle.apcs {
             if !a.acknowledged && !a.unsummoning() {
                 self.shake.consume_world(&mut a.player.objects, now, in_view);
-                if a.player.skill_environment.job == 2 {
-                    actor.effects.receive_gaebolg_zoom(&mut a.player.objects, now, in_view);
-                }
+                a.player.observe_object_zoom(&mut actor.effects, now, in_view);
             }
         }
         if let Some(traps) = &mut self.world.traps {
@@ -1342,7 +1342,7 @@ impl DungeonScene {
         let mut ys: Vec<_> = self
             .others
             .iter()
-            .map(|m| m.active.player.runtime.position()[1])
+            .map(|m| GetYPos(&m.active.player.runtime))
             .collect();
         ys.push(y);
         ys.extend(self.summons.0.iter().map(|s| s.position[1]));
@@ -1490,7 +1490,7 @@ impl DungeonScene {
                             &view.character.name, label, self.local_seat.is_some(),
                         )?;
                     }
-                    self.combat.draw_gate_direction(scene, assets, seat, head, runtime.elapsed_ms())?;
+                    self.combat.draw_gate_direction(scene, assets, seat, head, GetObjectTime(runtime))?;
                     view.balloon.draw(scene, assets, font, owner.actor_id, head)?;
                     self.draw_pickups(scene, assets, owner, seat)
                 })?;
@@ -1622,7 +1622,7 @@ impl DungeonScene {
           "statuses":r.resources.statuses.active().map(|(k,s)|(k.name(),&s.instances)).collect::<std::collections::BTreeMap<_,_>>(),
           "passive_objects":active.player.objects.instances.iter().filter(|o|!o.dead).map(|o|o.definition.index).collect::<Vec<_>>(),
           "mp":active.player.usage.mp.value,"z_skill":active.player.z_skill(),
-          "z_cooling":r.skills.skills.get(&active.player.z_skill()).is_some_and(|v|v.is_in_cool_time(r.resources.now_ms)),
+          "z_cooling":r.skills.skills.get(&active.player.z_skill()).is_some_and(|v|v.isInCoolTime(r.resources.now_ms)),
           "state":format!("{:?}",r.action.state),"motion":r.resources.motions.current_path(),
           "jump_mode":r.action.jump_mode.native_code(),
           "frame":r.resources.motions.motion_snapshot().map(|s|s.frame),"facing":r.resources.facing,

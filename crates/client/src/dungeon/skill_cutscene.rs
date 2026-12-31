@@ -1,4 +1,6 @@
 //! CNRDSkillCutScene 是整个界面共用的一条播放轨道，与场景中的受击和动作时钟独立。
+use dnf_game::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
+use dnf_game::global::object::getJob;
 use super::{ActiveCharacter, Assets, DungeonScene, Scene};
 use crate::town::VIEW_WIDTH;
 use anyhow::{Context, Result, ensure};
@@ -68,7 +70,7 @@ impl Playback {
                 angle,
             } => {
                 let distance = (f64::from(speed) * f64::from(delta) * f64::from(0.01_f32)) as f32;
-                let (sin, cos) = f64::from(angle).to_radians().sin_cos();
+                let (sin, cos) = dnf_game::global::math::ToRadian(f64::from(angle)).sin_cos();
                 for (value, axis) in self.position.iter_mut().zip([sin, cos]) {
                     *value = value.wrapping_add((distance * axis as f32) as i32);
                 }
@@ -81,8 +83,8 @@ impl Playback {
                 }
             }
         }
-        self.clock.advance(now)?;
-        Ok(!self.clock.finished)
+        ProcAnimation(&mut self.clock, now)?;
+        Ok(!IsEnd(&self.clock))
     }
 }
 
@@ -99,7 +101,7 @@ impl CNRDSkillCutScene {
 
     /// 4EA176 保留本机及已验明来源的 19h 通知顺序，播放中收到的请求直接丢弃。
     pub(super) fn collect(&mut self, player: &mut PlayerCharacter) {
-        let job = player.skill_environment.job;
+        let job = getJob(&player.skill_environment);
         for (skill, facing) in player.effects.skill_cutscenes.drain(..) {
             if self.current.is_none()
                 && let Some(i) = self
@@ -155,7 +157,7 @@ impl CNRDSkillCutScene {
             };
             self.current = Some(Playback {
                 row,
-                clock: CNRDAnimation::new(assets.game_animation(&entry.ani_file)?, now)?,
+                clock: CreateAnimation(assets.game_animation(&entry.ani_file)?, now)?,
                 mirror_anchor,
                 position: entry.start,
                 segment: 0,

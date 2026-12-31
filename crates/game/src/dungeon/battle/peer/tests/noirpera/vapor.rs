@@ -249,8 +249,16 @@ fn noirpera_bubble_monster_lifecycle() -> Result<()> {
     m.objects.create_stationary(def, [560, 300, 80], true, 0, 0, (owner[0], Some(owner[1])))?;
     let source = [dnf_protocol::peer::passive_network(0), 400];
     m.objects.instances.last_mut().unwrap().peer_id = Some(source);
-    let packet = crate::dungeon::battle::hit::contact_packet(&mut p, source, target,
-        CollisionBox { origin: [570., 300., 80.], size: [1.; 3] }, false);
+    let packet = crate::global::network::SendHitObjectPacket(
+        &mut p,
+        source,
+        target,
+        CollisionBox {
+            origin: [570., 300., 80.],
+            size: [1.; 3],
+        },
+        false,
+    );
     assert!(battle.monster_hit_at(&mut p, 11, &packet, 0, None)?);
     battle.resolve_native_target_commands(&mut p, &room.collision, 0)?;
     assert_eq!(battle.monsters[1].hp, before);

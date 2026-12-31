@@ -1,4 +1,17 @@
 //! CNSwordman 的职业攻击。仅在技能安装时装载对应 CHR 和 ANI，动作阶段由原状态参数驱动。
+use crate::global::animation::{CreateAnimation, GetCurrentFrameIndex, ProcAnimation, Rewind};
+use crate::global::attack::{
+    GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCurrentAttackInfo,
+    SetCurrentAttackeDamageAct, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
+    SetCustomDamageType,
+};
+use crate::global::motion::SetZVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetPower, GetSkill,
+    GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 mod ashen;
 pub(crate) mod berserker;
 mod dual;
@@ -26,10 +39,11 @@ mod landing;
 mod moonlight;
 mod rapid;
 use crate::character::weapon::SwordmanWeapon::{self, Blunt, GreatSword, Katana, LightSword, ShortSword};
+use super::upper_slash::SKILL as UPPER_SLASH;
 use super::state::{SwordmanAttackState, SwordmanState as State};
 use crate::passive_object::{ObjectDefinition, ObjectWorld};
 use crate::{
-    animation::{AnimationClip, CNRDAnimation},
+    animation::AnimationClip,
     character::{
         StateRequest, StateRequestQueue,
         action_entry::{ActionEntryRequest, ActionMotion, CommonActionState},
@@ -79,28 +93,29 @@ struct Values<'a> {
 impl Values<'_> {
     /// 原 +670 未学习为零。
     fn rank(&self, id: i32) -> i32 {
-        self.skills.skills.get(&id).map_or(0, |s| s.level)
+        GetSkillLevel(self.skills, id)
     }
     /// 6411C5 从 OBJ 创建参数读取等级，收包时施法者可能已经换装。
     fn valid_rank(&self, id: i32, rank: i32) -> bool {
-        self.skills.skills.get(&id).is_some_and(|s| s.level > 0 && (1..=s.data.maximum_level).contains(&rank))
+        GetSkill(self.skills, id)
+            .is_some_and(|s| s.level > 0 && (1..=s.data.maximum_level).contains(&rank))
     }
     /// 原 +6A0 取得技能后按实际等级查列。
     fn level(&mut self, id: i32, column: i32) -> i32 {
         let s = &self.skills.skills[&id];
-        s.level_data(column, s.level, Some(self.modifier))
+        GetLevelData(s, column, s.level, Some(self.modifier))
     }
     /// 4D9B00 末参 13，发送和接收用同一个角色的百分比伤害列。
     fn percent(&mut self, id: i32, column: i32) -> i32 {
-        self.skills.skills[&id].attack_percent(column, Some(self.modifier))
+        GetAttackBonusRate(&self.skills.skills[&id], column, Some(self.modifier))
     }
     /// 4D9B00 末参 0，读取固定伤害。
     fn damage(&mut self, id: i32, column: i32) -> i32 {
-        self.skills.skills[&id].fixed_damage(column, Some(self.modifier))
+        GetPower(&self.skills.skills[&id], column, Some(self.modifier))
     }
     /// 原 562570 的职业参数从本人的 SKL 获取。
     fn fixed(&mut self, id: i32, column: i32) -> i32 {
-        self.skills.skills[&id].static_data(column, Some(self.modifier))
+        GetIntData(&self.skills.skills[&id], column, Some(self.modifier))
     }
     /// 641360、64581A 均按连续三列覆盖 ATK 已声明的首个冰冻槽，概率单位为千分之一。
     fn install_freeze(
@@ -116,7 +131,7 @@ impl Values<'_> {
             "missing freeze status for skill {id}"
         );
         let skill = &self.skills.skills[&id];
-        let mut read = |column| skill.level_data(column, rank, Some(self.modifier));
+        let mut read = |column| GetLevelData(skill, column, rank, Some(self.modifier));
         status.probability = read(first) as f32 * 0.1;
         status.level = read(first + 1);
         status.duration = read(first + 2);
@@ -225,7 +240,7 @@ impl Techniques {
 
     /// 满月斩只为月光斩第二段增加一次衔接。
     fn can_continue_moonlight(&self, skills: &SkillCollection) -> bool {
-        self.phase == 0 || self.phase == 1 && skills.skills.get(&80).is_some_and(|s| s.level > 0)
+        self.phase == 0 || self.phase == 1 && GetSkillLevel(skills, 80) > 0
     }
 
     /// 仅为已经开放的技能区分使用、追加按键和消耗，不能在预览时单独开放指令。
@@ -238,7 +253,7 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
     ) -> Option<SkillShortcut> {
         use SkillShortcut::{Disabled, InputOnly, Use};
-        let state = r.action.state;
+        let state = GetState(&r.action);
         let common = &r.common_skills;
         let mut v = Values { skills: &r.skills, modifier };
         match (state.job::<State>(), id) {
@@ -256,7 +271,7 @@ impl Techniques {
             } else { Disabled }),
             _ => {}
         }
-        if state == Action::NormalAttack && attack == SwordmanAttackState::UpperSlash && id == 46 {
+        if state == Action::NormalAttack && attack == SwordmanAttackState::UpperSlash && id == UPPER_SLASH {
             return Some(InputOnly);
         }
         if state == Action::Casting && id == 74 && self.wave_area.spinning() {
@@ -301,7 +316,7 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         id: i32,
     ) -> Option<SkillHold> {
-        let state = r.action.state.job::<State>();
+        let state = GetState(&r.action).job::<State>();
         let res = &r.resources;
         let mut v = Values { skills: &r.skills, modifier };
         match id {
@@ -357,7 +372,7 @@ impl Techniques {
         }
         let path = format!("character/swordman/effect/animation/{name}.ani");
         let source = Animation::parse(&a.read(&path)?)?;
-        let animation = CNRDAnimation::new(
+        let animation = CreateAnimation(
             Arc::new(AnimationClip::from_animation(&source)?),
             r.resources.now_ms,
         )?;
@@ -382,9 +397,7 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if r.skills.skills.get(&15).is_some_and(|s| s.level > 0)
-            && !self.objects.contains_key(&20059)
-        {
+        if GetSkillLevel(&r.skills, 15) > 0 && !self.objects.contains_key(&20059) {
             self.objects
                 .insert(20059, ObjectDefinition::load(a, 20059)?.into());
         }
@@ -406,7 +419,7 @@ impl Techniques {
             (11, 11..12, 14..15),
             (16, 0..0, 10..11),
             (17, 23..25, 0..0),
-            (46, 16..17, 19..20),
+            (UPPER_SLASH, 16..17, 19..20),
             (20, 9..10, 0..0),
             (21, 9..10, 0..0),
             (22, 9..10, 0..0),
@@ -440,7 +453,7 @@ impl Techniques {
             (85,74..75,61..62),
             (86, 75..87, 62..63),
         ] {
-            if self.loaded.contains(&id) || r.skills.skills.get(&id).is_none_or(|s| s.level <= 0) {
+            if self.loaded.contains(&id) || GetSkill(&r.skills, id).is_none_or(|s| s.level <= 0) {
                 continue;
             }
             if matches!(id, 17 | 67 | 72 | 76) && !self.objects.contains_key(&20029) {
@@ -589,7 +602,7 @@ impl Techniques {
                         .insert(20039, ObjectDefinition::load(a, 20039)?.into());
                     names.extend(["guard/spark".into(), "guard/dust".into()]);
                 }
-                46 => {
+                UPPER_SLASH => {
                     self.upper_frame =
                         dnf_pvf::sd::Document::parse(&a.read("data/skill/swordman.sd")?)?
                             .int("upper slash start frame")?
@@ -735,32 +748,38 @@ impl Techniques {
         self.emit_drive(r,objects)?;
         self.emit_moon(r,objects)?;
         for explosion in std::mem::take(&mut objects.bead_explosions) {
-            if r.controlling {
+            if IsMyControlObject(r) {
                 self.create_bead_explosion(r,objects,explosion,None,r.resources.now_ms)?;
             }
         }
-        if r.controlling && self.loaded.contains(&88) {
+        if IsMyControlObject(r) && self.loaded.contains(&88) {
             self.emit_eye(r, objects, modifier)?;
         }
-        if r.controlling && r.action.state.job::<State>()==Some(State::HellbenterFinish)
-            && r.resources.motions.motion_snapshot().is_some_and(|m|m.frame>=3) && !self.hell.emitted {
-            self.create_column(r,objects,None,r.resources.now_ms)?;
+        if IsMyControlObject(r)
+            && GetState(&r.action).job::<State>() == Some(State::HellbenterFinish)
+            && r.resources
+                .motions
+                .motion_snapshot()
+                .is_some_and(|m| GetCurrentFrameIndex(&m) >= 3)
+            && !self.hell.emitted
+        {
+            self.create_column(r, objects, None, r.resources.now_ms)?;
         }
-        if r.controlling && self.blast.pending {
+        if IsMyControlObject(r) && self.blast.pending {
             self.emit_blast(r,objects,modifier)?;
         }
-        if r.controlling && self.illusion.pending.is_some() {
+        if IsMyControlObject(r) && self.illusion.pending.is_some() {
             self.illusion.emit(r, objects, &self.objects, modifier)?;
         }
         for spawn in std::mem::take(&mut objects.wave_children) {
-            if r.controlling {
+            if IsMyControlObject(r) {
                 self.create_owned_object(r, objects, modifier, spawn)?;
             }
         }
         let Some(index) = self.pending.take() else {
             return Ok(());
         };
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         if matches!(index,20014|20026|20040|20053|20045|20046) {
@@ -780,7 +799,7 @@ impl Techniques {
         ) else {
             return Ok(());
         };
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
         if matches!(index, 20011..=20013) {
             position[0]+=if right{122}else{-122};
@@ -893,15 +912,15 @@ impl Techniques {
                 v.fixed(36, 1),
                 v.fixed(36, 2),
                 v.fixed(36, 3),
-                v.skills.skills[&36].level_data(1, o.level, Some(v.modifier)),
+                GetLevelData(&v.skills.skills[&36], 1, o.level, Some(v.modifier)),
             )
         } else {
             let skill = if o.definition.index == 20011 { 25 } else { 41 };
             o.install_khazan(
                 v.fixed(skill, 1),
-                v.skills.skills[&skill].level_data(0, o.level, Some(v.modifier)),
-                v.skills.skills[&skill].level_data(2, o.level, Some(v.modifier)),
-                v.skills.skills[&skill].level_data(1, o.level, Some(v.modifier)),
+                GetLevelData(&v.skills.skills[&skill], 0, o.level, Some(v.modifier)),
+                GetLevelData(&v.skills.skills[&skill], 2, o.level, Some(v.modifier)),
+                GetLevelData(&v.skills.skills[&skill], 1, o.level, Some(v.modifier)),
                 attributes,
                 v.modifier.mode,
             )
@@ -955,7 +974,8 @@ impl Techniques {
                 20013 => (41, Casting),
                 _ => (32, Preparing),
             };
-            if self.cast_received || r.action.state != Action::Casting
+            if self.cast_received
+                || GetState(&r.action) != Action::Casting
                 || r.casting.is_none_or(|c| (c.skill, c.phase) != expected)
             {
                 return Ok(false);
@@ -1009,7 +1029,7 @@ impl Techniques {
         } else {
             Self::parameter(header.index,kind,&mut v)==Some(header.parameter)
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || header.owner != Some(owner)
             || header.identity[0] != passive_network(seat)
             || objects
@@ -1117,10 +1137,10 @@ impl Techniques {
     ) -> Result<()> {
         e.layer = layer;
         e.offset = offset;
-        e.animation.restart(res.now_ms)?;
+        Rewind(&mut e.animation, res.now_ms)?;
         e.animation
-            .change_speed(res.animation_percent, res.now_ms)?;
-        e.animation.advance(res.now_ms)?;
+            .setSpeedRate(res.animation_percent, res.now_ms)?;
+        ProcAnimation(&mut e.animation, res.now_ms)?;
         e.attached = true;
         Ok(())
     }
@@ -1150,41 +1170,42 @@ impl Techniques {
     /// 792D20 的退出清理只撤销本次动作的叠层和霸体，不能清空其他增益。
     pub(crate) fn leave(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
         if matches!(
-            r.action.state.job::<State>(),
+            GetState(&r.action).job::<State>(),
             Some(State::Guard | State::AshenFork | State::GrandWave | State::HardAttack)
-        ) || r.action.state.job::<State>() == Some(State::ChargeCrash) && self.phase == 2
+        ) || GetState(&r.action).job::<State>() == Some(State::ChargeCrash) && self.phase == 2
         {
             r.resources.motions.set_paused(false, r.resources.now_ms)?;
         }
-        if r.action.state.job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
+        if GetState(&r.action).job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
             r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StopSoundGroup(0x19));
         }
-        if r.action.state.job::<State>() == Some(State::StandAloneWave) {
+        if GetState(&r.action).job::<State>() == Some(State::StandAloneWave) {
             self.leave_stand_alone(r);
         }
-        if r.action.state.job::<State>()==Some(State::HellbenterFinish) {
-            self.hell.finish=None;
-            r.common_skills.meter=None;
+        if GetState(&r.action).job::<State>() == Some(State::HellbenterFinish) {
+            self.hell.finish = None;
+            r.common_skills.meter = None;
         }
-        if r.action.state.job::<State>()==Some(State::ReflectGuard) {
+        if GetState(&r.action).job::<State>() == Some(State::ReflectGuard) {
             self.leave_bead(r)?;
         }
         // 792F36 离开首击后，后续空中连斩均可使用普通刀光。
-        if r.action.state == Action::JumpAttack {
+        if GetState(&r.action) == Action::JumpAttack {
             self.normal_jump_effect = true;
         }
         fx.repeated.clear();
         fx.motion_color = None;
-        if matches!(r.action.state.job::<State>(), Some(State::VaneSlash | State::BloodLust)) {
+        if matches!(
+            GetState(&r.action).job::<State>(),
+            Some(State::VaneSlash | State::BloodLust)
+        ) {
             self.grab.leave(r);
         }
         if self.armored {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
             self.armored = false;
         }
-        if r.action.state.job::<State>() == Some(State::UpperSlashAfter) {
+        if GetState(&r.action).job::<State>() == Some(State::UpperSlashAfter) {
             fx.animations[1].attached = false;
         }
         for (slot,e) in fx.animations.iter_mut().enumerate().skip(fx.melee_end) {
@@ -1198,12 +1219,13 @@ impl Techniques {
     /// 本地和接收端在进入动作与逐帧更新时共用，7932A4、793321 在离开时撤销技能覆盖。
     pub(crate) fn advance_cast_armor(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         use crate::character::state::CastingPhase;
-        if r.action.state == Action::Casting && !r.hp.dead
+        if GetState(&r.action) == Action::Casting
+            && !r.hp.dead
             && let Some(cast) = r.casting
             && cast.item_style == 0
             && (cast.skill == 32 || (matches!(cast.skill, 44 | 74) && cast.phase == CastingPhase::Casting))
         {
-            r.resources.motions.set_damage_type_override(Some(1), r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, Some(1), r.resources.now_ms)?;
             self.armored = true;
         }
         Ok(())
@@ -1234,7 +1256,7 @@ impl Techniques {
         let (motion, rate, prepare) = if id == 32 {
             (1, 4, 0)
         } else {
-            (0, 0, v.skills.skills[&id].casting_time(v.modifier))
+            (0, 0, GetCastTime(&v.skills.skills[&id], v.modifier))
         };
         ensure!(args == [1] || args == [0,0,id,prepare,v.fixed(id,0),motion,4,rate],
             "invalid swordman cast parameters");
@@ -1338,15 +1360,15 @@ impl Techniques {
         attack: SwordmanAttackState,
         request: &StateRequest,
     ) -> Result<()> {
-        if r.action.state == Action::NormalAttack {
-            r.next_attack_override = self.combo.enter(attack, r.action.attack_index);
+        if GetState(&r.action) == Action::NormalAttack {
+            r.next_attack_override = self.combo.enter(attack, r.action.getAttackIndex());
         }
         let res = &mut r.resources;
         let mut v = Values {
             skills: &r.skills,
             modifier,
         };
-        if r.action.state == Action::JumpAttack {
+        if GetState(&r.action) == Action::JumpAttack {
             self.landing = Default::default();
             let back_step = request.arguments.as_slice()==[49];
             if back_step { r.action.current_attack_skill=49; }
@@ -1354,15 +1376,15 @@ impl Techniques {
                 self.landing.power = Some(power);
                 let info = &mut res.motions.attack;
                 info.bounce = 1;
-                info.lift_up = lift;
-                info.push_aside = push;
+                SetCurrentAttacknUpForce(info, lift);
+                SetCurrentAttacknBackForce(info, push);
             }
         }
         // 79C7DB 在新一轮起跳清零，79CAFD 让太刀首击也能使用普通刀光。
-        if r.action.state == Action::Jump && r.action.jump_attack_count <= 0 {
+        if GetState(&r.action) == Action::Jump && r.action.jump_attack_count <= 0 {
             self.normal_jump_effect = false;
         }
-        if r.action.state == Action::JumpAttack && self.loaded.contains(&17) {
+        if GetState(&r.action) == Action::JumpAttack && self.loaded.contains(&17) {
             self.normal_jump_effect |= kind == Katana;
             // 79CADE、79CED8 在进入时重设附加动画比例。
             let scale = match kind {
@@ -1374,19 +1396,20 @@ impl Techniques {
                 e.scale = scale;
             }
         }
-        if r.action.state == Action::NormalAttack && self.eye.combo {
-            let n = r.action.attack_index;
-            self.attach(res, fx, &format!("waveeye/attack{}", n+1), 1, [0;2])?;
-            res.motions.attack.damage_bonus = v.percent(88, 2+n)-100;
-        } else if r.action.state == Action::NormalAttack && self.frenzy_combo {
-            let n=r.action.attack_index+1;
+        if GetState(&r.action) == Action::NormalAttack && self.eye.combo {
+            let n = r.action.getAttackIndex();
+            self.attach(res, fx, &format!("waveeye/attack{}", n + 1), 1, [0; 2])?;
+            SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(88, 2 + n) - 100);
+        } else if GetState(&r.action) == Action::NormalAttack && self.frenzy_combo {
+            let n=r.action.getAttackIndex()+1;
             for (i,layer) in [-2,-1,1,2].into_iter().enumerate() {
                 self.attach(res,fx,&format!("frenzy/sword{n}-{}",i+1),layer,[0;2])?;
             }
-            let info=&mut res.motions.attack;
-            info.damage_bonus=(info.damage_bonus+100)*v.fixed(76,2)/100-100;
-            info.damage*=v.fixed(76,3) as f32*0.01;
-        } else if r.action.state == Action::NormalAttack
+            let info = &mut res.motions.attack;
+            info.damage_bonus =
+                (GetCurrentAttackBonusRate(info) + 100) * v.fixed(76, 2) / 100 - 100;
+            info.damage *= v.fixed(76, 3) as f32 * 0.01;
+        } else if GetState(&r.action) == Action::NormalAttack
             && let [n, 67] = request.arguments.as_slice()
         {
             r.action.current_attack_skill = 67;
@@ -1403,7 +1426,7 @@ impl Techniques {
                 self.attach(res, fx, &format!("weaponcombo/{name}"), layer, [0; 2])?;
                 if kind == GreatSword && v.fixed(67, 0) == 1 {
                     self.armored = true;
-                    res.motions.set_damage_type_override(Some(1), res.now_ms)?;
+                    SetCustomDamageType(&mut res.motions, Some(1), res.now_ms)?;
                 }
             }
             if kind == LightSword {
@@ -1417,11 +1440,11 @@ impl Techniques {
                     )?;
                 }
             }
-        } else if r.action.state == Action::JumpAttack
+        } else if GetState(&r.action) == Action::JumpAttack
             && let [17, n] = request.arguments.as_slice()
         {
             r.action.current_attack_skill = 17;
-            res.motions.attack.damage_bonus = v.percent(17, 0) - 100;
+            SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(17, 0) - 100);
             if self.katana {
                 res.motions.attack.damage_bonus += v.percent(13, 3) - 100;
                 for (suffix, layer) in [("under", -1), ("upper", 1)] {
@@ -1587,7 +1610,7 @@ impl Techniques {
                     args.is_empty() && v.unlocked(kind, &[(ShortSword, 2)]),
                     "invalid upper slash followup"
                 );
-                (46, 16, 19)
+                (UPPER_SLASH, 16, 19)
             }
             State::ChargeCrash => {
                 ensure!(
@@ -1623,15 +1646,15 @@ impl Techniques {
         match state {
             // 794E05..794F4A 反击只取一个朝向参数，命中音沿用当前武器。
             State::HitBack => {
-                r.resources.facing = if phase == 0 { Direction::Left } else { Direction::Right };
-                info.damage_bonus = v.percent(7, 1) - 100;
+                crate::global::motion::SetCurrentDirection(if phase == 0 { Direction::Left } else { Direction::Right }, &r.movement, &mut r.resources.facing);
+                SetCurrentAttackBonusRate(info, v.percent(7, 1) - 100);
                 r.resources.play("SM_HITBACK");
                 r.resources.weapon_attack(0, 2);
             }
             State::TripleSlash => {
                 match args[1] {
-                    0 => r.resources.facing = Direction::Left,
-                    1 => r.resources.facing = Direction::Right,
+                    0 => crate::global::motion::SetCurrentDirection(Direction::Left, &r.movement, &mut r.resources.facing),
+                    1 => crate::global::motion::SetCurrentDirection(Direction::Right, &r.movement, &mut r.resources.facing),
                     _ => {}
                 }
                 let column = if self.limit == 3 {
@@ -1641,11 +1664,14 @@ impl Techniques {
                 };
                 basic::set_skill_damage(info, v.percent(8, column), v.damage(8, column + 3))?;
                 if phase == 4 {
-                    info.lift_up = if kind == LightSword {
-                        v.level(4, 3)
-                    } else {
-                        v.level(13, 2)
-                    };
+                    SetCurrentAttacknUpForce(
+                        info,
+                        if kind == LightSword {
+                            v.level(4, 3)
+                        } else {
+                            v.level(13, 2)
+                        },
+                    );
                 }
                 dash = Some([v.fixed(8, 0), v.fixed(8, 1)]);
                 sounds.push(if phase + 1 == self.limit {
@@ -1660,11 +1686,11 @@ impl Techniques {
             State::MomentarySlash => {
                 speed = 0;
                 sounds.push("SM_BAL_READY");
-                info.damage_bonus = v.percent(9, 0) - 100;
+                SetCurrentAttackBonusRate(info, v.percent(9, 0) - 100);
                 if phase == 1 {
                     let (skill, first, status) = if kind == Katana { (13, 4, 11) } else { (4, 8, 6) };
-                    info.damage_bonus = v.percent(skill, first) - 100;
-                    info.damage_reaction = 2;
+                    SetCurrentAttackBonusRate(info, v.percent(skill, first) - 100);
+                    SetCurrentAttackeDamageAct(info, 2);
                     info.active_status[0] = crate::attack::AttackActiveStatus {
                         status,
                         probability: v.level(skill, first + 1) as f32 * 0.1,
@@ -1679,7 +1705,7 @@ impl Techniques {
                 info.stuck -= v.level(11, 1) as f32 * 0.1;
                 dash = match r.resources.input_directions[0] {
                     Direction::Stopped => Some([v.fixed(11, 0), v.fixed(11, 1)]),
-                    d if d == r.resources.facing => Some([v.fixed(11, 2), v.fixed(11, 3)]),
+                    d if d == GetDirection(&r.resources) => Some([v.fixed(11, 2), v.fixed(11, 3)]),
                     _ => None,
                 };
                 r.resources.weapon_attack(1, 3);
@@ -1687,17 +1713,17 @@ impl Techniques {
             }
             State::UpperSlashAfter => {
                 sounds.extend(["UPPER_SLASH_02", "SM_UPPERSLASH_ADD"]);
-                info.damage_bonus = v.percent(12, 2) - 100;
-                info.lift_up = v.level(12, 3);
+                SetCurrentAttackBonusRate(info, v.percent(12, 2) - 100);
+                SetCurrentAttacknUpForce(info, v.level(12, 3));
                 // 79AE28..79AF09 仅控制端读取横向输入，按上挑静态表决定前移和减速。
-                dash = Some(if !r.controlling {
+                dash = Some(if !IsMyControlObject(r) {
                     [0, 0]
                 } else {
                     match r.resources.input_directions[0] {
-                        Direction::Stopped => [v.fixed(46, 0), v.fixed(46, 1)],
-                        dir if dir == r.resources.facing => [
-                            v.fixed(46, 0).wrapping_add(v.fixed(46, 2)),
-                            v.fixed(46, 1).wrapping_add(v.fixed(46, 3)),
+                        Direction::Stopped => [v.fixed(UPPER_SLASH, 0), v.fixed(UPPER_SLASH, 1)],
+                        dir if dir == GetDirection(&r.resources) => [
+                            v.fixed(UPPER_SLASH, 0).wrapping_add(v.fixed(UPPER_SLASH, 2)),
+                            v.fixed(UPPER_SLASH, 1).wrapping_add(v.fixed(UPPER_SLASH, 3)),
                         ],
                         _ => [0, 0],
                     }
@@ -1706,18 +1732,18 @@ impl Techniques {
             State::ChargeCrash => match phase {
                 0 => {
                     sounds.extend(["SM_CHARGE_CRASH", "CCRASH_MOVING"]);
-                    info.damage_bonus = v.percent(68, 0) - 100;
+                    SetCurrentAttackBonusRate(info, v.percent(68, 0) - 100);
                     dash = Some([v.fixed(68, 0), v.fixed(68, 1)]);
                 }
                 1 => {
                     sounds.push("SM_CHARGE_CRASH_UP");
-                    info.damage_bonus = v.percent(68, 1) - 100;
+                    SetCurrentAttackBonusRate(info, v.percent(68, 1) - 100);
                 }
                 2 => {
                     sounds.push("CCRASH_GET");
                     let rate = r.resources.attributes.attack_speed;
                     self.charge_time = ChargeTime::by_attack_speed(v.fixed(68, 3), rate)?;
-                    r.resources.install_attack(None);
+                    SetCurrentAttackInfo(&mut r.resources, None);
                 }
                 _ => {
                     sounds.extend(["SM_CHARGE_CRASH_DOWN", "JAKYEOL_SWING"]);
@@ -1726,7 +1752,7 @@ impl Techniques {
                     let hi = v.percent(skill, col + 1);
                     let (damage, full) = self.charge_time.resolve(args[1], lo, hi)?;
                     self.full_charge = full;
-                    info.damage_bonus = damage - 100;
+                    SetCurrentAttackBonusRate(info, damage - 100);
                 }
             },
             _ => unreachable!(),
@@ -1735,14 +1761,14 @@ impl Techniques {
         if let Some([speed, acceleration]) = dash {
             basic::decelerate(r, 0, speed, acceleration)?;
         }
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [if speed == 0 || state == State::HitBack { 0 } else { 2 }, speed],
             [1000; 2],
             [1.; 2],
             &mut r.physics,
             &mut r.resources,
         )?;
-        let facing = r.resources.facing;
+        let facing = GetDirection(&r.resources);
         basic::directions(
             r,
             [
@@ -1754,8 +1780,8 @@ impl Techniques {
                 Direction::Stopped,
             ],
         )?;
-        r.physics.set_velocity(2, 0.)?;
-        r.action.set_gravity(
+        SetZVelocity(&mut r.physics, 0.)?;
+        r.action.SetZAccel(
             GravityMode::WeightAdjusted,
             0,
             &mut r.physics,
@@ -1831,15 +1857,15 @@ impl Techniques {
         kind: SwordmanWeapon,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if r.controlling && self.loaded.contains(&34) {
-            let available = matches!(r.action.state, Action::Standing | Action::Running)
+        if IsMyControlObject(r) && self.loaded.contains(&34) {
+            let available = matches!(GetState(&r.action), Action::Standing | Action::Running)
                 && berserker::can_recover(r, modifier)?;
             if let Some(skill) = r.skills.skills.get_mut(&34) {
-                skill.set_enabled_for_state(available, &mut r.checker)?;
+                skill.setCommandEnable(available, &mut r.checker)?;
             }
         }
         // 78C6E9 读取 DE9FB4，四个可接续段均从帧 3 开始。78EEC1 只检查猛龙移动段。
-        match r.action.state.job::<State>() {
+        match GetState(&r.action).job::<State>() {
             Some(State::TripleSlash) => {
                 r.set_follow_up_frame(8, self.can_continue_triple().then_some(3))?;
             }
@@ -1848,16 +1874,16 @@ impl Techniques {
             }
             _ => {}
         }
-        if r.controlling && r.action.state == Action::NormalAttack {
+        if IsMyControlObject(r) && GetState(&r.action) == Action::NormalAttack {
             if attack == SwordmanAttackState::UpperSlash {
                 let mut v = Values { skills: &r.skills, modifier };
-                let allowed = v.rank(46) > 0 && v.unlocked(kind, &[(ShortSword, 2)]);
-                r.set_follow_up_frame(46, allowed.then_some(self.upper_frame))?;
+                let allowed = v.rank(UPPER_SLASH) > 0 && v.unlocked(kind, &[(ShortSword, 2)]);
+                r.set_follow_up_frame(UPPER_SLASH, allowed.then_some(self.upper_frame))?;
             }
-            let cancel = r.common_skills.cancel_requested && r.movement.pause_kind == PauseKind::None;
+            let cancel = r.common_skills.cancel_requested && crate::global::state::GetPauseType(&r.movement) == PauseKind::None;
             r.set_follow_up_frame(67, combo_accept_frame.filter(|_| cancel))?;
         }
-        if r.action.state == Action::DashAttack && self.loaded.contains(&11) {
+        if GetState(&r.action) == Action::DashAttack && self.loaded.contains(&11) {
             r.set_follow_up_frame(11, Some(self.dash_frame))?;
         }
         Ok(())
@@ -1872,12 +1898,12 @@ impl Techniques {
         if let Some(dir) = input.match_skill(8)?
             && input.use_skill(8, SkillUseOptions::STANDARD)?
         {
-            return Ok(queue.request(
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
                 Action::for_job(State::TripleSlash),
                 vec![n, dir as i32],
                 1,
                 true,
-                false,
             ));
         }
         Ok(false)
@@ -2028,7 +2054,7 @@ impl Techniques {
                 state if hundred::handles(state) => {
                     if finished {
                         let next = self.hundred.next(state);
-                        queue.request(next, vec![], 0, true, false);
+                        AddSetStatePacketActiveObject(queue, next, vec![], 0, true);
                     }
                     return Ok(true);
                 }
@@ -2036,30 +2062,38 @@ impl Techniques {
                     if finished || ((input.match_skill(62)?.is_some() || attack_pressed)
                         && ChargeTime::elapsed(res) >= self.stand_alone.minimum)
                     {
-                        queue.request(state, vec![1, self.stand_alone.weight], 0, true, false);
+                        AddSetStatePacketActiveObject(
+                            queue,
+                            state,
+                            vec![1, self.stand_alone.weight],
+                            0,
+                            true,
+                        );
                     }
                     return Ok(true);
                 }
-                State::BloodyRave if self.phase==0 => {
-                    let down=self.charge_input.held(input,held,res);
-                    let age=rave::inhale_time(res);
-                    if hp<=1 || age>=self.rave.maximum || (!down && age>=self.rave.minimum) {
-                        queue.request(state,vec![1],0,true,false);
+                State::BloodyRave if self.phase == 0 => {
+                    let down = self.charge_input.held(input, held, res);
+                    let age = rave::inhale_time(res);
+                    if hp <= 1 || age >= self.rave.maximum || (!down && age >= self.rave.minimum) {
+                        AddSetStatePacketActiveObject(queue, state, vec![1], 0, true);
                     }
                     return Ok(true);
                 }
-                State::OutRageBreak if self.phase==0 => {
-                    if finished {queue.request(state,vec![1],0,true,false);}
+                State::OutRageBreak if self.phase == 0 => {
+                    if finished {
+                        AddSetStatePacketActiveObject(queue, state, vec![1], 0, true);
+                    }
                     return Ok(true);
                 }
                 State::GrandWave => {
                     let down = self.charge_input.held(input, held, res);
-                    let learned = input.skills.skills.get(&51).is_some_and(|skill| skill.level > 0);
+                    let learned = GetSkillLevel(input.skills, 51) > 0;
                     return self.grand_step(c, res, down, learned, queue);
                 }
                 State::BloodLust if self.grab.upper() => {
                     if self.grab.blood_done(res) {
-                        queue.request(Action::Standing, vec![], 0, true, false);
+                        AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                     }
                     return Ok(true);
                 }
@@ -2069,7 +2103,7 @@ impl Techniques {
                         && (input.match_skill(77)?.is_some() || attack_pressed)
                         && c.animation_frame >= 3
                     {
-                        queue.request(state, vec![self.phase + 1], 1, true, false);
+                        AddSetStatePacketActiveObject(queue, state, vec![self.phase + 1], 1, true);
                         return Ok(true);
                     }
                 }
@@ -2081,10 +2115,10 @@ impl Techniques {
                 }
                 State::Guard => {
                     if self.phase == 0
-                        && res.now_ms.wrapping_sub(res.state_started_ms) >= self.guard.duration
+                        && res.GetStateTimer() >= self.guard.duration
                         && !Self::down(1, input, held, res, LogicalKey::Attack)
                     {
-                        queue.request(Action::Standing, vec![], 0, true, false);
+                        AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                     }
                     return Ok(true);
                 }
@@ -2101,7 +2135,7 @@ impl Techniques {
                     if v.unlocked(kind, &[(Katana, 2), (LightSword, 3)])
                         && (input.match_skill(9)?.is_some() || attack_pressed)
                     {
-                        queue.request(state, vec![1], 1, true, false);
+                        AddSetStatePacketActiveObject(queue, state, vec![1], 1, true);
                         return Ok(true);
                     }
                 }
@@ -2109,7 +2143,7 @@ impl Techniques {
                     let down = self.charge_input.held(input, held, res);
                     match self.phase {
                         0 if finished => {
-                            queue.request(state, vec![1, 0], 0, true, false);
+                            AddSetStatePacketActiveObject(queue, state, vec![1, 0], 0, true);
                             return Ok(true);
                         }
                         1 if finished && down => {
@@ -2118,13 +2152,19 @@ impl Techniques {
                                 modifier: &mut input.environment.modifier,
                             };
                             if v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]) {
-                                queue.request(state, vec![2], 1, true, false);
+                                AddSetStatePacketActiveObject(queue, state, vec![2], 1, true);
                                 return Ok(true);
                             }
                         }
                         2 => {
                             if let Some(elapsed) = self.charge_time.release_at_limit(res, down) {
-                                queue.request(state, vec![3, elapsed], 1, true, false);
+                                AddSetStatePacketActiveObject(
+                                    queue,
+                                    state,
+                                    vec![3, elapsed],
+                                    1,
+                                    true,
+                                );
                             }
                             return Ok(true);
                         }
@@ -2134,7 +2174,7 @@ impl Techniques {
                 _ => {}
             }
             if finished {
-                queue.request(Action::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
             }
             return Ok(true);
         }
@@ -2155,9 +2195,11 @@ impl Techniques {
             }
         }
         // 79022C 在后跳未用尽空中攻击次数时匹配 49，启用位由 782170 的职业入口设置。
-        if state == Action::Jump && c.jump_attack_count < c.jump_attack_limit
-            && input.skills.skills.get(&49).is_some_and(|s|s.level>0 && s.enabled_for_state)
-            && basic::request_skill(input, queue, 49, Action::JumpAttack, &[49])? {
+        if state == Action::Jump
+            && c.jump_attack_count < c.jump_attack_limit
+            && GetSkill(input.skills, 49).is_some_and(|s| s.level > 0 && s.IsCommandEnable())
+            && basic::request_skill(input, queue, 49, Action::JumpAttack, &[49])?
+        {
             return Ok(true);
         }
         // 78E1E6..78E21F 指令和快捷键共用 56B360、消耗和状态 29 的提交。
@@ -2186,7 +2228,7 @@ impl Techniques {
                 queue,
                 1,
                 Action::for_job(State::Guard),
-                &[0, 0, 0, res.facing as i32],
+                &[0, 0, 0, GetDirection(res) as i32],
             )?
         {
             return Ok(true);
@@ -2263,9 +2305,9 @@ impl Techniques {
                     let (motion, rate, ms) = if id == 32 {
                         (1, 4, 0)
                     } else {
-                        (0, 0, skill.casting_time(input.environment))
+                        (0, 0, GetCastTime(skill, input.environment))
                     };
-                    let release = skill.static_data(0, Some(&mut input.environment.modifier));
+                    let release = GetIntData(skill, 0, Some(&mut input.environment.modifier));
                     if basic::request_matched_skill(input, queue, id, Action::Casting,
                         &[0, 0, id, ms, release, motion, 4, rate])? {
                         return Ok(true);
@@ -2295,7 +2337,7 @@ impl Techniques {
                 queue,
                 72,
                 Action::for_job(State::RapidMoveSlash),
-                &[0, res.facing as i32],
+                &[0, GetDirection(res) as i32],
             )?
         {
             return Ok(true);
@@ -2320,10 +2362,16 @@ impl Techniques {
         // 78FF1C..78FF5D 两个入口共用同一帧和精通门槛，追加攻击不再次使用技能。
         if state == Action::NormalAttack
             && attack == SwordmanAttackState::UpperSlash
-            && input.skills.skills.get(&46).is_some_and(|skill| skill.enabled_for_state)
-            && (input.match_skill(46)?.is_some() || attack_pressed)
+            && GetSkill(input.skills, UPPER_SLASH).is_some_and(|skill| skill.IsCommandEnable())
+            && (input.match_skill(UPPER_SLASH)?.is_some() || attack_pressed)
         {
-            queue.request(Action::for_job(State::UpperSlashAfter), vec![], 0, true, false);
+            AddSetStatePacketActiveObject(
+                queue,
+                Action::for_job(State::UpperSlashAfter),
+                vec![],
+                0,
+                true,
+            );
             return Ok(true);
         }
         // 78FDBF..78FE06 始终从 +3358 取里鬼段号。当前动作只决定接续窗口。
@@ -2343,15 +2391,31 @@ impl Techniques {
             if hp > outrage::cost(&mut v) && basic::request_matched_skill(input,queue,81,Action::for_job(State::OutRageBreak),&[0])? {return Ok(true);}
         }
         if can_buff && self.loaded.contains(&85) {
-            if let Some(m)=common.meter.as_ref().filter(|m|m.skill==85) {
-                if res.now_ms.wrapping_sub(m.start)>=m.duration || input.match_skill(85)?.is_some() {
-                    queue.request(Action::for_job(State::HellbenterFinish),vec![],0,true,false);
+            if let Some(m) = common.meter.as_ref().filter(|m| m.skill == 85) {
+                if res.now_ms.wrapping_sub(m.start) >= m.duration
+                    || input.match_skill(85)?.is_some()
+                {
+                    AddSetStatePacketActiveObject(
+                        queue,
+                        Action::for_job(State::HellbenterFinish),
+                        vec![],
+                        0,
+                        true,
+                    );
                     return Ok(true);
                 }
             } else if self.request_blood_cast(85,input,queue,common,res.now_ms,hp)? {return Ok(true);}
         }
-        if can_buff && self.loaded.contains(&86)
-            && basic::request_skill(input, queue, 86, Action::for_job(State::HundredSwordReady), &[res.facing as i32])? {
+        if can_buff
+            && self.loaded.contains(&86)
+            && basic::request_skill(
+                input,
+                queue,
+                86,
+                Action::for_job(State::HundredSwordReady),
+                &[GetDirection(res) as i32],
+            )?
+        {
             return Ok(true);
         }
         if self.loaded.contains(&77)

@@ -1,5 +1,12 @@
 //! CNFighter 的原职业状态入口，主体、附层、移动和命中均共用活动角色实例。
-use super::FighterState;
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager};
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::SetZVelocity;
+use crate::global::object::{GetDirection, GetState, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
+use super::{FighterState, common::single_kick::{self, SingleKick}};
 use crate::{
     character::{
         action_entry::{ActionEntryRequest, CommonActionState},
@@ -14,6 +21,7 @@ use crate::{
     },
     jobs::{
         basic,
+        melee::MeleeEnd,
         player::{EffectAnimation, PlayerEffects},
     },
     passive_object::EffectClip,
@@ -37,6 +45,7 @@ pub(in crate::jobs) struct Fighter {
     pub(in crate::jobs) projectiles: super::projectiles::Projectiles,
     pub(in crate::jobs) flower: super::nen_flower::NenFlower,
     pub(in crate::jobs) aura: super::nen_aura::NenAura,
+    single_kick: SingleKick,
     crouch: super::crouch::Crouch,
     dash_attack: u32,
     dash_layers: usize,
@@ -51,6 +60,31 @@ pub(in crate::jobs) struct Fighter {
 }
 
 impl Fighter {
+    pub(in crate::jobs) const MELEE_EFFECTS: &[&str] = single_kick::EFFECTS;
+
+    /// 6DCCBE、6E93D9 与 6EAC7D 先查上勾拳，再查前踢。疾风追击和柔化仍走原允许表。
+    pub(in crate::jobs) fn process_ground(
+        control: &CommonActionControl,
+        input: &mut impl crate::character::skill_control::PlayerSkillInput,
+        queue: &mut crate::character::StateRequestQueue,
+    ) -> Result<bool> {
+        let cancel = control.controlling && control.pause_kind != PauseKind::Full
+            && (control.state == CharacterState::DashAttack
+                || super::striker_status::shift_state(control.state)
+                || control.state.job::<FighterState>() == Some(FighterState::DashAfterDash));
+        if !basic::ground_skill_allowed(control) && !cancel {
+            return Ok(false);
+        }
+        let z = super::launch();
+        Ok(basic::request_skill(input, queue, z.skill, z.state, z.arguments)?
+            || single_kick::checkExecutableSkill_SingleKick(input, queue)?)
+    }
+
+    /// 6ECAAC 前踢在主体完成时回站立，打断和同状态重入都要解除旧附层。
+    pub(in crate::jobs) fn melee_end(&self, state: CharacterState) -> Option<MeleeEnd> {
+        (state.job::<FighterState>() == Some(FighterState::SingleKick)).then_some(MeleeEnd::Standing)
+    }
+
     /// 6F2841/6F2863 分别从 CHR 取动作五十四和攻击二十四，不由技能号推导索引。
     pub(in crate::jobs) fn load(
         pvf: &Archive,
@@ -58,6 +92,7 @@ impl Fighter {
         effects: &mut Vec<EffectAnimation>,
         melee_start: usize,
     ) -> Result<Self> {
+        let single_kick = SingleKick::load(pvf, r)?;
         crate::character::casting::Casting::load_pair(pvf, r, 2)?;
         let now = r.resources.now_ms;
         r.resources.motions.load_extra(pvf, 54, now)?;
@@ -119,6 +154,7 @@ impl Fighter {
             grappler: super::grappler::strikes::Strikes::load(pvf, r, effects, melee_start)?,
             suplex: super::throw::Suplex::load(pvf, r, effects, melee_start)?,
             projectiles: super::projectiles::Projectiles::load(pvf, r, effects, melee_start)?,
+            single_kick,
             dash_attack,
             dash_layers,
             moved: false,
@@ -156,7 +192,13 @@ impl Fighter {
             if matches!(id, 36 | 30 | 31) {
                 args.extend([1000, 1000, input.static_skill_data(id, 1)? / 2]);
             }
-            return Ok(queue.request(CharacterState::Casting, args, 1, true, false));
+            return Ok(AddSetStatePacketActiveObject(
+                queue,
+                CharacterState::Casting,
+                args,
+                1,
+                true,
+            ));
         }
         Ok(false)
     }
@@ -214,10 +256,10 @@ impl Fighter {
     }
     /// 6DC670 从旋风腿起跳点、升龙拳阶段或实际高度得到地空条件。
     pub(in crate::jobs) fn prepare_shift(&self, r: &mut CharacterRuntime) -> Result<()> {
-        let ground = match r.action.state.job::<FighterState>() {
+        let ground = match GetState(&r.action).job::<FighterState>() {
             Some(FighterState::WhirlwindKick) => self.whirl.from_ground,
             Some(FighterState::RisingUpper) => self.combo.rising_start(),
-            _ => r.position()[2] <= 0,
+            _ => GetZPos(r) <= 0,
         };
         self.status.prepare_shift(r, ground)
     }
@@ -271,7 +313,12 @@ impl Fighter {
     }
 
     /// 按职业枚举识别，其他职业同号状态不得进入 CNFighter。
-    pub(in crate::jobs) fn handles(state: CharacterState) -> bool {
+    pub(in crate::jobs) fn handles(&self, state: CharacterState) -> bool {
+        self.melee_end(state).is_some() || Self::handles_action(state)
+    }
+
+    /// 这些状态在职业退出阶段执行清理。前踢与其余初始近战保留后续统一清理时点。
+    fn handles_action(state: CharacterState) -> bool {
         matches!(state.job::<FighterState>(), Some(FighterState::DashPunch | FighterState::NenFlower))
             || super::whirl::WhirlwindKick::handles(state)
             || super::crouch::Crouch::handles(state)
@@ -304,6 +351,9 @@ impl Fighter {
         world: &mut crate::passive_object::ObjectWorld,
         quality: usize,
     ) -> Result<()> {
+        if self.melee_end(request.state).is_some() {
+            return self.single_kick.onSetState_SingleKick(r, request, modifier, effects);
+        }
         if request.state.job::<FighterState>() == Some(FighterState::NenFlower) {
             return self.flower.enter(r, request, modifier, effects, quality);
         }
@@ -338,30 +388,30 @@ impl Fighter {
             return self.whirl.enter(r,request,modifier,effects);
         }
         ensure!(
-            Self::handles(request.state) && request.arguments.is_empty(),
+            Self::handles_action(request.state) && request.arguments.is_empty(),
             "invalid Fighter DashPunch state"
         );
         basic::begin_motion(r, 54, self.dash_attack)?;
-        let skill = r
-            .skills
-            .skills
-            .get(&80)
+        let skill = GetSkill(&r.skills, 80)
             .filter(|s| s.level > 0)
             .context("unlearned DashPunch")?;
-        r.resources.motions.attack.damage_bonus =
-            skill.attack_percent(0, Some(modifier)).wrapping_sub(100);
-        let scale = (f64::from(skill.level_data(5, skill.level, Some(modifier)))
+        SetCurrentAttackBonusRate(
+            &mut r.resources.motions.attack,
+            GetAttackBonusRate(skill, 0, Some(modifier)).wrapping_sub(100),
+        );
+        let scale = (f64::from(GetLevelData(skill, 5, skill.level, Some(modifier)))
             * f64::from(0.001_f32)) as f32;
-        r.resources.motions.attack.hit_scale =
-            (f64::from(r.resources.motions.attack.hit_scale) * f64::from(scale)) as f32;
-        let multiplier = (f64::from(skill.level_data(6, skill.level, Some(modifier)))
+        let attack = &mut r.resources.motions.attack;
+        let rate = (f64::from(GetAttackInfoHitDelayRateDamager(attack)) * f64::from(scale)) as f32;
+        SetAttackInfoHitDelayRateDamager(attack, rate);
+        let multiplier = (f64::from(GetLevelData(skill, 6, skill.level, Some(modifier)))
             * f64::from(0.01_f32)
             + 1.) as f32;
         let fixed = crate::numeric::truncate_i32(
             f64::from(r.resources.attributes.attack_speed) * f64::from(multiplier),
         );
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [2; 2],
             [1000, fixed],
             [1.; 2],
@@ -386,42 +436,38 @@ impl Fighter {
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         self.grappler.advance(r)?;
-        if super::brawler_strikes::BrawlerStrikes::handles(r.action.state) {
+        if super::brawler_strikes::BrawlerStrikes::handles(GetState(&r.action)) {
             return self.brawler_strikes.advance(r, modifier);
         }
-        if r.action.state.job::<FighterState>() != Some(FighterState::DashPunch) {
+        if GetState(&r.action).job::<FighterState>() != Some(FighterState::DashPunch) {
             return Ok(());
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        if !self.moved && body.frame > 0 {
+        if !self.moved && GetCurrentFrameIndex(&body) > 0 {
             self.moved = true;
-            let skill = r
-                .skills
-                .skills
-                .get(&80)
-                .context("missing DashPunch skill")?;
+            let skill = GetSkill(&r.skills, 80).context("missing DashPunch skill")?;
             let mut speeds = [0; 2];
             let mut accelerations = [0; 2];
             let mut vertical = MovementDirection::Stopped;
-            if r.controlling {
+            if IsMyControlObject(r) {
                 let horizontal = r.resources.input_directions[0];
                 vertical = r.resources.input_directions[1];
-                if horizontal == r.resources.facing {
-                    speeds[0] = skill.level_data(1, skill.level, Some(modifier));
-                    accelerations[0] = skill.level_data(2, skill.level, Some(modifier));
+                if horizontal == GetDirection(&r.resources) {
+                    speeds[0] = GetLevelData(skill, 1, skill.level, Some(modifier));
+                    accelerations[0] = GetLevelData(skill, 2, skill.level, Some(modifier));
                 } else if horizontal == MovementDirection::Stopped {
-                    speeds[0] = skill.static_data(0, Some(modifier));
-                    accelerations[0] = skill.static_data(1, Some(modifier));
+                    speeds[0] = GetIntData(skill, 0, Some(modifier));
+                    accelerations[0] = GetIntData(skill, 1, Some(modifier));
                 }
                 if vertical != MovementDirection::Stopped {
-                    speeds[1] = skill.level_data(3, skill.level, Some(modifier));
-                    accelerations[1] = skill.level_data(4, skill.level, Some(modifier));
+                    speeds[1] = GetLevelData(skill, 3, skill.level, Some(modifier));
+                    accelerations[1] = GetLevelData(skill, 4, skill.level, Some(modifier));
                 }
             }
             for axis in 0..2 {
-                r.movement.set_axis_parameters(
+                r.movement.SetStaticMoveInfo(
                     axis,
                     MovementAxisControl {
                         parameters: MovementAxisParameters {
@@ -435,12 +481,11 @@ impl Fighter {
                     &mut r.physics,
                 )?;
             }
-            basic::directions(r, [r.resources.facing, vertical])?;
-            r.physics.set_velocity(2, 0.)?;
+            basic::directions(r, [GetDirection(&r.resources), vertical])?;
+            SetZVelocity(&mut r.physics, 0.)?;
         }
-        if r.controlling && body.finished {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        if IsMyControlObject(r) && body.finished {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -454,25 +499,28 @@ impl Fighter {
         world: &mut crate::passive_object::ObjectWorld,
     ) -> Result<()> {
         self.grappler.hit(r, stuck)?;
-        if super::whirl::WhirlwindKick::handles(r.action.state) {
+        if super::whirl::WhirlwindKick::handles(GetState(&r.action)) {
             super::whirl::WhirlwindKick::hit(r);
             return Ok(());
         }
-        if super::strikes::Strikes::handles(r.action.state) {
+        if super::strikes::Strikes::handles(GetState(&r.action)) {
             return self.strikes.hit(r, stuck, world);
         }
-        if super::striker_combo::StrikerCombo::handles(r.action.state) {
+        if super::striker_combo::StrikerCombo::handles(GetState(&r.action)) {
             return self.combo.hit(r, effects, stuck);
         }
-        if super::strongest::StrongestLowKick::handles(r.action.state) {
+        if super::strongest::StrongestLowKick::handles(GetState(&r.action)) {
             return self.strongest.hit(r, effects, stuck, world);
         }
-        if r.action.state.job::<FighterState>() != Some(FighterState::DashPunch) || stuck || self.contacted {
+        if GetState(&r.action).job::<FighterState>() != Some(FighterState::DashPunch)
+            || stuck
+            || self.contacted
+        {
             return Ok(());
         }
         self.contacted = true;
         effects.attach_melee_range(r, 1., [0; 2], self.dash_layers + 1..self.dash_layers + 2)?;
-        if let Some(skill) = r.skills.skills.get(&80)
+        if let Some(skill) = GetSkill(&r.skills, 80)
             && let Some(rate) = skill.data.durability_decrease_rate
         {
             r.skill_wear(rate, skill.data.weapon_effect_type);
@@ -483,33 +531,42 @@ impl Fighter {
     /// 6ED82B 的三个原缓存层在离开状态时全部撤下，缓存本身保留供下次发动。
     pub(in crate::jobs) fn leave(&mut self, r: &mut CharacterRuntime, effects: &mut PlayerEffects,
         state: CharacterState, env: &mut crate::character::player_skill_environment::PlayerSkillEnvironment) -> Result<()> {
-        if super::throw::Suplex::handles(r.action.state) {
-            if r.action.state.job::<FighterState>() == Some(FighterState::TryGrab)
-                && let Some(images) = &mut effects.frame_afterimages { images.stop(); }
+        if super::throw::Suplex::handles(GetState(&r.action)) {
+            if GetState(&r.action).job::<FighterState>() == Some(FighterState::TryGrab)
+                && let Some(images) = &mut effects.frame_afterimages { images.endCreateSpectrum(); }
             self.suplex.holds.throw_cooldown(r,env,state)?;
             self.suplex.leave(r,state,effects)?;
         }
-        if super::grappler::strikes::Strikes::handles(r.action.state) { self.grappler.leave(r,state,effects)?; }
+        if super::grappler::strikes::Strikes::handles(GetState(&r.action)) {
+            self.grappler.leave(r, state, effects)?;
+        }
         self.strikes.leave(r, state, env)?;
         self.brawler_strikes.leave(r, &mut env.modifier);
         self.venom.leave(r, state, &mut env.modifier)?;
-        if super::striker_combo::StrikerCombo::handles(r.action.state) {
+        if super::striker_combo::StrikerCombo::handles(GetState(&r.action)) {
             self.combo.leave(r, effects, state, &mut env.modifier)?;
         }
-        if super::strongest::StrongestLowKick::handles(r.action.state) {
+        if super::strongest::StrongestLowKick::handles(GetState(&r.action)) {
             self.strongest.leave(r, effects, state)?;
         }
         self.striker.leave();
         self.crouch.leave(r, &mut env.modifier)?;
         self.status.leave(r, effects, state, env)?;
-        if super::whirl::WhirlwindKick::handles(r.action.state) {self.whirl.leave(r, state);}
+        if super::whirl::WhirlwindKick::handles(GetState(&r.action)) {
+            self.whirl.leave(r, state);
+        }
         // 6EDA89 只有整套追击结束才统一撤下四段缓存。
         // 6ED6B9→6ED7BB 仅在实际离开 42 时卸下闪电之舞的首踢层。
         // 6ED87B 纷影连环踢从转身到末拳保留 +3714..371C。
-        let continuing = state == r.action.state
-            && (matches!(state.job::<FighterState>(), Some(FighterState::DashAfterDash | FighterState::LightningDance))
-                || self.combo.keeping_turn(r.action.state));
-        if !continuing && (Self::handles(r.action.state) || r.action.state == CharacterState::Casting) {
+        let continuing = state == GetState(&r.action)
+            && (matches!(
+                state.job::<FighterState>(),
+                Some(FighterState::DashAfterDash | FighterState::LightningDance)
+            ) || self.combo.keeping_turn(GetState(&r.action)));
+        if !continuing
+            && (Self::handles_action(GetState(&r.action))
+                || GetState(&r.action) == CharacterState::Casting)
+        {
             effects.clear_phase();
         }
         Ok(())

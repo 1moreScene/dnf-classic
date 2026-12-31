@@ -1,4 +1,9 @@
 //! 76AEB0、77425C 和 779CD0。角色持有信念光环，天启之珠从交付起由物件单独计时。
+use crate::global::animation::{GetCurrentAnimation, SetfRotateAngle};
+use crate::global::effects::{EndDrawCastGauge, StartDrawCastGauge};
+use crate::global::object::{GetCastSpeed, GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     character::{
         StateRequestQueue,
@@ -82,11 +87,7 @@ fn faith_rows(
         } else {
             (f64::from(raw) / scene.scaling(target, CATEGORIES[i])) as f32
         };
-        ChangeStatus {
-            kind: [0, 1, 3, 2][i],
-            percent: false,
-            value: value.round(),
-        }
+        crate::global::status::CreateChangeStatus([0, 1, 3, 2][i], false, value.round())
     })
 }
 
@@ -155,11 +156,8 @@ impl Awakening {
         actors: &[AuraActor],
         scene: &mut AuraChanges,
     ) {
-        let Some(s) = r
-            .skills
-            .skills
-            .get(&FAITH)
-            .filter(|s| s.level > 0 && !owner.excluded && !r.hp.dead)
+        let Some(s) =
+            GetSkill(&r.skills, FAITH).filter(|s| s.level > 0 && !owner.excluded && !r.hp.dead)
         else {
             self.faith = None;
             return;
@@ -169,16 +167,12 @@ impl Awakening {
             return;
         };
         let hp = r.hp.value;
-        let radius = s.static_data(0, Some(m)) / 2;
+        let radius = GetIntData(s, 0, Some(m)) / 2;
         let faith = self.faith.get_or_insert_with(|| Faith {
             module: CNRDAuraModule::new(
                 ItemAura {
                     radius,
-                    change: ChangeStatus {
-                        kind: 0,
-                        percent: false,
-                        value: 0.,
-                    },
+                    change: crate::global::status::CreateChangeStatus(0, false, 0.),
                 },
                 None,
                 None,
@@ -195,7 +189,7 @@ impl Awakening {
             faith
                 .module
                 .scan_field(now, 250, owner, actors, false, FAITH_GROUP, source, scene);
-        let refresh = faith.update.check(now) && hp != faith.last_hp;
+        let refresh = faith.update.isOnEvent(now) && hp != faith.last_hp;
         if !(scanned || refresh) {
             return;
         }
@@ -205,7 +199,7 @@ impl Awakening {
         // 5DC5A0 和 5DC0E6 在场景 4 两端都不应用角色登记倍率。
         let direct = m.mode == 4;
         let ends = std::array::from_fn(|i| {
-            s.level_data(i as i32, s.level, Some(m)) as f32
+            GetLevelData(s, i as i32, s.level, Some(m)) as f32
                 * if direct {
                     1.
                 } else {
@@ -250,22 +244,22 @@ impl Awakening {
     pub(crate) fn accepts(&self, r: &CharacterRuntime, args: &[i32]) -> bool {
         self.cast.is_some()
             && !r.hp.dead
-            && r.resources.attributes.cast_speed > 0
-            && r.skills.skills.get(&SKILL).is_some_and(|s| s.level > 0)
+            && GetCastSpeed(&r.resources.attributes) > 0
+            && GetSkillLevel(&r.skills, SKILL) > 0
             && match args {
-                [0] => r.action.state != state(),
-                [1] => r.action.state == state() && r.action.first_state_argument == Some(0),
+                [0] => GetState(&r.action) != state(),
+                [1] => GetState(&r.action) == state() && r.action.first_state_argument == Some(0),
                 _ => false,
             }
     }
 
     /// 76C5C8 仅卸下这次施法的四层和读条。已发布的对象不会跟随施法者被打断、换装或移动。
     pub(crate) fn leave(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) {
-        if r.action.state != state() {
+        if GetState(&r.action) != state() {
             return;
         }
         fx.animations.retain(|e| e.path != CAST1 && e.path != CAST2);
-        r.set_skill_gauge(None, false);
+        EndDrawCastGauge(r);
         if let Some(c) = &mut self.cast {
             c.expected = None;
         }
@@ -281,28 +275,25 @@ impl Awakening {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         let c = self.cast.as_mut().context("missing Apocalypse")?;
-        let speed = r.resources.attributes.cast_speed;
+        let speed = GetCastSpeed(&r.resources.attributes);
         ensure!(
             speed > 0 && !r.hp.dead && r.skills.skills.get(&SKILL).is_some_and(|s| s.level > 0),
             "invalid Apocalypse owner"
         );
         let now = r.resources.now_ms;
         match entry.arguments.as_slice() {
-            [0] if r.action.state != state() => {
-                let duration = r.skills.skills[&SKILL].casting_time(m);
+            [0] if GetState(&r.action) != state() => {
+                let duration = GetCastTime(&r.skills.skills[&SKILL], m);
                 ensure!(duration > 0, "invalid Apocalypse time");
                 basic::begin_extra(r, MOTION, None)?;
                 CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
                 basic::directions(r, [MovementDirection::Stopped; 2])?;
-                let clip = r
-                    .resources
-                    .motions
-                    .current()
+                let clip = GetCurrentAnimation(&r.resources.motions)
                     .context("missing Apocalypse motion")?
                     .1
                     .clip
                     .duration_ms();
-                r.movement.set_rates(
+                r.movement.SetStaticSpeedInfo(
                     [4; 2],
                     [1000; 2],
                     [clip as f32 / duration as f32; 2],
@@ -311,15 +302,15 @@ impl Awakening {
                 )?;
                 basic::finish_motion(r, entry)?;
                 // 774317、774330…77433C 的第二参数为零，施法者在这里直接给出读条毫秒值。
-                r.set_skill_gauge(Some(duration.wrapping_mul(1000) / speed), false);
+                StartDrawCastGauge(r, duration.wrapping_mul(1000) / speed, false);
                 c.expected = None;
                 for (i, layer, angle) in
                     [(0, 2, 0), (1, 1, 0), (1, 1, 0x40060a92), (1, 1, 0x40860a92)]
                 {
                     let clip = &c.effects[i];
                     let mut animation = clip.start(now)?;
-                    animation.change_speed(r.resources.animation_percent, now)?;
-                    animation.rotation = f32::from_bits(angle);
+                    animation.setSpeedRate(r.resources.animation_percent, now)?;
+                    SetfRotateAngle(&mut animation, f32::from_bits(angle));
                     fx.animations.push(EffectAnimation {
                         variation: None,
                         ground: false,
@@ -333,12 +324,10 @@ impl Awakening {
                     });
                 }
             }
-            [1] if r.action.state == state() && r.action.first_state_argument == Some(0) => {
-                c.recovery = r.skills.skills[&SKILL]
-                    .static_data(0, Some(m))
-                    .wrapping_mul(1000)
-                    / speed;
-                r.movement.set_rates(
+            [1] if GetState(&r.action) == state() && r.action.first_state_argument == Some(0) => {
+                c.recovery =
+                    GetIntData(&r.skills.skills[&SKILL], 0, Some(m)).wrapping_mul(1000) / speed;
+                r.movement.SetStaticSpeedInfo(
                     [4; 2],
                     [1000; 2],
                     [1.; 2],
@@ -353,7 +342,7 @@ impl Awakening {
                     },
                 )?;
                 let p = c.packet(r, m)?;
-                if r.controlling {
+                if IsMyControlObject(r) {
                     c.create(r, w, now, p)?;
                 } else {
                     c.expected = Some(p);
@@ -367,7 +356,10 @@ impl Awakening {
 
     /// 76AF60…76B011 只有控制者在准备动画结束和收招时间到达时分别发出状态请求。
     pub(crate) fn advance(&mut self, r: &mut CharacterRuntime) {
-        if r.action.state != state() || r.movement.pause_kind == PauseKind::Full || !r.controlling {
+        if GetState(&r.action) != state()
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
+            || !IsMyControlObject(r)
+        {
             return;
         }
         let Some(c) = &self.cast else { return };
@@ -378,16 +370,19 @@ impl Awakening {
                     .motion_snapshot()
                     .is_some_and(|s| s.finished) =>
             {
-                r.queue.request(state(), vec![1], 0, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 0, true);
             }
             Some(1)
-                if r.resources
-                    .now_ms
-                    .wrapping_sub(r.resources.state_started_ms)
+                if r.resources.GetStateTimer()
                     >= c.recovery =>
             {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
             _ => {}
         }
@@ -407,9 +402,9 @@ impl Awakening {
         let Some(expected) = c.expected.as_ref() else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
-            || r.action.state != state()
+            || GetState(&r.action) != state()
             || r.action.first_state_argument != Some(1)
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -437,26 +432,26 @@ impl Cast {
         let mut data = [0; 26];
         for i in 0..11 {
             let v = if i < 5 {
-                s.static_data(i + 1, Some(m))
+                GetIntData(s, i + 1, Some(m))
             } else {
                 let n = i - 5;
-                let base = s.level_data(n, s.level, Some(m));
+                let base = GetLevelData(s, n, s.level, Some(m));
                 if n < 4 {
-                    blessing::scale(r, base, 2 + n % 2, s.static_data(6 + n, Some(m)))?
+                    blessing::scale(r, base, 2 + n % 2, GetIntData(s, 6 + n, Some(m)))?
                 } else {
                     base
                 }
             };
             data[(2 * i) as usize..(2 * i + 2) as usize].copy_from_slice(&(v as u16).to_le_bytes());
         }
-        data[22..].copy_from_slice(&s.fixed_damage(7, Some(m)).to_le_bytes());
-        let right = r.resources.facing == MovementDirection::Right;
+        data[22..].copy_from_slice(&GetPower(s, 7, Some(m)).to_le_bytes());
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let [x, y, z] = r.position();
         Ok(StationaryObjectPacket {
             owner: r.network_identity,
             identity: [0; 2],
             index: OBJECT,
-            parameter: s.fixed_damage(6, Some(m)),
+            parameter: GetPower(s, 6, Some(m)),
             direction: right.into(),
             position: [x + if right { self.x } else { -self.x }, y, z].map(|v| v as i16),
             data,
@@ -481,12 +476,12 @@ impl Cast {
             data: [],
         };
         let grade = w.effect_grade.unwrap_or_default();
-        w.spawn_skill_stationary_with(
-            self.object.clone(),
+        crate::global::projectile::SendCreatePassiveObjectPacket(
+            w,             self.object.clone(),
             packet,
             p.data.to_vec(),
             now,
-            r.controlling,
+            IsMyControlObject(r),
             |object, data| object.install_apocalypse(now, data, r, grade),
         )?;
         Ok(())

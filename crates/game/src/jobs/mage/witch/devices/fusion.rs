@@ -1,4 +1,9 @@
 //! 698E9F → 72C400 和 69450F → 72EE90。两台装置均借用魔法师的创建入口。
+use crate::global::animation::{GetCurrentFrameIndex, SetCustomRotate};
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetState, IsMyControlObject};
+use crate::global::skill::GetIntData;
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::jobs::{mage::spells::Spells, player::PlayerCharacter};
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, passive_network};
@@ -41,7 +46,7 @@ impl Devices {
             && w.instances
                 .iter_mut()
                 .any(|o| o.definition.index == 23067 && o.take_device_event() == Some(23067))
-            && r.controlling
+            && IsMyControlObject(r)
             && !r.hp.dead
             && self.spin_start.is_none()
         {
@@ -53,12 +58,12 @@ impl Devices {
             } else {
                 MovementDirection::Left
             };
-            r.queue.request(
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::Damage,
-                vec![facing.opposite() as i32, 0, 1, 600, 400],
+                vec![GetOppositeDirection(facing) as i32, 0, 1, 600, 400],
                 3,
                 true,
-                false,
             );
             self.spin_start = Some(now);
             w.outputs.push((
@@ -74,24 +79,24 @@ impl Devices {
             return Ok(());
         };
         let elapsed = now.wrapping_sub(start);
-        if r.action.state != CharacterState::Damage {
+        if GetState(&r.action) != CharacterState::Damage {
             if elapsed >= 500 {
                 self.spin_start = None;
             }
-        } else if r.action.damage_phase != crate::character::state::DamagePhase::Impact {
+        } else if crate::global::state::GetDownState(&r.action) != crate::character::state::DamagePhase::Impact {
             self.spin_start = None;
-            r.resources.motions.set_rotation(0.);
+            SetCustomRotate(&mut r.resources.motions, 0.);
         } else {
-            let frame = r.damage.frames.airborne_end;
+            let frame = r.damage.frames.getDownDownFrame();
             if r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|s| s.frame != frame)
+                .is_some_and(|s| GetCurrentFrameIndex(&s) != frame)
             {
                 r.resources.motions.seek_frame(frame, now)?;
             }
             let radians = f64::from(elapsed) * f64::from(6.28_f32) / f64::from(self.spin_time);
-            r.resources.motions.set_rotation(radians as f32);
+            SetCustomRotate(&mut r.resources.motions, radians as f32);
         }
         Ok(())
     }
@@ -103,13 +108,13 @@ impl Devices {
         m: &mut SkillModifierChain,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if !r.controlling || r.hp.dead {
+        if !IsMyControlObject(r) || r.hp.dead {
             return Ok(());
         }
         let mut shots = Vec::new();
         for o in &mut w.instances {
             let index = o.definition.index;
-            if o.dead || !matches!(index, 23063 | 23065) || !o.locally_controlled() {
+            if o.dead || !matches!(index, 23063 | 23065) || !o.isMyControlObject() {
                 continue;
             }
             let Some(kind) = o.take_device_event() else {
@@ -118,7 +123,7 @@ impl Devices {
             // 72C480 先将乘积存回单精度，5E0940 只发送截断结果的低八位。
             let now = r.resources.now_ms;
             let scaled = (self.repeat.rate(now) * 100.) as f32;
-            let limit = r.skills.skills[&109].static_data(0, Some(m));
+            let limit = GetIntData(&r.skills.skills[&109], 0, Some(m));
             let percent = crate::numeric::truncate_i32(f64::from(scaled) / f64::from(limit)) as u8;
             let notice = o.fire_factory(percent, now)?;
             let at = origin(index, o.position(), o.motion.right);
@@ -162,7 +167,7 @@ impl Devices {
         seat: u8,
     ) -> Result<bool> {
         if p.index != 23066
-            || r.controlling
+            || IsMyControlObject(r)
             || r.network_identity != Some(p.owner)
             || p.secondary != [u16::MAX, 0]
             || p.identity[0] != passive_network(seat)

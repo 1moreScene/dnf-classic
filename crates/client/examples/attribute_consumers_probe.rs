@@ -39,7 +39,7 @@ fn speed_lifecycle(archive: &dnf_pvf::Archive) -> Result<Vec<serde_json::Value>>
                 dnf_game::character::movement::MovementDirection::Stopped,
             ];
             actor.runtime.movement.directions = actor.runtime.resources.input_directions;
-            actor.runtime.movement.set_rates(
+            actor.runtime.movement.SetStaticSpeedInfo(
                 [source; 2],
                 [1000; 2],
                 [outer; 2],

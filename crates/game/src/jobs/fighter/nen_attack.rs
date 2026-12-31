@@ -1,4 +1,8 @@
 //! 6E25AB 的追加蓄力，6F7108、6F68BD 的两种施法和 6F56AA 的雷龙。
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 mod dragon;
 
 use super::{FighterState, projectiles::Projectiles};
@@ -25,6 +29,8 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::{SkillEffectPacket, StationaryObjectPacket};
+
+pub(in crate::jobs) const NEN_CANNON: i32 = 78;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
@@ -55,10 +61,10 @@ pub(in crate::jobs) struct NenAttack {
 impl Projectiles {
     /// 仅学会 78 的角色允许长按。按键环显示状态时钟中追加的蓄力时间。
     pub(in crate::jobs) fn skill_hold(&self, r: &CharacterRuntime) -> Option<SkillHold> {
-        if !r.skills.skills.get(&78).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, NEN_CANNON) <= 0 {
             return None;
         }
-        if r.action.state == CharacterState::Casting
+        if GetState(&r.action) == CharacterState::Casting
             && r.casting
                 .is_some_and(|c| c.skill == 12 && c.phase == CastingPhase::Preparing)
             && let Some(c) = &self.nen.charging
@@ -164,16 +170,16 @@ impl NenAttack {
 
     /// 6D9B50 到施法时限才复查按键及追加消耗，远端不采样键盘。
     pub(in crate::jobs) fn check_input(&self, r: &CharacterRuntime) -> bool {
-        r.controlling
-            && r.action.state == CharacterState::Casting
-            && r.movement.pause_kind != PauseKind::Full
+        IsMyControlObject(r)
+            && GetState(&r.action) == CharacterState::Casting
+            && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
             && r.casting.is_some_and(|c| {
                 c.skill == 12
                     && c.item_style == 0
                     && c.phase == CastingPhase::Preparing
-                    && ChargeTime::elapsed(&r.resources) >= c.preparation_ms()
+                    && ChargeTime::elapsed(&r.resources) >= c.getThrowChargeTime()
             })
-            && r.skills.skills.get(&78).is_some_and(|s| s.level > 0)
+            && GetSkillLevel(&r.skills, NEN_CANNON) > 0
     }
     /// 6E25AB 的 1A 接收和本地回调共用计时和附层逻辑，重复消息不会重置时钟。
     pub(in crate::jobs) fn begin_charge(
@@ -183,17 +189,17 @@ impl NenAttack {
         m: &mut SkillModifierChain,
     ) -> Result<bool> {
         if self.charging.is_some()
-            || r.action.state != CharacterState::Casting
+            || GetState(&r.action) != CharacterState::Casting
             || !r.casting.is_some_and(|c| {
                 c.skill == 12 && c.item_style == 0 && c.phase == CastingPhase::Preparing
             })
         {
             return Ok(false);
         }
-        let Some(s) = r.skills.skills.get(&78).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, NEN_CANNON).filter(|s| s.level > 0) else {
             return Ok(false);
         };
-        let limit = s.static_data(1, Some(m));
+        let limit = GetIntData(s, 1, Some(m));
         ensure!(limit > 0, "invalid EnergyBallCharge duration");
         r.casting.as_mut().unwrap().hold_preparation();
         self.charging = Some(Charging {
@@ -204,12 +210,12 @@ impl NenAttack {
         r.resources.play("CHASERP_PRESS");
         r.resources.play("FT_NEN_CANNON_GET");
         fx.attach_melee_range(r, 1., [0; 2], self.start..self.start + 1)?;
-        if r.controlling
+        if IsMyControlObject(r)
             && let Some(identity) = r.network_identity
         {
             self.notice = Some(SkillEffectPacket {
                 identity,
-                skill: 78,
+                skill: NEN_CANNON as u8,
                 data: [],
             });
         }
@@ -223,7 +229,7 @@ impl NenAttack {
         fx: &mut PlayerEffects,
         down: bool,
     ) -> Result<()> {
-        if r.action.state != CharacterState::Casting
+        if GetState(&r.action) != CharacterState::Casting
             || !r
                 .casting
                 .is_some_and(|c| c.skill == 12 && c.phase == CastingPhase::Preparing)
@@ -234,7 +240,7 @@ impl NenAttack {
         let Some(c) = &mut self.charging else {
             return Ok(());
         };
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let elapsed = (ChargeTime::elapsed(&r.resources) - c.start).max(0);
@@ -245,13 +251,13 @@ impl NenAttack {
             fx.attach_melee_range(r, 1., [0; 2], self.start + 1..self.start + 2)?;
             c.full = true;
         }
-        if r.controlling && !down {
-            r.queue.request(
+        if IsMyControlObject(r) && !down {
+            AddSetStatePacketActiveObject(
+                &mut r.queue,
                 CharacterState::Casting,
                 vec![1, elapsed.wrapping_mul(100) / c.limit],
                 0,
                 true,
-                false,
             );
         }
         Ok(())
@@ -277,10 +283,7 @@ impl NenAttack {
             .copied()
             .or_else(|| r.casting.map(|c| c.skill))
             .context("missing Nen cast")?;
-        let rank = r
-            .skills
-            .skills
-            .get(&id)
+        let rank = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned Nen cast")?
             .level;
@@ -298,7 +301,7 @@ impl NenAttack {
             }
             return Ok(());
         }
-        let right = r.resources.facing == Direction::Right;
+        let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
         let index = if id == 15 {
             fx.attach_melee_range(r, 1., [0, -65], i + 2..i + 4)?;
@@ -308,7 +311,7 @@ impl NenAttack {
                 0,
                 r.position(),
                 right,
-                Command::Shake([2, cast.release_ms()]),
+                Command::Shake([2, cast.getThrowShootTime()]),
             ));
             ROAR
         } else {
@@ -319,13 +322,13 @@ impl NenAttack {
             w.outputs
                 .push((0, r.position(), right, Command::Shake([1, 700])));
             basic::decelerate(r, 0, 200, -10000)?;
-            basic::directions(r, [r.resources.facing, Direction::Stopped])?;
+            basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
             position[0] += if right { 107 } else { -107 };
             position[1] += 1;
             position[2] += 62;
             FIELD
         };
-        if r.controlling {
+        if IsMyControlObject(r) {
             self.spawn(
                 r,
                 w,
@@ -358,7 +361,7 @@ impl NenAttack {
     ) -> Result<bool> {
         if received.is_some() {
             let releasing = |skill| {
-                r.action.state == CharacterState::Casting
+                GetState(&r.action) == CharacterState::Casting
                     && r.casting.is_some_and(|c| {
                         c.item_style == 0 && c.skill == skill && c.phase == CastingPhase::Casting
                     })
@@ -367,7 +370,7 @@ impl NenAttack {
                 ROAR => self.roar_id.is_none() && releasing(15),
                 FIELD => self.active.is_none() && releasing(16),
                 21041..=21043 => {
-                    r.action.state.job::<FighterState>() == Some(FighterState::LightningDragon)
+                    GetState(&r.action).job::<FighterState>() == Some(FighterState::LightningDragon)
                 }
                 _ => false,
             };
@@ -384,22 +387,21 @@ impl NenAttack {
             _ => return Ok(false),
         };
         let master = r.network_identity.map(Key::Character);
-        let Some(s) = r
-            .skills
-            .skills
-            .get(&index)
-            .filter(|s| s.level > 0 && s.level == p.parameter)
+        let Some(s) = GetSkill(&r.skills, index).filter(|s| s.level > 0 && s.level == p.parameter)
         else {
             return Ok(false);
         };
         if !p.direction.horizontal() || !w.permits_creation(master, p.index.into()) {
             return Ok(false);
         }
-        let lv = |col, m: &mut SkillModifierChain| s.level_data(col, s.level, Some(m));
+        let lv = |col, m: &mut SkillModifierChain| GetLevelData(s, col, s.level, Some(m));
         let mut attack = def.attack.clone().context("missing Nen ATK")?;
         let mut data = Vec::new();
         let scale = if index == 15 {
-            attack.damage_bonus = s.attack_percent(3, Some(m)).wrapping_sub(100);
+            SetCurrentAttackBonusRate(
+                &mut attack,
+                GetAttackBonusRate(s, 3, Some(m)).wrapping_sub(100),
+            );
             let status = &mut attack.active_status[0];
             ensure!(
                 status.status == ActiveStatus::Stun as i32,
@@ -410,9 +412,11 @@ impl NenAttack {
             status.duration = lv(4, m);
             lv(0, m)
         } else {
-            let value = s.attack_percent(0, Some(m));
-            attack.damage_bonus =
-                super::nen_aura::spiral_bonus(w, r, m, 16, value).wrapping_sub(100);
+            let value = GetAttackBonusRate(s, 0, Some(m));
+            SetCurrentAttackBonusRate(
+                &mut attack,
+                super::nen_aura::spiral_bonus(w, r, m, 16, value).wrapping_sub(100),
+            );
             data.extend((lv(1, m) as f32 * 0.1).to_le_bytes());
             for col in [2, 5, 6] {
                 data.extend((lv(col, m) as u16).to_le_bytes());

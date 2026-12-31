@@ -1,7 +1,7 @@
 //! 商城仅更换虚拟角色的装扮。试穿、预设和推荐套装都不修改角色装备或发送购买命令。
+use dnf_game::global::animation::{AnimationSetPause, CreateAnimation, SetAnimationCurrentTimeByFrame};
 use super::*;
 use crate::{appearance::AppearanceMotion, characters::CNRDConfigFile, scene::ControlId};
-use dnf_game::animation::CNRDAnimation;
 
 // A87C7D 的 EBF698 表，每职业三项分别是 [back motion] 帧号和相对原点坐标。
 const BACK: [[i32; 3]; 6] = [
@@ -211,9 +211,9 @@ impl Shop {
             let [frame, dx, dy] = BACK[self.job as usize];
             motion.add_named(scene, assets, &name, [474 + dx, 200 + dy], false, false)?;
             let mut clock =
-                CNRDAnimation::new(assets.game_animation(&motion.layers[motion.body_layer])?, 0)?;
-            clock.set_paused(true, 0)?;
-            clock.seek_to_frame(frame, 0)?;
+                CreateAnimation(assets.game_animation(&motion.layers[motion.body_layer])?, 0)?;
+            AnimationSetPause(&mut clock, true, 0)?;
+            SetAnimationCurrentTimeByFrame(&mut clock, frame, 0)?;
             for i in first..scene.document().controls.len() {
                 scene.sync_game_animation(ControlId(i), &clock, false, 1.0)?;
             }

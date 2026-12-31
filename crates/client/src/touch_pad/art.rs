@@ -92,7 +92,7 @@ fn draw(
         SpriteStyle {
             scale: [scale; 2],
             rotation: -clockwise,
-            rgba: [255, 255, 255, alpha],
+            rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
             ..Default::default()
         },
     );
@@ -192,7 +192,7 @@ impl Art {
                 sprite.canvas.map(|side| -side / 2),
                 diameter as f32 / sprite.canvas[0] as f32,
                 TouchImage::Button,
-                [255, 255, 255, alpha],
+                crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
             );
         }
     }
@@ -220,7 +220,7 @@ mod tests {
                     y += w * ((p / 176) as f32 + 0.5 - 88.);
                     sum += w;
                 }
-                let angle = y.atan2(x) - f32::from(index) * TAU / 32.;
+                let angle = dnf_game::global::math::Atan2(y, x) - f32::from(index) * TAU / 32.;
                 assert!(
                     angle.cos() > (TAU / 64.).cos(),
                     "index={index} run={running}"

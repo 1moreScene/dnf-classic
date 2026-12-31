@@ -1,4 +1,6 @@
 //! 原 4F8B90 命中方向与 4F9880 背击判定；伤害、闪避及受击位移共用。
+use super::target_kind::ObjectFlags;
+use crate::global::motion::GetOppositeDirection;
 use crate::{attack::AttackInfo, character::movement::MovementDirection};
 use serde::{Deserialize, Serialize};
 
@@ -34,19 +36,19 @@ impl HitDirectionContext {
                 }
             }
             0 => {
-                if self.attacker_flags & 0x11 != 0x11
+                if !ObjectFlags(self.attacker_flags).isObjectType(ObjectFlags::ACTIVE)
                     && self.attacker_horizontal_motion != 0
-                    && self.target_x.wrapping_sub(self.attacker_x).wrapping_abs() < 150
+                    && crate::global::math::Abs(self.target_x.wrapping_sub(self.attacker_x)) < 150
                 {
                     return from_bool(self.attacker_horizontal_motion < 1);
                 }
                 if self.attacker_x == self.target_x {
-                    self.attacker_facing.opposite()
+                    GetOppositeDirection(self.attacker_facing)
                 } else {
                     from_bool(self.target_x <= self.attacker_x)
                 }
             }
-            _ => self.attacker_facing.opposite(),
+            _ => GetOppositeDirection(self.attacker_facing),
         }
     }
     /// 原背击仅在武器伤害应用、正基础伤害或正绝对伤害至少一个成立时比较方向；加成列不替代。

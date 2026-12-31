@@ -57,7 +57,7 @@ fn check_attack(a: &PlayerCharacter, row: &Value) {
     let r = &a.runtime;
     let atk = &r.resources.motions.attack;
     assert_eq!(
-        r.resources.motions.current().unwrap().0.index as i64,
+        r.resources.motions.getCurrentAnimation().unwrap().0.index as i64,
         row["motion"].as_i64().unwrap()
     );
     assert_eq!(
@@ -129,7 +129,7 @@ fn fighter_strikes_shortcuts() -> Result<()> {
         );
         assert!(a.usage.mp.value < mp, "技能 {id}");
         assert_eq!(
-            a.runtime.skills.skills[&id].is_in_cool_time(10),
+            a.runtime.skills.skills[&id].isInCoolTime(10),
             matches!(id, LOW | EARTH),
             "技能 {id}"
         );
@@ -161,7 +161,7 @@ fn fighter_dash_cancel_shortcuts() -> Result<()> {
                 "技能 {id} 被动 {passive} 学习 {learned}"
             );
             assert_eq!(a.usage.mp.value < mp, learned);
-            assert_eq!(a.runtime.skills.skills[&DASH].is_in_cool_time(10), learned);
+            assert_eq!(a.runtime.skills.skills[&DASH].isInCoolTime(10), learned);
         }
     }
     Ok(())
@@ -243,11 +243,11 @@ fn fighter_stomp_contacts_and_cooldown() -> Result<()> {
             );
             a.apply_local_notifications()?;
             assert_eq!(a.runtime.action.state, CharacterState::Jump);
-            assert!(!a.runtime.skills.skills[&STOMP].is_in_cool_time(0));
+            assert!(!a.runtime.skills.skills[&STOMP].isInCoolTime(0));
         }
         assert!(!a.runtime.skills.skills[&STOMP].enabled_for_state);
         enter(&mut a, CharacterState::Standing, &[])?;
-        assert!(a.runtime.skills.skills[&STOMP].is_in_cool_time(0));
+        assert!(a.runtime.skills.skills[&STOMP].isInCoolTime(0));
         a.update(1800, &Default::default(), None)?;
         assert!(a.objects.effects.is_empty());
     }
@@ -345,13 +345,13 @@ fn fighter_dash_chain() -> Result<()> {
                 a.hit_notification(HitCallback::Attacker, false)?;
             }
             assert_eq!(a.objects.effects.len(), n + usize::from(i != 0));
-            assert!(!a.runtime.skills.skills[&DASH].is_in_cool_time(0));
+            assert!(!a.runtime.skills.skills[&DASH].isInCoolTime(0));
         }
         if !extended {
             assert!(enter(&mut a, state, &[2]).is_err());
         }
         enter(&mut a, CharacterState::Standing, &[])?;
-        assert!(a.runtime.skills.skills[&DASH].is_in_cool_time(0));
+        assert!(a.runtime.skills.skills[&DASH].isInCoolTime(0));
         assert!(
             !a.effects
                 .animations
@@ -386,7 +386,7 @@ fn fighter_earth_break_skipped_frames() -> Result<()> {
     }
     let motion = source.runtime.resources.current_motion().unwrap().1;
     let recovery = source.runtime.skills.skills[&EARTH].level_data(4, 1, None);
-    let frame = motion.frame_time_ms(motion.clip.frames.len() as i32) + recovery + 1;
+    let frame = motion.GetFrameStartTime(motion.clip.frames.len() as i32) + recovery + 1;
     source.update(frame, &Default::default(), None)?;
     let mut out = Vec::new();
     source.apply_before_collisions(Some(&mut out))?;
@@ -432,8 +432,8 @@ fn fighter_earth_break_interrupt_and_room_change() -> Result<()> {
         let mut a = fighter(&pvf, 1, false)?;
         enter(&mut a, CharacterState::for_job(State::EarthBreak), &[4])?;
         let clock = a.runtime.resources.current_motion().unwrap().1;
-        let begin = clock.frame_time_ms(2);
-        let end = clock.frame_time_ms(4);
+        let begin = clock.GetFrameStartTime(2);
+        let end = clock.GetFrameStartTime(4);
         a.update(begin, &Default::default(), None)?;
         assert!(a.runtime.position()[2] > 0);
         assert!(messages(&mut a)?.is_empty());

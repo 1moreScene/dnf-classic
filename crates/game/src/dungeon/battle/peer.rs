@@ -1,4 +1,5 @@
 //! 49561E 与 42CA64 用 211 和房间 UID 索引怪物。控制角色身份单独写在运动包里。
+use crate::global::object::GetDirection;
 use super::*;
 use crate::character::state::CharacterState;
 use dnf_protocol::{nudp::PeerMessage, peer::*};
@@ -892,11 +893,21 @@ impl Battle {
                     self.hits.iter().any(|hit|hit.attacker==id)
                 } {deferred.push(message);} else {out.push(message);}
             }
-            let axes=a.player.runtime.physics.axes;
-            MotionPacket{object:a.identity(),owner,room,position:axes.map(|a|a.position),velocity:axes.map(|a|a.velocity),
-                acceleration:axes.map(|a|a.acceleration),remaining:axes.map(|a|a.acceleration_remaining_ms),
-                direction:a.player.runtime.resources.facing as u8}.collect(&mut a.sent,now,out);
-            a.player.objects.collect_native_motion(owner,room,seat,now,out);
+            let axes = a.player.runtime.physics.axes;
+            MotionPacket {
+                object: a.identity(),
+                owner,
+                room,
+                position: axes.map(|a| a.position),
+                velocity: axes.map(|a| a.velocity),
+                acceleration: axes.map(|a| a.acceleration),
+                remaining: axes.map(|a| a.acceleration_remaining_ms),
+                direction: GetDirection(&a.player.runtime.resources) as u8,
+            }
+            .collect(&mut a.sent, now, out);
+            a.player
+                .objects
+                .collect_native_motion(owner, room, seat, now, out);
         }
         // 末动作首帧即可创建。05、0C 必须先于 15，使接收端能按该次死亡的来源核对位置。
         for m in &mut self.monsters {
@@ -1212,7 +1223,7 @@ impl Battle {
             && let Some(seat)=self.roster.members.iter().position(|s|*s==Some(sender))
             && packet.network_id==passive_network(seat as u8)
             && let Some(m)=self.monsters.iter_mut().find(|m|m.objects.instances.iter()
-                .any(|o| !o.dead && !o.locally_controlled() && o.network_identity()==Some(message.identity())))
+                .any(|o| !o.dead && !o.isMyControlObject() && o.network_identity()==Some(message.identity())))
         {
             m.objects.receive_object_state(packet,m.last.unwrap_or(m.created))?;
             return Ok(true);
@@ -1549,6 +1560,9 @@ mod tests {
     mod launcher_heavy;
     mod at_mechanic_air;
     mod at_mechanic_hit;
+    #[path = "../../../../../../../tests/skill_architecture/skills/game_test.rs"]
+    mod skills_test;
+    #[path = "mechanic_awakening_test.rs"]
     mod mechanic_awakening;
     mod mechanic_ground;
     mod mechanic_air;
@@ -2081,7 +2095,7 @@ mod tests {
         let (pvf, _, mut battle, _) = fixture()?;
         let m = &mut battle.monsters[0];
         let ani = Animation::parse(&pvf.read("monster/lotus/lotusani/leg2attacklongdummy.ani")?)?;
-        m.animation = CNRDAnimation::new(Arc::new(AnimationClip::from_animation(&ani)?), 0)?;
+        m.animation = CreateAnimation(Arc::new(AnimationClip::from_animation(&ani)?), 0)?;
         m.animation.advance(0)?;
         m.update_armor(1);
         assert!(m.super_armor());
@@ -2091,7 +2105,7 @@ mod tests {
         assert_eq!(frame.scale_delta, 0.);
         assert_eq!(frame.color, [255, 200, 0]);
         assert_eq!(m.layers()[m.body_layer()], m.data.motion(m.state).body);
-        m.animation = CNRDAnimation::new(m.data.idle.clip.clone(), 751)?;
+        m.animation = CreateAnimation(m.data.idle.clip.clone(), 751)?;
         m.animation.advance(751)?;
         m.update_armor(751);
         assert!(m.armor.is_none());
@@ -2113,9 +2127,9 @@ mod tests {
         m.enter_reaction(State::Damage, vec![4, 0, 0, 0, 100], 0)?;
         m.advance_body(500)?;
         assert_eq!(m.animation.frame, Some(up));
-        m.animation.set_paused(true, 501)?;
+        m.animation.SetPause(true, 501)?;
         assert_eq!(m.animation.frame, Some(up));
-        m.animation.set_paused(false, 701)?;
+        m.animation.SetPause(false, 701)?;
         assert_eq!(m.animation.frame, Some(up));
         m.reaction.axes.as_mut().unwrap()[2].velocity = -1.;
         m.advance_body(702)?;
@@ -3411,8 +3425,20 @@ mod tests {
         let target = m.identity();
         let [x, y, z] = m.position();
         let bounds = crate::collision::CollisionBox::from_bounds([x, y, z, 10, 10, 10]);
-        let hit = hit::contact_packet(&mut player, owner, target, bounds, false);
-        assert!(m.receive_attack(&mut player, &hit, true, &battle.rules, &mut battle.effects, None)?);
+        let hit = crate::global::network::SendHitObjectPacketWithNoStuck(
+            &mut player,
+            owner,
+            target,
+            bounds,
+        );
+        assert!(m.receive_attack(
+            &mut player,
+            &hit,
+            true,
+            &battle.rules,
+            &mut battle.effects,
+            None
+        )?);
         assert!(player.objects.instances.is_empty());
         for now in (0..2000).step_by(10) {
             player.runtime.resources.now_ms = now;
@@ -3447,9 +3473,21 @@ mod tests {
         player.runtime.resources.motions.attack.stuck = -100.;
         let m = &mut battle.monsters[0];
         m.hp = 100000;
-        let bounds = crate::collision::CollisionBox::from_bounds([200,60,30,10,10,10]);
-        let hit = super::super::hit::contact_packet(&mut player, owner, m.identity(), bounds, false);
-        assert!(m.receive_attack(&mut player, &hit, true, &battle.rules, &mut battle.effects, None)?);
+        let bounds = crate::collision::CollisionBox::from_bounds([200, 60, 30, 10, 10, 10]);
+        let hit = crate::global::network::SendHitObjectPacketWithNoStuck(
+            &mut player,
+            owner,
+            m.identity(),
+            bounds,
+        );
+        assert!(m.receive_attack(
+            &mut player,
+            &hit,
+            true,
+            &battle.rules,
+            &mut battle.effects,
+            None
+        )?);
         let before = m.hp;
         assert!(before < 100000);
         let mut messages = vec![];
@@ -3499,9 +3537,16 @@ mod tests {
         let rate = m.stuck_chance(&attack, facing(m.right), 1, id, true, 0., 2000);
         assert_eq!(rate, 105.);
         let stuck = StuckAttackValues::roll(rate, || 9999);
-        let packet = hit::contact_packet(&mut player, id, m.identity(), CollisionBox {
-            origin: [0.; 3], size: [1.; 3],
-        }, stuck);
+        let packet = crate::global::network::SendHitObjectPacket(
+            &mut player,
+            id,
+            m.identity(),
+            CollisionBox {
+                origin: [0.; 3],
+                size: [1.; 3],
+            },
+            stuck,
+        );
         assert!(packet.stuck);
         let effects = battle.effects.len();
         player.runtime.resources.install_attack(Some(&attack));
@@ -3551,8 +3596,20 @@ mod tests {
         player.runtime.resources.facing = facing(true);
         m.right = false;
         m.switch(State::Attack(0), 0)?;
-        let packet = hit::contact_packet(&mut player, owner, m.identity(), bounds, false);
-        assert!(m.receive_attack(&mut player, &packet, true, &battle.rules, &mut battle.effects, None)?);
+        let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+            &mut player,
+            owner,
+            m.identity(),
+            bounds,
+        );
+        assert!(m.receive_attack(
+            &mut player,
+            &packet,
+            true,
+            &battle.rules,
+            &mut battle.effects,
+            None
+        )?);
         assert_eq!(m.hit_labels().ages(100), [Some(100), Some(100), None]);
         assert_eq!(player.runtime.damage.labels.ages(100), [None; 3]);
         player.runtime.resources.now_ms = 100;
@@ -3607,7 +3664,7 @@ mod tests {
             } else {
                 CharacterState::Standing
             };
-            let packet = hit::contact_packet(
+            let packet = crate::global::network::SendHitObjectPacket(
                 &mut source, [0x111, 11], [0x111, 22],
                 CollisionBox::from_bounds([190, 60, 0, 5, 3, 21]), stuck,
             );
@@ -3634,8 +3691,13 @@ mod tests {
         m.switch(State::Attack(0), 0)?;
         let target = m.identity();
         let hp = m.hp;
-        let p = hit::contact_packet(&mut source, [0x111, 11], target,
-            CollisionBox::from_bounds([180, 60, 0, 5, 3, 21]), false);
+        let p = crate::global::network::SendHitObjectPacket(
+            &mut source,
+            [0x111, 11],
+            target,
+            CollisionBox::from_bounds([180, 60, 0, 5, 3, 21]),
+            false,
+        );
         assert!(battle.receive_hit(&mut source, HitPacket::decode_body(&p.encode_body())?)?);
         assert_eq!(battle.monsters[0].hp, hp);
         assert_eq!(battle.monsters[0].hit_labels().ages(50), [Some(50), Some(50), None]);
@@ -3676,10 +3738,24 @@ mod tests {
             let m = &mut battle.monsters[0];
             let before = (m.hp, m.mp());
             let id = player.runtime.network_identity.unwrap();
-            let packet = hit::contact_packet(&mut player, id, m.identity(), CollisionBox {
-                origin: [0.; 3], size: [1.; 3],
-            }, false);
-            assert!(m.receive_attack(&mut player, &packet, true, &battle.rules, &mut battle.effects, None)?);
+            let packet = crate::global::network::SendHitObjectPacket(
+                &mut player,
+                id,
+                m.identity(),
+                CollisionBox {
+                    origin: [0.; 3],
+                    size: [1.; 3],
+                },
+                false,
+            );
+            assert!(m.receive_attack(
+                &mut player,
+                &packet,
+                true,
+                &battle.rules,
+                &mut battle.effects,
+                None
+            )?);
             let report = m.take_damage_reports().pop().unwrap();
             assert!(report.damage > 0);
             assert_eq!(m.sync.delayed.len(), usize::from(mana));
@@ -3911,9 +3987,18 @@ mod tests {
             let mut p = m.immediate_packet(index, 5, source);
             p.identity = [dnf_protocol::peer::passive_network(1), i as u16 + 1];
             let [x, y, z, w, d, h] = p.contact.map(f32::from);
-            let bounds = CollisionBox { origin: [x, y, z], size: [w, d, h] };
-            let hit = hit::contact_packet(&mut remote, p.identity, p.target, bounds, false);
-            battle.immediate_hit(&pvf, &mut remote, p, Some(hit), Some(&local))?
+            let bounds = CollisionBox {
+                origin: [x, y, z],
+                size: [w, d, h],
+            };
+            let hit = crate::global::network::SendHitObjectPacketWithNoStuck(
+                &mut remote,
+                p.identity,
+                p.target,
+                bounds,
+            );
+            battle
+                .immediate_hit(&pvf, &mut remote, p, Some(hit), Some(&local))?
                 .context("missing immediate contact")?;
             expected += i32::from(source == owner);
             assert_eq!(battle.score.combo_counts()[0], expected, "index {index}");
@@ -3977,7 +4062,7 @@ mod tests {
                 assert!(!replica.receive_pause(22, &mut remote, &packet, 0)?);
                 packet.0[1].duration += 1;
                 assert!(!replica.receive_pause(11, &mut remote, &packet, 0)?);
-                assert!(!replica.monsters[0].animation.is_paused());
+                assert!(!replica.monsters[0].animation.IsPause());
                 packet.0[1].duration -= 1;
                 assert!(replica.receive_pause(11, &mut remote, &packet, 0)?);
             } else {
@@ -3986,11 +4071,11 @@ mod tests {
             }
         }
         for mob in [m, &mut replica.monsters[0]] {
-            assert!(mob.animation.is_paused());
+            assert!(mob.animation.IsPause());
             mob.pause_object(50, 100)?;
             assert_eq!(mob.object_elapsed(199, 99)?, (0, true));
             assert_eq!(mob.object_elapsed(211, 12)?, (11, false));
-            assert!(!mob.animation.is_paused());
+            assert!(!mob.animation.IsPause());
         }
         for actor in [&mut p, &mut remote] {
             assert_eq!(actor.runtime.action.state.job::<SwordmanState>(), Some(SwordmanState::HitBack),
@@ -4037,7 +4122,7 @@ mod tests {
                     sent: true,
                 })?;
                 assert_eq!(p.runtime.common_skills.wave_mark_count(), 0);
-                let packet = hit::contact_packet(
+                let packet = crate::global::network::SendHitObjectPacket(
                     p,
                     id,
                     m.identity(),
@@ -4169,7 +4254,7 @@ mod tests {
         let m = &mut battle.monsters[0];
         let base = m.defense_values().defense;
         let id = source.runtime.network_identity.unwrap();
-        let packet = hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             &mut source,
             id,
             m.identity(),
@@ -4391,7 +4476,12 @@ mod tests {
             p.runtime.attributes.weapon_attack[1].base = 321;
             p.refresh_attributes()?;
             let source = p.objects.instances[0].local_identity();
-            let hit = super::super::hit::contact_packet(p, source, m.identity(), bounds, false);
+            let hit = crate::global::network::SendHitObjectPacketWithNoStuck(
+                p,
+                source,
+                m.identity(),
+                bounds,
+            );
             assert!(m.receive_attack(p, &hit, remote, &battle.rules, &mut battle.effects, None)?);
             assert_eq!(p.objects.instances.len(), 1);
         }
@@ -4421,7 +4511,13 @@ mod tests {
             shooter.objects.take_messages();
             let i = shooter.objects.instances.len() - 1;
             let source = shooter.objects.instances[i].local_identity();
-            let hit = super::super::hit::contact_packet(&mut shooter, source, m.identity(), bounds, stuck);
+            let hit = crate::global::network::SendHitObjectPacket(
+                &mut shooter,
+                source,
+                m.identity(),
+                bounds,
+                stuck,
+            );
             m.set_master(Some(22), 0);
             assert!(m.receive_attack(&mut shooter, &hit, true, &battle.rules, &mut battle.effects, None)?);
             if !stuck {
@@ -4450,11 +4546,25 @@ mod tests {
         let pos = m.position();
         p.objects.install_scene([0x111, 11], false, Arc::from([m.object_candidate().unwrap()]));
         let def = Arc::new(ObjectDefinition::load(&pvf, 1030)?);
-        let bounds = crate::collision::CollisionBox::from_bounds([200,60,30,10,10,10]);
-        for (id, stuck, control) in [(16,true,true), (17,false,false), (18,false,true)] {
-            p.objects.create_stationary(def.clone(), pos, true, 1, 0, (0xf001, Some(id)))?;
-            let hit = super::super::hit::contact_packet(&mut p, [0xf001,id], m.identity(), bounds, stuck);
-            assert!(m.receive_attack(&mut p, &hit, control, &battle.rules, &mut battle.effects, None)?);
+        let bounds = crate::collision::CollisionBox::from_bounds([200, 60, 30, 10, 10, 10]);
+        for (id, stuck, control) in [(16, true, true), (17, false, false), (18, false, true)] {
+            p.objects
+                .create_stationary(def.clone(), pos, true, 1, 0, (0xf001, Some(id)))?;
+            let hit = crate::global::network::SendHitObjectPacket(
+                &mut p,
+                [0xf001, id],
+                m.identity(),
+                bounds,
+                stuck,
+            );
+            assert!(m.receive_attack(
+                &mut p,
+                &hit,
+                control,
+                &battle.rules,
+                &mut battle.effects,
+                None
+            )?);
             assert_eq!(m.status_kinds().contains(&ActiveStatus::Hold), !stuck);
         }
         let mut bindings = vec![];
@@ -4557,14 +4667,13 @@ mod tests {
         player.objects.install_scene(owner, false, Arc::from([]));
         let def = Arc::new(ObjectDefinition::load(&pvf, 5000)?);
         use crate::character::equipment_effects::StatusProjection;
-        use dnf_pvf::equipment::ChangeStatus;
         let mut projection = StatusProjection::default();
         player.runtime.attributes.weapon_attack[0].base = 125;
         player.runtime.attributes.armor_ignore_attack = [21, 32];
         projection.sync(&mut player.runtime.attributes, vec![
-            ChangeStatus { kind: 6, percent: true, value: 15.9 },
-            ChangeStatus { kind: 7, percent: true, value: -3.9 },
-            ChangeStatus { kind: 7, percent: false, value: 80. },
+            crate::global::status::CreateChangeStatus(6, true, 15.9),
+            crate::global::status::CreateChangeStatus(7, true, -3.9),
+            crate::global::status::CreateChangeStatus(7, false, 80.),
         ])?;
         player.refresh_attributes()?;
         let first = player.objects.create_stationary(def.clone(), point, true, 0, 0, (0xf000, Some(17)))?;
@@ -5072,7 +5181,7 @@ mod tests {
         for (b,id) in [(&mut battle,11),(&mut peer,22)] {
             b.install_control(id,Some(group),0);
             let mut a = Apc::from_summon(&pvf, &catalog, &rules, &room, &script.path, packet, 0)?;
-            a.control(11,id);
+            a.setMaster(11,id);
             a.player.runtime.damage.clock=||0;
             b.apcs.push(a);
             let m=&mut b.monsters[0];
@@ -5120,12 +5229,12 @@ mod tests {
                 }
             }
             lifted |= matches!(battle.monsters[0].state, State::Knockback(_));
-            if a.player.runtime.skill_effects.priest_13 && lifted && relayed == 1 {break;}
+            if !a.player.runtime.resources.motions.isCarryWeapon() && lifted && relayed == 1 {break;}
         }
         assert_eq!(created,1,"states={states:?} deaths={deaths:?}");
         for b in [&battle,&peer] {
             let a=&b.apcs[0];
-            assert!(a.player.runtime.skill_effects.priest_13,"states={states:?}");
+            assert!(!a.player.runtime.resources.motions.isCarryWeapon(),"states={states:?}");
             assert_eq!(a.player.objects.object_auras().count(),1);
         }
         // 6B3992 产生 13，但 WillDriver.atk 没有 4700D0 的三个伤害来源。击杀由后续职业攻击验证。
@@ -5203,7 +5312,7 @@ mod tests {
             }
             assert_eq!((effects,objects),(1,usize::from(!hold)));
             for b in [&battle,&peer] {
-                assert_eq!(b.apcs[0].player.runtime.skill_effects.priest_13,!hold);
+                assert_eq!(!b.apcs[0].player.runtime.resources.motions.isCarryWeapon(),!hold);
                 assert_eq!(b.apcs[0].player.objects.object_auras().count(),usize::from(!hold));
             }
         }
@@ -5233,7 +5342,7 @@ mod tests {
         };
         let script = SummonDocument::load(&pvf, Kind::Apc, u32::from(packet.index))?;
         let mut apc = Apc::from_summon(&pvf, &catalog, &rules, &room, &script.path, packet, 0)?;
-        apc.control(11, 11);
+        apc.setMaster(11, 11);
         apc.player.runtime.damage.clock = || 0;
         let hp = apc.player.runtime.hp.value;
         let player_hp = owner.runtime.hp.value;
@@ -5393,11 +5502,7 @@ mod tests {
         ] {
             m.aura_changes.clear();
             if inside {
-                m.aura_changes.push(dnf_pvf::equipment::ChangeStatus {
-                    kind: 14,
-                    percent: false,
-                    value: 100.,
-                });
+                m.aura_changes.push(crate::global::status::CreateChangeStatus(14, false, 100.));
             }
             m.advance_equipment(m.created + ms, controlled)?;
             assert_eq!(m.hp, expected);
@@ -6198,7 +6303,11 @@ mod tests {
         if matches!(index, 2 | 61729) {
             for b in [&mut host, &mut peer] {
                 for (kind, value, percent) in [(4, 70., false), (31, 90., false), (6, 12., true)] {
-                    b.monsters[1].aura_changes.push(dnf_pvf::equipment::ChangeStatus { kind, value, percent });
+                    b.monsters[1].aura_changes.push(crate::global::status::CreateChangeStatus(
+                        kind,
+                        percent,
+                        value,
+                    ));
                 }
             }
         }
@@ -6978,7 +7087,7 @@ mod tests {
             remaining_mp: player.usage.mp.value,
             run_skill_hooks: false,
         })?;
-        assert_eq!(player.runtime.action.current_attack_skill, id);
+        assert_eq!(player.runtime.action.getCurrentSkillIndex(), id);
         let level = player.runtime.skills.skills[&id].level;
         player.equipment_skill_level("fighter", id, 5);
         assert_eq!(player.runtime.skills.skills[&id].level, level);
@@ -7141,7 +7250,7 @@ mod tests {
             active_status::StatusAttack,
             equipment_effects::{EffectSource, EquipmentEffects, damage::HitConditions},
         };
-        use dnf_pvf::equipment::{Catalog, ChangeStatus};
+        use dnf_pvf::equipment::Catalog;
         let (pvf, _, mut battle, group) = fixture()?;
         battle.install_control(11, Some(group), 0);
         let mut player = actor(&pvf, 11, [180, 60, 0])?;
@@ -7210,11 +7319,7 @@ mod tests {
         assert_eq!(player.runtime.hp.value, maximum / 2 + maximum / 10);
         let m = &mut battle.monsters[0];
         let base = m.defense_values().defense;
-        let change = ChangeStatus {
-            kind: 5,
-            percent: false,
-            value: -5.,
-        };
+        let change = crate::global::status::CreateChangeStatus(5, false, -5.);
         m.equipment_stat(&change, 100, 0);
         m.attach_stat(&change, 100, 0, true);
         assert_eq!(m.defense_values().defense[0], base[0] - 10);

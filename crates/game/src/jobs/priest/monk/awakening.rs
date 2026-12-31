@@ -1,4 +1,9 @@
 //! 75C250、761B00、76A3DE、7729F3。干涸之泉和泯灭神击。原状态表与动作见 docs/pvf-script/monk-awakening.md。
+use crate::global::animation::GetCurrentFrameIndex;
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject, getJob};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::super::PriestState;
 use crate::{
     character::{
@@ -61,7 +66,7 @@ fn source(current: CharacterState) -> bool {
     })
 }
 
-/// 75C340、75C357 的 +333C 表示武器在手，运行时 priest_13 表示武器离手。
+/// 75C340、75C357 的 +333C 表示武器在手，可用性快照 priest_13 表示武器离手。
 fn target(mode: i32, placed: bool) -> bool {
     match mode {
         0 => placed,
@@ -92,10 +97,7 @@ pub(in crate::jobs) fn dryout_available(
 
 /// 757010、77B770 用包含装备与临时加级的实际等级和当前冷却时钟。
 fn ready(skills: &SkillCollection, now: i32) -> bool {
-    skills
-        .skills
-        .get(&DRY_OUT)
-        .is_some_and(|s| s.level > 0 && !s.is_in_cool_time(now))
+    GetSkill(skills, DRY_OUT).is_some_and(|s| s.level > 0 && !s.isInCoolTime(now))
 }
 
 /// 767D57、768004、7684BB 等在 56B360 前排除同一状态。派生技能不走此直接发动入口。
@@ -108,11 +110,7 @@ pub(in crate::jobs) fn can_cancel(
         || control.pause_kind == PauseKind::Full
         || !source(control.state)
         || !ready(input.skills, input.environment.now_ms)
-        || !input
-            .skills
-            .skills
-            .get(&id)
-            .is_some_and(|s| s.enabled_for_state && s.level > 0)
+        || !GetSkill(input.skills, id).is_some_and(|s| s.IsCommandEnable() && s.level > 0)
     {
         return false;
     }
@@ -144,10 +142,10 @@ impl PlayerCharacter {
     /// 757320…757378 第一槽使用当前实际冷却为期限。剩余毫秒取负后独立控制图标和亮框。
     pub(in crate::jobs) fn dryout_gauge(&self) -> Option<CountedGauge> {
         let env = &self.skill_environment;
-        if env.job != 4 {
+        if getJob(env) != 4 {
             return None;
         }
-        let s = self.runtime.skills.skills.get(&DRY_OUT)?;
+        let s = GetSkill(&self.runtime.skills, DRY_OUT)?;
         if s.level <= 0 {
             return None;
         }
@@ -206,13 +204,13 @@ impl Awakening {
         env: &mut PlayerSkillEnvironment,
     ) -> Result<()> {
         env.cancel_mp = None;
-        if !r.controlling || !source(r.action.state) {
+        if !IsMyControlObject(r) || !source(GetState(&r.action)) {
             return Ok(());
         }
         let available = ready(&r.skills, r.resources.now_ms) && !r.hp.dead;
         if available {
             let s = &r.skills.skills[&DRY_OUT];
-            let reduction = s.level_data(0, s.level, Some(&mut env.modifier));
+            let reduction = GetLevelData(s, 0, s.level, Some(&mut env.modifier));
             env.cancel_mp = Some((&TARGETS, reduction));
         }
         let mut access = SkillAvailabilityContext {
@@ -223,11 +221,11 @@ impl Awakening {
             modifier: None,
         };
         for (id, mode) in TARGETS {
-            if mode < 0 || direct_state(id) == r.action.state.job::<PriestState>() {
+            if mode < 0 || direct_state(id) == GetState(&r.action).job::<PriestState>() {
                 continue;
             }
             let enabled =
-                available && self.last != Some(id) && target(mode, r.skill_effects.priest_13);
+                available && self.last != Some(id) && target(mode, !r.resources.motions.isCarryWeapon());
             access.set_optional_skill_enabled(id, enabled)?;
         }
         Ok(())
@@ -247,7 +245,7 @@ impl Awakening {
             return Ok(());
         }
         self.last = Some(id);
-        if source(r.action.state) {
+        if source(GetState(&r.action)) {
             fx.body.begin_cancel(r, kind);
             r.skills.start_cool_time(
                 DRY_OUT,
@@ -297,14 +295,14 @@ impl Awakening {
         }
         if p.finished && !p.sent {
             p.sent = if p.phase == 4 {
-                queue.request(CharacterState::Standing, Vec::new(), 0, true, false)
+                AddSetStatePacketActiveObject(queue, CharacterState::Standing, Vec::new(), 0, true)
             } else {
-                queue.request(
+                AddSetStatePacketActiveObject(
+                    queue,
                     state(),
                     vec![p.phase as i32 + 1, i32::from(p.judgement == Some(true))],
                     0,
                     true,
-                    false,
                 )
             };
         }
@@ -333,7 +331,7 @@ impl Awakening {
         w: &mut ObjectWorld,
         player: bool,
     ) -> Result<()> {
-        if r.action.state != state() || r.movement.pause_kind == PauseKind::Full {
+        if GetState(&r.action) != state() || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let p = self.punch.as_mut().context("missing BigBangPunch")?;
@@ -347,8 +345,8 @@ impl Awakening {
             w,
             p.phase,
             p.enhanced,
-            motion.frame,
-            player && r.controlling,
+            GetCurrentFrameIndex(&motion),
+            player && IsMyControlObject(r),
         )
     }
 
@@ -359,7 +357,7 @@ impl Awakening {
         fx: &mut PlayerEffects,
         next: CharacterState,
     ) {
-        if r.action.state == state()
+        if GetState(&r.action) == state()
             && let Some(p) = &mut self.punch
         {
             p.visual.leave(fx, next != state());
@@ -382,17 +380,17 @@ impl Awakening {
     /// 05 到达后先检查角色、来源与阶段，避免非法重播撤掉仍在显示的缓存附层。
     pub(in crate::jobs) fn accepts(&self, r: &CharacterRuntime, args: &[i32]) -> bool {
         let Some(p) = &self.punch else { return false };
-        if !r.skills.skills.get(&PUNCH).is_some_and(|s| s.level > 0) || r.hp.dead {
+        if GetSkillLevel(&r.skills, PUNCH) <= 0 || r.hp.dead {
             return false;
         }
         match args {
             [0] => {
                 matches!(
-                    r.action.state,
+                    GetState(&r.action),
                     CharacterState::Standing | CharacterState::Running
-                ) && r.skill_effects.priest_13
+                ) && !r.resources.motions.isCarryWeapon()
             }
-            [phase @ 1..=4, 0 | 1] => r.action.state == state() && (*phase as usize) == p.phase + 1,
+            [phase @ 1..=4, 0 | 1] => GetState(&r.action) == state() && (*phase as usize) == p.phase + 1,
             _ => false,
         }
     }
@@ -473,7 +471,7 @@ impl BigBangPunch {
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        let active = r.action.state == state();
+        let active = GetState(&r.action) == state();
         match entry.arguments.as_slice() {
             [0] if !active => {
                 self.phase = 0;
@@ -485,11 +483,7 @@ impl BigBangPunch {
             }
             _ => anyhow::bail!("invalid BigBangPunch transition"),
         }
-        let s = r
-            .skills
-            .skills
-            .get(&PUNCH)
-            .context("missing BigBangPunch skill")?;
+        let s = GetSkill(&r.skills, PUNCH).context("missing BigBangPunch skill")?;
         ensure!(s.level > 0, "unlearned BigBangPunch");
         self.judgement = None;
         self.show_success = false;
@@ -497,12 +491,12 @@ impl BigBangPunch {
         self.sent = false;
         let phase = self.phase;
         let damage =
-            (phase != 0).then(|| s.fixed_damage(column(phase, self.enhanced), Some(modifier)));
+            (phase != 0).then(|| GetPower(s, column(phase, self.enhanced), Some(modifier)));
         let motion = (phase == 4).then(|| MovementAxisControl {
             parameters: MovementAxisParameters {
-                acceleration: s.static_data(1, Some(modifier)),
-                diagonal_speed: s.static_data(0, Some(modifier)),
-                straight_speed: s.static_data(0, Some(modifier)),
+                acceleration: GetIntData(s, 1, Some(modifier)),
+                diagonal_speed: GetIntData(s, 0, Some(modifier)),
+                straight_speed: GetIntData(s, 0, Some(modifier)),
             },
             accept_direction_input: false,
             stop_at_zero_velocity: true,
@@ -511,18 +505,18 @@ impl BigBangPunch {
         let stopped = MovementDirection::Stopped;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         if let Some(axis) = motion {
-            r.movement.set_axis_parameters(0, axis, &mut r.physics)?;
+            r.movement.SetStaticMoveInfo(0, axis, &mut r.physics)?;
         }
         let dir = if phase == 4 {
-            r.resources.facing
+            GetDirection(&r.resources)
         } else {
             stopped
         };
         basic::directions(r, [dir, stopped])?;
         r.movement
-            .set_rates([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if let Some(value) = damage {
-            r.resources.motions.attack.damage = value as f32;
+            SetCurrentAttackPower(&mut r.resources.motions.attack, value as f32);
             if phase == 4 {
                 r.resources.play(if self.enhanced.iter().all(|&b| b) {
                     "BIGPUNCH_4SWING_GREAT"

@@ -1,4 +1,8 @@
 //! 75EC23 按真实受体选择忏悔系数。75F7E7 的命中图形不再生成第二份碰撞。
+use crate::global::attack::GetAttackInfoHitDelayRateDamager;
+use crate::global::animation::SetfRotateAngle;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData};
 use super::*;
 use crate::{
     character::damage::DamageRuntime,
@@ -67,8 +71,8 @@ impl PlayerCharacter {
         };
         let r = &mut self.runtime;
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
-        match r.action.state.job::<State>() {
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
+        match GetState(&r.action).job::<State>() {
             Some(State::BladeOfPureWhite) => {
                 let angle = crate::random::interpolate_range(
                     f32::from_bits(0xbe860a92),
@@ -83,7 +87,7 @@ impl PlayerCharacter {
                         (r.damage.random_value() % 100) as i32,
                         99,
                     ) as f32;
-                let attack = &r.resources.motions.attack;
+                let attack = crate::global::attack::GetCurrentAttackInfo(&r.resources.motions);
                 let mut follow = false;
                 let mut duration = 0;
                 if let Some(recovery) = grounded_recovery
@@ -94,7 +98,7 @@ impl PlayerCharacter {
                         .knockback_motion_for(
                             attack.knuck_back,
                             attack.hit_attack_type == 2,
-                            attack.hit_scale,
+                            GetAttackInfoHitDelayRateDamager(attack),
                             recovery,
                             r.attributes.hit_stun.integer(),
                         )?
@@ -110,7 +114,7 @@ impl PlayerCharacter {
                     .enumerate()
                 {
                     let mut v =
-                        clip.independent(now, [pos[0], pos[1], pos[2] + height / 2], right)?;
+                        clip.CreateDrawOnlyObject(now, [pos[0], pos[1], pos[2] + height / 2], right)?;
                     if index == 0 {
                         let extra = duration - v.animation.clip.duration_ms();
                         if extra > 0 {
@@ -128,7 +132,7 @@ impl PlayerCharacter {
                         v.follow_target = Some(id);
                         v.follow_offset = Some([0, 0, height / 2]);
                     }
-                    v.animation.rotation = angle;
+                    SetfRotateAngle(&mut v.animation, angle);
                     v.scale = scale;
                     self.objects.effects.push(v);
                 }
@@ -150,12 +154,12 @@ impl PlayerCharacter {
                     TargetKind::HumanArmor => Some(4),
                     TargetKind::Normal => None,
                 };
-                let factor = column.map_or(100, |i| s.static_data(i, Some(m)));
-                let chance = s.level_data(2, s.level, Some(m)).wrapping_mul(factor) / 100;
-                if r.controlling && (r.damage.random_value() % 1000) as i32 >= chance {
+                let factor = column.map_or(100, |i| GetIntData(s, i, Some(m)));
+                let chance = GetLevelData(s, 2, s.level, Some(m)).wrapping_mul(factor) / 100;
+                if IsMyControlObject(r) && (r.damage.random_value() % 1000) as i32 >= chance {
                     return Ok(());
                 }
-                let ms = s.level_data(3, s.level, Some(m)).wrapping_mul(factor) / 100;
+                let ms = GetLevelData(s, 3, s.level, Some(m)).wrapping_mul(factor) / 100;
                 if ms <= 0 {
                     return Ok(());
                 }
@@ -166,7 +170,7 @@ impl PlayerCharacter {
                 let marker = Arc::new(OnceLock::new());
                 target.contrition.retain(|m| m.strong_count() > 0);
                 target.contrition.push(Arc::downgrade(&marker));
-                if r.controlling {
+                if IsMyControlObject(r) {
                     let _ = marker.set(());
                     self.objects.contact_messages.push(
                         SkillEffectPacket {
@@ -196,7 +200,7 @@ impl PlayerCharacter {
     }
     /// 76127E 从同一次已命中受体读取四字节身份和时长。收到通知的副本不再抽样或重送。
     pub fn receive_contrition(&mut self, p: SkillEffectPacket<8>) -> bool {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || p.skill != 74
             || self.runtime.network_identity != Some(p.identity)
         {
@@ -239,7 +243,7 @@ impl Attacks {
                 .contrition
                 .as_ref()
                 .context("missing Contrition layers")?;
-            let mut main = body.following(now, c.position, [0, 0, c.height], true)?;
+            let mut main = body.AddDrawOnlyAniFromParent(now, c.position, [0, 0, c.height], true)?;
             main.follow_target = Some(*id);
             let mut original = main.animation.clip.as_ref().clone();
             let extra = (c.until - c.start - original.duration_ms()).max(0);
@@ -248,7 +252,7 @@ impl Attacks {
             c.layers.push(main.registration);
             w.effects.push(main);
             for phase in 0..2 {
-                let mut layer = orb.following(now, c.position, [0, 0, c.height], true)?;
+                let mut layer = orb.AddDrawOnlyAniFromParent(now, c.position, [0, 0, c.height], true)?;
                 layer.follow_target = Some(*id);
                 layer
                     .animation
@@ -265,7 +269,7 @@ impl Attacks {
         self.contacts.clear();
         self.judgement = None;
         BODY.iter()
-            .any(|(_, s)| r.action.state.job::<State>() == Some(*s))
+            .any(|(_, s)| GetState(&r.action).job::<State>() == Some(*s))
             || r.casting.is_some_and(|c| CASTS.contains(&c.skill))
     }
 }

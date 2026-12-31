@@ -59,7 +59,7 @@ fn exorcist_magic_party_kill() -> Result<()> {
                 m.position = at.map(|n| n as f32);
                 m.hp = 1;
             }
-            hit = Some(hit::contact_packet(
+            hit = Some(crate::global::network::SendHitObjectPacket(
                 &mut owner,
                 attacker,
                 host.monsters[0].identity(),

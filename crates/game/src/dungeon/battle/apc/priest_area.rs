@@ -48,7 +48,7 @@ fn priest_area_apc_keys() -> Result<()> {
         };
         let mut actor =
             Apc::from_scripts(&pvf, &catalog, &rules, scripts, info, [300, 300, 0], 100, 0)?;
-        actor.control(11, 11);
+        actor.setMaster(11, 11);
         actor.player.runtime.damage.clock = || 0;
         actor.player.update(0, &Default::default(), Some(&map))?;
         assert!(actor.player.runtime.skills.skills[&skill].level >= original);

@@ -1,4 +1,5 @@
 //! CNDrakeBreath、CNDrakeChain 由创建者控制起喷和回收。运动和落地创建交给共用 OBJ/PTL。
+use crate::global::animation::{IsEnd, SetAnimationCurrentTimeByFrame};
 use super::*;
 use dnf_pvf::particle::ParticleDocument;
 
@@ -18,12 +19,10 @@ impl Objects {
             pull: EffectClip::load(pvf, "passiveobject/monster/drake/animation/chainpull.ani")?,
             base: EffectClip::load(pvf, "passiveobject/monster/drake/animation/chain.ani")?,
             ground: EffectClip::load(pvf, "passiveobject/monster/drake/animation/ground.ani")?,
-            back: Arc::new(ParticleDocument::parse_for_playback(
-                &pvf.read("passiveobject/monster/drake/particle/returnoriginpos.ptl")?,
-            )?),
+            back: Arc::new(crate::global::particle::GetParticleInfo(pvf, "passiveobject/monster/drake/particle/returnoriginpos.ptl")?),
             debris: [
-                GraphicSource::load(pvf, "passiveobject/monster/drake/particle/rocks.ptl")?,
-                GraphicSource::load(pvf, "passiveobject/monster/drake/particle/dust.ptl")?,
+                crate::global::particle::CreateParticleCreater(pvf, "passiveobject/monster/drake/particle/rocks.ptl")?,
+                crate::global::particle::CreateParticleCreater(pvf, "passiveobject/monster/drake/particle/dust.ptl")?,
             ],
             impact: Arc::new(ObjectDefinition::load(
                 pvf,
@@ -57,12 +56,12 @@ impl Monster {
             o.particle = Some(h.objects.back.clone());
             o.play_effect_motion(&h.objects.base, now)?;
             if let Some(a) = &mut o.animation {
-                a.seek_to_frame(4, now)?;
+                SetAnimationCurrentTimeByFrame(a, 4, now)?;
             }
         }
         for layer in &mut world.effects {
             if layer.path == h.objects.ground.path {
-                layer.animation.seek_to_frame(1, now)?;
+                SetAnimationCurrentTimeByFrame(&mut layer.animation, 1, now)?;
             }
         }
         Ok(())
@@ -109,7 +108,7 @@ impl Monster {
                     };
                     if d.repeat
                         .get_or_insert_with(|| IntervalTimer::new(gap, count - 1, true, false))
-                        .check(now)
+                        .isOnEvent(now)
                     {
                         o.history.reset_for_attack();
                     }
@@ -134,7 +133,7 @@ impl Monster {
                     if d.end.is_none()
                         && d.aim
                             .get_or_insert_with(|| IntervalTimer::new(50, -1, true, true))
-                            .check(now)
+                            .isOnEvent(now)
                     {
                         predicted = Some(std::array::from_fn(|i| {
                             (o.motion.position[i] + o.motion.velocity[i] * d.flight as f32 * 0.001)
@@ -156,7 +155,7 @@ impl Monster {
                             o.motion.right,
                             crate::action::Command::Shake([5, 100]),
                         ));
-                        self.objects.effects.push(h.objects.ground.independent(
+                        self.objects.effects.push(h.objects.ground.CreateDrawOnlyObject(
                             now,
                             [x + if o.motion.right { -30 } else { 30 }, oy, 0],
                             o.motion.right,
@@ -166,12 +165,12 @@ impl Monster {
                                 .particles
                                 .emit_at_position(p, o.position(), o.motion.right, now);
                         }
-                    } else if o.animation.as_ref().is_some_and(|a| a.finished)
+                    } else if o.animation.as_ref().is_some_and(|a| IsEnd(a))
                         && o.animation_path() == h.objects.pull.path
                     {
                         o.play_effect_motion(&h.objects.base, now)?;
                         if let Some(a) = &mut o.animation {
-                            a.seek_to_frame(4, now)?;
+                            SetAnimationCurrentTimeByFrame(a, 4, now)?;
                         }
                     }
                 }

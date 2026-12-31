@@ -22,7 +22,7 @@ pub(super) fn driver_speed(
     let mut add_speed = |value: f32| {
         base.multiplier += value * 0.001;
     };
-    if r.skill_effects.priest_13 {
+    if !r.resources.motions.isCarryWeapon() {
         add_speed(
             r.skills.skills[&13].static_data(1, Some(&mut &player.skill_environment.modifier))
                 as f32,

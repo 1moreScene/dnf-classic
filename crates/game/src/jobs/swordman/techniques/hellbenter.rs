@@ -1,11 +1,12 @@
 //! 77CF60、5C6660、781F20、79B184、78BE6B。魔狱血刹从施法到血气之刃。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
+use crate::global::attack::SetCurrentAttackPower;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::combat::target_kind::TargetKind;
 use super::*;
 use crate::jobs::common::{CommonSkills, SkillMeter};
-use crate::numeric::truncate_i32;
-use crate::random::interpolate_range;
 use dnf_protocol::peer::SkillEffectPacket;
-use dnf_pvf::equipment::ChangeStatus;
 
 #[derive(Default)]
 pub(crate) struct Hellbenter {
@@ -19,18 +20,18 @@ pub(crate) struct Hellbenter {
 
 /// 43F720 经 BC7400 做端点钳制，最后由 C5C294 截断。
 fn interpolate(a: i32, b: i32, m: &SkillMeter) -> i32 {
-    truncate_i32(interpolate_range(a as f32, b as f32, m.amount, m.limit))
+    GetUniformVelocity(a as f32, b as f32, m.amount, m.limit)
 }
 
 /// 781F80 按整数蓄血量重算两项速度，不在上一次速度上累加。
 pub(super) fn speeds(m: &mut SkillMeter, v: &mut Values<'_>) {
     m.changes.clear();
     for (kind, col) in [(10, 6), (11, 8)] {
-        m.changes.push(ChangeStatus {
+        m.changes.push(crate::global::status::CreateChangeStatus(
             kind,
-            percent: false,
-            value: interpolate(v.damage(85, col), v.damage(85, col + 1), m) as f32,
-        });
+            false,
+            interpolate(v.damage(85, col), v.damage(85, col + 1), m) as f32,
+        ));
     }
 }
 
@@ -73,7 +74,7 @@ impl Hellbenter {
         pos: [i32; 3],
         balls: &mut blood_ball::BloodBalls,
     ) {
-        if !r.controlling || r.hp.dead || self.finish.is_some() {
+        if !IsMyControlObject(r) || r.hp.dead || self.finish.is_some() {
             return;
         }
         let Some(m) = r
@@ -129,7 +130,7 @@ impl Hellbenter {
         p: SkillEffectPacket<6>,
         balls: &mut blood_ball::BloodBalls,
     ) -> bool {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || r.network_identity != Some(p.identity)
             || p.skill != 85
@@ -192,10 +193,10 @@ impl Techniques {
         basic::begin_motion(r, 74, self.attacks[&61])?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .set_rates([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         r.action.current_attack_skill = 85;
-        r.resources.motions.attack.damage = blade as f32;
+        SetCurrentAttackPower(&mut r.resources.motions.attack, blade as f32);
         basic::finish_motion(
             r,
             ActionEntryRequest {
@@ -222,7 +223,7 @@ impl Techniques {
     /// 78BEC1 由 SD 决定角色面向上的偏移。
     fn column_position(&self, r: &CharacterRuntime) -> [i32; 3] {
         let mut p = r.position();
-        p[0] += if r.resources.facing == Direction::Right {
+        p[0] += if GetDirection(&r.resources) == Direction::Right {
             self.hell.offset
         } else {
             -self.hell.offset
@@ -282,9 +283,9 @@ impl Techniques {
         now: i32,
     ) -> Result<bool> {
         let p = StationaryObjectPacket::<12>::decode_body(body)?;
-        if r.controlling
+        if IsMyControlObject(r)
             || self.hell.emitted
-            || r.action.state.job::<State>() != Some(State::HellbenterFinish)
+            || GetState(&r.action).job::<State>() != Some(State::HellbenterFinish)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
@@ -334,7 +335,7 @@ impl Hellbenter {
             return;
         };
         if r.hp.dead
-            || !r.controlling
+            || !IsMyControlObject(r)
             || self.finish.is_some()
             || self.scan.is_some_and(|at| now.wrapping_sub(at) < 250)
         {
@@ -359,8 +360,8 @@ impl Hellbenter {
                 continue;
             }
             *previous = previous.wrapping_add(interval);
-            use crate::character::equipment_effects::object_distance;
-            let distance = object_distance(r.position(), pos);
+
+            let distance = crate::global::motion::GetDistanceObject(r.position(), pos, false);
             if m.amount + balls.pending() >= m.limit || distance > radius {
                 continue;
             }
@@ -372,7 +373,7 @@ impl Hellbenter {
                     after_self = true;
                     continue;
                 }
-                let d = object_distance(at, pos);
+                let d = crate::global::motion::GetDistanceObject(at, pos, false);
                 if d < distance || (d == distance && after_self) {
                     ahead += 1;
                 }
@@ -400,12 +401,11 @@ impl Hellbenter {
 /// 4A2510 在两端点之间按半周期往复。
 fn pulse(a: i32, b: i32, t: i32, half: i32) -> i32 {
     let n = t.rem_euclid(half * 2);
-    truncate_i32(interpolate_range(
+    GetUniformVelocity(
         a as f32,
         b as f32,
         if n < half { n } else { half * 2 - n },
-        half,
-    ))
+        half)
 }
 
 impl Techniques {
@@ -419,15 +419,19 @@ impl Techniques {
         }
         let now = r.resources.now_ms;
         let age = now.wrapping_sub(m.start);
-        let left = r.resources.facing == Direction::Left;
+        let left = GetDirection(&r.resources) == Direction::Left;
         let [x, y, z] = r.position();
         let sword = [
             x + if left { 60 } else { -60 },
             y,
-            z + r.height - pulse(-5, 5, age, 700),
+            z + crate::global::object::GetObjectHeight(r) - pulse(-5, 5, age, 700),
         ];
         // 5C7427、5C746B 给 AD9230 的镜像参数固定传 0。血剑和施法另传角色朝向。
-        let mark = ([x, y, z + r.height], false, false);
+        let mark = (
+            [x, y, z + crate::global::object::GetObjectHeight(r)],
+            false,
+            false,
+        );
         let sword = (sword, left, true);
         let casting = ([x, y, z + 70], left, false);
         let start = self.hell.drawn.is_none();
@@ -443,9 +447,7 @@ impl Techniques {
             5600..7600 => pulse(60, 255, time - 5600, 500),
             _ => 255,
         } as u8;
-        let mark_finished = fx.animations[self.layers["hellbenter/buffmark1"]]
-            .animation
-            .finished;
+        let mark_finished = IsEnd(&fx.animations[self.layers["hellbenter/buffmark1"]].animation);
         let mut draw = |name: &str,
                         (position, mirrored, behind_body): ([i32; 3], bool, bool),
                         restart: bool,
@@ -454,10 +456,10 @@ impl Techniques {
          -> Result<usize> {
             let e = &mut fx.animations[self.layers[name]];
             if restart {
-                e.animation.restart(now)?;
+                Rewind(&mut e.animation, now)?;
             }
-            e.animation.advance(now)?;
-            if !hide_finished || !e.animation.finished {
+            ProcAnimation(&mut e.animation, now)?;
+            if !hide_finished || !IsEnd(&e.animation) {
                 // 5C74C2..5C74E4、5C7106..5C7159 在绘制附层前调用 AD8290，声音归施法者。
                 if let Some(tag) = e.animation.take_frame_sound() {
                     r.resources.play(tag);
@@ -476,7 +478,7 @@ impl Techniques {
                     alpha,
                 ));
             }
-            Ok(e.animation.frame.unwrap_or_default())
+            Ok(GetAnimationFrameIndex(&e.animation).unwrap_or_default())
         };
         let cast = draw("hellbenter/cast1", casting, false, 255, true)?;
         draw("hellbenter/cast2", casting, false, 255, true)?;

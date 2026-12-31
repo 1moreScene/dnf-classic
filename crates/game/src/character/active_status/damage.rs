@@ -1,4 +1,5 @@
 //! 526D10、527C00、5274A0 生成的即时攻击。参数由控制端给出，攻击类别和反馈仍由 OBJ/ATK 决定。
+use crate::global::attack::{SetCurrentAttackPower, SetCurrentAttackeDamageAct};
 use crate::{
     character::runtime::CharacterRuntime,
     collision::CollisionBox,
@@ -72,9 +73,9 @@ impl StatusAttack {
         packet: &StatusObjectPacket,
         attack: &mut crate::attack::AttackInfo,
     ) {
-        attack.damage = packet.parameter as f32;
+        SetCurrentAttackPower(attack, packet.parameter as f32);
         if !packet.keep_damage_reaction {
-            attack.damage_reaction = 0;
+            SetCurrentAttackeDamageAct(attack, 0);
         }
     }
     /// 灼伤按第 3 参数排除同队，距离 200 和抗性 100 为开区间上界。

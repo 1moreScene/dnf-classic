@@ -22,7 +22,16 @@ use dnf_pvf::ui::{
 };
 
 const WINDOW: WindowKind = WindowKind::Resident(4);
-const CONFIRM: WindowKind = WindowKind::Popup(32);
+const CONFIRM_ID: u16 = 32;
+const CONFIRM: WindowKind = WindowKind::Popup(CONFIRM_ID);
+
+/// A1161 98A9DF 只提交已通过预览的本次学习。打开成功后保存计划，9B21F0 确认时重新校验。
+#[allow(non_snake_case)]
+pub(crate) fn requestBuySkill(ui: &mut GameUi, plan: Learned, position: [i32; 2]) -> Result<()> {
+    crate::global::window::OpenPopupWindow(&mut ui.manager, CONFIRM_ID, position)?;
+    ui.learning.pending = Some(plan);
+    Ok(())
+}
 
 /// 98B345..98B443 的普通、悬停、条件不足三套四位数字，BB6E80 起向右绘制。
 fn shop_numbers(value: i32, insufficient: bool, hover: bool) -> NumberSet {
@@ -133,7 +142,7 @@ impl GameUi {
     }
     /// 收回学习确认，清除本 NPC 的候选技能。
     pub(super) fn close_learning(&mut self) -> Result<()> {
-        self.manager.close_popup_type(32)?;
+        self.manager.close_popup_type(CONFIRM_ID)?;
         if let Some(h) = self.manager.find(WINDOW) {
             self.manager.close(h)?;
         }
@@ -239,7 +248,7 @@ impl GameUi {
                         .is_some_and(|h| Some(h.generation) == e.window_generation)
                 {
                     self.learning.pending = None;
-                    self.manager.close_popup_type(32)?;
+                    self.manager.close_popup_type(CONFIRM_ID)?;
                     self.manager.proc();
                     if e.name == "learn:accept"
                         && self.learning.rows.iter().any(|(id, _, t)| {
@@ -315,9 +324,9 @@ impl GameUi {
                         allowance,
                     ) {
                         Ok(plan) => {
-                            self.manager
-                                .open(CONFIRM, scene.pointer.unwrap_or_default())?;
-                            self.learning.pending = Some(plan);
+                            crate::global::window::requestBuySkill(
+                                self, plan, scene.pointer.unwrap_or_default(),
+                            )?;
                         }
                         Err((code, amount)) => {
                             *modal = Some(Modal::Notice {
@@ -630,4 +639,22 @@ impl GameUi {
         )?;
         frame.finish(scene, w.handle.generation, focused)
     }
+}
+
+/// 确认前只持有预览，退出学习时同时收回弹窗和计划，不能提前写入角色技能。
+#[test]
+fn pending_skill_purchase() -> Result<()> {
+    let mut ui = GameUi::default();
+    let plan = Learned { sp: 20, slot: 0, id: 5, level: 1 };
+    let position = [120, 80];
+    crate::global::window::requestBuySkill(&mut ui, plan, position)?;
+    let handle = ui.manager.find(CONFIRM).context("missing confirmation")?;
+    assert_eq!(ui.manager.window(handle)?.position, position);
+    assert_eq!(ui.learning.pending, Some(plan));
+    assert!(ui.data.skill_info.is_none());
+    ui.close_learning()?;
+    assert!(ui.manager.find(CONFIRM).is_none());
+    assert!(ui.learning.pending.is_none());
+    assert!(ui.data.skill_info.is_none());
+    Ok(())
 }

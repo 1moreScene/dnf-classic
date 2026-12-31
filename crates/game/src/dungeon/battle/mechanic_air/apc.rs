@@ -1,4 +1,5 @@
 //! 717C0A、718D1A、67C58F、6821D9 均使用施法角色，控制端的席位只用于分配实例号。
+use crate::global::object::IsMyControlObject;
 use super::*;
 
 impl Battle {
@@ -13,9 +14,9 @@ impl Battle {
         let sender = self.local_actor();
         for i in 0..self.apcs.len() {
             let a = &self.apcs[i];
-            if a.player.mechanic_air.is_none()
+            if a.player.gunner_actions.mechanic_air.is_none()
                 || a.master != Some(sender)
-                || !a.player.runtime.controlling
+                || !IsMyControlObject(&a.player.runtime)
                 || a.acknowledged
                 || a.unsummoning()
                 || a.player.runtime.hp.dead
@@ -66,8 +67,8 @@ impl Battle {
             || a.acknowledged
             || a.unsummoning()
             || a.player.runtime.hp.dead
-            || a.player.runtime.controlling != (self.local_actor() == sender)
-            || a.player.mechanic_air.is_none()
+            || IsMyControlObject(&a.player.runtime) != (self.local_actor() == sender)
+            || a.player.gunner_actions.mechanic_air.is_none()
             || !matches!(p.monsters.as_slice(),[m] if matches!(m.index,60013..=60017|60025))
         {
             return None;

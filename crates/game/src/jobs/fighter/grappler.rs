@@ -1,4 +1,8 @@
 //! CNFighter 共用抓取参数。对应 6D8E00、6D8EF0 与 5CBAC0，等级始终来自在场角色。
+use crate::global::attack::SetCustomDamageType;
+use crate::global::motion::GetVelocity;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     character::{
         movement::MovementAxisParameters, movement_control::MovementAxisControl,
@@ -18,8 +22,8 @@ pub(super) fn level(
     id: i32,
     column: i32,
 ) -> Option<i32> {
-    let skill = r.skills.skills.get(&id).filter(|s| s.level > 0)?;
-    Some(skill.level_data(column, skill.level, Some(m)))
+    let skill = GetSkill(&r.skills, id).filter(|s| s.level > 0)?;
+    Some(GetLevelData(skill, column, skill.level, Some(m)))
 }
 
 /// 6D8E00 三个百分比先相加，整数乘除只截断一次。6E5EBB 的波与主体有不同的开关。
@@ -54,11 +58,11 @@ pub(super) fn trail(
     offset: i32,
 ) {
     let now = crate::character::charge::ChargeTime::elapsed(&r.resources);
-    if r.physics.axes[0].velocity.abs() < min || now.saturating_sub(*last) < interval {
+    if GetVelocity(&r.physics, 0).abs() < min || now.saturating_sub(*last) < interval {
         return;
     }
     let mut pos = r.position();
-    let right = r.resources.facing == crate::character::movement::MovementDirection::Right;
+    let right = GetDirection(&r.resources) == crate::character::movement::MovementDirection::Right;
     pos[0] += if right { -offset } else { offset };
     let path = r.resources.surface.movement_particle();
     world.outputs.push((
@@ -81,11 +85,11 @@ pub(super) fn slide(
         return Ok(());
     };
     if skill != 18 {
-        *duration += r.skills.skills[&51].static_data(0, Some(m));
+        *duration += GetIntData(&r.skills.skills[&51], 0, Some(m));
     }
     let vertical = level(r, m, 51, 1).unwrap_or_default();
     for (axis, speed) in [speed, vertical].into_iter().enumerate() {
-        r.movement.set_axis_parameters(
+        r.movement.SetStaticMoveInfo(
             axis,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -102,8 +106,11 @@ pub(super) fn slide(
             &mut r.physics,
         )?;
     }
-    if r.controlling {
-        crate::jobs::basic::directions(r, [r.resources.facing, r.resources.input_directions[1]])?;
+    if IsMyControlObject(r) {
+        crate::jobs::basic::directions(
+            r,
+            [GetDirection(&r.resources), r.resources.input_directions[1]],
+        )?;
     }
     Ok(())
 }
@@ -118,12 +125,10 @@ pub(super) fn begin_try(r: &mut CharacterRuntime, m: &mut SkillModifierChain) ->
     }
     let armor = r.common_skills.active(DEFINITE);
     if armor {
-        if let Some(s) = r.skills.skills.get(&DEFINITE) {
-            stuck += s.static_data(0, Some(m)) as f32;
+        if let Some(s) = GetSkill(&r.skills, DEFINITE) {
+            stuck += GetIntData(s, 0, Some(m)) as f32;
         }
-        r.resources
-            .motions
-            .set_damage_type_override(Some(1), r.resources.now_ms)?;
+        SetCustomDamageType(&mut r.resources.motions, Some(1), r.resources.now_ms)?;
     }
     r.resources.motions.attack.stuck += stuck;
     Ok(armor)
@@ -133,9 +138,7 @@ pub(super) fn begin_try(r: &mut CharacterRuntime, m: &mut SkillModifierChain) ->
 pub(super) fn end_try(r: &mut CharacterRuntime, armor: bool) -> Result<()> {
     r.skill_effects.grab_evasion = 0;
     if armor {
-        r.resources
-            .motions
-            .set_damage_type_override(None, r.resources.now_ms)?;
+        SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
     }
     Ok(())
 }

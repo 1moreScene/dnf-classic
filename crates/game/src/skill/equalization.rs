@@ -1,4 +1,5 @@
 //! CNRDSkill 562760。只在原调用方选择伤害参数时换算，普通等级列仍走 562690。
+use crate::global::skill::GetLevelData;
 use super::{CNRDSkill, SkillValueModifier};
 use crate::numeric::truncate_i32;
 
@@ -30,7 +31,7 @@ impl CNRDSkill {
         category: usize,
         owner: Option<&mut dyn SkillValueModifier>,
     ) -> i32 {
-        let value = self.level_data(column, self.level, owner);
+        let value = GetLevelData(self, column, self.level, owner);
         let Some((registered, table)) = &self.pvp else { return value };
         if category == 13 || actual_level == *registered {
             return value;
@@ -75,20 +76,19 @@ impl CNRDSkill {
         owner: Option<&mut dyn SkillValueModifier>,
     ) -> i32 {
         let Some((level, table)) = &self.pvp else {
-            return self.level_data(column, rank, owner);
+            return GetLevelData(self, column, rank, owner);
         };
         let step = self.data.learning.required_level_range.unwrap_or_default();
         if self.data.maximum_level <= 1 || step == 0 || *level == -1 {
-            return self.level_data(column, rank, owner);
+            return GetLevelData(self, column, rank, owner);
         }
         let start = self.data.learning.required_level.unwrap_or_default();
         let cap = self.growth_limit();
         let reachable = (1 + (level - start) / step).min(cap);
-        let top = self.level_data(column, cap, owner) as f32;
+        let top = GetLevelData(self, column, cap, owner) as f32;
         let span = if cap == 1 { 2 } else { cap };
-        let delta = self
-            .level_data(column, span, None)
-            .wrapping_sub(self.level_data(column, 1, None));
+        let delta = GetLevelData(self, column, span, None)
+            .wrapping_sub(GetLevelData(self, column, 1, None));
         let slope = f64::from(delta as f32) / f64::from(span - 1);
         let adjusted = (f64::from(top) - f64::from(reachable - rank) * slope) as f32;
         let mut damage = adjusted.round();

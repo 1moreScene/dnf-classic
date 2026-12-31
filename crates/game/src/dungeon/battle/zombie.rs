@@ -1,4 +1,5 @@
 //! CNZombieZombie 的选敌反应与 CNZombieHollowEye 的投眼通知。
+use crate::global::animation::{ProcAnimation, Rewind};
 use super::*;
 use crate::{combat::character_hit::HitCharacter, passive_object::PassiveObject};
 use dnf_protocol::peer::{MonsterMessagePacket, StationaryObjectPacket};
@@ -62,7 +63,7 @@ impl Monster {
             if self.state == State::Moving
                 && let Some(speed) = self.motion_speed(self.state)
             {
-                self.animation.change_speed(speed, now)?;
+                self.animation.setSpeedRate(speed, now)?;
             }
             self.zombie_bite_rate(bleeding);
         }
@@ -85,8 +86,8 @@ impl Monster {
     /// 837EC0 重启主体，837BC0 挂两层附图。837960 离开动作时与主体一起卸下。
     fn start_eye(&mut self, seed: u32, now: i32) -> Result<()> {
         self.attack_motion.eye_seed = Some(seed);
-        self.animation.restart(now)?;
-        self.animation.advance(now)?;
+        Rewind(&mut self.animation, now)?;
+        ProcAnimation(&mut self.animation, now)?;
         self.native_layer(2, 1, [0; 2], now)?;
         self.native_layer(3, 3, [0; 2], now)
     }

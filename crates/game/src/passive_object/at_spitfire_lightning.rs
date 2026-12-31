@@ -1,9 +1,7 @@
 //! 665940 的附加对象 4Eh。22279 与附着目标共用待结算的接触，受体控制席经原 13h 通知执行。
+use crate::global::animation::ProcAnimation;
 use super::*;
-use crate::{
-    character::active_status::{ActiveStatuses, StatusLayer},
-    collision::CollisionBox,
-};
+use crate::character::active_status::{ActiveStatuses, StatusLayer};
 use crate::combat::direct::DirectContacts;
 use std::sync::Weak;
 
@@ -95,7 +93,7 @@ impl Attachment {
             });
         }
         if let Some(layer) = &mut self.layer {
-            layer.animation.advance(now)?;
+            ProcAnimation(&mut layer.animation, now)?;
         }
         Ok(())
     }
@@ -152,7 +150,7 @@ impl ActiveStatuses {
             if let Some(source) = e.source.upgrade()
                 && let Some(pending) = source.pending.upgrade()
             {
-                let contact = CollisionBox::from_bounds([x, y, z + height / 2, 0, 0, 0]);
+                let contact = crate::global::attack::GetActObjectOffsetBoundRect([x, y, z], [0, 0, height / 2]);
                 self.direct_requests.push(pending.add(e.target, contact, [false,true]));
                 e.last = elapsed;
                 e.remaining -= 1;

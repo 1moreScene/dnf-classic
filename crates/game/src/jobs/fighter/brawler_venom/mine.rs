@@ -1,6 +1,13 @@
 //! 6E33A3、6E36ED 和 659D70。雷本身是场景 ANI，只有捶中时生成的 21028 带 ATK。
+use crate::global::animation::{
+    GetCurrentFrameIndex, GetFrameStartTime, SetAnimationCurrentTimeByFrame,
+};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
-use crate::random::{interpolate_curve, interpolate_range};
+use crate::random::interpolate_curve;
 
 struct Shell {
     registration: u64,
@@ -29,12 +36,9 @@ pub(super) struct Mine {
 impl Mine {
     /// 6D9F02 抛出时向前移动镜头，捶地阶段固定偏移。
     pub(super) fn camera(&self, r: &CharacterRuntime) -> [i32; 3] {
-        let ms = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms);
+        let ms = r.resources.GetStateTimer();
         let dx = if self.phase == 0 {
-            truncate_i32(interpolate_range(0., 200., ms, 500))
+            GetUniformVelocity(0., 200., ms, 500)
         } else {
             200
         };
@@ -76,24 +80,21 @@ impl Mine {
         m: &mut SkillModifierChain,
         entry: &ActionEntryRequest,
     ) -> Result<usize> {
-        let s = r
-            .skills
-            .skills
-            .get(&MINE)
+        let s = GetSkill(&r.skills, MINE)
             .filter(|s| s.level > 0)
             .context("unlearned VenomMine")?;
         self.fired = false;
         match entry.arguments.as_slice() {
             // 6E3421、6E3650 对零次仍播放抛投，跳过雷体和后续捶地。
-            &[0, n] if n >= 0 && n == s.level_data(1, s.level, Some(m)) => {
+            &[0, n] if n >= 0 && n == GetLevelData(s, 1, s.level, Some(m)) => {
                 self.count = n;
                 self.phase = 0;
                 self.origin = r.position();
-                self.right = r.resources.facing == Direction::Right;
+                self.right = GetDirection(&r.resources) == Direction::Right;
                 self.received = 0;
                 Ok(37)
             }
-            [1] if r.action.state == entry.state && self.phase < self.count as usize => {
+            [1] if GetState(&r.action) == entry.state && self.phase < self.count as usize => {
                 self.phase += 1;
                 Ok(38)
             }
@@ -104,7 +105,7 @@ impl Mine {
     /// 6E3499 先按面向加第一枚的距离，再逐枚加静态列 1。
     fn point(&self, r: &CharacterRuntime, m: &mut SkillModifierChain, i: i32) -> [i32; 3] {
         let s = &r.skills.skills[&MINE];
-        let dx = s.static_data(0, Some(m)) + s.static_data(1, Some(m)) * i;
+        let dx = GetIntData(s, 0, Some(m)) + GetIntData(s, 1, Some(m)) * i;
         [
             self.origin[0] + if self.right { dx } else { -dx },
             self.origin[1],
@@ -129,20 +130,17 @@ impl Mine {
                 continue;
             };
             if self.abort {
-                effect.animation.seek_to_frame(2, now)?;
+                SetAnimationCurrentTimeByFrame(&mut effect.animation, 2, now)?;
                 continue;
             }
             if shell.landed {
                 continue;
             }
-            let age = (now.wrapping_sub(shell.start) - effect.animation.frame_time_ms(1)).max(0);
+            let age =
+                (now.wrapping_sub(shell.start) - GetFrameStartTime(&effect.animation, 1)).max(0);
             for k in 0..2 {
-                effect.position[k] = truncate_i32(interpolate_range(
-                    shell.from[k] as f32,
-                    shell.to[k] as f32,
-                    age,
-                    240 + 320,
-                ));
+                effect.position[k] =
+                    GetUniformVelocity(shell.from[k] as f32, shell.to[k] as f32, age, 240 + 320);
             }
             let top = shell.from[2] as f32 + 32.;
             effect.position[2] = truncate_i32(if age < 240 {
@@ -156,7 +154,7 @@ impl Mine {
                 r.resources.play("VM_MINE");
                 if quality > 1 {
                     w.effects
-                        .push(self.dust.independent(now, pos, shell.right)?);
+                        .push(self.dust.CreateDrawOnlyObject(now, pos, shell.right)?);
                 }
             }
         }
@@ -178,7 +176,7 @@ impl Mine {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        if !self.fired && self.phase == 0 && body.frame >= 3 {
+        if !self.fired && self.phase == 0 && GetCurrentFrameIndex(&body) >= 3 {
             self.fired = true;
             self.origin = r.position();
             let [x, y, z] = self.origin;
@@ -186,7 +184,7 @@ impl Mine {
             r.resources.play("VM_THROW");
             for i in 0..self.count {
                 let to = self.point(r, m, i);
-                let fx = self.mine.independent(now, from, self.right)?;
+                let fx = self.mine.CreateDrawOnlyObject(now, from, self.right)?;
                 self.shells.push(Shell {
                     registration: fx.registration,
                     start: now,
@@ -198,7 +196,7 @@ impl Mine {
                 w.effects.push(fx);
             }
         }
-        if self.phase != 0 && !self.fired && body.frame >= 2 {
+        if self.phase != 0 && !self.fired && GetCurrentFrameIndex(&body) >= 2 {
             self.fired = true;
             r.resources.play("VM_PUNCH");
             let i = self.phase - 1;
@@ -208,17 +206,17 @@ impl Mine {
                     .iter_mut()
                     .find(|a| a.registration == shell.registration)
             {
-                fx.animation.seek_to_frame(2, now)?;
+                SetAnimationCurrentTimeByFrame(&mut fx.animation, 2, now)?;
                 let pos = fx.position;
                 let [x, y, z] = r.position();
                 let pound = [x + if self.right { 56 } else { -56 }, y, z];
                 w.effects
-                    .push(self.pound.independent(now, pound, self.right)?);
+                    .push(self.pound.CreateDrawOnlyObject(now, pound, self.right)?);
                 if let Some(shake) = r.skills.skills[&MINE].shake_screen(-1) {
                     w.outputs
                         .push((0, pound, self.right, Command::Shake(shake)));
                 }
-                if r.controlling
+                if IsMyControlObject(r)
                     && w.permits_creation(r.network_identity.map(Key::Character), VENOM.into())
                 {
                     let p = packet(r, VENOM, 0, [pos[0], pos[1], 0], self.right);
@@ -228,7 +226,7 @@ impl Mine {
         }
         if body.finished {
             if self.phase < self.count as usize {
-                next(r, r.action.state, vec![1]);
+                next(r, GetState(&r.action), vec![1]);
             } else {
                 next(r, CharacterState::Standing, vec![]);
             }
@@ -245,7 +243,7 @@ impl Mine {
         p: StationaryObjectPacket<0>,
         peer: bool,
     ) -> Result<bool> {
-        if r.action.state.job::<State>() != Some(State::VenomMine)
+        if GetState(&r.action).job::<State>() != Some(State::VenomMine)
             || self.phase == 0
             || p.parameter != 0
             || p.direction.initial_right() != self.right
@@ -255,7 +253,7 @@ impl Mine {
         {
             return Ok(false);
         }
-        let Some(s) = r.skills.skills.get(&MINE).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, MINE).filter(|s| s.level > 0) else {
             return Ok(false);
         };
         // 动画速度很高时第一枚可能仍在飞行，不能要求 X 已经到达落点。
@@ -271,12 +269,12 @@ impl Mine {
             .attack
             .clone()
             .context("missing VenomExplosion ATK")?;
-        attack.damage_bonus = s.attack_percent(0, Some(m)) - 100;
-        let power = s.fixed_damage(4, Some(m));
+        SetCurrentAttackBonusRate(&mut attack, GetAttackBonusRate(s, 0, Some(m)) - 100);
+        let power = GetPower(s, 4, Some(m));
         attack.active_status[0] = poison(
-            s.attack_percent(2, Some(m)) as f32,
-            s.attack_percent(5, Some(m)),
-            s.attack_percent(3, Some(m)),
+            GetAttackBonusRate(s, 2, Some(m)) as f32,
+            GetAttackBonusRate(s, 5, Some(m)),
+            GetAttackBonusRate(s, 3, Some(m)),
             poison_damage(r, m, power),
         );
         let obj = stationary(r, w, &self.explosion, p, Vec::new(), peer)?;

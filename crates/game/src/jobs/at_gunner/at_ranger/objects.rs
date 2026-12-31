@@ -1,4 +1,9 @@
 //! 708D8F 的射击消息、4FA3A0 的子弹与 7281F8 的旋转刀刃。观察端只消费已发布的物件。
+use crate::global::animation::{SetEnumDrawLayer, SetfRotateAngle};
+use crate::global::effects::flashScreen;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
+use crate::global::skill::GetIntData;
 use super::*;
 
 impl TwinGunblade {
@@ -22,7 +27,7 @@ impl TwinGunblade {
 
     /// 5C37C0 只有一个零字节，物件伤害和坐标另随 15 发送。
     pub(super) fn publish(&mut self, r: &mut Runtime) {
-        if r.controlling
+        if IsMyControlObject(r)
             && let Some(identity) = r.network_identity
         {
             r.common_skills.stock_notifications.push(SkillEffectPacket {
@@ -39,11 +44,11 @@ impl TwinGunblade {
         r: &Runtime,
         p: SkillEffectPacket<1>,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || Some(p.identity) != r.network_identity
             || p.data != [0]
-            || r.action.state.job::<G>() != Some(TwinGun)
+            || GetState(&r.action).job::<G>() != Some(TwinGun)
             || self.phase != 0
         {
             return Ok(false);
@@ -64,24 +69,24 @@ impl TwinGunblade {
         offset: [i32; 3],
         back: bool,
     ) -> Result<()> {
-        let right = r.resources.facing == D::Right;
+        let right = GetDirection(&r.resources) == D::Right;
         let mut pos = r.position();
         pos[0] += if right { offset[0] } else { -offset[0] };
         pos[1] += offset[1];
         pos[2] += offset[2];
         let mut muzzle = self
             .gunshot
-            .independent(r.resources.now_ms, pos, right != back)?;
-        match r.action.state.job::<G>() {
+            .CreateDrawOnlyObject(r.resources.now_ms, pos, right != back)?;
+        match GetState(&r.action).job::<G>() {
             Some(TwinJumpGun) => {
-                muzzle.animation.rotation = -std::f32::consts::FRAC_PI_4;
+                SetfRotateAngle(&mut muzzle.animation, -std::f32::consts::FRAC_PI_4);
                 muzzle.animation.set_action_size(Some(0.9));
             }
             Some(TwinDashGun) => muzzle.animation.set_action_size(Some(0.75)),
             _ => muzzle.animation.set_action_size(Some(0.9)),
         }
         w.effects.push(muzzle);
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         if column == 13 {
@@ -113,18 +118,18 @@ impl TwinGunblade {
         w: &mut ObjectWorld,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let s = &r.skills.skills[&ID];
-        let right = r.resources.facing == D::Right;
-        let angle = s.static_data(9, Some(m))
+        let right = GetDirection(&r.resources) == D::Right;
+        let angle = GetIntData(s, 9, Some(m))
             * match r.resources.input_directions[1] {
                 D::Up => -1,
                 D::Down => 1,
                 _ => 0,
             };
-        let mut data = s.static_data(8, Some(m)).to_le_bytes().to_vec();
+        let mut data = GetIntData(s, 8, Some(m)).to_le_bytes().to_vec();
         data.extend((angle as i16).to_le_bytes());
         let [x, y, z] = r.position();
         let mut p = StationaryObjectPacket {
@@ -137,7 +142,7 @@ impl TwinGunblade {
             data: [],
         };
         self.create(r, w, p.clone(), data.clone(), r.resources.now_ms)?;
-        data.push((s.static_data(10, Some(m)) as u8).wrapping_sub(1));
+        data.push((GetIntData(s, 10, Some(m)) as u8).wrapping_sub(1));
         p.index = 22274;
         self.create(r, w, p, data, r.resources.now_ms)
     }
@@ -152,7 +157,7 @@ impl TwinGunblade {
         now: i32,
     ) -> Result<()> {
         let def = self.definitions[usize::from(p.index - 22273)].clone();
-        w.spawn_skill_stationary(def, p, data, now, r.controlling)?;
+        crate::global::projectile::SendCreatePassiveObjectPacketPos(w, def, p, data, now, IsMyControlObject(r))?;
         Ok(())
     }
 
@@ -165,7 +170,7 @@ impl TwinGunblade {
         p: StationaryObjectPacket<N>,
         now: i32,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || r.hp.dead
             || p.owner.is_none()
             || p.owner != r.network_identity
@@ -174,11 +179,11 @@ impl TwinGunblade {
         {
             return Ok(false);
         }
-        let (column, count) = match (r.action.state.job::<G>(), self.phase, p.index, N) {
+        let (column, count) = match (GetState(&r.action).job::<G>(), self.phase, p.index, N) {
             // 71475D 已安排首发。7278C4 的上限约束其余普通射击，不以本端 1A/15 到达间距计算。
             (Some(TwinGun), 0, 22275, 0) => (
                 13,
-                r.skills.skills[&ID].static_data(11, Some(m)).max(1) as usize,
+                GetIntData(&r.skills.skills[&ID], 11, Some(m)).max(1) as usize,
             ),
             (Some(TwinGun), 1, 22275, 0) => (14, 2),
             (Some(TwinDashGun), _, 22276, 0) => (15, 4),
@@ -186,10 +191,10 @@ impl TwinGunblade {
             (Some(TwinHawk), _, 22273, 6) | (Some(TwinHawk), _, 22274, 7) => {
                 let s = &r.skills.skills[&ID];
                 let angle = i32::from(i16::from_le_bytes([p.data[4], p.data[5]]));
-                let limit = s.static_data(9, Some(m));
-                if p.data[..4] != s.static_data(8, Some(m)).to_le_bytes()
+                let limit = GetIntData(s, 9, Some(m));
+                if p.data[..4] != GetIntData(s, 8, Some(m)).to_le_bytes()
                     || ![0, limit, -limit].contains(&angle)
-                    || N == 7 && p.data[6] != (s.static_data(10, Some(m)) as u8).wrapping_sub(1)
+                    || N == 7 && p.data[6] != (GetIntData(s, 10, Some(m)) as u8).wrapping_sub(1)
                     || usize::from(p.index - 22273) != self.received
                 {
                     return Ok(false);
@@ -240,8 +245,8 @@ impl TwinGunblade {
             return;
         }
         if let Some([gap, _, _]) = self.force {
-            let dx = p[0] - r.position()[0];
-            if (if r.resources.facing == D::Right {
+            let dx = p[0] - GetXPos(r);
+            if (if GetDirection(&r.resources) == D::Right {
                 dx
             } else {
                 -dx
@@ -258,7 +263,7 @@ impl TwinGunblade {
         if r.hp.dead || !self.pull.contains(&id) {
             return None;
         }
-        let right = r.resources.facing == D::Right;
+        let right = GetDirection(&r.resources) == D::Right;
         let [x, y, _] = r.position();
         Some(SuctionTarget {
             owner: r.network_identity?,
@@ -284,15 +289,10 @@ impl TwinGunblade {
         if self.sample(now) >= chance {
             return Ok(());
         }
-        let mut fx = self.knife_hit[usize::from(last)].independent(now, point, true)?;
-        let angle = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            -45.,
-            45.,
-            self.sample(now),
-            99,
-        ));
-        fx.animation.rotation = (angle as f64).to_radians() as f32;
-        fx.set_map_layer(dnf_pvf::town::Layer::Cover);
+        let mut fx = self.knife_hit[usize::from(last)].CreateDrawOnlyObject(now, point, true)?;
+        let angle = GetUniformVelocity(-45., 45., self.sample(now), 99);
+        SetfRotateAngle(&mut fx.animation, crate::global::math::ToRadian(angle as f64) as f32);
+        SetEnumDrawLayer(&mut fx, dnf_pvf::town::Layer::Cover);
         w.effects.push(fx);
         Ok(())
     }
@@ -317,7 +317,8 @@ impl TwinGunblade {
             )?,
             22275..=22277 if self.sample(now) < 50 => {
                 // 70B940 → 600F60 使用低字节红，第二参数为零，不再按命中点裁剪全屏闪光。
-                e.flash_screen(
+                flashScreen(
+                    e,
                     false,
                     FlashScreen {
                         origin: r.position(),
@@ -346,7 +347,7 @@ impl TwinGunblade {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         let point = bounds.center();
-        let g = r.action.state.job::<G>();
+        let g = GetState(&r.action).job::<G>();
         let last = g == Some(TwinFinish) && self.phase == 3;
         let chance = match g {
             Some(TwinKnife) => 50,
@@ -365,13 +366,15 @@ impl TwinGunblade {
             self.knife(w, now, point, chance, last)?;
         }
         if g == Some(TwinFinish) {
-            let mut fx = self.finish_hit.independent(
+            let mut fx = self.finish_hit.CreateDrawOnlyObject(
                 now,
                 [point[0], y, point[2]],
-                r.resources.facing == D::Right,
+                GetDirection(&r.resources) == D::Right,
             )?;
-            fx.animation.rotation =
-                crate::random::interpolate_range(-0.8, 0.8, self.sample(now), 99) as f32;
+            SetfRotateAngle(
+                &mut fx.animation,
+                crate::random::interpolate_range(-0.8, 0.8, self.sample(now), 99) as f32,
+            );
             w.effects.push(fx);
         }
         Ok(())

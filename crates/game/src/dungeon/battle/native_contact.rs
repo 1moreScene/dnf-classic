@@ -1,12 +1,12 @@
 //! 原生物件使用普通 13 回放六回调；控制席取样接触，受体控制席结算生命。
+use crate::global::attack::AddHitObject;
+use crate::global::object::{GetDirection, GetState, GetXPos, GetZPos, IsMyControlObject};
+use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::action::{Key, Kind};
 use crate::passive_object::NativeTarget;
 
-/// 普通历史按完整角色身份区分玩家和 APC；手动接触不读取这份 ANI 判交历史。
-fn key(id: [u16; 2]) -> u32 {
-    (u32::from(id[0]) << 16) | u32::from(id[1])
-}
+use crate::global::network::GetObjectId;
 
 impl Monster {
     /// 4FAF50 的 STUCK 在攻击控制端读取目标防御，13 保留本次抽样和公共随机种子。
@@ -50,7 +50,7 @@ impl Monster {
                 let forced = manual.iter().find(|(source, h)| {
                     *source == o.local_identity() && h.target == Key::Character(id)
                 });
-                if blue && (!r.controlling || forced.is_none()) {
+                if blue && (!IsMyControlObject(r) || forced.is_none()) {
                     continue;
                 }
                 if forced.is_none()
@@ -59,7 +59,7 @@ impl Monster {
                 {
                     continue;
                 }
-                if forced.is_none() && o.history.objects.contains(&key(id)) {
+                if forced.is_none() && o.history.objects.contains(&GetObjectId(id)) {
                     continue;
                 }
                 let bounds = if let Some((_, hit)) = forced {
@@ -77,7 +77,7 @@ impl Monster {
                         o.motion.right,
                         &f.damage_boxes,
                         r.position(),
-                        r.resources.facing == MovementDirection::Right,
+                        GetDirection(&r.resources) == MovementDirection::Right,
                     ) else {
                         continue;
                     };
@@ -85,8 +85,8 @@ impl Monster {
                 };
                 let back = HitDirectionContext::back_attack(
                     attack,
-                    o.direction(r.position()[0]),
-                    r.resources.facing,
+                    o.direction(GetXPos(r)),
+                    GetDirection(&r.resources),
                 );
                 let chance = if forced.is_some_and(|(_, h)| h.flags[1] == 0) {
                     0.
@@ -110,9 +110,10 @@ impl Monster {
                     chance,
                     NativeTarget {
                         candidate,
-                        state: r.action.state.native_code(),
+                        state: GetState(&r.action).native_code(),
                         height: r.height,
-                        sleeping: r.has_active_status(
+                        sleeping: IsValidActiveStatus(
+                            r,
                             crate::character::active_status::ActiveStatus::Sleep,
                         ),
                         grabbable: crate::character::grab::Grab::eligible(r),
@@ -128,7 +129,8 @@ impl Monster {
             if self.objects.instances[i].dead { continue; }
             let stuck = StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
             let source = self.objects.instances[i].local_identity();
-            let packet = hit::contact_packet(player, source, id, bounds, stuck);
+            let packet =
+                crate::global::network::SendHitObjectPacket(player, source, id, bounds, stuck);
             let o = &mut self.objects.instances[i];
             if o.definition.index == 30004 && let Some(zombie) = &mut self.zombie {
                 if player.runtime.network_identity == Some(id) {
@@ -144,7 +146,7 @@ impl Monster {
             o.jol_hit(stuck,bounds);
             o.native_notified_hit(&packet, now)?;
             o.native_contact_target(target, stuck, now)?;
-            o.history.objects.insert(key(id));
+            AddHitObject(&mut o.history, GetObjectId(id));
             let attack = o.attack.clone().context("missing native contact ATK")?;
             let stats = attacker.monster_projectile(o);
             let contact = Contact {
@@ -170,8 +172,11 @@ impl Monster {
                     Some(&packet),
                     None,
                 )?;
-                if !stuck && !o.temporary_hit() && player.runtime.controlling
-                    && let Some(order) = &mut self.summoner_support {
+                if !stuck
+                    && !o.temporary_hit()
+                    && IsMyControlObject(&player.runtime)
+                    && let Some(order) = &mut self.summoner_support
+                {
                     order.record_mark_contact(id, bounds);
                 }
                 feedback.push((id, before, stuck));
@@ -252,10 +257,8 @@ impl Monster {
                 };
                 let stuck =
                     StuckAttackValues::roll(chance, || player.runtime.damage.random_value());
-                party
-                    .summons
-                    .native_manual_monsters
-                    .push(hit::contact_packet(
+                party.summons.native_manual_monsters.push(
+                    crate::global::network::SendHitObjectPacket(
                         player, source, target, h.contact, stuck,
                     ));
             }
@@ -454,7 +457,7 @@ impl Battle {
             return Ok(Some(false));
         };
         if matches!(o.definition.index, 30004 | 30005) {
-            if !o.attack_enabled || !o.history.objects.insert(key(p.target)) {
+            if !o.attack_enabled || !AddHitObject(&mut o.history, GetObjectId(p.target)) {
                 return Ok(Some(false));
             }
             if o.definition.index == 30004 && let Some(zombie) = &mut m.zombie {
@@ -469,7 +472,7 @@ impl Battle {
         };
         let contact = Contact {
             bounds: crate::combat::hit_receive::hit_contact(p),
-            direction: o.direction(victim.runtime.position()[0]),
+            direction: o.direction(GetXPos(&victim.runtime)),
             facing: facing(o.motion.right),
             custom: o.hit_effect,
         };
@@ -488,8 +491,11 @@ impl Battle {
             Some(p),
             None,
         )?;
-        if !p.stuck && !o.temporary_hit() && victim.runtime.controlling
-            && let Some(order) = &mut m.summoner_support {
+        if !p.stuck
+            && !o.temporary_hit()
+            && IsMyControlObject(&victim.runtime)
+            && let Some(order) = &mut m.summoner_support
+        {
             order.record_mark_contact(p.target, crate::combat::hit_receive::hit_contact(p));
         }
         o.finish_temporary_contact();
@@ -551,7 +557,7 @@ impl Monster {
             hit_direction: attack.hit_direction,
             attacker_flags: MONSTER,
             attacker_x: self.position()[0],
-            target_x: victim.runtime.position()[0],
+            target_x: GetXPos(&victim.runtime),
             attacker_facing: facing(self.right),
             attacker_horizontal_motion: 0,
         }
@@ -606,7 +612,7 @@ impl Battle {
         {
             let r = &actor.runtime;
             if let Some(id) = r.network_identity
-                && r.position()[2] < 1
+                && GetZPos(r) < 1
                 && r.can_receive_checked_hit()
                 && m.enemy_of_character(actor, team)
             {
@@ -626,7 +632,7 @@ impl Battle {
                 .map(|t| (t.identity(), t.position())),
         );
         for (id, [x, y, z]) in targets {
-            let p = hit::contact_packet(
+            let p = crate::global::network::SendHitObjectPacket(
                 player,
                 attacker,
                 id,

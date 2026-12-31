@@ -1,4 +1,11 @@
 //! 5F5900、6899B0 读取 15h 附加区。所有 ANI 都是实例，只有主体参与碰撞。
+use crate::global::animation::{
+    CreateAnimation, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation, Rewind,
+};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::{
     character::pull::{PullActor, PullField},
@@ -69,7 +76,7 @@ impl BlackHoleDefinition {
             .context("missing BlackHole explosion ATK")?;
         Ok(Arc::new(Self {
             motions,
-            particles: GraphicSource::load(a, &relative(owner, "Particle/BlackHoleExp.ptl")?)?,
+            particles: crate::global::particle::CreateParticleCreater(a, &relative(owner, "Particle/BlackHoleExp.ptl")?)?,
             explosion: ResourceCheck::default()
                 .attack(a, &relative(owner, name)?)?
                 .context("empty BlackHole explosion ATK")?,
@@ -113,17 +120,16 @@ impl PassiveObject {
     ) -> Result<()> {
         let fraction = i32::from(u16::from_le_bytes(data.try_into()?));
         ensure!(fraction <= 1000, "invalid SunBurst charge");
-        let skill = r.skills.skills.get(&31).context("missing SunBurst skill")?;
+        let skill = GetSkill(&r.skills, 31).context("missing SunBurst skill")?;
         let level = self.level;
-        let percent = truncate_i32(interpolate_range(
+        let percent = GetUniformVelocity(
             skill.damage_data(0, level, false, Some(m)) as f32,
             skill.damage_data(1, level, false, Some(m)) as f32,
             fraction,
-            1000,
-        ));
+            1000);
         let scale = (interpolate_range(
-            skill.level_data(2, level, Some(m)) as f32,
-            skill.level_data(3, level, Some(m)) as f32,
+            GetLevelData(skill, 2, level, Some(m)) as f32,
+            GetLevelData(skill, 3, level, Some(m)) as f32,
             fraction,
             1000,
         ) * f64::from(0.001_f32)) as f32;
@@ -152,8 +158,8 @@ impl PassiveObject {
             let parent = r.position();
             let position = self.position();
             let offset = std::array::from_fn(|i| position[i].wrapping_sub(parent[i]));
-            let mut node = body.following(now, parent, offset, self.motion.right)?;
-            node.reference = reference;
+            let mut node = body.AddDrawOnlyAniFromParent(now, parent, offset, self.motion.right)?;
+            crate::global::animation::AddObjectTarget(&mut node, reference);
             node.scale = scale;
             for sub in layers {
                 // 5F5B98 每张图只乘一次。draw_world_animation 已把节点倍率传给所有附层。
@@ -169,8 +175,8 @@ impl PassiveObject {
         for node in &mut self.scene_effects {
             node.advance(now)?;
         }
-        if self.animation.as_ref().is_some_and(|a| a.finished)
-            || self.scene_effects.iter().any(|a| a.animation.finished)
+        if self.animation.as_ref().is_some_and(|a| IsEnd(a))
+            || self.scene_effects.iter().any(|a| IsEnd(&a.animation))
         {
             self.destroy()?;
         }
@@ -200,9 +206,9 @@ impl PassiveObject {
         ensure!(release > 0, "zero BlackHole release time");
         let speed = self.attached[0].clock.clip.duration_ms().wrapping_mul(100) / release;
         for layer in &mut self.attached {
-            layer.clock.restart(self.last)?;
+            Rewind(&mut layer.clock, self.last)?;
             layer.clock.set_speed(speed as f32)?;
-            layer.clock.advance(self.last)?;
+            ProcAnimation(&mut layer.clock, self.last)?;
         }
         let interval = IntervalTimer::new(i32::from(input.u16()?), -1, false, true);
         let diameter = i32::from(input.u16()?);
@@ -215,7 +221,7 @@ impl PassiveObject {
             .as_mut()
             .context("missing BlackHole ATK")?
             .damage_bonus = self.level;
-        let mut field = PullField::new(diameter >> 1, velocity, maximum_z);
+        let mut field = crate::global::motion::AttractToMe(diameter >> 1, velocity, maximum_z);
         // 689C2F..689C38 → 5AC9A0 → 5ABE00，第二轴终点比扫描中心多一个像素。
         field.offset = [0, 1];
         self.black_hole = Some(Box::new(BlackHole {
@@ -263,12 +269,12 @@ impl PassiveObject {
             }
             self.attached.retain(|v| v.layer < 4);
             for sub in &mut self.attached {
-                sub.clock.image_rate = Some([1.; 2]);
+                sub.clock.setImageRate([1.; 2]);
                 sub.clock.alpha_override = None;
             }
             let body = self.animation.as_mut().context("missing Stay1")?;
-            body.restart(now)?;
-            body.advance(now)?;
+            Rewind(body, now)?;
+            ProcAnimation(body, now)?;
             let hole = self.black_hole.as_mut().unwrap();
             hole.interval.reset();
             hole.started = now;
@@ -282,14 +288,14 @@ impl PassiveObject {
             hole.field = None;
             hole.started = now;
             let mut explosion = def.explosion.clone();
-            explosion.damage_bonus = hole.explosion_bonus;
+            SetCurrentAttackBonusRate(&mut explosion, hole.explosion_bonus);
             self.attack = Some(explosion);
             let mut staying = std::mem::take(&mut self.attached);
             let main = def.motions.get(7).context("missing Explosion2")?;
             self.install_motion(main.path.clone(), Some(main.clip.clone()), now)?;
             let basic = &definition.basic;
-            let mut clock = CNRDAnimation::new(basic.clip.clone().context("missing Stay1")?, now)?;
-            clock.advance(now)?;
+            let mut clock = CreateAnimation(basic.clip.clone().context("missing Stay1")?, now)?;
+            ProcAnimation(&mut clock, now)?;
             self.attached.push(AttachedAnimation {
                 path: basic.path.clone(),
                 clock,
@@ -355,13 +361,13 @@ impl PassiveObject {
         };
         match self.received_state {
             Some(2) => {
-                let appear = self.attached.iter().find(|v| v.layer == 4);
+                let appear = AttachedAnimation::getLayerAnimation(&self.attached, 4);
                 let (frame, finished, first, last) = appear.map_or((None, true, 0, 0), |v| {
                     (
-                        v.clock.frame,
-                        v.clock.finished,
-                        v.clock.frame_time_ms(7),
-                        v.clock.frame_time_ms(9),
+                        GetAnimationFrameIndex(v),
+                        IsEnd(v),
+                        GetFrameStartTime(v, 7),
+                        GetFrameStartTime(v, 9),
                     )
                 });
                 if frame >= Some(7) && self.animation.is_none() {
@@ -376,7 +382,7 @@ impl PassiveObject {
             }
             Some(3) => {
                 let hole = self.black_hole.as_mut().unwrap();
-                if hole.interval.check(elapsed) {
+                if hole.interval.isOnEvent(elapsed) {
                     self.history.reset_for_attack();
                 }
                 if !hole.ready && elapsed >= hole.duration - def.motions[5].clip.duration_ms() {
@@ -388,29 +394,30 @@ impl PassiveObject {
                 }
             }
             Some(4) => {
-                let end = self
-                    .attached
-                    .iter()
-                    .find(|v| v.layer == -1)
-                    .map_or(0, |v| v.clock.frame_time_ms(3));
+                let end = AttachedAnimation::getLayerAnimation(&self.attached, -1)
+                    .map_or(0, |v| GetFrameStartTime(v, 3));
                 if elapsed >= end {
                     self.attached.retain(|v| v.layer >= -1);
                 } else {
                     self.black_hole_fade(def, false, elapsed, end);
                 }
-                if self.animation.as_ref().and_then(|a| a.frame) >= Some(4)
+                if self
+                    .animation
+                    .as_ref()
+                    .and_then(|a| GetAnimationFrameIndex(a))
+                    >= Some(4)
                     && !self.black_hole.as_ref().unwrap().emitted
                 {
                     self.black_hole.as_mut().unwrap().emitted = true;
-                    self.motion_emitters.push(MotionEmitter::new(
+                    crate::global::particle::AddParticleObject(MotionEmitter::new(
                         &def.particles,
                         self.position(),
                         1.,
                         now,
-                    ));
+                    ), &mut self.motion_emitters);
                     self.class_sound("NIGHTH_OUT");
                 }
-                if self.animation.as_ref().is_some_and(|a| a.finished) {
+                if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                     self.destroy()?;
                 }
             }
@@ -473,7 +480,7 @@ impl PassiveObject {
         {
             return Ok(None);
         }
-        if !actor.controlling {
+        if !IsMyControlObject(actor) {
             self.additional
                 .void_hits
                 .get_or_insert_with(Default::default)

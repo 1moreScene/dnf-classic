@@ -91,7 +91,7 @@ impl Layout {
 fn motion([x, y]: [i32; 2], [cx, cy]: [i32; 2], diameter: i32) -> Option<(u8, bool, f32)> {
     let (x, y) = (x as f32 - cx as f32, y as f32 - cy as f32);
     let r = x.hypot(y) * 512. / diameter as f32;
-    let i = ((y.atan2(x) * 32. / TAU).round() as i32).rem_euclid(32) as u8;
+    let i = ((dnf_game::global::math::Atan2(y, x) * 32. / TAU).round() as i32).rem_euclid(32) as u8;
     (r > DEAD).then_some((i, r > WALK, r.min(RIM) * TRAVEL / RIM))
 }
 

@@ -1,4 +1,9 @@
 //! 活动角色的取消残影、霸体与无敌绘制。时间取所属对象，绘制参数不回写主体 ANI。
+use crate::global::animation::{
+    CreateAnimation, GetAnimationFrameIndex, GetCurrentAnimation, IsEnd, ProcAnimation,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetObjectTime, GetState};
 use super::{
     action_entry::ActionMotion, motion_player::BodyMotion, runtime::CharacterRuntime,
     state::CharacterState,
@@ -40,6 +45,17 @@ pub struct FlashScreen {
     pub layer: dnf_pvf::town::Layer,
 }
 impl FlashScreen {
+    /// A372 652870 直接进入最后一段。已在消退中的实例保留原终点，重复通知不延寿。
+    #[allow(non_snake_case)]
+    pub(crate) fn fadeOut(&mut self, now: i32) {
+        let [rise, hold, fall] = self.spans;
+        if now.wrapping_sub(self.start) < rise + hold {
+            self.start = now;
+            self.spans = [0, 0, fall];
+        }
+    }
+
+
     /// AEFFB3 的七整数按同一顺序交给屏幕层，来源与受体不另造动画或计时参数。
     pub(crate) fn from_act(origin: [i32; 3], start: i32, [rise, hold, fall, alpha, r, g, b]: [i32; 7]) -> Self {
         Self { origin, start, spans: [rise, hold, fall], rgba: [r as u8, g as u8, b as u8, alpha as u8],
@@ -92,9 +108,12 @@ impl FrameAfterimageParameters {
         }
         let color: [u8; 4] = std::array::from_fn(|i| {
             let span = if i == 3 { self.duration } else { self.rgb_ms };
-            truncate_i32(interpolate_range(
-                self.colors[0][i].into(), self.colors[1][i].into(), age, span,
-            )) as u8
+            GetUniformVelocity(
+                self.colors[0][i].into(),
+                self.colors[1][i].into(),
+                age,
+                span,
+            ) as u8
         });
         (color[3] != 0).then_some(color)
     }
@@ -115,7 +134,7 @@ impl ArmorResources {
     pub fn load(archive: &Archive, light: Arc<AnimationClip>) -> Result<Self> {
         Ok(Self {
             light,
-            particle: GraphicSource::load(archive, ARMOR_PARTICLE)?,
+            particle: crate::global::particle::CreateParticleCreater(archive, ARMOR_PARTICLE)?,
         })
     }
 }
@@ -163,7 +182,8 @@ impl CharacterRuntime {
         if self.hp.dead || self.resources.motions.current_frame().is_none() {
             return None;
         }
-        (self.defense.protected || !self.has_damage_box()).then(|| invincible_brightness(self.elapsed_ms()))
+        (self.defense.protected || !self.has_damage_box())
+            .then(|| invincible_brightness(GetObjectTime(self)))
     }
 
     /// 4BAF30 的普通主体门。防御查询返回一并不触发描边，受击、倒地及翻身动画也不画持续描边。
@@ -171,7 +191,7 @@ impl CharacterRuntime {
         let motions = &self.resources.motions;
         !self.hp.dead
             && (motions.frame_damage_type() == 1 || motions.damage_type() == 1)
-            && motions.current().is_some_and(|(motion, _)| {
+            && GetCurrentAnimation(motions).is_some_and(|(motion, _)| {
                 !matches!(
                     motion.action,
                     ActionMotion::Damage1
@@ -196,7 +216,7 @@ impl ActionEffects {
 
     /// 4E9E79 → 4DD2F0。仅接收成功的主动技能，状态切换之前保存原主体帧号。
     pub fn receive_skill(&mut self, actor: &CharacterRuntime, kind: SkillType) {
-        if actor.action.state == CharacterState::NormalAttack {
+        if GetState(&actor.action) == CharacterState::NormalAttack {
             self.begin_cancel(actor, kind);
         }
     }
@@ -204,7 +224,7 @@ impl ActionEffects {
     /// 4DD2F0 的重入保护和主体快照也用于 6DC31A 在职业状态中触发的取消。
     pub(crate) fn begin_cancel(&mut self, actor: &CharacterRuntime, kind: SkillType) -> bool {
         if kind != SkillType::Active { return false; }
-        let now = actor.elapsed_ms();
+        let now = GetObjectTime(actor);
         if self
             .cancel
             .is_some_and(|e| now.wrapping_sub(e.started) < CANCEL_MS)
@@ -213,11 +233,8 @@ impl ActionEffects {
         }
         self.cancel = Some(CancelEffect {
             started: now,
-            frame: actor
-                .resources
-                .motions
-                .current()
-                .and_then(|(key, clock)| Some((key, clock.frame?))),
+            frame: GetCurrentAnimation(&actor.resources.motions)
+                .and_then(|(key, clock)| Some((key, GetAnimationFrameIndex(clock)?))),
         });
         true
     }
@@ -234,14 +251,14 @@ impl ActionEffects {
             motion,
             frame,
             scale: interpolate_range(1.2, 1., elapsed, CANCEL_MS) as f32,
-            brightness: truncate_i32(interpolate_range(255., 128., elapsed, CANCEL_MS)) as u8,
-            alpha: truncate_i32(interpolate_range(255., 0., elapsed, CANCEL_MS * 3 / 4)) as u8,
+            brightness: GetUniformVelocity(255., 128., elapsed, CANCEL_MS) as u8,
+            alpha: GetUniformVelocity(255., 0., elapsed, CANCEL_MS * 3 / 4) as u8,
         })
     }
 
     /// 4C238D 位于 STUCK 和普通结算汇合之后。计时期间不重启、不重复生成。
     pub fn receive_hit(&mut self, actor: &CharacterRuntime) {
-        let now = actor.elapsed_ms();
+        let now = GetObjectTime(actor);
         if self
             .damage_started
             .is_some_and(|t| now.wrapping_sub(t) < ARMOR_DAMAGE_MS)
@@ -261,7 +278,7 @@ impl ActionEffects {
         actor: &mut CharacterRuntime,
         particles: &mut ParticleScene,
     ) -> Result<()> {
-        let now = actor.elapsed_ms();
+        let now = GetObjectTime(actor);
         let time = actor.resources.now_ms;
         if let Some(effect) = self.cancel {
             if now.wrapping_sub(effect.started) >= CANCEL_MS {
@@ -281,12 +298,12 @@ impl ActionEffects {
         if let Some((at, position)) = self.pending_damage.take()
             && let Some(resources) = &self.resources
         {
-            self.light = Some(CNRDAnimation::new(resources.light.clone(), at)?);
+            self.light = Some(CreateAnimation(resources.light.clone(), at)?);
             particles.emit_burst(&resources.particle, position, at)?;
         }
         if let Some(light) = &mut self.light {
-            light.advance(time)?;
-            if light.finished {
+            ProcAnimation(light, time)?;
+            if IsEnd(light) {
                 self.light = None;
             }
         }
@@ -437,9 +454,9 @@ impl CNDrawTail {
             }
             let Some(&end) = self.path.get(next) else { break };
             let distance = Self::distance(head, end);
-            let z = truncate_i32(interpolate_range(head[2] as f32, end[2] as f32, step, distance));
+            let z = GetUniformVelocity(head[2] as f32, end[2] as f32, step, distance);
             let dy = end[1] - end[2] - head[1] + head[2];
-            let theta = f64::from(dy).atan2(f64::from(end[0] - head[0])) as f32;
+            let theta = crate::global::math::Atan2(f64::from(dy), f64::from(end[0] - head[0])) as f32;
             let (sin, cos) = theta.sin_cos();
             head = [
                 head[0] + round_coordinate(cos * step as f32),
@@ -474,7 +491,7 @@ impl CNDrawTail {
                 let dy = point[1] - point[2] - next[1] + next[2];
                 // D48D70 的单精度常量，保留原近似值。
                 let offset = f32::from_bits(0x4048_f5c3);
-                angle = Some((f64::from(dy).atan2(f64::from(next[0] - point[0])) + f64::from(offset)) as f32);
+                angle = Some((crate::global::math::Atan2(f64::from(dy), f64::from(next[0] - point[0])) + f64::from(offset)) as f32);
             }
             if let Some(rotation) = angle {
                 values.push((slot, alpha, point, rotation));

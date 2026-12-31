@@ -1,4 +1,5 @@
 //! 73975C/72C573 通过一次命中前后的死亡位识别本击击杀。4FAB95 在目标脚底落阵，空中直接抛出。
+use crate::global::object::{GetDirection, IsMyControlObject};
 use super::*;
 use crate::{
     action::JumpOut,
@@ -76,7 +77,7 @@ impl Broom {
         {
             return Ok(());
         }
-        if r.controlling
+        if IsMyControlObject(r)
             && (!controlled
                 || !dead
                 || (r.damage.random_value() % 1000) as i32 > level(r, m, 95, 5))
@@ -88,7 +89,7 @@ impl Broom {
         let level_at_hit = level(r, m, 95, 6);
         let duration = level(r, m, 95, 7);
         let jump = if pos[2] > 0 {
-            r.controlling.then(|| jump(|| r.damage.random_value()))
+            IsMyControlObject(r).then(|| jump(|| r.damage.random_value()))
         } else {
             pos[2] = 0;
             None
@@ -97,7 +98,7 @@ impl Broom {
             request: SummonRequest {
                 owner,
                 target: pos,
-                right: r.resources.facing == MovementDirection::Right,
+                right: GetDirection(&r.resources) == MovementDirection::Right,
                 kind: Kind::Monster,
                 index,
                 level: level_at_hit,
@@ -111,7 +112,7 @@ impl Broom {
     /// 观察端的一次出手仅接收本次命中产生的创建。离开该动作时清理未兑现的概率分支。
     pub(super) fn clear_transform(&mut self, r: &CharacterRuntime) {
         self.transformations.before = None;
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             self.transformations.deliveries.clear();
         }
     }
@@ -138,7 +139,7 @@ impl PlayerCharacter {
         let Some(mage) = &mut self.mage else {
             return Ok(());
         };
-        if !self.runtime.controlling {
+        if !IsMyControlObject(&self.runtime) {
             return Ok(());
         }
         let state = &mut mage.broom.transformations;
@@ -235,7 +236,7 @@ impl PlayerCharacter {
         let Some(mage) = &mut self.mage else {
             return Ok(false);
         };
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || self.runtime.hp.dead
             || self.runtime.network_identity != Some(p.source)
             || p.position[2] <= 0

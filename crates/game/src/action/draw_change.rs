@@ -1,4 +1,5 @@
 //! 6C1DE0 的绘制提交门：ANI 可推进，CNChangeStatus 只在真正的前层绘制后安装一次。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::{Candidate, Key};
 use crate::passive_object::{EffectClip, WorldAnimation, GraphicReference, GraphicObject};
 use anyhow::Result;
@@ -27,8 +28,17 @@ impl DrawChanges {
     pub(crate) fn install(&mut self,class:u32,source:Key,target:Key,duration:i32,changes:Vec<ChangeStatus>,clips:&[EffectClip;3],now:i32)->Result<()> {
         self.records.retain(|r|r.class!=class || r.target!=target);
         let mut graphics=Vec::with_capacity(3);
-        for clip in clips {let mut graphic=clip.independent(now,[0;3],true)?;
-            graphic.reference=match target {Key::Character(id)|Key::Monster(id)=>Some(GraphicReference{object:GraphicObject::Network(id),before:false}),_=>None};graphics.push(graphic);}
+        for clip in clips {let mut graphic=clip.CreateDrawOnlyObject(now,[0;3],true)?;
+            let reference = match target {
+                Key::Character(id) | Key::Monster(id) => Some(GraphicReference {
+                    object: GraphicObject::Network(id),
+                    before: false,
+                }),
+                _ => None,
+            };
+            crate::global::animation::AddObjectTarget(&mut graphic, reference);
+            graphics.push(graphic);
+        }
         self.records.push(Record{class,source,target,start:now,duration,changes,gate:DrawGate::default(),graphics:graphics.try_into().ok().unwrap()});
         Ok(())
     }
@@ -39,7 +49,10 @@ impl DrawChanges {
             let target=scene.iter().find(|c|c.key==record.target).unwrap();
             for graphic in &mut record.graphics {graphic.position=[target.position[0],target.position[1],0];graphic.advance(now)?;}
             // 6C1DE0 先绘制起始 ANI，再检查原缓存帧 >1；原前后两步共享一份激活位。
-            record.graphics[0].draw_gate=(record.graphics[0].animation.frame.is_some_and(|f|f>1) && !record.gate.active()).then(||record.gate.clone());
+            record.graphics[0].draw_gate = (GetAnimationFrameIndex(&record.graphics[0].animation)
+                .is_some_and(|f| f > 1)
+                && !record.gate.active())
+            .then(|| record.gate.clone());
         }
         Ok(())
     }

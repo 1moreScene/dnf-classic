@@ -1,4 +1,5 @@
 //! 608A30 / 608950。精灵的雷击与冰柱分别持有独立的主体时钟，特效不参与命中。
+use crate::global::object::GetZPos;
 use super::*;
 use factory::Class;
 
@@ -122,7 +123,7 @@ impl PassiveObject {
                         moving::movement(&ice.falling, self.position(), self.motion.right)?;
                     self.install_particle_motion(ice.falling.clone(), &motion, 0, now)?;
                     self.class_emitted = true;
-                } else if self.position()[2] <= 0 {
+                } else if GetZPos(self) <= 0 {
                     for clip in &ice.shards {
                         effects.push(self.spirit_effect(clip, now)?);
                     }

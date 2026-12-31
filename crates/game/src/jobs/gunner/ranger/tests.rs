@@ -143,8 +143,8 @@ fn gunner_ranger_turning_shot() -> Result<()> {
                     if id == 20 { 2 } else { 0 }
                 );
             }
-            assert!(p.runtime.skills.skills[&5].is_in_cool_time(1));
-            assert!(p.runtime.skills.skills[&20].is_in_cool_time(1));
+            assert!(p.runtime.skills.skills[&5].isInCoolTime(1));
+            assert!(p.runtime.skills.skills[&20].isInCoolTime(1));
             let mut shots = 0;
             for now in (11..2001).step_by(10) {
                 let req = sample(&mut p, &mut keys, now, false, false)?;

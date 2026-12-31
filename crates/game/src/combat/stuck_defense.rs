@@ -1,4 +1,6 @@
 //! 原 4BD0E0 的目标 STUCK 修正，供命中分派共用；不在具体职业内重写闪避计算。
+use crate::global::animation::GetCurrentAnimation;
+use crate::global::object::GetState;
 use crate::numeric::truncate_i32;
 use anyhow::Result;
 
@@ -32,7 +34,7 @@ impl crate::character::runtime::CharacterRuntime {
     pub fn stuck_defense(&self, back: bool) -> Result<f64> {
         let mut value = self.attributes.get("[stuck resistance]")?;
         value.add_base(self.skill_effects.grab_evasion);
-        if super::character_damage::character_counter_state(self.action.state) {
+        if super::character_damage::character_counter_state(GetState(&self.action)) {
             value.add_base(self.attributes.counter_stuck);
         }
         let base = base_modifier(value.base, value.multiplier);
@@ -41,10 +43,11 @@ impl crate::character::runtime::CharacterRuntime {
             rate += self.attributes.back_stuck;
         }
         // 75BC00 在 4BD0E0 返回后才加回避，不放大背击或角色面板数值。
-        if let Some((limit, points))=self.skill_effects.quick_parry
-            && let Some((_,body))=self.resources.motions.current()
-            && body.frame_start_ms.wrapping_add(body.frame_elapsed_ms())<=limit {
-            rate+=points as f32*0.1;
+        if let Some((limit, points)) = self.skill_effects.quick_parry
+            && let Some((_, body)) = GetCurrentAnimation(&self.resources.motions)
+            && body.frame_start_ms.wrapping_add(body.frame_elapsed_ms()) <= limit
+        {
+            rate += points as f32 * 0.1;
         }
         Ok(f64::from(rate))
     }

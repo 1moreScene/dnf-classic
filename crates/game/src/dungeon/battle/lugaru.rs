@@ -1,4 +1,6 @@
 //! CNLugaru、CNBlackLugaru 和 CNWhiteLugaru 的派生 AI，以及独立于普通攻击冷却的施法。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::object::{GetState, IsBoss};
 use super::*;
 
 pub(super) struct White {
@@ -101,9 +103,7 @@ impl Monster {
     /// 85F5D5 按推进后的帧号触发，最后一帧与收招同一轮时也不能丢失目标。
     pub(super) fn white_cast_frame(&mut self, entered: &[usize]) {
         if self.white_casting()
-            && self
-                .animation
-                .frame
+            && GetAnimationFrameIndex(&self.animation)
                 .or_else(|| entered.last().copied())
                 .is_some_and(|f| f >= 6)
         {
@@ -132,7 +132,7 @@ impl Monster {
                 return None;
             }
             if self.team() == m.team()
-                && object_distance(self.position(), m.position()) <= 300
+                && crate::global::motion::GetDistanceObject(self.position(), m.position(), false) <= 300
                 && !(matches!(self.condition, Some([2, _])) && m.identity() == self.identity())
                 && m.hp > 0
                 && m.hp < m.max_hp() / 2
@@ -197,7 +197,7 @@ impl Monster {
                         .chain(party.others.iter().copied())
                         .chain(apcs.iter().map(|a| &a.player))
                         .find(|p| p.runtime.network_identity == Some(id))
-                        .map(|p| p.runtime.action.state.native_code())
+                        .map(|p| GetState(&p.runtime.action).native_code())
                         .or_else(|| {
                             party
                                 .before
@@ -232,7 +232,7 @@ impl Monster {
         if party.controller
             && self.state == State::Sitting
             && self.hp > 0
-            && crate::combat::is_boss(self.info.monster_type)
+            && IsBoss(self.info.monster_type)
             && player.runtime.damage.random_value() % 100 < 50
             && let Some([x, _, _]) = self.enemy_in_rectangle([100, 80], player, party, apcs)
         {

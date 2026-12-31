@@ -1,8 +1,12 @@
 //! 4FA8F0 为技能派生类提供创建参数，附加数据按原 5E0940、4F2E70 和 5C42C0 的宽度写出。
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
 use super::*;
 use crate::{
     action::Key,
-    numeric::truncate_i32,
     passive_object::{ObjectSpawn, StationaryCreation, moving},
 };
 use dnf_protocol::peer::{
@@ -11,12 +15,7 @@ use dnf_protocol::peer::{
 
 /// 43F720 和 BC7400 先插值再截断，百分比和固定伤害的成长换算各自执行。
 pub(super) fn interpolate(low: i32, high: i32, fraction: i32) -> i32 {
-    truncate_i32(crate::random::interpolate_range(
-        low as f32,
-        high as f32,
-        fraction,
-        100,
-    ))
+    GetUniformVelocity(low as f32, high as f32, fraction, 100)
 }
 
 /// 4F2E70 写入原 WORD，保留有符号奖励的低 16 位。
@@ -32,63 +31,60 @@ impl Attacks {
         r: &CharacterRuntime,
         m: &mut SkillModifierChain,
     ) -> Result<(i32, Vec<u8>)> {
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("missing Crusader skill")?;
         let mut data = Vec::new();
         let parameter = match id {
             27 => {
                 for i in 0..5 {
-                    let value = s.static_data(i, Some(m));
+                    let value = GetIntData(s, i, Some(m));
                     word(
                         &mut data,
                         if matches!(i, 1 | 2) { value / 2 } else { value },
                     );
                 }
-                data.extend(s.level_data(1, s.level, Some(m)).to_le_bytes());
-                data.extend(s.fixed_damage(2, Some(m)).to_le_bytes());
-                s.level_data(0, s.level, Some(m))
+                data.extend(GetLevelData(s, 1, s.level, Some(m)).to_le_bytes());
+                data.extend(GetPower(s, 2, Some(m)).to_le_bytes());
+                GetLevelData(s, 0, s.level, Some(m))
             }
             28 => {
-                word(&mut data, s.static_data(1, Some(m)));
-                data.extend(s.level_data(2, s.level, Some(m)).to_le_bytes());
-                data.extend(s.fixed_damage(1, Some(m)).to_le_bytes());
-                word(&mut data, s.static_data(2, Some(m)) / 2);
-                data.extend((s.static_data(3, Some(m)) as f32 * 0.1).to_le_bytes());
-                data.extend((s.level_data(3, s.level, Some(m)) as f32).to_le_bytes());
-                data.extend(s.level_data(4, s.level, Some(m)).to_le_bytes());
-                s.fixed_damage(0, Some(m))
+                word(&mut data, GetIntData(s, 1, Some(m)));
+                data.extend(GetLevelData(s, 2, s.level, Some(m)).to_le_bytes());
+                data.extend(GetPower(s, 1, Some(m)).to_le_bytes());
+                word(&mut data, GetIntData(s, 2, Some(m)) / 2);
+                data.extend((GetIntData(s, 3, Some(m)) as f32 * 0.1).to_le_bytes());
+                data.extend((GetLevelData(s, 3, s.level, Some(m)) as f32).to_le_bytes());
+                data.extend(GetLevelData(s, 4, s.level, Some(m)).to_le_bytes());
+                GetPower(s, 0, Some(m))
             }
             73 => {
                 let full = i32::from(self.fraction >= 100);
                 let percent = interpolate(
-                    s.attack_percent(0, Some(m)),
-                    s.attack_percent(2, Some(m)),
+                    GetAttackBonusRate(s, 0, Some(m)),
+                    GetAttackBonusRate(s, 2, Some(m)),
                     self.fraction,
                 );
                 let damage = interpolate(
-                    s.fixed_damage(1, Some(m)),
-                    s.fixed_damage(3, Some(m)),
+                    GetPower(s, 1, Some(m)),
+                    GetPower(s, 3, Some(m)),
                     self.fraction,
                 );
                 let (bonus, normalized) = basic::skill_damage_parts(percent, damage)?;
                 data.push(self.fraction as u8);
                 word(&mut data, bonus);
                 data.extend(normalized.to_le_bytes());
-                data.extend(s.static_data(4 + full, Some(m)).to_le_bytes());
-                s.static_data(2 + full, Some(m))
+                data.extend(GetIntData(s, 4 + full, Some(m)).to_le_bytes());
+                GetIntData(s, 2 + full, Some(m))
             }
-            74 => s.fixed_damage(1, Some(m)),
+            74 => GetPower(s, 1, Some(m)),
             81 => {
                 for i in 0..3 {
-                    word(&mut data, s.static_data(i, Some(m)));
+                    word(&mut data, GetIntData(s, i, Some(m)));
                 }
-                data.extend(s.fixed_damage(1, Some(m)).to_le_bytes());
-                data.extend(s.fixed_damage(2, Some(m)).to_le_bytes());
-                s.fixed_damage(0, Some(m))
+                data.extend(GetPower(s, 1, Some(m)).to_le_bytes());
+                data.extend(GetPower(s, 2, Some(m)).to_le_bytes());
+                GetPower(s, 0, Some(m))
             }
             _ => anyhow::bail!("unknown Crusader skill"),
         };
@@ -107,7 +103,7 @@ impl Attacks {
         };
         let [px, y, pz] = r.position();
         [
-            px + if r.resources.facing == MovementDirection::Right {
+            px + if GetDirection(&r.resources) == MovementDirection::Right {
                 x
             } else {
                 -x
@@ -125,7 +121,7 @@ impl Attacks {
         w: &mut ObjectWorld,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        if !r.controlling || self.emitted {
+        if !IsMyControlObject(r) || self.emitted {
             return Ok(());
         }
         let t = &self.templates[&id];
@@ -133,7 +129,7 @@ impl Attacks {
             return Ok(());
         }
         let pos = self.origin(id, r);
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         self.create(id, r, w, m, pos, right, None)?;
         Ok(())
     }
@@ -167,7 +163,7 @@ impl Attacks {
         let uid = if id == 73 {
             let doc = t.motion.clone().context("missing spear PTL")?;
             let movement = moving::movement(&doc, position, right)?;
-            let uid = w.spawn_registered(
+            let uid = crate::global::projectile::AddObject(w,
                 source,
                 Some(doc),
                 moving::initial_motion(&movement, now),
@@ -241,11 +237,11 @@ impl Attacks {
         data: &[u8],
     ) -> Result<bool> {
         if self.emitted
-            || r.controlling
+            || IsMyControlObject(r)
             || r.hp.dead
             || owner.is_none()
             || owner != r.network_identity
-            || !r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+            || GetSkillLevel(&r.skills, id) <= 0
         {
             return Ok(false);
         }
@@ -263,7 +259,7 @@ impl Attacks {
             }
         } else if !BODY
             .iter()
-            .any(|&(skill, state)| id == skill && r.action.state.job::<State>() == Some(state))
+            .any(|&(skill, state)| id == skill && GetState(&r.action).job::<State>() == Some(state))
             || id == 73 && self.phase != 2
         {
             return Ok(false);

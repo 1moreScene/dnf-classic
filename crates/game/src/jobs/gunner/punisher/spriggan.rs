@@ -1,4 +1,9 @@
 //! 71CC3E、70E400 的女枪手滑行、后跳与逐发反冲。速度来自同一份 Gunner.sd。
+use crate::global::animation::{
+    GetAnimationFrameIndex, GetCurrentAnimation, GetCustomAni, GetFrameStartTime,
+};
+use crate::global::motion::{GetOppositeDirection, IsMovablePosCollisionObject, SetZVelocity};
+use crate::global::object::GetDirection;
 use super::*;
 use crate::{
     character::{
@@ -39,14 +44,14 @@ impl Spriggan {
     /// 70DBFC 在试探段向前减速，达到零速度时停止加速。
     pub(super) fn slide(&self, r: &mut CharacterRuntime) -> Result<()> {
         basic::decelerate(r, 0, self.slide_velocity, self.slide_acceleration)?;
-        basic::directions(r, [r.resources.facing, MovementDirection::Stopped])
+        basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])
     }
 
     /// 5D46D4…5D473C 只有尚处于额外动作 12 时才保存锚点。退跳时受体留在原地。
     pub(super) fn bind(&mut self, r: &CharacterRuntime) {
         let [x, y, _] = r.position();
         self.anchor = [
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 60
             } else {
                 -60
@@ -61,9 +66,9 @@ impl Spriggan {
     /// 5D4D80…5D4EA3 按主体换帧锁定一次受体姿势。第 2 帧晚于起点 70 毫秒才首次被看到时跳过着地帧。
     pub(super) fn grab_frame(&self, r: &CharacterRuntime) -> Option<GrabFrame> {
         let motions = &r.resources.motions;
-        let (body, clock) = motions.current()?;
-        let frame = if Some(body) == motions.body_motion(ActionMotion::Extra, 13) {
-            clock.frame? as i32
+        let (body, clock) = GetCurrentAnimation(motions)?;
+        let frame = if Some(body) == GetCustomAni(motions, 13) {
+            GetAnimationFrameIndex(clock)? as i32
         } else {
             -1
         };
@@ -84,7 +89,7 @@ impl Spriggan {
     /// 71CC8D 换主体，不重入状态 22，不清除绑定关系。
     pub(super) fn jump(&self, r: &mut CharacterRuntime, gun: &Gunner) -> Result<()> {
         basic::select_extra_motion(r, 13)?;
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0, 0],
             [1000, gun.draw_rate(r)],
             [1.; 2],
@@ -107,7 +112,7 @@ impl Spriggan {
         };
         let [x, y, _] = r.position();
         let check = [
-            x + if r.resources.facing == MovementDirection::Right {
+            x + if GetDirection(&r.resources) == MovementDirection::Right {
                 3
             } else {
                 -3
@@ -120,7 +125,8 @@ impl Spriggan {
             .iter()
             .filter_map(PassiveObjectCollision::from_instance)
             .collect::<Vec<_>>();
-        let free = map.can_place_character(
+        let free = IsMovablePosCollisionObject(
+            map,
             &CollisionFootprint {
                 position: check,
                 ..r.collision_footprint()
@@ -134,7 +140,7 @@ impl Spriggan {
     /// 70E400 在 PTL 和烟尘发出后才前移并降低高度，受阻时两轴都不改。
     pub(super) fn shoot(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         let [x, y, z] = r.position();
-        let next = x + if r.resources.facing == MovementDirection::Right {
+        let next = x + if GetDirection(&r.resources) == MovementDirection::Right {
             3
         } else {
             -3
@@ -149,19 +155,16 @@ impl Spriggan {
 
     /// 71CCE3、70E4C6 使用变速后的 AD6F00 帧差，同速向后和向上。首次由速度零点截断，逐发指定截止时间。
     fn recoil(r: &mut CharacterRuntime, speed: i32, firing: bool) -> Result<()> {
-        let (_, clock) = r
-            .resources
-            .motions
-            .current()
-            .context("missing Spriggan body")?;
+        let (_, clock) =
+            GetCurrentAnimation(&r.resources.motions).context("missing Spriggan body")?;
         let duration = if firing {
-            clock.frame_time_ms(3) - clock.frame_time_ms(2)
+            GetFrameStartTime(clock, 3) - GetFrameStartTime(clock, 2)
         } else {
-            clock.frame_time_ms(1)
+            GetFrameStartTime(clock, 1)
         };
         ensure!(duration > 0, "empty Spriggan recoil frame");
         let acceleration = speed.wrapping_mul(-1000) / duration;
-        r.movement.set_axis_parameters(
+        r.movement.SetStaticMoveInfo(
             0,
             MovementAxisControl {
                 parameters: MovementAxisParameters {
@@ -176,10 +179,13 @@ impl Spriggan {
         )?;
         basic::directions(
             r,
-            [r.resources.facing.opposite(), MovementDirection::Stopped],
+            [
+                GetOppositeDirection(GetDirection(&r.resources)),
+                MovementDirection::Stopped,
+            ],
         )?;
-        r.physics.set_velocity(2, speed as f32)?;
-        r.action.set_gravity(
+        SetZVelocity(&mut r.physics, speed as f32)?;
+        r.action.SetZAccel(
             GravityMode::Explicit,
             acceleration,
             &mut r.physics,
@@ -197,8 +203,8 @@ impl Spriggan {
 
     /// 70E631 末发后从静止下落，721D0E 等待实际落地再申请站立。
     pub(super) fn descend(&self, r: &mut CharacterRuntime) -> Result<()> {
-        r.physics.set_velocity(2, 0.)?;
-        r.action.set_gravity(
+        SetZVelocity(&mut r.physics, 0.)?;
+        r.action.SetZAccel(
             GravityMode::Explicit,
             self.gravity,
             &mut r.physics,

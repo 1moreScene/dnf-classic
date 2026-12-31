@@ -1,4 +1,7 @@
 //! 4FED50、4FAF50、944433 的地图物件目标。攻击端记录历史，目标控制端封送耐久状态。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::attack::{AddHitObject, GetCurrentAttackBonusRate};
+use crate::global::object::{GetDirection, GetXPos, GetYPos, IsMyControlObject};
 use super::*;
 use crate::{
     action::Key,
@@ -82,7 +85,7 @@ impl Pair<'_> {
     /// 历史以网络域和行号为键，同一 OBJ 模板的两份实例不相互抑制。
     fn history_key(&self) -> u32 {
         let [net, row] = self.target.local_identity();
-        (u32::from(net) << 16) | u32::from(row)
+        crate::global::network::GetObjectId([net, row])
     }
     /// 碰撞归属只在查询中使用。普通命中直接写入实例历史，避免为每对物件复制整张表。
     fn query(&mut self, histories: &mut CollisionHitHistories) -> Result<Option<CollisionBox>> {
@@ -119,7 +122,7 @@ impl Pair<'_> {
             Origin::Player(player, _) => &mut player.runtime.damage,
             Origin::Device(_, runtime) => &mut runtime.damage,
         };
-        let packet = hit::collision_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             damage,
             attacker,
             self.target.local_identity(),
@@ -168,7 +171,7 @@ impl Pair<'_> {
         }
         let key = self.history_key();
         let recorded = match &mut self.origin {
-            Origin::Player(player, None) => player.runtime.resources.motions.hit_history.objects.insert(key),
+            Origin::Player(player, None) => AddHitObject(&mut player.runtime.resources.motions.hit_history, key),
             Origin::Player(player, Some(i)) => {
                 let o = &mut player.objects.instances[*i];
                 if o.native_contact_only() && !o.native_controls() && !o.accept_temporary_contact(packet) {
@@ -176,9 +179,9 @@ impl Pair<'_> {
                 }
                 // 同一批次可以含有多个周期的 13h，控制席判交和普通单次接触仍走原历史。
                 o.receive_series_contact(key, packet)
-                    .unwrap_or_else(|| o.with_collision_history_mut(|h| h.objects.insert(key)))
+                    .unwrap_or_else(|| o.with_collision_history_mut(|h| AddHitObject(h, key)))
             }
-            Origin::Device(o, _) => o.history.objects.insert(key),
+            Origin::Device(o, _) => AddHitObject(&mut o.history, key),
         };
         if !recorded {
             return Ok(false);
@@ -224,7 +227,12 @@ impl Pair<'_> {
         let o = &mut player.objects.instances[child];
         if !target.dead && let Some((point, _)) = o.take_single_contact(id) {
             // 非活动目标不抽取 STUCK，原接触框和本次种子交给两席相同的六个回调。
-            let packet = hit::collision_packet(&mut player.runtime.damage, o.local_identity(), id, point, false);
+            let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+                &mut player.runtime.damage,
+                o.local_identity(),
+                id,
+                point,
+            );
             let mut pair = Pair {
                 origin: Origin::Player(player, Some(child)),
                 target, rules, seed: 0, stop: false,
@@ -259,7 +267,7 @@ impl Pair<'_> {
                 [0; 4],
             ),
         };
-        let x = self.target.position()[0];
+        let x = GetXPos(self.target);
         let direction = self
             .source()
             .map_or_else(|| r.hit_direction_at(x), |o| o.direction(x));
@@ -276,7 +284,7 @@ impl Pair<'_> {
         let mut adjusted;
         let attack = if bonus != 0 {
             adjusted = attack.clone();
-            adjusted.damage_bonus = adjusted.damage_bonus.wrapping_add(bonus);
+            adjusted.damage_bonus = GetCurrentAttackBonusRate(&adjusted).wrapping_add(bonus);
             &adjusted
         } else { attack };
         self.target.map_hit_damage(
@@ -337,12 +345,12 @@ impl Monster {
     ) -> Result<bool> {
         let State::Attack(slot) = self.state else { return Ok(false) };
         let [network, row] = packet.target;
-        let key = (u32::from(network) << 16) | u32::from(row);
+        let key = crate::global::network::GetObjectId([network, row]);
         if !target.damage_box_enabled || self.grass_history.objects.contains(&key) {
             return Ok(false);
         }
         let Some(attack) = self.attack_skill(&self.data.skills,slot).active_attack(
-            self.attack_body(), self.act_movement.as_deref(), self.animation.frame.unwrap_or_default(),
+            self.attack_body(), self.act_movement.as_deref(), GetAnimationFrameIndex(&self.animation).unwrap_or_default(),
         ) else { return Ok(false) };
         target.trigger_contact(attack.can_combo(), attack.elemental_properties.contains(&0),
             attack.hit_attack_type == 1, now)?;
@@ -350,15 +358,19 @@ impl Monster {
             && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0)
         {
             let direction = HitDirectionContext {
-                hit_direction: attack.hit_direction, attacker_flags: MONSTER,
-                attacker_x: self.position()[0], target_x: target.position()[0],
-                attacker_facing: facing(self.right), attacker_horizontal_motion: 0,
-            }.direction();
+                hit_direction: attack.hit_direction,
+                attacker_flags: MONSTER,
+                attacker_x: self.position()[0],
+                target_x: GetXPos(target),
+                attacker_facing: facing(self.right),
+                attacker_horizontal_motion: 0,
+            }
+            .direction();
             let attack = self.display().enchanted(attack, false);
             target.map_hit_damage(&attack, self.attack_values(), direction, rules,
                 crate::combat::hit_receive::hit_receive_seed(packet) as u32, room_seed, [0; 4])?
         } else { 0 };
-        self.grass_history.objects.insert(key);
+        AddHitObject(&mut self.grass_history, key);
         target.damage_contact_from(Some((Key::Monster(self.identity()), self.identity())), amount,
             hit_contact(packet).origin.map(|v| v as i32), false, now)?;
         Ok(true)
@@ -401,10 +413,10 @@ impl HitReceiveEnvironment for Pair<'_> {
         {
             let blocked = callback == HitCallback::Attacker && player.body_checks_defense()
                 && self.target.native_defense_response(&player.runtime.resources.motions.attack).damage_percent <= 0;
-            player.body_hit_callback(callback,self.target.local_identity(),self.target.position(),*contact,stuck || blocked,self.target.body_controller(),self.target.locally_controlled())?;
+            player.body_hit_callback(callback,self.target.local_identity(),self.target.position(),*contact,stuck || blocked,self.target.body_controller(),self.target.isMyControlObject())?;
             player.hit_notification(callback, stuck)?;
             if callback == HitCallback::Attacker {
-                player.attack_contact_point(*contact, self.target.position()[1])?;
+                player.attack_contact_point(*contact, GetYPos(self.target))?;
                 if player.brawler_striking(){
                     let accepts=self.target.accepts_object_damage_callback(&player.runtime.resources.motions.attack);
                     player.brawler_contact(*contact,stuck,i32::from(accepts),None)?;
@@ -466,9 +478,9 @@ impl HitReceiveEnvironment for Pair<'_> {
                 let now = self.runtime().resources.now_ms;
                 let source_x = self
                     .source()
-                    .map_or_else(|| self.runtime().position()[0], |o| o.position()[0]);
+                    .map_or_else(|| GetXPos(self.runtime()), |o| GetXPos(o));
                 let owner_x = match &self.origin {
-                    Origin::Player(player, _) => player.runtime.position()[0],
+                    Origin::Player(player, _) => GetXPos(&player.runtime),
                     Origin::Device(..) => source_x,
                 };
                 let attack = self.attack().context("missing attack")?;
@@ -530,12 +542,12 @@ impl HitEnvironment for Pair<'_> {
     /// 51D914 由目标的控制端检查独立机关。
     fn is_controlled(&mut self, id: u32) -> Result<bool> {
         Ok(match &self.origin {
-            Origin::Player(player, _) => player.runtime.controlling,
+            Origin::Player(player, _) => IsMyControlObject(&player.runtime),
             Origin::Device(o, _) => {
                 if id == 1 {
-                    o.locally_controlled()
+                    o.isMyControlObject()
                 } else {
-                    self.target.locally_controlled()
+                    self.target.isMyControlObject()
                 }
             }
         })
@@ -588,7 +600,7 @@ impl HitEnvironment for Pair<'_> {
                 (
                     body.as_slice(),
                     r.position(),
-                    r.resources.facing == MovementDirection::Right,
+                    GetDirection(&r.resources) == MovementDirection::Right,
                 )
             }
         };
@@ -630,7 +642,7 @@ fn cut_grass(
             continue;
         }
         let [net, row] = target.local_identity();
-        let key = (u32::from(net) << 16) | u32::from(row);
+        let key = crate::global::network::GetObjectId([net, row]);
         if !history.objects.contains(&key)
             && intersect_animation_boxes(
                 boxes,
@@ -643,7 +655,7 @@ fn cut_grass(
             .is_some()
         {
             target.cut_grass(now)?;
-            history.objects.insert(key);
+            AddHitObject(history, key);
         }
     }
     Ok(())
@@ -688,6 +700,7 @@ fn character_grass(world: &mut ObjectWorld, player: &mut PlayerCharacter) -> Res
     let mut active = false;
     if !r.hp.dead && r.attack_enabled {
         let position = r.position();
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let m = &mut r.resources.motions;
         let boxes = m.current_attack_boxes();
         active = !boxes.is_empty();
@@ -697,7 +710,7 @@ fn character_grass(world: &mut ObjectWorld, player: &mut PlayerCharacter) -> Res
             m.attack.blood,
             &boxes,
             position,
-            r.resources.facing == MovementDirection::Right,
+            right,
             now,
         )?;
     }
@@ -713,7 +726,7 @@ impl Battle {
         for m in &mut self.monsters {
             if m.hp > 0
                 && let State::Attack(i) = m.state
-                && let Some(frame) = m.animation.frame
+                && let Some(frame) = GetAnimationFrameIndex(&m.animation)
                 && let Some(attack) = m.attack_skill(&m.data.skills,i).active_attack(
                     m.changed_motion
                         .as_deref()
@@ -750,7 +763,7 @@ impl Battle {
         if world.instances.is_empty() || !character_grass(world, player)? {
             return Ok(());
         }
-        if !player.runtime.controlling || player.runtime.hp.dead {
+        if !IsMyControlObject(&player.runtime) || player.runtime.hp.dead {
             world.collect_outputs();
             return Ok(());
         }
@@ -807,7 +820,7 @@ impl Battle {
             {
                 for target in &mut owner.objects.instances {
                     if source.dead { break; }
-                    if !target.locally_controlled() || target.damage_boxes().is_empty()
+                    if !target.isMyControlObject() || target.damage_boxes().is_empty()
                         || (network && target.peer_id.is_none()) { continue; }
                     Pair {
                         origin: Origin::Device(source, &mut owner.runtime),
@@ -832,7 +845,7 @@ impl Battle {
             .filter(|a| a.master == Some(sender) && !a.acknowledged).map(|a| &mut a.player))
         {
             if let Some(target) = owner.objects.instances.iter_mut()
-                .find(|o| o.peer_id == Some(p.target) && !o.locally_controlled())
+                .find(|o| o.peer_id == Some(p.target) && !o.isMyControlObject())
             {
                 return Pair {
                     origin: Origin::Device(source, &mut owner.runtime),
@@ -844,8 +857,14 @@ impl Battle {
     }
 
     /// 6CA5E0 抓取触手与有耐久的怪物物件共用当前帧的 DAMAGE BOX 和命中历史。
-    pub(super) fn attack_grabbing_legs(&mut self,player:&mut PlayerCharacter,network:bool) -> Result<()> {
-        if !player.runtime.controlling || player.runtime.hp.dead { return Ok(()); }
+    pub(super) fn attack_grabbing_legs(
+        &mut self,
+        player: &mut PlayerCharacter,
+        network: bool,
+    ) -> Result<()> {
+        if !IsMyControlObject(&player.runtime) || player.runtime.hp.dead {
+            return Ok(());
+        }
         let start = self.hits.len();
         for m in &mut self.monsters {
             if !m.objects.instances.is_empty() {

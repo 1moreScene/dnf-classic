@@ -67,7 +67,7 @@ fn noirpera_vapor_player_attack_geometry() -> Result<()> {
             .motions
             .body_motion(ActionMotion::NormalAttack, 0)
             .context("missing normal attack")?;
-        r.resources.motions.select_body(Some(body))?;
+        r.resources.motions.setCurrentAnimation(Some(body))?;
         let blade = dnf_pvf::ani::Animation::parse_for_playback(
             &pvf.read("equipment/character/swordman/weapon/katana/katanac/attack1.ani")?,
         )?;
@@ -75,7 +75,7 @@ fn noirpera_vapor_player_attack_geometry() -> Result<()> {
         for (frame, timing) in clip
             .frames
             .iter_mut()
-            .zip(&r.resources.motions.current().unwrap().1.clip.frames)
+            .zip(&r.resources.motions.getCurrentAnimation().unwrap().1.clip.frames)
         {
             frame.delay_ms = timing.delay_ms;
         }
@@ -117,7 +117,7 @@ fn noirpera_vapor_player_attack_geometry() -> Result<()> {
         let [tx, ty, _, tw, td, _] = object.damage_boxes()[0];
         let motions = &mut p.runtime.resources.motions;
         let mut found = false;
-        for i in 0..motions.current().unwrap().1.clip.frames.len() {
+        for i in 0..motions.getCurrentAnimation().unwrap().1.clip.frames.len() {
             motions.seek_frame(i.try_into()?, 0)?;
             motions.advance(0)?;
             if let Some([x, y, _, w, d, _]) = motions.current_attack_boxes().first().copied() {

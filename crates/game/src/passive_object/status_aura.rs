@@ -80,3 +80,27 @@ impl PassiveObject {
         if self.dead {self.advance_status_aura(self.last);}
     }
 }
+
+impl ObjectWorld {
+    /// 范围模块和绑定受体两类来源都需要房间成员表。绑定来源只遍历一次。
+    pub(crate) fn has_object_auras(&self) -> bool {
+        self.object_auras().next().is_some()
+            || self.instances.iter().any(|o| {
+                !o.dead && (o.rasa_binding().is_some() || o.c4_target().is_some())
+            })
+    }
+
+    /// 范围扫描之后按实际对象顺序投影受体属性，再合并疫病附着的同源变化。
+    pub(crate) fn collect_target_changes(
+        &self,
+        actors: &[AuraActor],
+        out: &mut Vec<(Identity, dnf_pvf::equipment::ChangeStatus)>,
+        skills: &mut crate::character::equipment_effects::AuraChanges,
+    ) {
+        for object in &self.instances {
+            object.c4_changes(actors, out, skills);
+            object.collect_hyunmoo_defense(out, skills);
+        }
+        self.collect_rasa(out, skills);
+    }
+}

@@ -1,4 +1,5 @@
 //! 629670、62F570 通过地图实例召唤普通怪物。独立于破坏时释放的 MAP 箱内怪物。
+use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use dnf_protocol::peer::{MAP_OBJECT_NETWORK, SummonMonster, SummonPacket};
 
@@ -64,7 +65,7 @@ impl PassiveObject {
         let frame = self
             .animation
             .as_ref()
-            .and_then(|a| a.frame)
+            .and_then(|a| GetAnimationFrameIndex(a))
             .unwrap_or_default();
         if frame >= 6 && !self.stage.summons.cracked {
             self.stage.summons.cracked = true;

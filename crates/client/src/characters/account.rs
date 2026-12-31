@@ -1,4 +1,5 @@
 //! 登录与显式注册入口。页面只持有账号名，密码仅在当前编辑框与提交线程中使用。
+use crate::global::window::SetEnableControl;
 use super::{
     Assets, CharacterFlow, Control, EditBox, EditSkin, Font, Modal, Network, P, Page, Response,
     Scene, YELLOW, layout,
@@ -164,7 +165,7 @@ impl CharacterFlow {
             )?;
             scene.set_edit_scrollable(id)?;
             scene.set_text(id, if row == 0 { &self.account } else { "" }, font)?;
-            scene.set_disabled(id, disabled)?;
+            SetEnableControl(scene, id, !(disabled))?;
         }
         let buttons = if register {
             [("register", "注册"), ("back-login", "返回")]
@@ -184,7 +185,7 @@ impl CharacterFlow {
             if register && i == 1 {
                 scene.set_button_audio(id, "CLICK_BUTTON3", None)?;
             }
-            scene.set_disabled(id, disabled)?;
+            SetEnableControl(scene, id, !(disabled))?;
         }
         if !cfg!(any(target_os = "ios", target_env = "ohos")) && !disabled && self.state.modal.is_none() {
             let name = if account::validate_name(&self.account).is_err() {

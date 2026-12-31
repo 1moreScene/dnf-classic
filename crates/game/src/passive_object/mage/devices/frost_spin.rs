@@ -80,7 +80,7 @@ fn witch_devices_frost_spin_once() -> Result<()> {
                 for mode in 0..5 {
                     let mut w = ObjectWorld::default();
                     w.install_scene(owner, remote, [].into());
-                    w.spawn_registered(
+                    crate::global::projectile::AddObject(&mut w,
                         ObjectSpawn {
                             definition: template.clone(),
                             level: pkt.parameter,

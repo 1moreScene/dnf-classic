@@ -1,4 +1,6 @@
 //! CNGraspHandOfAnger 的第二击和 CNRisingArea 的附层。对象的第一次碰撞沿用公共 ATK。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::attack::SetCurrentAttackPower;
 use super::*;
 use crate::{attack::AttackActiveStatus, character::active_status::ActiveStatus};
 
@@ -36,7 +38,7 @@ impl PassiveObject {
         if self
             .animation
             .as_ref()
-            .and_then(|clock| clock.frame)
+            .and_then(|clock| GetAnimationFrameIndex(clock))
             .is_some_and(|frame| frame >= 5)
             && let Some(grasp) = self.additional.grasp.take()
         {
@@ -45,7 +47,7 @@ impl PassiveObject {
                 .attack
                 .as_mut()
                 .context("missing GraspHandOfAnger ATK")?;
-            attack.damage = grasp.damage as f32 * self.fixed_damage_scale;
+            SetCurrentAttackPower(attack, grasp.damage as f32 * self.fixed_damage_scale);
             if let Some(slot) = attack.active_status.iter_mut().find(|s| s.status == 18) {
                 *slot = grasp.hold;
             }

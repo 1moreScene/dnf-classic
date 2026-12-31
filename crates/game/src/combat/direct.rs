@@ -192,7 +192,7 @@ mod tests {
     #[test]
     fn direct_dispatch_lifetime() {
         let source = Arc::new(DirectContacts::default());
-        let bounds = CollisionBox::from_bounds([1, 2, 3, 0, 0, 0]);
+        let bounds = crate::global::attack::GetBoundRect(1, 2, 3);
         let target = [0x211, 7];
         let a = source.add(target, bounds, [false, true]);
         let b = source.add(target, bounds, [false, true]);

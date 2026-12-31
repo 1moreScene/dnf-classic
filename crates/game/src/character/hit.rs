@@ -1,4 +1,8 @@
 //! 普通直接攻击的公共受击消费者；六个接收通知调用到此处时才计算伤害和请求扣血。
+use crate::global::animation::GetCurrentAnimation;
+use crate::global::attack::SetCurrentAttackeDamageAct;
+use crate::global::motion::GetVelocity;
+use crate::global::object::{GetDirection, GetXPos, IsMyControlObject};
 use super::{movement::MovementDirection, runtime::CharacterRuntime, state::CharacterState};
 use crate::{
     attack::AttackInfo,
@@ -9,19 +13,20 @@ use anyhow::Result;
 impl CharacterRuntime {
     /// 站位、朝向及自动方向读取同一物理实例，公共背击和受击请求共用该结果。
     pub fn hit_direction_to(&self, target: &Self) -> MovementDirection {
-        self.hit_direction_at(target.position()[0])
+        self.hit_direction_at(GetXPos(target))
     }
     /// 4F8B90 的普通目标只需提供世界 X 坐标，怪物和角色共享方向判定。
     pub(crate) fn hit_direction_at(&self, target_x: i32) -> MovementDirection {
         HitDirectionContext {
             hit_direction: self.resources.motions.attack.hit_direction,
             attacker_flags: self.queue.object_flags,
-            attacker_x: self.position()[0],
+            attacker_x: GetXPos(self),
             target_x,
-            attacker_facing: self.resources.facing,
-            attacker_horizontal_motion: crate::numeric::truncate_i32(f64::from(
-                self.physics.axes[0].velocity,
-            )),
+            attacker_facing: GetDirection(&self.resources),
+            attacker_horizontal_motion: crate::numeric::truncate_i32(f64::from(GetVelocity(
+                &self.physics,
+                0,
+            ))),
         }
         .direction()
     }
@@ -48,8 +53,8 @@ impl CharacterRuntime {
     }
     /// 原控制权、主体与帧类别门先于属性封送和系统随机抽取。
     pub fn can_calculate_hit_damage(&self) -> bool {
-        self.controlling
-            && self.resources.motions.current().is_some()
+        IsMyControlObject(self)
+            && GetCurrentAnimation(&self.resources.motions).is_some()
             && matches!(self.hit_damage_type(), 0 | 1)
     }
     /// 4C1CB4 先分流 burn 和 mana burn，直接扣血分支才复位同步计时。
@@ -98,7 +103,7 @@ impl CharacterRuntime {
                 self.request_hp(self.hp.value.wrapping_add(delta), false)?;
             } else {
                 env.dead = self.hp.dead;
-                mp.request(mp.value.wrapping_add(delta), false, env)?;
+                mp.sendSetMpPacket(mp.value.wrapping_add(delta), false, env)?;
             }
         }
         self.damage
@@ -127,8 +132,10 @@ impl CharacterRuntime {
             && self.common_skills.resist(self.resources.statuses.room_seed)
         {
             self.common_skills.armor_hits.push((
-                self.resources.now_ms, self.position(),
-                self.resources.facing == MovementDirection::Right, self.height,
+                self.resources.now_ms,
+                self.position(),
+                GetDirection(&self.resources) == MovementDirection::Right,
+                self.height,
             ));
             reaction_type = 1;
         }
@@ -148,7 +155,7 @@ impl CharacterRuntime {
     ) -> Result<Option<CharacterState>> {
         if self.hp.dead && attack.damage_reaction != 0 {
             let mut fatal = attack.clone();
-            fatal.damage_reaction = 2;
+            SetCurrentAttackeDamageAct(&mut fatal, 2);
             self.request_living_hit(&fatal, direction, attacker_rigidity, counter)
         } else {
             self.request_living_hit(attack, direction, attacker_rigidity, counter)

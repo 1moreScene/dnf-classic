@@ -38,7 +38,8 @@ fn fighter_striker_party_wave() -> Result<()> {
     }
     let target = guest.monsters[0].identity();
     let bounds = CollisionBox::from_bounds([pos[0] - 5, pos[1] - 4, pos[2] + 20, 10, 8, 8]);
-    let hit = super::super::super::hit::contact_packet(&mut source, owner, target, bounds, false);
+    let hit =
+        crate::global::network::SendHitObjectPacketWithNoStuck(&mut source, owner, target, bounds);
     assert!(guest.monsters[0].receive_attack(
         &mut source,
         &hit,

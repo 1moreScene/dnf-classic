@@ -1,4 +1,6 @@
 //! CNMage 的装置派生类。15h 只携带构造值与各类的附加数据，主附动画按实例计时。
+use crate::global::attack::{AddHitObject, SetCurrentAttackPower};
+use crate::global::skill::{GetPower, GetSkill};
 use super::*;
 use crate::{attack::AttackActiveStatus, character::equipment_effects::object_in_range};
 mod collider;
@@ -196,7 +198,7 @@ impl DeviceDefinition {
         let fire = if matches!(index, 23062 | 23063 | 23065 | 23067) {
             (1..=4)
                 .map(|i| {
-                    crate::particle_scene::GraphicSource::load(
+                    crate::global::particle::CreateParticleCreater(
                         a,
                         &format!("passiveobject/common/particle/fireexplosionparticle{i}.ptl"),
                     )
@@ -330,12 +332,8 @@ impl PassiveObject {
             23047 => {
                 let scale = i32::from(b.u16()?);
                 s.radius = 200 * scale / 100;
-                let skill = source
-                    .skills
-                    .skills
-                    .get(&103)
-                    .context("missing anti gravity")?;
-                damage = skill.fixed_damage(s.grade, Some(m));
+                let skill = GetSkill(&source.skills, 103).context("missing anti gravity")?;
+                damage = GetPower(skill, s.grade, Some(m));
                 if s.grade == 2 {
                     self.attack
                         .as_mut()
@@ -400,9 +398,9 @@ impl PassiveObject {
                 self.machine_layer(&d, 0, -1, now)?;
                 let speed = source.movement.animation_rate as f32 * 0.1;
                 if let Some(a) = &mut self.animation {
-                    a.change_speed(speed, now)?;
+                    a.setSpeedRate(speed, now)?;
                 }
-                self.attached[0].clock.change_speed(speed, now)?;
+                self.attached[0].clock.setSpeedRate(speed, now)?;
             }
             23058 => {
                 s.grade = i32::from(b.u8()?);
@@ -471,7 +469,7 @@ impl PassiveObject {
         }
         b.finish()?;
         if let Some(attack) = &mut self.attack {
-            attack.damage = damage as f32;
+            SetCurrentAttackPower(attack, damage as f32);
         }
         if s.max_hp.is_some() {
             self.hp = s.max_hp;
@@ -532,12 +530,10 @@ impl PassiveObject {
         self.device_contact([target_x, y, z])
             && crate::combat::hit_dispatch::quantize_hit_contact(self.gravity_point(target_x))
                 == (p.contact_x_bits, p.contact_remaining)
-            && self
-                .history
-                .objects
-                .insert(crate::combat::hit_history::HitHistory::party_target(
-                    p.target,
-                ))
+            && AddHitObject(
+                &mut self.history,
+                crate::combat::hit_history::HitHistory::party_target(p.target),
+            )
     }
 
     /// 687FB0 初次范围直击。电圈的 693890 只筛选新受体，不能在这里重复碰撞。
@@ -675,7 +671,7 @@ impl PassiveObject {
         };
         for a in &mut self.attached {
             if [17, 19].into_iter().any(|i| a.path == d.etc[i].path) {
-                a.clock.change_speed(speed, now)?;
+                a.clock.setSpeedRate(speed, now)?;
             }
         }
         Ok(())
@@ -764,10 +760,10 @@ impl PassiveObject {
         let ratio = |a, b| crate::random::interpolate_range(a, b, i32::from(percent), 100);
         let interval =
             crate::numeric::truncate_i32(ratio(d.interval[0] as f32, d.interval[1] as f32));
-        timer.configure(interval, -1, false, true);
+        timer.setParameter(interval, -1, false, true);
         if self.definition.index == 23065 {
             for layer in &mut self.attached {
-                layer.clock.change_speed(ratio(300., 400.) as f32, now)?;
+                layer.clock.setSpeedRate(ratio(300., 400.) as f32, now)?;
             }
         }
         Ok(true)

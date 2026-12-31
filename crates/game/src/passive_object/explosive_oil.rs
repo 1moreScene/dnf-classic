@@ -1,4 +1,5 @@
 //! CNExplosiveOil、CNOlreksExplosiveOil、CNBentinckExplosiveOil 共用 6B8340、6B83A0 和 6B7FC0。
+use crate::global::animation::IsEnd;
 use super::*;
 use crate::{action::Key, combat::damage::AttackerDamageProperties};
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket};
@@ -157,7 +158,7 @@ impl PassiveObject {
     pub(super) fn advance_explosive_oil(&mut self) -> Result<()> {
         if self.is_explosive_oil()
             && !self.remote
-            && self.attached.first().is_some_and(|a| a.clock.finished)
+            && self.attached.first().is_some_and(|a| IsEnd(&a.clock))
         {
             self.destroy()?;
         }
@@ -221,7 +222,7 @@ impl ObjectWorld {
         for (creator, master, controller, definition, level, position, stats) in children {
             let master = Some(master);
             let id = if let (Some(parent), Some(control)) = (creator, controller) {
-                self.send_child(
+                crate::global::projectile::SendCreatePassiveObjectPacketFromPassivePos(self,
                     parent,
                     control[0],
                     ObjectSpawn {

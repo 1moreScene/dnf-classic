@@ -1,4 +1,6 @@
 //! 81D430 的跳跃沿用 4CBD70 完成链，81D610 在 6 → 0 才调用 +6F0。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::motion::{SetVelocity, SetZVelocity};
 use super::*;
 use crate::character::{
     StateRequestQueue,
@@ -201,9 +203,9 @@ impl Monster {
         let lifecycle = CommonActionLifecycle {
             state: CharacterState::Jump,
             controlling: party.controller,
-            animation: self.animation.frame.map(|f| MotionSnapshot {
+            animation: GetAnimationFrameIndex(&self.animation).map(|f| MotionSnapshot {
                 frame: f as i32,
-                finished: self.animation.finished,
+                finished: IsEnd(&self.animation),
                 is_jump_motion: true,
             }),
             compound_animation: false,
@@ -223,7 +225,7 @@ impl Monster {
         };
         for effect in lifecycle.process_completion(&mut queue) {
             if let LifecycleEffect::SeekBodyFrame(frame) = effect
-                && self.animation.frame != Some(frame as usize)
+                && GetAnimationFrameIndex(&self.animation) != Some(frame as usize)
             {
                 self.seek_attack_frame(frame, now, entered)?;
             }
@@ -281,8 +283,8 @@ impl Monster {
                 jump_speed_multiplier: 1.,
             };
             physics.set_acceleration(2, gravity.acceleration(false)?)?;
-            physics.set_velocity(
-                2,
+            SetZVelocity(
+                &mut physics,
                 compute_lift_velocity(req.arguments[2], self.data.weight, speed)?,
             )?;
             if native_rtti::spider_jump(self.info.monster_index) {
@@ -291,7 +293,7 @@ impl Monster {
                     .into_iter()
                     .enumerate()
                 {
-                    physics.set_velocity(i, velocity)?;
+                    SetVelocity(&mut physics, i, velocity)?;
                 }
                 self.attack_motion.axes = Some(physics.axes);
                 return Ok(());
@@ -315,7 +317,11 @@ impl Monster {
             let rate = self.movement_rate();
             let diagonal = !directions.contains(&MovementDirection::Stopped);
             for (i, params) in jumping_parameters(false, [1., 1.])?.into_iter().enumerate() {
-                physics.set_velocity(i, params.resolve(directions[i], diagonal, rate).velocity)?;
+                SetVelocity(
+                    &mut physics,
+                    i,
+                    params.resolve(directions[i], diagonal, rate).velocity,
+                )?;
             }
             self.attack_motion.axes = Some(physics.axes);
         }

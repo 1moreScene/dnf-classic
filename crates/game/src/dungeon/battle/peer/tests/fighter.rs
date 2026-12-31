@@ -319,7 +319,12 @@ fn fighter_nen_flower_shortcuts() -> Result<()> {
             let before = m.hp;
             let [x, y, z] = m.position();
             let bounds = crate::collision::CollisionBox::from_bounds([x, y, z, 1, 1, 1]);
-            let packet = hit::contact_packet(&mut p, owner, m.identity(), bounds, false);
+            let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+                &mut p,
+                owner,
+                m.identity(),
+                bounds,
+            );
             p.runtime.resources.motions.attack = crate::attack::AttackInfo {
                 damage: 100000.,
                 ..Default::default()

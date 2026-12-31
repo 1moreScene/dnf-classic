@@ -161,7 +161,7 @@ fn mechanic_touch_quickslot() -> Result<()> {
                 .iter()
                 .any(|packet| packet.opcode == dnf_protocol::peer::SET_STATE);
             costs += usize::from(before > p.usage.mp.value);
-            cooldown |= p.runtime.skills.skills[&id].is_in_cool_time(t);
+            cooldown |= p.runtime.skills.skills[&id].isInCoolTime(t);
         }
         assert_eq!(
             (costs, cooldown, signalled),

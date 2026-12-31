@@ -123,7 +123,7 @@ impl Battle {
             if !native_rtti::island_gab(m.info.monster_index)
                 || m.acknowledged
                 || m.team() != team
-                || object_distance(pos, m.position()) > 300
+                || crate::global::motion::GetDistanceObject(pos, m.position(), false) > 300
             {
                 continue;
             }

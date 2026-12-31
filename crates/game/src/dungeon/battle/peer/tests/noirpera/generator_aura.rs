@@ -68,7 +68,7 @@ pub(super) fn aura_fixture() -> Result<(Archive, Room, Battle, PlayerCharacter)>
         0,
         0,
     )?;
-    apc.control(11, 11);
+    apc.setMaster(11, 11);
     apc.player.runtime.hp.value = 100000;
     battle.apcs.push(apc);
     let mut player = actor(&pvf, 11, [650, 300, 0])?;
@@ -282,7 +282,7 @@ fn noirpera_generator_aura_cross_control() -> Result<()> {
             o.receive_projectile(o.local_identity());
         }
     }
-    peer.apcs[0].control(11, 22);
+    peer.apcs[0].setMaster(11, 22);
     let mut remote = super::super::actor(&pvf, 22, [700, 300, 0])?;
     let mut local_copy = super::super::actor(&pvf, 11, [650, 300, 0])?;
     let mut remote_copy = super::super::actor(&pvf, 22, [700, 300, 0])?;

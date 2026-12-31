@@ -1,4 +1,10 @@
 //! CNFighter 的弱点感知、柔化肌肉与武神步。职业只维护自身的阶段，属性、取消帧和冷却沿公共入口。
+use crate::global::animation::{
+    GetAniFrameNumber, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
+};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::{CNFighter, FighterState};
 use crate::{
     character::{
@@ -6,14 +12,13 @@ use crate::{
         runtime::CharacterRuntime, state::CharacterState,
     },
     jobs::player::{EffectAnimation, PlayerEffects},
-    numeric::truncate_i32,
     particle_scene::ParticleScene,
     passive_object::{EffectClip, GraphicObject, GraphicReference, ObjectWorld},
     random::interpolate_range,
     skill::{CoolTimeRequest, SkillType},
 };
 use anyhow::{Context, Result};
-use dnf_pvf::{Archive, equipment::ChangeStatus};
+use dnf_pvf::Archive;
 
 pub(super) const AIM: i32 = 39;
 pub(super) const SHIFT: i32 = 91;
@@ -63,7 +68,7 @@ pub(super) fn can_shift(r: &CharacterRuntime, state: CharacterState) -> bool {
 /// 6DC2EB 的强制技能判定与普通攻击共用 DCEC58 配对，包括碎骨和下段踢。
 fn learned_cancel(r: &CharacterRuntime, skill: i32) -> bool {
     CNFighter::cancel_passive(skill)
-        .and_then(|id| r.skills.skills.get(&id))
+        .and_then(|id| GetSkill(&r.skills, id))
         .is_some_and(|s| s.level > 0)
 }
 
@@ -150,7 +155,7 @@ impl StrikerStatus {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if r.action.state != CharacterState::Buff {
+        if GetState(&r.action) != CharacterState::Buff {
             return Ok(());
         }
         let first = self.layers;
@@ -159,11 +164,8 @@ impl StrikerStatus {
             Some(SHIFT) => {
                 fx.attach_melee_range(r, 1., [0, -60], first + 3..first + 4)?;
                 self.last_skill = None;
-                self.waiting_cooldown = r.controlling;
-                if r.controlling {
-                    let now = r.resources.now_ms;
-                    r.skills.reset_cool_time(SHIFT, &mut || now)?;
-                }
+                self.waiting_cooldown = IsMyControlObject(r);
+                r.endSkillCoolTime(SHIFT)?;
                 Self::cast_shadows(r, fx);
             }
             _ => {}
@@ -173,34 +175,34 @@ impl StrikerStatus {
 
     /// 6D9C3D..6D9E03 以主体时钟插值，AD8BD0 与 AD5DA0 的画质选择在绘制端进行。
     fn cast_shadows(r: &CharacterRuntime, fx: &mut PlayerEffects) {
-        let Some((_, clock)) = r.resources.motions.current() else {
+        let Some((_, clock)) = GetCurrentAnimation(&r.resources.motions) else {
             return;
         };
-        let duration = clock.frame_time_ms(clock.clip.frames.len() as i32);
+        let duration = GetFrameStartTime(clock, GetAniFrameNumber(clock) as i32);
         let age = clock
             .frame_start_ms
             .wrapping_add(clock.frame_elapsed_ms())
             .max(0);
         fx.body.radial_dodge = Some((
-            truncate_i32(interpolate_range(0., 15., age, duration)),
-            truncate_i32(interpolate_range(120., 0., age, duration)) as u8,
+            GetUniformVelocity(0., 15., age, duration),
+            GetUniformVelocity(120., 0., age, duration) as u8,
         ));
     }
 
     /// 6DC670、6DCCDF 在控制端开放另一技能，持续复核地空条件及期限。疾风追击的普通强制独立生效。
     pub(super) fn prepare_shift(&self, r: &mut CharacterRuntime, ground: bool) -> Result<()> {
-        if !r.controlling || !shift_state(r.action.state) {
+        if !IsMyControlObject(r) || !shift_state(GetState(&r.action)) {
             return Ok(());
         }
-        let shift = can_shift(r, r.action.state);
-        let dash = r.action.state.job::<FighterState>() == Some(FighterState::DashAfterDash)
+        let shift = can_shift(r, GetState(&r.action));
+        let dash = GetState(&r.action).job::<FighterState>() == Some(FighterState::DashAfterDash)
             && r.common_skills.cancel_requested;
         for (id, mode) in TARGETS {
             let enabled =
                 shift && self.last_skill != Some(id) && (mode == 2 || ground == (mode == 0))
                     || dash && learned_cancel(r, id);
             if let Some(skill) = r.skills.skills.get_mut(&id) {
-                skill.set_enabled_for_state(enabled, &mut r.checker)?;
+                skill.setCommandEnable(enabled, &mut r.checker)?;
             }
         }
         Ok(())
@@ -222,13 +224,13 @@ impl StrikerStatus {
             return Ok(());
         }
         self.last_skill = Some(index);
-        if !shift_state(r.action.state) {
+        if !shift_state(GetState(&r.action)) {
             return Ok(());
         }
         if fx.body.begin_cancel(r, kind) {
             r.resources.play("CANCEL_EFFECT");
         }
-        if r.action.state.job::<FighterState>() == Some(FighterState::DashAfterDash)
+        if GetState(&r.action).job::<FighterState>() == Some(FighterState::DashAfterDash)
             && learned_cancel(r, index)
         {
             return Ok(());
@@ -246,10 +248,10 @@ impl StrikerStatus {
         r: &mut CharacterRuntime,
         env: &mut PlayerSkillEnvironment,
     ) -> Result<()> {
-        if !std::mem::take(&mut self.waiting_cooldown) || !r.controlling {
+        if !std::mem::take(&mut self.waiting_cooldown) || !IsMyControlObject(r) {
             return Ok(());
         }
-        if let Some(skill) = r.skills.skills.get(&SHIFT).filter(|s| s.level > 0) {
+        if let Some(skill) = GetSkill(&r.skills, SHIFT).filter(|s| s.level > 0) {
             r.skills.start_cool_time(
                 SHIFT,
                 CoolTimeRequest {
@@ -272,7 +274,7 @@ impl StrikerStatus {
         next: CharacterState,
         env: &mut PlayerSkillEnvironment,
     ) -> Result<()> {
-        if r.action.state == CharacterState::Buff
+        if GetState(&r.action) == CharacterState::Buff
             && matches!(r.common_skills.preparing_skill(), Some(AIM | SHIFT))
         {
             for i in self.layers..self.layers + 4 {
@@ -331,7 +333,7 @@ impl StrikerStatus {
             self.start_cooldown(r, env)?;
         }
         let slot = self.layers + 4;
-        let Some(s) = r.skills.skills.get(&POWER).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, POWER).filter(|s| s.level > 0) else {
             if self.power.origin.is_some() || self.power.stopped.is_some() {
                 self.power = PowerUpOnDash::default();
                 r.common_skills.movement_bonus = None;
@@ -342,11 +344,11 @@ impl StrikerStatus {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        let running = r.action.state == CharacterState::Running;
+        let running = GetState(&r.action) == CharacterState::Running;
         let [x, y, _] = r.position();
-        let cap = s.static_data(0, Some(env));
-        let per = s.level_data(0, s.level, Some(env));
-        let duration = s.level_data(1, s.level, Some(env));
+        let cap = GetIntData(s, 0, Some(env));
+        let per = GetLevelData(s, 0, s.level, Some(env));
+        let duration = GetLevelData(s, 1, s.level, Some(env));
         let distance = self
             .power
             .origin
@@ -367,11 +369,11 @@ impl StrikerStatus {
             }
             (Some(_), true) => {
                 let value = per.wrapping_mul(distance) / 100;
-                *bonus = (value > 0).then_some(ChangeStatus {
-                    kind: 0,
-                    percent: false,
-                    value: value as f32,
-                });
+                *bonus = (value > 0).then_some(crate::global::status::CreateChangeStatus(
+                    0,
+                    false,
+                    value as f32,
+                ));
             }
             (Some(_), false) => {
                 self.power.origin = None;
@@ -380,8 +382,8 @@ impl StrikerStatus {
                 if bonus.is_some() {
                     fx.attach_persistent_melee(r, slot)?;
                     let e = fx.melee_layer_mut(slot).context("missing PowerUpOnDash")?;
-                    e.animation.change_speed(100., now)?;
-                    e.animation.image_rate = Some([scale; 2]);
+                    e.animation.setSpeedRate(100., now)?;
+                    e.animation.setImageRate([scale; 2]);
                 }
             }
             (None, false) => {
@@ -404,10 +406,10 @@ impl StrikerStatus {
                 .resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|m| (1..=4).contains(&m.frame));
+                .is_some_and(|m| (1..=4).contains(&GetCurrentFrameIndex(&m)));
             if back != self.power.back_foot {
                 self.power.back_foot = back;
-                let right = r.resources.facing == MovementDirection::Right;
+                let right = GetDirection(&r.resources) == MovementDirection::Right;
                 let point = [x + if right { 35 } else { -35 }, y, 0];
                 let a = self.floor.start(now)?;
                 let floor = particles.animation(self.floor.path, &a.clip, point, now)?;
@@ -433,7 +435,7 @@ impl crate::jobs::player::PlayerCharacter {
     pub fn muscle_shift_gauge(&self) -> Option<crate::jobs::common::CountedGauge> {
         self.fighter.as_ref()?;
         let r = &self.runtime;
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return None;
         }
         r.common_skills

@@ -1,4 +1,6 @@
 //! CNRDBaseInterface 的两排技能槽。键帽控件同时提供绘制原点和原始命中区域。
+use crate::global::draw::{releaseClip, setClip};
+use dnf_game::global::skill::GetSkill;
 use crate::{
     assets::Assets,
     canvas::{Canvas, SpriteStyle},
@@ -96,7 +98,7 @@ impl BellatrixCommands {
 }
 
 #[derive(Serialize)]
-pub(super) struct SkillIcon {
+pub(crate) struct SkillIcon {
     pub(super) id: i32,
     #[serde(flatten)]
     pub(super) levels: SkillLevels,
@@ -115,40 +117,39 @@ pub(super) struct SkillIcon {
     remaining_ms: i32,
 }
 
-impl SkillIcon {
-    /// 561AB0 绘制图标、等级和指令封印，冷却遮罩在等级之后，键帽之前。
-    fn draw(
-        &self,
-        assets: &mut Assets,
-        font: &mut Font,
-        canvas: &mut Canvas,
-        [x, y]: [i32; 2],
-    ) -> Result<()> {
-        let icon = self.disabled.as_ref().unwrap_or(&self.normal);
-        canvas.sprite(&assets.sprite(&icon.path, icon.frame)?, x, y);
-        super::skill_level::draw(
-            assets,
-            canvas,
-            [x, y],
-            self.levels,
-            self.kind,
-            self.disabled.is_some(),
-        )?;
-        if self.command_blocked {
-            canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, x, y);
-        }
-        // 560FE4、561D49 仅允许封印的技能叠画原有两帧，开启和封印顺序为 0、1。
-        if let Some(sealed) = self.function_seal {
-            canvas.sprite(&assets.sprite("interface/passive_sealing.img", i32::from(sealed))?, x, y);
-        }
-        draw_icon_cool_time(
-            assets,
-            font,
-            canvas,
-            [x, y],
-            [self.duration_ms, self.remaining_ms],
-        )
+/// A1259 561AB0 绘制图标、等级和指令封印，冷却遮罩在等级之后，键帽之前。
+#[allow(non_snake_case)]
+pub(crate) fn DrawSkillIcon(
+    skill: &SkillIcon,
+    assets: &mut Assets,
+    font: &mut Font,
+    canvas: &mut Canvas,
+    [x, y]: [i32; 2],
+) -> Result<()> {
+    let icon = skill.disabled.as_ref().unwrap_or(&skill.normal);
+    canvas.sprite(&assets.sprite(&icon.path, icon.frame)?, x, y);
+    super::skill_level::draw(
+        assets,
+        canvas,
+        [x, y],
+        skill.levels,
+        skill.kind,
+        skill.disabled.is_some(),
+    )?;
+    if skill.command_blocked {
+        canvas.sprite(&assets.sprite("interface/base.img", 0x9c)?, x, y);
     }
+    // 560FE4、561D49 仅允许封印的技能叠画原有两帧，开启和封印顺序为 0、1。
+    if let Some(sealed) = skill.function_seal {
+        canvas.sprite(&assets.sprite("interface/passive_sealing.img", i32::from(sealed))?, x, y);
+    }
+    draw_icon_cool_time(
+        assets,
+        font,
+        canvas,
+        [x, y],
+        [skill.duration_ms, skill.remaining_ms],
+    )
 }
 
 /// 正剩余时间按整秒向上取整，先减再加避免长时间物品冷却溢出。
@@ -199,7 +200,7 @@ pub(crate) fn draw_countdown(
             bold: false,
             outline: true,
             line_limit: 1,
-            rgba: [255, 255, 255, alpha],
+            rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
         },
     )
 }
@@ -234,7 +235,7 @@ pub(super) fn draw_cool_time(
         let height = (i64::from(remaining_ms) * i64::from(SIZE) / i64::from(duration_ms))
             .clamp(0, i64::from(SIZE)) as i32;
         let mask = assets.sprite("interface/base.img", 0x54)?;
-        let old = canvas.intersect_clip([x, y, SIZE, height]);
+        let old = setClip(canvas, [x, y, SIZE, height]);
         canvas.sprite_styled(
             &mask,
             position,
@@ -243,7 +244,7 @@ pub(super) fn draw_cool_time(
                 ..Default::default()
             },
         );
-        canvas.clip(old);
+        releaseClip(canvas, old);
     } else if remaining_ms > -450 {
         canvas.sprite_styled(
             &assets.sprite("common/etc/cooltimeend.img", -remaining_ms / 50)?,
@@ -266,12 +267,7 @@ impl super::GameUi {
         to: Option<u8>,
     ) -> Option<Vec<[u8; 2]>> {
         dnf_game::skill::slots::skill_moves(self.data.skill_info.as_ref()?, from, to, |id| {
-            player
-                .runtime
-                .skills
-                .skills
-                .get(&i32::from(id))
-                .map(|skill| &skill.data)
+            GetSkill(&player.runtime.skills, i32::from(id)).map(|skill| &skill.data)
         })
     }
 
@@ -381,40 +377,9 @@ impl Scene {
 
     /// A4BD90 构造六个普通槽和六个扩展槽。键位取与输入同源的设置表，空位也保留键帽。
     pub(crate) fn build_skill_slots(&mut self, assets: &mut Assets, extended: bool) -> Result<()> {
-        self.hud_layout.skill_edge = (extended && !self.touch_controls).then_some([
-            DESKTOP_SKILL_X,
-            EXTENDED_TOP,
-            DESKTOP_SKILL_X + 5 * DESKTOP_SKILL_STEP + SIZE,
-        ]);
+        crate::global::window::SetExSkillSlotVisible(self, extended);
         for (column, slot) in QUICK_SLOTS.into_iter().enumerate() {
-            let upper = column >= 6;
-            if upper && !extended {
-                break;
-            }
-            let position = if self.touch_controls {
-                let x = 196 + 42 * (column % 6) as i32;
-                let y = if upper { 376 } else { 416 };
-                self.touch_tile(assets, &format!("hud:skill-frame:{slot}"), [x, y, 38, 38], false)?;
-                [x + 5, y + 5]
-            } else {
-                [
-                    DESKTOP_SKILL_X + DESKTOP_SKILL_STEP * (column % 6) as i32,
-                    if upper { EXTENDED_TOP } else { NORMAL_TOP },
-                ]
-            };
-            let (id, key) =
-                self.shortcut_key(assets, &format!("hud:skill:{slot}"), 20 + column, position)?;
-            if self.touch_controls {
-                self.set_alpha(id, 0)?;
-            }
-            self.skill_slots.insert(
-                id.index(),
-                SkillSlot {
-                    slot,
-                    key,
-                    icon: None,
-                },
-            );
+            crate::global::window::SetSkillSlotVisible(self, assets, slot, column, column < 6 || extended)?;
         }
         Ok(())
     }
@@ -447,11 +412,7 @@ impl Scene {
                 .position(|&n| n == slot.slot)
                 .is_some_and(|index| player.shortcut_status(id, index).reason.is_some());
             let runtime = &player.runtime;
-            let skill = runtime
-                .skills
-                .skills
-                .get(&id)
-                .context("skill slot without skill")?;
+            let skill = GetSkill(&runtime.skills, id).context("skill slot without skill")?;
             let Some([normal, disabled]) = skill.data.icons.as_ref() else {
                 slot.icon = None;
                 continue;
@@ -460,19 +421,21 @@ impl Scene {
                 path: path.clone(),
                 frame: *frame,
             };
-            slot.icon = Some(SkillIcon {
+            let mut icon = SkillIcon {
                 id,
                 levels: skill.levels(),
                 kind: skill.data.skill_type,
                 page: dnf_game::skill::slots::panel_class(u8::try_from(id)?, &skill.data),
                 has_command: !skill.command_bindings.commands.is_empty(),
                 normal: sprite(normal),
-                disabled: unavailable.then(|| sprite(disabled)),
+                disabled: None,
                 command_blocked: skill.command_blocked,
                 function_seal: (skill.data.seal_enable == Some(true)).then_some(skill.sealed),
                 duration_ms: skill.cool_time_duration_ms,
                 remaining_ms: skill.remaining_cool_time(runtime.resources.now_ms),
-            });
+            };
+            crate::global::window::SetSkillSlotEnable(&mut icon, !unavailable, || sprite(disabled));
+            slot.icon = Some(icon);
         }
         Ok(())
     }
@@ -516,7 +479,7 @@ impl Scene {
         if let Some(icon) = &slot.icon
             && (self.cursor_action.command().is_some() || self.pressed != Some((index, 0)))
         {
-            icon.draw(assets, font, canvas, position)?;
+            crate::global::draw::DrawSkillIcon(icon, assets, font, canvas, position)?;
         }
         let rect = if self.touch_controls && QUICK_SLOTS.contains(&slot.slot) {
             [x - 5, y - 5, SIZE + 10, SIZE + 10]
@@ -667,4 +630,63 @@ pub(crate) fn draw_slot_highlight(
         },
     );
     Ok(())
+}
+
+/// A1252 A42F50 只让桌面扩展行占用快捷栏上沿，触控布局独立计算。
+#[allow(non_snake_case)]
+pub(crate) fn SetExSkillSlotVisible(scene: &mut Scene, extended: bool) {
+    scene.hud_layout.skill_edge = (extended && !scene.touch_controls).then_some([
+        DESKTOP_SKILL_X,
+        EXTENDED_TOP,
+        DESKTOP_SKILL_X + 5 * DESKTOP_SKILL_STEP + SIZE,
+    ]);
+}
+
+/// A1253 A4BD90 将框、键帽和命中原点放在同一槽位，触控版额外保留外框。
+#[allow(non_snake_case)]
+pub(crate) fn SetSkillSlotPos(
+    scene: &mut Scene, assets: &mut Assets, slot: u8, column: usize,
+) -> Result<(crate::scene::ControlId, i32)> {
+    let upper = column >= 6;
+    let position = if scene.touch_controls {
+        let x = 196 + 42 * (column % 6) as i32;
+        let y = if upper { 376 } else { 416 };
+        scene.touch_tile(assets, &format!("hud:skill-frame:{slot}"), [x, y, 38, 38], false)?;
+        [x + 5, y + 5]
+    } else {
+        [
+            DESKTOP_SKILL_X + DESKTOP_SKILL_STEP * (column % 6) as i32,
+            if upper { EXTENDED_TOP } else { NORMAL_TOP },
+        ]
+    };
+    scene.shortcut_key(assets, &format!("hud:skill:{slot}"), 20 + column, position)
+}
+
+/// A1254 在新场景构建时只为可见槽登记控件。隐藏扩展行不会删除角色已学技能。
+#[allow(non_snake_case)]
+pub(crate) fn SetSkillSlotVisible(
+    scene: &mut Scene, assets: &mut Assets, slot: u8, column: usize, visible: bool,
+) -> Result<()> {
+    if !visible {
+        return Ok(());
+    }
+    let (id, key) = crate::global::window::SetSkillSlotPos(scene, assets, slot, column)?;
+    if scene.touch_controls {
+        scene.set_alpha(id, 0)?;
+    }
+    scene.skill_slots.insert(
+        id.index(),
+        SkillSlot {
+            slot,
+            key,
+            icon: None,
+        },
+    );
+    Ok(())
+}
+
+/// A1255 只选择快捷栏的可用或禁用帧，输入资格由角色的 shortcut_status 决定。
+#[allow(non_snake_case)]
+pub(crate) fn SetSkillSlotEnable(icon: &mut SkillIcon, enabled: bool, disabled: impl FnOnce() -> SpriteRef) {
+    icon.disabled = (!enabled).then(disabled);
 }

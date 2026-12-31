@@ -1,10 +1,21 @@
 //! 原角色轴参数、方向输入和速度倍率控制，所有职业共用物理写入和动画速度消费者。
+use crate::global::motion::SetVelocity;
 use super::movement::{MovementAxisParameters, MovementDirection};
 use crate::character::state::PauseKind;
 use crate::{numeric::truncate_i32, physics::control::PhysicsControlState};
 use anyhow::{Result, ensure};
 #[cfg(feature = "probe")]
 use serde::{Deserialize, Serialize};
+
+/// 4C8F20 调用 +5AC 的属性来源，原始输入仍由 set_rates 保留，未知值不强行归类。
+#[repr(i32)]
+#[derive(Clone, Copy)]
+pub(crate) enum RateSource {
+    Movement = 1,
+    Attack = 2,
+    JumpAttack = 3,
+    Cast = 4,
+}
 
 /// 原 4C9170 在角色和怪物的当前动画上使用相同的千分比换算，先提升到双精度。
 pub(crate) fn animation_speed_percent(rate: i32) -> f32 {
@@ -46,7 +57,8 @@ pub trait MovementEnvironment {
 }
 impl MovementControlState {
     /// 原 4C8C80，强制分支直写物理记录，普通分支通过控制端写入门。
-    fn apply_axis(
+    #[allow(non_snake_case)]
+    fn setAxisMoveDirection(
         &mut self,
         axis: usize,
         direction: MovementDirection,
@@ -64,7 +76,7 @@ impl MovementControlState {
         if force {
             physics.assign_motion(axis, motion.velocity, motion.acceleration)?;
         } else {
-            physics.set_velocity(axis, motion.velocity)?;
+            SetVelocity(physics, axis, motion.velocity)?;
             physics.set_acceleration(axis, motion.acceleration)?;
         }
         if setting.stop_at_zero_velocity {
@@ -74,7 +86,8 @@ impl MovementControlState {
         Ok(())
     }
     /// 原 4C9040，参数写入会立即重新应用当前轴方向，和请求新方向的门分开。
-    pub fn set_axis_parameters(
+    #[allow(non_snake_case)]
+    pub fn SetStaticMoveInfo(
         &mut self,
         axis: usize,
         mut setting: MovementAxisControl,
@@ -91,7 +104,7 @@ impl MovementControlState {
             .directions
             .iter()
             .all(|direction| *direction != MovementDirection::Stopped);
-        self.apply_axis(axis, self.directions[axis], diagonal, false, physics)
+        self.setAxisMoveDirection(axis, self.directions[axis], diagonal, false, physics)
     }
     /// 原站立、移动射击与聚焦喷火器按 4C9040 逐轴安装步行参数。方向和速度来源由各状态随后设置。
     pub(crate) fn set_walking_axes(
@@ -100,7 +113,7 @@ impl MovementControlState {
         physics: &mut PhysicsControlState,
     ) -> Result<()> {
         for (axis, parameters) in super::movement::walking_parameters(modifiers)?.into_iter().enumerate() {
-            self.set_axis_parameters(
+            self.SetStaticMoveInfo(
                 axis,
                 MovementAxisControl {
                     parameters,
@@ -130,7 +143,7 @@ impl MovementControlState {
             .all(|direction| *direction != MovementDirection::Stopped);
         for (axis, direction) in directions.into_iter().enumerate() {
             if direction != self.directions[axis] || self.axes[axis].parameters.acceleration == 0 {
-                self.apply_axis(axis, direction, diagonal, force, physics)?;
+                self.setAxisMoveDirection(axis, direction, diagonal, force, physics)?;
             }
         }
         Ok(())
@@ -166,7 +179,8 @@ impl MovementControlState {
         environment.set_animation_speed(animation_speed_percent(rate))
     }
     /// 原 4C8F20，源编号零保留传入固定倍率，其它编号通过公共属性接口与各自倍率计算。
-    pub fn set_rates(
+    #[allow(non_snake_case)]
+    pub fn SetStaticSpeedInfo(
         &mut self,
         sources: [i32; 2],
         fixed_rates: [i32; 2],
@@ -247,7 +261,7 @@ impl MovementControlState {
             .all(|direction| *direction != MovementDirection::Stopped);
         for (axis, direction) in directions.into_iter().enumerate() {
             if direction != self.directions[axis] {
-                self.apply_axis(axis, direction, diagonal, false, physics)?;
+                self.setAxisMoveDirection(axis, direction, diagonal, false, physics)?;
             }
         }
         Ok(())

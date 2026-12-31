@@ -1,4 +1,6 @@
 //! 63E8B0、63F2D0、63F830、63FAF0。预警结束后由 CNEpidemicRasa 管理命中、附身和到期。
+use crate::global::animation::IsEnd;
+use crate::global::skill::{GetIntData, GetSkill};
 use super::*;
 use crate::attack::AttackActiveStatus;
 use crate::combat::target_kind::TargetKind;
@@ -56,8 +58,8 @@ fn epidemic_rasa_live_skill() -> Result<()> {
     actor.install_skills(&pvf, &[[75,1]])?;
     let skill = &actor.runtime.skills.skills[&75];
     let mut data = [0;12];
-    let lifetime = skill.level_data(1, 1, None);
-    let interval = skill.level_data(5, 1, None);
+    let lifetime = crate::global::skill::GetLevelData(skill, 1, 1, None);
+    let interval = crate::global::skill::GetLevelData(skill, 5, 1, None);
     data[..2].copy_from_slice(&(lifetime as u16).to_le_bytes());
     data[2..4].copy_from_slice(&(interval as u16).to_le_bytes());
     let id = actor.objects.create(Arc::new(ObjectDefinition::load(&pvf, 20042)?), [0.;3], true, 0)?;
@@ -75,8 +77,8 @@ fn epidemic_rasa_live_skill() -> Result<()> {
     let recipient = [0x111, 2];
     child.bind_rasa(recipient, TargetKind::Normal, [1.;2], 90, 1000, &mut SkillSource { skills, modifier })?;
     let skill = &skills.skills[&75];
-    let duration = skill.level_data(19, 2, None) + 123;
-    let defense = -(skill.level_data(3, 2, None) + 97) as f32;
+    let duration = crate::global::skill::GetLevelData(skill, 19, 2, None) + 123;
+    let defense = -(crate::global::skill::GetLevelData(skill, 3, 2, None) + 97) as f32;
     let r = child.rasa.as_deref().unwrap();
     assert_eq!(r.expires, 1000 + duration);
     assert_eq!(r.bound.as_ref().unwrap().effects[1].value, defense);
@@ -87,8 +89,8 @@ fn epidemic_rasa_live_skill() -> Result<()> {
         child.rasa_state(&[2], now, Some(&mut SkillSource { skills, modifier }))?;
         let status = &child.attack.as_ref().unwrap().active_status[0];
         let skill = &skills.skills[&75];
-        assert_eq!(status.level, skill.level_data(7,rank,None));
-        assert_eq!(status.parameters, [skill.level_data(9,rank,None)+delta]);
+        assert_eq!(status.level, crate::global::skill::GetLevelData(skill, 7,rank,None));
+        assert_eq!(status.parameters, [crate::global::skill::GetLevelData(skill, 9,rank,None)+delta]);
         let r = child.rasa.as_deref().unwrap();
         assert_eq!(r.bound.as_ref().unwrap().effects[1].value, defense);
         assert_eq!(r.interval, interval);
@@ -156,10 +158,8 @@ impl SkillSource<'_> {
     fn changes(&mut self, kind: TargetKind, [source, target]: [f32; 2]) -> [ChangeStatus; 3] {
         // 63EA41、63EA75、63EAB3 和 63EAF5 的 562570 所有者参数为零。
         let rate_at = |column| {
-            self.skills
-                .skills
-                .get(&75)
-                .map_or(0, |s| s.static_data(column, None))
+            GetSkill(self.skills, 75)
+                .map_or(0, |s| GetIntData(s, column, None))
         };
         let rate = match kind {
             TargetKind::Champion => rate_at(2),
@@ -175,11 +175,7 @@ impl SkillSource<'_> {
                 let scaled = (f64::from(n) * f64::from(source)) as f32;
                 n = crate::numeric::truncate_i32(f64::from(scaled) / f64::from(target));
             }
-            ChangeStatus {
-                kind: [10, 5, 34][i],
-                percent: false,
-                value: -n as f32,
-            }
+            crate::global::status::CreateChangeStatus([10, 5, 34][i], false, -n as f32)
         })
     }
     /// 63F3F6..63F751 的各组以概率、等级、持续时间开头。失明有两个附加参数。
@@ -445,7 +441,7 @@ impl PassiveObject {
         if !alive || r.bound.is_none() && !field_alive || now.wrapping_sub(r.expires) >= 0 {
             return self.destroy();
         }
-        let finished = self.animation.as_ref().is_some_and(|a| a.finished);
+        let finished = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         if let Some(b) = &mut r.bound {
             let Some(c) = self.scene.iter().find(|c| {
                 c.alive && c.network == Some(b.target) && !matches!(c.kind, Kind::Passive(_))

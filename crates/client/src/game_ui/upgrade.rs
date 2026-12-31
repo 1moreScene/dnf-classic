@@ -1,4 +1,5 @@
 //! 97DA18 的常驻机器和 9B0D59 的卷轴共用背包选取，确认前复查原实例。
+use crate::global::window::SetEnableControl;
 mod disjoint;
 use super::{
     GameUi, IRDWindow, WindowKind, item_info::ItemAddress, item_inventory::item_icon, window,
@@ -69,7 +70,7 @@ impl UpgradeWindow {
             return [0; 4];
         };
         let t = self.clock.saturating_sub(start);
-        let pulse = |ms: u64, period: u64| (ms as f64 * TAU / period as f64).sin();
+        let pulse = |ms: u64, period: u64| dnf_game::global::math::Sin(ms as f64 * TAU / period as f64);
         if t < WIND_UP {
             let interval = WIND_UP / 4;
             let band = t / interval;
@@ -962,9 +963,10 @@ impl GameUi {
             [x + 58, y + 122],
             12,
         )?;
-        scene.set_disabled(
+        SetEnableControl(
+            scene,
             start,
-            self.upgrade.running.is_some() || self.upgrade.waiting,
+            !(self.upgrade.running.is_some() || self.upgrade.waiting),
         )?;
         layout::numbered_button(
             scene,

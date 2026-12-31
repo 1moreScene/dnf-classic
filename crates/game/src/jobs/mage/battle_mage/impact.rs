@@ -1,4 +1,6 @@
 //! 73C894、73CF1C、73D083。15h 的构造参数为已换算固定攻击力，附加区分别保存排除身份或尺寸。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetLevelData, GetPower, GetSkill};
 use super::*;
 use crate::passive_object::{ObjectDefinition, ObjectSpawn, StationaryCreation};
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
@@ -46,13 +48,10 @@ impl Impacts {
             23032 => (69, 4),
             _ => anyhow::bail!("invalid impact"),
         };
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("missing impact owner skill")?;
-        let damage = s.fixed_damage(column, Some(m));
+        let damage = GetPower(s, column, Some(m));
         let data = if index == 23028 {
             self.poke
                 .context("missing PokeThrow target")?
@@ -60,7 +59,7 @@ impl Impacts {
                 .flat_map(u16::to_le_bytes)
                 .collect()
         } else {
-            (s.level_data(if index == 23031 { 3 } else { 5 }, s.level, Some(m)) as u16)
+            (GetLevelData(s, if index == 23031 { 3 } else { 5 }, s.level, Some(m)) as u16)
                 .to_le_bytes()
                 .to_vec()
         };
@@ -75,13 +74,13 @@ impl Impacts {
         p: &StationaryObjectPacket<N>,
         seat: u8,
     ) -> Result<bool> {
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || p.owner == Some(p.identity)
-            || p.direction != (r.resources.facing == MovementDirection::Right).into()
+            || p.direction != (GetDirection(&r.resources) == MovementDirection::Right).into()
             || w.instances
                 .iter()
                 .any(|o| o.network_identity() == Some(p.identity))
@@ -126,7 +125,7 @@ impl Impacts {
             return Ok(());
         }
         let (level, data) = self.values(r, m, index)?;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let definition = self
             .definitions
             .get(&index)

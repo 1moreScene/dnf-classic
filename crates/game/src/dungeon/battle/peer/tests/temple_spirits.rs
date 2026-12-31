@@ -171,7 +171,13 @@ fn temple_spirit_contact() -> Result<()> {
                 player.runtime.action.state = CharacterState::NormalAttack;
             }
             let bounds = CollisionBox::from_bounds([480, 220, 0, 5, 3, 21]);
-            let packet = hit::contact_packet(&mut player, m.identity(), [0x111, 11], bounds, true);
+            let packet = crate::global::network::SendHitObjectPacket(
+                &mut player,
+                m.identity(),
+                [0x111, 11],
+                bounds,
+                true,
+            );
             player.runtime.damage.random.borrow_mut().seed = (0..)
                 .find(|&seed| crate::random::room_random(seed, 0, 10000) == 0)
                 .unwrap();

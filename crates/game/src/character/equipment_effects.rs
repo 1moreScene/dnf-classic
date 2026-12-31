@@ -1,4 +1,7 @@
 //! 46C030、463B20、46C270 的装备事件与 5E5770 的范围属性。计时属于实例，不写回 PVF。
+use crate::global::attack::GetAttackType;
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{IsMyControlObject, getJob};
 mod aura;
 pub mod attack;
 pub mod specific;
@@ -219,7 +222,7 @@ impl EventContext {
     ) -> Option<Self> {
         let r = &player.runtime;
         let owner = r.network_identity?;
-        if !r.controlling || packet.stuck {
+        if !IsMyControlObject(r) || packet.stuck {
             return None;
         }
         if let Some(o) = object {
@@ -243,7 +246,10 @@ impl EventContext {
             ..Self::from_attack(attack)
         };
         if object.is_none() {
-            ctx.record_character(player.skill_environment.job, r.action.current_attack_skill);
+            ctx.record_character(
+                getJob(&player.skill_environment),
+                r.action.getCurrentSkillIndex(),
+            );
         }
         Some(ctx)
     }
@@ -291,8 +297,8 @@ impl EventContext {
     pub fn from_attack(attack: &crate::attack::AttackInfo) -> Self {
         Self {
             elements: attack.elemental_properties.iter().copied().collect(),
-            attack_type: attack.attack_type,
-            magical: match attack.attack_type {
+            attack_type: GetAttackType(attack),
+            magical: match GetAttackType(attack) {
                 0 => Some(false),
                 1 => Some(true),
                 _ => None,
@@ -671,12 +677,7 @@ impl Restore {
     /// 仅交付本帧尚未计入的部分，已经到期的记录可在提交后移除。
     pub(crate) fn tick(&mut self, now: i32) -> i32 {
         let elapsed = now.wrapping_sub(self.start);
-        let value = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            0.,
-            self.total as f32,
-            elapsed,
-            self.duration,
-        ));
+        let value = GetUniformVelocity(0., self.total as f32, elapsed, self.duration);
         let delta = value.wrapping_sub(self.delivered);
         self.delivered = value;
         delta
@@ -737,7 +738,7 @@ impl EquipmentEffects {
             }
             // 副本只推进累计量，资源由 0C、0D 校准。接管时不能再交付之前已经过的部分。
             let delta = row.tick(now);
-            if delta == 0 || !r.controlling {
+            if delta == 0 || !IsMyControlObject(r) {
                 continue;
             }
             if row.hp {
@@ -748,7 +749,7 @@ impl EquipmentEffects {
                 player
                     .usage
                     .mp
-                    .request(player.usage.mp.value.wrapping_add(delta), false, env)?;
+                    .sendSetMpPacket(player.usage.mp.value.wrapping_add(delta), false, env)?;
             }
         }
         self.restores

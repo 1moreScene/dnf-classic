@@ -1,4 +1,5 @@
 //! CNRDPackageItemSelectionList 的物品行。共用列表输入，独立绘制礼盒底图和选中、悬停层。
+use crate::global::draw::{releaseClip, setClip};
 use super::{Action, Assets, COMMON, Canvas, Font, ListBox, Result, Scene, SpriteStyle, TextStyle};
 use crate::assets::Sprite;
 use serde::Serialize;
@@ -54,9 +55,9 @@ fn background(canvas: &mut Canvas, sprite: &Sprite, [x, y, width]: [i32; 3], sty
             let len = (width - dx - edge).min(native / 2);
             ((native - len) / 2, len)
         };
-        let old = canvas.intersect_clip([x + dx, y, len, HEIGHT]);
+        let old = setClip(canvas, [x + dx, y, len, HEIGHT]);
         canvas.sprite_styled(sprite, [x + dx - source, y], style);
-        canvas.clip(old);
+        releaseClip(canvas, old);
         dx += len;
     }
 }
@@ -118,7 +119,7 @@ impl Scene {
                         [x, y, width],
                         SpriteStyle {
                             effect: 2,
-                            rgba: [255, 255, 255, alpha],
+                            rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                             ..Default::default()
                         },
                     );

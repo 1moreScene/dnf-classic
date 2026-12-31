@@ -33,8 +33,8 @@ struct Case {
 }
 /// 每步读取真实持有的实例，选择动作时不新建或替换其计时状态。
 fn snapshot(player: &CharacterMotionPlayer, entered: Vec<usize>) -> Value {
-    let state=player.current().map(|(_,animation)|json!({"speed_bits":animation.speed_percent.to_bits(),"frame":animation.frame,
-        "finished":animation.finished,"loop_remaining":animation.loop_remaining,"start":animation.frame_start_ms,"end":animation.frame_end_ms,"entered":entered}));
+    let state=player.getCurrentAnimation().map(|(_,animation)|json!({"speed_bits":animation.speed_percent.to_bits(),"frame":animation.frame,
+        "finished":animation.finished,"loop_remaining":animation.getRangeLoopCount(),"start":animation.frame_start_ms,"end":animation.frame_end_ms,"entered":entered}));
     json!({"path":player.current_path(),"state":state,"frame_data":player.current_frame()})
 }
 /// 主体来自实际运行用 PVF，所有帧定位与速度变更都使用生产实例池。
@@ -54,7 +54,7 @@ fn main() -> Result<()> {
         for operation in case.operations {
             let entered = match operation {
                 Operation::Select { motion } => {
-                    player.select_body(motion.map(|motion| BodyMotion {
+                    player.setCurrentAnimation(motion.map(|motion| BodyMotion {
                         action: motion.action,
                         index: motion.index,
                     }))?;

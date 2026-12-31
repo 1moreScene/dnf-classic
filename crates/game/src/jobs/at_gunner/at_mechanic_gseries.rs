@@ -1,4 +1,6 @@
 //! 女机械师 95 G系扩张。6FE040 的改装次数随角色保存，三个形态共用，攻击在实际创建时重取。
+use crate::global::motion::{GetAccel, GetUniformVelocity};
+use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     numeric::truncate_i32,
     skill::{SkillCollection, SkillValueModifier},
@@ -18,20 +20,18 @@ impl GExtension {
         owner: &mut impl SkillValueModifier,
         column: i32,
     ) -> f64 {
-        let Some(skill) = skills.skills.get(&95).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(skills, 95).filter(|s| s.level > 0) else {
             return 1.;
         };
         let changes = self.changes.wrapping_add(i32::from(column == 3));
-        let count = changes.min(skill.static_data(0, Some(owner)));
+        let count = changes.min(GetIntData(skill, 0, Some(owner)));
         if count == 0 {
             return 1.;
         }
         // D161C0 为单精度 0.001，6FE0E6、6FE110 加减前不将乘积写回单精度。
-        let delta = f64::from(
-            skill
-                .level_data(column, skill.level, Some(owner))
-                .wrapping_mul(count),
-        ) * f64::from(0.001_f32);
+        let delta =
+            f64::from(GetLevelData(skill, column, skill.level, Some(owner)).wrapping_mul(count))
+                * f64::from(0.001_f32);
         if column < 2 { 1. + delta } else { 1. - delta }
     }
 
@@ -124,24 +124,18 @@ pub(crate) fn g0_destination([x, y, z]: [i32; 3], right: bool) -> [i32; 3] {
 /// 66E1C0、66FE70、671CC1 均经 BC7430，末参数为零，即按时间反向取样加速。
 pub(crate) fn g0_position(from: [i32; 3], to: [i32; 3], elapsed: i32) -> [i32; 3] {
     std::array::from_fn(|axis| {
-        truncate_i32(crate::random::interpolate_curve(
+        GetAccel(
             from[axis] as f32,
             to[axis] as f32,
             elapsed,
             G0_ASSEMBLE_MS,
-            false,
-        ))
+            false)
     })
 }
 
 /// 66E2AA、6701EE、671B7C 通过 AD7F30 提交白色渐亮覆盖层。主体的透明度保持独立。
 pub(crate) fn g0_overlay(elapsed: i32) -> Option<(i16, [u8; 4])> {
-    let alpha = truncate_i32(crate::random::interpolate_range(
-        0.,
-        255.,
-        elapsed,
-        G0_ASSEMBLE_MS,
-    ));
+    let alpha = GetUniformVelocity(0., 255., elapsed, G0_ASSEMBLE_MS);
     (alpha != 0).then_some((2, [255, 255, 255, alpha as u8]))
 }
 
@@ -205,11 +199,11 @@ mod tests {
         let g1 = &skills.skills[&79];
         let g2 = &skills.skills[&80];
         let g3 = &skills.skills[&81];
-        let extension = g2.static_data(2, Some(owner));
+        let extension = crate::global::skill::GetIntData(g2, 2, Some(owner));
         let percent =
-            100 + g1.level_data(3, g1.level, Some(owner)) + g3.level_data(3, g3.level, Some(owner));
-        let interval = g1.static_data(3, Some(owner));
-        let amount = g1.level_data(5, g1.level, Some(owner));
+            100 + crate::global::skill::GetLevelData(g1, 3, g1.level, Some(owner)) + crate::global::skill::GetLevelData(g3, 3, g3.level, Some(owner));
+        let interval = crate::global::skill::GetIntData(g1, 3, Some(owner));
+        let amount = crate::global::skill::GetLevelData(g1, 5, g1.level, Some(owner));
         assert_eq!(g2.mp_cost_rate, g3.mp_cost_rate);
         (
             (15000 - ext.duration(skills, owner, extension)).max(0),

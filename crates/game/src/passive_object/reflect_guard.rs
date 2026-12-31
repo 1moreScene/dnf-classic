@@ -1,4 +1,5 @@
 //! 5FCD60 鬼印珠。粒子寿命、攻击重置和实际命中计数分别计时。
+use crate::global::animation::IsEnd;
 use super::*;
 
 pub(super) struct Bead {
@@ -61,7 +62,7 @@ impl PassiveObject {
         let Some(bead) = &mut self.bead else {
             return Ok(());
         };
-        let mut effect = clips[1].place(
+        let mut effect = clips[1].CreatePooledObject(
             now,
             contact
                 .origin
@@ -83,7 +84,7 @@ impl PassiveObject {
             return Ok(());
         };
         if bead.ending {
-            if self.animation.as_ref().is_some_and(|a| a.finished) {
+            if self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                 return self.destroy();
             }
         } else {
@@ -132,7 +133,7 @@ impl PassiveObject {
         if self.bead.take().is_some_and(|b| !b.ending)
             && let factory::Class::ReflectGuardBead(clips) = &self.definition.class
         {
-            let mut end = clips[0].place(now, self.position(), self.motion.right)?;
+            let mut end = clips[0].CreatePooledObject(now, self.position(), self.motion.right)?;
             end.independent = true;
             effects.push(end);
         }

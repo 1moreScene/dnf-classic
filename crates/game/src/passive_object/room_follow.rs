@@ -14,7 +14,7 @@ impl ObjectWorld {
         for o in self
             .instances
             .iter()
-            .filter(|o| !o.dead && o.master == self.owner.map(Key::Character))
+            .filter(|o| !o.dead && o.getParent() == self.owner.map(Key::Character))
         {
             o.register_rose_followers(&mut self.room_followers);
         }
@@ -30,7 +30,7 @@ impl ObjectWorld {
     pub(crate) fn place_followers(&mut self, map: &crate::world::CNRDMap) {
         for o in &mut self.instances {
             let [x, y, z] = o.position();
-            if let Some([a, b]) = crate::world::CNRDMap::find_position([x, y], 200, |a, b| {
+            if let Some([a, b]) = crate::global::motion::SimpleMoveToNearMovablePos([x, y], 200, |a, b| {
                 o.can_move_to([a, b, z], Some(map), &[], &mut None)
             }) {
                 o.motion.position = [a as f32, b as f32, z as f32];
@@ -49,7 +49,7 @@ impl ObjectWorld {
         let mut published = std::collections::BTreeSet::new();
         for mut o in self.instances.extract_if(.., |o| {
             !o.dead
-                && o.master == self.owner.map(Key::Character)
+                && o.getParent() == self.owner.map(Key::Character)
                 && self.room_followers.contains_key(&o.id)
         }) {
             match self.room_followers[&o.id] {

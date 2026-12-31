@@ -193,7 +193,7 @@ fn at_mechanic_command_registration() -> Result<()> {
             .skills
             .get_mut(&id)
             .unwrap()
-            .set_enabled_for_state(true, &mut r.checker)?;
+            .setCommandEnable(true, &mut r.checker)?;
     }
     // 注册顺序相同的两组镜像都按首个启用句柄触发，同帧不能再触发另一招。
     let replay = |r: &dnf_game::character::runtime::CharacterRuntime, first: bool| -> Result<()> {

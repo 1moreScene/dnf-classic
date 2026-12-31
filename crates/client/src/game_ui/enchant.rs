@@ -1,4 +1,5 @@
 //! 个人附魔及覆盖确认。使用现有背包、窗口管理器、词条与频道快照，预览不改动物品。
+use crate::global::window::{IsPopupWindowOpened, OpenPopupWindow, SetEnableControl};
 use super::{GameUi, IRDWindow, WindowKind};
 use crate::{
     assets::Assets,
@@ -20,9 +21,7 @@ pub(super) struct PersonalEnchant {
 impl GameUi {
     /// 关闭 141 与 142，离开库存或更换角色后不得复用上一次选中的装备。
     pub(crate) fn close_enchant(&mut self) -> Result<()> {
-        if self.inventory.enchant.take().is_some()
-            || self.manager.find(WindowKind::Popup(141)).is_some()
-        {
+        if self.inventory.enchant.take().is_some() || IsPopupWindowOpened(&self.manager, 141) {
             for id in [142, 141] {
                 if let Some(handle) = self.manager.find(WindowKind::Popup(id)) {
                     self.manager.close(handle)?;
@@ -35,7 +34,7 @@ impl GameUi {
 
     /// 常驻侧被替换时，回收无法再选卡或选装备的窗口。
     pub(crate) fn sync_enchant_windows(&mut self) -> Result<()> {
-        if self.manager.find(WindowKind::Popup(141)).is_some()
+        if IsPopupWindowOpened(&self.manager, 141)
             && (self.manager.find(WindowKind::Resident(0)).is_none()
                 || (self.inventory.enchant.is_none()
                     && self.manager.find(WindowKind::Resident(23)).is_none()))
@@ -72,7 +71,7 @@ impl GameUi {
     /// 右键背包卡片与附魔列表复用选卡流程，确认前不提交。
     pub(super) fn select_enchant_card(&mut self, recipe: u32) -> Result<()> {
         self.close_enchant()?;
-        self.manager.open(WindowKind::Popup(141), [42, 88])?;
+        OpenPopupWindow(&mut self.manager, 141, [42, 88])?;
         self.inventory.enchant = Some(PersonalEnchant {
             recipe,
             pending: None,
@@ -90,7 +89,7 @@ impl GameUi {
     ) -> Result<(bool, Option<Request>)> {
         let skip = (false, None);
         let handled = (true, None);
-        if self.inventory.inlay.is_some() || self.manager.find(WindowKind::Popup(40)).is_some() {
+        if self.inventory.inlay.is_some() || IsPopupWindowOpened(&self.manager, 40) {
             return Ok(skip);
         }
         if self.inventory.enchant.is_some()
@@ -167,7 +166,7 @@ impl GameUi {
                 }
                 return Ok(handled);
             }
-            if self.manager.find(WindowKind::Popup(142)).is_some() {
+            if IsPopupWindowOpened(&self.manager, 142) {
                 continue;
             }
             let EventKind::ItemRightClicked(cell) = e.kind else {
@@ -233,7 +232,7 @@ impl GameUi {
                     EnchantPlan::prepare(catalog, &self.data.inventory, w.recipe, item.slot, exp)
                 {
                     w.pending = Some(plan);
-                    self.manager.open(WindowKind::Popup(142), [42, 88])?;
+                    OpenPopupWindow(&mut self.manager, 142, [42, 88])?;
                 } else {
                     self.inventory_notice(assets, 44076)?;
                 }
@@ -290,7 +289,7 @@ impl GameUi {
                 control.position[1] += y;
                 let id = scene.add_control(control, assets)?;
                 if slot {
-                    scene.set_disabled(id, true)?;
+                    SetEnableControl(scene, id, false)?;
                 }
             }
             return frame.finish(scene, window.handle.generation, focused);

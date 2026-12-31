@@ -102,11 +102,16 @@ impl<const N:usize> SkillEffectPacket<N> {
     pub fn decode_body(body:&[u8])->Result<Self>{
         let (header,data)=SkillEffectPacket::<0>::decode_data(body)?;
         ensure!(data.len()==N,"invalid skill effect length");
-        Ok(Self{identity:header.identity,skill:header.skill,data:data.try_into()?})
+        Ok(header.with_data(data.try_into()?))
     }
 }
 
 impl SkillEffectPacket<0> {
+    /// 保留 945CFC 已读的双标识和技能号，按实际附加区宽度交给对应的职业入口。
+    pub fn with_data<const N: usize>(self, data: [u8; N]) -> SkillEffectPacket<N> {
+        SkillEffectPacket { identity: self.identity, skill: self.skill, data }
+    }
+
     /// 707904 将 69 的一字节数量和一组从 1 开始的射击序号交给 4F8E50。
     pub fn shot_numbers(&self,numbers:&[u8])->Result<PeerMessage>{
         let mut data=vec![u8::try_from(numbers.len())?];
@@ -124,7 +129,7 @@ impl SkillEffectPacket<0> {
     }
 
     /// 945CFC 只接受一个完整的 1A 正文，附加数据不复制。
-    fn decode_data(body:&[u8])->Result<(Self,&[u8])>{
+    pub fn decode_data(body:&[u8])->Result<(Self,&[u8])>{
         let mut r=Reader::new(body);
         let identity=identity(&mut r)?;
         let skill=r.u8()?;
@@ -396,6 +401,34 @@ pub struct ActiveStatusPacket {
     pub parameters: Vec<i16>,
 }
 
+/// 71EE15…71EE4A 的 CNGaebolgPunch。定点物件附加区为两个 WORD 和一个 BYTE。
+pub const GAEBOLG_PUNCH: u16 = 22228;
+pub const GAEBOLG_DATA_SIZE: usize = 2 * size_of::<u16>() + size_of::<u8>();
+
+/// 661DE0 的受体双标识、爆炸比例及两个减速值各占一个 WORD。
+pub const C4_DATA_SIZE: usize = 5 * size_of::<u16>();
+
+/// 944CEE 的弹药专家定点物件编号。只解释本组模板，其他编号由其原有工厂继续处理。
+#[repr(u16)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SpitfireObject {
+    FlashMine = 22242,
+    FlashExplosion = 22243,
+    C4Remote = 22244,
+    NielScope = 22245,
+    NielHit = 22246,
+}
+
+impl SpitfireObject {
+    /// 在报文边界保留未知编号，不把范围内的任意值默认为某一类物件。
+    pub fn from_native(index: u16) -> Option<Self> {
+        use SpitfireObject::*;
+        [FlashMine, FlashExplosion, C4Remote, NielScope, NielHit]
+            .into_iter()
+            .find(|&kind| kind as u16 == index)
+    }
+}
+
 /// 944CEE 的单对象公共前缀。先按同一标识查重，再分别读取运动或方向。
 pub struct PassiveObjectHeader {
     pub secondary: [u16; 2],
@@ -432,7 +465,7 @@ impl PassiveObjectHeader {
         let id = identity(r)?;
         let motion = r.u8()?;
         // 783C05 与 70AA53 以受击者为第二归属。648350 和 661DE0 再核对附加区内的双标识。
-        if index == 22244 {
+        if index == SpitfireObject::C4Remote as u16 {
             ensure!(motion == 0 && owner.is_some() && Some(secondary) != owner
                 && !secondary.contains(&u16::MAX), "invalid C4 owner");
         } else {
@@ -705,6 +738,19 @@ pub struct StationaryObjectPacket<const N: usize> {
     pub data: [u8; N],
 }
 impl<const N: usize> StationaryObjectPacket<N> {
+    /// 4FA3A0 共用固定头。附加区由各物件创建器单独读取，不改写方向、身份或三轴。
+    pub fn header(&self) -> StationaryObjectPacket<0> {
+        StationaryObjectPacket {
+            owner: self.owner,
+            identity: self.identity,
+            index: self.index,
+            parameter: self.parameter,
+            position: self.position,
+            direction: self.direction,
+            data: [],
+        }
+    }
+
     /// 944F66…944FC0 从 15h 读取创建位置和物件身份。这里只比较施放者可以复算的定点物件字段。
     /// 调用方另查席位、编号复用、出手阶段和变长附加区。固定落点或已知父物件的约束仍由各自消费处检查。
     pub fn matches_creation<const M: usize>(&self, expected: &StationaryObjectPacket<M>) -> bool {
@@ -794,8 +840,8 @@ impl<const N: usize> StationaryObjectPacket<N> {
         let mut data = [0; N];
         data.copy_from_slice(r.take(N)?);
         // 661DE0 读组合标识先取低字对象号，再取高字网络号。
-        if index == 22244 {
-            ensure!(N == 10 && data[..2] == secondary[1].to_le_bytes()
+        if index == SpitfireObject::C4Remote as u16 {
+            ensure!(N == C4_DATA_SIZE && data[..2] == secondary[1].to_le_bytes()
                 && data[2..4] == secondary[0].to_le_bytes(), "mismatched C4 target");
         }
         ensure!(r.u16()? == 0 && r.u8()? == 0, "unexpected object options");
@@ -908,6 +954,7 @@ impl StatusObjectPacket {
 mod spitfire_napalm;
 
 #[cfg(test)]
+#[path = "combat/spitfire_tactical_test.rs"]
 mod spitfire_tactical;
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 //! 4E24F0 的五类防具和 5C13F0 的职业武器精通。数值来自当前角色的技能表。
+use crate::global::skill::{GetLevelData, GetSkill, GetSkillLevel};
 #[cfg(test)]
 mod tests;
 use super::attributes::CharacterAttributes;
@@ -250,11 +251,11 @@ impl ArmorChange {
     /// 5BE160 使用当前角色的静态技能表，按同类的累计权重和等级计算。
     fn read(job: u8, kind: usize, w: ArmorWeight, skills: &SkillCollection) -> Result<Self> {
         let Some((id, active)) = select_armor(job, kind, |id| {
-            skills.skills.get(&id).is_some_and(|s| s.level > 0)
+            GetSkillLevel(skills, id) > 0
         }) else {
             return Ok(Self::default());
         };
-        let s = skills.skills.get(&id).context("missing armor skill")?;
+        let s = GetSkill(skills, id).context("missing armor skill")?;
         Ok(Self::project(
             job,
             kind,
@@ -346,10 +347,10 @@ impl WeaponMastery {
             Priest(PriestWeapon::BattleAxe) => 83,
             _ => return r,
         };
-        let Some(s) = skills.skills.get(&id).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(skills, id).filter(|s| s.level > 0) else {
             return r;
         };
-        let v = |i| s.level_data(i, s.level, None);
+        let v = |i| GetLevelData(s, i, s.level, None);
         let rate = |i| v(i) as f32 * 0.001;
         let percent = |i| v(i) as f32 * 0.1;
         match weapon {
@@ -364,7 +365,7 @@ impl WeaponMastery {
             Gunner(_) => {
                 r.power[0] = rate(1);
                 // 70B14F..70B183 拔枪另取有所有者的第零列，手炮攻击倍率仍按无所有者的原列。
-                let draw = s.level_data(0, s.level, Some(modifier));
+                let draw = GetLevelData(s, 0, s.level, Some(modifier));
                 r.draw_rate = Some((1. + f64::from(draw) * f64::from(0.001_f32)) as f32);
             }
             Mage(kind) => {
@@ -450,8 +451,8 @@ impl EquipmentMastery {
             .map(|w| WeaponMastery::read(w, skills, modifier))
             .unwrap_or_default();
         // 4E6EC1..4E7240。普通暴击与背击暴击分开保存，公会能力按原列序读出。
-        let mut level_data = |id, column| skills.skills.get(&id).filter(|s| s.level > 0)
-            .map_or(0, |s| s.level_data(column, s.level, Some(modifier)));
+        let mut level_data = |id, column| GetSkill(skills, id).filter(|s| s.level > 0)
+            .map_or(0, |s| GetLevelData(s, column, s.level, Some(modifier)));
         let critical = [186,188,178,189].map(|id| level_data(id,0) as f32 * 0.1);
         let guild = [0,1,2,3].map(|column| level_data(200,column));
         let defense = match job {

@@ -59,7 +59,7 @@ fn actor(a: &Archive, weapon: usize, remote: bool) -> Result<PlayerCharacter> {
 
 /// 以 13 的实际运行时位刷新职业允许表，保留当前装备倍率。
 fn placed(p: &mut PlayerCharacter, value: bool) -> Result<()> {
-    p.runtime.skill_effects.priest_13 = value;
+    p.runtime.resources.motions.setCarryWeapon(!value);
     p.runtime.refresh_availability(&CNPriest)
 }
 
@@ -214,7 +214,7 @@ fn dryout_mp() -> Result<()> {
         let costs = native["weapon_mp"][kind].as_array().unwrap();
         assert_eq!(costs.len(), native["mp"].as_array().unwrap().len() + 1);
         for offhand in [false, true] {
-            p.runtime.skill_effects.priest_13 = offhand;
+            p.runtime.resources.motions.setCarryWeapon(!offhand);
             for (level, expected) in costs.iter().enumerate() {
                 p.runtime.skills.skills.get_mut(&DRY_OUT).unwrap().level = level as i32;
                 dry.prepare(&mut p.runtime, &mut p.skill_environment)?;
@@ -257,7 +257,7 @@ fn dryout_mp() -> Result<()> {
     r.skills.skills.get_mut(&DRY_OUT).unwrap().level = 1;
     dry.used(r, env, &mut p.effects, 61, SkillType::Active)?;
     assert!(env.cancel_mp.is_none());
-    assert!(r.skills.skills[&DRY_OUT].is_in_cool_time(1));
+    assert!(r.skills.skills[&DRY_OUT].isInCoolTime(1));
     dry.prepare(r, env)?;
     assert!(!r.skills.skills[&61].enabled_for_state);
     Ok(())
@@ -399,7 +399,7 @@ fn punch_pair() -> Result<()> {
         );
         assert!(mp.unwrap() < first.unwrap());
         assert_eq!(p.runtime.action.state, CharacterState::Standing);
-        assert!(p.runtime.skills.skills[&PUNCH].is_in_cool_time(8000));
+        assert!(p.runtime.skills.skills[&PUNCH].isInCoolTime(8000));
         let pay = p
             .skill_environment
             .inventory
@@ -446,8 +446,8 @@ fn bare_hand_driver() -> Result<()> {
         step(&mut p, &mut input, t, key)?;
         p.apply_local_notifications()?;
     }
-    assert!(p.runtime.skill_effects.priest_13);
-    assert!(!p.runtime.skills.skills[&PUNCH].is_in_cool_time(1200));
+    assert!(!p.runtime.resources.motions.isCarryWeapon());
+    assert!(!p.runtime.skills.skills[&PUNCH].isInCoolTime(1200));
     assert!(p.skill_environment.inventory.take_request().is_none());
     assert!(p.runtime.skills.skills[&PUNCH].enabled_for_state);
     step(&mut p, &mut input, 1210, Some(punch))?;

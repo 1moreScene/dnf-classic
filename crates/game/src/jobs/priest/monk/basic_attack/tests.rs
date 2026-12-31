@@ -25,17 +25,17 @@ fn monk_driver_mastery() -> Result<()> {
         source,
         mode: 14,
     };
-    assert_eq!(table(r, m, 0).combo, COMBO);
+    assert_eq!(table(r, m, 0).combo.0, COMBO);
     m.slots[9]
         .equipment
         .push(rule(17, SkillDataSource::StaticData, 1));
-    assert_eq!(table(r, m, 0).combo, &COMBO[..3]);
+    assert_eq!(table(r, m, 0).combo.0, &COMBO[..3]);
     r.skills.skills.get_mut(&17).unwrap().level += 1;
-    assert_eq!(table(r, m, 0).combo, COMBO);
+    assert_eq!(table(r, m, 0).combo.0, COMBO);
     for motion in [41, 42, 43, 44, 20, 48, 49] {
         let body = r.resources.motions.load_extra(&a, motion, 0)?;
-        r.resources.motions.select_body(Some(body))?;
-        let original = r.resources.motions.current().unwrap().1.clip.clone();
+        r.resources.motions.setCurrentAnimation(Some(body))?;
+        let original = r.resources.motions.getCurrentAnimation().unwrap().1.clip.clone();
         assert!(original.frames.iter().any(|f| !f.attack_boxes.is_empty()));
         let (threshold, column) = match motion {
             20 => (1, 4),
@@ -58,7 +58,7 @@ fn monk_driver_mastery() -> Result<()> {
                     .push(rule(15, SkillDataSource::LevelInfo, 11));
             }
             battle_aura(r, m, motion)?;
-            let current = &r.resources.motions.current().unwrap().1.clip;
+            let current = &r.resources.motions.getCurrentAnimation().unwrap().1.clip;
             if level < required {
                 assert!(std::sync::Arc::ptr_eq(&original, current));
                 continue;

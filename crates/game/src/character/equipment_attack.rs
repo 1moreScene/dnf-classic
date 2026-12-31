@@ -1,4 +1,7 @@
 //! 原 4BEBD0 → 46B550 → 463730 的装备攻击资料追加；与角色面板属性分开消费。
+use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager};
+use crate::global::attack::GetCurrentAttackBonusRate;
+use crate::global::motion::GetUniformVelocity;
 use crate::attack::AttackInfo;
 use dnf_pvf::equipment::Ability;
 use serde::{Deserialize, Serialize};
@@ -24,12 +27,13 @@ impl CNStriking {
 pub(super) fn install_attack_changes(attack: &mut AttackInfo, changes: &[dnf_pvf::equipment::ChangeStatus]) {
     for c in changes {
         if c.kind == 35 {
+            let current = GetAttackInfoHitDelayRateDamager(attack);
             let add = if c.percent {
-                (f64::from(attack.hit_scale) * f64::from(c.value) * f64::from(0.01_f32)) as f32
+                (f64::from(current) * f64::from(c.value) * f64::from(0.01_f32)) as f32
             } else {
                 c.value
             };
-            attack.hit_scale += add;
+            SetAttackInfoHitDelayRateDamager(attack, current + add);
         }
     }
 }
@@ -97,9 +101,7 @@ impl CNEnchantWeapon {
             start: now,
             duration: 10_000,
             delay: (random % 100) as i32,
-            damage_bonus: crate::numeric::truncate_i32(crate::random::interpolate_range(
-                2., 200., level - 1, max_level - 1,
-            )),
+            damage_bonus: GetUniformVelocity(2., 200., level - 1, max_level - 1),
         }
     }
 
@@ -130,7 +132,7 @@ impl CNEnchantWeapon {
     pub fn install(&self, attack: &mut AttackInfo, now: i32) {
         if attack.weapon_damage_apply && self.active(now) {
             attack.elemental_properties.insert(self.element);
-            attack.damage_bonus = attack.damage_bonus.wrapping_add(self.damage_bonus);
+            attack.damage_bonus = GetCurrentAttackBonusRate(attack).wrapping_add(self.damage_bonus);
         }
     }
 
@@ -140,12 +142,7 @@ impl CNEnchantWeapon {
             return None;
         }
         let phase = now.wrapping_sub(self.start) % 500;
-        let alpha = crate::numeric::truncate_i32(crate::random::interpolate_range(
-            100.,
-            220.,
-            phase.min(500 - phase),
-            250,
-        )) as u8;
+        let alpha = GetUniformVelocity(100., 220., phase.min(500 - phase), 250) as u8;
         Some(match self.element {
             0 => (2, [255, 0, 0, alpha]),
             1 => (2, [0, 0, 255, alpha]),

@@ -1,4 +1,7 @@
 //! 5C44A0 的两次绘制分开处理。鬼神在角色身后，Ghost3 和 GhostEnd 在外观重绘之后。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState};
 use super::*;
 use crate::{numeric::truncate_i32, random::interpolate_range};
 
@@ -91,9 +94,9 @@ impl GhostStep {
             return Ok(());
         };
         let layer = &mut fx.animations[slot];
-        layer.animation.restart(res.now_ms)?;
-        layer.animation.advance(res.now_ms)?;
-        layer.attached = !layer.animation.finished;
+        Rewind(&mut layer.animation, res.now_ms)?;
+        ProcAnimation(&mut layer.animation, res.now_ms)?;
+        layer.attached = !IsEnd(&layer.animation);
         Ok(())
     }
 
@@ -121,15 +124,15 @@ impl GhostStep {
         let (slot, alpha) = if stage == GHOST {
             (
                 self.front[0],
-                truncate_i32(interpolate_range(255., 0., elapsed - 120, 120)) as u8,
+                GetUniformVelocity(255., 0., elapsed - 120, 120) as u8,
             )
         } else if self.resolving {
             let slot = self.front[1];
             let end = &mut fx.animations[slot].animation;
-            end.advance(now)?;
+            ProcAnimation(end, now)?;
             (
                 slot,
-                if end.frame == Some(0) && !end.finished {
+                if GetAnimationFrameIndex(end) == Some(0) && !IsEnd(end) {
                     255
                 } else {
                     0
@@ -184,11 +187,11 @@ impl Techniques {
                 .iter()
                 .take(if idle { 1 } else { 2 })
             {
-                let mut layer = clip.following(
+                let mut layer = clip.AddDrawOnlyAniFromParent(
                     r.resources.now_ms,
                     r.position(),
                     [0, -1, -1],
-                    r.resources.facing == Direction::Right,
+                    GetDirection(&r.resources) == Direction::Right,
                 )?;
                 layer.alpha = idle.then_some(100);
                 w.effects.push(layer);
@@ -205,13 +208,13 @@ impl Techniques {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         let active = r.common_skills.active(18) && !r.hp.dead;
-        let ready = self
-            .ghost
-            .step
-            .ready(fx, now, active && r.action.state == Action::Running);
+        let ready =
+            self.ghost
+                .step
+                .ready(fx, now, active && GetState(&r.action) == Action::Running);
         r.common_skills.phased = ready;
         if let Some(s) = r.skills.skills.get_mut(&60) {
-            s.set_enabled_for_state(ready && r.controlling, &mut r.checker)?;
+            s.setCommandEnable(ready && r.controlling, &mut r.checker)?;
         }
         let Some((mut since, stage)) = self.ghost.attached.get(&18).copied() else {
             return Ok(());
@@ -221,7 +224,7 @@ impl Techniques {
         let idle_elapsed = now
             .wrapping_sub(self.ghost.step.start)
             .wrapping_sub(appear.clip.duration_ms());
-        let next = if r.action.state.job::<State>() == Some(State::GhostStepSlash) {
+        let next = if GetState(&r.action).job::<State>() == Some(State::GhostStepSlash) {
             if self.ghost.phase == 0 {
                 SLASH_READY
             } else {
@@ -229,7 +232,7 @@ impl Techniques {
             }
         } else if ready {
             GHOST
-        } else if stage == APPEAR && !appear.finished {
+        } else if stage == APPEAR && !IsEnd(appear) {
             APPEAR
         } else {
             STAY

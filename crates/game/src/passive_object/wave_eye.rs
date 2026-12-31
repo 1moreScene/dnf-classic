@@ -1,4 +1,8 @@
 //! 64A4D0、64ADF0、64AFB0、64BEF0 的暗天波动眼被动对象，共用角色对象时钟与命中历史。
+use crate::global::animation::{
+    CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation, SetfRotateAngle,
+};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
 use super::*;
 use crate::{
     character::action_effects::ScreenPlacement,
@@ -209,9 +213,7 @@ impl Sources {
                 add("Claw2")?;
             }
             20057 => {
-                movement = Some(Arc::new(ParticleDocument::parse_for_playback(
-                    &a.read("passiveobject/character/swordman/particle/waveeyewheel.ptl")?,
-                )?))
+                movement = Some(Arc::new(crate::global::particle::GetParticleInfo(a, "passiveobject/character/swordman/particle/waveeyewheel.ptl")?))
             }
             20058 => {
                 for name in [
@@ -229,7 +231,7 @@ impl Sources {
                     add(name)?;
                 }
                 for name in ["bigglass", "smallglass", "flash"] {
-                    particles.push(GraphicSource::load(
+                    particles.push(crate::global::particle::CreateParticleCreater(
                         a,
                         &format!(
                             "passiveobject/character/swordman/particle/waveeyefinish{name}.ptl"
@@ -327,8 +329,11 @@ fn eye_layers(
         for j in [pair[0], pair[1], 3] {
             let light = j == 3;
             let at = now.wrapping_add(i * (s.timing[0] / 23) + if light { s.timing[1] } else { 0 });
-            let mut animation = CNRDAnimation::new(s.clips[j].clip.clone(), at)?;
-            animation.rotation = if light { vary(-1.57, 1.57) } else { angle };
+            let mut animation = CreateAnimation(s.clips[j].clip.clone(), at)?;
+            SetfRotateAngle(
+                &mut animation,
+                if light { vary(-1.57, 1.57) } else { angle },
+            );
             if light {
                 animation.set_flip_type(4);
             }
@@ -359,7 +364,9 @@ impl PassiveObject {
             _ => &[],
         };
         layers.iter().filter(|e| {
-            e.animation.frame.is_some() && (!e.light || !e.animation.finished) && e.alpha != 0
+            GetAnimationFrameIndex(&e.animation).is_some()
+                && (!e.light || !IsEnd(&e.animation))
+                && e.alpha != 0
         })
     }
 
@@ -377,9 +384,9 @@ impl PassiveObject {
         };
         let attack = self.attack.as_mut().context("missing eye attack")?;
         if def.index == 20058 {
-            attack.damage = self.level as f32;
+            SetCurrentAttackPower(attack, self.level as f32);
         } else {
-            attack.damage_bonus = self.level;
+            SetCurrentAttackBonusRate(attack, self.level);
         }
         let object = match def.index {
             20055 => {
@@ -388,13 +395,12 @@ impl PassiveObject {
                 });
                 let speed = f32::from_le_bytes(data[6..].try_into()?);
                 let [x, y, z] = self.position();
-                let angle = ((y - z - to[1] + to[2]) as f32)
-                    .atan2(((to[0] - x) * if self.motion.right { 1 } else { -1 }) as f32);
+                let angle = crate::global::math::Atan2((y - z - to[1] + to[2]) as f32, ((to[0] - x) * if self.motion.right { 1 } else { -1 }) as f32);
                 let body = self.animation.as_mut().context("missing spear")?;
-                body.rotation = angle;
-                body.change_speed(speed, now)?;
+                SetfRotateAngle(body, angle);
+                body.setSpeedRate(speed, now)?;
                 let mut flash = s.clips[1].start(now, angle)?;
-                flash.clock.change_speed(speed, now)?;
+                flash.clock.setSpeedRate(speed, now)?;
                 flash.layer = -1;
                 self.attached.push(flash);
                 Object::Spear {
@@ -443,7 +449,7 @@ impl PassiveObject {
     /// 64AF45、64BBCA 切换攻击副本保留本枚伤害加成。
     fn eye_extra_attack(&mut self, s: &Sources) -> Result<()> {
         let mut info = s.extra.clone().context("missing wave eye attack")?;
-        info.damage_bonus = self.level;
+        SetCurrentAttackBonusRate(&mut info, self.level);
         self.attack = Some(info);
         Ok(())
     }
@@ -465,7 +471,7 @@ impl PassiveObject {
         let mut eye = self.eye.take().context("missing wave eye")?;
         match eye.as_mut() {
             Object::Spear { to, at, angle } => {
-                if at.is_none() && self.animation.as_ref().is_some_and(|c| c.finished) {
+                if at.is_none() && self.animation.as_ref().is_some_and(|c| IsEnd(c)) {
                     self.install_motion(
                         s.clips[0].path.clone(),
                         Some(s.clips[0].clip.clone()),
@@ -487,10 +493,10 @@ impl PassiveObject {
                     let tail = self.tail.as_mut().unwrap();
                     tail.advance(self.motion.position, now, right)?;
                     for (n, layer) in tail.frames.iter_mut().enumerate() {
-                        layer.animation.rotation = *angle;
+                        SetfRotateAngle(&mut layer.animation, *angle);
                         layer.alpha = Some(interpolate_range(255., 80., n as i32, 11) as u8);
                     }
-                    if clock.finished {
+                    if IsEnd(clock) {
                         self.destroy()?;
                     }
                 }
@@ -525,7 +531,7 @@ impl PassiveObject {
                     && self
                         .attached
                         .first()
-                        .is_none_or(|a| a.clock.frame.is_some_and(|f| f >= 2))
+                        .is_none_or(|a| GetAnimationFrameIndex(&a.clock).is_some_and(|f| f >= 2))
                 {
                     let original = std::mem::take(&mut self.attached);
                     self.install_motion(
@@ -574,7 +580,7 @@ impl PassiveObject {
                             position: [0; 2],
                             scale: 1.,
                             path: clip.path.clone(),
-                            animation: CNRDAnimation::new(clip.clip.clone(), now)?,
+                            animation: CreateAnimation(clip.clip.clone(), now)?,
                             alpha: 255,
                             at: now,
                             light: false,
@@ -591,8 +597,7 @@ impl PassiveObject {
                     self.class_sound("A_FINISH");
                     // 64C404..64C43A、64C5CD..64C618 取近景相机加 (320, 200)，主体仍跟随施法者。
                     for source in &s.particles {
-                        self.motion_emitters
-                            .push(MotionEmitter::screen_centered(source, 200, now));
+                        crate::global::particle::AddParticleObject(MotionEmitter::screen_centered(source, 200, now), &mut self.motion_emitters);
                     }
                     layers.truncate(72);
                     layers.push(ScreenLayer {
@@ -600,7 +605,7 @@ impl PassiveObject {
                         position: [0; 2],
                         scale: 1.,
                         path: s.clips[6].path.clone(),
-                        animation: CNRDAnimation::new(s.clips[6].clip.clone(), now)?,
+                        animation: CreateAnimation(s.clips[6].clip.clone(), now)?,
                         alpha: 255,
                         at: now,
                         light: true,
@@ -608,7 +613,7 @@ impl PassiveObject {
                 }
                 for layer in layers {
                     if now.wrapping_sub(layer.at) >= 0 {
-                        layer.animation.advance(now)?;
+                        ProcAnimation(&mut layer.animation, now)?;
                         // 64B252、64B2EB 分别对眼睛和光芒实例调用 AD8290，声音属于同一个终结物件。
                         if let Some(tag) = layer.animation.take_frame_sound() {
                             self.class_sound(tag);
@@ -620,7 +625,7 @@ impl PassiveObject {
                     }
                 }
                 if let Some(start) = *burst {
-                    if self.animation.as_ref().is_some_and(|c| c.finished) {
+                    if self.animation.as_ref().is_some_and(|c| IsEnd(c)) {
                         self.animation = None;
                     }
                     if now.wrapping_sub(start) >= 1000 {

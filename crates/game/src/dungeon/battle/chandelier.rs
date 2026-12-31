@@ -1,4 +1,6 @@
 //! CNAIMonster 的 [is on the object]。场景内按吊灯实例身份关联，不依赖 MAP 行号。
+use crate::global::animation::ProcAnimation;
+use crate::global::motion::IsMovablePosCollisionObject;
 use super::*;
 
 #[derive(Clone, Copy)]
@@ -113,7 +115,7 @@ impl Monster {
             return Ok(());
         };
         self.advance_act_height(dt.min(now.wrapping_sub(since).max(0)), controller)?;
-        let frames = self.animation.advance(now)?;
+        let frames = ProcAnimation(&mut self.animation, now)?;
         self.advance_layers(&frames, now)?;
         if self.position[2] <= 0. {
             self.chandelier = None;
@@ -121,10 +123,10 @@ impl Monster {
             if controller {
                 let [x, y, _] = self.position();
                 let foot = self.footprint();
-                if let Some([x, y]) = CNRDMap::find_position([x, y], 240, |x, y| {
+                if let Some([x, y]) = crate::global::motion::SimpleMoveToNearMovablePos([x, y], 240, |x, y| {
                     let mut at = foot.clone();
                     at.position = [x, y, 0];
-                    map.can_place_character(&at, 0, &[])
+                    IsMovablePosCollisionObject(map, &at, 0, &[])
                 }) {
                     self.set_attack_position([x, y, 0]);
                 }

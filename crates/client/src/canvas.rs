@@ -1,4 +1,5 @@
 //! 窗口 GPU 与软件合成共享绘制指令，逻辑坐标独立于系统 DPI。
+use crate::global::draw::{DrawBox, releaseClip, setClip};
 mod blend;
 pub(crate) mod hud;
 #[cfg(not(target_env = "ohos"))]
@@ -7,6 +8,7 @@ mod hit_raster;
 pub(crate) use hit_raster::{HitRaster, TintedFrame};
 mod profile;
 mod retained;
+pub(crate) use retained::intersection;
 mod mobile;
 #[cfg(any(test, mobile_platform))]
 mod native_text;
@@ -131,7 +133,7 @@ mod tests {
             raster: Default::default(),
         };
         for mirror in [false, true] {
-            for alpha in [0, 17, 128, 255] {
+            for alpha in [0u8, 17, 128, 255] {
                 for effect in [0, 2] {
                     for clip in [None, Some([4, 3, 3, 2]), Some([5, 4, 1, 1])] {
                         let mut actual = Canvas::new(13, 11).unwrap();
@@ -180,7 +182,7 @@ mod tests {
                             [if mirror { 9 } else { 3 }, 2],
                             SpriteStyle {
                                 scale: [if mirror { -2. } else { 2. }, 2.],
-                                rgba: [255, 255, 255, alpha],
+                                rgba: crate::global::draw::ALPHA(i32::from(alpha)).to_le_bytes(),
                                 effect,
                                 ..Default::default()
                             },
@@ -304,7 +306,7 @@ mod tests {
             additive: Default::default(),
             raster: Default::default(),
         };
-        for opacity in 0..=255 {
+        for opacity in 0u8..=255 {
             for effect in [0, 2] {
                 for mirror in [false, true] {
                     for position in [
@@ -377,7 +379,7 @@ mod tests {
                                 &sprite,
                                 position,
                                 SpriteStyle {
-                                    rgba: [255, 255, 255, opacity],
+                                    rgba: crate::global::draw::ALPHA(i32::from(opacity)).to_le_bytes(),
                                     effect,
                                     scale: [if mirror { -1. } else { 1. }, 1.],
                                     ..Default::default()
@@ -891,7 +893,8 @@ impl Canvas {
             self.pixels.fill(color & 0x00ff_ffff);
             return;
         }
-        self.rect(
+        DrawBox(
+            self,
             0,
             0,
             self.width as i32,
@@ -969,7 +972,7 @@ impl Canvas {
             return;
         }
         if mode == 0 || mode == 5 {
-            self.blend(x, y, rgba);
+            crate::global::draw::PutPixel(self, x, y, rgba);
             return;
         }
         if x < 0 || y < 0 || x as usize >= self.width || y as usize >= self.height {
@@ -989,7 +992,7 @@ impl Canvas {
             })
             .min(255) as u8;
         }
-        self.blend(x, y, result);
+        crate::global::draw::PutPixel(self, x, y, result);
     }
 
     /// 在记录绘制指令之前完成变换，软件回放、GPU 和局部重绘消费相同的已投影命令。
@@ -1727,7 +1730,7 @@ impl Canvas {
         if w <= 0 || h <= 0 || sprite.canvas[0] <= 0 || sprite.canvas[1] <= 0 {
             return;
         }
-        let old = self.intersect_clip(rect);
+        let old = setClip(self, rect);
         // 无裁剪留白的 IMG 可先展开一个重复周期，再按整行复制或 Alpha 混合。
         if sprite.trim == [0, 0]
             && sprite.canvas == [sprite.width as i32, sprite.height as i32]
@@ -1745,8 +1748,8 @@ impl Canvas {
                 let first_y = ((top as i64 - i64::from(y)) % sprite.height as i64) as usize;
                 let raster = sprite.raster();
                 if let Some(color) = raster.uniform {
-                    self.rect(x, y, w, h, color);
-                    self.clip(old);
+                    DrawBox(self, x, y, w, h, color);
+                    releaseClip(self, old);
                     return;
                 }
                 self.tile_rgb.clear();
@@ -1773,7 +1776,7 @@ impl Canvas {
                     }
                 }
             }
-            self.clip(old);
+            releaseClip(self, old);
             return;
         }
         let first_x = x.max(0) - x.max(0).saturating_sub(x) % sprite.canvas[0];
@@ -1787,7 +1790,7 @@ impl Canvas {
                 self.sprite(sprite, xx, yy);
             }
         }
-        self.clip(old);
+        releaseClip(self, old);
     }
 
     /// 在当前合成层上按圆心距离逐渐遮暗，内圈不变，外圈全黑。缓存回放只计算脏区。

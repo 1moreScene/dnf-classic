@@ -1,4 +1,6 @@
 //! 4FA3A0 的构造参数和附加区分别传递。每次创建都从当前技能表读取。
+use crate::global::object::IsMyControlObject;
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
 use crate::jobs::mage::spells::Spells;
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
@@ -11,11 +13,9 @@ pub(super) fn affinity(
     col: i32,
     default: i32,
 ) -> i32 {
-    r.skills
-        .skills
-        .get(&id)
+    GetSkill(&r.skills, id)
         .filter(|s| s.level > 0)
-        .map_or(default, |s| s.level_data(col, s.level, Some(m)))
+        .map_or(default, |s| GetLevelData(s, col, s.level, Some(m)))
 }
 
 /// 74BC31、753397、74BDF0、74CB5E 和 72EB47 产生的数据由本机对象及观察席共用。
@@ -34,14 +34,11 @@ pub(super) fn parameters(
         23062..=23067 => 109,
         _ => anyhow::bail!("unknown device"),
     };
-    let s = r
-        .skills
-        .skills
-        .get(&id)
+    let s = GetSkill(&r.skills, id)
         .filter(|v| v.level > 0)
         .context("device skill missing")?;
-    let l = |i, m: &mut SkillModifierChain| s.level_data(i, s.level, Some(m));
-    let a = |i, m: &mut SkillModifierChain| s.static_data(i, Some(m));
+    let l = |i, m: &mut SkillModifierChain| GetLevelData(s, i, s.level, Some(m));
+    let a = |i, m: &mut SkillModifierChain| GetIntData(s, i, Some(m));
     let mut data = vec![];
     let param = match index {
         23047 => {
@@ -50,18 +47,18 @@ pub(super) fn parameters(
         }
         23050 => {
             data.extend(180u16.to_le_bytes());
-            s.fixed_damage(3, Some(m))
+            GetPower(s, 3, Some(m))
         }
         23051 => {
             data.extend(150u16.to_le_bytes());
-            s.fixed_damage(5, Some(m))
+            GetPower(s, 5, Some(m))
         }
         23052 => {
-            data.extend(s.fixed_damage(4, Some(m)).to_le_bytes());
+            data.extend(GetPower(s, 4, Some(m)).to_le_bytes());
             data.extend(l(0, m).wrapping_add(affinity(r, m, 87, 8, 0)).to_le_bytes());
             grade
         }
-        23053 => s.fixed_damage(4, Some(m)),
+        23053 => GetPower(s, 4, Some(m)),
         23054 => {
             data.extend(l(0, m).to_le_bytes());
             for value in [
@@ -78,8 +75,8 @@ pub(super) fn parameters(
             }
             data.push(a(15, m) as u8);
             data.extend(l(1, m).to_le_bytes());
-            data.extend(s.fixed_damage(2 + grade, Some(m)).to_le_bytes());
-            data.extend(s.fixed_damage(5, Some(m)).to_le_bytes());
+            data.extend(GetPower(s, 2 + grade, Some(m)).to_le_bytes());
+            data.extend(GetPower(s, 5, Some(m)).to_le_bytes());
             if grade == 2 {
                 data.extend(((f64::from(l(6, m)) * f64::from(0.1_f32)) as f32).to_le_bytes());
                 data.push(l(7, m) as u8);
@@ -90,7 +87,7 @@ pub(super) fn parameters(
         }
         23055 => {
             data.extend(150u16.to_le_bytes());
-            s.fixed_damage(5, Some(m))
+            GetPower(s, 5, Some(m))
         }
         23056 => {
             data.push(grade as u8);
@@ -99,13 +96,13 @@ pub(super) fn parameters(
                     .wrapping_add(affinity(r, m, 88, 13, 0))
                     .to_le_bytes(),
             );
-            data.extend((s.fixed_damage(6, Some(m)) as u16).to_le_bytes());
+            data.extend((GetPower(s, 6, Some(m)) as u16).to_le_bytes());
             data.push(a(14, m) as u8);
             grade
         }
         23057 | 23061 => {
             data.extend((a(13, m) as u16).to_le_bytes());
-            s.fixed_damage(if grade == 2 { 5 } else { 1 }, Some(m))
+            GetPower(s, if grade == 2 { 5 } else { 1 }, Some(m))
         }
         23062 => {
             for col in [1, 2] {
@@ -114,7 +111,7 @@ pub(super) fn parameters(
             data.extend(((f64::from(l(1, m)) * f64::from(0.1_f32)) as f32).to_le_bytes());
             data.extend((l(2, m) as u16).to_le_bytes());
             data.extend(l(3, m).to_le_bytes());
-            s.fixed_damage(0, Some(m))
+            GetPower(s, 0, Some(m))
         }
         23063 | 23065 => {
             let col = if index == 23063 { 3 } else { 7 };
@@ -124,9 +121,9 @@ pub(super) fn parameters(
         23064 => anyhow::bail!("LanternRunner explosion requires a monster owner"),
         23066 => {
             data.push(grade as u8);
-            s.fixed_damage(6, Some(m))
+            GetPower(s, 6, Some(m))
         }
-        23067 => s.fixed_damage(7, Some(m)),
+        23067 => GetPower(s, 7, Some(m)),
         _ => unreachable!(),
     };
     Ok((param, data))
@@ -143,7 +140,7 @@ impl Devices {
         pos: [i32; 3],
         right: bool,
     ) -> Result<()> {
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let Some(t) = self.templates.get(&index) else {
@@ -168,7 +165,7 @@ impl Devices {
         let Some(t) = self.templates.get(&p.index) else {
             return Ok(false);
         };
-        if r.controlling
+        if IsMyControlObject(r)
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.owner == Some(p.identity)

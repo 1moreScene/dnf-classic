@@ -13,7 +13,7 @@ fn at_ranger_sonic_hawk_offsets() -> Result<()> {
                 if id == 26 {
                     knockback(p)?;
                     if p.runtime.controlling {
-                        assert!(p.runtime.skills.skills[&26].enabled_for_state);
+                        assert!(p.runtime.skills.skills[&26].IsCommandEnable());
                     }
                 }
                 p.runtime.resources.facing = if right {

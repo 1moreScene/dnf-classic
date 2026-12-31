@@ -1,4 +1,6 @@
 //! CNMechaDrop 和 CNSparrowFactory。15h 冻结投放参数，16h 仍由实际角色创建。
+use crate::global::animation::{GetFrameStartTime, IsEnd};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
 use super::*;
 use crate::{
     interval_timer::IntervalTimer,
@@ -148,7 +150,7 @@ impl Field {
                 rows,
                 ..
             } => {
-                let count = self.timer.limit();
+                let count = self.timer.getEventMaxCount();
                 let dx = if count >= 2 {
                     width * slot / (count - 1)
                 } else {
@@ -173,7 +175,7 @@ impl Field {
             ..
         } = &mut self.kind
         {
-            let count = self.timer.limit();
+            let count = self.timer.getEventMaxCount();
             for _ in 0..*special_count {
                 let mut slot = (draw() % count as u32) as i32;
                 while slots.contains(&slot) {
@@ -245,7 +247,7 @@ impl Field {
                 {
                     return None;
                 }
-                let slot = (next..self.timer.limit()).find(|i| {
+                let slot = (next..self.timer.getEventMaxCount()).find(|i| {
                     let [x, y, z] = self.point(*i);
                     (pos[0] - x).abs() <= 10 && (pos[1] - y).abs() <= 10 && pos[2] == z
                 })?;
@@ -386,7 +388,7 @@ impl PassiveObject {
         let Some(mut f) = self.mechanic_air.take() else {
             return Ok(());
         };
-        let finished = self.animation.as_ref().is_some_and(|a| a.finished);
+        let finished = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         let mut release = false;
         let controls = self.native_controls();
         match &mut f.kind {
@@ -399,7 +401,7 @@ impl PassiveObject {
                 }
                 if f.phase >= 3 {
                     let elapsed = now.wrapping_sub(f.started);
-                    let duration = (f.timer.limit() - 1) * *term / 3;
+                    let duration = (f.timer.getEventMaxCount() - 1) * *term / 3;
                     let dx = if duration > 0 {
                         size[0] as f32 * elapsed as f32 / duration as f32
                     } else {
@@ -412,7 +414,7 @@ impl PassiveObject {
                         f.phase = 4;
                     }
                     if elapsed >= 500 {
-                        release = f.timer.check(elapsed - 500);
+                        release = f.timer.isOnEvent(elapsed - 500);
                     }
                 }
             }
@@ -441,18 +443,18 @@ impl PassiveObject {
                     let count = if f.phase == 2 { *cap } else { 1 };
                     if f.phase==2 {self.factory_motion(clips, 0, 1, now)?;}
                     let effect = clips[4].start(now, 0.)?;
-                    let delay = effect.clock.frame_time_ms(3);
+                    let delay = GetFrameStartTime(&effect.clock, 3);
                     self.attached.push(effect);
                     f.phase = 3;
                     f.started = now;
-                    f.timer.configure(f.settings.term, count, false, true);
-                    f.timer.start(now.wrapping_add(delay));
+                    f.timer.setParameter(f.settings.term, count, false, true);
+                    f.timer.resetInstant(now.wrapping_add(delay));
                     self.play_motion_sound(10000, "SPARROW_CREATE_LOOP");
                 } else if f.phase == 3 {
-                    release = f.timer.check(now);
-                    if f.timer.count() == f.timer.limit()
+                    release = f.timer.isOnEvent(now);
+                    if f.timer.count() == f.timer.getEventMaxCount()
                         && f.timer
-                            .previous()
+                            .getLastEventTime()
                             .is_some_and(|t| now.wrapping_sub(t) >= f.settings.after)
                     {
                         self.stop_motion_sound();
@@ -481,7 +483,7 @@ impl PassiveObject {
     pub(crate) fn finish_air_delivery(&mut self) -> Result<()> {
         if self.mechanic_air.as_ref().is_some_and(|f| {
             matches!(f.kind, Kind::Drop { .. })
-                && f.timer.count() == f.timer.limit()
+                && f.timer.count() == f.timer.getEventMaxCount()
                 && f.pending.is_empty()
         }) && self.native_controls()
         {
@@ -500,14 +502,14 @@ impl PassiveObject {
             .context("missing air projectile attack")?;
         match &self.definition.class {
             factory::Class::CNTempesterGunBullet(etc) => {
-                atk.damage = parameter as f32;
+                SetCurrentAttackPower(atk, parameter as f32);
                 // 5F7CB0 在挂接直接来源时查机体 +3008，只有狂风经 +FC 选择 ETC 0。
                 if gail_force {
                     self.install_motion(etc.path.clone(), Some(etc.clip.clone()), now)?;
                 }
             }
             factory::Class::CNSparrowBullet(layer) => {
-                atk.damage_bonus = parameter;
+                SetCurrentAttackBonusRate(atk, parameter);
                 let [yaw, pitch, _] = self.motion.spawn.rotation;
                 self.attached
                     .push(layer.start(now, crate::particle::screen_rotation([yaw, pitch]))?);

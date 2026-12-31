@@ -1,4 +1,5 @@
 //! CNAuraMasterFireResistance 与 CNDecreaseFireResistanceFromAura 的独立范围、延迟和粒子。
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
     action::{Candidate, Key, Kind},
@@ -7,7 +8,6 @@ use crate::{
     particle_scene::GraphicSource,
     passive_object::{NativeTargetAction, NativeTargetCommand},
 };
-use dnf_pvf::equipment::ChangeStatus;
 
 pub(super) struct Definition {
     radius: i32,
@@ -20,7 +20,7 @@ impl Definition {
         Ok(Arc::new(Self {
             radius: 300,
             interval: 3000,
-            graphic: GraphicSource::load(pvf, "monster/cosmofiend/particle/fireaura.ptl")?,
+            graphic: crate::global::particle::CreateParticleCreater(pvf, "monster/cosmofiend/particle/fireaura.ptl")?,
         }))
     }
 }
@@ -293,19 +293,19 @@ impl Battle {
                     // 578DC0只在安装这一刻查询+130；不以召唤来源、寿命或冻结ANI猜测原暂停位。
                     let registered =
                         if player.runtime.network_identity.map(Key::Character) == Some(target) {
-                            player.runtime.movement.pause_kind
+                            crate::global::state::GetPauseType(&player.runtime.movement)
                                 == crate::character::state::PauseKind::None
                         } else if let Some(p) = others.iter().find(|p| {
                             p.runtime.network_identity.map(Key::Character) == Some(target)
                         }) {
-                            p.runtime.movement.pause_kind
+                            crate::global::state::GetPauseType(&p.runtime.movement)
                                 == crate::character::state::PauseKind::None
                         } else if let Some(a) = self
                             .apcs
                             .iter()
                             .find(|a| Key::Character(a.identity()) == target)
                         {
-                            a.player.runtime.movement.pause_kind
+                            crate::global::state::GetPauseType(&a.player.runtime.movement)
                                 == crate::character::state::PauseKind::None
                         } else {
                             self.monsters
@@ -350,11 +350,11 @@ impl Battle {
         let local = self.local_actor();
         let controlled = |target| {
             player.runtime.network_identity.map(Key::Character) == Some(target)
-                && player.runtime.controlling
+                && IsMyControlObject(&player.runtime)
                 || self
                     .apcs
                     .iter()
-                    .any(|a| Key::Character(a.identity()) == target && a.player.runtime.controlling)
+                    .any(|a| Key::Character(a.identity()) == target && IsMyControlObject(&a.player.runtime))
                 || self
                     .monsters
                     .iter()
@@ -375,11 +375,7 @@ impl Battle {
                     NativeTargetCommand {
                         target: target.key,
                         action: NativeTargetAction::ElementTolerance {
-                            change: Some(ChangeStatus {
-                                kind: 20,
-                                percent: false,
-                                value: -50.,
-                            }),
+                            change: Some(crate::global::status::CreateChangeStatus(20, false, -50.)),
                             sound: Some("CHARM_FIRE_USE"),
                         },
                     },

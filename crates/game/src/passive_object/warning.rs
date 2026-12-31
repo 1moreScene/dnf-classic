@@ -1,10 +1,12 @@
 //! 4FAA40 的 CNMagicTargetWarning 持有完成后所需的定义、参数和运动，期间不产生子物件的命中。
+use crate::global::animation::{IsEnd, ProcAnimation, SetAnimationCurrentTimeByFrame};
+use crate::global::object::GetZPos;
 use super::*;
 use crate::character::equipment_effects::attack::{AttackInstances, AttackWarning};
 use dnf_protocol::peer::{PassiveObjectPacket, StationaryObjectPacket, WarningChild, WarningData};
 
 /// 618CC4、61942B、618F6B、6191B7 对应工厂类，索引由原分派表决定。
-pub(super) const MAGIC_TARGET_WARNING: u32 = 0xbb8c;
+pub(crate) const MAGIC_TARGET_WARNING: u32 = 0xbb8c;
 
 pub(crate) struct Warning {
     additional:Vec<u8>,
@@ -20,7 +22,7 @@ pub(crate) struct Warning {
 }
 
 /// 预警标记使用自己的二维坐标、朝向、动作及速度，独立于随后生成的子对象。
-struct WarningMarker {
+pub(crate) struct WarningMarker {
     target: [i32; 2],
     right: bool,
     mode: i32,
@@ -35,9 +37,7 @@ pub(super) enum Falling {
 
 /// 44EF4F 和 46DCF6 取得公用的流星轨迹，收发两端都验证同一模板。
 fn shooting_star(pvf: &Archive) -> Result<Arc<ParticleDocument>> {
-    let doc = ParticleDocument::parse_for_playback(
-        &pvf.read("passiveobject/common/particle/shootingstarpath.ptl")?,
-    )?;
+    let doc = crate::global::particle::GetParticleInfo(pvf, "passiveobject/common/particle/shootingstarpath.ptl")?;
     ensure!(doc.diagnostics.is_empty(), "invalid ShootingStarPath");
     Ok(Arc::new(doc))
 }
@@ -88,7 +88,8 @@ impl ObjectWorld {
         let data = WarningData::header(&p.data)?;
         let right = p.direction.initial_right();
         let [x, y, z] = data.position.map(i32::from);
-        self.install_warning(
+        crate::global::projectile::CreatePassiveObjectAfterWarning(
+            self,
             pvf,
             Warning { additional, rasa: None,
                 tracking: None,
@@ -128,7 +129,8 @@ impl ObjectWorld {
     ) -> Result<u32> {
         let h = w.header;
         let position = h.position.map(i32::from);
-        self.with_equipment_source(|world| world.install_warning(
+        self.with_equipment_source(|world| crate::global::projectile::CreatePassiveObjectAfterWarning(
+            world,
             pvf,
             Warning { additional:Vec::new(), rasa: None,
                 tracking: w.tracking,
@@ -213,7 +215,8 @@ impl ObjectWorld {
         } else {
             None
         };
-        self.install_warning(
+        crate::global::projectile::CreatePassiveObjectAfterWarning(
+            self,
             pvf,
             Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
@@ -258,7 +261,8 @@ impl ObjectWorld {
         } else {
             direction.initial_right()
         };
-        let id = self.install_warning(
+        let id = crate::global::projectile::CreatePassiveObjectAfterWarning(
+            self,
             pvf,
             Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
@@ -291,24 +295,8 @@ impl ObjectWorld {
         }
         Ok(id)
     }
-    /// 6CBF00 选择警示动画，6CC058 将有符号速度交给 ADE170。
-    fn install_warning(
-        &mut self,
-        pvf: &Archive,
-        child: Warning,
-        marker: WarningMarker,
-        now: i32,
-    ) -> Result<u32> {
-        self.install_warning_motion(
-            Arc::new(ObjectDefinition::load(pvf, MAGIC_TARGET_WARNING)?),
-            child,
-            marker,
-            now,
-            |o, motion| o.select_motion(pvf, motion, now),
-        )
-    }
     /// 预读动作与按需读取动作复用预警的速度、朝向和创建者登记。
-    fn install_warning_motion(
+    pub(crate) fn install_warning_motion(
         &mut self,
         marker: Arc<ObjectDefinition>,
         child: Warning,
@@ -333,7 +321,7 @@ impl ObjectWorld {
         obj.master = child.master;
         select(obj, motion)?;
         if let (Some(clock), Some(speed)) = (&mut obj.animation, speed) {
-            obj.pending_frames = clock.change_speed(f32::from(speed), now)?;
+            obj.pending_frames = clock.setSpeedRate(f32::from(speed), now)?;
         }
         obj.warning = Some(child);
         Ok(id)
@@ -515,7 +503,8 @@ impl ObjectWorld {
             } else {
                 data.direction != 0
             };
-            let id = self.install_warning(
+            let id = crate::global::projectile::CreatePassiveObjectAfterWarning(
+                self,
                 pvf,
                 Warning { additional:Vec::new(), rasa: None,
                     tracking: None,
@@ -584,7 +573,8 @@ impl ObjectWorld {
             _ => anyhow::bail!("unexpected equipment warning mode"),
         };
         let def = Arc::new(ObjectDefinition::load(pvf, effect.index)?);
-        let id = self.with_equipment_source(|world| world.install_warning(
+        let id = self.with_equipment_source(|world| crate::global::projectile::CreatePassiveObjectAfterWarning(
+            world,
             pvf,
             Warning { additional:Vec::new(), rasa: None,
                 tracking: None,
@@ -734,7 +724,7 @@ impl ObjectWorld {
                         continue;
                     }
                     let data=w.additional.clone();
-                    let id=self.spawn_registered(
+                    let id=crate::global::projectile::AddObject(self,
                         ObjectSpawn {
                             definition: w.definition.clone(),
                             level,
@@ -817,7 +807,7 @@ impl ObjectWorld {
             let right = warning.right;
             let packet = if let Some(doc) = warning.particle {
                 let motion = moving::movement(&doc, position, right)?;
-                let id = self.spawn_registered(
+                let id = crate::global::projectile::AddObject(self,
                     ObjectSpawn {
                         definition: warning.definition,
                         level,
@@ -903,7 +893,7 @@ impl ObjectWorld {
             variation: Default::default(),
         };
         // 6CBDC5 取预警的直接父对象，经过延时仍保留 ACT 所选创建者。
-        let id = self.spawn_registered(
+        let id = crate::global::projectile::AddObject(self,
             ObjectSpawn {
                 definition: warning.definition,
                 level: warning.level,
@@ -957,7 +947,7 @@ impl PassiveObject {
     /// 6BBC7E 在 Z 不超过 30 时结算地面物件。6BC973 的雪落地后停止并转至动画第一帧。
     pub(super) fn advance_falling(&mut self, now: i32) -> Result<Option<Arc<ObjectDefinition>>> {
         match &self.falling {
-            Some(Falling::ShootingStar(definition)) if self.position()[2] <= 30 => {
+            Some(Falling::ShootingStar(definition)) if GetZPos(self) <= 30 => {
                 if self.remote && self.peer_id.is_some() {
                     return Ok(None);
                 }
@@ -966,18 +956,18 @@ impl PassiveObject {
                 self.destroy()?;
                 return Ok(Some(impact));
             }
-            Some(Falling::SnowFall) if self.position()[2] <= 0 => {
+            Some(Falling::SnowFall) if GetZPos(self) <= 0 => {
                 self.motion.velocity[2] = 0.;
                 self.motion.position[2] = 0.;
                 if let Some(clock) = &mut self.animation {
-                    clock.seek_to_frame(1, now)?;
+                    SetAnimationCurrentTimeByFrame(clock, 1, now)?;
                     // 6BC9CE 定位后帧号为 −1。4F87CC → ADABE0 在判交时立刻采样，绘制同样使用该帧。
-                    clock.advance(now)?;
+                    ProcAnimation(clock, now)?;
                 }
                 self.falling = Some(Falling::Explosion);
             }
             Some(Falling::Explosion)
-                if self.animation.as_ref().is_some_and(|clock| clock.finished) =>
+                if self.animation.as_ref().is_some_and(|clock| IsEnd(clock)) =>
             {
                 self.destroy()?
             }
@@ -1050,7 +1040,7 @@ impl MonsterWarning {
             marker.animation.as_mut().context("missing warning motion")?.set_flip_type(1);
             let mut overlay = clip.start(now, 0.)?;
             overlay.clock.set_flip_type(1);
-            overlay.clock.change_speed(f32::from(header.speed), now)?;
+            overlay.clock.setSpeedRate(f32::from(header.speed), now)?;
             marker.attached.push(overlay);
         }
         if let Some(identity)=peer {marker.peer_id=Some(identity);marker.remote=true;}
@@ -1111,7 +1101,7 @@ impl ObjectWorld {
         };
         let motion=moving::movement(&doc,w.position,w.right)?;
         let index=w.definition.index.try_into()?;
-        self.spawn_registered(ObjectSpawn{definition:w.definition,level:w.level,master:w.master},Some(doc),
+        crate::global::projectile::AddObject(self, ObjectSpawn{definition:w.definition,level:w.level,master:w.master},Some(doc),
             moving::initial_motion(&motion,now),false,Some((id[0],Some(id[1]))))?;
         WarningChild::Moving(PassiveObjectPacket{secondary:[u16::MAX,0],owner,identity:id,index,parameter:w.level,motion,data:vec![]}).message()
     }

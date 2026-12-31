@@ -1,4 +1,5 @@
 //! 877950、877DE0、8787A0 的鼠塔和 873F90 的鼠群。塔为投掷物，鼠群复用 7B1700。
+use crate::global::animation::IsEnd;
 use super::*;
 use crate::action::Kind;
 use dnf_pvf::ani::Animation;
@@ -408,7 +409,7 @@ impl Monster {
     pub(super) fn finish_rat_wave(&mut self, now: i32) -> Result<bool> {
         if self.info.monster_index != 1080
             || !matches!(self.state,State::Attack(i) if self.data.skills[i].index==0)
-            || !self.animation.finished
+            || !IsEnd(&self.animation)
         {
             return Ok(false);
         }
@@ -514,7 +515,7 @@ impl Monster {
             return Ok(());
         };
         let projectile = rush.clone();
-        let packet = hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             player,
             self.identity(),
             id,

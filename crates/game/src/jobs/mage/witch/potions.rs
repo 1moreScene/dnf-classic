@@ -1,4 +1,6 @@
 //! 7409F1、740ECD、740EF7 的实验结果跟随初次施法通知。出手及后继读取同一档位。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
 use crate::{
     character::{
         casting::Casting,
@@ -26,7 +28,7 @@ pub(crate) fn prepare(r: &mut CharacterRuntime, modifier: &mut SkillModifierChai
     let Some(q) = r
         .queue
         .unsent()
-        .filter(|q| r.controlling && q.state == CharacterState::Casting)
+        .filter(|q| IsMyControlObject(r) && q.state == CharacterState::Casting)
     else {
         return Ok(());
     };
@@ -34,7 +36,7 @@ pub(crate) fn prepare(r: &mut CharacterRuntime, modifier: &mut SkillModifierChai
         return Ok(());
     };
     let selected = match id {
-        43 if r.skills.skills.get(&93).is_some_and(|s| s.level > 0) => 93,
+        43 if GetSkillLevel(&r.skills, 93) > 0 => 93,
         99 | 101 => id,
         _ => return Ok(()),
     };
@@ -79,7 +81,7 @@ impl Potions {
         r: &CharacterRuntime,
         effects: &mut PlayerEffects,
     ) -> Result<()> {
-        if self.explosions.is_empty() && r.skills.skills.get(&93).is_some_and(|s| s.level > 0) {
+        if self.explosions.is_empty() && GetSkillLevel(&r.skills, 93) > 0 {
             for index in [23039, 23038] {
                 self.explosions.insert(
                     index,
@@ -91,7 +93,7 @@ impl Potions {
             }
         }
         for (id, dir) in [(99, "acidcloud"), (101, "lavapotion")] {
-            if !r.skills.skills.get(&id).is_some_and(|s| s.level > 0) {
+            if GetSkillLevel(&r.skills, id) <= 0 {
                 continue;
             }
             for (grade, kind) in [(0, "fail"), (1, "success"), (2, "great")] {
@@ -142,7 +144,7 @@ impl Potions {
         let ready = cast.phase == CastingPhase::Preparing;
         if ready {
             self.reset();
-            if id == 43 && !r.skills.skills.get(&93).is_some_and(|s| s.level > 0) {
+            if id == 43 && GetSkillLevel(&r.skills, 93) <= 0 {
                 ensure!(args.len() == 8, "unexpected improved doll result");
                 return Ok(());
             }
@@ -184,7 +186,7 @@ impl Potions {
 
     /// 75103A 未学习改良人偶时使用普通档位三，不按角色的当前职业替代技能等级。
     pub(in crate::jobs::mage) fn doll_grade(&self, r: &CharacterRuntime) -> Result<u8> {
-        if !r.skills.skills.get(&93).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, 93) <= 0 {
             return Ok(3);
         }
         self.grade(43)
@@ -209,29 +211,26 @@ impl Potions {
         let s = &r.skills.skills[&id];
         let mut out = Vec::new();
         if id == 99 {
-            let bonus = r
-                .skills
-                .skills
-                .get(&87)
+            let bonus = GetSkill(&r.skills, 87)
                 .filter(|f| f.level > 0)
-                .map_or(0, |f| f.level_data(4, f.level, Some(m)));
+                .map_or(0, |f| GetLevelData(f, 4, f.level, Some(m)));
             for v in [
-                s.level_data(0, s.level, Some(m)).wrapping_add(bonus),
-                s.level_data(1, s.level, Some(m)),
-                s.static_data(10, Some(m)),
-                s.static_data(11, Some(m)),
-                s.static_data(12, Some(m)),
-                s.level_data(2 + i32::from(grade), s.level, Some(m)),
-                s.static_data(13, Some(m)),
+                GetLevelData(s, 0, s.level, Some(m)).wrapping_add(bonus),
+                GetLevelData(s, 1, s.level, Some(m)),
+                GetIntData(s, 10, Some(m)),
+                GetIntData(s, 11, Some(m)),
+                GetIntData(s, 12, Some(m)),
+                GetLevelData(s, 2 + i32::from(grade), s.level, Some(m)),
+                GetIntData(s, 13, Some(m)),
             ] {
                 out.extend((v as u16).to_le_bytes());
             }
             out.push(grade);
             for column in 5..=8 {
-                out.extend((s.level_data(column, s.level, Some(m)) as u16).to_le_bytes());
+                out.extend((GetLevelData(s, column, s.level, Some(m)) as u16).to_le_bytes());
             }
         } else {
-            out.extend((s.level_data(2, s.level, Some(m)) as u16).to_le_bytes());
+            out.extend((GetLevelData(s, 2, s.level, Some(m)) as u16).to_le_bytes());
             out.push(grade);
         }
         Ok(out)
@@ -258,15 +257,15 @@ impl Potions {
             r.resources.play("WZ_LAVA_POTION");
             r.resources.play("PRICK");
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let mut pos = r.position();
         if cast.skill == 99 {
             let s = &r.skills.skills[&99];
             for (i, v) in pos.iter_mut().enumerate() {
-                let offset = s.static_data(i as i32 + 7, Some(m));
+                let offset = GetIntData(s, i as i32 + 7, Some(m));
                 *v = v.wrapping_add(if i == 0 && !right { -offset } else { offset });
             }
         }
@@ -287,7 +286,7 @@ impl Potions {
 impl PlayerCharacter {
     /// 7D4710 仅成功和大成功会通过 4FA3A0 在来源角色名下创建物件。
     pub(crate) fn declare_doll_explosion(&self, grade: u32) {
-        if !self.runtime.controlling && matches!(grade, 1 | 2) {
+        if !IsMyControlObject(&self.runtime) && matches!(grade, 1 | 2) {
             let count = &self.objects.doll_explosions[grade as usize - 1];
             count.set(count.get().saturating_add(1));
         }
@@ -295,18 +294,13 @@ impl PlayerCharacter {
 
     /// 562760、4D9B00 的两条路径都选择固定攻击力，范围另写一个 WORD。
     fn explosion_data(&mut self, index: u16) -> Option<(i32, [u8; 2])> {
-        let s = self
-            .runtime
-            .skills
-            .skills
-            .get(&93)
-            .filter(|s| s.level > 0)?;
+        let s = GetSkill(&self.runtime.skills, 93).filter(|s| s.level > 0)?;
         let m = &mut self.skill_environment.modifier;
-        let damage = s.fixed_damage(i32::from(index == 23038), Some(m));
+        let damage = GetPower(s, i32::from(index == 23038), Some(m));
         let scale = if index == 23039 {
             150
         } else {
-            s.level_data(2, s.level, Some(m))
+            GetLevelData(s, 2, s.level, Some(m))
         };
         Some((damage, (scale as u16).to_le_bytes()))
     }
@@ -354,7 +348,7 @@ impl PlayerCharacter {
         };
         let count = self.objects.doll_explosions[slot].get();
         if count == 0
-            || self.runtime.controlling
+            || IsMyControlObject(&self.runtime)
             || p.owner.is_none()
             || p.owner != self.runtime.network_identity
             || p.identity[0] != passive_network(seat)

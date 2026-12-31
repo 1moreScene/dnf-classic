@@ -1,4 +1,12 @@
 //! 两个普通初始角色的公共命中接收适配器；职业只提供防御覆盖与通知钩子。
+use crate::combat::target_kind::ObjectFlags;
+use crate::global::attack::{GetAttackType, SetCurrentAttackeDamageAct};
+use crate::global::motion::GetOppositeDirection;
+use crate::global::object::{GetDirection, GetState, GetXPos, GetYPos, GetZPos, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
+use crate::global::status::{
+    IsSetActiveStatus, IsValidActiveStatus, ReleaseActiveStatus, sendSetActiveStatusPacket,
+};
 use super::{
     character_damage::character_counter_attack,
     damage::{
@@ -274,16 +282,22 @@ fn receive_character_hit(
             pair.target.runtime().position(),
         );
     }
-    if received && !pair.intercepted && let Some(object) = pair.object.as_deref_mut() {
-        if let Some(status)=object.record_group_hit(packet.target,packet.stuck)
-            && let Some(a)=pair.attacker.as_deref() {
-            let source=ActiveStatusSource::character(a.runtime())?;
-            pair.target.runtime_mut().request_active_status(&status,source)?;
+    if received
+        && !pair.intercepted
+        && let Some(object) = pair.object.as_deref_mut()
+    {
+        if let Some(status) = object.record_group_hit(packet.target, packet.stuck)
+            && let Some(a) = pair.attacker.as_deref()
+        {
+            let source = ActiveStatusSource::character(a.runtime())?;
+            sendSetActiveStatusPacket(pair.target.runtime_mut(), &status, source)?;
         }
         let t=pair.target.runtime();
         object.launcher_contact(packet.target,t.position(),t.height,crate::combat::hit_receive::hit_contact(packet),t.resources.now_ms)?;
         object.flash_contact(t.resources.now_ms)?;
-        if t.controlling{object.local_flash_contact();}
+        if IsMyControlObject(t) {
+            object.local_flash_contact();
+        }
         object.sniping_contact();
         object.frost_contact(t.position(),Some(packet.target),packet.stuck,t.resources.now_ms)?;
         if !packet.stuck {
@@ -307,12 +321,20 @@ fn receive_character_hit(
                     object.bind_rasa(packet.target,crate::combat::target_kind::TargetKind::Normal,scales,t.height,t.resources.now_ms,&mut caster.skill_source())?;
                 }
             }
-            // 67443E 角色和怪物都先检查是否可接受状态四，受体控制席才发动作。
-            if t.controlling && let Some(args)=object.gaebolg_launch(object.direction(t.position()[0]) as i32,t.position()[2])
-                && crate::character::grab::Grab::eligible(t)
-                && let Some(attack)=object.attack.as_ref()
-                && crate::character::grab::GrabCheck::Standard.accepts(pair.target.defense_against(1,attack)?,false) {
-                pair.target.runtime_mut().queue.request(crate::character::state::CharacterState::Damage,args,0,true,false);
+            // 角色取被动对象的实际攻击资料，动作仍进入角色状态请求队列。
+            if let Some(args) = object.launch_reaction(
+                IsMyControlObject(t), packet.stuck, object.direction(crate::global::object::GetXPos(t)) as i32, crate::global::object::GetZPos(t),
+                || {
+                    if !crate::character::grab::Grab::eligible(pair.target.runtime()) {
+                        return Ok(None);
+                    }
+                    object.attack.as_ref().map(|attack| pair.target.defense_against(1, attack)).transpose()
+                },
+            )? {
+                crate::global::state::AddSetStatePacketActiveObject(
+                    &mut pair.target.runtime_mut().queue,
+                    crate::character::state::CharacterState::Damage, args, 0, true,
+                );
             }
             object.bind_vine(pair.target.runtime_mut())?;
         }
@@ -331,9 +353,7 @@ fn receive_character_hit(
             source.parent = source.identity;
             source.identity = Some(identity);
             for request in requests {
-                pair.target
-                    .runtime_mut()
-                    .try_active_status(&request, source)?;
+                IsSetActiveStatus(pair.target.runtime_mut(), &request, source)?;
             }
         }
     }
@@ -397,7 +417,7 @@ pub(crate) fn passive_attacker_hit(
     if object.gunner_bullet {
         source.request_wear(9, -1);
     }
-    if !source.controlling || !object.native_controls() || object.piercing_power.is_none() {
+    if !IsMyControlObject(source) || !object.native_controls() || object.piercing_power.is_none() {
         return Ok(false);
     }
     let resistance = resistance()?;
@@ -437,7 +457,11 @@ impl Pair<'_, '_> {
         };
         // 69EAE1 在同一 +268 的基础贯穿与目标 +274 前请求解除束缚。
         if object.pluto_releases(stuck, &self.target.runtime().resources.statuses) {
-            self.target.runtime_mut().remove_active_status(crate::character::active_status::ActiveStatus::Hold, true)?;
+            ReleaseActiveStatus(
+                self.target.runtime_mut(),
+                crate::character::active_status::ActiveStatus::Hold,
+                true,
+            )?;
         }
         if !stuck && self.enemy && object.definition.index == 23047 {
             object.gravity_character(actor, self.target)?;
@@ -447,7 +471,7 @@ impl Pair<'_, '_> {
             let wall = self.target.runtime().common_skills.ice_wall;
             let silver = !stuck && object.elemental_bullet() && self.target
                 .defense_against(1, object.attack.as_ref().context("missing gunner attack")?)?
-                .with_ice_wall(wall, object.object_flags() & 0x11 == 0x11).damage_percent > 0;
+                .with_ice_wall(wall, ObjectFlags(object.object_flags()).isMeleeAttack()).damage_percent > 0;
             let r = actor.runtime_mut();
             object.bullet_contact(
                 self.packet.target, self.target.runtime().position(), contact,
@@ -472,17 +496,23 @@ impl Pair<'_, '_> {
         let target = self.target.runtime();
         let direction = self.object.as_deref().map_or_else(
             || self.source().hit_direction_to(target),
-            |o| o.direction(target.position()[0]),
+            |o| o.direction(GetXPos(target)),
         );
-        let mut attack = self.object.as_deref().and_then(|o|o.shock_attack(self.packet.target)).unwrap_or_else(||self.attack().clone());
-        if self.object.is_none() && let Some(attacker)=self.attacker.as_deref() {
-            attacker.adjust_contact_attack(&mut attack,Some(&target.resources.statuses));
-            if target.action.state==crate::character::state::CharacterState::Damage {
-                attacker.adjust_damage_pose_attack(&mut attack,target.position()[2]);
+        let mut attack = self
+            .object
+            .as_deref()
+            .and_then(|o| o.shock_attack(self.packet.target))
+            .unwrap_or_else(|| self.attack().clone());
+        if self.object.is_none()
+            && let Some(attacker) = self.attacker.as_deref()
+        {
+            attacker.adjust_contact_attack(&mut attack, Some(&target.resources.statuses));
+            if GetState(&target.action) == crate::character::state::CharacterState::Damage {
+                attacker.adjust_damage_pose_attack(&mut attack, GetZPos(target));
             }
         }
         if self.object.as_deref().is_some_and(|o| o.suppress_blast_reaction(self.packet.target)) {
-            attack.damage_reaction = 0;
+            SetCurrentAttackeDamageAct(&mut attack, 0);
         }
         let attacker_flags=self.object.as_deref().map_or_else(||self.source().queue.object_flags,|o|o.object_flags());
         let wall=self.target.runtime().common_skills.ice_wall;
@@ -498,14 +528,16 @@ impl Pair<'_, '_> {
             attacker_flags,
         })?;
         // 原 4FB830 在 STUCK 门之前也查询防御；普通命中在此安装目标的命中暂停。
-        let feedback = self.target.defense_against(1, &attack)?.with_ice_wall(wall,attacker_flags&0x11==0x11);
+        let feedback = self.target.defense_against(1, &attack)?.with_ice_wall(wall, ObjectFlags(attacker_flags).isMeleeAttack());
         self.target.runtime_mut().defense_wear(&attack, feedback, stuck);
         if attack.can_combo() && feedback.kind != 3
             && (feedback.kind != 2 || feedback.damage_percent > 0)
         {
             let target = self.target.runtime();
-            self.combo_airborne = Some(target.action.state == crate::character::state::CharacterState::Damage
-                && target.position()[2] > 0);
+            self.combo_airborne = Some(
+                GetState(&target.action) == crate::character::state::CharacterState::Damage
+                    && GetZPos(target) > 0,
+            );
         }
         // 4FB855..4FBA32：接收方按实际碰撞源取 ATK，STUCK 与成功命中互斥。
         if feedback.kind != 2 {
@@ -518,7 +550,9 @@ impl Pair<'_, '_> {
         if stuck {
             if feedback.kind != 2 {
                 self.effect = Some(super::hit_effect::HitEffect::stuck(
-                    contact, self.target.runtime().position()[1], direction,
+                    contact,
+                    GetYPos(self.target.runtime()),
+                    direction,
                 ));
             }
             return self.target.runtime_mut().on_status_hit(
@@ -536,20 +570,19 @@ impl Pair<'_, '_> {
             && (attack.weapon_damage_apply || attack.damage > 0. || attack.absolute_damage > 0)
         {
             let visual_direction = if attack.hit_attack_type == 1 {
-                self.object
-                    .as_deref()
-                    .map_or(source.resources.facing, |o| {
+                GetOppositeDirection(self.object.as_deref().map_or(
+                    GetDirection(&source.resources),
+                    |o| {
                         if o.motion.right {
                             crate::character::movement::MovementDirection::Right
                         } else {
                             crate::character::movement::MovementDirection::Left
                         }
-                    })
-                    .opposite()
+                    }))
             } else {
                 direction
             };
-            let y = target.position()[1];
+            let y = GetYPos(target);
             let custom = self.object.as_deref().and_then(|o| o.hit_effect);
             let target = self.target.runtime_mut();
             let large = next_time_random(
@@ -569,9 +602,11 @@ impl Pair<'_, '_> {
         }
         let target = self.target.runtime();
         let back_attack = super::hit_direction::HitDirectionContext::back_attack(
-            &attack, direction, target.resources.facing,
+            &attack,
+            direction,
+            GetDirection(&target.resources),
         );
-        let counter_attack = character_counter_attack(&attack, target.action.state);
+        let counter_attack = character_counter_attack(&attack, GetState(&target.action));
         self.target.runtime_mut().record_hit_visuals(&attack, back_attack, counter_attack);
         self.back_attack = back_attack;
         self.counter_attack = counter_attack;
@@ -591,10 +626,10 @@ impl Pair<'_, '_> {
                 owner.parent = owner.identity;
                 owner.identity = Some(object.local_identity());
             }
-            if self.object.is_none() && self.attacker.is_some() && self.target.runtime().controlling {
+            if self.object.is_none() && self.attacker.is_some() && IsMyControlObject(self.target.runtime()) {
                 use crate::character::equipment_effects::damage::{target_request,TargetRequest};
                 let weapon=self.source().resources.worn_ids[9];
-                let skill=self.source().action.current_attack_skill;
+                let skill=self.source().action.getCurrentSkillIndex();
                 let target=self.target.runtime_mut();
                 match target_request(weapon,skill,target.hp.value,||target.damage.random_value()) {
                     Some(TargetRequest::Hp(hp))=>{target.request_hp(hp,false)?;}
@@ -607,7 +642,7 @@ impl Pair<'_, '_> {
             self.target
                 .runtime_mut()
                 .apply_attack_statuses(&attack, owner)?;
-            let response = self.target.defense_against(1, &attack)?.with_ice_wall(wall,attacker_flags&0x11==0x11);
+            let response = self.target.defense_against(1, &attack)?.with_ice_wall(wall, ObjectFlags(attacker_flags).isMeleeAttack());
             let has_damage = attack.has_damage();
             let mut value = if (response.damage_percent > 0 || shielded) && has_damage {
                 let seed = {
@@ -643,15 +678,22 @@ impl Pair<'_, '_> {
                     ),
                     rules: self.rules.clone(),
                 };
-                input.defender.critical_resistance-=target.damage.physical_vulnerability(attack.attack_type);
-                input.event.hp_damage_addition =
-                    attack.weakness_damage(target.resources.statuses.room_seed, target.hp.value, None);
+                input.defender.critical_resistance -=
+                    target.damage.physical_vulnerability(GetAttackType(&attack));
+                input.event.hp_damage_addition = attack.weakness_damage(
+                    target.resources.statuses.room_seed,
+                    target.hp.value,
+                    None,
+                );
                 let bullet = self.object.as_deref().is_some_and(|o| o.gunner_bullet);
                 target.resources.equipment_damage.specific.defend(target, &mut input, self.object.is_some(), bullet);
                 if !field && (self.object.is_none() || bullet ||
-                    (source.action.current_attack_skill >= 0 && input.attack.weapon_damage_apply)) {
+                    (source.action.getCurrentSkillIndex() >= 0 && input.attack.weapon_damage_apply)) {
                     source.resources.equipment_damage.specific.attack(
-                        source, &mut input, target.position()[2], None,
+                        source,
+                        &mut input,
+                        GetZPos(target),
+                        None,
                     );
                 }
                 target
@@ -665,7 +707,8 @@ impl Pair<'_, '_> {
                 }
                 if let Some(o) = self.object.as_deref() {
                     input.event.attacker_passive_template = o.definition.index as i32;
-                    input.event.defender_has_appendage_6 = target.has_active_status(
+                    input.event.defender_has_appendage_6 = IsValidActiveStatus(
+                        target,
                         crate::character::active_status::ActiveStatus::Lightning,
                     );
                 }
@@ -687,8 +730,8 @@ impl Pair<'_, '_> {
                         live: PvpDamageTarget {
                             object_flags: r.queue.object_flags,
                             active: Some(PvpActiveTarget {
-                                state: r.action.state,
-                                height: r.position()[2],
+                                state: GetState(&r.action),
+                                height: GetZPos(r),
                             }),
                             character: Some(PvpCharacterTarget {
                                 hp: r.hp.value,
@@ -735,7 +778,7 @@ impl Pair<'_, '_> {
             self.damage = Some(value);
         }
         let reaction = if attack.reacts_to_hit(true) {
-            let response = self.target.defense_against(1, &attack)?.with_ice_wall(wall,attacker_flags&0x11==0x11);
+            let response = self.target.defense_against(1, &attack)?.with_ice_wall(wall, ObjectFlags(attacker_flags).isMeleeAttack());
             let rigidity = if field { 0 } else { self.source().attributes.hit_stun.integer() };
             self.target
                 .runtime_mut()
@@ -815,14 +858,15 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                 attacker.runtime_mut().resources.statuses.outgoing.push(packet);
             }
         }
-        if matches!(callback,HitCallback::AttackerBefore|HitCallback::AttackerAfter)
-            && let Some(object)=self.object.as_deref_mut() {
-            if object.definition.index == 24008 {
-                let counter = object.attack.as_ref().is_some_and(|a|
-                    character_counter_attack(a, self.target.runtime().action.state));
-                object.hurricane_contact(false, counter, callback == HitCallback::AttackerBefore);
-            }
-            object.contact_human_armor(self.target.runtime().queue.object_flags&0x111==0x111,callback==HitCallback::AttackerBefore);
+        if let Some(phase) = callback.attack_modifier_phase()
+            && let Some(object) = self.object.as_deref_mut()
+        {
+            let target = self.target.runtime();
+            object.contact_modifiers(
+                phase,
+                crate::combat::target_kind::HitTarget::Character(ObjectFlags(target.queue.object_flags)),
+                |attack| character_counter_attack(attack, GetState(&target.action)),
+            );
         }
         if callback == HitCallback::AttackerBefore && let Some(object) = self.object.as_deref_mut() {
             object.adjust_contact_distance(contact);
@@ -837,33 +881,69 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
             if self.object.is_none()
                 && let Some(attacker) = self.attacker.as_deref_mut()
             {
-                let blocked = callback == HitCallback::Attacker && attacker.body_checks_defense()
-                    && self.target.defense_against(1, &attacker.runtime().resources.motions.attack)?.damage_percent <= 0;
-                if matches!(callback,HitCallback::AttackerBefore|HitCallback::AttackerAfter) {
-                    let t=self.target.runtime();
-                    attacker.body_life_event(callback,self.packet.target,t.position(),t.hp.dead,stuck,t.controlling)?;
+                let blocked = callback == HitCallback::Attacker
+                    && attacker.body_checks_defense()
+                    && self
+                        .target
+                        .defense_against(1, &attacker.runtime().resources.motions.attack)?
+                        .damage_percent
+                        <= 0;
+                if matches!(
+                    callback,
+                    HitCallback::AttackerBefore | HitCallback::AttackerAfter
+                ) {
+                    let t = self.target.runtime();
+                    attacker.body_life_event(
+                        callback,
+                        self.packet.target,
+                        t.position(),
+                        t.hp.dead,
+                        stuck,
+                        IsMyControlObject(t),
+                    )?;
                 }
-                if callback==HitCallback::Attacker && !stuck && !blocked{
-                    let t=self.target.runtime();
-                    let landed=t.action.state==crate::character::state::CharacterState::Damage&&t.damage.landed_after_bounce(t.action.damage_phase);
-                    attacker.landing_contact(self.packet.target,landed,t.position()[2]);
+                if callback == HitCallback::Attacker && !stuck && !blocked {
+                    let t = self.target.runtime();
+                    let landed = GetState(&t.action)
+                        == crate::character::state::CharacterState::Damage
+                        && t.damage.landed_after_bounce(crate::global::state::GetDownState(&t.action));
+                    attacker.landing_contact(self.packet.target, landed, GetZPos(t));
                 }
-                attacker.body_hit_callback(callback,self.packet.target,self.target.runtime().position(),*contact,stuck || blocked,Some(self.packet.target[1]),self.target.runtime().controlling)?;
+                attacker.body_hit_callback(
+                    callback,
+                    self.packet.target,
+                    self.target.runtime().position(),
+                    *contact,
+                    stuck || blocked,
+                    Some(self.packet.target[1]),
+                    IsMyControlObject(self.target.runtime()),
+                )?;
                 attacker.hit_notification(callback, stuck)?;
                 if callback == HitCallback::AttackerAfter && !stuck {
                     use crate::character::state::CharacterState;
                     let target = self.target.runtime_mut();
-                    if target.controlling && target.queue.object_flags & 0x11 == 0x11
-                        && target.pending_request().is_some_and(|q| q.state == CharacterState::Damage) {
+                    if IsMyControlObject(target)
+                        && target.queue.object_flags & 0x11 == 0x11
+                        && target
+                            .pending_request()
+                            .is_some_and(|q| q.state == CharacterState::Damage)
+                    {
                         let direction = attacker.runtime().hit_direction_to(target);
-                        let previous = (target.action.state == CharacterState::Damage).then_some(target.action.damage_phase);
+                        let previous = (GetState(&target.action) == CharacterState::Damage)
+                            .then_some(crate::global::state::GetDownState(&target.action));
                         if let Some(args) = attacker.body_fall_arguments(direction, previous) {
-                            target.queue.request(CharacterState::Damage, args, 3, true, false);
+                            AddSetStatePacketActiveObject(
+                                &mut target.queue,
+                                CharacterState::Damage,
+                                args,
+                                3,
+                                true,
+                            );
                         }
                     }
                 }
                 if callback == HitCallback::Attacker {
-                    attacker.attack_contact_point(*contact, self.target.runtime().position()[1])?;
+                    attacker.attack_contact_point(*contact, GetYPos(self.target.runtime()))?;
                     attacker.body_status_contact(self.target,*contact,stuck)?;
                     if !stuck {
                         if !self.enemy {attacker.friendly_contact(self.target.runtime_mut());}
@@ -882,15 +962,15 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
                     // 657C2D 与怪物共用 +310，控制端只登记本次通过受击和防御检查的角色。
                     // 6B222C 的角色受体走 +310，未要求 +30C 的普通投技开关。
                     if object.spear_accepts_contact(stuck)
-                        && crate::character::grab::GrabCheck::Hittable.contact(self.target,1)?
+                        && crate::global::attack::IsHoldable(self.target,1)?
                         && self.target.runtime().hit_damage_type()==0 && self.target.defense_response(1)?.kind==0 {
                         object.pin_spear_target(self.packet.target);
                     }
                     object.release_extruder(self.packet.target);
                     if object.collecting_extruder(self.packet.target,stuck)
-                        && crate::character::grab::GrabCheck::Hittable.contact(self.target,1)? {object.extruder_hit(self.packet.target);}
+                        && crate::global::attack::IsHoldable(self.target,1)? {object.extruder_hit(self.packet.target);}
                     if object.collecting_typhoon(self.packet.target, stuck)
-                        && crate::character::grab::GrabCheck::Hittable.contact(self.target, 1)? {
+                        && crate::global::attack::IsHoldable(self.target, 1)? {
                         object.typhoon_hit(self.packet.target, false, false);
                     }
                     self.target.consume_passive_attack(object,self.attacker.as_deref().map(|a|a.runtime()))?;
@@ -924,13 +1004,25 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
     fn target_hit_effects(
         &mut self, _target: u32, _attacker: u32, _contact: &mut CollisionBox, stuck: bool,
     ) -> Result<()> {
-        if !stuck && !self.intercepted && !self.target.runtime().hp.dead
-            && let Some(object) = self.object.as_deref() {
-            let t=self.target.runtime_mut();
-            let at=t.position();
-            let now=t.resources.now_ms;
-            t.resources.statuses.attach_emp(object,self.packet.target,now);
-            t.resources.statuses.object_hit_effects(self.packet,object.definition.index,now,at,t.height,t.controlling);
+        if !stuck
+            && !self.intercepted
+            && !self.target.runtime().hp.dead
+            && let Some(object) = self.object.as_deref()
+        {
+            let t = self.target.runtime_mut();
+            let at = t.position();
+            let now = t.resources.now_ms;
+            t.resources
+                .statuses
+                .attach_emp(object, self.packet.target, now);
+            t.resources.statuses.object_hit_effects(
+                self.packet,
+                object.definition.index,
+                now,
+                at,
+                t.height,
+                IsMyControlObject(t),
+            );
         }
         if self.target.has_hit_appendages() {
             let attack = self.object.as_deref().and_then(|o| o.attack.as_ref())
@@ -975,12 +1067,12 @@ impl HitReceiveEnvironment for Pair<'_, '_> {
 pub(crate) struct InitialEnvironment;
 impl DamageEnvironment for InitialEnvironment {
     /// 原 44ABC0 对无模式规则的普通上下文返回一。
-    fn source_scaling(&mut self, _category: usize) -> f64 {
-        1.
+    fn source_scaling(&mut self, category: usize) -> f64 {
+        crate::global::stage::GetAbilityConvertRate(None, category)
     }
     /// 同一明确普通上下文的目标倍率。
-    fn target_scaling(&mut self, _category: usize) -> f64 {
-        1.
+    fn target_scaling(&mut self, category: usize) -> f64 {
+        crate::global::stage::GetAbilityConvertRate(None, category)
     }
     /// 初始角色没有注册防御应用附加回调。
     fn on_defense_applied(&mut self) {}
@@ -1002,11 +1094,11 @@ pub(crate) struct PvpEnvironment {
 impl DamageEnvironment for PvpEnvironment {
     /// 936772、937724、9377AC 从攻击来源取基础与无视防御攻击倍率。
     fn source_scaling(&mut self, category: usize) -> f64 {
-        f64::from(self.source[category])
+        crate::global::stage::GetAbilityConvertRate(Some(&self.source), category)
     }
     /// 936A5D、9377E6 按被击者的登记等级取防御倍率。
     fn target_scaling(&mut self, category: usize) -> f64 {
-        f64::from(self.target[category])
+        crate::global::stage::GetAbilityConvertRate(Some(&self.target), category)
     }
     /// 与普通玩家命中共用防御回调。
     fn on_defense_applied(&mut self) {

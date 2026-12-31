@@ -374,7 +374,7 @@ fn gunner_heavy_female_bbq_peer() -> Result<()> {
     assert_eq!(confirmation.arguments, [14, 0x211, 7]);
     assert!(peer.bind_peer_grab(target, 20));
     relay(&mut local, &mut peer)?;
-    assert_eq!(local.grab_target(), Some(key(target)));
+    assert_eq!(local.grab_target(), Some(GetObjectId(target)));
     assert_eq!(peer.grab_target(), local.grab_target());
     let mut drew = false;
     let mut hits = 0;

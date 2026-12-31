@@ -1,4 +1,5 @@
 //! 41DA68 以 -3 打开 CNRDItemTradeResultWindow。行只持有结果，不引用已被合堆或替换的物品。
+use crate::global::window::OpenPopupWindow;
 use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory::item_icon};
 use crate::{
     assets::Assets,
@@ -19,8 +20,9 @@ pub(super) struct CNRDItemTradeResultWindow {
 impl GameUi {
     /// 9D1850 每次打开都清空旧结果，按 19×15 个窗口单元居中。
     pub(crate) fn open_trade_result(&mut self, rows: Vec<PackageReward>) -> Result<()> {
-        self.manager.open(
-            WindowKind::Popup(48),
+        OpenPopupWindow(
+            &mut self.manager,
+            48,
             [(640 - 19 * 12) / 2, (480 - 15 * 13) / 2],
         )?;
         self.inventory.trade_result = CNRDItemTradeResultWindow { rows, scroll: 0 };

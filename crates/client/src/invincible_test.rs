@@ -31,7 +31,7 @@ fn invincible_sources() -> Result<()> {
     assert!(r.can_receive_checked_hit());
     assert_eq!(r.invincible_brightness(), None);
     r.defense.protected = true;
-    r.resources.motions.select_body(None)?;
+    r.resources.motions.setCurrentAnimation(None)?;
     assert_eq!(r.invincible_brightness(), None);
     Ok(())
 }

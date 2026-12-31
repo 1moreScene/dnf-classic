@@ -1,4 +1,6 @@
 //! 4F0D40、4F5FB0、882020。准星由本机角色控制，指向世界坐标，攻击对象自行同步最终落点。
+use crate::global::animation::{IsEnd, ProcAnimation};
+use crate::global::object::IsMyControlObject;
 use super::{
     equipment_effects::object_in_range, movement::MovementDirection, runtime::CharacterRuntime,
 };
@@ -107,7 +109,9 @@ impl CharacterRuntime {
         Ok(())
     }
     /// 4F0D40 的五项实参按原顺序，观战与接收端只显示实际生成的攻击。
-    pub(crate) fn start_target_cursor(
+    /// A708 保留 60 的横纵独立速度。0627 少一个参数，未借其推定同速。
+    #[allow(non_snake_case)]
+    pub(crate) fn AddAimPointMark(
         &mut self,
         x: i32,
         y: i32,
@@ -115,7 +119,7 @@ impl CharacterRuntime {
         sy: i32,
         radius: i32,
     ) -> Result<()> {
-        if !self.controlling {
+        if !IsMyControlObject(self) {
             return Ok(());
         }
         ensure!(radius >= 0, "invalid aim radius");
@@ -147,6 +151,21 @@ impl CharacterRuntime {
         self.target_cursor.current = Some(mark);
         Ok(())
     }
+    /// 4E48A0 一次解析横纵坐标。先查 APC 存活目标，再取本地准星，最后用调用者给出的坐标。
+    /// A710、A711 共用该结果。命中或中断后的撤销时机仍由技能状态决定。
+    pub(crate) fn aim_point(
+        &self,
+        scene: &[crate::action::Candidate],
+        apc: Option<&crate::action::Candidate>,
+        fallback: [i32; 2],
+    ) -> [i32; 2] {
+        apc.and_then(|actor| actor.ai_target)
+            .and_then(|key| scene.iter().find(|target| target.key == key && target.alive))
+            .map(|target| [target.position[0], target.position[1]])
+            .or_else(|| self.cursor_position())
+            .unwrap_or(fallback)
+    }
+
     /// 4E48A0 正在消失的标记不再参与选点。
     pub fn cursor_position(&self) -> Option<[i32; 2]> {
         self.target_cursor
@@ -190,7 +209,8 @@ impl CharacterRuntime {
         Ok(())
     }
     /// 4E47E0 请求消失时即撤销选点，消失动作由下一帧正常进入，避免过图时再申请场景资源。
-    pub(crate) fn clear_target_cursor(&mut self) {
+    #[allow(non_snake_case)]
+    pub(crate) fn RemoveAimPointMark(&mut self) {
         if let Some(mark) = &mut self.target_cursor.current
             && !mark.vanishing
         {
@@ -218,11 +238,11 @@ impl CharacterRuntime {
         let [x, y] = mark.position();
         for layer in &mut mark.layers {
             layer.position = [x, y, 0];
-            layer.animation.advance(now)?;
+            ProcAnimation(&mut layer.animation, now)?;
         }
-        if mark.vanishing && mark.layers[0].animation.finished {
+        if mark.vanishing && IsEnd(&mark.layers[0].animation) {
             self.target_cursor.current = None;
-        } else if mark.layers.get(1).is_some_and(|e| e.animation.finished) {
+        } else if mark.layers.get(1).is_some_and(|e| IsEnd(&e.animation)) {
             mark.layers.truncate(1);
         }
         Ok(())
@@ -239,3 +259,8 @@ impl CharacterRuntime {
         self.target_cursor.current = None;
     }
 }
+
+
+#[cfg(test)]
+#[path = "target_cursor_test.rs"]
+mod tests;

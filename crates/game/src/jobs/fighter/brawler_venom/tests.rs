@@ -117,7 +117,7 @@ fn fighter_brawler_venom_input() -> Result<()> {
                 "技能 {id} 指令 {command}"
             );
             assert!(p.usage.mp.value < mp);
-            assert!(p.runtime.skills.skills[&id].is_in_cool_time(100));
+            assert!(p.runtime.skills.skills[&id].isInCoolTime(100));
         }
     }
     let mut p = actor(&pvf, false)?;

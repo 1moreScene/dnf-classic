@@ -163,7 +163,7 @@ fn main() -> Result<()> {
                 .player
                 .usage
                 .mp
-                .request(mp, true, &mut owner.player.skill_environment)?;
+                .sendSetMpPacket(mp, true, &mut owner.player.skill_environment)?;
             for packet in owner.drain_notifications() {
                 networks[0].broadcast(&packet, now)?;
             }

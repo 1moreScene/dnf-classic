@@ -1,4 +1,6 @@
 //! 公共城镇场景加载和绘制；房间使用 TWN → MAP → TIL/ANI，不在页面中拼接专用背景。
+use dnf_game::global::animation::{CreateAnimation, IsEnd, ProcAnimation, Rewind};
+use dnf_game::global::object::{GetYPos, IsMyControlObject};
 mod background;
 mod tile_layer;
 pub(crate) mod panorama;
@@ -9,7 +11,7 @@ mod background_test;
 mod effects;
 mod disguise;
 mod waiting;
-mod draw_order;
+pub(crate) mod draw_order;
 pub(crate) use draw_order::Key as DrawKey;
 pub(crate) mod presence;
 use crate::{actor_view::ActorView, assets::Assets, font::Font, layout, scene::Scene};
@@ -551,28 +553,27 @@ impl TownScene {
         };
         // 953F16..953FF6 复用同一落点对象，每次有效释放都从首帧重新播放。
         let mark = if let Some(mark) = &mut self.destination_mark {
-            mark.restart(now_ms as i32)?;
+            Rewind(mark, now_ms as i32)?;
             mark
         } else {
             assets.mount("town-move-resources.json")?;
-            self.destination_mark
-                .insert(dnf_game::animation::CNRDAnimation::new(
-                    assets.game_animation(MOVE_DESTINATION_MARK)?,
-                    now_ms as i32,
-                )?)
+            self.destination_mark.insert(CreateAnimation(
+                assets.game_animation(MOVE_DESTINATION_MARK)?,
+                now_ms as i32,
+            )?)
         };
-        mark.advance(now_ms as i32)?;
+        ProcAnimation(mark, now_ms as i32)?;
         self.player.move_to(target)?;
         Ok(true)
     }
 
     /// 落点 ANI 独立于行走时钟，走到目标或方向键接管都不会截断它。
     pub(crate) fn advance_destination_mark(&mut self, now_ms: u64) -> Result<bool> {
-        let Some(mark) = self.destination_mark.as_mut().filter(|mark| !mark.finished) else {
+        let Some(mark) = self.destination_mark.as_mut().filter(|mark| !IsEnd(mark)) else {
             return Ok(false);
         };
-        let changed = !mark.advance(now_ms as i32)?.is_empty();
-        Ok(changed || mark.finished)
+        let changed = !ProcAnimation(mark, now_ms as i32)?.is_empty();
+        Ok(changed || IsEnd(mark))
     }
 
     /// 使用连续的会话时钟读取方向，地图和动画时钟可以在过门时归零。
@@ -689,12 +690,23 @@ impl MapScene {
         center[1]=(center[1]+desired[1]-self.camera[1]).clamp(0,455);
         self.camera_zoom=Some(crate::canvas::CameraZoom{center,scale:frame.scale});
     }
-    /// 51BEA0、51BEE0：反向使用普通层零高度原点，镜头移动后仍保留点击时的世界坐标。
+    /// A102 51BEA0 使用同一层的滚动率和宽屏偏移反解未缩放的横坐标。
+    #[allow(non_snake_case)]
+    fn getFieldXPos(&self, x: i32, layer: Layer) -> i32 {
+        x - self.screen_position([0; 3], layer)[0]
+    }
+
+    /// A103 51BEE0 投影指定高度的原点，抵消层偏移和镜头纵向滚动。
+    #[allow(non_snake_case)]
+    fn getFieldYPos(&self, y: i32, z: i32, layer: Layer) -> i32 {
+        y - self.screen_position([0, 0, z], layer)[1]
+    }
+
+    /// 点击先撤销镜头缩放，再按普通层地面高度转换坐标。
     pub fn ground_position(&self, [x, y]: [i32; 2]) -> [i32; 2] {
         let [x,y]=self.camera_zoom.map_or([x,y],|zoom|crate::canvas::CameraZoom{
             center:zoom.center,scale:zoom.scale.recip()}.point([x,y]));
-        let origin = self.screen_position([0; 3], Layer::Normal);
-        [x - origin[0], y - origin[1]]
+        [self.getFieldXPos(x, Layer::Normal), self.getFieldYPos(y, 0, Layer::Normal)]
     }
     /// 根据公共层比例将世界锚点变为屏幕坐标，Z 继续从纵坐标中扣除。
     pub fn screen_position(&self, position: [i32; 3], layer: Layer) -> [i32; 2] {
@@ -720,8 +732,8 @@ impl MapScene {
             _ => 100,
         };
         [
-            position[0] - camera_x * rate / 100,
-            position[1] - position[2] + WORLD_Y_OFFSET - self.camera[1],
+            crate::global::draw::GetScreenXPos(position[0], camera_x, rate),
+            crate::global::draw::GetScreenYPos(position[1], position[2], self.camera[1], WORLD_Y_OFFSET),
         ]
     }
     /// 4A6E70将独立图形的负层、主体和非负层作为同一节点绘制，深度偏移不移动贴图。
@@ -887,7 +899,7 @@ impl TownScene {
         world_y.push(self.player.position()[1]);
         let mark_index = world_y.len();
         let [x, y] = self.player.target;
-        let marker = self.destination_mark.as_ref().filter(|mark| !mark.finished);
+        let marker = self.destination_mark.as_ref().filter(|mark| !IsEnd(mark));
         if marker.is_some() {
             world_y.push(y);
         }
@@ -1205,7 +1217,7 @@ impl MapScene {
         // 6D1C29 的地面动画在普通物件之前进入地面队列，复用原物件的时钟和脚点。
         for (id, object) in monster_objects {
             if !object.dead && object.object_layers().iter().any(|a| a.ground) {
-                ground.push((object.position()[1], Ground::MonsterObject(id, object)));
+                ground.push((GetYPos(object), Ground::MonsterObject(id, object)));
             }
         }
         let mut independent:Vec<_> = graphics.into_iter().collect();
@@ -1223,21 +1235,24 @@ impl MapScene {
                 contact_overlays.push((target, [255, 0, 0, visual.visual().rgba[3]]));
             }
             independent.extend(actor.g0_mark_layers());
-            if viewer.is_none() && actor.runtime.controlling {
+            if viewer.is_none() && IsMyControlObject(&actor.runtime) {
                 viewer=Some(actor.runtime.network_identity.unwrap_or_default());
             }
             for layer in actor.skill_map_layers() {
                 screen_layers.push((layer,actor.runtime.resources.now_ms));
             }
             screen_animations.extend(actor.effects.screen_animations.iter()
-                .filter(|a| *a.visible.get_or_init(||self.in_view(a.origin))));
+                .filter(|a| *a.visible.get_or_init(||crate::global::draw::IsInScreenCollisionObject(self, a.origin))));
             independent.extend(actor.objects.effects.iter().filter(|a| a.independent));
             for range in &actor.effects.flying_objects {
                 flying.push(&actor.effects.flying[range.clone()]);
             }
             for (slot, fx) in actor.effects.animations.iter().enumerate() {
                 if fx.attached && fx.ground {
-                    ground.push((actor.runtime.position()[1], Ground::Attachment(view, actor, slot)));
+                    ground.push((
+                        GetYPos(&actor.runtime),
+                        Ground::Attachment(view, actor, slot),
+                    ));
                 }
             }
             for object in actor.objects.instances.iter().filter(|o| !o.dead) {
@@ -1245,7 +1260,7 @@ impl MapScene {
                 submit(world_y.len() + passive.len(), layer, object.drawing_y(),object.network_identity().map(DrawKey::network),0,None);
                 independent.extend(object.scene_effects.iter());
                 if layer == Layer::Normal && object.attached.iter().any(|a| a.ground) {
-                    ground.push((object.position()[1], Ground::Object(view, actor, object)));
+                    ground.push((GetYPos(object), Ground::Object(view, actor, object)));
                 }
                 if layer == Layer::Normal && object.shows_flying_monster_mark() {
                     let [x, y, _] = object.position();

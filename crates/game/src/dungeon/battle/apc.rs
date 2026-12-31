@@ -1,4 +1,8 @@
 //! 494FAF → 7A2940 按职业建立地图 AI 角色，495035 登记 111 与通知中的对象号。
+use crate::global::animation::{CreateAnimation, ProcAnimation};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject, getJob};
+use crate::global::skill::GetSkill;
+use crate::global::status::{IsValidActiveStatus, ReleaseActiveStatus};
 use super::*;
 mod creation;
 mod items;
@@ -480,7 +484,7 @@ mod tests {
         player
             .runtime
             .queue
-            .request(CharacterState::Standing, vec![], 0, true, false);
+            .addSetStatePacket(CharacterState::Standing, vec![], 0, true, false);
         player.apply_local_notifications()?;
         assert!(items.input(0, &mut player, now + 20)?.is_none());
         assert!(items.cooling(1, now + 20) && items.take_projectile().is_none());
@@ -532,11 +536,11 @@ mod tests {
                 };
                 coverage.insert(id);
                 let before = a.appearance();
-                a.control(11, 22);
+                a.setMaster(11, 22);
                 a.party.items.input(1 << n, &mut a.player, 0)?;
                 assert!(!a.apply_pending_equipment(&pvf, &catalog, &rules, 0)?);
                 assert_eq!(a.appearance(), before);
-                a.control(22, 22);
+                a.setMaster(22, 22);
                 a.party.items.input(1 << n, &mut a.player, 0)?;
                 let allowed = crate::inventory::check_worn(
                     equ,
@@ -594,8 +598,8 @@ mod tests {
         let mut apc = Apc::from_scripts(
             &pvf, &catalog, &rules, Arc::new(scripts), info, [300, 200, 0], 100, 0,
         )?;
-        apc.control(22, 22);
-        assert_eq!(apc.player.weapon_sub_type(), 4);
+        apc.setMaster(22, 22);
+        assert_eq!(apc.player.getWeaponSubType(), 4);
         assert_eq!(apc.player.gun_parameters().unwrap()[8], 65);
         // 488CB8 在按下沿拒绝，不能消耗部位冷却，也不能等回到站立后补发。
         apc.player.runtime.action.state = crate::character::state::CharacterState::NormalAttack;
@@ -609,7 +613,7 @@ mod tests {
         for (now, key, kind, expected) in [(0, 1, 4, [8, 9, 15]), (10000, 2, 1, [8, 6, 25])] {
             apc.party.items.input(key, &mut apc.player, now)?;
             assert!(apc.apply_pending_equipment(&pvf, &catalog, &rules, now)?);
-            assert_eq!(apc.player.weapon_sub_type(), kind);
+            assert_eq!(apc.player.getWeaponSubType(), kind);
             let columns = apc.player.gun_parameters().unwrap();
             assert_eq!([columns[0], columns[1], columns[8]], expected);
         }
@@ -651,7 +655,7 @@ mod tests {
                 };
                 let result = (|| -> Result<()> {
                     let mut a = Apc::load(&pvf, &catalog, &rules, scripts, info, row, 0, 3)?;
-                    a.control(11, 11);
+                    a.setMaster(11, 11);
                     // 沙影的第二快捷格为上衣，原装备换回同一格，冷却按部位共用。
                     if row.index == 1301 {
                         let original = a.appearance();
@@ -764,7 +768,7 @@ impl Target<'_> {
     /// 取当前方向。
     fn right(self) -> bool {
         match self {
-            Self::Actor(p) => p.runtime.resources.facing == MovementDirection::Right,
+            Self::Actor(p) => GetDirection(&p.runtime.resources) == MovementDirection::Right,
             Self::Monster(m) => m.right,
         }
     }
@@ -778,7 +782,7 @@ impl Target<'_> {
     /// 取原始状态编号。
     fn state(self) -> i32 {
         match self {
-            Self::Actor(p) => p.runtime.action.state.native_code(),
+            Self::Actor(p) => GetState(&p.runtime.action).native_code(),
             Self::Monster(m) => m.state_packet().state.into(),
         }
     }
@@ -923,7 +927,7 @@ impl Apc {
             "[neutral]" => 200,
             _ => anyhow::bail!("invalid APC team"),
         };
-        Self::from_scripts_in_mode(pvf, catalog, rules, scripts, info, row.position, team, now, mode)
+        crate::global::object::CreateAICharacter(pvf, catalog, rules, scripts, info, row.position, team, now, mode)
     }
 
     /// 494FAF、94524C 共用 7A2940，坐标和队伍分别来自地图行或 2E。
@@ -931,7 +935,7 @@ impl Apc {
         pvf: &Archive, catalog: &Catalog, rules: &EquipmentRules, scripts: Arc<Scripts>,
         info: MapMonster, position: [i32; 3], team: u16, now: i32,
     ) -> Result<Self> {
-        Self::from_scripts_in_mode(pvf, catalog, rules, scripts, info, position, team, now, 3)
+        crate::global::object::CreateAICharacter(pvf, catalog, rules, scripts, info, position, team, now, 3)
     }
 
     /// 7A2940 创建角色时先选场景再处理 4D5045 的技能表，零等级换算也读选中段。
@@ -966,7 +970,7 @@ impl Apc {
         )?;
         equipment.install_modifiers(&mut player.skill_environment.modifier);
         player.skill_environment.modifier.ai = Some(profile.modifications.clone());
-        if player.skill_environment.job == 4 {
+        if getJob(&player.skill_environment) == 4 {
             let sd = dnf_pvf::sd::Document::parse(&pvf.read("data/skill/priest.sd")?)?;
             player.runtime.skill_effects.baek_ho_x = sd.integers.get("bh x offset").copied();
         }
@@ -1059,7 +1063,7 @@ impl Apc {
             monster_index: packet.index, monster_level: packet.level, monster_unique_id: packet.identity[1],
             prefix: 0, list_index: 0, monster_type: 5, is_box_monster: 0, box_index: 0,
         };
-        let mut actor = Self::from_scripts_in_mode(pvf, catalog, rules, scripts, info,
+        let mut actor = crate::global::object::CreateAICharacter(pvf, catalog, rules, scripts, info,
             packet.position.map(i32::from), packet.team, now, mode)?;
         actor.player.runtime.resources.surface = room.movement_surface();
         actor.player.runtime.resources.statuses.room_seed = room.start.map_random_seed;
@@ -1095,7 +1099,7 @@ impl Apc {
             return Ok(false);
         }
         let Some(clip) = &self.exit_clip else { return Ok(false) };
-        let mut clock = CNRDAnimation::new(clip.clone(), now)?;
+        let mut clock = CreateAnimation(clip.clone(), now)?;
         let r = &mut self.player.runtime;
         r.resources.now_ms = now;
         r.enter_common_action(ActionEntryRequest {
@@ -1111,15 +1115,15 @@ impl Apc {
             axis.acceleration_remaining_ms = 0;
         }
         for kind in ActiveStatus::ALL.into_iter().take(17) {
-            if r.has_active_status(kind) {
-                r.remove_active_status(kind, false)?;
+            if IsValidActiveStatus(r, kind) {
+                ReleaseActiveStatus(r, kind, false)?;
             }
         }
         self.ai.release_input();
         self.ai.creations.clear();
         self.devices = Default::default();
-        clock.image_rate = Some([r.height as f32 * 0.008; 2]);
-        clock.advance(now)?;
+        clock.setImageRate([r.height as f32 * 0.008; 2]);
+        ProcAnimation(&mut clock, now)?;
         self.exit = Some((now, clock));
         Ok(true)
     }
@@ -1128,17 +1132,17 @@ impl Apc {
     pub(super) fn update_unsummon(&mut self, now: i32) -> Result<bool> {
         let Some((start, clock)) = &mut self.exit else { return Ok(false) };
         let elapsed = now.wrapping_sub(*start);
-        clock.advance(now)?;
+        ProcAnimation(clock, now)?;
         self.player.runtime.resources.now_ms = now;
         self.player.effects.equipment_alpha =
             Some(crate::random::interpolate_range(255., 0., elapsed.saturating_sub(300), 550) as u8);
-        Ok(self.player.runtime.controlling && elapsed >= 850)
+        Ok(IsMyControlObject(&self.player.runtime) && elapsed >= 850)
     }
 
     /// 4D1802..4D1841 和 4D122E..4D128A。状态 5 自己计时，HP 归零时可能还在浮空或倒地。
     pub(super) fn death_finished(&mut self, now: i32) -> Result<bool> {
         let r = &self.player.runtime;
-        if !r.hp.dead || r.action.state != crate::character::state::CharacterState::Dead {
+        if !r.hp.dead || GetState(&r.action) != crate::character::state::CharacterState::Dead {
             return Ok(false);
         }
         let wait = match self.death_delay {
@@ -1156,7 +1160,7 @@ impl Apc {
     pub(super) fn summon_finished(&self, source_present: bool, now: i32) -> bool {
         use crate::character::state::CharacterState::*;
         let Some((p, _)) = self.summoned else { return false };
-        let state = self.player.runtime.action.state;
+        let state = GetState(&self.player.runtime.action);
         (!source_present && p.options.flags[1] == 2)
             || (self.expired(now)
                 && matches!(state, Standing | SittingMotion | SittingHold | Knockback | Down))
@@ -1173,6 +1177,12 @@ impl Apc {
     pub fn identity(&self) -> [u16; 2] {
         [0x111, self.info.monster_unique_id]
     }
+    /// 4AAF80 在同一帧新建物件前同步已选目标，未发生变化时沿用原共享快照。
+    pub(crate) fn install_ai_target(&mut self, target: Option<crate::action::Key>) {
+        self.ai_target = target;
+        self.player.objects.update_ai_target(crate::action::Key::Character(self.identity()), target);
+    }
+
     /// 79772B、5C5110 按 +48 组合身份绑定角色，状态九和释放通知由 APC 控制端发出。
     pub fn sync_grab(
         &mut self,
@@ -1184,9 +1194,13 @@ impl Apc {
     }
 
     /// 13h 的对象命中、闪避以及已通过确认的后续攻击不登记为试探。
-    pub fn remember_grab(&mut self, p:&dnf_protocol::peer::HitPacket) {
-        if !self.player.runtime.controlling && p.attacker==self.identity() && !p.stuck && self.player.probing_grab(){
-            self.grab_contact=Some(p.target);
+    pub fn remember_grab(&mut self, p: &dnf_protocol::peer::HitPacket) {
+        if !IsMyControlObject(&self.player.runtime)
+            && p.attacker == self.identity()
+            && !p.stuck
+            && self.player.probing_grab()
+        {
+            self.grab_contact = Some(p.target);
         }
     }
 
@@ -1194,8 +1208,15 @@ impl Apc {
     pub fn hostile(&self) -> bool {
         self.team == 100
     }
-    /// 换主清空上一控制端的运动差值和键盘快照，不改写已确认生命。
-    pub(super) fn control(&mut self, master: u16, local: u16) {
+    /// A393 438C40 取已经用于生成该 APC 的模板编号，不是网络对象的唯一编号。
+    #[allow(non_snake_case)]
+    pub(super) fn getAICharacterIndex(&self) -> u16 {
+        self.info.monster_index
+    }
+
+    /// A389、A390 换主清空上一控制端的运动差值和键盘快照，不改写已确认生命和召唤来源。
+    #[allow(non_snake_case)]
+    pub(super) fn setMaster(&mut self, master: u16, local: u16) {
         if self.master != Some(master) {
             self.master = Some(master);
             self.sent = None;
@@ -1265,7 +1286,10 @@ impl Apc {
     fn combat_event(
         &mut self, target: Target<'_>, previous: i32, hit: bool, success: bool, now: i32,
     ) -> Result<()> {
-        if self.player.runtime.controlling && !self.player.runtime.hp.dead && !self.unsummoning() {
+        if IsMyControlObject(&self.player.runtime)
+            && !self.player.runtime.hp.dead
+            && !self.unsummoning()
+        {
             if hit {
                 // 545C32 → 544F80 在槽零求值前登记攻击来源。
                 self.last_attacker = target.id();
@@ -1298,7 +1322,7 @@ impl Apc {
 
     /// 4CDC00 与 4CDC40。失明分支覆盖 AIC 的无限视野，正常视野为零才跳过距离检查。
     pub(super) fn sees(&self, position: [i32; 3]) -> bool {
-        let vision = if self.player.runtime.has_active_status(ActiveStatus::Blind) {
+        let vision = if IsValidActiveStatus(&self.player.runtime, ActiveStatus::Blind) {
             10
         } else {
             self.ai.scripts.character.pattern.vision
@@ -1368,18 +1392,17 @@ impl Apc {
         now: i32,
         network: bool,
     ) -> Result<()> {
-        if !self.player.runtime.controlling {
+        if !IsMyControlObject(&self.player.runtime) {
             self.advance_equipment(now)?;
         }
-        self.ai_target=target.and_then(Target::key);
-        self.player.objects.update_ai_target(crate::action::Key::Character(self.identity()),self.ai_target);
+        crate::global::object::SetTargetObjectAICharacter(self, target.and_then(Target::key));
         let p = &mut self.player;
         let mut held = BTreeSet::new();
         self.speech
             .target(&self.ai.scripts.character, p, target.and_then(Target::id));
-        if p.runtime.controlling && !p.runtime.hp.dead {
+        if IsMyControlObject(&p.runtime) && !p.runtime.hp.dead {
             let from = p.runtime.position();
-            let right = p.runtime.resources.facing == MovementDirection::Right;
+            let right = GetDirection(&p.runtime.resources) == MovementDirection::Right;
             self.devices.primary.current_scan_codes.clear();
             if let Some(direction) = self.reaction.sample(now, p, self.team, map) {
                 self.devices.primary.set_key(direction, true);
@@ -1391,7 +1414,7 @@ impl Apc {
                         self.speech.key(&self.ai.scripts.character, p, key);
                     }
                 }
-                let state = p.runtime.action.state.native_code();
+                let state = GetState(&p.runtime.action).native_code();
                 let input = self
                     .ai
                     .advance_input(now, state, || p.runtime.damage.random_value())?;
@@ -1455,7 +1478,7 @@ impl Apc {
         }
         p.update(now, &held, Some(map))?;
         self.speech.update(&self.ai.scripts.character, p);
-        if p.runtime.controlling {
+        if IsMyControlObject(&p.runtime) {
             let used: Vec<_> = p
                 .skill_environment
                 .outputs
@@ -1552,10 +1575,10 @@ impl Environment for Scene<'_> {
         AiContext {
             from: r.position(),
             to: self.target.position(),
-            right: r.resources.facing == MovementDirection::Right,
+            right: GetDirection(&r.resources) == MovementDirection::Right,
             hp: [r.hp.value, self.maximum],
             level: r.level.into(),
-            state: r.action.state.native_code(),
+            state: GetState(&r.action).native_code(),
             target_state: self.target.state(),
             command: -1,
             random: r.damage.random_value() as i32 % 100,
@@ -1578,12 +1601,8 @@ impl Environment for Scene<'_> {
     }
     /// 使用已安装技能的到期时刻。
     fn cooling(&self, index: usize) -> bool {
-        self.actor
-            .runtime
-            .skills
-            .skills
-            .get(&(index as i32))
-            .is_some_and(|s| s.is_in_cool_time(self.now))
+        GetSkill(&self.actor.runtime.skills, index as i32)
+            .is_some_and(|s| s.isInCoolTime(self.now))
     }
     /// 408580 读取对象间距离。
     fn query(&self, q: Query) -> Option<i32> {
@@ -1592,8 +1611,8 @@ impl Environment for Scene<'_> {
             Query::Enemies(_) | Query::Count { .. } => {
                 let r = &self.actor.runtime;
                 let from = r.position();
-                let right = r.resources.facing == MovementDirection::Right;
-                let confused = r.has_active_status(ActiveStatus::Confuse);
+                let right = GetDirection(&r.resources) == MovementDirection::Right;
+                let confused = IsValidActiveStatus(r, ActiveStatus::Confuse);
                 Some(
                     self.party
                         .scene
@@ -1612,9 +1631,9 @@ impl Environment for Scene<'_> {
                         .count() as i32,
                 )
             }
-            Query::TargetDistance => Some(object_distance(
+            Query::TargetDistance => Some(crate::global::motion::GetDistanceObject(
                 self.actor.runtime.position(),
-                self.target.position(),
+                self.target.position(), false,
             )),
             _ => None,
         }
@@ -1662,7 +1681,7 @@ impl Environment for Scene<'_> {
                 self.skill.or_else(|| {
                     self.event
                         .filter(|v| v.2)
-                        .map(|_| r.action.current_attack_skill)
+                        .map(|_| r.action.getCurrentSkillIndex())
                 }).unwrap_or(-1) == id
             }
             Operation::SkillCooltimeCorrection(id, rate) => {
@@ -1673,7 +1692,7 @@ impl Environment for Scene<'_> {
                 return Some(if self.event.is_some_and(|v| v.2) { 1. } else { -1. });
             }
             Operation::Value(Field::Distance) => {
-                object_distance(r.position(), self.target.position()) >= 150
+                crate::global::motion::GetDistanceObject(r.position(), self.target.position(), false) >= 150
             }
             Operation::CheckSkillOn(id) => self.actor.ai_skill_on(id),
             Operation::CheckPartyBuffOn(job, id) => self
@@ -1709,7 +1728,7 @@ impl Battle {
                 Ok((
                     a.identity(),
                     a.team,
-                    a.info.monster_index,
+                    a.getAICharacterIndex(),
                     MemberHp::get(&a.player)?,
                 ))
             })
@@ -1761,7 +1780,8 @@ impl Battle {
                 now,
             )?;
             // APC 在本帧碰撞后就提交确认。先发送对应的试探 13，接收端才能按该目标核验 05。
-            if !others.is_empty() && a.player.runtime.controlling
+            if !others.is_empty()
+                && IsMyControlObject(&a.player.runtime)
                 && let Some(request) = a.player.runtime.pending_request()
                 && let Some(id) = a.player.peer_grab_request(request.state.native_code() as u8, &request.arguments)
                 && let Some(i) = self.hits.iter().position(|p|
@@ -1771,13 +1791,29 @@ impl Battle {
             }
             a.advance(target, map, now, !others.is_empty())?;
             // 两端跟随当前坐标。只有控制席维护状态九，释放和地图通行复用普通角色的对象拘束。
-            if a.player.runtime.controlling || a.player.runtime.action.state == crate::character::state::CharacterState::Down {
-                let wave=std::iter::once(player).chain(others.iter().copied())
-                    .chain(before.iter().chain(after.iter()).map(|a|&a.player))
-                    .find_map(|source|source.body_hold(a.identity()));
-                let control=self.monsters.iter_mut().find_map(|m|m.take_act_control(a.identity())).unwrap_or_default();
-                if a.player.runtime.update_body_hold(wave.flatten(),map,wave.is_some()||control.held,false,control.down) {
-                    a.player.apply_state_notification((!others.is_empty()).then_some(&mut a.outgoing))?;
+            if IsMyControlObject(&a.player.runtime)
+                || GetState(&a.player.runtime.action)
+                    == crate::character::state::CharacterState::Down
+            {
+                let wave = std::iter::once(player)
+                    .chain(others.iter().copied())
+                    .chain(before.iter().chain(after.iter()).map(|a| &a.player))
+                    .find_map(|source| source.body_hold(a.identity()));
+                let control = self
+                    .monsters
+                    .iter_mut()
+                    .find_map(|m| m.take_act_control(a.identity()))
+                    .unwrap_or_default();
+                if a.player.runtime.update_body_hold(
+                    wave.flatten(),
+                    map,
+                    wave.is_some() || control.held,
+                    false,
+                    control.down,
+                ) {
+                    a.player.apply_state_notification(
+                        (!others.is_empty()).then_some(&mut a.outgoing),
+                    )?;
                 }
                 if control.overturn && control.held {
                     crate::character::grab::Grab::overturn(&mut a.player.runtime)?;
@@ -1788,7 +1824,7 @@ impl Battle {
             }
             if a.hostile()
                 && a.summoned.is_none()
-                && a.player.runtime.controlling
+                && IsMyControlObject(&a.player.runtime)
                 && !a.reported
                 // 4D128A → 4D24C0 → 4D25F9，倒地和状态 5 的计时完成后才提交 42。
                 && a.death_finished(now)?

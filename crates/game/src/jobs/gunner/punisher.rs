@@ -1,4 +1,11 @@
 //! 70DBDD、70DDF3 的踏射和钉刺射。试探、抓取与每次射击分别经过角色状态和被动对象创建。
+use crate::global::animation::{
+    GetAniFrameNumber, GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex,
+};
+use crate::global::attack::GetCurrentAttackBonusRate;
+use crate::global::object::{GetDirection, GetObjectWeight, GetState, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetPower, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::{Gunner, GunnerState};
 use crate::{
     character::{
@@ -10,7 +17,6 @@ use crate::{
         state::{CharacterState, PauseKind},
         weapon::{GunnerWeapon, WeaponSubType},
     },
-    collision::CollisionBox,
     jobs::{
         basic,
         player::{EffectAnimation, FollowingEffect, PlayerEffects},
@@ -70,18 +76,20 @@ pub(super) fn install_bullet(
     r: &CharacterRuntime,
     modifier: &mut SkillModifierChain,
 ) -> Result<()> {
-    let skill = r.skills.skills.get(&ID).context("missing Punisher")?;
-    let rate = attack
-        .damage_bonus
-        .wrapping_add(skill.attack_percent(0, Some(modifier)));
-    basic::set_skill_damage(attack, rate, skill.fixed_damage(2, Some(modifier)))
+    let skill = GetSkill(&r.skills, ID).context("missing Punisher")?;
+    let rate = GetCurrentAttackBonusRate(attack).wrapping_add(GetAttackBonusRate(
+        skill,
+        0,
+        Some(modifier),
+    ));
+    basic::set_skill_damage(attack, rate, GetPower(skill, 2, Some(modifier)))
 }
 
 /// CNTrodden 5D4D20 按角色朝向定位。踩下的第 4 帧将目标置于地面之下一个单位。
 fn point(r: &CharacterRuntime, frame: i32) -> [i32; 3] {
     let [x, y, _] = r.position();
     [
-        x + if r.resources.facing == MovementDirection::Right {
+        x + if GetDirection(&r.resources) == MovementDirection::Right {
             60
         } else {
             -60
@@ -178,22 +186,22 @@ impl Punisher {
 
     /// 70A4BD 仅第一次有效命中可以请求抓取。
     pub(in crate::jobs) fn trying(&self, r: &CharacterRuntime) -> bool {
-        r.action.state.job::<GunnerState>() == Some(GunnerState::TryTread)
+        GetState(&r.action).job::<GunnerState>() == Some(GunnerState::TryTread)
             && matches!(self.phase, Phase::Try(None))
     }
 
     /// 控制端发优先级四的确认请求。远端只记录已验证的接触。
     pub(in crate::jobs) fn contact(&mut self, r: &mut CharacterRuntime, id: [u16; 2]) {
-        let key = u32::from(id[0]) << 16 | u32::from(id[1]);
+        let key = crate::global::network::GetObjectId(id);
         if self.trying(r)
-            && (!r.controlling
+            && (!IsMyControlObject(r)
                 || r.queue.pending.is_none()
-                    && r.queue.request(
+                    && AddSetStatePacketActiveObject(
+                        &mut r.queue,
                         CharacterState::for_job(GunnerState::TreadShoot),
                         vec![0, key as i32],
                         4,
                         true,
-                        false,
                     ))
         {
             self.phase = Phase::Try(Some(key));
@@ -202,7 +210,9 @@ impl Punisher {
 
     /// 决斗场先验证敌对关系和 13，再把收到的 22 绑定到同一名受体。
     pub(in crate::jobs) fn bind_peer(&mut self, r: &CharacterRuntime, key: u32) -> bool {
-        if r.controlling || r.action.state.job::<GunnerState>() != Some(GunnerState::TryTread) {
+        if IsMyControlObject(r)
+            || GetState(&r.action).job::<GunnerState>() != Some(GunnerState::TryTread)
+        {
             return false;
         }
         if self.trying(r) {
@@ -213,7 +223,7 @@ impl Punisher {
 
     /// 在旧动作退出前校验分段，禁止重复起踩、越过试探或追加超过次数的射击。
     pub(in crate::jobs) fn accepts(&self, r: &CharacterRuntime, request: &StateRequest) -> bool {
-        if !r.skills.skills.get(&ID).is_some_and(|s| s.level > 0) {
+        if GetSkillLevel(&r.skills, ID) <= 0 {
             return false;
         }
         if request.state.job::<GunnerState>() == Some(GunnerState::TryTread) {
@@ -236,7 +246,7 @@ impl Punisher {
         state: CharacterState,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if !self.handles(r.action.state) {
+        if !self.handles(GetState(&r.action)) {
             return Ok(());
         }
         let female = self.spriggan.is_some();
@@ -247,7 +257,7 @@ impl Punisher {
         if state.job::<GunnerState>() == Some(GunnerState::TreadShoot) {
             return Ok(());
         }
-        if r.action.state.job::<GunnerState>() == Some(GunnerState::TreadShoot) {
+        if GetState(&r.action).job::<GunnerState>() == Some(GunnerState::TreadShoot) {
             // 70BD8A 男踏射离开状态 22 才查当前武器。女钉刺射在结束段入口已经收枪。
             if !female && state == CharacterState::Standing
                 && let Some(kind) = r.resources.gunner_weapon
@@ -295,7 +305,7 @@ impl Punisher {
                 basic::directions(r, [MovementDirection::Stopped; 2])?;
             }
             r.movement
-                .set_rates([0, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+                .SetStaticSpeedInfo([0, 3], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         } else if let Some(at) = &mut self.spriggan
             && matches!(args.as_slice(), [0, _])
         {
@@ -310,13 +320,13 @@ impl Punisher {
             let mut rate = gun.draw_rate(r);
             let skill = &r.skills.skills[&ID];
             if args == [1] {
-                let base = skill.static_data(0, None);
-                self.limit = skill.static_data(0, Some(modifier));
+                let base = GetIntData(skill, 0, None);
+                self.limit = GetIntData(skill, 0, Some(modifier));
                 if self.limit > base && base > 0 {
                     rate = rate.wrapping_mul(self.limit) / base;
                 }
             }
-            r.movement.set_rates(
+            r.movement.SetStaticSpeedInfo(
                 [0, 0],
                 [1000, rate],
                 [1.; 2],
@@ -342,8 +352,8 @@ impl Punisher {
                 self.stepped = false;
                 self.shock_created = false;
                 self.count = 0;
-                self.protect = r.skills.skills[&ID].static_data(1, Some(modifier));
-                self.limit = r.skills.skills[&ID].static_data(0, Some(modifier));
+                self.protect = GetIntData(&r.skills.skills[&ID], 1, Some(modifier));
+                self.limit = GetIntData(&r.skills.skills[&ID], 0, Some(modifier));
                 if female {
                     return Ok(());
                 }
@@ -363,9 +373,9 @@ impl Punisher {
                     .motions
                     .seek_frame(if female { 2 } else { 9 }, now)?;
                 let flash = &self.flashes[kind.index()];
-                let right = r.resources.facing == MovementDirection::Right;
+                let right = GetDirection(&r.resources) == MovementDirection::Right;
                 let mut animation = flash.start(now)?;
-                animation.change_speed(r.resources.animation_percent, now)?;
+                animation.setSpeedRate(r.resources.animation_percent, now)?;
                 fx.following.push(FollowingEffect {
                     // 705FC9 → 728EE0 在本发扣除银弹之前取得变化值。
                     variation: [0, super::ammo::variation(r)],
@@ -375,8 +385,8 @@ impl Punisher {
                     offset: [0; 3],
                 });
                 r.resources.play(&gun.info.strings[3]);
-                self.pending_bullet = !r.controlling;
-                if r.controlling {
+                self.pending_bullet = !IsMyControlObject(r);
+                if IsMyControlObject(r) {
                     let source = &gun.emitters[0];
                     let first = world.instances.len();
                     let pos = r.position().map(|v| v as f32);
@@ -437,14 +447,14 @@ impl Punisher {
             .as_ref()
             .map_or_else(|| point(r, 9), |at| at.anchor);
         let offset = if self.spriggan.is_some() { 10 } else { 34 };
-        let x = x + if r.resources.facing == MovementDirection::Right {
+        let x = x + if GetDirection(&r.resources) == MovementDirection::Right {
             offset
         } else {
             -offset
         };
         o.bind_single_contact(
             [(key >> 16) as u16, key as u16],
-            CollisionBox::from_bounds([x, y, z + 16, 0, 0, 0]),
+            crate::global::attack::GetActObjectOffsetBoundRect([x, y, z], [0, 0, 16]),
             [1, 1],
         );
         Ok(())
@@ -535,7 +545,7 @@ impl Punisher {
         if self.shock_created
             || self.shot_target().is_none()
             || !p.direction.horizontal()
-            || p.parameter != r.skills.skills[&ID].fixed_damage(1, Some(modifier))
+            || p.parameter != GetPower(&r.skills.skills[&ID], 1, Some(modifier))
         {
             return Ok(false);
         }
@@ -560,7 +570,7 @@ impl Punisher {
         gun: &Gunner,
         cut: Option<&mut crate::jobs::at_gunner::at_ranger_cut::VeiledCut>,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full || !self.handles(r.action.state) {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full || !self.handles(GetState(&r.action)) {
             return Ok(());
         }
         // 71CC3E 在控制端分支之前执行。旁观端也要完成滑行并改为后跳动作。
@@ -584,7 +594,7 @@ impl Punisher {
                 self.phase = Phase::Tread;
             }
         }
-        if !r.controlling {
+        if !IsMyControlObject(r) {
             return Ok(());
         }
         let Some(body) = r.resources.motions.motion_snapshot() else {
@@ -593,18 +603,18 @@ impl Punisher {
         let female = self.spriggan.is_some();
         let (shock_frame, first_shot, next_shot) = if female { (0, 1, 3) } else { (3, 8, 12) };
         let ended = if female {
-            r.position()[2] <= 0
+            GetZPos(r) <= 0
         } else {
             body.finished
         };
         let next = match self.phase {
             Phase::Try(_) if body.finished => None,
             Phase::End if ended => None,
-            Phase::Tread if body.frame >= shock_frame => {
+            Phase::Tread if GetCurrentFrameIndex(&body) >= shock_frame => {
                 if !self.shock_created && self.target().is_some() {
-                    let damage = r.skills.skills[&ID].fixed_damage(1, Some(modifier));
+                    let damage = GetPower(&r.skills.skills[&ID], 1, Some(modifier));
                     let [x, y, z] = r.position();
-                    let right = r.resources.facing == MovementDirection::Right;
+                    let right = GetDirection(&r.resources) == MovementDirection::Right;
                     let offset = if female { 0 } else { 60 };
                     self.shock(
                         r,
@@ -615,13 +625,13 @@ impl Punisher {
                         None,
                     )?;
                 }
-                if body.frame < first_shot {
+                if GetCurrentFrameIndex(&body) < first_shot {
                     return Ok(());
                 }
                 Some(if self.target().is_some() { 1 } else { 2 })
             }
-            Phase::Shoot if body.frame >= next_shot => {
-                self.limit = r.skills.skills[&ID].static_data(0, Some(modifier));
+            Phase::Shoot if GetCurrentFrameIndex(&body) >= next_shot => {
+                self.limit = GetIntData(&r.skills.skills[&ID], 0, Some(modifier));
                 Some(if self.target().is_some() && self.count < self.limit {
                     1
                 } else {
@@ -639,7 +649,7 @@ impl Punisher {
         {
             at.prepare(r, world, map);
         }
-        r.queue.request(state, args, 0, true, false);
+        AddSetStatePacketActiveObject(&mut r.queue, state, args, 0, true);
         Ok(())
     }
 
@@ -703,7 +713,7 @@ impl Punisher {
         let Some(frame) = self.grab_frame(r) else {
             return Ok(());
         };
-        if t.action.state != CharacterState::Down {
+        if GetState(&t.action) != CharacterState::Down {
             return Ok(());
         }
         let res = &mut t.resources;
@@ -715,20 +725,20 @@ impl Punisher {
                 .or_else(|| res.motions.body_motion(ActionMotion::Damage1, 0))
         };
         if let Some(body) = body {
-            let changed = res.motions.current().is_none_or(|(k, _)| k != body);
+            let changed = GetCurrentAnimation(&res.motions).is_none_or(|(k, _)| k != body);
             if changed {
-                res.motions.select_body(Some(body))?;
+                res.motions.setCurrentAnimation(Some(body))?;
             }
-            if let Some((_, anim)) = res.motions.current() {
-                let at = frame.index(anim.clip.frames.len(), t.damage.frames.landing_start);
-                if changed || anim.frame != Some(at as usize) {
+            if let Some((_, anim)) = GetCurrentAnimation(&res.motions) {
+                let at = frame.index(GetAniFrameNumber(anim), t.damage.frames.getDownBounceUpFrame());
+                if changed || GetAnimationFrameIndex(anim) != Some(at as usize) {
                     res.motions.seek_frame(at, res.now_ms)?;
                     res.motions.set_paused(true, res.now_ms)?;
                 }
             }
         }
         if self.stomps() && frame.down() && !self.stepped {
-            for tag in GrabFrame::step_sounds(res.attributes.weight) {
+            for tag in GrabFrame::step_sounds(GetObjectWeight(&res.attributes)) {
                 res.play(tag);
             }
             self.stepped = true;

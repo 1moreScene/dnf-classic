@@ -407,7 +407,7 @@ fn vilmark_ivan_defense() -> Result<()> {
         [(0, 1, 0, 0), (20, 2, 0, 0), (21, 1, 1, 3), (22, 2, 1, 4)]
     {
         let before = m.hp;
-        let packet = hit::contact_packet(
+        let packet = crate::global::network::SendHitObjectPacket(
             &mut player,
             [0x111, 11],
             m.identity(),
@@ -443,7 +443,7 @@ fn vilmark_ivan_defense() -> Result<()> {
             if now == 0 {
                 assert_eq!(target.object_elapsed(10, 10)?, (0, true));
                 assert_eq!(target.object_elapsed(20, 10)?, (0, false));
-                assert!(!target.animation.is_paused());
+                assert!(!target.animation.IsPause());
             }
         }
         assert_eq!(m.state_packet().state, expected);
@@ -481,7 +481,7 @@ fn vilmark_ivan_pursuit() -> Result<()> {
     let mut player = actor(&pvf, 11, [x - 190, y, 0])?;
     let mut remote = actor(&pvf, 11, [x - 190, y, 0])?;
     remote.runtime.controlling = false;
-    let packet = hit::contact_packet(
+    let packet = crate::global::network::SendHitObjectPacket(
         &mut player,
         [0x111, 11],
         m.identity(),

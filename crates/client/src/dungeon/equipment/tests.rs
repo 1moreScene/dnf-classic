@@ -562,7 +562,7 @@ fn equipment_sunslasher_party() -> Result<()> {
     source.update_auras(&mut owner, pvf, 100)?;
     peer.update_auras(&mut other, pvf, 100)?;
     for index in 0..2 {
-        assert!(owner.player.runtime.queue.request(
+        assert!(owner.player.runtime.queue.addSetStatePacket(
             CharacterState::NormalAttack,
             vec![index],
             1,

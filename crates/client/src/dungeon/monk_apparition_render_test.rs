@@ -174,7 +174,7 @@ fn monk_apparition_render() -> Result<()> {
         for t in (10..=1200).step_by(10) {
             advance(&mut pad, &mut keys, &mut active.player, t)?;
         }
-        assert!(active.player.runtime.skill_effects.priest_13);
+        assert!(!active.player.runtime.resources.motions.isCarryWeapon());
         drag(&mut pad, 35, true);
         advance(&mut pad, &mut keys, &mut active.player, 1210)?;
         assert_eq!(active.player.runtime.action.state, CharacterState::Standing);

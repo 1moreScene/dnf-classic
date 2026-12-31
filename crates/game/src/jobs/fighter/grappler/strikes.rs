@@ -1,4 +1,12 @@
 //! 野蛮冲撞的两次状态 33 与折颈的状态 52。准备只扣一次消耗，接收者直接使用 05 内的时间。
+use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime};
+use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
+use crate::global::motion::{GetUniformVelocity, GetVelocity};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{
+    GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
+};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::super::FighterState::{self, PunchAfterReturn, ShoulderTackle};
 use crate::{
     character::{
@@ -116,7 +124,13 @@ impl Strikes {
         }
         if self.ready && c.state.job::<FighterState>() == Some(ShoulderTackle) {
             if c.animation_frame == 1 && !self.keys.held(input, held, res) {
-                return Ok(queue.request(c.state, vec![1, Self::elapsed(res)], 1, true, false));
+                return Ok(AddSetStatePacketActiveObject(
+                    queue,
+                    c.state,
+                    vec![1, Self::elapsed(res)],
+                    1,
+                    true,
+                ));
             }
             return Ok(false);
         }
@@ -151,8 +165,9 @@ impl Strikes {
 
     /// 6EBF28 与 6E8AC2 对起手耗时使用同一个角色动画时钟。
     fn elapsed(res: &CharacterResources) -> i32 {
-        (ChargeTime::elapsed(res) - res.motions.current().map_or(0, |(_, a)| a.frame_time_ms(1)))
-            .max(0)
+        (ChargeTime::elapsed(res)
+            - GetCurrentAnimation(&res.motions).map_or(0, |(_, a)| GetFrameStartTime(a, 1)))
+        .max(0)
     }
 
     /// 技能栏进度沿用施放计时器，在实际蓄力帧之前不显示满蓄。
@@ -181,13 +196,15 @@ impl Strikes {
     ) -> bool {
         let id = match (state.job::<FighterState>(), args) {
             (Some(ShoulderTackle), [0, TACKLE]) if !self.ready => TACKLE,
-            (Some(ShoulderTackle), [1, t]) if self.ready && r.action.state == state && *t >= 0 => {
+            (Some(ShoulderTackle), [1, t])
+                if self.ready && GetState(&r.action) == state && *t >= 0 =>
+            {
                 TACKLE
             }
             (Some(PunchAfterReturn), []) => NECK,
             _ => return false,
         };
-        r.skills.skills.get(&id).is_some_and(|s| s.level > 0)
+        GetSkillLevel(&r.skills, id) > 0
     }
 
     /// 6F07D6 直接跳到第三个动作帧。6F085C、6F089A 对伤害加成和速度各做一次 43F720。
@@ -201,7 +218,7 @@ impl Strikes {
         let neck = e.state.job::<FighterState>() == Some(PunchAfterReturn);
         let id = if neck { NECK } else { TACKLE };
         let release = matches!(e.arguments.as_slice(), [1, _]);
-        let speed = r.physics.axes[0].velocity.abs() as i32;
+        let speed = GetVelocity(&r.physics, 0).abs() as i32;
         basic::begin_extra(
             r,
             if neck { 55 } else { 17 },
@@ -213,12 +230,9 @@ impl Strikes {
         )?;
         r.action.current_attack_skill = id;
         r.movement
-            .set_rates([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([2; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        let s = r
-            .skills
-            .skills
-            .get(&id)
+        let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("missing grappler strike")?;
         self.hits = 0;
@@ -226,7 +240,10 @@ impl Strikes {
         self.bodies.clear();
         self.elapsed = None;
         if neck {
-            r.resources.motions.attack.damage_bonus = s.attack_percent(2, Some(m)) - 100;
+            SetCurrentAttackBonusRate(
+                &mut r.resources.motions.attack,
+                GetAttackBonusRate(s, 2, Some(m)) - 100,
+            );
             basic::directions(r, [MovementDirection::Stopped; 2])?;
             r.resources.play("FT_NECK_SNAP");
             r.resources.play("DSTRAIGHT");
@@ -236,42 +253,40 @@ impl Strikes {
             let (bonus, full) = ChargeTime::resolve_fixed(
                 self.limit,
                 elapsed,
-                s.attack_percent(0, Some(m)) - 100,
-                s.attack_percent(1, Some(m)) - 100,
+                GetAttackBonusRate(s, 0, Some(m)) - 100,
+                GetAttackBonusRate(s, 1, Some(m)) - 100,
             )?;
             let (velocity, _) = ChargeTime::resolve_fixed(
                 self.limit,
                 elapsed,
-                s.static_data(2, Some(m)),
-                s.static_data(3, Some(m)),
+                GetIntData(s, 2, Some(m)),
+                GetIntData(s, 3, Some(m)),
             )?;
-            let accel = s.static_data(4, Some(m));
-            r.resources.motions.attack.damage_bonus = bonus;
+            let accel = GetIntData(s, 4, Some(m));
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, bonus);
             self.ready = false;
             self.armor = full;
             basic::decelerate(r, 0, velocity, accel)?;
-            basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+            basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
             r.resources.play("FT_TK");
             r.resources.play("QUICK_MOTION_02");
         } else {
-            self.limit = s.static_data(0, Some(m));
+            self.limit = GetIntData(s, 0, Some(m));
             self.ready = true;
             let accel = if speed != 0 {
-                s.static_data(1, Some(m))
+                GetIntData(s, 1, Some(m))
             } else {
                 0
             };
             basic::decelerate(r, 0, speed, accel)?;
-            basic::directions(r, [r.resources.facing, MovementDirection::Stopped])?;
+            basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
             r.resources.play("FT_TK_READY");
         }
         basic::finish_motion(r, e)?;
         if release {
             r.resources.motions.seek_frame(2, r.resources.now_ms)?;
             if self.armor {
-                r.resources
-                    .motions
-                    .set_damage_type_override(Some(1), r.resources.now_ms)?;
+                SetCustomDamageType(&mut r.resources.motions, Some(1), r.resources.now_ms)?;
             }
         }
         if neck || release {
@@ -283,12 +298,13 @@ impl Strikes {
 
     /// 6E0B17…6E0B88 仅在有效接触后打开连续抓取，6E0B95 从第二次接触起追加声音。
     pub(in crate::jobs) fn hit(&mut self, r: &mut CharacterRuntime, stuck: bool) -> Result<()> {
-        if stuck || self.ready || r.action.state.job::<FighterState>() != Some(ShoulderTackle) {
+        if stuck || self.ready || GetState(&r.action).job::<FighterState>() != Some(ShoulderTackle)
+        {
             return Ok(());
         }
         for id in [9, 49, 18, 63, 87, 89] {
             if let Some(skill) = r.skills.skills.get_mut(&id) {
-                skill.set_enabled_for_state(true, &mut r.checker)?;
+                skill.setCommandEnable(true, &mut r.checker)?;
             }
         }
         if self.hits == 1 {
@@ -305,7 +321,7 @@ impl Strikes {
         w: &mut ObjectWorld,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if r.movement.pause_kind == PauseKind::Full {
+        if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         if self.elapsed.is_some() {
@@ -314,7 +330,7 @@ impl Strikes {
             && r.resources
                 .motions
                 .motion_snapshot()
-                .is_some_and(|s| s.frame == 1)
+                .is_some_and(|s| GetCurrentFrameIndex(&s) == 1)
         {
             let full = Self::elapsed(&r.resources) >= self.limit;
             if self.charge_layer != Some(full) {
@@ -324,9 +340,7 @@ impl Strikes {
             if full {
                 let ms = ChargeTime::elapsed(&r.resources);
                 let phase = crate::animation::triangle_phase(ms.max(0) as u64, 100)? as i32;
-                let c = crate::numeric::truncate_i32(crate::random::interpolate_range(
-                    255., 220., phase, 100,
-                )) as u8;
+                let c = GetUniformVelocity(255., 220., phase, 100) as u8;
                 fx.motion_color = Some([255, c, c, 255]);
             }
         }
@@ -341,12 +355,12 @@ impl Strikes {
         bounds: crate::collision::CollisionBox,
         y: i32,
     ) -> Result<()> {
-        if !self.ready && r.action.state.job::<FighterState>() == Some(ShoulderTackle) {
+        if !self.ready && GetState(&r.action).job::<FighterState>() == Some(ShoulderTackle) {
             let [x, _, z] = bounds.center();
-            world.effects.push(self.contact.independent(
+            world.effects.push(self.contact.CreateDrawOnlyObject(
                 r.resources.now_ms,
                 [x, y, z],
-                r.resources.facing != MovementDirection::Right,
+                GetDirection(&r.resources) != MovementDirection::Right,
             )?);
         }
         Ok(())
@@ -356,17 +370,16 @@ impl Strikes {
     pub(in crate::jobs) fn advance(&mut self, r: &mut CharacterRuntime) -> Result<()> {
         self.locks
             .retain(|_, v| !r.hp.dead && r.resources.now_ms.wrapping_sub(v.until) < 0);
-        if !Self::handles(r.action.state) || r.movement.pause_kind == PauseKind::Full {
+        if !Self::handles(GetState(&r.action)) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
         let Some(s) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        if self.ready && s.frame == 1 {
+        if self.ready && GetCurrentFrameIndex(&s) == 1 {
             r.resources.motions.set_paused(true, r.resources.now_ms)?;
-        } else if s.finished && r.controlling {
-            r.queue
-                .request(CharacterState::Standing, vec![], 0, true, false);
+        } else if s.finished && IsMyControlObject(r) {
+            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
         }
         Ok(())
     }
@@ -385,14 +398,12 @@ impl Strikes {
         if self.ready {
             r.resources.stop_sound_group(20);
             r.resources.motions.set_paused(false, r.resources.now_ms)?;
-            if next != r.action.state {
+            if next != GetState(&r.action) {
                 self.ready = false;
             }
         }
         if self.armor {
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
             self.armor = false;
         }
         self.elapsed = None;
@@ -433,7 +444,7 @@ impl Neck {
 impl PlayerCharacter {
     /// 6E08DB、6E08E5、6E08F8 在确认击飞前排除霸体、防御和缺少倒地动作的受体。
     pub(crate) fn tackle_active(&self) -> bool {
-        self.runtime.action.state.job::<FighterState>() == Some(ShoulderTackle)
+        GetState(&self.runtime.action).job::<FighterState>() == Some(ShoulderTackle)
             && self
                 .fighter
                 .as_ref()
@@ -448,7 +459,7 @@ impl PlayerCharacter {
         let Some(t) = f.grappler.elapsed else {
             return Ok(());
         };
-        let key = u32::from(id[0]) << 16 | u32::from(id[1]);
+        let key = crate::global::network::GetObjectId(id);
         if f.grappler.bodies.contains_key(&key) {
             return Ok(());
         }
@@ -457,11 +468,11 @@ impl PlayerCharacter {
         let (damage, _) = ChargeTime::resolve_fixed(
             f.grappler.limit,
             t,
-            s.fixed_damage(2, Some(m)),
-            s.fixed_damage(3, Some(m)),
+            GetPower(s, 2, Some(m)),
+            GetPower(s, 3, Some(m)),
         )?;
         f.grappler.bodies.insert(key, damage);
-        if self.runtime.controlling {
+        if IsMyControlObject(&self.runtime) {
             f.suplex
                 .holds
                 .tackle_body(&self.runtime, &mut self.objects, key, damage, None)?;
@@ -472,7 +483,7 @@ impl PlayerCharacter {
     /// 6E129E 只处理状态 52 的本体攻击。
     pub(crate) fn neck_active(&self) -> bool {
         self.fighter.is_some()
-            && self.runtime.action.state.job::<FighterState>() == Some(PunchAfterReturn)
+            && GetState(&self.runtime.action).job::<FighterState>() == Some(PunchAfterReturn)
     }
 
     /// 6E13E2 的受体图形先于 6E14AC 状态门。6E1508 按受体分类修正持续时间。
@@ -500,10 +511,10 @@ impl PlayerCharacter {
         let skill = &r.skills.skills[&NECK];
         let strikes = &mut self.fighter.as_mut().unwrap().grappler;
         let now = r.resources.now_ms;
-        let mut layer = strikes.snap.independent(
+        let mut layer = strikes.snap.CreateDrawOnlyObject(
             now,
             [pos[0], pos[1], height / 2],
-            r.resources.facing == MovementDirection::Right,
+            GetDirection(&r.resources) == MovementDirection::Right,
         )?;
         layer.scale = crate::random::interpolate_range(1., 4.5, height - 100, 150) as f32;
         self.objects.effects.push(layer);
@@ -511,7 +522,7 @@ impl PlayerCharacter {
             return Ok(());
         }
         let m = &mut self.skill_environment.modifier;
-        let mut ms = skill.level_data(1, skill.level, Some(m));
+        let mut ms = GetLevelData(skill, 1, skill.level, Some(m));
         let column = match kind {
             TargetKind::Boss | TargetKind::Hell => Some(1),
             TargetKind::Special => Some(0),
@@ -519,9 +530,9 @@ impl PlayerCharacter {
             _ => None,
         };
         if let Some(i) = column {
-            ms = ms.wrapping_mul(skill.static_data(i, Some(m))) / 100;
+            ms = ms.wrapping_mul(GetIntData(skill, i, Some(m))) / 100;
         }
-        let value = skill.level_data(0, skill.level, Some(m)) as f32 * 0.1;
+        let value = GetLevelData(skill, 0, skill.level, Some(m)) as f32 * 0.1;
         let mut data = [0; 10];
         data[..2].copy_from_slice(&id[0].to_le_bytes());
         data[2..4].copy_from_slice(&id[1].to_le_bytes());
@@ -534,7 +545,11 @@ impl PlayerCharacter {
             suspension: Suspension {
                 origin: pos,
                 position: pos,
-                facing: if fixture { facing } else { r.resources.facing },
+                facing: if fixture {
+                    facing
+                } else {
+                    GetDirection(&r.resources)
+                },
                 impulse: Some([100, 100]),
                 shakeable: false,
                 protect_target: false,
@@ -542,7 +557,7 @@ impl PlayerCharacter {
             },
         };
         damage.critical_vulnerability = Arc::downgrade(&lock.bonus);
-        if r.controlling {
+        if IsMyControlObject(r) {
             lock.confirm(data);
             self.objects.contact_messages.push(
                 SkillEffectPacket {
@@ -559,7 +574,7 @@ impl PlayerCharacter {
 
     /// 6E2796 只确认此前由同一次非 STUCK 命中登记的受体。
     pub fn receive_neck(&mut self, p: SkillEffectPacket<10>) -> bool {
-        if self.runtime.controlling
+        if IsMyControlObject(&self.runtime)
             || self.runtime.hp.dead
             || self.runtime.network_identity != Some(p.identity)
             || p.skill != NECK as u8

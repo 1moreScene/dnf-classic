@@ -1,4 +1,5 @@
 //! A424B0、A424D0 排队，A49120 在同一次 HUD 更新中枚举有效契约。
+use crate::global::window::GetStateCashShop;
 use super::{Assets, Result, Scene, layout};
 use crate::{game_ui::GameUi, scene::ControlId};
 use dnf_pvf::equipment::{EXPERT, LETHE, MONARCH};
@@ -73,7 +74,7 @@ impl Banner {
         assets: &mut Assets,
         scene: &mut Scene,
     ) -> Result<bool> {
-        if self.pending && !ui.cash_open() {
+        if self.pending && !GetStateCashShop(ui) {
             self.pending = false;
             self.rows.clear();
             for service in &SERVICES {

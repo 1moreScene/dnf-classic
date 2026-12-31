@@ -1,4 +1,6 @@
 //! 职业虚表 +778、队伍增益 +77C 的只读查询。效果实例持有存活引用，角色查询不延长效果寿命。
+use crate::global::object::{GetDirection, GetObjectTime, GetPassiveObject, getJob};
+use crate::global::skill::{GetIntData, GetSkill};
 use std::sync::{Arc, Weak};
 
 #[derive(Default, Clone, Copy)]
@@ -56,13 +58,11 @@ pub struct SkillEffects {
     /// 728B29 和 728B86 仅保存当前已挂接的潜能爆发临时装备，资源由动作缓存持有。
     pub(crate) launcher_equipment: Option<&'static str>,
     /// 728FD0 的剩余数量和 551420 的下一次可用时刻，两者按技能 56 至 58 分别登记。
-    pub grenades: [(i32, i32); 3],
+    pub grenades: [crate::skill::CNSkillLoad; crate::jobs::gunner::ordnance::GRENADE_SKILLS.len()],
     /// 712D8A 按本次起跳方式读取的 +3CD4。三种手雷共享本跳次数，库存仍各自独立。
     pub(crate) grenade_air_remaining: i32,
     /// 75C197 通过 9292F0 从圣职者 SD 获取前方偏移。
     pub(crate) baek_ho_x: Option<i32>,
-    /// 7583E8 初值为一，75E0DF 切换。这里存储 75BE84 取反后的判定。
-    pub priest_13: bool,
     /// 77977F 为当前临时动作缓存急速闪避时限和原千分点。
     pub(crate) quick_parry: Option<(i32,i32)>,
 }
@@ -70,14 +70,32 @@ pub struct SkillEffects {
 impl SkillEffects {
     /// 7029C1…702A4B 先检查本跳额度，再逐个读取 +3918、+3920、+3928 的正库存。
     pub(crate) fn air_grenades(&self) -> [bool; 3] {
-        self.grenades.map(|(stock, _)| self.grenade_air_remaining > 0 && stock > 0)
+        self.grenades.map(|load| self.grenade_air_remaining > 0 && load.getRemainLoadNumber() > 0)
     }
 
     /// 70376C 的数量为零时无需等待，703792 使用角色时钟并允许恰好到期。
     pub(crate) fn grenade_ready(&self, id: i32, elapsed: i32) -> bool {
-        let (remaining, deadline) = self.grenades[(id - 56) as usize];
-        remaining == 0 || elapsed.wrapping_sub(deadline) >= 0
+        self.getSkillLoad(id).is_some_and(|load| !load.isCooling(elapsed))
     }
+
+    /// A13 6FDB30 将技能号映射到职业装填槽，非法编号没有记录。
+    #[allow(non_snake_case)]
+    pub(crate) fn getSkillLoad(&self, id: i32) -> Option<&crate::skill::CNSkillLoad> {
+        let slot = crate::jobs::gunner::ordnance::grenade_slot(id).ok()?;
+        self.grenades.get(slot)
+    }
+
+    /// 7012EB 到 7013D8 清除投掷间隔，跨房保留余量，死亡和离场同时清仓。
+    pub(crate) fn reset_grenades(&mut self, now_ms: i32, clear_stock: bool) {
+        const READY_OFFSET_MS: i32 = -1000;
+        for load in &mut self.grenades {
+            load.setStartCool(now_ms, READY_OFFSET_MS);
+            if clear_stock {
+                load.reload(0);
+            }
+        }
+    }
+
     /// 换房撤销实例和职业状态，保留从 SD 装入的职业参数。
     pub(super) fn clear(&mut self) {
         *self = Self {
@@ -110,11 +128,10 @@ impl SkillEffects {
         )
     }
 
-    /// 77D730、7BCE50、703D10、7358E0、75BDC0。未登记的技能号在各职业的缺省分支返回零。
-    pub fn check(&self, job: i32, skill: i32) -> bool {
+    /// 77D730、7BCE50、703D10、7358E0。只检查射击及挂接实例，持械和场内对象由角色查询。
+    pub(crate) fn check_attached_effect(&self, job: i32, skill: i32) -> bool {
         match (job, skill) {
             (2 | 5, 15 | 64) => self.shooting == Some(skill),
-            (4, 13) => self.priest_13,
             (0, 18 | 47 | 52 | 76 | 84) | (3, 5..=9 | 37) | (4, 22) => self
                 .active
                 .iter()
@@ -136,15 +153,15 @@ impl BaekhoPlacement {
     pub(crate) fn available(&self, world: &crate::passive_object::ObjectWorld,
         skill: &crate::skill::CNRDSkill, modifier: &mut crate::skill::SkillModifierChain) -> Option<bool> {
         let Some(owner) = self.owner else { return Some(true) };
-        let mut objects = world.owned_skill_objects(24020, Some(owner)).peekable();
+        let mut objects = GetPassiveObject(world, 24020, Some(owner)).peekable();
         if objects.peek().is_none() { return Some(true); }
-        let radius = skill.static_data(1, Some(modifier));
+        let radius = GetIntData(skill, 1, Some(modifier));
         let mut center = self.position;
         center[0] += self.offset?;
         Some(!objects.any(|o| {
             let mut p = o.position();
             p[2] = center[2];
-            crate::character::equipment_effects::object_distance(center, p) <= radius
+            crate::global::motion::GetDistanceObject(center, p, false) <= radius
         }))
     }
 }
@@ -153,15 +170,18 @@ impl crate::jobs::player::PlayerCharacter {
     /// 6DB380、703C60 和 75BCF0 的对象检查都要求 +198 指向自身。场景中已销毁的实例不参与查询。
     fn owned_skill_objects(&self, index: u32) -> impl Iterator<Item = [i32; 3]> + '_ {
         let owner = self.runtime.network_identity;
-        self.objects
-            .owned_skill_objects(index, owner)
+        GetPassiveObject(&self.objects, index, owner)
             .filter(move |_| owner.is_some())
             .map(|o| o.position())
     }
 
     /// 703D2B 的技能 70 直接取角色创建且仍在场的 CNBlackRoseManager。
     pub(crate) fn ai_skill_on(&self, id: i32) -> bool {
-        let job = self.skill_environment.job;
+        let job = getJob(&self.skill_environment);
+        // 75BE84 取 +333C 的反值。武器随动作系统保存，离场复位和普通换房不共享路径。
+        if (job, id) == (4, 13) {
+            return !self.runtime.resources.motions.isCarryWeapon();
+        }
         if matches!((job, id), (2 | 5, 70)) {
             return self.owned_skill_objects(22229).next().is_some();
         }
@@ -185,13 +205,18 @@ impl crate::jobs::player::PlayerCharacter {
         {
             return true;
         }
-        self.runtime.skill_effects.check(job, id)
+        self.runtime.skill_effects.check_attached_effect(job, id)
     }
 
     /// 75C197 与 76739A 用实际朝向和角色坐标，先保存落点，匹配到使用请求才扫描物件。
     pub(crate) fn baekho_placement(&self) -> BaekhoPlacement {
-        let offset = self.exorcist.as_ref().map(|e|e.fields.baekho_x()).or(self.runtime.skill_effects.baek_ho_x);
-        let right = self.runtime.resources.facing == crate::character::movement::MovementDirection::Right;
+        let offset = self
+            .exorcist
+            .as_ref()
+            .map(|e| e.fields.baekho_x())
+            .or(self.runtime.skill_effects.baek_ho_x);
+        let right = GetDirection(&self.runtime.resources)
+            == crate::character::movement::MovementDirection::Right;
         BaekhoPlacement {
             owner: self.runtime.network_identity,
             position: self.runtime.position(),
@@ -201,17 +226,20 @@ impl crate::jobs::player::PlayerCharacter {
 
     /// 75C197 的 APC 试用和 7673FE 的玩家提交共用同一检查。
     pub(crate) fn can_place_baekho(&mut self) -> Option<bool> {
-        self.baekho_placement().available(&self.objects, self.runtime.skills.skills.get(&70)?,
-            &mut self.skill_environment.modifier)
+        self.baekho_placement().available(
+            &self.objects,
+            GetSkill(&self.runtime.skills, 70)?,
+            &mut self.skill_environment.modifier,
+        )
     }
 
     /// 4E9AD0 先检查等级、冷却、MP。AI 跳过玩家次数和背包，再分派各职业 +770。
     pub(crate) fn ai_can_use_skill(&mut self, id: i32, now: i32) -> Option<bool> {
-        let Some(skill) = self.runtime.skills.skills.get(&id) else {
+        let Some(skill) = GetSkill(&self.runtime.skills, id) else {
             return Some(false);
         };
         if skill.level == 0
-            || skill.is_in_cool_time(now)
+            || skill.isInCoolTime(now)
             || self.usage.mp.value
                 < skill
                     .mp_cost(-1, Some(&mut self.skill_environment.owner()))
@@ -219,15 +247,15 @@ impl crate::jobs::player::PlayerCharacter {
         {
             return Some(false);
         }
-        Some(match (self.skill_environment.job, id) {
+        Some(match (getJob(&self.skill_environment), id) {
             (1, 40) => {
-                let limit = skill.static_data(2, Some(&mut self.skill_environment.modifier));
+                let limit = GetIntData(skill, 2, Some(&mut self.skill_environment.modifier));
                 (self.owned_skill_objects(21007).count() as i32) < limit
             }
             (2 | 5, 56..=58) => self
                 .runtime
                 .skill_effects
-                .grenade_ready(id, self.runtime.elapsed_ms()),
+                .grenade_ready(id, GetObjectTime(&self.runtime)),
             (4, 70) => self.can_place_baekho()?,
             _ => true,
         })
@@ -252,27 +280,26 @@ mod tests {
             (3, 37),
             (4, 22),
         ] {
-            assert!(!s.check(job, id));
+            assert!(!s.check_attached_effect(job, id));
             s.attach(job, id, &a);
-            assert!(s.check(job, id));
-            assert!(!s.check(1, id));
+            assert!(s.check_attached_effect(job, id));
+            assert!(!s.check_attached_effect(1, id));
         }
         for id in 5..=9 {
             s.attach(3, id, &a);
             s.attach(3, id, &b);
         }
-        s.grenades[1] = (1, 100);
+        s.grenades[1].reload(1);
+        s.grenades[1].setStartCool(0, 100);
         assert!(s.grenade_ready(56, 99) && !s.grenade_ready(57, 99) && s.grenade_ready(57, 100));
         s.shooting = Some(64);
-        assert!(s.check(5, 64) && !s.check(5, 15));
-        s.priest_13 = true;
-        assert!(s.check(4, 13));
+        assert!(s.check_attached_effect(5, 64) && !s.check_attached_effect(5, 15));
         s.attach_buff(4, 19, &a);
         s.attach_buff(4, 24, &b);
         drop(a);
-        assert!(s.check(3, 5) && !s.check(3, 37));
+        assert!(s.check_attached_effect(3, 5) && !s.check_attached_effect(3, 37));
         assert!(s.party_buffs().has(4, 19) && !s.party_buffs().has(1, 19));
         drop(b);
-        assert!(!s.check(3, 5) && !s.party_buffs().has(4, 24));
+        assert!(!s.check_attached_effect(3, 5) && !s.party_buffs().has(4, 24));
     }
 }

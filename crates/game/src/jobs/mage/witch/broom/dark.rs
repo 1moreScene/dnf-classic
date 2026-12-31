@@ -1,4 +1,10 @@
 //! 749788 暗影斗篷、74ADFC 变异苍蝇拍。捕获列表只认一轮动作内的网络对象号。
+use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation, GetFrameStartTime, IsEnd};
+use crate::global::attack::SetCustomDamageType;
+use crate::global::motion::{GetUniformVelocity, SetZVelocity, SetZVelocityByHeight};
+use crate::global::object::{GetDirection, GetZPos, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetPower};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::{grab::Suspension, runtime::DefenseEvent};
 
@@ -77,7 +83,7 @@ impl Caught {
     /// 5D5580 保存放出时的目标与收拢中心，之后施放者移动不改变该中心。
     fn new(r: &CharacterRuntime, p: [i32; 3], facing: MovementDirection) -> Self {
         let [x, y, _] = r.position();
-        let a = &r.resources.motions.attack;
+        let a = crate::global::attack::GetCurrentAttackInfo(&r.resources.motions);
         Self {
             hold: Suspension {
                 origin: p,
@@ -89,7 +95,7 @@ impl Caught {
                 attached_at: None,
             },
             center: [
-                x + if r.resources.facing == MovementDirection::Right {
+                x + if GetDirection(&r.resources) == MovementDirection::Right {
                     100
                 } else {
                     -100
@@ -110,10 +116,10 @@ impl Caught {
             let dx = (u - x) as f64;
             let dy = (v - y) as f64;
             if dx.hypot(dy) > 76. {
-                let angle = dy.atan2(dx);
+                let angle = crate::global::math::Atan2(dy, dx);
                 self.hold.position = [
-                    x + (70. * angle.cos()) as i32,
-                    y + (30. * angle.sin()) as i32,
+                    x + (70. * crate::global::math::Cos(angle)) as i32,
+                    y + (30. * crate::global::math::Sin(angle)) as i32,
                     z,
                 ];
             }
@@ -124,12 +130,7 @@ impl Caught {
                 self.hold.position[index] = if end <= t {
                     dst
                 } else {
-                    crate::numeric::truncate_i32(crate::random::interpolate_range(
-                        p[index] as f32,
-                        dst as f32,
-                        t - start,
-                        end - start,
-                    ))
+                    GetUniformVelocity(p[index] as f32, dst as f32, t - start, end - start)
                 };
             }
         }
@@ -138,10 +139,10 @@ impl Caught {
 
 /// 73D993、74B370 读取两套固定攻击和百分比，再写入该攻击已声明的异常槽。
 fn attack(r: &mut CharacterRuntime, m: &mut SkillModifierChain, id: i32) -> Result<()> {
-    let mantle = id == 92;
+    let mantle = id == BLACK_MANTLE;
     let s = &r.skills.skills[&id];
-    let pct = s.attack_percent(if mantle { 6 } else { 8 }, Some(m));
-    let fixed = s.fixed_damage(0, Some(m));
+    let pct = GetAttackBonusRate(s, if mantle { 6 } else { 8 }, Some(m));
+    let fixed = GetPower(s, 0, Some(m));
     let [chance, lv, time, v] = [1, 2, 3, 4].map(|i| level(r, m, id, i));
     let (probability, rank) = if mantle { (5, 6) } else { (8, 9) };
     let total = chance.wrapping_add(level(r, m, 85, probability));
@@ -169,7 +170,7 @@ impl Broom {
         r: &CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if learned(r, 92) && !self.clips.contains_key(CLOUD) {
+        if learned(r, BLACK_MANTLE) && !self.clips.contains_key(CLOUD) {
             for p in MANTLE.into_iter().chain([CLOUD]) {
                 self.clips.insert(p, EffectClip::load(a, p)?);
             }
@@ -218,10 +219,10 @@ impl Broom {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let mantle = entry.state.job::<MageState>() == Some(MageState::BlackMantle);
-        let air = !mantle && r.position()[2] > 0;
+        let air = !mantle && GetZPos(r) > 0;
         ensure!(
             if mantle {
-                learned(r, 92) && entry.arguments.is_empty()
+                learned(r, BLACK_MANTLE) && entry.arguments.is_empty()
             } else {
                 learned(r, 95) && matches!(entry.arguments.as_slice(), [0..=2])
             },
@@ -235,8 +236,8 @@ impl Broom {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         if mantle {
-            let rate = 1. + level(r, m, 92, 7) as f32 * 0.01;
-            r.movement.set_rates(
+            let rate = 1. + level(r, m, BLACK_MANTLE, 7) as f32 * 0.01;
+            r.movement.SetStaticSpeedInfo(
                 [2; 2],
                 [1000; 2],
                 [rate; 2],
@@ -249,8 +250,8 @@ impl Broom {
             r.common_skills.delayed_hits = Default::default();
             self.dark = Some(Action::Mantle(Mantle {
                 stage: 0,
-                protection_frame: value(r, m, 92, 4),
-                invincible: value(r, m, 92, 5) == 1,
+                protection_frame: value(r, m, BLACK_MANTLE, 4),
+                invincible: value(r, m, BLACK_MANTLE, 5) == 1,
                 targets: Vec::new(),
                 effects: Vec::new(),
             }));
@@ -262,17 +263,17 @@ impl Broom {
             r.resources.play("WZ_FLAPPER");
             attack(r, m, 95)?;
             r.movement
-                .set_rates([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-            r.action.set_gravity(
+                .SetStaticSpeedInfo([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            r.action.SetZAccel(
                 GravityMode::Explicit,
                 if air { 0 } else { -200 },
                 &mut r.physics,
                 &mut r.resources,
             )?;
             if air {
-                r.physics.set_velocity(2, 0.)?;
+                SetZVelocity(&mut r.physics, 0.)?;
             } else {
-                r.physics.set_vertical_distance_velocity(20)?;
+                SetZVelocityByHeight(&mut r.physics, 20)?;
             }
             for (i, p) in FLAP[usize::from(air)].into_iter().enumerate() {
                 self.attach(r, fx, p, i as i32 + 1, [0; 2], None, false)?;
@@ -324,10 +325,10 @@ impl Broom {
         position: [i32; 3],
         facing: MovementDirection,
     ) {
-        if r.controlling && self.register(r, id, position, facing) {
+        if IsMyControlObject(r) && self.register(r, id, position, facing) {
             let [a, b] = id[0].to_le_bytes();
             let [c, d] = id[1].to_le_bytes();
-            self.notify(r, 92, [a, b, c, d]);
+            self.notify(r, BLACK_MANTLE as u8, [a, b, c, d]);
         }
     }
     /// 73A11B 按场景当前活动对象取目标快照；已经消失的对象不能重新加入。
@@ -372,18 +373,18 @@ impl Broom {
         _fx: &mut PlayerEffects,
         m: &mut SkillModifierChain,
     ) -> Result<()> {
-        let Some((_, clock)) = r.resources.motions.current() else {
+        let Some((_, clock)) = GetCurrentAnimation(&r.resources.motions) else {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let pos = r.position();
-        let frame = clock.frame.unwrap_or_default();
-        let finished = clock.finished;
+        let frame = GetAnimationFrameIndex(clock).unwrap_or_default();
+        let finished = IsEnd(clock);
         let mut back_to_air = false;
         match self.dark.as_mut().unwrap() {
             Action::Mantle(a) => {
-                let end = clock.frame_time_ms(14);
+                let end = GetFrameStartTime(clock, 14);
                 let elapsed = clock.frame_start_ms.wrapping_add(clock.frame_elapsed_ms());
                 r.common_skills.delayed_hits.striking = false;
                 for (_, target) in &mut a.targets {
@@ -394,12 +395,12 @@ impl Broom {
                         a.stage = 1;
                         r.resources.play("MANTLE_THROW");
                         for (index, p) in MANTLE.into_iter().enumerate() {
-                            let mut effect = self.clips[p].independent(now, pos, right)?;
+                            let mut effect = self.clips[p].CreateDrawOnlyObject(now, pos, right)?;
                             effect.follow_offset = Some([0; 3]);
                             effect.depth_offset = if index < 2 { -50 } else { 50 };
                             effect
                                 .animation
-                                .change_speed(r.resources.animation_percent, now)?;
+                                .setSpeedRate(r.resources.animation_percent, now)?;
                             a.effects.push(effect.registration);
                             w.effects.push(effect);
                         }
@@ -408,7 +409,7 @@ impl Broom {
                         a.stage = 2;
                         r.resources.play("MANTLE_TIGHTEN");
                         r.resources.install_attack_info(Some(self.attacks[&25]))?;
-                        attack(r, m, 92)?;
+                        attack(r, m, BLACK_MANTLE)?;
                         r.resources.motions.hit_history.reset_for_attack();
                         r.common_skills.delayed_hits.started = true;
                     }
@@ -417,7 +418,7 @@ impl Broom {
                         r.resources.play("ASTORM_EXP_DARK");
                         if let Some((_, t)) = a.targets.first() {
                             let [x, y, _] = t.hold.position;
-                            w.effects.push(self.clips[CLOUD].independent(
+                            w.effects.push(self.clips[CLOUD].CreateDrawOnlyObject(
                                 now,
                                 [x, y + 1, 0],
                                 true,
@@ -433,7 +434,7 @@ impl Broom {
                     if a.invincible {
                         r.damage_box_enabled = false;
                     } else if r.resources.motions.object_damage_type() != Some(1) {
-                        r.resources.motions.set_damage_type_override(Some(1), now)?;
+                        SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                     }
                 }
             }
@@ -441,7 +442,7 @@ impl Broom {
                 back_to_air = *air;
                 if !*falling && frame >= if *air { 3 } else { 9 } {
                     *falling = true;
-                    r.action.set_gravity(
+                    r.action.SetZAccel(
                         GravityMode::Explicit,
                         -1500,
                         &mut r.physics,
@@ -450,7 +451,7 @@ impl Broom {
                     if !*air {
                         let at = [pos[0] + if right { 130 } else { -130 }, pos[1] + 1, 0];
                         for p in BOTTOM {
-                            w.effects.push(self.clips[p].independent(now, at, true)?);
+                            w.effects.push(self.clips[p].CreateDrawOnlyObject(now, at, true)?);
                         }
                     }
                 }
@@ -458,11 +459,21 @@ impl Broom {
         }
         if finished {
             if back_to_air {
-                r.queue
-                    .request(CharacterState::Jump, vec![1, 0, 0], 0, r.controlling, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Jump,
+                    vec![1, 0, 0],
+                    0,
+                    r.controlling,
+                );
             } else {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, r.controlling, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    r.controlling,
+                );
             }
         }
         Ok(())
@@ -483,11 +494,9 @@ impl Broom {
             w.effects.retain(|e| !a.effects.contains(&e.registration));
             r.common_skills.delayed_hits = Default::default();
             r.damage_box_enabled = true;
-            r.resources
-                .motions
-                .set_damage_type_override(None, r.resources.now_ms)?;
+            SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
             if next == CharacterState::Standing {
-                r.start_defense_event(DefenseEvent::DisableDamageBox, value(r, m, 92, 3))?;
+                r.start_defense_event(DefenseEvent::DisableDamageBox, value(r, m, BLACK_MANTLE, 3))?;
             }
         }
         Ok(())

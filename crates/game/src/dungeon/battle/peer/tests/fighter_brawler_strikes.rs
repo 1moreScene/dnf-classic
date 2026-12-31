@@ -94,7 +94,12 @@ fn fighter_brawler_strikes_two_casters_one_monster() -> Result<()> {
     for (id, source_index, host_index, guest_index) in [(11, 0, 0, 2), (22, 3, 1, 3)] {
         let owner = [0x111, id];
         let bounds = CollisionBox::from_bounds([x, y, z, 1, 1, 1]);
-        let packet = hit::contact_packet(&mut players[source_index], owner, target, bounds, false);
+        let packet = crate::global::network::SendHitObjectPacketWithNoStuck(
+            &mut players[source_index],
+            owner,
+            target,
+            bounds,
+        );
         let packet = HitPacket::decode_body(&packet.encode_body())?;
         for (b, i, controls) in [
             (&mut host, host_index, true),
@@ -143,8 +148,8 @@ fn fighter_brawler_strikes_two_casters_one_monster() -> Result<()> {
     }
     let clock = players[0].runtime.resources.current_motion().unwrap().1;
     let (start, end) = (
-        pause + clock.frame_time_ms(7),
-        pause + clock.frame_time_ms(8),
+        pause + clock.GetFrameStartTime(7),
+        pause + clock.GetFrameStartTime(8),
     );
     for now in [pause, start, (start + end) / 2, end] {
         for p in &mut players {

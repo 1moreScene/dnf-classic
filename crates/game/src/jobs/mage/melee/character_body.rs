@@ -1,4 +1,8 @@
 //! 736ADD..736CE1 的目标是 IRDActiveObject。角色和怪物共用 CNBodyHit 的攻击、附加区和反弹。
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::motion::GetVelocity;
+use crate::global::object::{GetDirection, GetObjectWeight, GetState, GetZPos, IsMyControlObject};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     action::Key,
@@ -40,11 +44,11 @@ impl PalmHit {
         height: i32,
     ) -> CollisionBox {
         let mut wall = (*self.wall).clone();
-        wall.damage_bonus = self.word(25);
+        SetCurrentAttackBonusRate(&mut wall, self.word(25));
         o.attack = Some(wall);
         o.history.reset_for_attack();
         let [x, y, z] = position;
-        let point = CollisionBox::from_bounds([x, y, z + height / 2, 0, 0, 0]);
+        let point = crate::global::attack::GetActObjectOffsetBoundRect([x, y, z], [0, 0, height / 2]);
         o.bind_single_contact(target, point, [0, 0]);
         point
     }
@@ -70,10 +74,7 @@ impl PalmHit {
     }
 }
 
-/// 51CC50 和 +48 使用高 WORD 网络域、低 WORD UID。
-fn packed(id: [u16; 2]) -> u32 {
-    u32::from(id[0]) << 16 | u32::from(id[1])
-}
+use crate::global::network::GetObjectId;
 
 impl Flight {
     /// 新对象放在攻击者的对象集合，受击控制席只提供本次分配的身份。
@@ -86,8 +87,8 @@ impl Flight {
         now: i32,
     ) -> Result<()> {
         let victim = target.network_identity.context("missing body target")?;
-        let parameter = packed(victim);
-        let right = target.resources.facing == MovementDirection::Right;
+        let parameter = GetObjectId(victim);
+        let right = GetDirection(&target.resources) == MovementDirection::Right;
         world.stationary_with_binding(
             ObjectSpawn {
                 definition: self.params.definition.clone(),
@@ -104,7 +105,7 @@ impl Flight {
             parameter,
             HitHistory::party_target(victim),
             0,
-            target.resources.attributes.weight,
+            GetObjectWeight(&target.resources.attributes),
         )?;
         o.attack
             .as_mut()
@@ -182,15 +183,17 @@ impl PlayerCharacter {
         else {
             return Ok(());
         };
-        if f.identity.is_some() || !target.runtime.controlling {
+        if f.identity.is_some() || !IsMyControlObject(&target.runtime) {
             return Ok(());
         }
         let id = [network, target.objects.allocate_id()?];
         f.install(&mut self.objects, actor, id, &target.runtime, now)?;
-        out.push(
-            f.params
-                .message(actor, id, packed(victim) as i32, target.runtime.position()),
-        );
+        out.push(f.params.message(
+            actor,
+            id,
+            GetObjectId(victim) as i32,
+            target.runtime.position(),
+        ));
         Ok(())
     }
 
@@ -215,7 +218,7 @@ impl PlayerCharacter {
         else {
             return Ok(false);
         };
-        if f.identity.is_some() || target.runtime.controlling {
+        if f.identity.is_some() || IsMyControlObject(&target.runtime) {
             return Ok(false);
         }
         let (id, position) = if f.params.data.len() == 25 {
@@ -240,9 +243,12 @@ impl PlayerCharacter {
             return Ok(false);
         }
         // 两端的目标坐标由移动包另行同步，创建位置不用于攻击和碰撞。
-        let valid = f
-            .params
-            .message(actor, id, packed(victim) as i32, position.map(i32::from));
+        let valid = f.params.message(
+            actor,
+            id,
+            GetObjectId(victim) as i32,
+            position.map(i32::from),
+        );
         if valid.body != body {
             return Ok(false);
         }
@@ -277,15 +283,15 @@ impl PlayerCharacter {
             return Ok(None);
         };
         let t = &mut target.runtime;
-        if t.action.state == CharacterState::Damage {
+        if GetState(&t.action) == CharacterState::Damage {
             f.entered = true;
         }
         if t.hp.dead
             || f.entered
-                && (t.action.state != CharacterState::Damage
-                    || t.action.damage_phase == DamagePhase::Recovery)
+                && (GetState(&t.action) != CharacterState::Damage
+                    || crate::global::state::GetDownState(&t.action) == DamagePhase::Recovery)
             || !f.entered
-                && t.controlling
+                && IsMyControlObject(t)
                 && t.pending_request()
                     .is_none_or(|r| r.state != CharacterState::Damage)
         {
@@ -297,7 +303,7 @@ impl PlayerCharacter {
             return Ok(None);
         }
         o.follow_thrown_body(t)?;
-        if !t.controlling
+        if !IsMyControlObject(t)
             || t.horizontal_motion != AxisMotionState::Blocked
             || f.params.data.len() != 27
         {
@@ -305,14 +311,14 @@ impl PlayerCharacter {
         }
         f.wall = true;
         let point = f.params.wall_contact(o, victim, t.position(), t.height);
-        if t.position()[2] >= f.params.word(8) || t.physics.axes[2].velocity >= 0. {
-            let right = t.resources.facing == MovementDirection::Right;
-            t.queue.request(
+        if GetZPos(t) >= f.params.word(8) || GetVelocity(&t.physics, 2) >= 0. {
+            let right = GetDirection(&t.resources) == MovementDirection::Right;
+            AddSetStatePacketActiveObject(
+                &mut t.queue,
                 CharacterState::Damage,
                 f.params.rebound(right),
                 3,
                 true,
-                false,
             );
         }
         Ok(Some((id, point)))

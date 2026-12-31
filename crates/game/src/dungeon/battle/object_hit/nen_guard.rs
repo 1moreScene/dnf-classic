@@ -1,4 +1,6 @@
 //! CNNenGuard 以同一对象的缩放框承受攻击，角色离开、罩被打破及自然到期分别处理。
+use crate::global::animation::GetAnimationFrameIndex;
+use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::character::runtime::DefenseEvent;
 
@@ -62,8 +64,8 @@ impl Battle {
         if attacker == target
             || owner.runtime.hp.dead
             || source.runtime.hp.dead
-            || !owner.runtime.controlling
-            || source.runtime.controlling
+            || !IsMyControlObject(&owner.runtime)
+            || IsMyControlObject(&source.runtime)
         {
             return Ok(());
         }
@@ -72,7 +74,7 @@ impl Battle {
             .instances
             .iter_mut()
             .filter(|o| {
-                o.player_guard() && o.locally_controlled() && !o.dead && o.peer_id.is_some()
+                o.player_guard() && o.isMyControlObject() && !o.dead && o.peer_id.is_some()
             })
             .peekable();
         if guards.peek().is_none() {
@@ -96,7 +98,7 @@ impl Battle {
         };
         if attacker == target
             || packet.stuck
-            || owner.runtime.controlling
+            || IsMyControlObject(&owner.runtime)
             || !owner.owns_guard(packet.target)
         {
             return Ok(false);
@@ -193,7 +195,7 @@ impl Battle {
                 o.player_guard()
                     && o.map_target()
                     && !o.dead
-                    && o.locally_controlled()
+                    && o.isMyControlObject()
                     && (!network || o.peer_id.is_some())
             }) {
                 let mut histories =
@@ -207,7 +209,7 @@ impl Battle {
                     }
                     if let State::Attack(i) = m.state
                         && m.hp > 0
-                        && let Some(frame) = m.animation.frame
+                        && let Some(frame) = GetAnimationFrameIndex(&m.animation)
                         && m.attack_skill(&m.data.skills, i)
                             .active_attack(m.attack_body(), m.act_movement.as_deref(), frame)
                             .is_some_and(|atk| atk.attack_enemy)
@@ -222,9 +224,9 @@ impl Battle {
                         )
                     {
                         let [net, row] = target.local_identity();
-                        let key = (u32::from(net) << 16) | u32::from(row);
+                        let key = crate::global::network::GetObjectId([net, row]);
                         if !m.grass_history.objects.contains(&key) {
-                            let packet = hit::collision_packet(
+                            let packet = crate::global::network::SendHitObjectPacket(
                                 &mut owner.runtime.damage,
                                 m.identity(),
                                 [net, row],

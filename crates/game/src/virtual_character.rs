@@ -290,7 +290,7 @@ impl CNRDVirtualCharacter {
         if directions == [MovementDirection::Stopped; 2] {
             let current = self.position();
             for (target, current) in target.iter_mut().zip(current) {
-                if target.wrapping_sub(current).wrapping_abs() < 50 {
+                if crate::global::math::Abs(target.wrapping_sub(current)) < 50 {
                     *target = current;
                 }
             }

@@ -1,4 +1,9 @@
 //! 735300、740CF6、74F6C4。重复施法通过原 Casting 队列切换，接收端只推进本地动作和已收到的对象。
+use crate::global::animation::{GetCurrentFrameIndex, ProcAnimation, Rewind};
+use crate::global::motion::GetUniformVelocity;
+use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::spells::Spells;
 use crate::character::action_entry::ActionEntryEnvironment;
 use crate::{
@@ -47,9 +52,7 @@ struct Channel {
 
 /// 43F720 的整数结果在调用方截断。
 fn between(a: i32, b: i32, elapsed: i32, duration: i32) -> i32 {
-    crate::numeric::truncate_i32(crate::random::interpolate_range(
-        a as f32, b as f32, elapsed, duration,
-    ))
+    GetUniformVelocity(a as f32, b as f32, elapsed, duration)
 }
 
 /// 68EEB0 先插值两列攻击百分比，扣去基准后调用与小技能相同的元素精通消费者。
@@ -59,18 +62,15 @@ fn parameters(
     fraction: i32,
     modifier: &mut SkillModifierChain,
 ) -> Result<(i32, Vec<u8>)> {
-    let s = r
-        .skills
-        .skills
-        .get(&skill)
+    let s = GetSkill(&r.skills, skill)
         .filter(|s| s.level > 0)
         .context("missing storm skill")?;
     let first = if skill == 55 { 2 } else { 0 };
-    let mut percent = s.attack_percent(first, Some(modifier));
+    let mut percent = GetAttackBonusRate(s, first, Some(modifier));
     if skill != 56 {
         percent = between(
             percent,
-            s.attack_percent(first + 1, Some(modifier)),
+            GetAttackBonusRate(s, first + 1, Some(modifier)),
             fraction,
             1000,
         );
@@ -88,34 +88,34 @@ fn parameters(
     let mut word = |value: i32| data.extend((value as u16).to_le_bytes());
     match skill {
         55 if fraction >= 1000 => {
-            data.extend((s.level_data(4, s.level, Some(modifier)) as f32 * 0.1).to_le_bytes());
-            data.extend((s.level_data(5, s.level, Some(modifier)) as u16).to_le_bytes());
-            data.extend(s.level_data(6, s.level, Some(modifier)).to_le_bytes());
+            data.extend((GetLevelData(s, 4, s.level, Some(modifier)) as f32 * 0.1).to_le_bytes());
+            data.extend((GetLevelData(s, 5, s.level, Some(modifier)) as u16).to_le_bytes());
+            data.extend(GetLevelData(s, 6, s.level, Some(modifier)).to_le_bytes());
         }
         55 => {}
         56 => {
             for i in 1..=4 {
-                let n = s.static_data(i, Some(modifier));
+                let n = GetIntData(s, i, Some(modifier));
                 word(if i <= 2 { n / 2 } else { n });
             }
             for i in 1..=2 {
-                data.extend(s.level_data(i, s.level, Some(modifier)).to_le_bytes());
+                data.extend(GetLevelData(s, i, s.level, Some(modifier)).to_le_bytes());
             }
             for i in 3..=4 {
-                data.extend((s.level_data(i, s.level, Some(modifier)) as u16).to_le_bytes());
+                data.extend((GetLevelData(s, i, s.level, Some(modifier)) as u16).to_le_bytes());
             }
         }
         59 => {
-            word(s.static_data(0, Some(modifier)));
-            word(s.static_data(6, Some(modifier)));
+            word(GetIntData(s, 0, Some(modifier)));
+            word(GetIntData(s, 6, Some(modifier)));
             word(between(
-                s.level_data(2, s.level, Some(modifier)),
-                s.level_data(3, s.level, Some(modifier)),
+                GetLevelData(s, 2, s.level, Some(modifier)),
+                GetLevelData(s, 3, s.level, Some(modifier)),
                 fraction,
                 1000,
             ));
             word(if fraction >= 1000 {
-                s.level_data(4, s.level, Some(modifier))
+                GetLevelData(s, 4, s.level, Some(modifier))
             } else {
                 0
             });
@@ -155,8 +155,8 @@ fn layer(
 /// 每次原 +104 挂接都从当前时钟重新开始，解除不销毁共享模板。
 fn show(effects: &mut PlayerEffects, slot: usize, now: i32) -> Result<()> {
     let layer = &mut effects.animations[slot];
-    layer.animation.restart(now)?;
-    layer.animation.advance(now)?;
+    Rewind(&mut layer.animation, now)?;
+    ProcAnimation(&mut layer.animation, now)?;
     layer.attached = true;
     Ok(())
 }
@@ -171,11 +171,11 @@ impl Storm {
     ) -> Result<()> {
         if [55, 57, 74]
             .iter()
-            .any(|id| r.skills.skills.get(id).is_some_and(|s| s.level > 0))
+            .any(|id| GetSkillLevel(&r.skills, *id) > 0)
         {
             r.load_target_cursor(a)?;
         }
-        if self.thunder.is_none() && r.skills.skills.get(&55).is_some_and(|s| s.level > 0) {
+        if self.thunder.is_none() && GetSkillLevel(&r.skills, 55) > 0 {
             self.thunder = Some([
                 layer(
                     a,
@@ -205,7 +205,7 @@ impl Storm {
                 &[Fixed(0), Fixed(0), Fixed(0), Fixed(2)],
             )?);
         }
-        if self.field.is_none() && r.skills.skills.get(&59).is_some_and(|s| s.level > 0) {
+        if self.field.is_none() && GetSkillLevel(&r.skills, 59) > 0 {
             self.field = Some(layer(
                 a,
                 r,
@@ -226,23 +226,20 @@ impl Storm {
         let c = self.active.as_ref()?;
         let cast = r
             .casting
-            .filter(|v| v.skill == c.skill && r.action.state == CharacterState::Casting)?;
+            .filter(|v| v.skill == c.skill && GetState(&r.action) == CharacterState::Casting)?;
         let [x, y, z] = r.position();
         if c.skill == 55 {
             let [cx, cy] = r.cursor_position()?;
             return Some([cx, cy, z]);
         }
-        let age = r
-            .resources
-            .now_ms
-            .wrapping_sub(r.resources.state_started_ms);
+        let age = r.resources.GetStateTimer();
         let offset = match (c.count, cast.phase) {
-            (1, CastingPhase::Casting) => between(0, 350, age, cast.release_ms().min(200)),
-            (n, CastingPhase::Casting) if n == c.limit => between(350, 0, age, cast.release_ms()),
+            (1, CastingPhase::Casting) => between(0, 350, age, cast.getThrowShootTime().min(200)),
+            (n, CastingPhase::Casting) if n == c.limit => between(350, 0, age, cast.getThrowShootTime()),
             _ => 350,
         };
         Some([
-            if r.resources.facing == MovementDirection::Right {
+            if GetDirection(&r.resources) == MovementDirection::Right {
                 x + offset
             } else {
                 x - offset
@@ -271,7 +268,7 @@ impl Storm {
             return Ok(false);
         }
         if commands.jump {
-            queue.request(CharacterState::Standing, vec![], 1, true, false);
+            AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 1, true);
             return Ok(true);
         }
         if c.skill == 55 {
@@ -281,7 +278,7 @@ impl Storm {
                     || input.match_skill(55)?.is_some()
                     || res.now_ms.wrapping_sub(c.last) > c.timeout)
             {
-                queue.request(CharacterState::Casting, vec![1], 1, true, false);
+                AddSetStatePacketActiveObject(queue, CharacterState::Casting, vec![1], 1, true);
             }
         } else if commands.attack || commands.skill || input.match_skill(59)?.is_some() {
             self.repeat.press(res.now_ms);
@@ -302,10 +299,10 @@ impl Storm {
         spells: &Spells,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let pos = r.position();
         let id = cast.skill;
-        let s = r.skills.skills.get(&id).context("missing storm skill")?;
+        let s = GetSkill(&r.skills, id).context("missing storm skill")?;
         if cast.phase == CastingPhase::Preparing {
             if id == 56 {
                 r.resources.play("WZ_CHILLINGF");
@@ -332,7 +329,7 @@ impl Storm {
             .context("storm object not loaded")?;
         match id {
             56 => {
-                if r.controlling {
+                if IsMyControlObject(r) {
                     let (bonus, data) = parameters(r, id, 0, modifier)?;
                     Spells::stationary(
                         t,
@@ -355,22 +352,27 @@ impl Storm {
             55 => {
                 let [pre, blast, area] = self.thunder.context("missing thunder motions")?;
                 if self.active.is_none() {
-                    let offset = s.static_data(3, Some(modifier));
-                    let radius = s.static_data(4, Some(modifier));
-                    let sx = s.static_data(5, Some(modifier));
-                    let sy = s.static_data(6, Some(modifier));
+                    let offset = GetIntData(s, 3, Some(modifier));
+                    let radius = GetIntData(s, 4, Some(modifier));
+                    let sx = GetIntData(s, 5, Some(modifier));
+                    let sy = GetIntData(s, 6, Some(modifier));
                     self.active = Some(Channel {
                         skill: id,
                         started: now,
                         last: now,
-                        timeout: s.static_data(8, Some(modifier)),
+                        timeout: GetIntData(s, 8, Some(modifier)),
                         count: 0,
-                        limit: s.level_data(i32::from(fraction >= 1000), s.level, Some(modifier)),
+                        limit: GetLevelData(
+                            s,
+                            i32::from(fraction >= 1000),
+                            s.level,
+                            Some(modifier),
+                        ),
                         fraction,
                         enabled_at: None,
                         field: None,
                     });
-                    r.start_target_cursor(
+                    r.AddAimPointMark(
                         pos[0] + if right { offset } else { -offset },
                         pos[1],
                         sx,
@@ -387,8 +389,8 @@ impl Storm {
                     ensure!(c.skill == id && c.count < c.limit, "invalid thunder stage");
                     c.count += 1;
                     c.last = now;
-                    c.enabled_at = Some(now.wrapping_add(s.static_data(2, Some(modifier))));
-                    let speed = s.static_data(7, Some(modifier));
+                    c.enabled_at = Some(now.wrapping_add(GetIntData(s, 2, Some(modifier))));
+                    let speed = GetIntData(s, 7, Some(modifier));
                     let fraction = c.fraction;
                     effects.animations[pre].attached = false;
                     show(effects, blast, now)?;
@@ -396,22 +398,12 @@ impl Storm {
                     r.resources.stop_sound_group(19);
                     r.resources.play("SG_KNOCK");
                     r.resources.play("WZ_THUNDERC_02");
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         let (bonus, data) = parameters(r, id, fraction, modifier)?;
                         let apc = world.action_scene().iter().find(|a| {
                             a.kind == crate::action::Kind::Apc && a.network == r.network_identity
                         });
-                        let [x, y] = apc
-                            .and_then(|a| a.ai_target)
-                            .and_then(|key| {
-                                world
-                                    .action_scene()
-                                    .iter()
-                                    .find(|a| a.key == key && a.alive)
-                            })
-                            .map(|a| [a.position[0], a.position[1]])
-                            .or_else(|| r.cursor_position())
-                            .unwrap_or([pos[0], pos[1]]);
+                        let [x, y] = r.aim_point(world.action_scene(), apc, [pos[0], pos[1]]);
                         self.warning
                             .as_ref()
                             .context("missing thunder warning")?
@@ -457,9 +449,9 @@ impl Storm {
                     r.resources.play("WZ_ARCTICF_02");
                 } else {
                     let mut field = None;
-                    if r.controlling {
+                    if IsMyControlObject(r) {
                         let (bonus, data) = parameters(r, id, fraction, modifier)?;
-                        let distance = s.static_data(4, Some(modifier));
+                        let distance = GetIntData(s, 4, Some(modifier));
                         let position = [
                             pos[0] + if right { distance } else { -distance },
                             pos[1],
@@ -485,7 +477,7 @@ impl Storm {
                         last: now,
                         timeout: 0,
                         count: 1,
-                        limit: s.static_data(5, Some(modifier)),
+                        limit: GetIntData(s, 5, Some(modifier)),
                         fraction,
                         enabled_at: None,
                         field,
@@ -529,7 +521,7 @@ impl Storm {
             effects.animations[area].alpha = Some(if elapsed <= 300 {
                 between(0, 255, elapsed, 300)
             } else if c.count == c.limit {
-                between(255, 0, now.wrapping_sub(c.last), cast.release_ms())
+                between(255, 0, now.wrapping_sub(c.last), cast.getThrowShootTime())
             } else {
                 between(
                     255,
@@ -543,18 +535,18 @@ impl Storm {
                 && r.resources
                     .motions
                     .motion_snapshot()
-                    .is_some_and(|m| m.frame >= 1)
+                    .is_some_and(|m| GetCurrentFrameIndex(&m) >= 1)
             {
                 show(effects, pre, now)?;
             }
             if c.count < c.limit && pending.is_some_and(|p| p.state == CharacterState::Standing) {
-                let release = s.static_data(0, Some(modifier));
-                r.queue.request(
+                let release = GetIntData(s, 0, Some(modifier));
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::Casting,
                     vec![0, 0, 55, -1, release, 3, 0, 4],
                     0,
                     r.controlling,
-                    false,
                 );
             }
             if c.enabled_at.is_some_and(|t| now.wrapping_sub(t) >= 0) {
@@ -564,27 +556,27 @@ impl Storm {
         } else if let Some(p) = pending {
             let speed = between(
                 100,
-                s.static_data(8, Some(modifier)),
+                GetIntData(s, 8, Some(modifier)),
                 self.repeat.integer(now, 1000.),
-                s.static_data(7, Some(modifier)) * 1000,
+                GetIntData(s, 7, Some(modifier)) * 1000,
             );
             if p.state == CharacterState::Standing && c.count < c.limit {
-                let a = s.static_data(1, Some(modifier));
-                let b = s.static_data(2, Some(modifier));
-                r.queue.request(
+                let a = GetIntData(s, 1, Some(modifier));
+                let b = GetIntData(s, 2, Some(modifier));
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::Casting,
                     vec![0, 0, 59, a, b, 1, 0, 0, 1000, 1000, -1, 0, 0, speed],
                     0,
                     r.controlling,
-                    false,
                 );
             } else if p.state == CharacterState::Casting && p.arguments == [1] {
-                r.queue.request(
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
                     CharacterState::Casting,
                     vec![1, 0, speed],
                     0,
                     r.controlling,
-                    false,
                 );
             }
         }
@@ -595,7 +587,7 @@ impl Storm {
         if let Some(c) = self.active.take()
             && c.skill == 55
         {
-            r.clear_target_cursor();
+            r.RemoveAimPointMark();
             r.resources.stop_sound_group(19);
         }
         for i in self.thunder.into_iter().flatten().chain(self.field) {

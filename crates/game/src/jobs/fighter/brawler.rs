@@ -1,4 +1,7 @@
 //! CNFighter 的异常附加与挑衅。职业代码只负责选列、创建参数和目标，公共消费者持有计时与命中。
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
+use crate::global::status::sendSetActiveStatusPacket;
 use crate::{
     action::Kind,
     attack::AttackActiveStatus,
@@ -36,12 +39,12 @@ pub(in crate::jobs) fn overstrain(
     env: &mut crate::character::player_skill_environment::PlayerSkillEnvironment,
     damage: &mut crate::character::damage::DamageRuntime,
 ) -> Option<i32> {
-    let s = skills.skills.get(&33).filter(|s| s.level > 0)?;
-    if skills.skills.get(&id)?.data.skill_class != Some(1) {
+    let s = GetSkill(skills, 33).filter(|s| s.level > 0)?;
+    if !GetSkill(skills, id)?.isSkillClassType(crate::skill::CNRDSkill::NEN_SKILL_CLASS) {
         return None;
     }
-    let chance = s.static_data(0, Some(env));
-    (((damage.random_value() % 1000) as i32) < chance).then(|| s.static_data(1, Some(env)))
+    let chance = GetIntData(s, 0, Some(env));
+    (((damage.random_value() % 1000) as i32) < chance).then(|| GetIntData(s, 1, Some(env)))
 }
 
 /// 6D92DD 经 +428 请求自身眩晕，随后经公共使用入口通知被动技能，观察端只消费 0E。
@@ -50,10 +53,10 @@ pub(in crate::jobs) fn stun(p: &mut PlayerCharacter, level: i32) -> Result<()> {
     let slot =
         ActiveStatus::Stun.parameters(&r.resources.statuses.table, level, r.queue.object_flags);
     let source = crate::character::active_status::ActiveStatusSource::character(r)?;
-    r.request_active_status(&slot, source)?;
+    sendSetActiveStatusPacket(r, &slot, source)?;
     p.usage.try_use_skill(
         33,
-        r.skills.skills.get(&33),
+        GetSkill(&r.skills, 33),
         crate::character::skill_use::SkillUseOptions::STANDARD,
         &mut p.skill_environment,
     )?;
@@ -67,11 +70,11 @@ pub(crate) fn passive_defense(
     defense: &mut PassiveDefense,
 ) {
     for id in [32, 65] {
-        if let Some(s) = skills.skills.get(&id).filter(|s| s.level > 0) {
+        if let Some(s) = GetSkill(skills, id).filter(|s| s.level > 0) {
             let value = if id == 32 {
-                s.static_data(0, Some(modifier))
+                GetIntData(s, 0, Some(modifier))
             } else {
-                s.static_data(0, None)
+                GetIntData(s, 0, None)
             };
             defense.resistances.push(("[poison resistance]", value));
         }
@@ -84,10 +87,10 @@ pub(crate) fn poison_damage(
     modifier: &mut SkillModifierChain,
     damage: i32,
 ) -> i32 {
-    let Some(mastery) = r.skills.skills.get(&65).filter(|s| s.level > 0) else {
+    let Some(mastery) = GetSkill(&r.skills, 65).filter(|s| s.level > 0) else {
         return damage;
     };
-    damage.wrapping_add(damage.wrapping_mul(mastery.attack_percent(5, Some(modifier))) / 100)
+    damage.wrapping_add(damage.wrapping_mul(GetAttackBonusRate(mastery, 5, Some(modifier))) / 100)
 }
 
 /// 6F98AB..6F9A68。整次涂毒只有一个附加，强度在成功时结算，后续换武器只重建着色层。
@@ -98,7 +101,7 @@ pub(in crate::jobs) fn enchant(
     duration: i32,
 ) {
     let s = &r.skills.skills[&POISON];
-    let mut col = |i| s.level_data(i, s.level, Some(modifier));
+    let mut col = |i| GetLevelData(s, i, s.level, Some(modifier));
     let [probability, level, period, damage] = [1, 2, 3, 4].map(&mut col);
     let status = AttackActiveStatus {
         status: ActiveStatus::Poison as i32,
@@ -194,7 +197,7 @@ impl Taunt {
         r.common_skills
             .show_timed_icon(TAUNT, Self::ICON, self.start, r.height)?;
         r.resources.play(crate::jobs::common::ICON_SOUND);
-        p.objects.effects.push(self.marker.following(
+        p.objects.effects.push(self.marker.AddDrawOnlyAniFromParent(
             self.start,
             r.position(),
             [0, 0, r.height + 30],
@@ -209,14 +212,14 @@ pub(in crate::jobs) fn begin_taunt(p: &mut PlayerCharacter) -> Result<()> {
     let r = &mut p.runtime;
     let skill = &r.skills.skills[&TAUNT];
     let m = &mut p.skill_environment.modifier;
-    let diameter = skill.level_data(1, skill.level, Some(m));
+    let diameter = GetLevelData(skill, 1, skill.level, Some(m));
     let visuals = &p.fighter.as_ref().context("missing CNFighter")?.provocation;
     let now = r.resources.now_ms;
     for clip in &visuals.waves {
-        let mut wave = clip.independent(
+        let mut wave = clip.CreateDrawOnlyObject(
             now,
             r.position(),
-            r.resources.facing == MovementDirection::Right,
+            GetDirection(&r.resources) == MovementDirection::Right,
         )?;
         wave.scale = diameter as f32 * f32::from_bits(0x3af74e40);
         p.objects.effects.push(wave);
@@ -228,21 +231,21 @@ pub(in crate::jobs) fn begin_taunt(p: &mut PlayerCharacter) -> Result<()> {
         source,
         targets: Vec::new(),
         start: now,
-        duration: skill.level_data(0, skill.level, Some(m)),
-        penalty: ChangeStatus {
-            kind: 33,
-            percent: false,
-            value: skill.level_data(2, skill.level, Some(m)) as f32 * 0.1,
-        },
-        resistance: ChangeStatus {
-            kind: 26,
-            percent: false,
-            value: -skill.level_data(8, skill.level, None) as f32,
-        },
-        resistance_duration: skill.level_data(0, skill.level, None),
+        duration: GetLevelData(skill, 0, skill.level, Some(m)),
+        penalty: crate::global::status::CreateChangeStatus(
+            33,
+            false,
+            GetLevelData(skill, 2, skill.level, Some(m)) as f32 * 0.1,
+        ),
+        resistance: crate::global::status::CreateChangeStatus(
+            26,
+            false,
+            -GetLevelData(skill, 8, skill.level, None) as f32,
+        ),
+        resistance_duration: GetLevelData(skill, 0, skill.level, None),
         marker: visuals.marker.clone(),
     };
-    if r.controlling {
+    if IsMyControlObject(r) {
         effect.targets = p.objects.collect_area(
             source,
             r.position(),
@@ -270,7 +273,7 @@ pub(in crate::jobs) fn receive_taunt(
     packet: SkillTargetPacket,
 ) -> Result<bool> {
     let r = &mut p.runtime;
-    if r.controlling
+    if IsMyControlObject(r)
         || r.network_identity != Some(packet.identity)
         || r.common_skills
             .pending_taunt

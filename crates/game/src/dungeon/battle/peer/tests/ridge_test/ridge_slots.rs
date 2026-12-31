@@ -46,8 +46,8 @@ fn room(
 /// 861100、866080 的目标为状态四倒地动作，换到实际 ANI 的末帧。
 fn prone(p: &mut PlayerCharacter) -> Result<()> {
     let motions = &mut p.runtime.resources.motions;
-    motions.select_body(motions.body_motion(ActionMotion::DamageDown, 0))?;
-    let last = motions.current().unwrap().1.clip.frames.len() as i32 - 1;
+    motions.setCurrentAnimation(motions.body_motion(ActionMotion::DamageDown, 0))?;
+    let last = motions.getCurrentAnimation().unwrap().1.clip.frames.len() as i32 - 1;
     motions.seek_frame(last, 0)?;
     motions.advance(0)?;
     p.runtime.action.state = CharacterState::Damage;
@@ -287,7 +287,13 @@ fn ridge_slots_counter() -> Result<()> {
             let source_key = o.candidate().key;
             let bounds = crate::collision::CollisionBox::from_bounds([x, y, 36, 10, 10, 10]);
             p.runtime.damage.random.borrow_mut().seed = seed * 2137;
-            let hit = hit::contact_packet(&mut p, source_id, m.identity(), bounds, seed % 2 == 1);
+            let hit = crate::global::network::SendHitObjectPacket(
+                &mut p,
+                source_id,
+                m.identity(),
+                bounds,
+                seed % 2 == 1,
+            );
             assert!(m.receive_attack(&mut p, &hit, true, &b.rules, &mut b.effects, None)?);
             if !hit.stuck && m.control.target == Some(source_key) {
                 acquired = true;

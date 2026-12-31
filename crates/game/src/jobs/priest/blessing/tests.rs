@@ -93,8 +93,8 @@ fn priest_blessing_personal_weapon_and_projection() -> Result<()> {
         p.change_weapon(&a, &doc, kind)?;
         t.change_weapon(&a, &doc, kind)?;
         for placed in [false, true] {
-            p.runtime.skill_effects.priest_13 = placed;
-            t.runtime.skill_effects.priest_13 = placed;
+            p.runtime.resources.motions.setCarryWeapon(!placed);
+            t.runtime.resources.motions.setCarryWeapon(!placed);
             let snapshot = take(&mut p, 7)?;
             if let Data::Striking {
                 attack,
@@ -110,7 +110,7 @@ fn priest_blessing_personal_weapon_and_projection() -> Result<()> {
                 p.runtime.damage.random.borrow_mut().seed = 4321;
                 assert_eq!(&take(&mut p, id)?.data, expected, "{kind}/{placed}/{id}");
             }
-            let ty = t.weapon_sub_type();
+            let ty = t.getWeaponSubType();
             let r = &mut t.runtime.resources;
             r.now_ms = time;
             r.install_attack(Some(&attack));
@@ -130,7 +130,7 @@ fn priest_blessing_personal_weapon_and_projection() -> Result<()> {
     assert!(
         t.runtime
             .resources
-            .weapon_attack_color(t.weapon_sub_type())
+            .weapon_attack_color(t.getWeaponSubType())
             .is_some()
     );
     skill.apply(&mut t.runtime, time)?;

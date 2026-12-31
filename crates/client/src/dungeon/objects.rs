@@ -1,4 +1,7 @@
 //! ACT 跨对象行为在房间对象集合完成本次推进后统一递交。HP、MP 和异常只由接收方控制端结算。
+use dnf_game::global::motion::IsMovablePosCollisionObject;
+use dnf_game::global::object::{GetDirection, GetState, GetYPos, IsMyControlObject};
+use dnf_game::global::status::IsSetActiveStatus;
 use super::*;
 use dnf_game::world::PassiveObjectCollision;
 /// 房间成员的动态 OBJ 会随动作更换宽度和通行类型，不能只读 MAP 的静态声明。
@@ -61,7 +64,7 @@ impl DungeonScene {
         if let Some((x, right)) = control.ground_x {
             let r = &mut local.player.runtime;
             r.resources.facing = if right { MovementDirection::Right } else { MovementDirection::Left };
-            control.position = Some([x, r.position()[1], 0]);
+            control.position = Some([x, GetYPos(r), 0]);
         }
         let objects = if control.position.is_some() || commands
             .iter()
@@ -199,7 +202,7 @@ impl DungeonScene {
                             self.summons.0.remove(i);
                         }
                         Command::Appendage(effect) => {
-                            s.appendages.attach(origin, effect, now);
+                            s.appendages.Append(origin, effect, now);
                             s.appendages.advance_visuals(pvf, now)?;
                         }
                         Command::DamageBox(Some(on)) => s.damage_box_enabled = on,
@@ -244,7 +247,8 @@ impl DungeonScene {
                                 position: pos,
                                 ..s.footprint()
                             };
-                            if map.can_place_character(
+                            if IsMovablePosCollisionObject(
+                                map,
                                 &foot,
                                 s.document.floating_height.unwrap_or_default(),
                                 &objects,
@@ -272,12 +276,20 @@ impl DungeonScene {
                         match cmd {
                             Command::Appendage(effect @ (dnf_game::action::Appendage::Change { .. }
                                 | dnf_game::action::Appendage::Delete { .. })) => {
-                                r.appendages.attach(origin, effect, now);
+                                r.appendages.Append(origin, effect, now);
                             }
-                            Command::ActiveStatus(slot) if source.is_none() && r.controlling => {
-                                r.try_active_status(&slot, ActiveStatusSource {
-                                    identity: origin.network, level: origin.level, ..Default::default()
-                                })?;
+                            Command::ActiveStatus(slot)
+                                if source.is_none() && IsMyControlObject(r) =>
+                            {
+                                IsSetActiveStatus(
+                                    r,
+                                    &slot,
+                                    ActiveStatusSource {
+                                        identity: origin.network,
+                                        level: origin.level,
+                                        ..Default::default()
+                                    },
+                                )?;
                             }
                             _ => {}
                         }
@@ -334,7 +346,7 @@ impl DungeonScene {
                                 r.physics.axes[2].acceleration = value
                             }
                             Command::HoldDownAnimation
-                                if r.action.state
+                                if GetState(&r.action)
                                     == dnf_game::character::state::CharacterState::Down =>
                             {
                                 if let Some(source) = std::iter::once(&mut *local)
@@ -401,22 +413,23 @@ impl DungeonScene {
                         Command::RestoreMp(n, pct) => {
                             let env = &mut player.skill_environment;
                             env.dead = r.hp.dead;
-                            player.usage.mp.request(
+                            player.usage.mp.sendSetMpPacket(
                                 restored(player.usage.mp.value, env.maximum_mp, n, pct),
                                 false,
                                 env,
                             )?;
                         }
                         Command::ActiveStatus(slot) => {
-                            r.try_active_status(&slot, source)?;
+                            IsSetActiveStatus(r, &slot, source)?;
                         }
                         Command::Direction(d) => {
-                            r.resources.facing =
-                                if d.unwrap_or(r.resources.facing != MovementDirection::Right) {
-                                    MovementDirection::Right
-                                } else {
-                                    MovementDirection::Left
-                                };
+                            r.resources.facing = if d
+                                .unwrap_or(GetDirection(&r.resources) != MovementDirection::Right)
+                            {
+                                MovementDirection::Right
+                            } else {
+                                MovementDirection::Left
+                            };
                         }
                         Command::MoveTo(pos) => {
                             r.teleport(map, pos);
@@ -432,7 +445,7 @@ impl DungeonScene {
             let (before, rest) = self.others.split_at_mut(i);
             let (target, after) = rest.split_first_mut().unwrap();
             let actor = &mut target.active.player.runtime;
-            if actor.action.state == dnf_game::character::state::CharacterState::Down {
+            if GetState(&actor.action) == dnf_game::character::state::CharacterState::Down {
                 let position = actor.network_identity.and_then(|id| std::iter::once(&local.player)
                     .chain(before.iter().chain(after.iter()).map(|m| &m.active.player))
                     .chain(self.combat.battle.apcs.iter().map(|a| &a.player))

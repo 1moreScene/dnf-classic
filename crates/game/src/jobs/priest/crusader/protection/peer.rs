@@ -1,4 +1,6 @@
 //! 5DD8D0、75FB81 和 761603。施法者与受体分别由自己的控制端请求 HP，旁观席只维护附加和显示。
+use crate::global::attack::GetAttackType;
+use crate::global::object::{GetState, IsMyControlObject};
 use super::*;
 use crate::jobs::player::PlayerCharacter;
 use dnf_protocol::{
@@ -73,7 +75,7 @@ impl Notifications {
     /// 5DD17F 写入 +48 的合并标识。408890 将网络号置高字，物件号置低字。
     pub(super) fn break_shield(&mut self, source: Option<Id>, target: Option<Id>) {
         if let (Some(identity), Some([net, object])) = (source, target) {
-            let data = ((u32::from(net) << 16) | u32::from(object)).to_le_bytes();
+            let data = (crate::global::network::GetObjectId([net, object])).to_le_bytes();
             self.messages.push(
                 SkillEffectPacket {
                     identity,
@@ -165,7 +167,7 @@ impl CharacterRuntime {
             if self.hp.dead { 0 } else { self.hp.value },
             self.shared_defense(),
             !self.hp.dead
-                && self.action.state
+                && GetState(&self.action)
                     == CharacterState::for_job(crate::jobs::priest::PriestState::HealWind),
         ))
     }
@@ -235,7 +237,7 @@ impl CharacterRuntime {
         if let Some(amount) = taken.filter(|&a| a > 0) {
             let percent = effect
                 .source_defense
-                .get(attack.attack_type as usize)
+                .get(GetAttackType(attack) as usize)
                 .copied()
                 .unwrap_or(100);
             let paid = amount.wrapping_mul(percent) / 100;
@@ -246,7 +248,7 @@ impl CharacterRuntime {
             data[4..8].copy_from_slice(&amount.to_le_bytes());
             data[8..].copy_from_slice(&paid.to_le_bytes());
             let info =
-                root.map(|root| (root, attack.attack_type as u8, self.damage.random_value()));
+                root.map(|root| (root, GetAttackType(attack) as u8, self.damage.random_value()));
             let message = if let Some(([net, id], kind, roll)) = info {
                 let mut more = [0u8; 21];
                 more[..12].copy_from_slice(&data);
@@ -299,7 +301,7 @@ impl CharacterRuntime {
 
     /// 14h 的真实伤害与实际扣减不同且剩一点时，远端进入等待状态，不自行扣血。
     pub(crate) fn observe_protection_hit(&mut self, p: &HpDamagePacket) {
-        if self.controlling
+        if IsMyControlObject(self)
             || self.network_identity != Some(p.target)
             || p.hp != 1
             || p.damage <= p.applied
@@ -345,7 +347,7 @@ impl CharacterRuntime {
     /// 4CC016…4CC05C 合并通知重提当前 HP，差值为零。只在已触发的远端附加上对齐完成帧。
     /// 4BE190 即时治疗仍有原始差值，须由尚有效的 +34 截获，不能借此提前撤销。
     pub(crate) fn sync_fountain_hp(&mut self, packet: &dnf_protocol::peer::HpPacket) {
-        if self.controlling || packet.requested <= 1 || packet.decrease != 0 {
+        if IsMyControlObject(self) || packet.requested <= 1 || packet.decrease != 0 {
             return;
         }
         let c = &mut self.common_skills;
@@ -472,7 +474,7 @@ impl PlayerCharacter {
         position: impl FnOnce(Id) -> Option<[i32; 3]>,
     ) -> Result<Option<bool>> {
         let victim = &mut self.runtime;
-        if victim.controlling {
+        if IsMyControlObject(victim) {
             return Ok(None);
         }
         let Some(id) = victim.network_identity else {
@@ -522,7 +524,8 @@ impl PlayerCharacter {
             return Ok(Some(false));
         }
         let caster = &mut local.runtime;
-        let own = caster.controlling && caster.network_identity == Some(source) && !caster.hp.dead;
+        let own =
+            IsMyControlObject(caster) && caster.network_identity == Some(source) && !caster.hp.dead;
         let peer = &mut victim
             .common_skills
             .priest_protection

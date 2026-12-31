@@ -1,4 +1,7 @@
 //! 5FAF10、5FB170、5FB2A0、5FB6D0。真实攻击只保留在原主体，独立冰柱按各自 ANI 的最长延迟结束。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::attack::SetCurrentAttackBonusRate;
+use crate::global::skill::GetSkill;
 use super::*;
 use crate::{
     attack::AttackActiveStatus,
@@ -114,11 +117,7 @@ impl StormDefinition {
 
 /// 4770B0 的移速与攻速均是原始点数，负号由附加对象入口设置。
 fn change(kind: i32, amount: i32) -> ChangeStatus {
-    ChangeStatus {
-        kind,
-        percent: false,
-        value: -amount as f32,
-    }
+    crate::global::status::CreateChangeStatus(kind, false, -amount as f32)
 }
 /// 5E41C0 的范围对象由施法者所有，扫描时另行传入高度、内圈和阵营判定。
 fn aura(radius: i32, slow: i32) -> CNRDAuraModule {
@@ -141,7 +140,7 @@ impl PassiveObject {
         let d = d.clone();
         let now = self.motion.spawn.at;
         if let Some(attack) = &mut self.attack {
-            attack.damage_bonus = self.level;
+            SetCurrentAttackBonusRate(attack, self.level);
         }
         match self.definition.index {
             23020 => {
@@ -194,11 +193,7 @@ impl PassiveObject {
         let mut bytes = dnf_protocol::Reader::new(data);
         match self.definition.index {
             23020 => {
-                let shake = source
-                    .skills
-                    .skills
-                    .get(&55)
-                    .and_then(|s| s.shake_screen(-1));
+                let shake = GetSkill(&source.skills, 55).and_then(|s| s.shake_screen(-1));
                 self.mage_storm = Some(Box::new(StormObject::Lightning { shake }));
                 if !data.is_empty() {
                     ensure!(data.len() == 10, "invalid thunder status");
@@ -231,11 +226,10 @@ impl PassiveObject {
                     .clip
                     .clone()
                     .context("missing ice field motion")?;
-                Arc::make_mut(&mut clip)
+                crate::global::animation::SetFrameDelayTime(Arc::make_mut(&mut clip)
                     .frames
                     .first_mut()
-                    .context("missing ice field frame")?
-                    .delay_ms = appear;
+                    .context("missing ice field frame")?, appear);
                 self.install_motion(
                     self.definition.basic.path.clone(),
                     Some(clip),
@@ -328,7 +322,7 @@ impl PassiveObject {
             let start = (random() & 1) as usize * 2;
             let right = random() & 1 == 0;
             // 6987D0 单独的空图形与九个原层同刻启动，层号相同的动画保留登记顺序。
-            let mut effect = d.bodies[start / 2].independent(now, p, right)?;
+            let mut effect = d.bodies[start / 2].CreateDrawOnlyObject(now, p, right)?;
             let layers = d.pillars[start..start + 2]
                 .iter()
                 .chain(&d.dust)
@@ -358,7 +352,10 @@ impl PassiveObject {
         }
         match self.mage_storm.as_deref_mut() {
             Some(StormObject::Lightning { shake }) => {
-                if self.animation.as_ref().is_some_and(|a| a.frame >= Some(1))
+                if self
+                    .animation
+                    .as_ref()
+                    .is_some_and(|a| GetAnimationFrameIndex(a) >= Some(1))
                     && let Some(shake) = shake.take()
                 {
                     self.outputs.push((
@@ -377,7 +374,7 @@ impl PassiveObject {
                 ..
             }) => {
                 match *phase {
-                    2 if self.animation.as_ref().is_some_and(|a| a.finished) => {
+                    2 if self.animation.as_ref().is_some_and(|a| IsEnd(a)) => {
                         self.ice_phase(3, now)?
                     }
                     3 => {
@@ -389,7 +386,7 @@ impl PassiveObject {
                         }
                         let radius = aura.aura.radius;
                         let mut range = None;
-                        while timer.check(now) {
+                        while timer.isOnEvent(now) {
                             range = Some(range.map_or(timer.count(), |n| n));
                         }
                         if let Some(first) = range {
@@ -398,7 +395,7 @@ impl PassiveObject {
                             }
                         }
                     }
-                    4 if self.animation.as_ref().is_some_and(|a| a.finished) => self.destroy()?,
+                    4 if self.animation.as_ref().is_some_and(|a| IsEnd(a)) => self.destroy()?,
                     _ => {}
                 }
             }

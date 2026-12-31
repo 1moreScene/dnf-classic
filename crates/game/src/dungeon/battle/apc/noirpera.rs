@@ -15,7 +15,7 @@ fn noirpera_enhanced_natural_mami_key()->Result<()> {
     let info=MapMonster{prefix:0,list_index:0,monster_unique_id:10000,monster_index:15605,
         monster_level:scripts.character.profile.identity.level,monster_type:5,is_box_monster:0,box_index:0};
     let mut source=Apc::from_scripts(&pvf,&catalog,&rules,scripts,info,[300,300,0],100,0)?;
-    source.control(11,11);source.player.runtime.damage.clock=||0;
+    source.setMaster(11,11);source.player.runtime.damage.clock=||0;
     let mut target=PlayerCharacter::load_job(&pvf,0,[500.,300.,0.],0,0,60,1)?;
     target.runtime.network_identity=Some([0x111,22]);
     let mut used=None;
@@ -99,7 +99,7 @@ fn noirpera_apc_rising_windmill()->Result<()> {
                 for now in (1..1001).step_by(10) {
                     a.update(now,&Default::default(),None)?;
                     if a.runtime.action.state!=CharacterState::Damage {break;}
-                    if a.runtime.skills.skills[&3].enabled_for_state {
+                    if a.runtime.skills.skills[&3].IsCommandEnable() {
                         assert!(learned);opened=true;
                         let mut keys=crate::input::BindingInputContext::default();
                         keys.primary.set_key(if attack {78}else{a.skill_environment.bindings.shortcuts[0]},true);
@@ -132,9 +132,9 @@ fn noirpera_apc_sliding_windmill()->Result<()> {
                 a.runtime.network_identity=Some([0x111,10000]);a.install_skills(&pvf,&[[3,20],[8,u8::from(learned)]])?;
                 a.update(0,&Default::default(),None)?;
                 a.receive_state(&StateRequest {state:CharacterState::DashAttack,arguments:vec![],priority:0,sent:false})?;
-                assert!(!a.runtime.skills.skills[&3].enabled_for_state);
+                assert!(!a.runtime.skills.skills[&3].IsCommandEnable());
                 a.hit_notification(HitCallback::Attacker,stuck)?;
-                assert_eq!(a.runtime.skills.skills[&3].enabled_for_state,learned);
+                assert_eq!(a.runtime.skills.skills[&3].IsCommandEnable(),learned);
                 if learned {
                     let mut keys=crate::input::BindingInputContext::default();keys.primary.set_key(78,true);
                     let held=a.skill_environment.bindings.sample(&mut keys,&mut a.runtime,true);
@@ -195,7 +195,7 @@ fn noirpera_apc_windmill() -> Result<()> {
         for now in (11..=5001).step_by(10) {
             a.update(now,&Default::default(),None)?;a.apply_local_notifications()?;
             if a.runtime.action.state==CharacterState::Standing {break;}
-            let (motion,animation)=a.runtime.resources.motions.current().unwrap();
+            let (motion,animation)=a.runtime.resources.motions.getCurrentAnimation().unwrap();
             if motion.index==9 {
                 let frame=animation.frame.unwrap_or(0);
                 if frame<previous_frame {rolls+=1;}
@@ -230,8 +230,8 @@ fn noirpera_apc_triple_clutch() -> Result<()> {
         if learned {
             a.apply_local_notifications()?;
             let skill=&a.runtime.skills.skills[&7];let mut modifier=a.skill_environment.modifier.clone();
-            let percent=skill.attack_percent(6,Some(&mut modifier));let fixed=skill.fixed_damage(0,Some(&mut modifier));
-            let triple=&a.runtime.skills.skills[&32];let extra=triple.level_data(0,1,Some(&mut modifier));
+            let percent=crate::global::skill::GetAttackBonusRate(skill, 6,Some(&mut modifier));let fixed=crate::global::skill::GetPower(skill, 0,Some(&mut modifier));
+            let triple=&a.runtime.skills.skills[&32];let extra=crate::global::skill::GetLevelData(triple, 0,1,Some(&mut modifier));
             assert_eq!(a.runtime.resources.motions.attack.damage_bonus,(100+extra)*percent/100-100);
             assert_eq!(a.runtime.resources.motions.attack.damage,(fixed*100/percent) as f32);
             let frames=a.effects.frame_afterimages.as_ref().context("TripleClutch frame producer missing")?;
@@ -253,8 +253,8 @@ fn noirpera_apc_triple_clutch() -> Result<()> {
             let bullet=a.objects.instances.first().context("TripleClutch LiftShot bullet missing")?;
             let attack=bullet.attack.as_ref().context("shot attack missing")?;
             let skill=&a.runtime.skills.skills[&47];
-            let percent=skill.attack_percent(2,Some(&mut modifier));let fixed=skill.fixed_damage(3,Some(&mut modifier));
-            let extra=a.runtime.skills.skills[&32].level_data(1,1,Some(&mut modifier));
+            let percent=crate::global::skill::GetAttackBonusRate(skill, 2,Some(&mut modifier));let fixed=crate::global::skill::GetPower(skill, 3,Some(&mut modifier));
+            let extra=crate::global::skill::GetLevelData(&a.runtime.skills.skills[&32], 1,1,Some(&mut modifier));
             assert_eq!(attack.damage_bonus,(100+extra)*percent/100-100);
             assert_eq!(attack.damage,(fixed*100/percent) as f32);
             a.receive_state(&StateRequest{state:CharacterState::Standing,arguments:vec![],priority:0,sent:false})?;
@@ -349,7 +349,7 @@ fn bloodhell_apc_natural_diehard() -> Result<()> {
         let mut apc = Apc::from_scripts(
             &pvf, &catalog, &rules, scripts.clone(), info, [756,268,0], 100, 0,
         )?;
-        apc.control(11, seat);
+        apc.setMaster(11, seat);
         apc.player.runtime.damage.clock = || 0;
         apc.player.update(0, &Default::default(), Some(&collision))?;
         if low_hp {
@@ -436,7 +436,7 @@ pub(super) fn replay_programs(report: &Value, level: Option<u8>) -> Result<Vec<V
             let info = MapMonster {prefix:0, list_index:0, monster_unique_id:10000, monster_index:index.parse()?,
                 monster_level:level.unwrap_or(scripts.character.profile.identity.level), monster_type:5, is_box_monster:0, box_index:0};
             let mut actor = Apc::from_scripts(&pvf, &catalog, &rules, scripts.clone(), info, [300,300,0], 100, 0)?;
-            actor.control(11,11);
+            actor.setMaster(11,11);
             actor.player.runtime.damage.clock=||0;
             actor.player.update(0,&Default::default(),Some(&map))?;
             if row["low_hp"].as_str() == Some(&declaration.name) {

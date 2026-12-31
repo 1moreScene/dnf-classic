@@ -1,4 +1,7 @@
 //! 86C750 和 86CD40 只在第二个攻击命中时申请抓咬，17 共用受体悬挂和指定命中。
+use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
+use crate::global::motion::{SetVelocity, SetZVelocityByHeight};
+use crate::global::object::{GetDirection, GetState};
 use super::*;
 use crate::{
     character::{
@@ -99,7 +102,7 @@ impl Monster {
             hold: Suspension {
                 origin,
                 position: [x + if self.right { offset } else { -offset }, y - 1, z],
-                facing: r.resources.facing,
+                facing: GetDirection(&r.resources),
                 impulse: Some([200, 200]),
                 shakeable: false,
                 protect_target: false,
@@ -135,8 +138,8 @@ impl Monster {
             }
             return Ok(true);
         }
-        if actor.runtime.action.state != CharacterState::Down
-            || !self.animation.finished
+        if GetState(&actor.runtime.action) != CharacterState::Down
+            || !IsEnd(&self.animation)
             || count >= self.tiger_limit()
         {
             return Ok(true);
@@ -161,7 +164,7 @@ impl Monster {
     pub(super) fn replay_tiger_bite(&mut self, now: i32) -> Result<()> {
         if let Some(tiger) = &self.data.attack_motion.tiger {
             self.native.sounds.push("R_ICETIGER_BITE");
-            self.objects.effects.push(tiger.effect.independent(
+            self.objects.effects.push(tiger.effect.CreateDrawOnlyObject(
                 now,
                 self.position(),
                 self.right,
@@ -372,7 +375,7 @@ impl Monster {
         if !self.attack_motion.landed
             && controller
             && self.attack_motion.axes.is_none()
-            && self.animation.frame.is_some_and(|f| f >= 7)
+            && GetAnimationFrameIndex(&self.animation).is_some_and(|f| f >= 7)
         {
             let mut physics = self.attack_physics();
             if self.control.target.is_some()
@@ -384,13 +387,16 @@ impl Monster {
                 let ms = (dx.hypot(dy) / 500.0 * 1000.0) as f32;
                 if ms > 0. {
                     for (axis, v) in [dx, dy].into_iter().enumerate() {
-                        physics
-                            .set_velocity(axis, ((v * 1000.0 / f64::from(ms)) as f32).trunc())?;
+                        SetVelocity(
+                            &mut physics,
+                            axis,
+                            ((v * 1000.0 / f64::from(ms)) as f32).trunc(),
+                        )?;
                     }
                 }
             }
             physics.set_acceleration(2, BASE_GRAVITY + self.reaction.map_adjustment)?;
-            physics.set_vertical_distance_velocity(120)?;
+            SetZVelocityByHeight(&mut physics, 120)?;
             self.attack_motion.axes = Some(physics.axes);
             return Ok(());
         }

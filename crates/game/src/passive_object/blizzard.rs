@@ -32,7 +32,7 @@ impl Resources {
             });
         }
         let trail = |n: usize| -> Result<_> {
-            let mut p = GraphicSource::load(pvf, &names[9 + n])?;
+            let mut p = crate::global::particle::CreateParticleCreater(pvf, &names[9 + n])?;
             Arc::make_mut(&mut p).animation_layer(&names[4 + n], body[4 + n].clip.clone());
             Ok(p)
         };
@@ -61,8 +61,7 @@ impl PassiveObject {
         self.rock_contact(None);
         if i == 0 {
             for p in &r.trails {
-                self.motion_emitters
-                    .push(MotionEmitter::new(p, self.position(), 1., self.last));
+                crate::global::particle::AddParticleObject(MotionEmitter::new(p, self.position(), 1., self.last), &mut self.motion_emitters);
             }
         }
         Ok(())
@@ -72,7 +71,7 @@ impl PassiveObject {
     pub(super) fn advance_blizzard(&mut self) {
         let point = self.position();
         for stream in &mut self.motion_emitters {
-            stream.point = point;
+            crate::global::particle::SetCNRDObjectParticlePos(stream, point);
         }
     }
 

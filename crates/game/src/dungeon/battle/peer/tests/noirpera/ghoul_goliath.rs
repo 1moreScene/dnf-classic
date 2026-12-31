@@ -112,7 +112,7 @@ fn noirpera_non_damage_attack_keeps_monster_hp() -> Result<()> {
     attack.absolute_damage = 0;
     attack.attack_enemy = true;
     assert!(!attack.can_combo());
-    let packet = crate::dungeon::battle::hit::contact_packet(
+    let packet = crate::global::network::SendHitObjectPacket(
         &mut p,
         [0x111, 11],
         m.identity(),

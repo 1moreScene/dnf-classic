@@ -1,4 +1,8 @@
 //! 723556 量子爆弹和 72260D FM-92 刺弹炮。预警、弹体和子弹各自保存网络身份。
+use crate::global::animation::GetCurrentAnimation;
+use crate::global::object::{GetDirection, IsMyControlObject};
+use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
+use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::character::skill_control::PlayerSkillValues;
 use crate::{
@@ -98,7 +102,7 @@ impl Bombs {
                     "passiveobject/character/gunner/particle/stingersub.ptl"
                 },
             )?,
-            disjoint: GraphicSource::load(
+            disjoint: crate::global::particle::CreateParticleCreater(
                 a,
                 "passiveobject/character/gunner/particle/stingerdisjoint.ptl",
             )?,
@@ -119,18 +123,15 @@ impl Bombs {
         x: i32,
         y: i32,
     ) -> Result<(WarningData, Vec<u8>)> {
-        let s = r
-            .skills
-            .skills
-            .get(&URANIUM)
+        let s = GetSkill(&r.skills, URANIUM)
             .filter(|s| s.level > 0)
             .context("unlearned UraniumBomb")?;
-        let direction = u8::from(r.resources.facing == MovementDirection::Right);
+        let direction = u8::from(GetDirection(&r.resources) == MovementDirection::Right);
         let mut data = vec![direction];
         for value in [
-            s.fixed_damage(6, Some(m)),
-            launcher::power(r, s.fixed_damage(0, Some(m))),
-            s.level_data(5, s.level, Some(m)),
+            GetPower(s, 6, Some(m)),
+            launcher::power(r, GetPower(s, 0, Some(m))),
+            GetLevelData(s, 5, s.level, Some(m)),
         ] {
             data.extend((value as u16).to_le_bytes());
         }
@@ -138,7 +139,7 @@ impl Bombs {
             WarningData {
                 index: 22206,
                 level: s.level,
-                position: [x as i16, y as i16, s.static_data(1, Some(m)) as i16],
+                position: [x as i16, y as i16, GetIntData(s, 1, Some(m)) as i16],
                 direction,
                 speed: 200,
             },
@@ -175,34 +176,30 @@ impl Bombs {
 
     /// 70FA84…70FB77 先用百分比反算固定基数，再对百分比应用潜能爆发。命中修正非零才追加浮点。
     fn main_packet(&self, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<Packet> {
-        let s = r
-            .skills
-            .skills
-            .get(&STINGER)
+        let s = GetSkill(&r.skills, STINGER)
             .filter(|s| s.level > 0)
             .context("unlearned Stinger")?;
-        let percent = s.attack_percent(0, Some(m));
-        let parameter = s
-            .fixed_damage(1, Some(m))
+        let percent = GetAttackBonusRate(s, 0, Some(m));
+        let parameter = GetPower(s, 1, Some(m))
             .wrapping_mul(100)
             .checked_div(percent)
             .context("invalid Stinger attack ratio")?;
         let mut data = (launcher::bonus(launcher::attack_rate(r, m, STINGER), percent) as i16)
             .to_le_bytes()
             .to_vec();
-        data.extend((s.level_data(2, s.level, Some(m)) as i16).to_le_bytes());
-        let count = u8::try_from(s.static_data(4, Some(m)))?;
+        data.extend((GetLevelData(s, 2, s.level, Some(m)) as i16).to_le_bytes());
+        let count = u8::try_from(GetIntData(s, 4, Some(m)))?;
         ensure!(count > 0, "missing Stinger sub count");
         data.push(count);
         for col in [2, 3] {
-            data.extend(u16::try_from(s.static_data(col, Some(m)))?.to_le_bytes());
+            data.extend(u16::try_from(GetIntData(s, col, Some(m)))?.to_le_bytes());
         }
         let aim = launcher::accuracy(r);
         if aim != 0. {
             data.extend((-aim).to_le_bytes());
         }
         let [x, y, z] = r.position();
-        let right = r.resources.facing == MovementDirection::Right;
+        let right = GetDirection(&r.resources) == MovementDirection::Right;
         let [dx, dy] = self.muzzle;
         let sign = if right { 1 } else { -1 };
         let pos = [x + sign * (121 + dx), y - 1, z + 163 - dy];
@@ -226,7 +223,7 @@ impl Bombs {
         packet: Packet,
         peer: bool,
     ) -> Result<u32> {
-        let id = w.spawn_registered(
+        let id = crate::global::projectile::AddObject(w,
             ObjectSpawn {
                 definition: def,
                 level: packet.parameter,
@@ -313,12 +310,12 @@ impl Heavy {
         }
         let prepare = input.static_skill_data(URANIUM, 2)?;
         let release = input.static_skill_data(URANIUM, 0)?;
-        Ok(queue.request(
+        Ok(AddSetStatePacketActiveObject(
+            queue,
             CharacterState::Casting,
             vec![0, 0, URANIUM, prepare, release, 1, 3, 3],
             1,
             true,
-            false,
         ))
     }
 
@@ -346,10 +343,7 @@ impl Heavy {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         let bombs = self.bombs.as_mut().context("missing UraniumBomb")?;
-        let s = r
-            .skills
-            .skills
-            .get(&URANIUM)
+        let s = GetSkill(&r.skills, URANIUM)
             .filter(|s| s.level > 0)
             .context("unlearned UraniumBomb")?;
         if e.arguments.first() == Some(&0) {
@@ -359,8 +353,8 @@ impl Heavy {
                         0,
                         0,
                         URANIUM,
-                        s.static_data(2, Some(m)),
-                        s.static_data(0, Some(m)),
+                        crate::global::skill::GetIntData(s, 2, Some(m)),
+                        crate::global::skill::GetIntData(s, 0, Some(m)),
                         1,
                         3,
                         3
@@ -371,8 +365,8 @@ impl Heavy {
         let cast = Casting::enter_with_rate(r, e, 3, 1)?;
         let s = &r.skills.skills[&URANIUM];
         let [x, y, _] = r.position();
-        let dx = s.static_data(3, Some(m));
-        let x = x + if r.resources.facing == MovementDirection::Right {
+        let dx = GetIntData(s, 3, Some(m));
+        let x = x + if GetDirection(&r.resources) == MovementDirection::Right {
             dx
         } else {
             -dx
@@ -388,23 +382,18 @@ impl Heavy {
             } else {
                 "R_GN_URANIUM"
             });
-            if r.controlling && apc.is_none() {
+            if IsMyControlObject(r) && apc.is_none() {
                 let rate = r.movement.animation_rate;
-                let sx = s.static_data(4, Some(m)).wrapping_mul(rate) / 1000;
-                let sy = s.static_data(5, Some(m)).wrapping_mul(rate) / 1000;
-                r.start_target_cursor(x, y, sx, sy, 0)?;
+                let sx = GetIntData(s, 4, Some(m)).wrapping_mul(rate) / 1000;
+                let sy = GetIntData(s, 5, Some(m)).wrapping_mul(rate) / 1000;
+                r.AddAimPointMark(x, y, sx, sy, 0)?;
             }
         } else if cast.phase == CastingPhase::Casting {
-            if !r.controlling {
+            if !IsMyControlObject(r) {
                 bombs.awaiting_warning = Some(Bombs::warning_data(r, m, x, y)?);
             } else {
-                let [x, y] = apc
-                    .and_then(|v| v.ai_target)
-                    .and_then(|key| w.action_scene().iter().find(|v| v.key == key && v.alive))
-                    .map(|v| [v.position[0], v.position[1]])
-                    .or_else(|| r.cursor_position())
-                    .unwrap_or([x, y]);
-                r.clear_target_cursor();
+                let [x, y] = r.aim_point(w.action_scene(), apc, [x, y]);
+                r.RemoveAimPointMark();
                 if w.permits_creation(r.network_identity.map(Key::Character), 48012) {
                     let (header, data) = Bombs::warning_data(r, m, x, y)?;
                     bombs.warn(r, w, header, data, None)?;
@@ -437,13 +426,10 @@ impl Heavy {
         self.stage = if draw { Stage::Draw } else { Stage::Firing };
         basic::begin_extra(r, if draw { 21 } else { 22 }, None)?;
         let s = &r.skills.skills[&STINGER];
-        self.max_time = s.static_data(i32::from(!draw), Some(m));
+        self.max_time = GetIntData(s, i32::from(!draw), Some(m));
         let rate = if draw {
             ensure!(self.max_time > 100, "invalid Stinger draw");
-            let duration = r
-                .resources
-                .motions
-                .current()
+            let duration = GetCurrentAnimation(&r.resources.motions)
                 .context("missing Stinger body")?
                 .1
                 .clip
@@ -456,7 +442,7 @@ impl Heavy {
         } else {
             1000
         };
-        r.movement.set_rates(
+        r.movement.SetStaticSpeedInfo(
             [0; 2],
             [1000, rate],
             [1.; 2],
@@ -487,7 +473,7 @@ impl Heavy {
         } else {
             b.layers.attach(r, e, 5, 1, b.muzzle, false)?;
             b.layers.attach(r, e, 6, 2, b.muzzle, false)?;
-            if !r.controlling {
+            if !IsMyControlObject(r) {
                 b.awaiting_main = Some(Box::new(b.main_packet(r, m)?));
             } else if w.permits_creation(r.network_identity.map(Key::Character), b.main.index) {
                 let p = b.main_packet(r, m)?;
@@ -511,12 +497,17 @@ impl Heavy {
             b.layers.attach_effect(r, e, 4, 1, b.muzzle, false)?;
             b.flashed = true;
         }
-        if r.controlling && t >= self.max_time {
+        if IsMyControlObject(r) && t >= self.max_time {
             if self.stage == Stage::Draw {
-                r.queue.request(state(), vec![STINGER, 1], 0, true, false);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![STINGER, 1], 0, true);
             } else {
-                r.queue
-                    .request(CharacterState::Standing, vec![], 0, true, false);
+                AddSetStatePacketActiveObject(
+                    &mut r.queue,
+                    CharacterState::Standing,
+                    vec![],
+                    0,
+                    true,
+                );
             }
         }
         Ok(())
@@ -573,13 +564,13 @@ impl Heavy {
         w: &mut ObjectWorld,
     ) {
         let Some(b) = &self.bombs else { return };
-        if !r.controlling || b.shots.is_empty() {
+        if !IsMyControlObject(r) || b.shots.is_empty() {
             return;
         }
         let release = r.hp.dead
             || self.skill != STINGER
             || self.stage != Stage::Firing
-            || !self.charge.held_by(bindings, held, &r.resources);
+            || !self.charge.isDownSkillLastKey(bindings, held, &r.resources);
         for shot in &b.shots {
             if let Some(o) = w.instances.iter_mut().find(|o| o.id == shot.id) {
                 o.stinger_release(release);
@@ -613,8 +604,8 @@ impl Heavy {
             let pos = o.position();
             let now = r.resources.now_ms;
             scene.emit_at(&b.disjoint, pos, shot.right, now)?;
-            w.effects.push(b.effect.independent(now, pos, shot.right)?);
-            if !r.controlling
+            w.effects.push(b.effect.CreateDrawOnlyObject(now, pos, shot.right)?);
+            if !IsMyControlObject(r)
                 || !w.permits_creation(r.network_identity.map(Key::Character), b.sub.index)
             {
                 continue;
@@ -658,7 +649,7 @@ impl Heavy {
         let Some(b) = &mut self.bombs else {
             return Ok(false);
         };
-        if r.controlling || r.network_identity.is_none() {
+        if IsMyControlObject(r) || r.network_identity.is_none() {
             return Ok(false);
         }
         let valid = |id: [u16; 2]| {

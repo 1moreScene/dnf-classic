@@ -1,4 +1,8 @@
 //! 副本帧更新、地面物品、退出房间和结算。所有命令均通过当前频道发送。
+use dnf_game::global::animation::{GetAnimationFrameIndex, IsEnd};
+use dnf_game::global::object::{
+    GetDirection, GetDuegonIndex, GetMapIndex, GetState, GetYPos, IsBoss, IsMyControlObject,
+};
 use super::*;
 use dnf_game::dungeon::battle::death::DeathScene;
 use dnf_game::dungeon::Direction;
@@ -363,7 +367,10 @@ impl RoomCombat {
             }
         }
         for a in &self.battle.apcs {
-            add(a.player.runtime.position()[1], Some(DrawKey::network(a.identity())));
+            add(
+                GetYPos(&a.player.runtime),
+                Some(DrawKey::network(a.identity())),
+            );
         }
         for circle in self.battle.monster_circles().iter() {
             add(circle.position[1], None);
@@ -386,7 +393,7 @@ impl RoomCombat {
                 let [x,y,z]=runtime.position();
                 let id=scene.add_control(Control::new(format!("mob-dogri-{owner}-{uid}-{n}"),
                     world.screen_position([x+dx,y+dy,z],Layer::Normal),Parameters::Animation{path:path.to_owned()})?,assets)?;
-                scene.sync_game_animation(id,clock,runtime.resources.facing==dnf_game::character::movement::MovementDirection::Left,1.)?;
+                scene.sync_game_animation(id,clock,GetDirection(&runtime.resources)==dnf_game::character::movement::MovementDirection::Left,1.)?;
                 if blue {scene.states[id.index()].animation_color=Some([0,0,255,255]);}
             }
         }
@@ -549,8 +556,15 @@ impl RoomCombat {
                             .enumerate()
                             .filter(|(_, l)| l.back == back)
                         {
-                            projection.draw(scene, assets, format!("mob-status-{owner}-{uid}-{n}"),
-                                layer, first.map(|start| start + body).filter(|_| m.animation.frame.is_some()))?;
+                            projection.draw(
+                                scene,
+                                assets,
+                                format!("mob-status-{owner}-{uid}-{n}"),
+                                layer,
+                                first
+                                    .map(|start| start + body)
+                                    .filter(|_| GetAnimationFrameIndex(&m.animation).is_some()),
+                            )?;
                         }
                     }
                 }
@@ -724,7 +738,7 @@ impl RoomCombat {
         }
         if let Some(c) = self.battle.monster_circles().get(i - self.battle.apcs.len()) {
             for (layer, (path, clock)) in c.layers.iter().enumerate() {
-                if !clock.finished {
+                if !IsEnd(clock) {
                     draw(scene, assets, format!("monster-circle-{i}-{layer}"), path, c.position, c.right, clock, 255)?;
                 }
             }
@@ -748,7 +762,7 @@ impl RoomCombat {
                 "projectiles":m.objects.instances.len(),"object_rows":objects
             })
         }).collect::<Vec<_>>();
-        serde_json::json!({"paid_gold":self.window.as_ref().and_then(|w|w.paid_gold()),"paid_owners":self.window.as_ref().map(|w|w.paid),"card_cost":self.window.as_ref().map(|w|w.reward.cost),"owners":self.owners,"peer_hits":self.battle.received_hits,"object_hits":self.battle.received_object_hits,"result_stage":self.window.as_ref().map(|w|w.stage()),"result_ms":self.window.as_ref().map(|w|w.elapsed),"party_exp":self.window.as_ref().map(|w|w.reward.party),"channel_exp":self.window.as_ref().map(|w|w.reward.channel),"impacts":self.impacts.len(),"open":self.battle.open(),"locked":self.passage.locked(),"gate_directions":self.passage.directions,"moving":self.moving,"clear":self.cleared,"result":self.result,"reward":self.reward,"claimed":self.claimed,
+        serde_json::json!({"paid_gold":self.window.as_ref().and_then(|w|w.paid_gold()),"paid_owners":self.window.as_ref().map(|w|w.paid),"card_cost":self.window.as_ref().map(|w|w.reward.cost),"owners":self.owners,"peer_hits":self.battle.received_hits,"object_hits":self.battle.received_object_hits,"result_stage":self.window.as_ref().map(crate::global::stage::GetResultState),"result_ms":self.window.as_ref().map(|w|w.elapsed),"party_exp":self.window.as_ref().map(|w|w.reward.party),"channel_exp":self.window.as_ref().map(|w|w.reward.channel),"impacts":self.impacts.len(),"open":self.battle.open(),"locked":self.passage.locked(),"gate_directions":self.passage.directions,"moving":self.moving,"clear":self.cleared,"result":self.result,"reward":self.reward,"claimed":self.claimed,
         "gauge":self.gauge.as_ref().map(super::gauge::MonsterGauge::inspect),
         "finale_ms":self.finale.elapsed,"death_particles":self.deaths.scene.particles.len(),
         "particle_frame":[frame.grade,frame.score,frame.room_start],
@@ -783,7 +797,8 @@ impl DungeonScene {
             }
         } else {
             let player = &mut active.player.runtime;
-            if player.action.state == CharacterState::Standing && !player.hp.dead
+            if GetState(&player.action) == CharacterState::Standing
+                && !player.hp.dead
                 && player.teleport(self.world.collision_map(), [x, y, 0])
             {
                 self.world.follow_world([x, y]);
@@ -808,7 +823,7 @@ impl DungeonScene {
         for m in &self.others {
             seats[usize::from(m.seat)] = Some(m.active.actor_id);
         }
-        traps.dungeon_index = self.entry.dungeon_index();
+        traps.dungeon_index = GetDuegonIndex(&self.entry);
         let cell = if let Some(layout) = self.entry.layout() {
             self.entry.script().mazes[usize::from(layout.info.maze_index)].cell(start.position.map(i32::from))?
         } else {
@@ -818,7 +833,7 @@ impl DungeonScene {
         };
         let seed = start
             .map_random_seed
-            .wrapping_add(u32::from(room.map_index))
+            .wrapping_add(u32::from(GetMapIndex(room)))
             .wrapping_add(u32::from(cell))
             .wrapping_add(seats.iter().flatten().count() as u32)
             .wrapping_add(
@@ -1034,7 +1049,7 @@ impl DungeonScene {
         for m in &self.combat.battle.monsters {
             if m.is_map_monster()
                 && m.acknowledged
-                && dnf_game::combat::is_boss(m.info.monster_type)
+                && IsBoss(m.info.monster_type)
                 && m.master().is_none()
             {
                 Self::report_boss(
@@ -1048,8 +1063,11 @@ impl DungeonScene {
         let c = &mut self.combat;
         for a in &c.battle.apcs {
             let uid = a.info.monster_unique_id;
-            if a.hostile() && dnf_game::combat::is_boss(a.info.monster_type) && a.acknowledged
-                && a.player.runtime.controlling && c.boss_checks.insert(uid)
+            if a.hostile()
+                && IsBoss(a.info.monster_type)
+                && a.acknowledged
+                && IsMyControlObject(&a.player.runtime)
+                && c.boss_checks.insert(uid)
             {
                 Self::report_boss(&mut self.commands, c.battle.local_actor(), uid);
             }
@@ -1164,7 +1182,7 @@ impl DungeonScene {
                     character.appearance = a.appearance();
                     view.refresh_appearance(assets, &mut a.player, &character)?;
                 }
-                if a.player.runtime.controlling {
+                if IsMyControlObject(&a.player.runtime) {
                     a.install_item_summon(&assets.pvf, &mut self.summons, self.local_seat.unwrap_or_default(), now)?;
                 }
                 // 本帧新建的 APC 也使用房间的投影与画质样本，和队友一样不计本机来源加成。
@@ -1322,7 +1340,7 @@ impl DungeonScene {
             let uid = m.monster_unique_id;
             let cmd = c.battle.death_command(&m, killer, rand::random())?;
             self.commands.push((DIE_MONSTER, cmd.body()?));
-            if dnf_game::combat::is_boss(m.monster_type) && c.boss_checks.insert(uid) {
+            if IsBoss(m.monster_type) && c.boss_checks.insert(uid) {
                 Self::report_boss(&mut self.commands, id, uid);
             }
         }
@@ -1452,9 +1470,12 @@ impl DungeonScene {
                 let [x,y,_]=if let Some(a)=c.battle.apcs.iter_mut().find(|a|a.hostile()&&a.info.monster_unique_id==death.uid){
                     if a.acknowledged{return Ok(None)}
                     if !self.death_sent {
-                        quest=Some(QuestEvent::Killed{
-                            dungeon:self.entry.dungeon_index().context("missing dungeon index")?,
-                            difficulty:self.entry.difficulty(),enemy:u32::from(a.info.monster_index),enemy_type:2,
+                        quest = Some(QuestEvent::Killed {
+                            dungeon: GetDuegonIndex(&self.entry)
+                                .context("missing dungeon index")?,
+                            difficulty: self.entry.difficulty(),
+                            enemy: u32::from(a.info.monster_index),
+                            enemy_type: 2,
                         });
                     }
                     a.acknowledged=true;
@@ -1465,9 +1486,12 @@ impl DungeonScene {
                         .context("unknown dead monster")?;
                     if m.acknowledged{return Ok(None)}
                     if m.hostile && !self.death_sent {
-                        quest=Some(QuestEvent::Killed{
-                            dungeon:self.entry.dungeon_index().context("missing dungeon index")?,
-                            difficulty:self.entry.difficulty(),enemy:u32::from(m.info.monster_index),enemy_type:1,
+                        quest = Some(QuestEvent::Killed {
+                            dungeon: GetDuegonIndex(&self.entry)
+                                .context("missing dungeon index")?,
+                            difficulty: self.entry.difficulty(),
+                            enemy: u32::from(m.info.monster_index),
+                            enemy_type: 1,
                         });
                     }
                     m.confirm_death()?;
@@ -1646,7 +1670,7 @@ fn monster_armor_pixels() -> Result<()> {
 #[test]
 fn fighter_nen_flower_hit_scale() -> Result<()> {
     use crate::{canvas::Canvas, font::Font};
-    use dnf_game::{animation::{AnimationClip, CNRDAnimation}, passive_object::AttachedAnimation};
+    use dnf_game::{animation::AnimationClip, passive_object::AttachedAnimation};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     assets.mount("nen-skill-resources.json")?;
@@ -1654,7 +1678,7 @@ fn fighter_nen_flower_hit_scale() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let path = "monster/fighter/animation/nenflower/hitrapid.ani";
     let ani = dnf_pvf::ani::Animation::parse_for_playback(&assets.pvf.read(path)?)?;
-    let mut clock = CNRDAnimation::new(std::sync::Arc::new(AnimationClip::from_animation(&ani)?), 0)?;
+    let mut clock = dnf_game::global::animation::CreateAnimation(std::sync::Arc::new(AnimationClip::from_animation(&ani)?), 0)?;
     clock.advance(80)?;
     clock.rgb_override = Some([255, 255, 128]);
     let m = &mut dungeon.combat.battle.monsters[0];
@@ -1757,7 +1781,7 @@ fn monster_equipment_pixels() -> Result<()> {
             let m = &mut dungeon.combat.battle.monsters[0];
             m.state = dnf_game::dungeon::battle::State::Waiting;
             let clip = assets.game_animation(&m.layers()[m.body_layer()])?;
-            m.animation = dnf_game::animation::CNRDAnimation::new(clip, 0)?;
+            m.animation = dnf_game::global::animation::CreateAnimation(clip, 0)?;
         }
         // 11 的第二个攻击只有五帧牛角，身体有六帧。模拟进入主体末帧。
         if index == 11 {
@@ -1765,7 +1789,7 @@ fn monster_equipment_pixels() -> Result<()> {
             m.state = dnf_game::dungeon::battle::State::Attack(1);
             let clip = assets.game_animation(&m.layers()[m.body_layer()])?;
             assert_eq!(clip.frames.len(), 6);
-            m.animation = dnf_game::animation::CNRDAnimation::new(clip, 0)?;
+            m.animation = dnf_game::global::animation::CreateAnimation(clip, 0)?;
             m.animation.seek_to_frame(5, 0)?;
         }
         // 驱逐者先播独立的起身 ANI，结束后才穿上构造器登记的六件装备。
