@@ -106,7 +106,7 @@ impl PassiveObject {
         let Some(d) = self.mage_device.as_mut() else {
             return Ok(());
         };
-        if d.phase != 4
+        if d.phase != DEVICE_OPERATING
             || d.signalled
             || self.dead
             || now.wrapping_sub(d.start) < d.duration - def.sd["fc end warning time"]
@@ -158,7 +158,7 @@ impl PassiveObject {
         let Some(c) = d.collider.as_ref() else {
             return Ok(());
         };
-        if d.phase != 4 || d.signalled || self.dead {
+        if d.phase != DEVICE_OPERATING || d.signalled || self.dead {
             self.scene_effects.clear();
             return Ok(());
         }

@@ -1,4 +1,5 @@
 //! 81D430 的跳跃沿用 4CBD70 完成链，81D610 在 6 → 0 才调用 +6F0。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::motion::{SetVelocity, SetZVelocity};
 use super::*;
@@ -102,7 +103,7 @@ impl Monster {
         if phase == JumpPhase::Landing {
             0
         } else {
-            self.equipment_value(8, self.data.attack_motion.jump.unwrap().0)
+            self.equipment_value(stat::JUMP_POWER, self.data.attack_motion.jump.unwrap().0)
         }
     }
 

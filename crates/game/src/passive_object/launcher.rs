@@ -168,7 +168,7 @@ impl PassiveObject {
         if !receive && (self.remote || !IsMyControlObject(r) || now.wrapping_sub(t.due) < 0) {
             return Ok(None);
         }
-        let mut s = GetSkill(&r.skills, 40)
+        let mut s = GetSkill(&r.skills, crate::jobs::gunner::STEYR)
             .context("missing Steyr source")?
             .clone();
         s.level = b.level;
@@ -186,7 +186,7 @@ impl PassiveObject {
         let mut bytes = Vec::with_capacity(36);
         bytes.extend(diameter.to_le_bytes());
         bytes.extend((bonus(rate, percent) as i16).to_le_bytes());
-        bytes.push(18);
+        bytes.push(dnf_pvf::active_status::NONE as u8);
         bytes.extend([0; 8]);
         bytes.extend((-accuracy(r)).to_le_bytes());
         bytes.push(1);

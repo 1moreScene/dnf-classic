@@ -1,4 +1,6 @@
 //! CNMage 74 陨星幻灭。准备时只建立准星和法阵，释放后由控制席按两只计时器产生晶石。
+use crate::jobs::constants::mage::{self as skill_id, ELEMENTAL_WEAK};
+
 use crate::global::animation::{
     CurrentAnimationProc, GetCurrentAnimation, IsPause, ProcAnimation, Rewind,
 };
@@ -74,7 +76,7 @@ fn threshold(mut weights: [i32; 4], minimum: i32) -> ([i32; 4], usize) {
 
 /// 750140..7501B8 读取静态列 14 开始的技能和权重，使用与元素点燃相同的 DDBDB8。
 fn groups(r: &CharacterRuntime, m: &mut SkillModifierChain) -> ([i32; 4], usize) {
-    let s = &r.skills.skills[&74];
+    let s = &r.skills.skills[&skill_id::ELEMENTAL_SHOWER];
     let mut weights = [0; 4];
     for column in (14..crate::global::skill::GetCustomIntDataSize(s) as i32 - 1).step_by(2) {
         let id = GetIntData(s, column, Some(m));
@@ -143,7 +145,7 @@ fn payload(
     group: usize,
     finisher: bool,
 ) -> (i32, [u8; 7]) {
-    let s = &r.skills.skills[&74];
+    let s = &r.skills.skills[&skill_id::ELEMENTAL_SHOWER];
     let column = if finisher { 3 } else { 0 };
     let mut attack = |i| {
         let value = GetPower(s, i, Some(m));
@@ -151,7 +153,7 @@ fn payload(
             skills: &r.skills,
             modifier: m,
         }
-        .element_mastery_fixed(group, 74, value)
+        .element_mastery_fixed(group, skill_id::ELEMENTAL_SHOWER, value)
     };
     let explosion = attack(column + 1);
     let drop = attack(column);
@@ -208,7 +210,7 @@ impl Awakening {
         r: &CharacterRuntime,
         effects: &mut PlayerEffects,
     ) -> Result<()> {
-        if self.tolerance.is_empty() && GetSkillLevel(&r.skills, 73) > 0 {
+        if self.tolerance.is_empty() && GetSkillLevel(&r.skills, ELEMENTAL_WEAK) > 0 {
             self.tolerance = ["fire", "water", "dark", "light"]
                 .into_iter()
                 .map(|element| {
@@ -221,7 +223,7 @@ impl Awakening {
                 })
                 .collect::<Result<_>>()?;
         }
-        if self.area.is_some() || GetSkillLevel(&r.skills, 74) <= 0 {
+        if self.area.is_some() || GetSkillLevel(&r.skills, skill_id::ELEMENTAL_SHOWER) <= 0 {
             return Ok(());
         }
         let doc = moving::load_motion(a, "character/mage/particle/elementalshower.ptl")?;
@@ -267,7 +269,7 @@ impl Awakening {
         world: &mut ObjectWorld,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let s = &r.skills.skills[&74];
+        let s = &r.skills.skills[&skill_id::ELEMENTAL_SHOWER];
         if cast.phase == CastingPhase::Preparing {
             let [radius, sx, sy, diameter] = [2, 3, 4, 5].map(|i| GetIntData(s, i, Some(m)));
             let (weights, strongest) = groups(r, m);
@@ -471,7 +473,7 @@ impl Awakening {
         let Some(active) = &mut self.active else {
             return Ok(());
         };
-        let Some(cast) = r.casting.filter(|c| c.skill == 74) else {
+        let Some(cast) = r.casting.filter(|c| c.skill == skill_id::ELEMENTAL_SHOWER) else {
             return Ok(());
         };
         if let Some(i) = self.area {
@@ -502,7 +504,7 @@ impl Awakening {
         } else {
             r.cursor_position()
         };
-        let s = &r.skills.skills[&74];
+        let s = &r.skills.skills[&skill_id::ELEMENTAL_SHOWER];
         if active.sample.isOnEvent(now)
             && let Some(point) = point
         {
@@ -521,7 +523,7 @@ impl Awakening {
             let [x, y, _] = r.position();
             [x, y]
         });
-        let s = &r.skills.skills[&74];
+        let s = &r.skills.skills[&skill_id::ELEMENTAL_SHOWER];
         if let Some(at) = active.final_at {
             if now < at {
                 return Ok(());
@@ -593,7 +595,7 @@ impl Awakening {
                 .instances
                 .iter()
                 .any(|o| o.peer_id == Some(p.identity))
-            || GetSkillLevel(&r.skills, 74) <= 0
+            || GetSkillLevel(&r.skills, skill_id::ELEMENTAL_SHOWER) <= 0
             || !ELEMENTAL_SHOWER.contains(&p.index)
             || p.data.len() != 7
             || p.data[6] > 1
@@ -632,7 +634,7 @@ impl crate::jobs::player::PlayerCharacter {
         index: usize,
         now: i32,
     ) -> Option<crate::action::appendage::elemental_weak::Target> {
-        self.mage.as_ref()?.awakening.weak_target(
+        self.profession.mage()?.awakening.weak_target(
             &self.runtime,
             &mut self.skill_environment.modifier,
             self.objects.instances.get(index)?,
@@ -663,7 +665,7 @@ impl Awakening {
         let attack = o.attack.as_ref().filter(|a| a.has_damage())?;
         let group = *attack.elemental_properties.first()? as usize;
         let source = self.tolerance.get(group)?.clone();
-        let s = GetSkill(&r.skills, 73).filter(|s| s.level > 0)?;
+        let s = GetSkill(&r.skills, ELEMENTAL_WEAK).filter(|s| s.level > 0)?;
         let [points, floor, duration] = [0, 1, 2].map(|i| GetLevelData(s, i, s.level, Some(m)));
         Some(Target {
             limit: GetIntData(s, 0, Some(m)),

@@ -1158,7 +1158,7 @@ impl ObjectWorld {
             }
         }
         if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
-            && p.state != 1
+            && p.state != super::state::DAMAGE
             && self
                 .received([p.network_id, p.object_id])?
                 .receive_device_state(p.state, &p.arguments, now)?
@@ -1191,15 +1191,25 @@ impl ObjectWorld {
             return o.receive_action_state(p.state, now);
         }
         ensure!(
-            p.state == 0
-                || (p.state == 3 && o.received_state == Some(2)
-                    && matches!(o.definition.class, factory::Class::CNNugolBall(_) | factory::Class::CNStinger(_) | factory::Class::CNStingerSub(_)))
+            p.state == super::state::STAND
+                || (p.state == nugol_ball::NUGOL_BURST
+                    && o.received_state == Some(nugol_ball::NUGOL_FLYING)
+                    && matches!(o.definition.class, factory::Class::CNNugolBall(_)))
+                || (p.state == launcher_bomb::STINGER_IMPACT
+                    && o.received_state == Some(launcher_bomb::STINGER_FLYING)
+                    && matches!(o.definition.class, factory::Class::CNStinger(_) | factory::Class::CNStingerSub(_)))
                 || o.overgrowth_state_allowed(p.state)
-                || (p.state==3 && o.received_state==Some(2) && o.additional.mine.is_some())
-                || (matches!(p.state,3..=5) && o.additional.emp.is_some())
+                || (p.state == spitfire_tactical::FLASH_EXPLODE
+                    && o.received_state == Some(spitfire_tactical::FLASH_ARMED)
+                    && o.additional.mine.is_some())
+                || (matches!(p.state, at_spitfire_emp::EMP_FIELD..=at_spitfire_emp::EMP_END) && o.additional.emp.is_some())
                 || o.scope_transition(p.state)
-                || (p.state==3 && o.received_state==Some(2) && o.definition.index==mechanic_gseries::CORONA_BULLET)
-                || (o.definition.index==22236 && p.state==2 && o.received_state!=Some(2))
+                || (p.state == mechanic_gseries::BULLET_EXPLODE
+                    && o.received_state == Some(mechanic_gseries::BULLET_FLYING)
+                    && o.definition.index == mechanic_gseries::CORONA_BULLET)
+                || (o.definition.index == spitfire_squad_rose::ROSE_GRENADE
+                    && p.state == spitfire_squad_rose::ROSE_DETONATE
+                    && o.received_state != Some(spitfire_squad_rose::ROSE_DETONATE))
                 || o.grenade_transition(p.state)
                 || p.state.checked_sub(o.definition.first_custom_state())
                     .and_then(|i| o.definition.action(ActionTarget::Custom(usize::from(i))))

@@ -77,7 +77,7 @@ fn at_ranger_shared_cancel() -> Result<()> {
 
 /// 读取已装备枪械正在使用的起手、后延迟和收招，脚本两列逐项变更。
 fn clocks(p: &mut PlayerCharacter) -> [i32; 3] {
-    let gun = p.gunner.as_ref().unwrap();
+    let gun = p.profession.gunner().unwrap();
     let m = &mut p.skill_environment.modifier;
     [
         gun.delay(&p.runtime, m, 0),
@@ -191,7 +191,7 @@ fn at_ranger_shared_buff_swap() -> Result<()> {
         assert!(flash.animation.speed_percent > 0.);
         let hs = &p.runtime.skills.skills[&5];
         let expected =
-            p.gunner.as_ref().unwrap().columns()[8] + power + crate::global::skill::GetLevelData(hs, 3, hs.level, None);
+            p.profession.gunner().unwrap().columns()[8] + power + crate::global::skill::GetLevelData(hs, 3, hs.level, None);
         assert_eq!(original, Some(expected));
         for kind in [0, 1, 2, 3, 4, 0] {
             p.change_weapon(&a, &chr, kind)?;

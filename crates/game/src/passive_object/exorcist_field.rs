@@ -1,4 +1,5 @@
 //! 76620C、778749 的 15h 定点对象，受体和父子关系由每个物件自己维护。
+use dnf_pvf::equipment::change_status as stat;
 use super::*;
 use crate::{
     character::{
@@ -161,7 +162,7 @@ impl FieldSources {
             o.hp = Some(instance.max_hp);
             o.attack_enabled = false;
             o.additional.priest_field = Some(Box::new(instance));
-            o.priest_state(2, &[], now)
+            o.priest_state(crate::passive_object::state::FIRST_CUSTOM, &[], now)
         })?;
         Ok(())
     }
@@ -221,9 +222,9 @@ impl Field {
             OPPRESSION => {
                 let hp = reader.u32()? as i32;
                 let changes = [
-                    change(11, true, -(f32::from(reader.u16()?) * 0.1)),
-                    change(8, true, -(f32::from(reader.u16()?) * 0.1)),
-                    change(33, false, f32::from(reader.u16()?) * 0.1),
+                    change(stat::MOVE_SPEED, true, -(f32::from(reader.u16()?) * 0.1)),
+                    change(stat::JUMP_POWER, true, -(f32::from(reader.u16()?) * 0.1)),
+                    change(stat::STUCK, false, f32::from(reader.u16()?) * 0.1),
                 ];
                 let rates = [reader.u8()?, reader.u8()?, reader.u8()?].map(i32::from);
                 let first = changes[0].clone();
@@ -245,7 +246,7 @@ impl Field {
                         limit,
                         remaining: limit,
                     },
-                    change(0, false, 0.),
+                    change(stat::STRENGTH, false, 0.),
                 )
             }
             HYUNMOO => HyunMoo::read(&mut reader, parameter)?,

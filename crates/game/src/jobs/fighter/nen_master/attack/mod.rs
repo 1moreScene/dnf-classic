@@ -1,4 +1,7 @@
 //! 6E25AB 的追加蓄力，6F7108、6F68BD 的两种施法和 6F56AA 的雷龙。
+use crate::character::casting::args as cast_arg;
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
@@ -49,7 +52,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::{SkillEffectPacket, StationaryObjectPacket};
 
-pub(in crate::jobs) const NEN_CANNON: i32 = 78;
+pub(in crate::jobs) use crate::jobs::constants::fighter::NEN_CANNON;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
@@ -269,7 +272,7 @@ impl NenAttack {
             && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
             && r.casting.is_some_and(|c| {
                 c.skill == ENERGY_BALL_SKILL
-                    && c.item_style == 0
+                    && c.item_style == CastingStyle::Normal
                     && c.phase == CastingPhase::Preparing
                     && ChargeTime::elapsed(&r.resources) >= c.getThrowChargeTime()
             })
@@ -285,7 +288,7 @@ impl NenAttack {
         if self.charging.is_some()
             || GetState(&r.action) != CharacterState::Casting
             || !r.casting.is_some_and(|c| {
-                c.skill == ENERGY_BALL_SKILL && c.item_style == 0 && c.phase == CastingPhase::Preparing
+                c.skill == ENERGY_BALL_SKILL && c.item_style == CastingStyle::Normal && c.phase == CastingPhase::Preparing
             })
         {
             return Ok(false);
@@ -349,7 +352,7 @@ impl NenAttack {
             AddSetStatePacketActiveObject(
                 &mut r.queue,
                 CharacterState::Casting,
-                vec![1, elapsed.wrapping_mul(100) / c.limit],
+                vec![cast_arg::CASTING, elapsed.wrapping_mul(100) / c.limit],
                 0,
                 true,
             );
@@ -362,6 +365,7 @@ impl NenAttack {
         &mut self,
         r: &mut CharacterRuntime,
         req: ActionEntryRequest,
+        resolved: Option<Casting>,
         fx: &mut PlayerEffects,
         m: &mut SkillModifierChain,
         w: &mut ObjectWorld,
@@ -371,24 +375,12 @@ impl NenAttack {
         if req.state.job::<FighterState>() == Some(FighterState::LightningDragon) {
             return self.dragon.enter(r, req, fx, self.start + 7);
         }
-        let id = req
-            .arguments
-            .get(2)
-            .copied()
-            .or_else(|| r.casting.map(|c| c.skill))
-            .context("missing Nen cast")?;
-        let rank = GetSkill(&r.skills, id)
-            .filter(|s| s.level > 0)
-            .context("unlearned Nen cast")?
-            .level;
-        let cast = if id == 15 {
-            Casting::enter_with_rate(r, req, 4, 2)?
-        } else {
-            Casting::enter_with_rate(r, req, 0, 1)?
-        };
+        let cast = resolved.context("missing Nen cast")?.apply(r, req)?;
+        let id = cast.skill;
+        let rank = r.skills.skills[&id].level;
         let i = self.start;
         if cast.phase == CastingPhase::Preparing {
-            if id == 16 {
+            if id == skill_id::KIKOUKEN {
                 fx.attach_melee_range(r, 1., [0; 2], i + 4..i + 5 + usize::from(quality > 0))?;
                 r.resources.play("ENERGYING");
                 r.resources.play("FT_ENERGYING");
@@ -397,7 +389,7 @@ impl NenAttack {
         }
         let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
-        let index = if id == 15 {
+        let index = if id == skill_id::SAJAHU {
             fx.attach_melee_range(r, 1., [0, -65], i + 2..i + 4)?;
             r.resources.play("FT_SAJAHU_CAST");
             r.resources.play("SAJAHU_SPREAD");
@@ -453,35 +445,32 @@ impl NenAttack {
         received: Option<&[u8]>,
         quality: usize,
     ) -> Result<bool> {
-        if received.is_some() {
-            let releasing = |skill| {
-                GetState(&r.action) == CharacterState::Casting
-                    && r.casting.is_some_and(|c| {
-                        c.item_style == 0 && c.skill == skill && c.phase == CastingPhase::Casting
-                    })
-            };
-            let allowed = match p.index {
-                ROAR => self.roar_id.is_none() && releasing(15),
-                FIELD => self.active.is_none() && releasing(16),
-                21041..=21043 => {
-                    GetState(&r.action).job::<FighterState>() == Some(FighterState::LightningDragon)
-                }
-                _ => false,
-            };
-            if !allowed {
+        if p.index == dragon::HEAD || dragon_child(p.index) {
+            if received.is_some()
+                && GetState(&r.action).job::<FighterState>() != Some(FighterState::LightningDragon)
+            {
                 return Ok(false);
             }
-        }
-        if matches!(p.index, 21041..=21043) {
             return self.dragon.spawn(r, w, m, p, received, quality);
         }
-        let (index, def) = match p.index {
-            ROAR => (15, &self.roar),
-            FIELD => (16, &self.field),
+        let (skill, def, active) = match p.index {
+            ROAR => (skill_id::SAJAHU, &self.roar, self.roar_id.is_some()),
+            FIELD => (skill_id::KIKOUKEN, &self.field, self.active.is_some()),
             _ => return Ok(false),
         };
+        if received.is_some()
+            && (active
+                || GetState(&r.action) != CharacterState::Casting
+                || !r.casting.is_some_and(|c| {
+                    c.item_style == CastingStyle::Normal
+                        && c.skill == skill
+                        && c.phase == CastingPhase::Casting
+                }))
+        {
+            return Ok(false);
+        }
         let master = r.network_identity.map(Key::Character);
-        let Some(s) = GetSkill(&r.skills, index).filter(|s| s.level > 0 && s.level == p.parameter)
+        let Some(s) = GetSkill(&r.skills, skill).filter(|s| s.level > 0 && s.level == p.parameter)
         else {
             return Ok(false);
         };
@@ -491,7 +480,7 @@ impl NenAttack {
         let lv = |col, m: &mut SkillModifierChain| GetLevelData(s, col, s.level, Some(m));
         let mut attack = def.attack.clone().context("missing Nen ATK")?;
         let mut data = Vec::new();
-        let scale = if index == 15 {
+        let scale = if skill == skill_id::SAJAHU {
             SetCurrentAttackBonusRate(
                 &mut attack,
                 GetAttackBonusRate(s, 3, Some(m)).wrapping_sub(100),
@@ -509,7 +498,7 @@ impl NenAttack {
             let value = GetAttackBonusRate(s, 0, Some(m));
             SetCurrentAttackBonusRate(
                 &mut attack,
-                super::nen_aura::spiral_bonus(w, r, m, 16, value).wrapping_sub(100),
+                super::nen_aura::spiral_bonus(w, r, m, skill_id::KIKOUKEN, value).wrapping_sub(100),
             );
             data.extend((lv(1, m) as f32 * 0.1).to_le_bytes());
             for col in [2, 5, 6] {
@@ -540,7 +529,7 @@ impl NenAttack {
             .context("missing Nen object")?;
         o.attack = Some(attack);
         o.scale_motion(scale)?;
-        if index == 16 {
+        if skill == skill_id::KIKOUKEN {
             o.install_energy_field(&data, lv(3, m))?;
             self.active = Some(id);
             for (i, layer) in self.layers.iter().enumerate() {

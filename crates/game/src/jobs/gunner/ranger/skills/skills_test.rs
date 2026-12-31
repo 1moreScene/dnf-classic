@@ -163,7 +163,7 @@ fn gunner_ranger_turning_shot() -> Result<()> {
                     assert!((attack.critical_hit - 22.1).abs() < 0.001);
                     assert_eq!(
                         o.piercing_power,
-                        Some(p.gunner.as_ref().unwrap().columns()[8] + 32 + if kind == 0 { 19 } else { 0 })
+                        Some(p.profession.gunner().unwrap().columns()[8] + 32 + if kind == 0 { 19 } else { 0 })
                     );
                     assert_eq!(
                         serde_json::to_value(attack)?,

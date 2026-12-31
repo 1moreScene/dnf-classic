@@ -199,7 +199,7 @@ fn witch_broom_mantle() -> Result<()> {
     let mut strikes = 0;
     for now in (1..2000).step_by(10) {
         p.update(now, &Default::default(), None)?;
-        if p.mage.as_ref().unwrap().broom.collecting() && !captured {
+        if p.profession.mage().unwrap().broom.collecting() && !captured {
             for _ in 0..2 {
                 p.grab_contact_with_state(
                     target,

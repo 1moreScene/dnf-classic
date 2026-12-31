@@ -1,4 +1,5 @@
 //! 7F3840、7F3940、7F4620。精灵王的计数、原槽选择及被吸收精灵的状态 22。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::ProcAnimation;
 use super::super::*;
 use crate::character::equipment_effects::Restore;
@@ -117,7 +118,7 @@ impl Monster {
         } else {
             self.native.king.as_ref().unwrap().own
         };
-        let changes = [0, 3, 10, 11]
+        let changes = [stat::STRENGTH, stat::VITALITY, stat::ATTACK_SPEED, stat::MOVE_SPEED]
             .into_iter()
             .enumerate()
             .map(|(i, kind)| crate::global::status::CreateChangeStatus(

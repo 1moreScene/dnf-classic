@@ -1123,6 +1123,16 @@ fn fighter_grappler_storm_finish() -> Result<()> {
             assert_eq!(state.state, 4);
             assert_eq!(state.arguments.len(), 3);
             assert!(peer.body_hold(TARGET).is_some());
+            // 空参状态四缺少全部终结参数。通用状态零只写入接收状态，不提前结束抓取。
+            let mut empty = state.clone();
+            empty.arguments.clear();
+            let before = peer.objects.instances[0].getState();
+            assert!(!peer.receive_object(ObjectMessage::State(empty.clone()), 0, &map, &mut None)?);
+            assert_eq!(peer.objects.instances[0].getState(), before);
+            empty.state = 0;
+            assert!(peer.receive_object(ObjectMessage::State(empty), 0, &map, &mut None)?);
+            assert_eq!(peer.objects.instances[0].getState(), Some(0));
+            assert!(peer.body_hold(TARGET).is_some());
             let mut invalid = state.clone();
             invalid.arguments.pop();
             assert!(!peer.receive_object(ObjectMessage::State(invalid), 0, &map, &mut None)?);

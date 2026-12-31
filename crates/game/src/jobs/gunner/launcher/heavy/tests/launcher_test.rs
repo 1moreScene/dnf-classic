@@ -374,13 +374,13 @@ fn gunner_launcher_cannon_room() -> Result<()> {
         directed_update(&mut p, t, true, false)?;
         super::female::relay(&mut p, &mut peer)?;
         armor |= p.runtime.resources.motions.object_damage_type() == Some(1);
-        if p.gunner.as_ref().unwrap().aiming_cannon() {
+        if p.profession.gunner().unwrap().aiming_cannon() {
             assert!(armor);
             for q in [&mut p, &mut peer] {
                 assert_eq!(q.runtime.resources.motions.object_damage_type(), None);
                 q.leave_room_objects(t)?;
                 assert_eq!(q.runtime.action.state, CharacterState::Standing);
-                assert!(!q.gunner.as_ref().unwrap().aiming_cannon());
+                assert!(!q.profession.gunner().unwrap().aiming_cannon());
                 assert!(q.objects.instances.is_empty());
                 assert!(!q.receive_cannon_release(SkillEffectPacket {
                     identity: [0x111, 10000],

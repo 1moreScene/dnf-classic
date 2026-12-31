@@ -35,10 +35,15 @@ use dnf_protocol::peer::{PassiveObjectPacket, StationaryObjectPacket};
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-const ID: i32 = 6;
+use crate::jobs::constants::gunner::PUNISHER as ID;
 pub(super) const SHOCK: u16 = 22207;
 
 mod discharge;
+
+/// 22 的 05 形状男女共用。确认目标后男枪手踩踏，女枪手先滑行。
+pub(in crate::jobs) const CAPTURE: i32 = 0;
+const SHOOT: i32 = 1;
+const RELEASE: i32 = 2;
 mod spriggan;
 #[cfg(test)]
 #[path = "punisher_test.rs"]
@@ -191,7 +196,7 @@ impl Punisher {
                     && AddSetStatePacketActiveObject(
                         &mut r.queue,
                         CharacterState::for_job(GunnerState::TreadShoot),
-                        vec![0, key as i32],
+                        vec![CAPTURE, key as i32],
                         4,
                         true,
                     ))
@@ -222,11 +227,11 @@ impl Punisher {
             return request.arguments.is_empty();
         }
         match (&self.phase, request.arguments.as_slice()) {
-            (Phase::Try(Some(a)), [0, b]) => *a == *b as u32,
-            (Phase::Slide | Phase::Tread | Phase::Shoot, [1]) => {
+            (Phase::Try(Some(a)), [CAPTURE, b]) => *a == *b as u32,
+            (Phase::Slide | Phase::Tread | Phase::Shoot, [SHOOT]) => {
                 self.count < self.limit && !self.pending_bullet && self.shot_target().is_some()
             }
-            (Phase::Slide | Phase::Shoot | Phase::Tread, [2]) => true,
+            (Phase::Slide | Phase::Shoot | Phase::Tread, [RELEASE]) => true,
             _ => false,
         }
     }
@@ -299,7 +304,7 @@ impl Punisher {
             r.movement
                 .SetStaticSpeedInfo([RateSource::Fixed as i32, RateSource::JumpAttack as i32], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         } else if let Some(at) = &mut self.spriggan
-            && matches!(args.as_slice(), [0, _])
+            && matches!(args.as_slice(), [CAPTURE, _])
         {
             // 70DE91 清除公共重播参数，70DEAB 标记当前帧声音已经播放。
             basic::begin_extra(r, 12, None)?;
@@ -311,7 +316,7 @@ impl Punisher {
             basic::directions(r, [MovementDirection::Stopped; 2])?;
             let mut rate = gun.draw_rate(r);
             let skill = &r.skills.skills[&ID];
-            if args == [1] {
+            if args == [SHOOT] {
                 let base = GetIntData(skill, 0, None);
                 self.limit = GetIntData(skill, 0, Some(modifier));
                 if self.limit > base && base > 0 {
@@ -337,7 +342,7 @@ impl Punisher {
                     [0; 2],
                 )?;
             }
-            &[0, key] => {
+            &[CAPTURE, key] => {
                 self.phase = if female { Phase::Slide } else { Phase::Tread };
                 self.target = super::GrabShotTarget::Held(key as u32);
                 self.stepped = false;
@@ -357,7 +362,7 @@ impl Punisher {
                 )?;
                 r.resources.sound_at_frame_with(6, super::shooting::draw_sound);
             }
-            [1] => {
+            [SHOOT] => {
                 self.phase = Phase::Shoot;
                 self.count += 1;
                 r.resources
@@ -399,7 +404,7 @@ impl Punisher {
                     }
                 }
             }
-            [2] => {
+            [RELEASE] => {
                 self.phase = Phase::End;
                 self.pending_bullet = false;
                 r.resources
@@ -619,14 +624,14 @@ impl Punisher {
                 if GetCurrentFrameIndex(&body) < first_shot {
                     return Ok(());
                 }
-                Some(if self.target().is_some() { 1 } else { 2 })
+                Some(if self.target().is_some() { SHOOT } else { RELEASE })
             }
             Phase::Shoot if GetCurrentFrameIndex(&body) >= next_shot => {
                 self.limit = GetIntData(&r.skills.skills[&ID], 0, Some(modifier));
                 Some(if self.target().is_some() && self.count < self.limit {
-                    1
+                    SHOOT
                 } else {
-                    2
+                    RELEASE
                 })
             }
             _ => return Ok(()),
@@ -635,7 +640,7 @@ impl Punisher {
             None => (CharacterState::Standing, vec![]),
             Some(n) => (CharacterState::for_job(GunnerState::TreadShoot), vec![n]),
         };
-        if next == Some(1)
+        if next == Some(SHOOT)
             && let Some(at) = &mut self.spriggan
         {
             at.prepare(r, world, map);

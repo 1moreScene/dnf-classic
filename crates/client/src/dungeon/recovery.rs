@@ -1,4 +1,5 @@
 //! 主背包使用结果与 18h。远端只允许本人角色身份，APC 另走控制席位和镜像库存检查。
+use dnf_game::character::state::CastingStyle;
 use dnf_game::global::object::{GetDirection, IsMyControlObject};
 use super::*;
 use dnf_game::character::{
@@ -32,7 +33,7 @@ impl DungeonScene {
             .runtime
             .network_identity
             .context("missing item user")?;
-        if stk.projectile.as_ref().is_none_or(|p| p.style == 0) {
+        if stk.projectile.as_ref().is_none_or(|p| CastingStyle::from_native(p.style) == CastingStyle::Normal) {
             times.start(item, stk.cool_time, session_now, true, false);
         }
         let packet = UseItemPacket {

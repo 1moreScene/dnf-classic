@@ -1,4 +1,5 @@
 //! 7010A0 隐匿切割。起手、钉刺射后跳与接收席共用同一个 CNVeiledCut 构造入口。
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetSkill};
 use crate::{
@@ -13,7 +14,7 @@ use dnf_protocol::peer::StationaryObjectPacket;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-pub(in crate::jobs) const SKILL: i32 = 94;
+pub(in crate::jobs) use crate::jobs::constants::at_gunner::VEILED_CUT as SKILL;
 
 /// 70DB41、70D4FB、70EAAA、71CD70、712CC7、70DB80 的对象顺序。
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -97,7 +98,7 @@ impl VeiledCut {
         let state = GetState(&r.action).job::<GunnerState>();
         let cancelled = !matches!(old, CharacterState::Standing | CharacterState::Running);
         self.pending = None;
-        if state == Some(TreadShoot) && matches!(args, [0, _]) {
+        if state == Some(TreadShoot) && matches!(args, [crate::jobs::gunner::punisher::CAPTURE, _]) {
             if self.tread && !IsMyControlObject(r) {
                 self.pending = Some((Cut::TreadShoot, GetState(&r.action)));
             }
@@ -108,11 +109,11 @@ impl VeiledCut {
             return Ok(());
         }
         let cut = match (state, args) {
-            (Some(AerialKnee), [4]) => Cut::AerialKnee,
-            (Some(AerialKnee), [14]) if old.job::<GunnerState>() != Some(AerialKnee) => {
+            (Some(AerialKnee), [skill_id::AERIAL_KNEE]) => Cut::AerialKnee,
+            (Some(AerialKnee), [skill_id::BBQ]) if old.job::<GunnerState>() != Some(AerialKnee) => {
                 Cut::AerialGatling
             }
-            (Some(Windmill), [3]) => Cut::Windmill,
+            (Some(Windmill), [skill_id::WINDMILL]) => Cut::Windmill,
             (Some(FastKnee), []) => Cut::FastKnee,
             (Some(AirRaid), _) => Cut::AirRaid,
             _ => return Ok(()),

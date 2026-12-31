@@ -1,4 +1,5 @@
 //! 74B88D、74C670、74CF52 与 74A63B 逐实例建立主体附层，切换时只卸本组。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{CreateAnimation, ProcAnimation, Rewind};
 use super::*;
 use crate::{
@@ -54,7 +55,7 @@ impl Layers {
         id: i32,
         now: i32,
     ) -> Result<()> {
-        if id == 104 && !self.slots.contains_key(&(104, 3)) {
+        if id == skill_id::MEGA_DRILL && !self.slots.contains_key(&(skill_id::MEGA_DRILL, 3)) {
             let first = e.animations.len();
             for (i, offset) in [[60, -37], [100, -35]].into_iter().enumerate() {
                 for (name, layer) in [("front", 13), ("back", -4)] {
@@ -69,16 +70,16 @@ impl Layers {
                     )?;
                 }
             }
-            self.slots.insert((104, 3), first..e.animations.len());
+            self.slots.insert((skill_id::MEGA_DRILL, 3), first..e.animations.len());
         }
-        for group in 0..if id == 109 { 4 } else { 3 } {
+        for group in 0..if id == skill_id::FUSION_CRAFT { 4 } else { 3 } {
             if self.slots.contains_key(&(id, group)) {
                 continue;
             }
             let first = e.animations.len();
             match id {
-                103 | 106 => {
-                    let folder = if id == 103 {
+                skill_id::ANTI_GRAVITY_STARTER | skill_id::HEATING_FURNACE => {
+                    let folder = if id == skill_id::ANTI_GRAVITY_STARTER {
                         "transformflapper"
                     } else {
                         "heatingfurnace"
@@ -89,14 +90,14 @@ impl Layers {
                         _ => &["flashgreat1", "flashgreat2"],
                     };
                     let layers: &[&str] = match (id, group) {
-                        (106, 0) => &["fail_n", "fail_d", "fail1", "fail2"],
-                        (106, 2) => &["great_n", "great_d", "great_n+", "great1", "great2"],
+                        (skill_id::HEATING_FURNACE, 0) => &["fail_n", "fail_d", "fail1", "fail2"],
+                        (skill_id::HEATING_FURNACE, 2) => &["great_n", "great_d", "great_n+", "great1", "great2"],
                         (_, 0) => &["fail_n", "fail_d"],
                         (_, 1) => &["success_n", "success_d"],
                         _ => &["great_n", "great_d"],
                     };
                     for (i, n) in flash.iter().enumerate() {
-                        let offset = if id == 103 {
+                        let offset = if id == skill_id::ANTI_GRAVITY_STARTER {
                             [65, -70]
                         } else {
                             [105 + i as i32 * 5, -80]
@@ -117,13 +118,13 @@ impl Layers {
                             e,
                             &format!("{folder}/{n}"),
                             (flash.len() + i + 1) as i32,
-                            if id == 103 { [65, -70] } else { [70, 0] },
+                            if id == skill_id::ANTI_GRAVITY_STARTER { [65, -70] } else { [70, 0] },
                             false,
                             now,
                         )?;
                     }
                 }
-                104 if group > 0 => {
+                skill_id::MEGA_DRILL if group > 0 => {
                     let layers: &[(&str, i32, i32)] = if group == 2 {
                         &[
                             ("body", -1, 0),
@@ -149,7 +150,7 @@ impl Layers {
                         Self::add(a, e, &format!("megadrill/{n}"), layer, [x, 0], false, now)?;
                     }
                 }
-                109 => {
+                skill_id::FUSION_CRAFT => {
                     let layers: &[i32] = match group {
                         0 | 2 => &[1, 2],
                         _ => &[-1, 1, 2],
@@ -182,7 +183,7 @@ impl Layers {
         now: i32,
     ) -> Result<()> {
         self.clear(e);
-        if id == 104 {
+        if id == skill_id::MEGA_DRILL {
             self.drill(e, now, false, 100.)?;
         }
         if let Some(slots) = self.slots.get(&(id, group)) {
@@ -205,7 +206,7 @@ impl Layers {
         speed: f32,
     ) -> Result<()> {
         for group in [1, 2, 3] {
-            let Some(slots) = self.slots.get(&(104, group)) else {
+            let Some(slots) = self.slots.get(&(skill_id::MEGA_DRILL, group)) else {
                 continue;
             };
             for x in &mut e.animations[slots.clone()] {
@@ -231,7 +232,7 @@ impl Layers {
                 x.attached = false;
             }
         }
-        if let Some(slots) = self.slots.get(&(104, 3)) {
+        if let Some(slots) = self.slots.get(&(skill_id::MEGA_DRILL, 3)) {
             for x in &mut e.animations[slots.clone()] {
                 x.attached = false;
             }

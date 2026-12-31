@@ -1,4 +1,5 @@
 //! 5C7B50 的四层护盾与 5C80C0 的两个独立跟随对象分别持有时钟。
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::animation::{IsEnd, ProcAnimation};
 use crate::global::object::GetDirection;
 use super::*;
@@ -41,18 +42,18 @@ impl Techniques {
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        let Some(&(_, stage)) = self.ghost.attached.get(&84) else {
+        let Some(&(_, stage)) = self.ghost.attached.get(&skill_id::KEIGA) else {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        let slots = &self.ghost.stages[&84][stage];
+        let slots = &self.ghost.stages[&skill_id::KEIGA][stage];
         // 5C80C0 的四层消失属于 +20，不能在死亡但仍有效时提前销毁。
-        if r.common_skills.active(84) {
-            if stage == 0 {
+        if r.common_skills.active(skill_id::KEIGA) {
+            if stage == LAYER_APPEAR {
                 let first = &mut fx.animations[slots[0]].animation;
                 ProcAnimation(first, now)?;
                 if IsEnd(first) {
-                    self.set_ghost_stage(fx, 84, 1, now)?;
+                    self.set_ghost_stage(fx, skill_id::KEIGA, LAYER_LOOP, now)?;
                     r.resources
                         .outputs
                         .push(ActionOutput::StatusLoop("KEIGA_SHIELD_LOOP".into(), 15));
@@ -63,8 +64,8 @@ impl Techniques {
         for &i in slots {
             fx.animations[i].attached = false;
         }
-        self.ghost.attached.remove(&84);
-        let broken = r.common_skills.broken_barrier.take() == Some(84);
+        self.ghost.attached.remove(&skill_id::KEIGA);
+        let broken = r.common_skills.broken_barrier.take() == Some(skill_id::KEIGA);
         let clips = if broken {
             &self.ghost.keiga.broken
         } else {

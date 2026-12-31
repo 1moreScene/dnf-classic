@@ -1,4 +1,6 @@
 //! 71A878 的七个技能同时供 705590 攻击和 705660 技能磨损使用。
+use crate::jobs::constants::job;
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::object::{IsMyControlObject, getJob};
 use crate::global::skill::{GetLevelData, GetSkill, GetSkillLevel};
 use crate::{
@@ -6,8 +8,17 @@ use crate::{
 };
 use dnf_protocol::peer::SkillEffectPacket;
 
-pub(in crate::jobs) const OVERHEAT: i32 = 93;
-const TARGETS: [i32; 7] = [39, 12, 13, 36, 14, 40, 75];
+pub(in crate::jobs) use crate::jobs::constants::at_gunner::OVERHEAT;
+/// 超温重火器同时修正攻击和武器磨损的七个技能。
+const TARGETS: [i32; 7] = [
+    skill_id::LASER_RIFLE,
+    skill_id::GATLING,
+    skill_id::FLAME_THROWER,
+    skill_id::FLAME_THROWER_BOOST,
+    skill_id::BBQ,
+    skill_id::STEYR,
+    skill_id::STINGER,
+];
 
 /// 4974D0 查 DD4D54 后由 +670 取有效等级，562690 直接取场景等级列，保留装备及附加修正。
 fn column(
@@ -16,7 +27,7 @@ fn column(
     skill: i32,
     index: i32,
 ) -> Option<i32> {
-    if modifier.job != 5 || !TARGETS.contains(&skill) {
+    if modifier.job != job::AT_GUNNER || !TARGETS.contains(&skill) {
         return None;
     }
     let passive = GetSkill(&r.skills, OVERHEAT)?;
@@ -50,7 +61,7 @@ impl PlayerCharacter {
     /// 71AB36…71ABC0 仅发变化的绝对封印位。与格林机枪的 1A 分开发送，同帧互不覆盖。
     pub(crate) fn take_overheat_effect(&mut self) -> Option<SkillEffectPacket<1>> {
         let r = &mut self.runtime;
-        if !IsMyControlObject(r) || getJob(&self.skill_environment) != 5 {
+        if !IsMyControlObject(r) || getJob(&self.skill_environment) != job::AT_GUNNER {
             return None;
         }
         let passive = GetSkill(&r.skills, OVERHEAT)?;

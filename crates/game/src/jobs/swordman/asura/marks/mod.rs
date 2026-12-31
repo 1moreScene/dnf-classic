@@ -1,4 +1,6 @@
 //! CNSwordman 的波动印生成器、印队列、挫折意志和杀意波动。动作退出只撤掉施法层。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::animation::{
     CreateAnimation, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation, Rewind,
     SetAnimationCurrentTimeByFrame,
@@ -22,8 +24,8 @@ use crate::{
 use dnf_pvf::equipment::{ChangeStatus, ItemAura};
 use std::collections::VecDeque;
 
-pub(in crate::jobs::swordman) const WAVE_MARK: i32 = 47;
-const MIND_FLASH: i32 = 53;
+pub(in crate::jobs::swordman) use crate::jobs::constants::swordman::WAVE_MARK;
+pub(super) use crate::jobs::constants::swordman::MIND_FLASH;
 use super::super::buff::DOT_AREA;
 
 /// 78D2FF、790DD8 已经生效时，波动刻印还要达到关闭等待时间，杀意波动可直接关闭。
@@ -191,8 +193,8 @@ pub(crate) fn grant_mark(
 /// 5CB4C0 和定时消退共用的模式四、六。鬼印珠吸入和不动明王阵持印时也禁止外部追加。
 fn marks_locked(r: &CharacterRuntime) -> bool {
     r.common_skills.waves.pull.is_some()
-        || r.casting.is_some_and(|s| s.skill == 74)
-        || GetState(&r.action) == Action::JobSpecific(41)
+        || r.casting.is_some_and(|s| s.skill == skill_id::WAVE_SPIN_AREA)
+        || GetState(&r.action).job::<State>() == Some(State::WaveSpinAreaBomb)
 }
 
 /// 5CB4C0 在写入之前限制有效数量，5CB1E7 独立记录每次追加的时间。
@@ -222,8 +224,8 @@ fn add_mark(
         start: now,
         duration: v.fixed(WAVE_MARK, 1),
         changes: vec![
-            change(1, v.level(WAVE_MARK, 0) as f32),
-            change(12, v.level(WAVE_MARK, 1) as f32),
+            change(stat::INTELLIGENCE, v.level(WAVE_MARK, 0) as f32),
+            change(stat::CAST_SPEED, v.level(WAVE_MARK, 1) as f32),
         ],
     });
     w.add = Some((now, first_cast));
@@ -244,8 +246,8 @@ pub(crate) fn start_dot_area(
     let radius = v.level(DOT_AREA, 1) / 2;
     let height = v.fixed(DOT_AREA, 0);
     let critical = [
-        change(15, v.level(DOT_AREA, 2) as f32 * 0.1),
-        change(16, v.level(DOT_AREA, 3) as f32 * 0.1),
+        change(stat::PHYSICAL_CRITICAL, v.level(DOT_AREA, 2) as f32 * 0.1),
+        change(stat::MAGICAL_CRITICAL, v.level(DOT_AREA, 3) as f32 * 0.1),
     ];
     let base = v.damage(DOT_AREA, 0) as f32 * 0.1;
     let human = base * v.fixed(DOT_AREA, 1) as f32 * 0.01;
@@ -382,7 +384,7 @@ impl Techniques {
                 queue,
                 id,
                 Action::Casting,
-                &[0, 0, id, ms, release, 1, 4, 4],
+                &Casting::arguments(id, ms, release, 1),
             );
         }
         Ok(false)
@@ -394,32 +396,15 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
+        cast: Casting,
         request: &StateRequest,
     ) -> Result<()> {
-        let skill = &r.skills.skills[&WAVE_MARK];
-        let ms = GetCastTime(skill, modifier);
-        let release = GetIntData(skill, 0, Some(modifier));
-        ensure!(
-            self.loaded.contains(&WAVE_MARK)
-                && skill.level > 0
-                && !r.hp.dead
-                && !r.common_skills.active(WAVE_MARK)
-                && (request.arguments == [1]
-                    || request.arguments == [0, 0, WAVE_MARK, ms, release, 1, 4, 4]),
-            "invalid wave mark"
-        );
-        let cast = Casting::enter_with_rate(
-            r,
-            ActionEntryRequest::from(request),
-            4,
-            1,
-        )?;
         let now = r.resources.now_ms;
         if cast.phase == CastingPhase::Preparing {
             self.attach(&r.resources, fx, "wavemark/cast", 1, [0; 2])?;
             let animation = &mut fx.animations[self.layers["wavemark/cast"]].animation;
             let clip = Arc::make_mut(&mut animation.clip);
-            let delay = ms / i32::try_from(clip.frames.len())?;
+            let delay = request.arguments[3] / i32::try_from(clip.frames.len())?;
             for frame in &mut clip.frames {
                 crate::global::animation::SetFrameDelayTime(frame, delay);
             }

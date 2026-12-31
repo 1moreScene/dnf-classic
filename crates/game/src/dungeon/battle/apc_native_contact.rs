@@ -16,8 +16,7 @@ impl Battle {
             })).collect::<Vec<_>>();
         for (source, id) in queue {
             let team = player.runtime.combat_team();
-            let participating = player.runtime.regeneration_scene.pvp_elapsed_ms.is_none()
-                || player.runtime.pvp_group.is_some();
+            let participating = player.runtime.scene_allows_hit();
             let Some(index) = self.monsters.iter().position(|m| m.identity() == id && m.active()
                 && m.hp > 0 && !m.acknowledged && !player.runtime.hp.dead && participating
                 && !m.lord_copy() && m.enemy_of_character(player, team))

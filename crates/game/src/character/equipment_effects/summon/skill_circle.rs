@@ -3,9 +3,18 @@ use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, P
 use super::*;
 use anyhow::bail;
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum DoorStage {
+    #[default]
+    Waiting,
+    Flash,
+    Open,
+    Closed,
+}
+
 #[derive(Default)]
 pub(super) struct Door {
-    stage: u8,
+    stage: DoorStage,
     appear: bool,
     moving: bool,
     sounds: Vec<&'static str>,
@@ -100,16 +109,16 @@ impl Summon {
         } else {
             GetAnimationFrameIndex(main).unwrap_or_default()
         };
-        if self.door.stage == 0 {
+        if self.door.stage == DoorStage::Waiting {
             self.door.sounds.push("CASILLAS_DOOR_FLASH");
-            self.door.stage = 1;
+            self.door.stage = DoorStage::Flash;
         }
-        if frame >= 8 && self.door.stage == 1 {
+        if frame >= 8 && self.door.stage == DoorStage::Flash {
             self.door.appear = true;
             self.door
                 .sounds
                 .extend(["CASILLAS_DOOR_OPEN", "BOODONG_CIRCLE_LOOP"]);
-            self.door.stage = 2;
+            self.door.stage = DoorStage::Open;
         }
         if frame >= 12 && !self.in_battle {
             for (_, clock) in moving {
@@ -120,9 +129,9 @@ impl Summon {
             }
             self.door.moving = true;
         }
-        if frame >= 15 && self.door.stage == 2 {
+        if frame >= 15 && self.door.stage == DoorStage::Open {
             self.door.sounds.push("CASILLAS_DOOR_CLOSE");
-            self.door.stage = 3;
+            self.door.stage = DoorStage::Closed;
         }
         Ok(())
     }

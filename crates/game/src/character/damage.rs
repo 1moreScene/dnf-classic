@@ -72,6 +72,38 @@ struct CNDamageDealFromSlowAura {
     source:std::sync::Weak<std::sync::atomic::AtomicI32>,
 }
 
+// 4CA65E、4CC862 的第三参数。反弹型先下砸，着地后才按保存的距离或力量弹起。
+super::state::numeric_substate!(FallKind, Distance, {
+    Distance = 0,
+    Power = 1,
+    BounceDistance = 2,
+    BouncePower = 3,
+});
+
+impl FallKind {
+    /// 4CA73F 强制下砸时保留传入的两项速度，落地再恢复。
+    fn bounces(self) -> bool {
+        matches!(self, Self::BounceDistance | Self::BouncePower)
+    }
+
+    /// 角色和怪物的状态四都按方向、阶段、类别、水平推力和竖直分量传递。
+    pub(crate) fn arguments(
+        self, direction: MovementDirection, phase: DamagePhase, push: i32, lift: i32,
+    ) -> [i32; 5] {
+        [direction as i32, phase.native_code(), self.native_code(), push, lift]
+    }
+
+    /// 原调用方没有指定水平朝向的首次浮空。
+    pub(crate) fn impact(self, push: i32, lift: i32) -> Vec<i32> {
+        self.arguments(MovementDirection::Stopped, DamagePhase::Impact, push, lift).to_vec()
+    }
+
+    /// 睡眠、倒地结束与强制躺地都不再产生水平或竖直位移。
+    pub(crate) fn recovery(self) -> Vec<i32> {
+        self.arguments(MovementDirection::Stopped, DamagePhase::Recovery, 0, 0).to_vec()
+    }
+}
+
 impl DamageRuntime {
     /// 5E6100 按来源保持原顺序；500 毫秒扫描未出圈时不重置相对其他附加的先后。
     pub(crate) fn damage_deal(&mut self, source:&std::sync::Arc<std::sync::atomic::AtomicI32>, percent:i32, enter:bool) {
@@ -125,7 +157,7 @@ pub struct DamageRuntime {
     pub frames: DamageFrames,
     pub rule: HitRecoveryRule,
     pub recovery: i32,
-    pub kind: i32,
+    pub kind: FallKind,
     pub max_height: i32,
     pub horizontal_speed: i32,
     /// 4CA6BB 记录本次倒地入口横坐标，首次有效撞墙后清除。
@@ -195,7 +227,7 @@ impl DamageRuntime {
             protection: None,
             rule,
             recovery,
-            kind: 0,
+            kind: FallKind::Distance,
             max_height: 0,
             horizontal_speed: 0,
             last_hit:Default::default(),
@@ -550,7 +582,7 @@ impl CharacterRuntime {
             self.resources.motions.seek_frame(frame, now)?;
             request.reset_body_motion = false;
         }
-        self.action.current_attack_skill = -1;
+        self.action.current_attack_skill = crate::skill::NO_ATTACK_SKILL;
         let requested = request.state;
         self.action
             .finish_common_entry(request, &mut self.resources)?;
@@ -712,25 +744,25 @@ impl DamageRuntime {
         previous: Option<DamagePhase>,
         counter: bool,
     ) -> Vec<i32> {
-        let mut kind = 1;
-        let phase = if previous.is_some_and(|p| p.native_code() >= 1) && attack.bounce == 0 {
-            1
+        let phase = if previous.is_some_and(|p| p.reached(DamagePhase::Motion)) && attack.bounce == 0 {
+            DamagePhase::Motion
         } else {
-            0
+            DamagePhase::Impact
         };
-        if attack.bounce != 0 && phase == 0 {
-            kind = if attack.ignore_weight != 0 { 2 } else { 3 };
-        } else if attack.ignore_weight != 0 {
-            kind = 0;
-        }
+        let kind = match (attack.bounce != 0, attack.ignore_weight != 0) {
+            (true, true) => FallKind::BounceDistance,
+            (true, false) => FallKind::BouncePower,
+            (false, true) => FallKind::Distance,
+            (false, false) => FallKind::Power,
+        };
         // 4C1A40 保存受击前的破招结果。4C221C…4C2244 只给非零类型的第五项加 50。
         // 类型零直接传距离。类型二和三把加成后的力留给落地反弹，接收端不再追加。
-        let lift = if counter && kind != 0 {
+        let lift = if counter && kind != FallKind::Distance {
             attack.lift_up.wrapping_add(50)
         } else {
             attack.lift_up
         };
-        vec![direction as i32, phase, kind, attack.push_aside, lift]
+        kind.arguments(direction, phase, attack.push_aside, lift).to_vec()
     }
 
     /// 4CA481…4CA568 由收到的状态参数写入受击序号和独立硬直时长。
@@ -784,20 +816,21 @@ impl DamageRuntime {
         let old_phase = previous.unwrap_or(DamagePhase::Impact);
         let old_kind = self.kind;
         let mut phase = DamagePhase::from_native(args[1]);
+        let kind = FallKind::from_native(args[2]);
         ensure!(
-            (0..=2).contains(&args[1]) && (0..=3).contains(&args[2]),
+            !matches!(phase, DamagePhase::Unrecognized(_)) && !matches!(kind, FallKind::Unrecognized(_)),
             "unsupported damage phase or kind"
         );
-        self.kind = args[2];
+        self.kind = kind;
         self.max_height = 0;
         self.impact_start_x = Some(position[0]);
         let landed = previous.is_some()
             && position[2] == 0
-            && (matches!(old_kind, 2 | 3) || args[1] > old_phase.native_code());
-        self.bounced = matches!(self.kind, 2 | 3) || (landed && self.bounced);
+            && (old_kind.bounces() || phase.native_code() > old_phase.native_code());
+        self.bounced = self.kind.bounces() || (landed && self.bounced);
         let mut speed;
         let mut distance;
-        if self.kind == 0 {
+        if self.kind == FallKind::Distance {
             speed = args[3];
             distance = args[4];
             if phase == DamagePhase::Motion && distance <= 0 && position[2] <= 0 {
@@ -805,8 +838,8 @@ impl DamageRuntime {
             }
         } else {
             let mut power = args[4];
-            if matches!(self.kind, 2 | 3) {
-                if previous.is_some() && old_phase.native_code() >= 2 {
+            if self.kind.bounces() {
+                if previous.is_some() && old_phase.reached(DamagePhase::Recovery) {
                     power /= 2;
                 }
                 self.saved_lift = power;
@@ -832,7 +865,7 @@ impl DamageRuntime {
             speed = speed.wrapping_neg();
         }
         speed /= 2;
-        if phase == DamagePhase::Motion && previous.is_some() && old_phase.native_code() >= 1 {
+        if phase == DamagePhase::Motion && previous.is_some() && old_phase.reached(DamagePhase::Motion) {
             distance /= 4;
         }
         if phase == DamagePhase::Recovery {
@@ -841,7 +874,7 @@ impl DamageRuntime {
         }
         self.horizontal_speed = self.varied(speed, 0.8, 1.2);
         distance = self.varied(distance, 0.9, 1.1);
-        let entry = if previous.is_some() && matches!(old_kind, 2 | 3) {
+        let entry = if previous.is_some() && old_kind.bounces() {
             DamagePhase::Motion
         } else {
             phase
@@ -861,23 +894,20 @@ impl DamageRuntime {
     }
     /// 6E6B96 要求状态四已结束强制下砸，不能在刚被投出时生成落地冲击波。
     pub(crate) fn landed_after_bounce(&self, phase: DamagePhase) -> bool {
-        self.bounced && phase == DamagePhase::Impact && !matches!(self.kind, 2 | 3)
+        self.bounced && phase == DamagePhase::Impact && !self.kind.bounces()
     }
 
     /// 4CC862…4CCB9C 着地后按阶段进入反弹、再浮空或恢复，保留受击水平速度的符号。
     pub(crate) fn landing_arguments(&self, phase: DamagePhase) -> Vec<i32> {
         if phase == DamagePhase::Motion {
-            vec![4, 2, 0, 0, 0]
-        } else if matches!(self.kind, 2 | 3) {
-            vec![
-                4,
-                0,
-                i32::from(self.kind != 2),
-                self.saved_push,
-                self.saved_lift,
-            ]
+            FallKind::Distance.recovery()
+        } else if self.kind.bounces() {
+            let kind = if self.kind == FallKind::BounceDistance { FallKind::Distance } else { FallKind::Power };
+            kind.impact(self.saved_push, self.saved_lift)
         } else {
-            vec![4, 1, 0, self.horizontal_speed, self.max_height / 5]
+            FallKind::Distance.arguments(
+                MovementDirection::Stopped, DamagePhase::Motion, self.horizontal_speed, self.max_height / 5,
+            ).to_vec()
         }
     }
 }

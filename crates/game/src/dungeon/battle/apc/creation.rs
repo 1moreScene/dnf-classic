@@ -1,4 +1,5 @@
 //! 543F23、544474 从当前按键流读取对象声明，沿用角色席位的实例号和创建消息。
+use crate::character::state::CastingStyle;
 use crate::global::object::{GetDirection, IsMyControlObject, getJob};
 use crate::global::status::IsValidActiveStatus;
 use super::*;
@@ -170,7 +171,7 @@ impl Apc {
         projectile: items::Projectile,
     ) -> Result<()> {
         let [index, level, ..] = projectile.values;
-        let (dx, dz, _) = if projectile.style == 0 {
+        let (dx, dz, _) = if CastingStyle::from_native(projectile.style) == CastingStyle::Normal {
             (0, 0, 0)
         } else {
             crate::jobs::common::throw_origin(getJob(&self.player.skill_environment))
@@ -180,7 +181,7 @@ impl Apc {
         let position = [
             x + if right { dx } else { -dx },
             y,
-            z + if projectile.style == 2 { 0 } else { dz },
+            z + if CastingStyle::from_native(projectile.style) == CastingStyle::Set { 0 } else { dz },
         ];
         self.create_object(
             pvf,
@@ -313,7 +314,7 @@ impl Battle {
                 }
                 if let Some(throw) = projectile {
                     let count=a.player.objects.instances.len();
-                    let casting=throw.style!=0;
+                    let casting=CastingStyle::from_native(throw.style) != CastingStyle::Normal;
                     a.projectile(pvf, net, now, throw)?;
                     if casting && let Some(o)=a.player.objects.instances.get(count) {
                         let identity=o.local_identity();
@@ -497,12 +498,12 @@ impl Battle {
     }
 
     /// 945CFC APC 必须属于当前发包人。职业角色和物件按同一个已解码的 1Ah 查找并交付。
-    pub fn receive_apc_object_effect(&mut self, sender:u16, body:&[u8],
-        h:dnf_protocol::peer::SkillEffectPacket<0>, data:&[u8], now:i32)->Result<Option<bool>> {
+    pub fn receive_apc_object_effect(&mut self, sender:u16,
+        body:dnf_protocol::peer::SkillEffectData<'_>, now:i32)->Result<Option<bool>> {
         if sender==self.roster.local {return Ok(None);}
         let Some(seat)=self.roster.members.iter().position(|id|*id==Some(sender)) else{return Ok(None)};
         for a in self.apcs.iter_mut().filter(|a|a.master==Some(sender)&&!a.acknowledged&&!a.unsummoning()) {
-            if let Some(accepted)=a.player.receive_object_effect(body,h,data,seat as u8,now,true)? {
+            if let Some(accepted)=a.player.receive_object_effect(body,seat as u8,now,true)? {
                 return Ok(Some(accepted));
             }
         }
@@ -613,7 +614,7 @@ impl Battle {
                     Some((id[0], Some(id[1]))),
                 )?;
             }
-            a.party.items.mastery_target=(throw.style!=0).then_some(id);
+            a.party.items.mastery_target=(CastingStyle::from_native(throw.style) != CastingStyle::Normal).then_some(id);
             a.party.items.take_projectile();
             return Ok(true);
         }

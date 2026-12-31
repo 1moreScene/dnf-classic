@@ -1,4 +1,5 @@
 //! 726BF6…7271D0。锁定在角色控制席执行，改装和旧机体的回收仍由 G 系公共对象负责。
+use crate::jobs::constants::job;
 use crate::global::effects::EndDrawCastGauge;
 use crate::global::skill::GetSkillLevel;
 use crate::character::movement_control::RateSource;
@@ -42,8 +43,11 @@ use dnf_protocol::peer::StationaryObjectPacket;
 use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 type Id = [u16; 2];
-pub(in crate::jobs) const MECHANIC: u8 = 3;
-pub(in crate::jobs) const G0: i32 = 96;
+pub(crate) use crate::jobs::constants::at_gunner::G0;
+
+/// 角色状态 43 仅发送起手与组装，锁定由组装时钟推进。
+pub(in crate::jobs) const CAST: i32 = 0;
+const ASSEMBLE: i32 = 1;
 const LOCK: [&str; 2] = [
     "character/gunner/effect/animation/g0/lockon1.ani",
     "character/gunner/effect/animation/g0/lockon2.ani",
@@ -86,7 +90,7 @@ pub(crate) fn g0_overlay(elapsed: i32) -> Option<(i16, [u8; 4])> {
 impl Actions {
     /// 726C34 无此职业输入返回 None，女机械师未设置主件仍需保留缺少机体的按键反馈。
     pub(in crate::jobs) fn g0_input_enabled(&self, r: &CharacterRuntime, w: &ObjectWorld) -> Option<bool> {
-        (self.at_mechanic.is_some() && getGrowType(&r.attributes) == MECHANIC)
+        (self.at_mechanic.is_some() && getGrowType(&r.attributes) == job::gunner::MECHANIC)
             .then(|| self.can_start_g0(r, w))
     }
 
@@ -100,7 +104,7 @@ impl Actions {
     ) -> Result<()> {
         if self.at_mechanic.is_some()
             && request.state == state()
-            && request.arguments == [1]
+            && request.arguments == [ASSEMBLE]
             && IsMyControlObject(r)
         {
             self.assemble_gseries(r, env, w)?;
@@ -305,7 +309,7 @@ impl AtMechanic {
     }
     /// 71397A 先检查本次施法阶段，重发 05 不能多次清空 79 的冷却或再次收拢。
     pub(crate) fn accepts(&self, args: &[i32]) -> bool {
-        matches!((&self.stage, args), (Stage::Idle, [0]) | (Stage::Cast, [1]))
+        matches!((&self.stage, args), (Stage::Idle, [CAST]) | (Stage::Cast, [ASSEMBLE]))
     }
     /// 只有锁定阶段需要本帧敌方图像的几何信息。
     pub(crate) fn aiming(&self) -> bool {
@@ -340,7 +344,7 @@ impl AtMechanic {
             }
             return Ok(false);
         }
-        basic::request_matched_skill(input, queue, G0, state(), &[0])
+        basic::request_matched_skill(input, queue, G0, state(), &[CAST])
     }
     /// 71397A…713C17 的施法段与锁定段。原施法倍率和读条复用召唤动作公共入口。
     pub(crate) fn enter(
@@ -351,19 +355,19 @@ impl AtMechanic {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         ensure!(
-            crate::global::object::getJob(env) == i32::from(crate::jobs::BasicJob::AtGunner.native_code())
-                && crate::global::object::getGrowType(&r.attributes) == MECHANIC
+            crate::global::object::getJob(env) == job::AT_GUNNER
+                && crate::global::object::getGrowType(&r.attributes) == job::gunner::MECHANIC
                 && !r.hp.dead
                 && GetSkillLevel(&r.skills, G0) > 0,
             "invalid G0 owner"
         );
         match e.arguments.as_slice() {
-            [0] if matches!(self.stage, Stage::Idle) => {
+            [CAST] if matches!(self.stage, Stage::Idle) => {
                 Ordnance::begin(r, env, e, G0, 62)?;
                 self.stage = Stage::Cast;
                 self.locks.clear();
             }
-            [1] if matches!(self.stage, Stage::Cast) => {
+            [ASSEMBLE] if matches!(self.stage, Stage::Cast) => {
                 basic::begin_extra(r, 63, None)?;
                 CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
                 basic::directions(r, [Direction::Stopped; 2])?;
@@ -455,7 +459,7 @@ impl AtMechanic {
                     .motion_snapshot()
                     .is_some_and(|s| s.finished) =>
             {
-                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 0, true);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![ASSEMBLE], 0, true);
             }
             Stage::Preparing if age >= G0_ASSEMBLE_MS => {
                 let cursor = Cursor::new(r, m, map, age)?;

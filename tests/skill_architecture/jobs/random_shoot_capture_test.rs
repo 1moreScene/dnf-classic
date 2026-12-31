@@ -225,12 +225,13 @@ fn random_shoot_free_recording() -> Result<()> {
 /// 用正式发射器构造原包，在抽样边界及同席编号之外逐项篡改单一字段，确保校验不会掩盖坏包。
 #[test]
 fn random_shoot_capture_rejects_wrong_emission() -> Result<()> {
-    use crate::jobs::BasicJob;
+    /// 旧版和当前源码共同使用男、女神枪手两份输入，顺序按职业表固定。
+    const GUNNERS: [u8; 2] = [2, 5];
     let archive = archive()?;
-    for job in [BasicJob::Gunner, BasicJob::AtGunner] {
+    for job in GUNNERS {
         let mut p = actor(
             &archive,
-            job.native_code(),
+            job,
             GunnerWeapon::AutomaticPistol.index(),
             1,
             false,

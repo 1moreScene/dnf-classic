@@ -1,4 +1,9 @@
 //! CNEnhancedMagicMissile的原始载荷及状态三数值；构造、选敌、运动和图形消费共用同一实例。
+
+const ENHANCED_START: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const ENHANCED_FLIGHT: u8 = 3;
+
+use crate::character::active_status::ActiveStatus;
 use crate::global::animation::{IsEnd, ProcAnimation, SetfRotateAngle};
 use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackPower};
 use crate::global::motion::GetUniformVelocity;
@@ -19,7 +24,7 @@ impl EnhancedParameters {
         let mut percentages=[0;10];for n in &mut percentages {*n=i32::from(r.u16()?);}
         let stone=if data.len()>39 {
             let probability=f32::from_bits(r.u32()?);ensure!(probability.is_finite(),"invalid enhanced missile probability");
-            Some(AttackActiveStatus{status:6,probability,level:i32::from(r.u8()?),duration:r.u32()? as i32,parameters:vec![r.u32()? as i32]})
+            Some(AttackActiveStatus{status: ActiveStatus::Lightning as i32,probability,level:i32::from(r.u8()?),duration:r.u32()? as i32,parameters:vec![r.u32()? as i32]})
         }else {None};r.finish()?;
         Ok(Self{percent,fixed,maximum,limits,percentages,stone})
     }
@@ -96,17 +101,17 @@ impl PassiveObject {
         let factory::Class::EnhancedMagicMissile(definition)=&self.definition.class else{return Ok(())};
         let definition=definition.clone();let grade=usize::try_from(self.level)?;ensure!(grade<3,"invalid enhanced grade");
         let position=self.position();let now=self.motion.spawn.at;
-        self.mage_enhanced=Some(Enhanced{parameters:None,base:None,grade,phase:2,started:now,first:true,count:0,target:None,
+        self.mage_enhanced=Some(Enhanced{parameters:None,base:None,grade,phase:ENHANCED_START,started:now,first:true,count:0,target:None,
             origin:position,destination:position,goal:position,duration:0,hit:false,after_contact:None,visited:Default::default(),heading:None,tail:Default::default()});
         let clips=&definition.familiar[grade];let body=clips[0].as_ref().context("missing Familiar body")?;
         self.install_motion(body.path.clone(),Some(body.clip.clone()),now)?;
         for clip in clips[1..].iter().flatten() {let mut layer=clip.start(now,0.)?;if layer.layer==4{layer.clock.set_flip_type(3);}self.attached.push(layer);}
-        self.received_state=Some(2);Ok(())
+        self.received_state=Some(ENHANCED_START);Ok(())
     }
     /// 68DC20不再向来源重新取固定伤害；原生产者已经完成技能及亲和修正，双方只消费相同载荷。
     pub(in crate::passive_object) fn install_enhanced(&mut self,data:&[u8])->Result<()> {
         let parameters=EnhancedParameters::read(data)?;let attack=self.attack.as_mut().context("missing EnhancedMagicMissile ATK")?;
-        if let Some(stone)=&parameters.stone && let Some(slot)=attack.active_status.iter_mut().find(|s|s.status==18) {*slot=stone.clone();}
+        if let Some(stone)=&parameters.stone && let Some(slot)=attack.first_empty_status() {*slot=stone.clone();}
         let s=self.mage_enhanced.as_mut().context("missing EnhancedMagicMissile instance")?;
         s.base=Some(attack.clone());s.parameters=Some(parameters);Ok(())
     }
@@ -131,7 +136,7 @@ impl PassiveObject {
             let mut shape=crate::character::action_effects::CNDrawTail::distance_records((0..count as usize).map(|i|(i,9)).collect(),false);
             shape.advance(s.origin);*storage=Some(EnhancedTail{shape,frames});
         }
-        if s.phase != 3 {
+        if s.phase != ENHANCED_FLIGHT {
             return Ok(());
         }
         let tail = storage.as_mut().unwrap();
@@ -218,27 +223,27 @@ impl PassiveObject {
     }
     /// 68D100状态三完成跳数自增、首末坐标、目标引用和每跳ATK；远端只消费同一向量。
     pub(in crate::passive_object) fn enhanced_state(&mut self,state:u8,args:&[i32],now:i32)->Result<()> {
-        ensure!(state==3 && matches!(args.len(),3|4),"invalid enhanced state arguments");
+        ensure!(state==ENHANCED_FLIGHT && matches!(args.len(),3|4),"invalid enhanced state arguments");
         let factory::Class::EnhancedMagicMissile(definition)=&self.definition.class else{anyhow::bail!("not EnhancedMagicMissile")};
         let definition=definition.clone();let current=self.position();
         let target=args.get(3).and_then(|id|{let bits=*id as u32;let id=[(bits>>16) as u16,bits as u16];
             self.native_targets.iter().find(|t|t.candidate.network==Some(id)).map(|t|t.candidate.key)});
         let s=self.mage_enhanced.as_mut().context("missing enhanced instance")?;
-        s.origin=if s.phase==3 {s.goal}else{current};s.destination=args[..3].try_into()?;s.goal=s.destination;
-        s.duration=duration(s.origin,s.destination,definition.velocity)?;s.started=now;s.phase=3;s.hit=false;s.count=s.count.wrapping_add(1);s.target=target;
+        s.origin=if s.phase==ENHANCED_FLIGHT {s.goal}else{current};s.destination=args[..3].try_into()?;s.goal=s.destination;
+        s.duration=duration(s.origin,s.destination,definition.velocity)?;s.started=now;s.phase=ENHANCED_FLIGHT;s.hit=false;s.count=s.count.wrapping_add(1);s.target=target;
         let parameters=s.parameters.as_mut().context("missing enhanced parameters")?;
         if args.len()==3 && s.count==1 {parameters.maximum=1;}
         if let Some(key)=target {s.visited.retain(|old|*old!=key);s.visited.push_back(key);}
         self.attack=Some(parameters.attack(s.count,s.base.as_ref().context("missing enhanced base ATK")?)?);
         if let Some(tail)=s.tail.borrow_mut().as_mut() {tail.shape.advance(s.origin);}
-        self.history.reset_for_attack();self.enhanced_heading(now)?;self.received_state=Some(3);self.class_sound("ARCTICF_MCIRCLE");Ok(())
+        self.history.reset_for_attack();self.enhanced_heading(now)?;self.received_state=Some(ENHANCED_FLIGHT);self.class_sound("ARCTICF_MCIRCLE");Ok(())
     }
     /// 原+2A0控制端先提交状态三，再由同一实例进入状态，05及随后的13保留先后次序。
     fn request_enhanced_state(&mut self,args:Vec<i32>,now:i32)->Result<()> {
         if let Some([network_id,object_id])=self.peer_id {
-            self.messages.push(dnf_protocol::peer::ObjectMessage::State(SetStatePacket{network_id,object_id,state:3,arguments:args.clone()}).message()?);
+            self.messages.push(dnf_protocol::peer::ObjectMessage::State(SetStatePacket{network_id,object_id,state:ENHANCED_FLIGHT,arguments:args.clone()}).message()?);
         }
-        self.enhanced_state(3,&args,now)
+        self.enhanced_state(ENHANCED_FLIGHT,&args,now)
     }
     /// 68E780按不变时长插值三轴，目标移动超出原追踪半径才断开；命中和下一跳分别受控制端门约束。
     pub(in crate::passive_object) fn advance_enhanced(&mut self,now:i32,effects:&mut Vec<WorldAnimation>)->Result<()> {
@@ -256,7 +261,7 @@ impl PassiveObject {
         if self.pending_contact {return Ok(());}
         let factory::Class::EnhancedMagicMissile(definition)=&self.definition.class else{return Ok(())};let definition=definition.clone();
         let controls=!self.remote || self.peer_id.is_none();let s=self.mage_enhanced.as_mut().unwrap();
-        if s.phase==2 {
+        if s.phase==ENHANCED_START {
             if std::mem::take(&mut s.first) && s.grade==2 {
                 let reference=self.peer_id.map(|id|GraphicReference{object:GraphicObject::Network(id),before:false});
                 effects.push(definition.great.referenced(now,self.position(),self.motion.right,reference)?);
@@ -334,17 +339,17 @@ impl PassiveObject {
 impl PassiveObject {
     /// 68E780 只接受状态三中已确认的目标。
     pub(in crate::passive_object) fn enhanced_accepts_contact(&self, target: Key) -> bool {
-        self.mage_enhanced.as_ref().is_none_or(|s| s.phase == 3 && s.target == Some(target))
+        self.mage_enhanced.as_ref().is_none_or(|s| s.phase == ENHANCED_FLIGHT && s.target == Some(target))
     }
     /// 原68D100只接受状态三及三坐标/附完整身份两种向量，05公共入口按实例能力放行。
     pub(crate) fn accepts_enhanced_state(&self,state:u8,arguments:&[i32])->bool {
-        self.mage_enhanced.is_some() && state==3 && matches!(arguments.len(),3|4)
+        self.mage_enhanced.is_some() && state==ENHANCED_FLIGHT && matches!(arguments.len(),3|4)
     }
     /// 原虚接口+A4的68CC40在飞行期返回起点与当前终点的较大Y，尾迹随同一节点排序。
     pub fn drawing_y(&self) -> i32 {
         self.mage_enhanced
             .as_ref()
-            .filter(|s| s.phase == 3)
+            .filter(|s| s.phase == ENHANCED_FLIGHT)
             .map_or_else(|| GetYPos(self), |s| s.origin[1].max(s.goal[1]))
     }
 }

@@ -112,6 +112,9 @@ fn actor_command(
 /// 角色本体使用实际身份、生命和队伍；快照中的旧位置不能覆盖当前物理实例。
 pub(super) fn character(p: &PlayerCharacter, kind: Kind, team: u16) -> Option<NativeTarget> {
     let r = &p.runtime;
+    if !r.on_field() {
+        return None;
+    }
     let id = r.network_identity?;
     Some(NativeTarget {
         candidate: Candidate {
@@ -135,7 +138,7 @@ pub(super) fn character(p: &PlayerCharacter, kind: Kind, team: u16) -> Option<Na
         state: GetState(&r.action).native_code(),
         height: r.height,
         sleeping: IsValidActiveStatus(r, ActiveStatus::Sleep),
-        grabbable: crate::character::grab::Grab::eligible(r),
+        grabbable: r.scene_allows_hit() && crate::character::grab::Grab::eligible(r),
     })
 }
 
@@ -547,6 +550,17 @@ impl Battle {
         actor: &mut PlayerCharacter,
         map: &CNRDMap,
     ) -> Result<Option<bool>> {
+        self.receive_native_state_for(sender, p, std::iter::once(actor), map)
+    }
+
+    /// 05h 强制状态的许可只与发出席和物件声明有关，确认一次后再按双标识取实际受体。
+    pub fn receive_native_state_for<'a>(
+        &'a mut self,
+        sender: u16,
+        p: &SetStatePacket,
+        actors: impl Iterator<Item = &'a mut PlayerCharacter>,
+        map: &CNRDMap,
+    ) -> Result<Option<bool>> {
         let Some(seat) = self.roster.members.iter().position(|a| *a == Some(sender)) else {
             return Ok(Some(false));
         };
@@ -559,28 +573,14 @@ impl Battle {
             return Ok(None);
         }
         let id = [p.network_id, p.object_id];
-        if actor.runtime.network_identity == Some(id) {
+        let mut actors = actors;
+        let actor = actors.find(|a| a.runtime.network_identity == Some(id)).or_else(|| {
+            self.apcs.iter_mut().find(|a| a.identity() == id && !a.acknowledged)
+                .map(|a| &mut a.player)
+        });
+        if let Some(actor) = actor {
             actor_command(
                 actor,
-                NativeTargetAction::State {
-                    state: p.state,
-                    arguments: p.arguments.clone(),
-                    priority: 3,
-                    force: true,
-                    diagnostic: 0,
-                    submit: true,
-                },
-                map,
-            )?;
-            return Ok(Some(true));
-        }
-        if let Some(a) = self
-            .apcs
-            .iter_mut()
-            .find(|a| a.identity() == id && !a.acknowledged)
-        {
-            actor_command(
-                &mut a.player,
                 NativeTargetAction::State {
                     state: p.state,
                     arguments: p.arguments.clone(),
@@ -748,7 +748,7 @@ impl Battle {
         let actors=std::iter::once(player).chain(others.iter().copied()).chain(self.apcs.iter().map(|a|&a.player));
         if actors.clone().any(|p|p.objects.needs_hold_feet()) {
             for p in actors {
-                if let Some(id)=p.runtime.network_identity {feet.push((id,p.runtime.collision_footprint(),p.runtime.floating_height));}
+                if p.runtime.on_field() && let Some(id)=p.runtime.network_identity {feet.push((id,p.runtime.collision_footprint(),p.runtime.floating_height));}
             }
             feet.extend(self.monsters.iter().filter(|m|!m.acknowledged).map(|m|(m.identity(),m.footprint(),m.data.floating_height)));
         }

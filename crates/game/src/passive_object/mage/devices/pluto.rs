@@ -50,13 +50,13 @@ impl PassiveObject {
         now: i32,
         elapsed: i32,
     ) -> Result<()> {
-        if s.phase == 3 {
+        if s.phase == FUSION_OPERATING {
             if !s.warning && elapsed >= s.duration - 1000 {
                 self.class_sound("FCRAFT_PLUTO_PUNCH_READY");
                 s.warning = true;
             }
             if elapsed >= s.duration {
-                s.phase = 4;
+                s.phase = PLUTO_PUNCH;
                 s.start = now;
                 self.machine_motion(
                     d,
@@ -72,7 +72,7 @@ impl PassiveObject {
                 self.sound_offset_x = 300;
                 self.attack_enabled = true;
             }
-        } else if s.phase == 4 {
+        } else if s.phase == PLUTO_PUNCH {
             self.attached
                 .retain(|a| !a.clock.detach_on_finish || !IsEnd(&a.clock));
             if !s.signalled
@@ -99,7 +99,7 @@ impl PassiveObject {
         let Some(mut s) = self.mage_device.take() else {
             return Ok(());
         };
-        let result = if matches!(s.phase, 2 | 3) {
+        let result = if matches!(s.phase, DEVICE_START | FUSION_OPERATING) {
             self.pluto_exit(&mut s, now)
         } else {
             Ok(())
@@ -110,7 +110,7 @@ impl PassiveObject {
 
     /// 69F06E…69F1B4 三份 +884 先由 +28 写世界坐标，再经 520160 放入场景；声音和震屏只执行一次。
     fn pluto_exit(&mut self, s: &mut Device, now: i32) -> Result<()> {
-        s.phase = 5;
+        s.phase = PLUTO_END;
         s.start = now;
         self.attack_enabled = false;
         self.install_motion(String::new(), None, now)?;

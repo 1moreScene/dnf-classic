@@ -244,7 +244,7 @@ impl PassiveObject {
             return false;
         }
         if self.shadow.is_some() { return self.shadow_contact(p); }
-        if self.multiple_contacts.is_some() || self.definition.index == 22252 || self.additional.napalm.is_some() {
+        if self.multiple_contacts.is_some() || self.definition.index == super::mechanic_gseries::DRONE || self.additional.napalm.is_some() {
             let key = crate::combat::hit_history::HitHistory::party_target(p.target);
             return self.attack_enabled
                 && self
@@ -298,11 +298,11 @@ impl PassiveObject {
     /// 直接调用和普通 ANI 判交只允许一种来源。
     pub fn native_contact_only(&self) -> bool {
         self.shadow.is_some() ||
-        self.additional.napalm.is_some() || self.definition.index == 22252 || self.mage_enhanced.is_some()
+        self.additional.napalm.is_some() || self.definition.index == super::mechanic_gseries::DRONE || self.mage_enhanced.is_some()
             || self
                 .mage_chaser
                 .as_ref()
-                .is_some_and(|s| s.phase != 4 || !s.bomb)
+                .is_some_and(|s| s.phase != super::CNChaser::HIT || !s.bomb)
             || self.exclusive_contact()
     }
 

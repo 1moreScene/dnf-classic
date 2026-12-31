@@ -68,7 +68,7 @@ fn main() -> Result<()> {
                 if !archives.contains_key(&archive) { archives.insert(archive.clone(),dnf_pvf::Archive::open(&archive,&Default::default())?); }
                 let mut character=SwordmanCharacter::load_initial(&archives[&archive],position,0,0)?;
                 let actor=&mut character.runtime;
-                actor.action.state=old_state;actor.action.damage_phase=old_phase;actor.damage.kind=old_kind;
+                actor.action.state=old_state;actor.action.damage_phase=old_phase;actor.damage.kind=dnf_game::character::damage::FallKind::from_native(old_kind);
                 actor.action.damage_state_tracking=tracking;actor.action.damage_state_marked=marked;
                 actor.action.current_attack_skill=current_attack_skill.unwrap_or(-1);
                 actor.action.down_damage_total=123;actor.action.damage_state_started_ms=456;
@@ -76,7 +76,7 @@ fn main() -> Result<()> {
                 actor.resources.outputs.clear();
                 actor.damage.random.borrow_mut().seed=seed;actor.damage.clock=||0;
                 actor.enter_common_action(request)?;
-                json!({"state":actor.action.state.native_code(),"phase":actor.action.damage_phase.native_code(),"kind":actor.damage.kind,
+                json!({"state":actor.action.state.native_code(),"phase":actor.action.damage_phase.native_code(),"kind":actor.damage.kind.native_code(),
                     "speed":actor.damage.horizontal_speed,"saved_lift":actor.damage.saved_lift,"saved_push":actor.damage.saved_push,"facing":actor.resources.facing,
                     "duration_ms":actor.damage.knockback_duration_ms,"velocity":actor.physics.axes.map(|a|a.velocity),"acceleration":actor.physics.axes.map(|a|a.acceleration),
                     "remaining":actor.physics.axes.map(|a|a.acceleration_remaining_ms),"seed":actor.damage.random.borrow().seed,

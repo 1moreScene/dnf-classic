@@ -336,7 +336,9 @@ fn derived_data(a: &Archive) -> Result<Value> {
 fn explosion_data(a: &Archive) -> Result<Value> {
     let def = Arc::new(ObjectDefinition::load(a, 23016)?);
     let mut out = vec![];
-    for status in [9, 4, 2, 18] {
+    use dnf_game::character::active_status::ActiveStatus::{Burn, Curse, Poison};
+    for kind in [Some(Burn), Some(Curse), Some(Poison), None] {
+        let status = kind.map_or(dnf_pvf::active_status::NONE as u8, |s| s as u8);
         let mut world = ObjectWorld::default();
         world.create(def.clone(), [0.; 3], true, 0)?;
         let obj = &mut world.instances[0];
@@ -346,14 +348,14 @@ fn explosion_data(a: &Archive) -> Result<Value> {
         let mut bytes = vec![75, 0, 246, 255, status];
         bytes.extend(25.5f32.to_le_bytes());
         bytes.extend(3.75f32.to_le_bytes());
-        if status != 18 {
+        if kind.is_some() {
             bytes.extend(2000i32.to_le_bytes());
             bytes.extend(77i32.to_le_bytes());
-            if status == 9 {
+            if kind == Some(Burn) {
                 bytes.extend((-3i32).to_le_bytes());
                 bytes.push(205);
                 bytes.extend(91i32.to_le_bytes());
-            } else if status == 4 {
+            } else if kind == Some(Curse) {
                 bytes.extend(22i32.to_le_bytes());
             }
         }

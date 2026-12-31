@@ -1,4 +1,5 @@
 //! CNMage 共用的亲和、实验档位和糖果附加。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
@@ -17,7 +18,7 @@ use dnf_pvf::Archive;
 
 pub(crate) mod broom;
 /// 糖果库存和 1Ah 通知共用 SKL 的技能号。
-pub(in crate::jobs) const CANDY_SKILL: i32 = 97;
+pub(in crate::jobs) use crate::jobs::constants::mage::CANDY_SKILL;
 pub(crate) mod devices;
 pub(crate) mod potions;
 #[cfg(test)]
@@ -38,9 +39,9 @@ pub(super) fn cool_time_rate(
     m: &mut SkillModifierChain,
 ) -> Option<i32> {
     let (passive, column) = match id {
-        28 => (88, 3),
-        43 if GetSkillLevel(&r.skills, 93) > 0 => (88, 5),
-        95 => (85, 7),
+        skill_id::DISPEL => (skill_id::FRIENDLY_JOL, 3),
+        skill_id::PROVOCATION_DOLL if GetSkillLevel(&r.skills, skill_id::IMPROVED_SHURURU) > 0 => (skill_id::FRIENDLY_JOL, 5),
+        skill_id::TRANSFORM_FLAPPER => (skill_id::FRIENDLY_BLACK_CAT, 7),
         _ => return None,
     };
     let s = GetSkill(&r.skills, passive).filter(|s| s.level > 0)?;
@@ -64,7 +65,17 @@ fn experiment_with(
     mut draw: impl FnMut(&mut CharacterRuntime) -> i32,
 ) -> Result<i32> {
     ensure!(r.controlling, "experiment requires controller");
-    let column = [100, 95, 93, 99, 101, 103, 106, 104, 105]
+    let column = [
+        skill_id::ENHANCED_MAGIC_MISSILE,
+        skill_id::TRANSFORM_FLAPPER,
+        skill_id::IMPROVED_SHURURU,
+        skill_id::ACID_CLOUD_SKILL,
+        skill_id::LAVA_POTION,
+        skill_id::ANTI_GRAVITY_STARTER,
+        skill_id::HEATING_FURNACE,
+        skill_id::MEGA_DRILL,
+        skill_id::FLUORE_COLLIDER,
+    ]
         .iter()
         .position(|&s| s == id)
         .context("invalid experiment skill")? as i32;
@@ -86,10 +97,10 @@ fn experiment_with(
         }
     }
     let roll = draw(r);
-    let Some(s) = GetSkill(&r.skills, 110).filter(|s| s.level > 0) else {
+    let Some(s) = GetSkill(&r.skills, skill_id::SUCCESS_PREMONITION).filter(|s| s.level > 0) else {
         return Ok(super::spells::grade_from_draw(success, great, roll));
     };
-    if r.common_skills.effect_clock(110, now).is_some() {
+    if r.common_skills.effect_clock(skill_id::SUCCESS_PREMONITION, now).is_some() {
         success = success.wrapping_add(GetLevelData(s, 1, s.level, Some(m)));
         great = great.wrapping_add(GetLevelData(s, 2, s.level, Some(m)));
     }
@@ -97,8 +108,8 @@ fn experiment_with(
     if grade != 0 {
         let chance = GetLevelData(s, 0, s.level, Some(m));
         if draw(r) < chance {
-            let duration = GetIntData(&r.skills.skills[&110], column, Some(m));
-            r.common_skills.timed_changes(110, now, duration, vec![]);
+            let duration = GetIntData(&r.skills.skills[&skill_id::SUCCESS_PREMONITION], column, Some(m));
+            r.common_skills.timed_changes(skill_id::SUCCESS_PREMONITION, now, duration, vec![]);
         }
     }
     Ok(grade)
@@ -127,12 +138,12 @@ pub(in crate::jobs) fn receive_candy(r: &mut CharacterRuntime, p: SkillEffectPac
 impl PlayerCharacter {
     /// 72DFD0..72E01E 仅使用控制角色的第零槽和图标六。
     pub fn candy_gauge(&self) -> Option<crate::jobs::common::CountedGauge> {
-        self.mage.as_ref()?;
+        self.profession.mage()?;
         let r = &self.runtime;
         if !IsMyControlObject(r) {
             return None;
         }
-        r.common_skills.counted_gauge(97, 0, 6, r.resources.now_ms)
+        r.common_skills.counted_gauge(skill_id::CANDY_SKILL, 0, 6, r.resources.now_ms)
     }
 }
 
@@ -230,7 +241,7 @@ impl Candy {
         let first = self.first.context("missing candy animation")?;
         let layers = &mut fx.animations[first..first + 5];
         let now = r.resources.now_ms;
-        let Some((age, duration, stock)) = r.common_skills.stock_clock(97, now) else {
+        let Some((age, duration, stock)) = r.common_skills.stock_clock(skill_id::CANDY_SKILL, now) else {
             for e in layers {
                 e.attached = false;
             }

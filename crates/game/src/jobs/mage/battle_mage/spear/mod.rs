@@ -1,4 +1,11 @@
 //! 745021 的煌龙偃月。刺中与未命中在第十一帧分开，独立炫纹只负责显示，爆炸由物件命中。
+
+pub(super) const THRUST: i32 = 0;
+pub(super) const CHASERS: i32 = 1;
+pub(super) const FINISH: i32 = 2;
+
+use crate::jobs::constants::mage::{self as skill_id, DRAGON_SPEAR};
+
 use crate::global::animation::{
     CurrentAnimationProc, GetAnimationFrameIndex, GetCurrentFrameIndex, IsEnd, ProcAnimation,
 };
@@ -56,7 +63,7 @@ impl Resources {
 impl Spear {
     /// 枪击阶段只在第一段登记新的附着目标。
     pub(super) fn trying(&self) -> bool {
-        self.stage == Some(0)
+        self.stage == Some(THRUST)
     }
     /// 7450DC 的三组附层与 7453BA 的两份炫纹模板。切到命中阶段时再按实际数量扩充。
     pub(super) fn load(
@@ -65,7 +72,7 @@ impl Spear {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if !learned(r, 69) || self.data.is_some() {
+        if !learned(r, skill_id::DRAGON_SPEAR) || self.data.is_some() {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -112,7 +119,7 @@ impl Spear {
     }
     /// 737015 确认攻击段已接触的活动目标，5D7ED0 的独立偏移只抽取一次。
     pub(in crate::jobs) fn bind(&mut self, r: &mut CharacterRuntime, key: u32) {
-        if self.stage == Some(0) {
+        if self.stage == Some(THRUST) {
             self.targets
                 .entry(key)
                 .or_insert_with(|| (r.damage.random_value() % 30) as i32 - 15);
@@ -143,7 +150,7 @@ impl Spear {
     }
     /// 737048 先记录命中的每一个活动对象，随后才检查其是否可抓取。
     pub(super) fn contact(&mut self, target: Option<[u16; 2]>, position: [i32; 3]) {
-        if self.stage == Some(0) {
+        if self.stage == Some(THRUST) {
             self.contacts.push((target, position[0]));
         }
     }
@@ -190,29 +197,29 @@ impl Spear {
             anyhow::bail!("bad DragonSpear stage")
         };
         ensure!(
-            learned(r, 69)
+            learned(r, skill_id::DRAGON_SPEAR)
                 && matches!(
                     (self.stage, stage),
-                    (None, 0) | (Some(0), 1 | 2) | (Some(1), 2)
+                    (None, THRUST) | (Some(THRUST), CHASERS | FINISH) | (Some(CHASERS), FINISH)
                 ),
             "invalid DragonSpear transition"
         );
         let data = self.data.as_ref().context("missing DragonSpear")?;
         let now = r.resources.now_ms;
-        basic::begin_extra(r, 17, (stage == 0).then_some(data.attack))?;
-        super::super::melee::Melee::stop(r, 2, speed(r, 69, m))?;
-        let s = &r.skills.skills[&69];
-        if stage == 0 {
+        basic::begin_extra(r, 17, (stage == THRUST).then_some(data.attack))?;
+        super::super::melee::Melee::stop(r, 2, speed(r, DRAGON_SPEAR, m))?;
+        let s = &r.skills.skills[&DRAGON_SPEAR];
+        if stage == THRUST {
             SetCurrentAttackBonusRate(
                 &mut r.resources.motions.attack,
                 GetAttackBonusRate(s, 0, Some(m)) - 100,
             );
         }
-        if stage != 0 {
+        if stage != THRUST {
             e.reset_body_motion = false;
         }
         basic::finish_motion(r, e)?;
-        if stage != 0 {
+        if stage != THRUST {
             r.resources.motions.seek_frame(11, now)?;
             CurrentAnimationProc(&mut r.resources.motions, now)?;
         }
@@ -220,15 +227,15 @@ impl Spear {
             fx.animations[i].attached = false;
         }
         for &i in &data.layers[match stage {
-            0 => 0..3,
-            1 => 3..6,
+            THRUST => 0..3,
+            CHASERS => 3..6,
             _ => 6..8,
         }] {
             show(r, fx, i)?;
         }
         self.stage = Some(stage);
         match stage {
-            0 => {
+            THRUST => {
                 impacts.clear();
                 self.distance = None;
                 self.contacts.clear();
@@ -237,9 +244,9 @@ impl Spear {
                 r.resources.play("YELLOWD_CHARGE");
                 r.resources.play("WZ_YELLOWD_01");
             }
-            1 => {
+            CHASERS => {
                 let x = self.farthest(r, scene);
-                let n = usize::try_from(GetIntData(&r.skills.skills[&69], 0, Some(m)))?;
+                let n = usize::try_from(GetIntData(&r.skills.skills[&DRAGON_SPEAR], 0, Some(m)))?;
                 ensure!(n > 0, "invalid DragonSpear count");
                 let data = self.data.as_mut().context("missing DragonSpear")?;
                 data.prepare_chasers(fx, n);
@@ -302,17 +309,17 @@ impl Spear {
         let t = GetObjectTime(r);
         let state = GetState(&r.action);
         match stage {
-            0 => {
+            THRUST => {
                 if GetCurrentFrameIndex(&body) >= 7 && !self.sounded {
                     r.resources.play("YELLOWD_ATK");
                     r.resources.play("WZ_YELLOWD_02");
                     self.sounded = true;
                 }
                 if GetCurrentFrameIndex(&body) >= 11 {
-                    phase(r, state, vec![if self.contacts.is_empty() { 2 } else { 1 }]);
+                    phase(r, state, vec![if self.contacts.is_empty() { FINISH } else { CHASERS }]);
                 }
             }
-            1 => {
+            CHASERS => {
                 let count = self.orbs.len();
                 for orb in &self.orbs[self.exploded.min(count)..] {
                     for (j, &slot) in orb.slots.iter().enumerate() {
@@ -340,7 +347,7 @@ impl Spear {
                 let last = self.exploded == count;
                 if self.exploded > count {
                     if t.wrapping_sub(self.last) >= data.last_delay {
-                        phase(r, state, vec![2]);
+                        phase(r, state, vec![FINISH]);
                     }
                 } else if if last {
                     t.wrapping_sub(self.last) >= data.final_delay
@@ -374,7 +381,7 @@ impl Spear {
                     let shake = if last {
                         Some([8, 500])
                     } else {
-                        r.skills.skills[&69].shake_screen(-1)
+                        r.skills.skills[&DRAGON_SPEAR].shake_screen(-1)
                     };
                     if let Some(v) = shake {
                         w.outputs.push((

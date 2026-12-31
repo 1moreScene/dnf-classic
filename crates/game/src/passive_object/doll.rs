@@ -58,7 +58,7 @@ impl PassiveObject {
     pub(super) fn install_doll_parameters(&mut self,source:&CharacterRuntime,_modifier:&mut SkillModifierChain,data:&[u8])->Result<()> {
         ensure!(data.len()==1 && data[0]<=3,"invalid ProvocationDollCreater data");
         if data[0]!=3 {
-            ensure!(source.skills.skills.get(&93).is_some_and(|s|s.level>0),"missing improved doll");
+            ensure!(source.skills.skills.get(&crate::jobs::constants::mage::IMPROVED_SHURURU).is_some_and(|s|s.level>0),"missing improved doll");
             let super::factory::Class::ProvocationDollCreater(layers)=&self.definition.class else{unreachable!()};
             let index=usize::from(data[0])*2;
             let [body,light]=layers.get(index..index+2).context("missing pumpkin pair")? else{unreachable!()};

@@ -1,4 +1,7 @@
 //! 737A50、7510E4、75156C、751636。角色持有开关、施法层和来源信息，战斗场景决定目标。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::mage::{self as skill_id, SACRIFICE_SPIRIT_ATTACK_FIRE};
+
 use crate::global::animation::{CreateAnimation, GetCurrentFrameIndex, ProcAnimation, Rewind};
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
@@ -80,7 +83,7 @@ impl Support {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let learned = |id| GetSkillLevel(&r.skills, id) > 0;
-        if learned(30) && self.whistle.is_none() {
+        if learned(skill_id::FOLLOW) && self.whistle.is_none() {
             self.whistle = Some(EffectClip::load(
                 pvf,
                 "character/mage/effect/animation/followmecast.ani",
@@ -91,7 +94,7 @@ impl Support {
                 EffectClip::load(pvf, "character/mage/effect/animation/followmeflag3.ani")?,
             ]);
         }
-        if learned(81) && self.frenzy_layers.is_none() {
+        if learned(skill_id::SUMMON_MONSTER_RECKLESS) && self.frenzy_layers.is_none() {
             self.frenzy_layers = Some([
                 EffectClip::load(
                     pvf,
@@ -103,7 +106,7 @@ impl Support {
                 )?,
             ]);
         }
-        if learned(50) && self.paint.is_none() {
+        if learned(skill_id::TARGET_IT) && self.paint.is_none() {
             self.marker = Some(EffectClip::load(
                 pvf,
                 "character/mage/effect/animation/targetit.ani",
@@ -114,9 +117,9 @@ impl Support {
             )?);
         }
         for (id, names) in [
-            (49, &["sacrificespirit1", "sacrificespirit2"][..]),
+            (skill_id::SACRIFICE_SPIRIT, &["sacrificespirit1", "sacrificespirit2"][..]),
             (
-                81,
+                skill_id::SUMMON_MONSTER_RECKLESS,
                 &[
                     "summonmonsterreckless/h_down_d1",
                     "summonmonsterreckless/h_down_n1",
@@ -140,9 +143,9 @@ impl Support {
                 )?;
                 fx.animations.push(EffectAnimation {
                     variation: None,
-                    ground: id == 49,
+                    ground: id == skill_id::SACRIFICE_SPIRIT,
                     alpha: None,
-                    layer: if id == 49 { 1 } else { n as i32 + 1 },
+                    layer: if id == skill_id::SACRIFICE_SPIRIT { 1 } else { n as i32 + 1 },
                     path,
                     animation: CreateAnimation(clip.into(), r.resources.now_ms)?,
                     attached: false,
@@ -154,18 +157,18 @@ impl Support {
                 .insert(id, (start..fx.animations.len()).collect());
         }
         for (id, index, ptl) in [
-            (50, TARGET_IT_BALL, Some("character/mage/particle/targetitball.ptl")),
-            (51, FIRE_SACRIFICE, None),
+            (skill_id::TARGET_IT, TARGET_IT_BALL, Some("character/mage/particle/targetitball.ptl")),
+            (skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE, FIRE_SACRIFICE, None),
             (
-                52,
+                skill_id::SACRIFICE_SPIRIT_ATTACK_WATER,
                 NAIAS_WAVE,
                 Some("monster/spirit/particle/naiassacrificeattack.ptl"),
             ),
-            (53, DARK_SACRIFICE, None),
-            (54, WISP_THUNDER, None),
+            (skill_id::SACRIFICE_SPIRIT_ATTACK_DARK, DARK_SACRIFICE, None),
+            (skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT, WISP_THUNDER, None),
             (i32::from(MARK_CONTACT), MARK_CONTACT, None),
         ] {
-            if !learned(if id == i32::from(MARK_CONTACT) { 50 } else { id }) || self.templates.contains_key(&id) {
+            if !learned(if id == i32::from(MARK_CONTACT) { skill_id::TARGET_IT } else { id }) || self.templates.contains_key(&id) {
                 continue;
             }
             self.templates.insert(
@@ -176,7 +179,7 @@ impl Support {
                 },
             );
         }
-        if learned(54) && self.warning.is_none() {
+        if learned(skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT) && self.warning.is_none() {
             self.warning = Some(MonsterWarning::load(
                 pvf,
                 &[
@@ -208,22 +211,22 @@ impl Support {
         let [x, y, z] = r.position();
         if preparing {
             r.resources.play(match cast.skill {
-                49 => "R_WZ_SACRIFICE_SPIRIT",
-                50 => "WZ_CATCH_HIM",
-                81 => "R_WZ_HWANSU",
+                skill_id::SACRIFICE_SPIRIT => "R_WZ_SACRIFICE_SPIRIT",
+                skill_id::TARGET_IT => "WZ_CATCH_HIM",
+                skill_id::SUMMON_MONSTER_RECKLESS => "R_WZ_HWANSU",
                 _ => anyhow::bail!("unsupported summoner cast"),
             });
         }
         if let Some(slots) = self.layers.get(&cast.skill) {
             for (n, &slot) in slots.iter().enumerate() {
-                if cast.skill == 81 && preparing != (n < 4) || cast.skill == 49 && !preparing {
+                if cast.skill == skill_id::SUMMON_MONSTER_RECKLESS && preparing != (n < 4) || cast.skill == skill_id::SACRIFICE_SPIRIT && !preparing {
                     continue;
                 }
                 let a = &mut fx.animations[slot];
                 Rewind(&mut a.animation, now)?;
                 ProcAnimation(&mut a.animation, now)?;
                 a.attached = true;
-                if cast.skill == 49 {
+                if cast.skill == skill_id::SACRIFICE_SPIRIT {
                     a.offset = [GetIntData(s, 0, Some(m)), 0];
                     a.scale = GetLevelData(s, 0, s.level, Some(m)) as f32 * (1. / 140.);
                 }
@@ -233,13 +236,13 @@ impl Support {
             return Ok(());
         }
         match cast.skill {
-            49 => {
+            skill_id::SACRIFICE_SPIRIT => {
                 r.resources.play("SPIRIT_SACRIFICE");
                 let dx = GetIntData(s, 0, Some(m));
                 r.common_skills.sacrifice = Some(Sacrifice {
                     level: s.level,
                     derivatives: std::array::from_fn(|i| {
-                        GetSkillLevel(&r.skills, 51 + i as i32)
+                        GetSkillLevel(&r.skills, SACRIFICE_SPIRIT_ATTACK_FIRE + i as i32)
                     }),
                     center: [x + if right { dx } else { -dx }, y, 0],
                     radius: GetLevelData(s, 0, s.level, Some(m)) / 2,
@@ -249,8 +252,8 @@ impl Support {
                     start: now,
                 });
             }
-            50 if IsMyControlObject(r) => {
-                let t = self.templates.get(&50).context("missing TargetItBall")?;
+            skill_id::TARGET_IT if IsMyControlObject(r) => {
+                let t = self.templates.get(&skill_id::TARGET_IT).context("missing TargetItBall")?;
                 let mut doc = t
                     .particle
                     .as_deref()
@@ -269,9 +272,9 @@ impl Support {
                 };
                 Spells::moving(t, r, world, doc.into(), p, m, false)?;
             }
-            81 => {
+            skill_id::SUMMON_MONSTER_RECKLESS => {
                 // 751927…751939 读取出手第一层的总时长。
-                if let Some(slots) = self.layers.get(&81) {
+                if let Some(slots) = self.layers.get(&skill_id::SUMMON_MONSTER_RECKLESS) {
                     let duration = fx.animations[slots[4]].animation.clip.duration_ms();
                     world.outputs.push((
                         0,
@@ -289,7 +292,7 @@ impl Support {
                     penalty_ms: GetIntData(s, 2, Some(m)),
                     changes: std::array::from_fn(|i| {
                         flat(
-                            [0, 1, 10, 11][i],
+                            [stat::STRENGTH, stat::INTELLIGENCE, stat::ATTACK_SPEED, stat::MOVE_SPEED][i],
                             GetLevelData(s, i as i32 + 1, s.level, Some(m)),
                         )
                     }),
@@ -309,7 +312,7 @@ impl Support {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         if GetState(&r.action) != CharacterState::Buff
-            || r.common_skills.preparing_skill() != Some(30)
+            || r.common_skills.preparing_skill() != Some(skill_id::FOLLOW)
         {
             self.flag_played = false;
         } else if !self.flag_played
@@ -378,7 +381,7 @@ impl Support {
 impl CharacterRuntime {
     /// 5DB6D0 先检查 ATK 的 +1C、+00、+08、+EC，再读取 +2B8 的活动来源。
     pub(crate) fn follow_defense(&mut self, attack: &crate::attack::AttackInfo, source: Key) {
-        if self.common_skills.active(30) && attack.can_counter_attack() {
+        if self.common_skills.active(skill_id::FOLLOW) && attack.can_counter_attack() {
             self.common_skills.follow_contact = Some((self.resources.now_ms, source));
         }
     }
@@ -392,7 +395,7 @@ impl PlayerCharacter {
 
     /// 5DBB10 和 5E55B0 使用的原 ANI，只共享片段，各召唤物独立推进。
     pub(crate) fn summon_layers(&self) -> (Option<&[EffectClip; 3]>, Option<&[EffectClip; 2]>) {
-        let Some(mage) = &self.mage else {
+        let Some(mage) = self.profession.mage() else {
             return (None, None);
         };
         (
@@ -403,7 +406,7 @@ impl PlayerCharacter {
 
     /// +37C 依据直接来源查询一次本人的指令，控制者和召唤者可分属不同席位。
     pub(crate) fn summoner_orders(&self) -> (Option<&Mark>, Option<&Frenzy>) {
-        let Some(mage) = self.mage.as_ref().filter(|_| !self.runtime.hp.dead) else {
+        let Some(mage) = self.profession.mage().filter(|_| !self.runtime.hp.dead) else {
             return (None, None);
         };
         (mage.support.mark.as_ref(), mage.support.frenzy.as_ref())
@@ -430,12 +433,12 @@ impl PlayerCharacter {
         position: [i32; 3],
         height: i32,
     ) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         let r = &self.runtime;
         let now = r.resources.now_ms;
-        let Some(s) = GetSkill(&r.skills, 50).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, skill_id::TARGET_IT).filter(|s| s.level > 0) else {
             return Ok(());
         };
         if let Some(source) = &mage.support.paint {

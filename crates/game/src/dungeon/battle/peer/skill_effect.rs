@@ -5,7 +5,7 @@ use crate::{
     passive_object::PassiveObject,
 };
 use anyhow::{Context, Result};
-use dnf_protocol::peer::{DualSwordHitPacket, SkillEffectPacket, WaveSpinEffect, passive_network};
+use dnf_protocol::peer::{DualSwordHitPacket, ReadSkillEffect, WaveSpinEffect, passive_network};
 
 impl Battle {
     /// 在发送席本人及其仍在场的 APC 中查找受体。退场中的不动明王阵沿用独立的施法检查。
@@ -24,13 +24,13 @@ impl Battle {
     }
 
     /// 发送席已由组队入口确认。每类通知只有未认领才会继续分派，拒收和解码失败都须立即返回。
-    pub fn receive_remote_skill_effect(
+    pub fn receive_remote_skill_effect<'a>(
         &mut self,
         sender: u16,
         seat: u8,
         player: &mut PlayerCharacter,
         local: &mut PlayerCharacter,
-        body: &[u8],
+        body: impl ReadSkillEffect<'a>,
         shared_target: Option<[i32; 3]>,
         now: i32,
     ) -> Result<bool> {
@@ -38,6 +38,7 @@ impl Battle {
             .runtime
             .network_identity
             .context("missing remote identity")?;
+        let body = body.read_skill_effect()?;
         if let Some(accepted) =
             dispatch_profession_effect(body, |id| self.active_effect_actor(sender, player, id))?
         {
@@ -50,21 +51,20 @@ impl Battle {
         {
             return Ok(accepted);
         }
-        let (h, data) = SkillEffectPacket::decode_data(body)?;
+        let (h, data) = body.parts();
         // 7CF8E2 空战机械自行校验档位及控制权，非机械的空载荷还要继续分派。
         if data.is_empty() && h.identity != owner && self.receive_tempester_angle(sender, h)? {
             return Ok(true);
         }
         // 炮体、式神和设备先于角色。设备专用号没有其他受体。
-        const DEVICES: std::ops::RangeInclusive<u8> = 104..=106;
-        if h.skill <= 3 || DEVICES.contains(&h.skill) {
-            if let Some(ok) = player.receive_object_effect(body, h, data, seat, now, false)? {
+        if h.skill <= 3 || PlayerCharacter::DEVICE_EFFECTS.contains(&h.skill) {
+            if let Some(ok) = player.receive_object_effect(body, seat, now, false)? {
                 return Ok(ok);
             }
-            if let Some(ok) = self.receive_apc_object_effect(sender, body, h, data, now)? {
+            if let Some(ok) = self.receive_apc_object_effect(sender, body, now)? {
                 return Ok(ok);
             }
-            if DEVICES.contains(&h.skill) {
+            if PlayerCharacter::DEVICE_EFFECTS.contains(&h.skill) {
                 return Ok(false);
             }
         }
@@ -72,8 +72,11 @@ impl Battle {
             (Self::DOLL_RECALL, 4) => {
                 return Ok(self.receive_doll_recall(sender, h.with_data(data.try_into()?)));
             }
-            // 双方均未找到的风暴受体可能已退场，不交给其他技能重新解释。
-            (PassiveObject::TYPHOON_TARGET, 5) => return Ok(false),
+            // 945D74 查找或类型转换失败就结束。仅拦截已知的物件格式，其他同号宽度继续核实。
+            (PassiveObject::TYPHOON_TARGET, PassiveObject::TYPHOON_TARGET_SIZE) => return Ok(false),
+            (PassiveObject::EXTRUDER_TARGET, PassiveObject::EXTRUDER_TARGET_SIZE)
+            | (PassiveObject::SPEAR_TARGET, PassiveObject::SPEAR_TARGET_SIZE)
+                if h.identity[0] == passive_network(seat) => return Ok(false),
             (Self::DRAKE_COLUMN, 2) => {
                 return Ok(self.receive_drake_points::<2>(sender, &h.with_data(data.try_into()?)));
             }
@@ -82,7 +85,7 @@ impl Battle {
             }
             _ => {}
         }
-        if let Some(accepted) = dispatch_target_effect(h, data, body, owner, |id| {
+        if let Some(accepted) = dispatch_target_effect(body, owner, |id| {
             self.active_effect_actor(sender, player, id)
         })? {
             return Ok(accepted);

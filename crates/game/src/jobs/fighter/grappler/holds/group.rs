@@ -29,7 +29,7 @@ impl Holds {
         id: [u16; 2],
     ) {
         if self.run.skill != SPIKE
-            || !matches!(self.run.phase, 2 | 3)
+            || !matches!(self.run.phase, SPIKE_SLIDE | SPIKE_FINISH)
             || GetState(&r.action).job::<FighterState>() != Some(WildCannonSpike)
         {
             return;
@@ -74,7 +74,7 @@ impl Holds {
         bounds: CollisionBox,
     ) -> Result<bool> {
         let t = &mut self.run;
-        if !matches!((t.skill, t.phase), (SPIRE, TRY) | (SPIKE, TRY | 1 | 2)) {
+        if !matches!((t.skill, t.phase), (SPIRE, TRY) | (SPIKE, TRY | SPIKE_DIVE | SPIKE_SLIDE)) {
             return Ok(false);
         }
         // 6DFCA1…6DFD91 使用本次 13 的相交框和目标脚底，1A 只登记身份，不重放图形。
@@ -97,7 +97,7 @@ impl Holds {
             return Ok(true);
         }
         let kind = if t.skill == SPIKE {
-            u8::from(t.phase <= 1)
+            u8::from(t.phase <= SPIKE_DIVE)
         } else {
             kind as u8
         };
@@ -158,7 +158,7 @@ impl Holds {
                 5 => [20, 1, z],
                 _ => [60, -1, z],
             },
-            (SPIRE, 0, 0 | 1) if !t.impact => match frame {
+            (SPIRE, SPIRE_JUMP, 0 | 1) if !t.impact => match frame {
                 0 | 1 => [60, -1, z],
                 2 => [55, -1, z],
                 3 => {
@@ -172,7 +172,7 @@ impl Holds {
                 4 | 6 => [-4, -1, -6],
                 _ => return None,
             },
-            (SPIKE, TRY | 1 | 2, _) => {
+            (SPIKE, TRY | SPIKE_DIVE | SPIKE_SLIDE, _) => {
                 let [x, y] = t.displacement[&GetObjectId(id)];
                 if t.phase == TRY {
                     let n = ((100 - h).max(0) as f32 * f32::from_bits(0x3eb50bf3)) as i32;
@@ -181,7 +181,7 @@ impl Holds {
                     [
                         x + 20,
                         y + 1,
-                        if t.phase == 2 && frame % 2 == 1 { 2 } else { 0 },
+                        if t.phase == SPIKE_SLIDE && frame % 2 == 1 { 2 } else { 0 },
                     ]
                 }
             }
@@ -292,7 +292,7 @@ impl Holds {
             || r.hp.dead
             || r.network_identity != Some(p.identity)
             || t.skill != i32::from(p.skill)
-            || !matches!((t.skill, t.phase), (SPIRE, TRY) | (SPIKE, TRY | 1 | 2))
+            || !matches!((t.skill, t.phase), (SPIRE, TRY) | (SPIKE, TRY | SPIKE_DIVE | SPIKE_SLIDE))
         {
             return false;
         }
@@ -335,7 +335,7 @@ impl Holds {
 impl PlayerCharacter {
     /// 记录 6F55A6 需要的受体坐标和高度，不替其他职业创建抓取记录。
     pub(crate) fn observe_grab_body(&mut self, id: [u16; 2], pos: [i32; 3], height: i32) {
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.suplex.holds.observe_body(id, pos, height);
         }
     }
@@ -349,7 +349,7 @@ impl PlayerCharacter {
         fixture: bool,
         bounds: CollisionBox,
     ) -> Result<()> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(());
         };
         f.suplex.grab_resisted(&mut self.runtime, &mut self.skill_environment.modifier,
@@ -358,7 +358,7 @@ impl PlayerCharacter {
 
     /// 945CFC 使用两份 WORD 查场景和阵营，拒绝重放及伪造目标。
     pub fn receive_fighter_grab(&mut self, p: SkillEffectPacket<5>) -> bool {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return false;
         };
         f.suplex.holds.receive_grab(&mut self.runtime, &self.objects, p)

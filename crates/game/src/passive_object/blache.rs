@@ -1,4 +1,9 @@
 //! 63B99B 怖拉修主体只提供一套攻击框，三个身体附层和沼泽不复制判定。
+
+pub(crate) const FIRST_SPLASH: u8 = 0;
+pub(crate) const STOP_SHAKE: u8 = 1;
+pub(crate) const SECOND_SPLASH: u8 = 2;
+
 use crate::global::animation::{
     GetAnimationFrameIndex, IsEnd, ProcAnimation, SetAnimationCurrentTimeByFrame,
     SetfRotateAngle,
@@ -229,7 +234,7 @@ impl Blache {
         Ok(Emitters {
             smoke: scene.emitter(at),
             splash: scene.emitter(at),
-            stage: 0,
+            stage: FIRST_SPLASH,
         })
     }
 
@@ -291,8 +296,8 @@ impl Blache {
             .unwrap_or_default();
         // +8A8 每轮最多推进一个阶段。第 7 帧只切换阶段，不发射水花。
         let (layers, dx): (&[usize], i32) = match surface_stage(&mut emitters.stage, frame) {
-            Some(0) => (&[6, 7, 8], -150),
-            Some(2) => (&[11, 9, 10], 150),
+            Some(FIRST_SPLASH) => (&[6, 7, 8], -150),
+            Some(SECOND_SPLASH) => (&[11, 9, 10], 150),
             _ => return Ok(()),
         };
         if scene.quality >= 1 {

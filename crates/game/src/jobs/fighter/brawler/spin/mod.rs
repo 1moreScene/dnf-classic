@@ -1,6 +1,6 @@
 //! 6E38A8、6E231C、64F4E0。连打改变投掷间隔，物件类型与运动随机量仅在控制端抽取。
 use crate::global::motion::GetUniformVelocity;
-use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
+use crate::global::object::{GetObjectTime, GetState, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
 use crate::{
@@ -156,14 +156,7 @@ impl Spin {
         m: &mut SkillModifierChain,
     ) -> Result<()> {
         // 6E38B9 在控制权检查之前持续提交 SKL 震屏。
-        if let Some(shake) = r.skills.skills[&JUNK].shake_screen(-1) {
-            w.outputs.push((
-                0,
-                r.position(),
-                GetDirection(&r.resources) == Direction::Right,
-                Command::Shake(shake),
-            ));
-        }
+        crate::jobs::basic::queue_shake(r, w, r.skills.skills[&JUNK].shake_screen(-1));
         if !IsMyControlObject(r) {
             return Ok(());
         }

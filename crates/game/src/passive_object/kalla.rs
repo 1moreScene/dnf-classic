@@ -17,10 +17,15 @@ pub(crate) const SHADOWS: [u16; 2] = [KALLA_GROUND, KALLA_AIR];
 
 /// 78F7EA 同一施放者的影子只有在对应的退出参数前发布。其他跳跃状态仍先发 05h。
 pub(super) fn before_exit(index: u16, state: &SetStatePacket) -> bool {
-    use crate::character::state::CharacterState;
-    matches!((index, CharacterState::from_native(state.state.into()), state.arguments.as_slice()),
-        (KALLA_GROUND, CharacterState::Standing, [])
-        | (KALLA_AIR, CharacterState::Jump, [1 | 2, 0, 0]))
+    use crate::character::state::{CharacterState, JumpMode, JumpPhase};
+    match (index, CharacterState::from_native(state.state.into()), state.arguments.as_slice()) {
+        (KALLA_GROUND, CharacterState::Standing, []) => true,
+        (KALLA_AIR, CharacterState::Jump, [phase, mode, 0]) => {
+            matches!(JumpPhase::from_native(*phase), JumpPhase::Airborne | JumpPhase::Landing)
+                && JumpMode::from_native(*mode) == JumpMode::Normal
+        }
+        _ => false,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -91,7 +96,7 @@ impl CharacterRuntime {
             (o.motion.right, Some(*params))
         } else {
             if GetState(&self.action).job::<SwordmanState>() != Some(SwordmanState::Kalla)
-                || GetSkillLevel(&self.skills, 82) <= 0
+                || GetSkillLevel(&self.skills, crate::jobs::constants::swordman::KALLA) <= 0
                 || !self
                     .resources
                     .current_motion()
@@ -171,7 +176,7 @@ impl ObjectWorld {
         let (Some(def), Some(owner)) = (def, r.network_identity) else {
             return Ok(false);
         };
-        if IsMyControlObject(r) || GetSkillLevel(&r.skills, 82) <= 0 {
+        if IsMyControlObject(r) || GetSkillLevel(&r.skills, crate::jobs::constants::swordman::KALLA) <= 0 {
             return Ok(false);
         }
         let p = StationaryObjectPacket::<7>::decode_body(body)?;

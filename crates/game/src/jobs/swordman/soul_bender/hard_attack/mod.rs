@@ -1,5 +1,6 @@
 //! 噬灵鬼斩的起手、蓄力、松键和满蓄追击。未学习时由普通鬼斩处理。
 use super::*;
+use crate::jobs::constants::swordman::{HARD_ATTACK as SKILL, HARD_ATTACK_CHARGE as CHARGE};
 
 impl Techniques {
     /// 78C38D 在匹配技能 5 之前检查技能 6，不提前消耗普通鬼斩的按键。
@@ -8,9 +9,9 @@ impl Techniques {
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         queue: &mut StateRequestQueue,
     ) -> Result<bool> {
-        if self.loaded.contains(&6)
-            && GetSkillLevel(input.skills, 6) > 0
-            && self.request_held_skill(input, queue, 5, State::HardAttack, &[1, 0])?
+        if self.loaded.contains(&CHARGE)
+            && GetSkillLevel(input.skills, CHARGE) > 0
+            && self.request_held_skill(input, queue, SKILL, State::HardAttack, &[HARD_CHARGE, 0])?
         {
             return Ok(true);
         }
@@ -23,16 +24,16 @@ impl Techniques {
     ) -> Result<(usize, Option<usize>, i32)> {
         let previous = self.ghost.phase;
         ensure!(
-            rank > 0 && matches!(args,[1,0] if !same)
+            rank > 0 && matches!(args, [HARD_CHARGE, 0] if !same)
                 || (same
                     && self.ghost.charging
-                    && (matches!((previous, args), (1, [2, 0..=i32::MAX]))
-                        || previous == 2 && self.ghost.full && args == [3, 0])),
+                    && (matches!((previous, args), (HARD_CHARGE, [HARD_RELEASE, 0..=i32::MAX]))
+                        || previous == HARD_RELEASE && self.ghost.full && args == [HARD_FOLLOW_UP, 0])),
             "invalid hard attack stage"
         );
         Ok(match phase {
-            1 => (1, None, 2),
-            2 => (1, Some(0), 2),
+            HARD_CHARGE => (1, None, 2),
+            HARD_RELEASE => (1, Some(0), 2),
             _ => (17, Some(20), 2),
         })
     }
@@ -47,7 +48,7 @@ impl Techniques {
     }
     /// 鬼斩只在原有首段保持发动键，首帧等待时间不计入蓄气进度。
     pub(in crate::jobs::swordman::techniques) fn hard_hold(&self, r: &CharacterRuntime) -> SkillHold {
-        if self.charged_attack(GetState(&r.action)) && self.ghost.phase == 1 {
+        if self.charged_attack(GetState(&r.action)) && self.ghost.phase == HARD_CHARGE {
             SkillHold::active(self.hard_time(&r.resources), self.ghost.charge_limit)
         } else {
             SkillHold::default()
@@ -64,8 +65,8 @@ impl Techniques {
             return Ok(());
         }
         // 788180..7881B5 只在蓄力释放段跨过第 3 帧时发声，普通鬼斩不经过这里。
-        if self.ghost.phase != 1 {
-            if self.ghost.phase == 2
+        if self.ghost.phase != HARD_CHARGE {
+            if self.ghost.phase == HARD_RELEASE
                 && !self.ghost.shoot
                 && r.resources
                     .motions

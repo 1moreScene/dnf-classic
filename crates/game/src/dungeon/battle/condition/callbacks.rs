@@ -1,5 +1,6 @@
 //! tools/monster_condition_callbacks.py 根据原版 500DD0 的前后回调生成。
 use super::Change::{self, *};
+use super::ActiveStatus;
 
 /// +6E0 只写此次回调实际覆盖的选敌参数与攻击原槽。
 #[rustfmt::skip]
@@ -379,7 +380,7 @@ pub(super) fn enter(mob: u16, hp: i32, allies: i32) -> &'static [Change] {
             _ => &[],
         },
         210 | 211 | 212 | 50001 | 50033 | 50501 | 55003 | 55011 | 60114 => match (hp, allies) { // 837D70
-            (-2, 0) | (-2, 1) | (-2, 2) | (0, -2) | (0, 0) | (0, 1) | (0, 2) | (2, -2) | (2, 0) | (2, 1) | (2, 2) => &[Clear, Status(11, true), Extreme(1, 2), Warlike(0)],
+            (-2, 0) | (-2, 1) | (-2, 2) | (0, -2) | (0, 0) | (0, 1) | (0, 2) | (2, -2) | (2, 0) | (2, 1) | (2, 2) => &[Clear, Status(ActiveStatus::Bleeding, true), Extreme(1, 2), Warlike(0)],
             _ => &[],
         },
         21 | 3014 | 50024 | 60104 => match (hp, allies) { // 83A1D0

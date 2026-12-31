@@ -332,7 +332,7 @@ fn fighter_striker_status_gates() -> Result<()> {
         if gate["count"] == 0 {
             p.runtime.common_skills.consume(SHIFT, 0);
         }
-        let status = &mut p.fighter.as_mut().unwrap().status;
+        let status = &mut p.profession.fighter_mut().unwrap().status;
         status.last_skill = Some(gate["last"].as_i64().unwrap() as i32);
         status.prepare_shift(&mut p.runtime, gate["initial_ground"].as_bool().unwrap())?;
         let enabled: Vec<i32> = TARGETS
@@ -361,7 +361,7 @@ fn fighter_striker_status_uses() -> Result<()> {
                 .counted_effect(SHIFT, num("count"), [0; 2], 49, true, 0, 0)?;
         }
         r.skills.skills.get_mut(&47).unwrap().level = num("learned");
-        let status = &mut p.fighter.as_mut().unwrap().status;
+        let status = &mut p.profession.fighter_mut().unwrap().status;
         status.used(
             r,
             &mut p.skill_environment,
@@ -402,7 +402,7 @@ fn fighter_striker_status_power() -> Result<()> {
         if state != p.runtime.action.state {
             enter(&mut p, state, &[])?;
         }
-        let f = p.fighter.as_mut().unwrap();
+        let f = p.profession.fighter_mut().unwrap();
         f.status.advance(
             &mut p.runtime,
             &mut p.skill_environment,
@@ -480,7 +480,7 @@ fn fighter_striker_status_steps() -> Result<()> {
             p.runtime.resources.motions.seek_frame(frame, now)?;
             // ADB2A0 在未暂停时只定位时钟，ADA970 消费本帧后才有当前帧号。
             p.runtime.resources.motions.advance(now)?;
-            let f = p.fighter.as_mut().unwrap();
+            let f = p.profession.fighter_mut().unwrap();
             f.status.advance(
                 &mut p.runtime,
                 &mut p.skill_environment,

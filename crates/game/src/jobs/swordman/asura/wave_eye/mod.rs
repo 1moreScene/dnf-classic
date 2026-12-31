@@ -1,4 +1,12 @@
 //! 791459、79C1E6：暗天波动眼。角色掌管持续时间和输入，四类物件各自持有动作时钟。
+use dnf_pvf::equipment::change_status as stat;
+
+pub(super) const PREPARING: i32 = 0;
+pub(super) const ACTIVATE: i32 = 1;
+
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::WAVE_EYE;
+
 use crate::global::effects::StartDrawCastGauge;
 use crate::global::effects::EndDrawCastGauge;
 use crate::character::movement_control::RateSource;
@@ -52,12 +60,12 @@ pub(crate) fn cool_time(
     id: i32,
 ) -> Option<i32> {
     let column = match id {
-        21 => 6,
-        20 => 7,
-        22 => 8,
+        skill_id::ICE_WAVE => 6,
+        skill_id::NORMAL_WAVE => 7,
+        skill_id::FIRE_WAVE => 8,
         _ => return None,
     };
-    Some(crate::global::skill::GetIntData(GetSkill(&r.skills, 88)?, column, Some(env)))
+    Some(crate::global::skill::GetIntData(GetSkill(&r.skills, WAVE_EYE)?, column, Some(env)))
 }
 
 impl WaveEye {
@@ -118,17 +126,17 @@ impl WaveEye {
         queue: &mut StateRequestQueue,
         common: &CommonSkills,
     ) -> Result<bool> {
-        if input.match_skill(88)?.is_none() {
+        if input.match_skill(skill_id::WAVE_EYE)?.is_none() {
             return Ok(false);
         }
-        if common.active(88) {
+        if common.active(skill_id::WAVE_EYE) {
             self.requested = true;
             return Ok(true);
         }
-        if !common.active(52) {
+        if !common.active(skill_id::DOT_AREA) {
             return Ok(false);
         }
-        basic::request_matched_skill(input, queue, 88, Action::for_job(State::WaveEye), &[0])
+        basic::request_matched_skill(input, queue, skill_id::WAVE_EYE, Action::for_job(State::WaveEye), &[PREPARING])
     }
 
     /// 78CA03 仍按原技能检查输入、冷却和学习等级，此次使用的消耗开关均为零。
@@ -139,9 +147,9 @@ impl WaveEye {
         queue: &mut StateRequestQueue,
     ) -> Result<bool> {
         let state = match id {
-            20 => State::WaveEyeWing,
-            21 => State::WaveEyeClaw,
-            22 => State::WaveEyeSpear,
+            skill_id::NORMAL_WAVE => State::WaveEyeWing,
+            skill_id::ICE_WAVE => State::WaveEyeClaw,
+            skill_id::FIRE_WAVE => State::WaveEyeSpear,
             _ => return Ok(false),
         };
         if input.match_skill(id)?.is_none()
@@ -161,8 +169,8 @@ impl WaveEye {
     /// 791545..791630 按动作结束位请求下一阶段。接收端不自行提交请求。
     pub(super) fn step(&self, state: Action, finished: bool, queue: &mut StateRequestQueue) {
         if finished {
-            if state.job::<State>() == Some(State::WaveEye) && self.phase == 0 {
-                AddSetStatePacketActiveObject(queue, state, vec![1], 0, true);
+            if state.job::<State>() == Some(State::WaveEye) && self.phase == PREPARING {
+                AddSetStatePacketActiveObject(queue, state, vec![ACTIVATE], 0, true);
             } else {
                 AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
             }
@@ -221,34 +229,34 @@ impl Techniques {
             modifier,
         };
         ensure!(
-            self.loaded.contains(&88) && v.rank(88) > 0,
+            self.loaded.contains(&skill_id::WAVE_EYE) && v.rank(skill_id::WAVE_EYE) > 0,
             "missing wave eye"
         );
         let (id, motion, phase) = match (state, request.arguments.as_slice()) {
-            (State::WaveEye, [0]) if r.common_skills.active(52) && !r.common_skills.active(88) => {
-                (88, 89, 0)
+            (State::WaveEye, [PREPARING]) if r.common_skills.active(skill_id::DOT_AREA) && !r.common_skills.active(skill_id::WAVE_EYE) => {
+                (WAVE_EYE, 89, PREPARING)
             }
-            (State::WaveEye, [1])
-                if GetState(&r.action) == request.state && self.eye.phase == 0 =>
+            (State::WaveEye, [ACTIVATE])
+                if GetState(&r.action) == request.state && self.eye.phase == PREPARING =>
             {
-                (88, 90, 1)
+                (WAVE_EYE, 90, ACTIVATE)
             }
-            (State::WaveEyeClaw, []) => (21, 94, 0),
-            (State::WaveEyeWing, []) => (20, 95, 0),
-            (State::WaveEyeSpear, []) => (22, 96, 0),
+            (State::WaveEyeClaw, []) => (skill_id::ICE_WAVE, 94, PREPARING),
+            (State::WaveEyeWing, []) => (skill_id::NORMAL_WAVE, 95, PREPARING),
+            (State::WaveEyeSpear, []) => (skill_id::FIRE_WAVE, 96, PREPARING),
             _ => anyhow::bail!("invalid wave eye phase"),
         };
         ensure!(
-            id == 88 || (r.common_skills.active(88) && v.rank(id) > 0 && self.loaded.contains(&id)),
+            id == skill_id::WAVE_EYE || (r.common_skills.active(skill_id::WAVE_EYE) && v.rank(id) > 0 && self.loaded.contains(&id)),
             "inactive wave eye"
         );
         let ms = if motion == 89 {
-            GetCastTime(&v.skills.skills[&88], v.modifier)
+            GetCastTime(&v.skills.skills[&WAVE_EYE], v.modifier)
         } else {
             0
         };
         let pct = if motion == 95 {
-            v.percent(88, 6) - 100
+            v.percent(skill_id::WAVE_EYE, 6) - 100
         } else {
             0
         };
@@ -299,19 +307,19 @@ impl Techniques {
                     modifier,
                 };
                 let mut aura = |col, kind, percent, factor| {
-                    let radius = v.fixed(88, col + 1) / 2;
+                    let radius = v.fixed(skill_id::WAVE_EYE, col + 1) / 2;
                     let change = crate::global::status::CreateChangeStatus(
                         kind,
                         percent,
-                        v.level(88, col) as f32 * factor,
+                        v.level(skill_id::WAVE_EYE, col) as f32 * factor,
                     );
                     CNRDAuraModule::new(ItemAura { radius, change }, None, None)
                 };
-                let auras = [aura(0, 33, false, 0.1), aura(1, 10, true, -0.1)];
-                self.eye.slow_rates = [3, 4, 5].map(|i| v.fixed(88, i) as f32 * 0.01);
+                let auras = [aura(0, stat::STUCK, false, 0.1), aura(1, stat::ATTACK_SPEED, true, -0.1)];
+                self.eye.slow_rates = [3, 4, 5].map(|i| v.fixed(skill_id::WAVE_EYE, i) as f32 * 0.01);
                 let radius = auras[0].aura.radius;
                 self.eye.started = now;
-                self.eye.duration = v.fixed(88, 0);
+                self.eye.duration = v.fixed(skill_id::WAVE_EYE, 0);
                 self.eye.requested = false;
                 self.eye.finish = None;
                 self.eye.auras = Some(auras);
@@ -366,13 +374,13 @@ impl Techniques {
             .context("missing wave eye parameters")?
             .break_time;
         if r.hp.dead
-            || !r.common_skills.active(88)
+            || !r.common_skills.active(skill_id::WAVE_EYE)
             || self
                 .eye
                 .finish
                 .is_some_and(|t| now.wrapping_sub(t) >= time + 200)
         {
-            r.common_skills.remove_effect(88);
+            r.common_skills.remove_effect(skill_id::WAVE_EYE);
             for slot in self.eye.layers.take().unwrap() {
                 fx.animations[slot].attached = false;
             }
@@ -409,7 +417,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        if v.rank(88) <= 0 {
+        if v.rank(skill_id::WAVE_EYE) <= 0 {
             return Ok(());
         }
         let params = self
@@ -435,13 +443,13 @@ impl Techniques {
         }
         if std::mem::take(&mut self.eye.requested)
             && self.eye.finish.is_none()
-            && r.common_skills.active(88)
+            && r.common_skills.active(skill_id::WAVE_EYE)
         {
             self.spawn_eye(
                 r,
                 world,
                 20058,
-                v.damage(88, 9),
+                v.damage(skill_id::WAVE_EYE, 9),
                 [x, y, z],
                 right,
                 &[],
@@ -464,7 +472,7 @@ impl Techniques {
                 let claw = Claw::new(
                     [x + sign * params.claw_start, y - params.claw_y / 2, 0],
                     right,
-                    v.percent(88, 5) - 100,
+                    v.percent(skill_id::WAVE_EYE, 5) - 100,
                     0,
                     params.claws,
                     || {
@@ -496,7 +504,7 @@ impl Techniques {
                     data[2 * i..2 * i + 2].copy_from_slice(&(n as i16).to_le_bytes());
                 }
                 data[6..].copy_from_slice(&speed.to_le_bytes());
-                let power = v.percent(88, 7) - 100;
+                let power = v.percent(skill_id::WAVE_EYE, 7) - 100;
                 for [dx, dy, dz] in Parameters::SPEARS {
                     self.spawn_eye(
                         r,
@@ -520,7 +528,7 @@ impl Techniques {
                     r,
                     world,
                     20057,
-                    v.percent(88, 8) - 100,
+                    v.percent(skill_id::WAVE_EYE, 8) - 100,
                     [x + sign * params.wheel_x, y, z + params.wheel_z],
                     right,
                     &[],
@@ -606,7 +614,7 @@ impl Techniques {
         now: i32,
     ) -> Result<bool> {
         if IsMyControlObject(r)
-            || !self.loaded.contains(&88)
+            || !self.loaded.contains(&skill_id::WAVE_EYE)
             || h.owner != r.network_identity
             || h.identity[0] != passive_network(seat)
             || h.identity[1] == u16::MAX
@@ -622,14 +630,14 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        if v.rank(88) <= 0 {
+        if v.rank(skill_id::WAVE_EYE) <= 0 {
             return Ok(false);
         }
         let power = match h.index {
-            20055 => v.percent(88, 7) - 100,
-            20056 => v.percent(88, 5) - 100,
-            20057 => v.percent(88, 8) - 100,
-            20058 => v.damage(88, 9),
+            20055 => v.percent(skill_id::WAVE_EYE, 7) - 100,
+            20056 => v.percent(skill_id::WAVE_EYE, 5) - 100,
+            20057 => v.percent(skill_id::WAVE_EYE, 8) - 100,
+            20058 => v.damage(skill_id::WAVE_EYE, 9),
             _ => return Ok(false),
         };
         if h.parameter != power {
@@ -639,14 +647,14 @@ impl Techniques {
             20055 => {
                 let p = StationaryObjectPacket::<10>::decode_body(body)?;
                 let speed = f32::from_le_bytes(p.data[6..].try_into()?);
-                if !speed.is_finite() || speed <= 0. || v.rank(22) == 0 {
+                if !speed.is_finite() || speed <= 0. || v.rank(skill_id::FIRE_WAVE) == 0 {
                     return Ok(false);
                 }
                 (p.position, p.direction, p.data.to_vec())
             }
             20056 => {
                 let p = StationaryObjectPacket::<9>::decode_body(body)?;
-                if !Claw::valid(&p.data, self.eye.params.as_ref().unwrap().claws) || v.rank(21) == 0
+                if !Claw::valid(&p.data, self.eye.params.as_ref().unwrap().claws) || v.rank(skill_id::ICE_WAVE) == 0
                 {
                     return Ok(false);
                 }
@@ -659,7 +667,7 @@ impl Techniques {
                     [u16::MAX, 0]
                 };
                 let p = StationaryObjectPacket::<0>::decode_with_secondary(body, secondary)?;
-                if h.index == 20058 && (!r.common_skills.active(88) || self.eye.finish.is_some()) {
+                if h.index == 20058 && (!r.common_skills.active(skill_id::WAVE_EYE) || self.eye.finish.is_some()) {
                     return Ok(false);
                 }
                 (p.position, p.direction, vec![])
@@ -689,6 +697,6 @@ impl Techniques {
 impl Techniques {
     /// 暗天波动眼和仍存活的沼泽需要本帧场景内的目标种类。
     pub(in crate::jobs) fn needs_aura_target_kinds(&self, r:&CharacterRuntime) -> bool {
-        r.common_skills.active(88) || self.has_live_swamp()
+        r.common_skills.active(skill_id::WAVE_EYE) || self.has_live_swamp()
     }
 }

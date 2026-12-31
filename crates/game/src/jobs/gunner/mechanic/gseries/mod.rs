@@ -7,7 +7,6 @@ use crate::{
     action::{Identity, Key},
     character::{
         StateRequestQueue,
-        action_entry::ActionEntryRequest,
         actions::CommonActionControl,
         casting::Casting,
         movement::MovementDirection,
@@ -20,7 +19,7 @@ use crate::{
     jobs::{basic, common::CountedGauge, player::PlayerCharacter},
     passive_object::{
         ObjectDefinition, ObjectWorld, PassiveObject,
-        mechanic_gseries::{Parameters, packed},
+        mechanic_gseries::{self as g, Parameters, packed},
         moving,
     },
     skill::{CNRDSkill, SkillCollection, SkillModifierChain},
@@ -42,9 +41,9 @@ mod packet;
 #[path = "gseries_test.rs"]
 mod tests;
 
-pub(in crate::jobs::gunner) const CORONA: i32 = 79;
-pub(in crate::jobs::gunner) const THUNDER: i32 = 80;
-pub(in crate::jobs::gunner) const RAPTOR: i32 = 81;
+pub(in crate::jobs::gunner) use crate::jobs::constants::gunner::CORONA;
+pub(in crate::jobs) use crate::jobs::constants::gunner::THUNDER;
+pub(in crate::jobs) use crate::jobs::constants::gunner::RAPTOR;
 type Stationary = StationaryObjectPacket<0>;
 type Bullet = PassiveObjectPacket<ParticleMovement>;
 
@@ -144,14 +143,15 @@ fn object_mut(w: &mut ObjectWorld, id: u32) -> Option<&mut PassiveObject> {
 /// 71898E、718A70、718B50 按来源把目标技能号转换成旧对象的解体状态。
 fn transform_state(old: i32, new: i32) -> u8 {
     match (old, new) {
-        (CORONA, RAPTOR) => 8,
-        (_, CORONA) => 6,
-        _ => 7,
+        (CORONA, RAPTOR) => g::CORONA_TO_RAPTOR,
+        (CORONA, _) => g::CORONA_TO_THUNDER,
+        (_, CORONA) => g::TO_CORONA,
+        _ => g::TO_OTHER,
     }
 }
 
 /// 718877…718BAB 只开放准备和出手两个阶段。
-fn args(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
+pub(in crate::jobs::gunner) fn args(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
     Casting::arguments(
         skill.index,
         GetCastTime(skill, env),
@@ -300,7 +300,7 @@ impl GSeries {
                     THUNDER => {
                         let elapsed = now.wrapping_sub(form.rotation);
                         if let Some(manager) = object_mut(w, form.manager) {
-                            manager.g_command(3, vec![elapsed], now)?;
+                            manager.g_command(g::ATTACKING, vec![elapsed], now)?;
                         }
                     }
                     RAPTOR => form.toggle(w, input.environment.network_identity, pos, now)?,
@@ -347,33 +347,11 @@ impl GSeries {
     pub(in crate::jobs) fn enter(
         &mut self,
         r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
+        cast: Casting,
         env: &mut PlayerSkillEnvironment,
         w: &mut ObjectWorld,
-    ) -> Result<bool> {
-        if entry.state != CharacterState::Casting {
-            return Ok(false);
-        }
-        let id = match entry.arguments.as_slice() {
-            [0, 0, id @ CORONA..=RAPTOR, ..] => *id,
-            [1] if r
-                .casting
-                .is_some_and(|c| c.item_style == 0 && (CORONA..=RAPTOR).contains(&c.skill)) =>
-            {
-                r.casting.unwrap().skill
-            }
-            _ => return Ok(false),
-        };
-        let skill = GetSkill(&r.skills, id)
-            .filter(|s| s.level > 0 && !r.hp.dead)
-            .context("unavailable G skill")?;
-        if entry.arguments[0] == 0 {
-            ensure!(
-                entry.arguments == args(skill, env),
-                "invalid G casting arguments"
-            );
-        }
-        let cast = Casting::enter_with_rate(r, entry, 4, 1)?;
+    ) -> Result<()> {
+        let id = cast.skill;
         let old = self.active.as_ref().map(|f| f.skill);
         if cast.phase == CastingPhase::Preparing {
             let voices = if self.female {
@@ -388,17 +366,17 @@ impl GSeries {
                     (id - CORONA + 1) as usize
                 }],
             );
-            return Ok(true);
+            return Ok(());
         }
         ensure!(cast.phase == CastingPhase::Casting, "unexpected G phase");
         if old == Some(id) || old.is_none() && id != CORONA {
-            return Ok(true);
+            return Ok(());
         }
         let m = &mut env.modifier;
         let now = r.resources.now_ms;
         self.extension.on_cast(&mut r.skills, m, old.is_none());
         let Some(corona) = GetSkill(&r.skills, CORONA) else {
-            return Ok(true);
+            return Ok(());
         };
         let duration = if let Some(form) = &mut self.active {
             let interval = GetIntData(corona, 3, Some(m));
@@ -418,7 +396,7 @@ impl GSeries {
         } else if old.is_none() {
             self.create(r, m, w, id, duration, None, 0, None)?;
         }
-        Ok(true)
+        Ok(())
     }
 }
 

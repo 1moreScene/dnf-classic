@@ -84,7 +84,7 @@ impl Guns {
     }
 
     /// 5D1E80 在每一段 33 的入口重新抽取自转周期。AD6F00 从这一段已安装攻速的主体累计帧时长。
-    pub(super) fn start(&mut self, part: usize, r: &mut CharacterRuntime) -> Result<()> {
+    pub(super) fn start(&mut self, part: i32, r: &mut CharacterRuntime) -> Result<()> {
         let (_, body) =
             GetCurrentAnimation(&r.resources.motions).context("missing Desperado motion")?;
         Rewind(&mut self.animation, r.resources.now_ms)?;
@@ -98,13 +98,13 @@ impl Guns {
     }
 
     /// D484E4…D48513 的坐标为附加对象自带的相对位置。射击弹体与 SKL 均不参与这些图形点。
-    fn build(&mut self, part: usize, frame: impl Fn(i32) -> i32, mut random: impl FnMut() -> u32) {
+    fn build(&mut self, part: i32, frame: impl Fn(i32) -> i32, mut random: impl FnMut() -> u32) {
         for t in &mut self.tracks {
             t.points.clear();
             t.period = GetUniformVelocity(150., 250., (random() % 99) as i32, 100);
         }
         let high = [500, 480, 470, 490];
-        if part == 0 {
+        if part == FIRST_WALK_READY {
             let (a, b) = (frame(1), frame(6));
             for (i, t) in self.tracks.iter_mut().enumerate() {
                 let (x, y) = ([47, 55, 30, 88, 102, 33][i], [-2, 2, 0, -1, 3, 2][i]);
@@ -133,7 +133,7 @@ impl Guns {
                     ]);
                 }
             }
-        } else if matches!(part, 1 | 2) {
+        } else if matches!(part, SECOND_WALK_READY | JUMP_READY) {
             let a = frame(1);
             for (i, t) in self.tracks[..2].iter_mut().enumerate() {
                 let x = [44, 49][i];
@@ -152,7 +152,7 @@ impl Guns {
                 t.period = GetUniformVelocity(500., 700., (random() % 99) as i32, 100);
             }
             let b = frame(3);
-            if part == 1 {
+            if part == SECOND_WALK_READY {
                 for (i, t) in self.tracks[2..].iter_mut().enumerate() {
                     let x = [64, -74, 70, -40][i];
                     t.points.extend([

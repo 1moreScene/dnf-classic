@@ -1,4 +1,10 @@
 //! 6B4480 的创建附加数据和 6B37A0 的状态变化。范围只在状态 3 存在。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::priest::will_driver::DriverPhase;
+
+// 6B37A0 创建、落地和离场，和角色的初插、重插参数分开。
+const PLACING: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const ACTIVE: u8 = 3;
 use crate::global::animation::{AnimationSetPause, IsEnd, SetAnimationCurrentTimeByFrame};
 use super::*;
 use crate::character::weapon::PriestWeapon;
@@ -9,7 +15,7 @@ use dnf_pvf::equipment::ItemAura;
 const REPLANT_MS: i32 = 0x46;
 
 pub(crate) struct Field {
-    phase: u8,
+    phase: DriverPhase,
     weapon: PriestWeapon,
     impact: i32,
     aura: CNRDAuraModule,
@@ -42,6 +48,9 @@ impl AttachedClip {
 }
 
 impl PassiveObject {
+    /// 角色重插时沿用物件生命周期中的离场编号。
+    pub(crate) const WILL_DRIVER_REMOVED: u8 = 4;
+
     /// 6B40DA 取每条武器动画的末帧。时钟停在此帧，父角色切换动作不再覆盖它。
     pub(crate) fn place_weapon(&mut self, layers: &[AttachedClip], now: i32) -> Result<()> {
         for layer in layers {
@@ -94,7 +103,7 @@ impl PassiveObject {
         // 6B400E…6B4086 武器层的两帧出自同一末帧。插值只改变武器偏移和透明度，
         // 不动碰撞中心、场地特效、原始帧和同一装备的其他实例。
         let elapsed = now.wrapping_sub(self.motion.spawn.at);
-        if slot.is_none() && field.phase == 1 && elapsed < REPLANT_MS && field.removed.is_none() {
+        if slot.is_none() && field.phase == DriverPhase::Replant && elapsed < REPLANT_MS && field.removed.is_none() {
             let blend = |a, b| crate::random::interpolate_range(a, b, elapsed, REPLANT_MS);
             return Some((scale, color, Some(blend(0., 255.) as u8), blend(-100., 0.) as i32));
         }
@@ -104,20 +113,27 @@ impl PassiveObject {
     /// 6B3D80 的能力是等级列的原数值，只有暴击与最后一类按十分之一换算。
     pub(crate) fn install_driver(&mut self, data: [u8; 6]) -> Result<()> {
         let weapon = PriestWeapon::try_from(i32::from(data[1])).map_err(anyhow::Error::msg)?;
+        let phase = DriverPhase::from_native(i32::from(data[0]));
         ensure!(
-            data[0] <= 1
+            !matches!(phase, DriverPhase::Unrecognized(_))
                 && matches!(self.definition.class, factory::Class::WillDriver(_)),
             "invalid WillDriver payload"
         );
         let value = f32::from(u16::from_le_bytes([data[2], data[3]]));
         let impact = i32::from(u16::from_le_bytes([data[4], data[5]])) / 2;
         let change = crate::global::status::CreateChangeStatus(
-            [15, 0, 10, 11, 33][weapon.index()],
+            [
+                stat::PHYSICAL_CRITICAL,
+                stat::STRENGTH,
+                stat::ATTACK_SPEED,
+                stat::MOVE_SPEED,
+                stat::STUCK,
+            ][weapon.index()],
             false,
             value * [0.1, 1., 1., 1., -0.1][weapon.index()],
         );
         self.will_driver = Some(Box::new(Field {
-            phase: data[0],
+            phase,
             weapon,
             impact,
             aura: CNRDAuraModule::new(
@@ -132,7 +148,7 @@ impl PassiveObject {
             floor: false,
             struck: false,
         }));
-        self.received_state = Some(2);
+        self.received_state = Some(PLACING);
         self.attack_enabled = false;
         Ok(())
     }
@@ -156,7 +172,7 @@ impl PassiveObject {
             .as_mut()
             .context("missing WillDriver data")?;
         match (self.received_state, state) {
-            (Some(2), 3) => {
+            (Some(PLACING), ACTIVE) => {
                 self.attack_enabled = field.impact > 0;
                 let weapon = field.weapon;
                 for slot in 0..=6 {
@@ -168,7 +184,7 @@ impl PassiveObject {
                     ["WD_CROSS", "WD_ROSANY", "WD_CROSS", "WD_SCYTHE", "WD_AXE"][weapon.index()],
                 );
             }
-            (Some(2 | 3), 4) => {
+            (Some(PLACING | ACTIVE), Self::WILL_DRIVER_REMOVED) => {
                 field.removed = Some(now);
                 field.aura.members.clear();
                 self.attack_enabled = false;
@@ -203,11 +219,11 @@ impl PassiveObject {
                 }
             }
         } else if !alive {
-            self.driver_state(4, now)?;
-        } else if self.received_state == Some(2) {
+            self.driver_state(Self::WILL_DRIVER_REMOVED, now)?;
+        } else if self.received_state == Some(PLACING) {
             if !self.remote
                 && now.wrapping_sub(self.motion.spawn.at)
-                    >= if field.phase == 1 { REPLANT_MS } else { 0 }
+                    >= if field.phase == DriverPhase::Replant { REPLANT_MS } else { 0 }
             {
                 self.request_action(ActionTarget::Custom(1), now)?;
             }
@@ -248,7 +264,7 @@ impl ObjectWorld {
     /// 整批敌对目标都检查过后关闭本次范围判定，保留物件供后续联机命中回放。
     pub(crate) fn finish_area_hits(&mut self) {
         for o in &mut self.instances {
-            if o.received_state == Some(3)
+            if o.received_state == Some(ACTIVE)
                 && let Some(field) = &mut o.will_driver
             {
                 field.struck = true;
@@ -266,7 +282,7 @@ impl ObjectWorld {
             if !o.dead && o.mage_potion.is_some() {o.scan_lava(now,team,actors,changes);}
             if !o.dead && o.additional.priest_field.is_some() {o.scan_priest(now,team,actors,changes);}
             if !o.dead && o.khazan.is_some(){o.scan_khazan(now,team,actors,changes);}
-            if o.dead || o.received_state != Some(3) || o.will_driver.is_none() {
+            if o.dead || o.received_state != Some(ACTIVE) || o.will_driver.is_none() {
                 continue;
             }
             let point = AuraActor {
@@ -293,7 +309,7 @@ impl ObjectWorld {
     pub(crate) fn driver_auras(&self) -> impl Iterator<Item = &CNRDAuraModule> {
         self.instances
             .iter()
-            .filter(|o| !o.dead && o.received_state == Some(3))
+            .filter(|o| !o.dead && o.received_state == Some(ACTIVE))
             .filter_map(|o| Some(&o.will_driver.as_ref()?.aura))
     }
 }

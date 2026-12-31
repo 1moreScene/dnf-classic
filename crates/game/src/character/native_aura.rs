@@ -1,4 +1,5 @@
 //! 5E5770 的 CNAuraChangeStatusMaster。范围、队伍和属性仍交给公共扫描与 CNChangeStatus 消费者。
+use dnf_pvf::equipment::change_status as stat;
 use super::equipment_effects::{AuraActor, CNRDAuraModule};
 use dnf_pvf::equipment::{ChangeStatus, ItemAura};
 
@@ -22,7 +23,7 @@ impl CNAuraChangeStatusMaster {
                 ItemAura {
                     radius,
                     change: changes.first().cloned().unwrap_or(crate::global::status::CreateChangeStatus(
-                        0,
+                        stat::STRENGTH,
                         false,
                         0.,
                     )),

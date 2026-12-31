@@ -87,7 +87,7 @@ fn battle_mage_teana_input_and_interrupt() -> Result<()> {
             p.chaser_hit(TARGET, false, 1)?;
         }
         receive(&mut p, CharacterState::Standing, vec![])?;
-        assert_eq!(p.mage.as_ref().unwrap().chaser.count(), n);
+        assert_eq!(p.profession.mage().unwrap().chaser.count(), n);
         let entries = &mut p.runtime.skill_input.entries;
         let slot = entries
             .iter()
@@ -143,7 +143,7 @@ fn battle_mage_teana_input_and_interrupt() -> Result<()> {
             assert!(p.runtime.skills.skills[&83].isInCoolTime(6500));
             assert!(active(&p.runtime) && active(&other.runtime));
             assert_eq!(p.runtime.position()[2], 0);
-            assert_eq!(p.mage.as_ref().unwrap().chaser.count(), n - 4);
+            assert_eq!(p.profession.mage().unwrap().chaser.count(), n - 4);
             assert!(!p.runtime.skills.skills[&13].enabled_for_state);
         }
     }
@@ -272,8 +272,7 @@ fn battle_mage_teana_pvp_status_return() -> Result<()> {
             assert!(p.runtime.damage_box_enabled);
         } else {
             let delay = p
-                .mage
-                .as_ref()
+                .profession.mage()
                 .unwrap()
                 .teana
                 .loaded
@@ -420,7 +419,7 @@ fn battle_mage_teana_peer_swing_and_combo() -> Result<()> {
     let mut local = actor(&a, 1, false)?;
     let mut remote = actor(&a, 1, true)?;
     for (count, expected) in [(9, 0), (10, 1), (19, 1), (20, 2), (99, 5), (100, 6), (1, 0)] {
-        let t = &mut local.mage.as_mut().unwrap().teana;
+        let t = &mut local.profession.mage_mut().unwrap().teana;
         let changed = t.groove != expected;
         t.update_combo(
             &mut local.runtime,
@@ -433,7 +432,7 @@ fn battle_mage_teana_peer_swing_and_combo() -> Result<()> {
             let p = SkillEffectPacket::decode_body(&msg.body)?;
             assert!(remote.receive_skill_effect(p)?);
         }
-        assert_eq!(remote.mage.as_ref().unwrap().teana.groove, expected);
+        assert_eq!(remote.profession.mage().unwrap().teana.groove, expected);
         assert_eq!(
             remote
                 .runtime

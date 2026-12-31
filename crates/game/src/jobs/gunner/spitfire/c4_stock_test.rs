@@ -6,7 +6,7 @@ use crate::jobs::gunner::GunnerState;
 #[test]
 fn c4_stock_until_original_deadline() -> Result<()> {
     let a = crate::test_archive()?;
-    for job in [BasicJob::Gunner, BasicJob::AtGunner] {
+    for job in [job::GUNNER, job::AT_GUNNER] {
         let mut p = actor_for_job(&a, job, C4, 2, true)?;
         let s = &p.runtime.skills.skills[&C4];
         let duration = s.data.static_data[1];
@@ -72,7 +72,7 @@ fn c4_stock_command_release_and_order() -> Result<()> {
         .int("c4 explosion delay")?;
     let target = [0x222, 17];
     let at = [377, 300, 0];
-    for job in [BasicJob::Gunner, BasicJob::AtGunner] {
+    for job in [job::GUNNER, job::AT_GUNNER] {
         let mut p = actor_for_job(&a, job, C4, 2, false)?;
         let target_actor = crate::action::Candidate {
             key: Key::Monster(target),

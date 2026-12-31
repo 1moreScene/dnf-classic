@@ -1,4 +1,5 @@
 //! 7BAC40 表 E2D06C 的 60019。此机器人从拥有者读取斗志之歌，不生成攻击物件。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
@@ -157,7 +158,7 @@ impl Battle {
             &player.skill_environment.modifier,
         )?;
         let changes = std::array::from_fn(|i| crate::global::status::CreateChangeStatus(
-            i as i32,
+            [stat::STRENGTH, stat::INTELLIGENCE][i],
             false,
             attributes[i] as f32,
         ));

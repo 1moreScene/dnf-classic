@@ -1,4 +1,5 @@
 //! 73C894、73CF1C、73D083。15h 的构造参数为已换算固定攻击力，附加区分别保存排除身份或尺寸。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetLevelData, GetPower, GetSkill};
 use super::*;
@@ -20,7 +21,7 @@ pub(in crate::jobs) struct Impacts {
 impl Impacts {
     /// 只装入已学技能直接创建的模板。
     pub(super) fn load(&mut self, a: &Archive, r: &CharacterRuntime) -> Result<()> {
-        for (id, index) in [(65, POKE_THROW_SUB), (69, DRAGON_SPEAR_EXPLOSION), (69, DRAGON_SPEAR_FINAL)] {
+        for (id, index) in [(skill_id::POKE_THROW, POKE_THROW_SUB), (skill_id::DRAGON_SPEAR, DRAGON_SPEAR_EXPLOSION), (skill_id::DRAGON_SPEAR, DRAGON_SPEAR_FINAL)] {
             if learned(r, id) && !self.definitions.contains_key(&index) {
                 self.definitions
                     .insert(index, ObjectDefinition::load(a, u32::from(index))?.into());
@@ -47,9 +48,9 @@ impl Impacts {
         index: u16,
     ) -> Result<(i32, Vec<u8>)> {
         let (id, column) = match index {
-            POKE_THROW_SUB => (65, 1),
-            DRAGON_SPEAR_EXPLOSION => (69, 1),
-            DRAGON_SPEAR_FINAL => (69, 4),
+            POKE_THROW_SUB => (skill_id::POKE_THROW, 1),
+            DRAGON_SPEAR_EXPLOSION => (skill_id::DRAGON_SPEAR, 1),
+            DRAGON_SPEAR_FINAL => (skill_id::DRAGON_SPEAR, 4),
             _ => anyhow::bail!("invalid impact"),
         };
         let s = GetSkill(&r.skills, id)

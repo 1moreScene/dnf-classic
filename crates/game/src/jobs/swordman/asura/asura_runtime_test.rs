@@ -597,3 +597,23 @@ fn reflect_guard_mark() -> Result<()> {
     }
     Ok(())
 }
+
+/// 波动刻印拒绝同帧错误重入时保留原层，只有真正打断准备动作时启动冷却。
+#[test]
+fn casting_swordman_rejected_preparation_keeps_mark() -> Result<()> {
+    let a = crate::test_archive()?;
+    let mut p = actor(&a)?;
+    step(&mut p, &mut Default::default(), 10, Some(0))?;
+    let before = p.effects.snapshot_layers();
+    let end = p.runtime.skills.skills[&47].cool_time_end_ms;
+    for bad in [&[0, 0, 47][..], &[0, 0, 47, 0, 0, 0, 4, 4], &[2], &[1, 9]] {
+        assert!(enter(&mut p, Action::Casting, bad).is_err());
+        assert_eq!(p.runtime.casting.unwrap().skill, 47);
+        assert_eq!(p.effects.snapshot_layers(), before);
+        assert_eq!(p.runtime.skills.skills[&47].cool_time_end_ms, end);
+    }
+    enter(&mut p, Action::Standing, &[])?;
+    assert!(p.runtime.skills.skills[&47].isInCoolTime(10));
+    assert!(p.runtime.casting.is_none());
+    Ok(())
+}

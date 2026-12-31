@@ -33,12 +33,12 @@ fn noirpera_mage_casting_arguments()->Result<()> {
 #[test]
 fn noirpera_mage_charge_update()->Result<()> {
     for row in evidence()?["charge_update"].as_array().unwrap() {
-        let (phase,release,visual,color)=super::caster::charge_frame(n(&row["phase"]) as u8,500,1000,n(&row["now"]),
+        let (phase,release,visual,color)=super::caster::charge_frame([super::caster::ChargePhase::Preparing, super::caster::ChargePhase::Charging, super::caster::ChargePhase::Full][n(&row["phase"]) as usize],500,1000,n(&row["now"]),
             row["controls"].as_bool().unwrap(),row["held"].as_bool().unwrap(),row["paused"].as_bool().unwrap());
         let outputs=row["outputs"].as_array().unwrap();
-        assert_eq!(phase,n(&row["next_phase"]) as u8,"{row}");
+        assert_eq!(phase as i32,n(&row["next_phase"]),"{row}");
         assert_eq!(release,outputs.iter().find(|v|v["kind"]=="state").map(|v|n(&v["arguments"][1])),"{row}");
-        assert_eq!(visual,outputs.iter().find(|v|v["kind"]=="effect").map(|v|n(&v["arguments"][0]) as u8),"{row}");
+        assert_eq!(visual.map(|v| v as u8),outputs.iter().find(|v|v["kind"]=="effect").map(|v|n(&v["arguments"][0]) as u8),"{row}");
         let argb=color.map(|[r,g,b,a]|u32::from_be_bytes([a,r,g,b]));
         assert_eq!(argb,outputs.iter().find(|v|v["kind"]=="color").map(|v|v["arguments"][1].as_u64().unwrap() as u32),"{row}");
     }
@@ -55,7 +55,7 @@ fn noirpera_mage_powder_attack()->Result<()> {
         let s=skill(&a,id,path,level)?;
         let mut info=AttackInfo {damage:100.,damage_bonus:n(&row["bonus"]),..Default::default()};
         let mut modifier=SkillModifierChain {job:3,mode:0,slots:Default::default(),ai:None};
-        super::powder::apply_attack(&mut info,&s,n(&row["state"]),n(&row["index"]),&mut modifier)?;
+        super::powder::apply_attack(&mut info,&s,crate::character::state::CharacterState::from_native(n(&row["state"])),n(&row["index"]),&mut modifier)?;
         let expected=&row["attack"];
         let actual=serde_json::to_value(&info)?;
         assert_eq!(&actual,expected,"{row}");

@@ -9,6 +9,10 @@ use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPowe
 use super::*;
 use crate::random::interpolate_curve;
 
+/// 6E3421 的首参区分抛雷和捶地，捶地次数另计。
+pub(super) const THROW_MINES: i32 = 0;
+const POUND: i32 = 1;
+
 struct Shell {
     registration: u64,
     start: i32,
@@ -27,7 +31,7 @@ pub(super) struct Mine {
     origin: [i32; 3],
     right: bool,
     count: i32,
-    phase: usize,
+    pounds: usize,
     fired: bool,
     received: i32,
     abort: bool,
@@ -37,7 +41,7 @@ impl Mine {
     /// 6D9F02 抛出时向前移动镜头，捶地阶段固定偏移。
     pub(super) fn camera(&self, r: &CharacterRuntime) -> [i32; 3] {
         let ms = r.resources.GetStateTimer();
-        let dx = if self.phase == 0 {
+        let dx = if self.pounds == 0 {
             GetUniformVelocity(0., 200., ms, 500)
         } else {
             200
@@ -66,7 +70,7 @@ impl Mine {
             origin: [0; 3],
             right: false,
             count: 0,
-            phase: 0,
+            pounds: 0,
             fired: false,
             received: 0,
             abort: false,
@@ -86,16 +90,16 @@ impl Mine {
         self.fired = false;
         match entry.arguments.as_slice() {
             // 6E3421、6E3650 对零次仍播放抛投，跳过雷体和后续捶地。
-            &[0, n] if n >= 0 && n == GetLevelData(s, 1, s.level, Some(m)) => {
+            &[THROW_MINES, n] if n >= 0 && n == GetLevelData(s, 1, s.level, Some(m)) => {
                 self.count = n;
-                self.phase = 0;
+                self.pounds = 0;
                 self.origin = r.position();
                 self.right = GetDirection(&r.resources) == Direction::Right;
                 self.received = 0;
                 Ok(37)
             }
-            [1] if GetState(&r.action) == entry.state && self.phase < self.count as usize => {
-                self.phase += 1;
+            [POUND] if GetState(&r.action) == entry.state && self.pounds < self.count as usize => {
+                self.pounds += 1;
                 Ok(38)
             }
             _ => anyhow::bail!("invalid VenomMine phase"),
@@ -176,7 +180,7 @@ impl Mine {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        if !self.fired && self.phase == 0 && GetCurrentFrameIndex(&body) >= 3 {
+        if !self.fired && self.pounds == 0 && GetCurrentFrameIndex(&body) >= 3 {
             self.fired = true;
             self.origin = r.position();
             let [x, y, z] = self.origin;
@@ -196,10 +200,10 @@ impl Mine {
                 w.effects.push(fx);
             }
         }
-        if self.phase != 0 && !self.fired && GetCurrentFrameIndex(&body) >= 2 {
+        if self.pounds != 0 && !self.fired && GetCurrentFrameIndex(&body) >= 2 {
             self.fired = true;
             r.resources.play("VM_PUNCH");
-            let i = self.phase - 1;
+            let i = self.pounds - 1;
             if let Some(shell) = self.shells.get(i)
                 && let Some(fx) = w
                     .effects
@@ -225,8 +229,8 @@ impl Mine {
             }
         }
         if body.finished {
-            if self.phase < self.count as usize {
-                next(r, GetState(&r.action), vec![1]);
+            if self.pounds < self.count as usize {
+                next(r, GetState(&r.action), vec![POUND]);
             } else {
                 next(r, CharacterState::Standing, vec![]);
             }
@@ -244,11 +248,11 @@ impl Mine {
         peer: bool,
     ) -> Result<bool> {
         if GetState(&r.action).job::<State>() != Some(State::VenomMine)
-            || self.phase == 0
+            || self.pounds == 0
             || p.parameter != 0
             || p.direction.initial_right() != self.right
             || p.position[2] != 0
-            || self.received >= self.phase as i32
+            || self.received >= self.pounds as i32
             || self.received >= self.count
         {
             return Ok(false);
@@ -287,7 +291,7 @@ impl Mine {
     pub(super) fn clear(&mut self) {
         self.abort = true;
         self.count = 0;
-        self.phase = 0;
+        self.pounds = 0;
     }
 
     /// 旧房间的动画注册号不能被下一个场景复用。

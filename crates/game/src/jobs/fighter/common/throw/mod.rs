@@ -1,4 +1,7 @@
 //! CNFighter 的 TryGrab 与 Suplex。试探、指定受体的直击和周围的冲击波各有自己的命中记录。
+use crate::jobs::constants::fighter as skill_id;
+use crate::jobs::constants::fighter::SUPLEX_SUB_POWER_UP;
+
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
     GetAniFrameNumber, GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex,
@@ -47,7 +50,7 @@ pub(in crate::jobs) mod brawler_grab;
 use crate::jobs::player::{EffectAnimation, PlayerEffects};
 use brawler_grab::BrawlerGrab;
 
-const ID: i32 = 9;
+use crate::jobs::constants::fighter::SUPLEX as ID;
 const SHOCK: u16 = 21001;
 
 /// 6E89D5、6E8105 和连续抓取共用 +CC 方向与 449870 的场景坐标投影。
@@ -171,13 +174,13 @@ impl Suplex {
     pub(in crate::jobs) fn peer_grab_request(action: CharacterState, args: &[i32]) -> Option<[u16; 2]> {
         let key = match (action.job::<FighterState>()?, args) {
             (FighterState::Suplex, &[key, 0 | 1])
-            | (FighterState::ThrowEnemy, &[0, key])
-            | (FighterState::HoldUp, &[1, key])
-            | (FighterState::Typhoon, &[0 | 1, key])
-            | (FighterState::SuplexCyclone, &[0 | 2, key, 0 | 1])
-            | (FighterState::Mount, &[0, key, 0 | 1]) => key,
-            (FighterState::LegSuplex, &[0 | 1, net, id])
-            | (FighterState::GrabExplosion, &[1, net, id]) => {
+            | (FighterState::ThrowEnemy, &[holds::THROW_HOLD, key])
+            | (FighterState::HoldUp, &[holds::ELBOW_HOLD, key])
+            | (FighterState::Typhoon, &[holds::TYPHOON_MOVE | holds::TYPHOON_FIXED, key])
+            | (FighterState::SuplexCyclone, &[holds::CYCLONE_HOLD | holds::CYCLONE_FINISH, key, 0 | 1])
+            | (FighterState::Mount, &[brawler_grab::MOUNT_START, key, 0 | 1]) => key,
+            (FighterState::LegSuplex, &[holds::LEG_HOLD | holds::LEG_FREE, net, id])
+            | (FighterState::GrabExplosion, &[brawler_grab::GRIP_HOLD, net, id]) => {
                 return Some([net.try_into().ok()?, id.try_into().ok()?]);
             }
             _ => return None,
@@ -355,7 +358,7 @@ impl Suplex {
         let key = crate::global::network::GetObjectId(id);
         let back = facing != MovementDirection::Stopped
             && facing == GetDirection(&r.resources)
-            && GetSkillLevel(&r.skills, 10) > 0;
+            && GetSkillLevel(&r.skills, crate::jobs::fighter::BACK_SUPLEX) > 0;
         if let Phase::Try {
             selected,
             expected_back,
@@ -405,7 +408,7 @@ impl Suplex {
                 matches!(
                     self.phase, Phase::Try { selected: Some(id), expected_back, .. }
                         if key as u32 == id && expected_back.is_none_or(|b| b == (flag == 1))
-                ) && (flag == 0 || GetSkillLevel(&r.skills, 10) > 0)
+                ) && (flag == 0 || GetSkillLevel(&r.skills, crate::jobs::fighter::BACK_SUPLEX) > 0)
             }
             _ => false,
         }
@@ -428,7 +431,7 @@ impl Suplex {
         if entry.state.job::<FighterState>() == Some(FighterState::TryGrab)
             && GetState(&r.action) == CharacterState::Running
             && quality > 1
-            && GetSkillLevel(&r.skills, 51) > 0
+            && GetSkillLevel(&r.skills, crate::jobs::fighter::SLIDE_GRAB) > 0
         {
             // 6EE497..6EE4EB 各装备层共享同一采样时钟，退出试探后只保留已采样的残影。
             use crate::character::action_effects::FrameAfterimageParameters;
@@ -474,7 +477,7 @@ impl Suplex {
             basic::set_skill_damage(&mut r.resources.motions.attack, percent, fixed)?;
             if self.back {
                 r.resources.motions.attack.critical_hit +=
-                    grappler::level(r, modifier, 10, 2).unwrap_or_default() as f32;
+                    grappler::level(r, modifier, skill_id::BACK_SUPLEX, 2).unwrap_or_default() as f32;
             }
             self.phase = Phase::Held {
                 target: Some(entry.arguments[0] as u32),
@@ -484,7 +487,7 @@ impl Suplex {
                 struck: false,
                 spawned: false,
             };
-            r.resources.play(if GetSkillLevel(&r.skills, 22) > 0 {
+            r.resources.play(if GetSkillLevel(&r.skills, SUPLEX_SUB_POWER_UP) > 0 {
                 "FT_SUPLEX_CRASH"
             } else {
                 "FT_SUPLEX"
@@ -928,7 +931,7 @@ impl Suplex {
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.index != SHOCK
-            || p.data.as_slice() != wave_data(target, grappler::level(r, modifier, 22, 0))
+            || p.data.as_slice() != wave_data(target, grappler::level(r, modifier, skill_id::SUPLEX_SUB_POWER_UP, 0))
             || !p.direction.horizontal()
             || p.direction.initial_right() != (facing == MovementDirection::Right)
             || p.parameter != self.wave_power(r, modifier)
@@ -939,7 +942,7 @@ impl Suplex {
             r,
             world,
             p.parameter,
-            grappler::level(r, modifier, 22, 0),
+            grappler::level(r, modifier, skill_id::SUPLEX_SUB_POWER_UP, 0),
             target,
             p.position.map(i32::from),
             p.direction.initial_right(),
@@ -1017,7 +1020,7 @@ impl Suplex {
                             crate::action::Command::Particle(path.into(), [0; 3]),
                         ));
                     }
-                    if GetSkillLevel(&r.skills, 22) > 0 {
+                    if GetSkillLevel(&r.skills, SUPLEX_SUB_POWER_UP) > 0 {
                         r.resources.play("SUPLEX_CRASH");
                     }
                     if IsMyControlObject(r) && !*spawned {
@@ -1025,7 +1028,7 @@ impl Suplex {
                             r,
                             world,
                             self.wave_power(r, &mut env.modifier),
-                            grappler::level(r, &mut env.modifier, 22, 0),
+                            grappler::level(r, &mut env.modifier, skill_id::SUPLEX_SUB_POWER_UP, 0),
                             target,
                             [x + if right { -47 } else { 47 }, y, z],
                             right,

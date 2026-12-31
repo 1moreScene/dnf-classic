@@ -6,8 +6,13 @@ use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetPower, GetSkill};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
-const SKILL: i32 = 71;
+use super::EXTRUDER as SKILL;
 const BALL: u16 = 22237;
+
+/// 711CDA 的三组 05 参数，发射附带实际蓄力时长。
+pub(in crate::jobs::gunner) const EXTRUDER_READY: i32 = 0;
+const CHARGE: i32 = 1;
+const SHOOT: i32 = 2;
 
 #[derive(PartialEq, Eq)]
 enum Phase {
@@ -189,9 +194,9 @@ impl Extruder {
         let args = match self.phase {
             Phase::Ready if self.object.is_some() => {
                 if down {
-                    vec![1]
+                    vec![CHARGE]
                 } else {
-                    vec![2, 0]
+                    vec![SHOOT, 0]
                 }
             }
             Phase::Charge => {
@@ -203,7 +208,7 @@ impl Extruder {
                 .release_at_limit(res, down) else {
                     return Ok(false);
                 };
-                vec![2, t]
+                vec![SHOOT, t]
             }
             _ => return Ok(false),
         };
@@ -280,7 +285,7 @@ impl Extruder {
             .filter(|s| s.level > 0)
             .context("unlearned Extruder")?;
         match entry.arguments.as_slice() {
-            [0] if self.phase == Phase::Idle => {
+            [EXTRUDER_READY] if self.phase == Phase::Idle => {
                 self.phase = Phase::Ready;
                 self.object = None;
                 self.lit = false;
@@ -293,7 +298,7 @@ impl Extruder {
                 }
                 self.attach(r, e, 3, 3, [0; 2])?;
             }
-            [1] if self.phase == Phase::Ready => {
+            [CHARGE] if self.phase == Phase::Ready => {
                 self.limit = GetIntData(s, 0, Some(m));
                 self.extension = GetIntData(s, 1, Some(m));
                 ensure!(
@@ -305,7 +310,7 @@ impl Extruder {
                 motion(r, entry, 38, 1000, 0)?;
                 self.charge(r, e, 8)?;
             }
-            &[2, t]
+            &[SHOOT, t]
                 if t >= 0
                     && (self.phase == Phase::Charge || self.phase == Phase::Ready && t == 0) =>
             {
@@ -342,7 +347,7 @@ impl Extruder {
                         .iter_mut()
                         .find(|o| Some(o.id) == self.object && !o.dead)
                 {
-                    o.extruder_state(3, &fire(r, m, t)?, r.resources.now_ms)?;
+                    o.extruder_state(crate::passive_object::PassiveObject::EXTRUDER_FLY, &fire(r, m, t)?, r.resources.now_ms)?;
                     if self.local_owner {
                         self.fire_feedback(r, e);
                     }

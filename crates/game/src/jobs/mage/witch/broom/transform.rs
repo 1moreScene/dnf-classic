@@ -1,4 +1,5 @@
 //! 73975C/72C573 通过一次命中前后的死亡位识别本击击杀。4FAB95 在目标脚底落阵，空中直接抛出。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::object::{GetDirection, IsMyControlObject};
 use super::*;
 use crate::{
@@ -85,9 +86,9 @@ impl Broom {
             return Ok(());
         }
         // 观察者可能先收到命中、再收到 HP 结算。只保留身份已核验的 13 对应的创建资格，不抽概率。
-        let index = value(r, m, 95, 6 + grade).try_into()?;
-        let level_at_hit = level(r, m, 95, 6);
-        let duration = level(r, m, 95, 7);
+        let index = value(r, m, skill_id::TRANSFORM_FLAPPER, 6 + grade).try_into()?;
+        let level_at_hit = level(r, m, skill_id::TRANSFORM_FLAPPER, 6);
+        let duration = level(r, m, skill_id::TRANSFORM_FLAPPER, 7);
         let jump = if pos[2] > 0 {
             IsMyControlObject(r).then(|| jump(|| r.damage.random_value()))
         } else {
@@ -136,7 +137,7 @@ impl PlayerCharacter {
         team: u16,
         now: i32,
     ) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         if !IsMyControlObject(&self.runtime) {
@@ -168,7 +169,7 @@ impl PlayerCharacter {
                     d.jump,
                 )?;
                 s.equipment = true;
-                s.skill_id = Some(95);
+                s.skill_id = Some(skill_id::TRANSFORM_FLAPPER);
             }
         }
         Ok(())
@@ -184,7 +185,7 @@ impl PlayerCharacter {
         team: u16,
         now: i32,
     ) -> Result<bool> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(false);
         };
         if p.data[0] != 0 || p.position[2] != 0 || self.runtime.hp.dead {
@@ -218,7 +219,7 @@ impl PlayerCharacter {
         )? {
             return Ok(false);
         }
-        summons.0.last_mut().unwrap().skill_id = Some(95);
+        summons.0.last_mut().unwrap().skill_id = Some(skill_id::TRANSFORM_FLAPPER);
         pending.remove(i);
         Ok(true)
     }
@@ -233,7 +234,7 @@ impl PlayerCharacter {
         team: u16,
         now: i32,
     ) -> Result<bool> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(false);
         };
         if IsMyControlObject(&self.runtime)
@@ -289,7 +290,7 @@ impl PlayerCharacter {
             Some(jump),
         )?;
         s.equipment = true;
-        s.skill_id = Some(95);
+        s.skill_id = Some(skill_id::TRANSFORM_FLAPPER);
         if !summons.receive_creation(pvf, p.source, p, now)? {
             summons.0.pop();
             return Ok(false);

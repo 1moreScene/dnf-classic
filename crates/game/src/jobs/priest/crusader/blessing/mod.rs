@@ -1,4 +1,7 @@
 //! 7756DC、75D390、778DB5、75D0B0。施放者产生参数快照，实际受体安装附加并负责控制端请求。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::runtime::skill_on::buff_category;
+use crate::jobs::constants::priest as skill_id;
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     character::{
@@ -107,20 +110,20 @@ pub(crate) fn prepare(
     let first = GetLevelData(s, 0, s.level, Some(modifier));
     let mut level = |index| GetLevelData(s, index, s.level, Some(modifier));
     let data = match skill {
-        7 => Data::Striking {
+        skill_id::STRIKING => Data::Striking {
             attack: level(1),
             stuck: level(2) as f32 * -0.1_f32,
             vitality: rate(r, 2, GetIntData(s, 2, Some(modifier)))?,
         },
-        53 => Data::Bless {
+        skill_id::BLESS => Data::Bless {
             values: std::array::from_fn(|i| level(i as i32 + 1)),
             spirit: [
                 rate(r, 3, GetIntData(s, 2, Some(modifier)))?,
                 rate(r, 3, GetIntData(s, 3, Some(modifier)))?,
             ],
         },
-        51 | 55 => Data::Heal {
-            effect: if skill == 51 {
+        skill_id::SLOW_HEAL | skill_id::FAST_HEAL => Data::Heal {
+            effect: if skill == skill_id::SLOW_HEAL {
                 ChangeHpEffect::SlowHeal
             } else {
                 ChangeHpEffect::FastHeal
@@ -129,7 +132,7 @@ pub(crate) fn prepare(
             multiplier: f64::from(rate(r, 2, GetIntData(s, 2, Some(modifier)))?)
                 * variation(r, templates.heal_range),
         },
-        52 => {
+        skill_id::CURE => {
             let maximum = level(1);
             let count = GetIntData(s, 2, Some(modifier));
             ensure!(
@@ -213,7 +216,7 @@ impl Blessing {
                 let physical = attack_value(attack, vitality);
                 let order = target
                     .common_skills
-                    .personal_changes(0x1e, skill, now, duration, vec![flat(4, physical)], own)
+                    .personal_changes(buff_category::STRIKING, skill, now, duration, vec![flat(stat::PHYSICAL_ATTACK, physical)], own)
                     .order;
                 target
                     .common_skills
@@ -224,17 +227,17 @@ impl Blessing {
             }
             Data::Bless { values, spirit } => {
                 let changes = vec![
-                    flat(31, attack_value(values[0], spirit[0])),
+                    flat(stat::MAGICAL_ATTACK, attack_value(values[0], spirit[0])),
                     flat(
-                        1,
+                        stat::INTELLIGENCE,
                         truncate_i32(f64::from(values[1] as f32) * f64::from(spirit[1])),
                     ),
-                    flat(3, values[2]),
-                    flat(2, values[3]),
+                    flat(stat::VITALITY, values[2]),
+                    flat(stat::SPIRIT, values[3]),
                 ];
                 target
                     .common_skills
-                    .personal_changes(0x29, skill, now, duration, changes, own);
+                    .personal_changes(buff_category::BLESS, skill, now, duration, changes, own);
                 "BLESS_GET"
             }
             Data::Heal {

@@ -68,7 +68,7 @@ fn battle_mage_chaser_groups() -> Result<()> {
             if weapon % 2 == 0 { 430 } else { 370 }
         );
         for g in 0..4 {
-            p.mage.as_mut().unwrap().chaser.create(
+            p.profession.mage_mut().unwrap().chaser.create(
                 &mut p.runtime,
                 &mut p.skill_environment.modifier,
                 &mut p.objects,
@@ -110,7 +110,7 @@ fn skill_status_chasers() -> Result<()> {
     let a = archive()?;
     let mut p = actor(&a, 0, false)?;
     for group in [0, 1, 2, 3, 4, 0] {
-        p.mage.as_ref().unwrap().chaser.apply(
+        p.profession.mage().unwrap().chaser.apply(
             &mut p.runtime,
             &mut p.skill_environment.modifier,
             group,
@@ -341,7 +341,7 @@ fn battle_mage_chaser_reference() -> Result<()> {
         if bellatrix {
             p.objects.instances.clear();
             p.install_skills(&a, &[[5, 9], [83, 1]])?;
-            p.mage.as_mut().unwrap().chaser.bellatrix = true;
+            p.profession.mage_mut().unwrap().chaser.bellatrix = true;
         }
         for row in data["positions"]
             .as_array()
@@ -349,7 +349,7 @@ fn battle_mage_chaser_reference() -> Result<()> {
             .iter()
             .filter(|v| v["bellatrix"] == bellatrix)
         {
-            p.mage.as_mut().unwrap().chaser.create(
+            p.profession.mage_mut().unwrap().chaser.create(
                 &mut p.runtime,
                 &mut p.skill_environment.modifier,
                 &mut p.objects,
@@ -379,7 +379,7 @@ fn battle_mage_chaser_press_replay() -> Result<()> {
     assert_eq!(p.shortcut_status(10, 0).reason, Some("state"));
     normal(&mut p)?;
     state(&mut p, CharacterState::Standing, vec![])?;
-    p.mage.as_mut().unwrap().chaser.create(
+    p.profession.mage_mut().unwrap().chaser.create(
         &mut p.runtime,
         &mut p.skill_environment.modifier,
         &mut p.objects,
@@ -480,7 +480,7 @@ fn battle_mage_chaser_press_replay() -> Result<()> {
 fn battle_mage_chaser_room_reset() -> Result<()> {
     let a = archive()?;
     let mut p = actor(&a, 0, false)?;
-    p.mage.as_mut().unwrap().chaser.create(
+    p.profession.mage_mut().unwrap().chaser.create(
         &mut p.runtime,
         &mut p.skill_environment.modifier,
         &mut p.objects,
@@ -491,19 +491,19 @@ fn battle_mage_chaser_room_reset() -> Result<()> {
     state(&mut p, CharacterState::Buff, vec![40])?;
     state(&mut p, CharacterState::Standing, vec![])?;
     p.update(10, &Default::default(), None)?;
-    assert_eq!(p.mage.as_ref().unwrap().chaser.count(), 2);
+    assert_eq!(p.profession.mage().unwrap().chaser.count(), 2);
     p.leave_room_objects(20)?;
     p.place_in_scene(1, 20, [300, 230])?;
     assert!(p.objects.instances.is_empty());
-    assert!(p.mage.as_ref().unwrap().chaser.last.is_none());
+    assert!(p.profession.mage().unwrap().chaser.last.is_none());
     p.update(12010, &Default::default(), None)?;
     assert!(p.runtime.common_skills.active(40));
-    let c = &p.mage.as_ref().unwrap().chaser;
+    let c = &p.profession.mage().unwrap().chaser;
     assert_eq!(c.count(), 1);
     assert!(c.target.is_none());
     assert_eq!(p.objects.instances[0].definition.index, 23002);
     p.clear_object_effects()?;
-    assert!(p.mage.as_ref().unwrap().chaser.auto.is_none());
+    assert!(p.profession.mage().unwrap().chaser.auto.is_none());
     Ok(())
 }
 
@@ -573,7 +573,7 @@ fn equipment_chaser_level() -> Result<()> {
         part_set: None,
         count: 0,
     };
-    let bonus = Specific::new(&worn, &[set], 0, 0, 3);
+    let bonus = Specific::new(&worn, &[set], None, 0, 0, 3);
     p.runtime.resources.equipment_damage.specific = bonus;
     p.runtime.damage.clock = || 0;
     p.runtime.damage.random.borrow_mut().seed = (0..200000)
@@ -582,7 +582,7 @@ fn equipment_chaser_level() -> Result<()> {
             rng.next_value() % 100 < 2
         })
         .unwrap();
-    p.mage.as_mut().unwrap().chaser.create(
+    p.profession.mage_mut().unwrap().chaser.create(
         &mut p.runtime,
         &mut p.skill_environment.modifier,
         &mut p.objects,

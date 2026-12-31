@@ -486,6 +486,7 @@ fn crusader_attack_wall() -> Result<()> {
             step(&mut p, &mut d, now, false)?;
         }
         assert!(p.objects.has_deflect_pull());
+        assert!(p.needs_pull_targets());
         let wall = &p.objects.instances[0];
         assert!(wall.player_guard());
         let [x, y, _] = wall.position();
@@ -526,6 +527,7 @@ fn crusader_attack_wall() -> Result<()> {
         let wall = &p.objects.instances[0];
         assert_eq!(wall.received_state, Some(3));
         assert!(!wall.player_guard() && !p.objects.has_deflect_pull());
+        assert!(!p.needs_pull_targets());
     }
     Ok(())
 }
@@ -805,6 +807,42 @@ fn crusader_attack_spear_command() -> Result<()> {
         assert_eq!(attack.phase, 2);
         assert!((1..100).contains(&attack.fraction));
         assert_eq!(p.objects.instances[0].definition.index, 24022);
+    }
+    Ok(())
+}
+
+/// 阶段二、三重复出手均拒收。随后五百毫秒仍由原物件引导，合法中断才结束。
+#[test]
+fn crusader_judgement_rejected_release_keeps_channel() -> Result<()> {
+    let a = archive()?;
+    for phase in [2, 3] {
+        let mut p = actor(&a, true, JUDGEMENT_SKILL)?;
+        let mut d = BindingInputContext::default();
+        let mut now = 1;
+        step(&mut p, &mut d, now, true)?;
+        while !p.objects.instances.iter().any(|o| o.received_state == Some(phase)) && now < 5000 {
+            now += 10;
+            step(&mut p, &mut d, now, false)?;
+        }
+        assert!(now < 5000);
+        let id = p.objects.instances[0].id;
+        let attached = p.effects.snapshot_layers();
+        let timer = p.runtime.resources.GetStateTimer();
+        let err = request(&mut p, CharacterState::Casting, vec![1]).unwrap_err();
+        assert_eq!(err.to_string(), "duplicate cast release");
+        assert_eq!(p.runtime.resources.GetStateTimer(), timer);
+        assert_eq!(p.effects.snapshot_layers(), attached);
+        for t in (now..=now + 500).step_by(10) {
+            if t != now {
+                step(&mut p, &mut d, t, false)?;
+            }
+            let s = p.priest_actions.crusader_attacks.as_ref().unwrap();
+            assert!(s.channelling);
+            assert_eq!(s.judgement, Some(id));
+            assert_eq!(p.objects.instances[0].received_state, Some(phase));
+        }
+        request(&mut p, CharacterState::Standing, vec![])?;
+        assert!(!p.priest_actions.crusader_attacks.as_ref().unwrap().channelling);
     }
     Ok(())
 }

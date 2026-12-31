@@ -1,4 +1,6 @@
 //! 4FA8F0 为技能派生类提供创建参数，附加数据按原 5E0940、4F2E70 和 5C42C0 的宽度写出。
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::priest as skill_id;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{
@@ -36,7 +38,7 @@ impl Attacks {
             .context("missing Crusader skill")?;
         let mut data = Vec::new();
         let parameter = match id {
-            27 => {
+            skill_id::DEFLECT_WALL => {
                 for i in 0..5 {
                     let value = GetIntData(s, i, Some(m));
                     word(
@@ -48,7 +50,7 @@ impl Attacks {
                 data.extend(GetPower(s, 2, Some(m)).to_le_bytes());
                 GetLevelData(s, 0, s.level, Some(m))
             }
-            28 => {
+            skill_id::FLASH_GLOBE => {
                 word(&mut data, GetIntData(s, 1, Some(m)));
                 data.extend(GetLevelData(s, 2, s.level, Some(m)).to_le_bytes());
                 data.extend(GetPower(s, 1, Some(m)).to_le_bytes());
@@ -58,7 +60,7 @@ impl Attacks {
                 data.extend(GetLevelData(s, 4, s.level, Some(m)).to_le_bytes());
                 GetPower(s, 0, Some(m))
             }
-            73 => {
+            skill_id::SPEAR_OF_VICTORY => {
                 let full = i32::from(self.fraction >= 100);
                 let percent = interpolate(
                     GetAttackBonusRate(s, 0, Some(m)),
@@ -77,8 +79,8 @@ impl Attacks {
                 data.extend(GetIntData(s, 4 + full, Some(m)).to_le_bytes());
                 GetIntData(s, 2 + full, Some(m))
             }
-            74 => GetPower(s, 1, Some(m)),
-            81 => {
+            skill_id::HAMMER_OF_CONTRITION => GetPower(s, 1, Some(m)),
+            skill_id::JUDGEMENT_SKILL => {
                 for i in 0..3 {
                     word(&mut data, GetIntData(s, i, Some(m)));
                 }
@@ -94,11 +96,11 @@ impl Attacks {
     /// 7642DD、777F3E、76453B、7645CC 及 7782B3 的相对坐标，朝左时仅反转 X。
     fn origin(&self, id: i32, r: &CharacterRuntime) -> [i32; 3] {
         let (x, z) = match id {
-            27 => (100, 0),
-            28 => (60, 60),
-            73 => (70, 110),
-            74 => (290, 0),
-            81 => (self.judgement_offset, 0),
+            skill_id::DEFLECT_WALL => (100, 0),
+            skill_id::FLASH_GLOBE => (60, 60),
+            skill_id::SPEAR_OF_VICTORY => (70, 110),
+            skill_id::HAMMER_OF_CONTRITION => (290, 0),
+            skill_id::JUDGEMENT_SKILL => (self.judgement_offset, 0),
             _ => unreachable!(),
         };
         let [px, y, pz] = r.position();
@@ -160,7 +162,7 @@ impl Attacks {
             level: parameter,
         };
         let binding = peer.map(|[net, slot]| (net, Some(slot)));
-        let uid = if id == 73 {
+        let uid = if id == skill_id::SPEAR_OF_VICTORY {
             let doc = t.motion.clone().context("missing spear PTL")?;
             let movement = moving::movement(&doc, position, right)?;
             let uid = crate::global::projectile::AddObject(w,
@@ -218,7 +220,7 @@ impl Attacks {
             .find(|o| o.id == uid)
             .context("missing Crusader object")?;
         o.install_crusader_attack(t, &data, now, r.skills.skills[&id].shake_screen(-1))?;
-        if id == 81 {
+        if id == skill_id::JUDGEMENT_SKILL {
             self.judgement = Some(uid);
         }
         self.emitted = true;
@@ -253,14 +255,14 @@ impl Attacks {
         }
         if CASTS.contains(&id) {
             if !r.casting.is_some_and(|c| {
-                c.item_style == 0 && c.skill == id && c.phase == CastingPhase::Casting
+                c.item_style == CastingStyle::Normal && c.skill == id && c.phase == CastingPhase::Casting
             }) {
                 return Ok(false);
             }
         } else if !BODY
             .iter()
             .any(|&(skill, state)| id == skill && GetState(&r.action).job::<State>() == Some(state))
-            || id == 73 && self.phase != 2
+            || id == skill_id::SPEAR_OF_VICTORY && self.phase != SPEAR_THROW
         {
             return Ok(false);
         }
@@ -278,10 +280,10 @@ impl Attacks {
         p: &StationaryObjectPacket<N>,
     ) -> Result<Option<bool>> {
         let id = match p.index {
-            DEFLECT_WALL => 27,
-            FLASH_GLOBE => 28,
-            HAMMER_OF_CONTRITION => 74,
-            JUDGEMENT => 81,
+            DEFLECT_WALL => skill_id::DEFLECT_WALL,
+            FLASH_GLOBE => skill_id::FLASH_GLOBE,
+            HAMMER_OF_CONTRITION => skill_id::HAMMER_OF_CONTRITION,
+            JUDGEMENT => skill_id::JUDGEMENT_SKILL,
             _ => return Ok(None),
         };
         if !p.direction.horizontal() || !self.valid(id, r, w, m, p.owner, p.parameter, &p.data)? {
@@ -313,11 +315,11 @@ impl Attacks {
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
             || w.instances.iter().any(|o| o.peer_id == Some(p.identity))
-            || !self.valid(73, r, w, m, Some(p.owner), p.parameter, &p.data)?
+            || !self.valid(skill_id::SPEAR_OF_VICTORY, r, w, m, Some(p.owner), p.parameter, &p.data)?
         {
             return Ok(false);
         }
-        let doc = self.templates[&73]
+        let doc = self.templates[&skill_id::SPEAR_OF_VICTORY]
             .motion
             .as_ref()
             .context("missing spear motion")?;
@@ -325,7 +327,7 @@ impl Attacks {
             return Ok(false);
         }
         self.create(
-            73,
+            skill_id::SPEAR_OF_VICTORY,
             r,
             w,
             m,

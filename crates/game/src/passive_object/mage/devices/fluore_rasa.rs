@@ -7,7 +7,7 @@ use dnf_protocol::{nudp::PeerMessage, peer::SkillTargetPacket};
 impl Device {
     /// 693D80 等在阶段四开始解体。69ED14 仅在阶段五进入同一批 6B8810。
     pub(super) fn fusion_exit(&self, index: u32) -> bool {
-        matches!((index, self.phase), (FLUORE_RASA | LANTERN_FACTORY | FROST_SPIN_MACHINE, 4) | (FUSION_END, 5))
+        matches!((index, self.phase), (FLUORE_RASA | LANTERN_FACTORY | FROST_SPIN_MACHINE, FUSION_ENDING) | (FUSION_END, PLUTO_END))
     }
 }
 
@@ -31,7 +31,7 @@ impl ObjectWorld {
         let Some(s) = o.mage_device.as_mut() else {
             return Ok(());
         };
-        if s.phase != 3 || !s.scan.as_mut().is_some_and(|t| t.isOnEvent(now)) {
+        if s.phase != FUSION_OPERATING || !s.scan.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             return Ok(());
         }
         let (radius, height) = (s.radius, s.height);
@@ -50,7 +50,7 @@ impl ObjectWorld {
             out.push(
                 SkillTargetPacket {
                     identity,
-                    skill: 0,
+                    skill: FLUORE_TARGETS,
                     targets,
                 }
                 .message()?,
@@ -71,7 +71,7 @@ impl ObjectWorld {
         let Some(s) = o.mage_device.as_ref() else {
             return false;
         };
-        if s.phase == 4 || p.skill != 0 || p.targets.is_empty() {
+        if s.phase == FUSION_ENDING || p.skill != FLUORE_TARGETS || p.targets.is_empty() {
             return false;
         }
         let mut ids = std::collections::BTreeSet::new();
@@ -127,7 +127,7 @@ impl PassiveObject {
     /// 693F90 仅撤销退场对象。5D77A6 每个挂接有独立时钟，清理自己的上轮去重键。
     pub(super) fn advance_rasa_holds(&mut self, s: &mut Device, now: i32) -> Result<()> {
         s.targets.clear();
-        if s.phase == 3 || s.phase == 4 && now == s.start {
+        if s.phase == FUSION_OPERATING || s.phase == FUSION_ENDING && now == s.start {
             s.rasa.retain(|id, t| {
                 let key = s
                     .rasa_keys
@@ -148,7 +148,7 @@ impl PassiveObject {
                 true
             });
         }
-        self.attack_enabled = !s.rasa.is_empty() && (s.phase == 3 || now == s.start);
+        self.attack_enabled = !s.rasa.is_empty() && (s.phase == FUSION_OPERATING || now == s.start);
         self.advance_rasa_layers(s, now)?;
         Ok(())
     }
@@ -169,7 +169,7 @@ impl PassiveObject {
         let Some(s) = self.mage_device.as_mut() else {
             return Ok(());
         };
-        if s.phase == 3 && self.definition.index == FLUORE_RASA {
+        if s.phase == FUSION_OPERATING && self.definition.index == FLUORE_RASA {
             if s.pending_thunder.is_empty() {
                 for clip in &d.etc[11..=13] {
                     let mut layer = clip.start(now, 0.)?;
@@ -261,9 +261,9 @@ impl PassiveObject {
             _ => return,
         };
         if let Some(s) = self.mage_device.as_mut()
-            && s.phase != 4
+            && s.phase != FUSION_ENDING
         {
-            s.phase = 4;
+            s.phase = FUSION_ENDING;
             s.start = now;
             self.attached.clear();
             self.stop_motion_sound();

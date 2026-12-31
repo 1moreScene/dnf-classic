@@ -688,7 +688,7 @@ fn fighter_striker_combo_upper() -> Result<()> {
     for remote in [false, true] {
         let mut p = actor(&a, remote)?;
         enter(&mut p, state, &[0])?;
-        assert!(p.fighter.as_ref().unwrap().combo.rising_start());
+        assert!(p.profession.fighter().unwrap().combo.rising_start());
         let interval = p
             .runtime
             .resources
@@ -697,7 +697,7 @@ fn fighter_striker_combo_upper() -> Result<()> {
             / 4;
         assert!(interval > 0);
         enter(&mut p, state, &[1])?;
-        assert!(!p.fighter.as_ref().unwrap().combo.rising_start());
+        assert!(!p.profession.fighter().unwrap().combo.rising_start());
         assert_eq!(p.runtime.resources.motions.attack.damage_bonus, 150);
         assert_eq!(p.runtime.resources.motions.attack.lift_up, 600);
         for i in 0..=4 {
@@ -714,7 +714,7 @@ fn fighter_striker_combo_upper() -> Result<()> {
             );
         }
         enter(&mut p, CharacterState::Standing, &[])?;
-        assert!(p.fighter.as_ref().unwrap().combo.rising_start());
+        assert!(p.profession.fighter().unwrap().combo.rising_start());
     }
     Ok(())
 }

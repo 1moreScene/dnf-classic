@@ -1,4 +1,6 @@
 //! D782E4 的方向状态与采样队列、D7867C 的分节创建、跟随和结束。
+use crate::jobs::constants::fighter::LIGHTNING_DRAGON;
+
 use crate::global::skill::GetSkillLevel;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentFrameIndex, SetfRotateAngle};
@@ -214,7 +216,7 @@ impl Dragon {
         first: usize,
     ) -> Result<()> {
         ensure!(
-            req.arguments.is_empty() && GetSkillLevel(&r.skills, 90) > 0,
+            req.arguments.is_empty() && GetSkillLevel(&r.skills, LIGHTNING_DRAGON) > 0,
             "invalid LightningDragon"
         );
         basic::begin_extra(r, 78, None)?;
@@ -239,9 +241,9 @@ impl Dragon {
                     o.id == p.id
                         && !o.dead
                         && if index == 0 {
-                            o.definition.index == 21041
+                            o.definition.index == u32::from(HEAD)
                         } else {
-                            matches!(o.definition.index, 21042 | 21043)
+                            [u32::from(BODY), u32::from(TAIL)].contains(&o.definition.index)
                         }
                 }) && o.native_controls()
                 {
@@ -262,7 +264,7 @@ impl Dragon {
         received: Option<&[u8]>,
         quality: usize,
     ) -> Result<bool> {
-        let Some(skill) = GetSkill(&r.skills, 90).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, LIGHTNING_DRAGON).filter(|s| s.level > 0) else {
             return Ok(false);
         };
         let lv = |i, m: &mut SkillModifierChain| GetLevelData(skill, i, skill.level, Some(m));
@@ -402,7 +404,7 @@ impl NenAttack {
         if crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
             return Ok(());
         }
-        let Some(skill) = GetSkill(&r.skills, 90).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, LIGHTNING_DRAGON).filter(|s| s.level > 0) else {
             return d.leave(w);
         };
         let limit = GetLevelData(skill, 3, skill.level, Some(m));
@@ -452,7 +454,7 @@ impl NenAttack {
         let Some(o) = w
             .instances
             .iter_mut()
-            .find(|o| o.id == f.head.id && !o.dead && o.definition.index == 21041)
+            .find(|o| o.id == f.head.id && !o.dead && o.definition.index == u32::from(HEAD))
         else {
             d.leave(w)?;
             if IsMyControlObject(r) {
@@ -573,13 +575,13 @@ impl NenAttack {
             let Some(segment) = w
                 .instances
                 .iter_mut()
-                .find(|o| o.id == p.id && !o.dead && matches!(o.definition.index, 21042 | 21043))
+                .find(|o| o.id == p.id && !o.dead && [u32::from(BODY), u32::from(TAIL)].contains(&o.definition.index))
             else {
                 continue;
             };
             if let Some(sample) = f.sample(age - (i as i32 + 1) * GAP, current) {
                 segment.motion.position = sample.xyz.map(|v| v as f32);
-                if segment.definition.index == 21043 {
+                if segment.definition.index == u32::from(TAIL) {
                     segment.fighter_heading(&d.motions[2][sample.direction as usize], now)?;
                 }
             }
@@ -593,7 +595,7 @@ impl NenAttack {
         }
         for (index, p) in f.parts.iter_mut().enumerate() {
             if let Some(segment) = w.instances.iter_mut().find(|o| o.id == p.id && !o.dead)
-                && (index == 0 || segment.definition.index == 21043)
+                && (index == 0 || segment.definition.index == u32::from(TAIL))
                 && p.hits.isOnEvent(segment.motion.elapsed_ms(now))
             {
                 segment.with_collision_history_mut(|h| h.reset_for_attack());

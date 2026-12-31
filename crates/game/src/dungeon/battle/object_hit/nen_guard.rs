@@ -57,7 +57,7 @@ impl Battle {
         owner: &mut PlayerCharacter,
         packets: &mut Vec<HitPacket>,
     ) -> Result<()> {
-        let (Some(attacker), Some(target)) = (source.runtime.pvp_group, owner.runtime.pvp_group)
+        let (Some(attacker), Some(target)) = (source.runtime.pvp_hit_group(), owner.runtime.pvp_hit_group())
         else {
             return Ok(());
         };
@@ -92,7 +92,7 @@ impl Battle {
         owner: &mut PlayerCharacter,
         packet: &HitPacket,
     ) -> Result<bool> {
-        let (Some(attacker), Some(target)) = (source.runtime.pvp_group, owner.runtime.pvp_group)
+        let (Some(attacker), Some(target)) = (source.runtime.pvp_hit_group(), owner.runtime.pvp_hit_group())
         else {
             return Ok(false);
         };

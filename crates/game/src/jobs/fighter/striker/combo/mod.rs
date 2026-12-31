@@ -37,9 +37,14 @@ mod peer;
 #[path = "combo_test.rs"]
 mod tests;
 
-const DANCE: i32 = 68;
-pub(in crate::jobs) const BEAT: i32 = 82;
-const RISING: i32 = 83;
+use crate::jobs::constants::fighter::DANCE;
+pub(in crate::jobs) use crate::jobs::constants::fighter::BEAT;
+use crate::jobs::constants::fighter::RISING;
+crate::character::state::numeric_substate!(RisingPhase, Start, {
+    Start = 0,
+    Uppercut = 1
+});
+
 const RISING_LAYERS: [&str; 3] = [
     "character/fighter/effect/animation/risingupper/move.ani",
     "character/fighter/effect/animation/risingupper/dodge1.ani",
@@ -140,7 +145,7 @@ impl StrikerCombo {
 
     /// 6ED87B 在 53 内只撤踢击和脚尘。第三段的 +3714..371C 转身层随末拳继续播放。
     pub(super) fn keeping_turn(&self, state: CharacterState) -> bool {
-        state.job::<State>() == Some(State::RandomKick) && self.beat.phase == 3
+        state.job::<State>() == Some(State::RandomKick) && self.beat.phase == beat::KickPhase::FollowThrough
     }
 
     /// 限定格斗家的三个状态分支。
@@ -171,7 +176,7 @@ impl StrikerCombo {
                 q,
                 BEAT,
                 CharacterState::for_job(State::RandomKick),
-                &[0],
+                &[beat::KickPhase::Start.native_code()],
             )?
         {
             return Ok(true);
@@ -184,7 +189,7 @@ impl StrikerCombo {
             q,
             RISING,
             CharacterState::for_job(State::RisingUpper),
-            &[0],
+            &[RisingPhase::Start.native_code()],
         )? {
             return Ok(true);
         }
@@ -193,7 +198,7 @@ impl StrikerCombo {
             q,
             DANCE,
             CharacterState::for_job(State::LightningDance),
-            &[0],
+            &[dance::INITIAL_KICK],
         )
     }
 
@@ -225,11 +230,16 @@ impl StrikerCombo {
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let phase = match req.arguments.as_slice() {
-            [0] => 0,
-            [1] if GetState(&r.action) == req.state && self.rising_start() => 1,
-            _ => anyhow::bail!("invalid RisingUpper phase"),
+        let &[raw] = req.arguments.as_slice() else {
+            anyhow::bail!("invalid RisingUpper phase");
         };
+        let phase = RisingPhase::from_native(raw);
+        ensure!(
+            phase == RisingPhase::Start
+                || phase == RisingPhase::Uppercut && GetState(&r.action) == req.state && self.rising_start(),
+            "invalid RisingUpper phase"
+        );
+        let motion = raw as usize;
         let skill = GetSkill(&r.skills, RISING)
             .filter(|s| s.level > 0)
             .context("missing RisingUpper")?;
@@ -250,7 +260,7 @@ impl StrikerCombo {
             &mut r.physics,
             &mut r.resources,
         )?;
-        self.upper = if phase == 1 {
+        self.upper = if phase == RisingPhase::Uppercut {
             let duration = r
                 .resources
                 .motions
@@ -259,12 +269,12 @@ impl StrikerCombo {
         } else {
             None
         };
-        basic::begin_motion(r, 60 + phase, self.rising_attacks[phase])?;
+        basic::begin_motion(r, 60 + motion, self.rising_attacks[motion])?;
         r.resources
             .motions
             .change_speed(r.resources.animation_percent, r.resources.now_ms)?;
         let mut layer = self.rising_layers;
-        if phase == 0 {
+        if phase == RisingPhase::Start {
             r.resources.play("FT_RISING_KNUCKLE_DASH");
             basic::decelerate(r, 0, speed, accel)?;
         } else {
@@ -282,9 +292,9 @@ impl StrikerCombo {
             layer += 2;
         }
         basic::finish_motion(r, req)?;
-        fx.attach_melee_range(r, 1., [0; 2], layer..layer + 2 - phase)?;
+        fx.attach_melee_range(r, 1., [0; 2], layer..layer + 2 - motion)?;
         let [x, y, _] = r.position();
-        for dust in &self.dust[phase..1 + 2 * phase] {
+        for dust in &self.dust[motion..1 + 2 * motion] {
             self.independent.push(dust.CreateDrawOnlyObject(
                 r.resources.now_ms,
                 [x, y, 0],
@@ -315,7 +325,7 @@ impl StrikerCombo {
                         finish(r);
                     }
                 } else if body.finished {
-                    next(r, vec![1], 1);
+                    next(r, vec![RisingPhase::Uppercut.native_code()], 1);
                 }
             }
             Some(State::RandomKick) => self.beat.advance(r, fx, m)?,
@@ -332,7 +342,7 @@ impl StrikerCombo {
         stuck: bool,
     ) -> Result<()> {
         let id = match GetState(&r.action).job::<State>() {
-            Some(State::RandomKick) if self.beat.phase == 4 && !stuck => BEAT,
+            Some(State::RandomKick) if self.beat.phase == beat::KickPhase::Punch && !stuck => BEAT,
             Some(State::LightningDance) => DANCE,
             _ => return Ok(()),
         };

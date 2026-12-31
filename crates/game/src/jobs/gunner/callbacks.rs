@@ -1,11 +1,14 @@
 //! 男女枪手各动作的状态与输入顺序。武器、射击和装弹继续使用原 Gunner 与技能实例。
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::job;
+use crate::jobs::constants::at_gunner as at_skill_id;
 use super::{Gunner, GunnerState, mechanic::gaebolg::Punch};
 
 impl Gunner {
     /// 只有男枪手的反击才由主体携带致死效果，弹体保留自己的发射参数。
     pub(in crate::jobs) fn counter_effect(&self,r:&CharacterRuntime,env:&PlayerSkillEnvironment)
         ->Option<&std::sync::Arc<crate::passive_object::EffectClip>> {
-        (getJob(env)==i32::from(BasicJob::Gunner.native_code()) &&
+        (getJob(env)==job::GUNNER &&
             GetState(&r.action).job::<GunnerState>()==Some(GunnerState::CounterShoot))
             .then_some(&self.sudden_death)
     }
@@ -30,7 +33,8 @@ use crate::{
         runtime::{CharacterRuntime, skill_on::SkillEffects},
         runtime_resources::CharacterResources,
         skill_control::PlayerSkillControl,
-        state::CharacterState,
+        casting::Casting,
+        state::{CastingPhase, CharacterState},
         weapon::WeaponSubType,
     },
     global::{
@@ -42,12 +46,12 @@ use crate::{
         player::{EffectAnimation, PlayerEffects},
     },
     particle_scene::ParticleScene,
-    passive_object::ObjectWorld,
+    passive_object::{ObjectWorld, TWIN_BLADE, TWIN_JUMP_GUN},
     skill::SkillModifierChain,
     world::CNRDMap,
 };
 use anyhow::{Context, Result, ensure};
-use dnf_protocol::peer::StationaryObjectPacket;
+use dnf_protocol::peer::{G0_BODY, G0_LASER, G0_MISSILE, StationaryObjectPacket};
 use std::collections::BTreeSet;
 
 /// 本帧已采样的按键和判定资料，随机流指向同一角色。没有第二份技能或计时状态。
@@ -213,7 +217,7 @@ impl Actions {
         &self,
         r: &CharacterRuntime,
         request: &StateRequest,
-        guns: &Option<Gunner>,
+        guns: Option<&Gunner>,
         world: &ObjectWorld,
         female: bool,
     ) -> Result<Option<i32>> {
@@ -223,7 +227,7 @@ impl Actions {
                 self.at_mechanic
                     .as_ref()
                     .is_some_and(|a| a.accepts(&request.arguments))
-                    && (request.arguments != [0] || self.can_start_g0(r, world)),
+                    && (request.arguments != [at_gunner::at_mechanic::CAST] || self.can_start_g0(r, world)),
                 "invalid G0 sequence"
             );
         }
@@ -281,7 +285,7 @@ impl Actions {
         {
             ensure!(
                 hawk.double
-                    .accepts(r, guns.as_ref().context("missing gun")?, request),
+                    .accepts(r, guns.context("missing gun")?, request),
                 "invalid DoubleGunhawk transition"
             );
         }
@@ -304,13 +308,13 @@ impl Actions {
             matches!(
                 request.arguments.as_slice(),
                 [
-                    1,
+                    super::shooting::FINAL_SHOT,
                     super::HEAD_SHOT
                         | super::LIFT_SHOT
                         | super::ranger::TURNING_SHOOT
                         | super::LAUNCHER_CANNON
                         | super::NAPALM
-                ] | [0, super::ranger::FAST_SHOOT]
+                ] | [super::shooting::NORMAL_SHOT, super::ranger::FAST_SHOOT]
             ),
             "unsupported shooting skill"
         );
@@ -393,7 +397,12 @@ impl Actions {
         world: &mut ObjectWorld,
         particles: &mut ParticleScene,
         weapon: WeaponSubType,
+        prepared: Option<crate::character::casting::PreparedCast>,
     ) -> Result<bool> {
+        if let Some(prepared) = prepared {
+            self.onSetState_Casting(r, entry.clone(), prepared, env, fx, world, particles.quality)?;
+            return Ok(true);
+        }
         let state = entry.state;
         let quality = particles.quality;
         if let Some(t) = &mut self.twin
@@ -457,14 +466,6 @@ impl Actions {
             && hawk.handles(state)
         {
             hawk.enter(r, entry.clone(), &mut env.modifier, fx)?;
-        } else if let Some(s) = &mut self.satellite
-            && super::launcher_satellite::handles(r, entry)
-        {
-            s.enter(r, entry.clone(), env, fx, world)?;
-        } else if let Some(h) = &mut self.heavy
-            && h.casts_uranium(r, entry)
-        {
-            h.cast_uranium(r, entry.clone(), &mut env.modifier, world)?;
         } else if let Some(gun) = &mut self.at_launcher
             && state == at_gunner::at_launcher::state()
         {
@@ -484,7 +485,7 @@ impl Actions {
             )?
         {
         } else if let Some(t) = &mut self.tactical
-            && t.enter(r, entry.clone(), env, world, fx, quality)?
+            && t.enter(r, entry.clone(), env)?
         {
         } else if let Some(a) = &mut self.at_mechanic
             && state == at_gunner::at_mechanic::state()
@@ -494,24 +495,13 @@ impl Actions {
             && Punch::handles(entry.state)
         {
             a.punch.onSetState_GaebolgPunch(r, entry.clone(), fx)?;
-        } else if let Some(g) = &mut self.gseries
-            && g.enter(r, entry.clone(), env, world)?
-        {
-        } else if let Some(air) = &mut self.mechanic_air
-            && air.enter(r, entry.clone(), env, world)?
-        {
         } else if let Some(o) = &mut self.ordnance
             && o.enter(r, entry.clone(), env, fx, world)?
-        {
-        } else if let Some(emp) = &mut self.emp_storm
-            && emp.enter(r, entry, env, world)?
         {
         } else if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns)
             && rapid.handles(entry)
         {
             rapid.enter(r, entry.clone(), &mut env.modifier, fx, world, gun)?;
-        } else if super::ammo::handles(r, entry) {
-            super::ammo::cast(r, entry.clone(), env)?;
         } else {
             return Ok(false);
         }
@@ -521,7 +511,7 @@ impl Actions {
     pub(in crate::jobs) fn onProc_Gunner(
         &mut self,
         r: &mut CharacterRuntime,
-        guns: &mut Option<Gunner>,
+        mut guns: Option<&mut Gunner>,
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
@@ -530,13 +520,14 @@ impl Actions {
         map: Option<&CNRDMap>,
     ) -> Result<()> {
         let quality = particles.quality;
-        if let (Some(s), Some(gun)) = (&mut self.desperado, guns.as_ref()) {
+        if let (Some(s), Some(gun)) = (&mut self.desperado, guns.as_deref()) {
             s.advance(r, world, fx, env, gun, map)?;
         }
-        if let Some(gunner) = guns.as_mut() {
+        if let Some(gunner) = guns.as_deref_mut() {
             gunner.sample_napalm(r, env, held);
             gunner.update(r, world, fx, &mut env.modifier, particles.frame())?;
         }
+        let guns = guns.as_deref();
         if let Some(t) = &mut self.twin {
             t.advance(
                 r,
@@ -544,10 +535,10 @@ impl Actions {
                 world,
                 &mut env.modifier,
                 particles.frame().local_owner,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
             )?;
         }
-        if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns.as_ref()) {
+        if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns) {
             rapid.advance(r, world, fx, &mut env.modifier, gun)?;
         }
         if let Some(gun) = &mut self.at_launcher {
@@ -556,12 +547,12 @@ impl Actions {
         if let Some(h) = &mut self.heavy {
             h.advance(r, &mut env.modifier, fx, world, held, particles)?;
         }
-        if let (Some(dance), Some(gun)) = (&mut self.random_shoot, guns.as_ref()) {
+        if let (Some(dance), Some(gun)) = (&mut self.random_shoot, guns) {
             dance.advance(r, world, &mut env.modifier, gun, quality)?;
         }
         if let Some(hawk) = &mut self.ranger_hawk {
             hawk.advance(r, &mut env.modifier, fx, world)?;
-            if let Some(gun) = guns.as_ref() {
+            if let Some(gun) = guns {
                 hawk.double
                     .advance(r, &mut env.modifier, world, gun, quality as usize)?;
             }
@@ -573,7 +564,7 @@ impl Actions {
                 world,
                 particles,
                 fx,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
             )?;
         }
         if let Some(a) = &mut self.at_mechanic {
@@ -595,7 +586,7 @@ impl Actions {
                 &mut env.modifier,
                 world,
                 map,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
                 self.veiled_cut.as_deref_mut(),
             )?;
         }
@@ -612,7 +603,7 @@ impl Actions {
         control: &CommonActionControl,
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         queue: &mut StateRequestQueue,
-        guns: &mut Option<Gunner>,
+        guns: Option<&mut Gunner>,
         resources: &mut CharacterResources,
         skill_effects: &SkillEffects,
         world: &mut ObjectWorld,
@@ -638,7 +629,7 @@ impl Actions {
                 held,
                 resources,
                 commands,
-                common.active(100),
+                common.active(at_skill_id::TWIN_GUN_BLADE),
             )?
         {
             return Ok(true);
@@ -647,7 +638,7 @@ impl Actions {
         if j.process(control, input, queue, basic_attack)? {
             return Ok(true);
         }
-        if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns.as_ref())
+        if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns.as_deref())
             && rapid.process(control, input, queue, resources, gun, commands)?
         {
             return Ok(true);
@@ -679,7 +670,7 @@ impl Actions {
         {
             return Ok(true);
         }
-        if let Some(g) = guns.as_mut()
+        if let Some(g) = guns
             && (g.process_napalm(control, input, queue)?
                 || g.process_cannon(control, input, queue, held, resources, network)?)
         {
@@ -735,13 +726,13 @@ impl Actions {
             return Ok(true);
         }
         if let Some(gun) = &self.at_launcher
-            && grow == 2
+            && grow == job::gunner::LAUNCHER
             && gun.process(control, input, queue, basic_attack, world, resources.now_ms)?
         {
             return Ok(true);
         }
         Ok(self.emp_storm.is_some()
-            && grow == 4
+            && grow == job::gunner::SPITFIRE
             && at_gunner::at_spitfire::process(control, input, queue)?)
     }
 
@@ -789,7 +780,7 @@ impl Actions {
             ordnance, spitfire,
         };
         r.casting.is_some_and(|c| {
-            c.item_style == crate::character::state::CastingStyle::Normal.native_code()
+            c.item_style == CastingStyle::Normal
                 && match c.skill {
                     super::launcher_satellite::LASER => self.satellite.is_some(),
                     at_gunner::at_spitfire::EMP => self.emp_storm.is_some(),
@@ -826,7 +817,7 @@ impl Actions {
         {
             return hawk.double.receive(r, modifier, world, p, now, quality);
         }
-        if matches!(p.index, 22273..=22277)
+        if matches!(u32::from(p.index), TWIN_BLADE..=TWIN_JUMP_GUN)
             && let Some(t) = &mut self.twin
         {
             return t.receive(r, modifier, world, p, now);
@@ -841,7 +832,7 @@ impl Actions {
         {
             return Ok(accepted);
         }
-        if matches!(p.index, 22269 | 22271 | 22272)
+        if matches!(p.index, G0_BODY | G0_MISSILE | G0_LASER)
             && let Some(a) = &mut self.at_mechanic
         {
             return a.receive(r, modifier, world, fx, p, now);
@@ -924,7 +915,7 @@ impl Actions {
         env: &PlayerSkillEnvironment,
     ) {
         let local=IsMyControlObject(r) && !IsAiCharacter(env);
-        if getJob(env)==i32::from(BasicJob::AtGunner.native_code()) {
+        if getJob(env)==job::AT_GUNNER {
             w.g0_feedback(fx,now,local);
         }
         if let Some(a) = &self.awakening {
@@ -1025,8 +1016,25 @@ impl Actions {
         self.needs_room_exit(r)
     }
 
+    /// 70C423、70C60D 先处理换段附层和准星，真正退出时才回移镜头并结算控制席弹药冷却。
+    pub(in crate::jobs) fn leave_state(
+        &mut self, r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment,
+        world: &mut ObjectWorld, fx: &mut PlayerEffects, state: CharacterState,
+        next: Option<&Casting>, camera: &mut Option<camera::Return>,
+    ) -> Result<()> {
+        self.leave_throw_and_shoot(r, env, world, fx, state)?;
+        self.leave_equipment(r, fx, state, next);
+        if let Some(h) = &self.heavy {
+            h.leave_uranium(r, next);
+        }
+        if r.casting.is_some() && next.is_none() {
+            self.leave_cast(r, fx, world, camera, env)?;
+        }
+        Ok(())
+    }
+
     /// 先决定是否中断 C4 投掷，再清理乱射。施法附层保留到圣职者对应的退出时点之后。
-    pub(in crate::jobs) fn leave_throw_and_shoot(
+    fn leave_throw_and_shoot(
         &mut self, r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment,
         world: &mut ObjectWorld, fx: &mut PlayerEffects, next: CharacterState,
     ) -> Result<()> {
@@ -1053,22 +1061,19 @@ impl Actions {
     }
 
     /// 离开动作先撤附层，再依次处理卫星出手与双枪动作，保持与公共施法检查的先后。
-    pub(in crate::jobs) fn leave_equipment(
+    fn leave_equipment(
         &mut self,
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
-        request: &StateRequest,
+        state: CharacterState,
+        next: Option<&Casting>,
     ) {
-        let state = request.state;
         if self.punisher.is_some() {
             super::ammo::detach(fx);
         }
         if let Some(s) = &mut self.satellite {
-            s.leave(
-                r,
-                fx,
-                state == CharacterState::Casting && request.arguments == [1],
-            );
+            let releasing = next.is_some_and(|c| c.phase == CastingPhase::Casting);
+            s.leave(r, fx, releasing);
         }
         if let Some(t) = &mut self.twin {
             t.leave(r, fx, state);
@@ -1077,13 +1082,13 @@ impl Actions {
     }
 
     /// 退出旧施法保留战术视角回移，解除 EMP 与引爆准备阶段的瞄准，继续交给公共施法确认。
-    pub(in crate::jobs) fn leave_cast(
+    fn leave_cast(
         &mut self,
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
         camera_return: &mut Option<camera::Return>,
-        job: i32,
+        env: &mut PlayerSkillEnvironment,
     ) -> Result<()> {
         if let Some(t) = &mut self.tactical
             && let Some(pos) = t.leave(r, fx, w)?
@@ -1093,15 +1098,14 @@ impl Actions {
         if let Some(emp) = &mut self.emp_storm {
             emp.clear();
         }
-        if matches!(job, 2 | 5)
-            && r.casting.is_some_and(|c| {
-                c.skill == super::mechanic::commands::DETONATION
+        if r.casting.is_some_and(|c| {
+                c.item_style == CastingStyle::Normal && c.skill == super::mechanic::commands::DETONATION
                     && c.phase == crate::character::state::CastingPhase::Preparing
             })
         {
             r.drop_target_cursor();
         }
-        Ok(())
+        super::ammo::leave(r, env)
     }
 }
 

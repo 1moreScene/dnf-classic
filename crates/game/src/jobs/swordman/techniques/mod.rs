@@ -1,4 +1,30 @@
 //! CNSwordman 的职业攻击。仅在技能安装时装载对应 CHR 和 ANI，动作阶段由原状态参数驱动。
+// 多个职业动作共用原始阶段字段，切片匹配需要具名整数，来源仍是对应状态枚举。
+use super::state::{IllusionSlashPhase, MomentarySlashPhase, MoonlightSlashPhase, StandAloneWavePhase};
+pub(super) const TRIPLE_THIRD: i32 = 2;
+const TRIPLE_FIFTH: i32 = 4;
+const MOMENTARY_INPUT: i32 = MomentarySlashPhase::InputWindow.native_code();
+const MOMENTARY_FOLLOW_UP: i32 = MomentarySlashPhase::FollowUp.native_code();
+const ILLUSION_INPUT: i32 = IllusionSlashPhase::InputWindow.native_code();
+const ILLUSION_FINISH: i32 = IllusionSlashPhase::Finish.native_code();
+const MOONLIGHT_FIRST: i32 = MoonlightSlashPhase::FirstInputWindow.native_code();
+const MOONLIGHT_SECOND: i32 = MoonlightSlashPhase::SecondInputWindow.native_code();
+const FULL_MOON: i32 = MoonlightSlashPhase::FullMoon.native_code();
+const STAND_ALONE_INPUT: i32 = StandAloneWavePhase::InputWindow.native_code();
+const STAND_ALONE_SLASH: i32 = StandAloneWavePhase::Slash.native_code();
+
+/// 破军升龙击的四段状态参数，未精通的武器只经过突进和上挑。
+mod charge_crash {
+    pub(super) const DASH: i32 = 0;
+    pub(super) const UPPER: i32 = 1;
+    pub(super) const CHARGE: i32 = 2;
+    pub(super) const DOWN: i32 = 3;
+}
+
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::DIE_HARD;
+use crate::jobs::constants::swordman::MOONLIGHT_SLASH_FULL;
+
 mod resources;
 mod objects;
 mod casting;
@@ -7,7 +33,7 @@ mod input;
 #[cfg(test)]
 use crate::character::input::LogicalKey;
 use crate::passive_object::kalla::{KALLA_GROUND, KALLA_AIR};
-use crate::global::animation::{CreateAnimation, GetCurrentFrameIndex, ProcAnimation, Rewind};
+use crate::global::animation::{GetCurrentFrameIndex, ProcAnimation, Rewind};
 use crate::global::attack::{
     GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCurrentAttackInfo,
     SetCurrentAttackeDamageAct, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
@@ -40,7 +66,7 @@ mod stand_alone_wave;
 #[path = "../berserker/sacrifice/mod.rs"]
 mod sacrifice;
 #[path = "../common/guard/mod.rs"]
-mod guard;
+pub(super) mod guard;
 #[path = "../weapon_master/illusion/mod.rs"]
 mod illusion;
 #[path = "../weapon_master/hundred/mod.rs"]
@@ -62,7 +88,7 @@ mod reflect_guard;
 #[path = "../asura/marks/mod.rs"]
 pub(crate) mod asura;
 #[path = "../soul_bender/skills/mod.rs"]
-mod ghost;
+pub(super) mod ghost;
 #[path = "../common/hop/mod.rs"]
 mod hop;
 pub(super) use guard::HIT_BACK;
@@ -75,7 +101,7 @@ mod moonlight;
 mod rapid;
 use crate::character::weapon::SwordmanWeapon::{self, Blunt, GreatSword, Katana, LightSword, ShortSword};
 use super::upper_slash::{SKILL as UPPER_SLASH, FOLLOW_UP, UpperSlashAnimation};
-use super::state::{SwordmanAttackState, SwordmanState as State};
+use super::state::{GrandWavePhase, SwordmanAttackState, SwordmanState as State};
 use crate::passive_object::{ObjectDefinition, ObjectWorld};
 use crate::{
     animation::AnimationClip,
@@ -111,7 +137,7 @@ use std::{
 
 /// 7818D6 与 78142C 的 DE9FC8、DEA028。钝器第 2、3 段共用素材，攻击历史各自重置。
 /// 792F36 空中连斩，跳跃攻击动作仍使用原状态号。
-pub(in crate::jobs) const AIR_CHAIN_SLASH:i32=17;
+pub(in crate::jobs) use crate::jobs::constants::swordman::AIR_CHAIN_SLASH;
 
 const COMBO: [&[(usize, usize)]; 6] = [
     &[(28, 27), (29, 28), (30, 29)],
@@ -182,7 +208,7 @@ impl Values<'_> {
         let Some(id) = crate::character::mastery::sword_skill(kind) else {
             return false;
         };
-        self.rank(27) > 0 && self.rank(id) > 0 && self.rank(id) >= self.fixed(id, column)
+        self.rank(skill_id::WEAPON_MASTERY) > 0 && self.rank(id) > 0 && self.rank(id) >= self.fixed(id, column)
     }
 }
 
@@ -273,12 +299,12 @@ impl Techniques {
 
     /// 78EDDC 只在移动段接受下次准备，不在准备段抢先消耗。
     fn can_continue_rapid(&self) -> bool {
-        self.phase == 1 && self.rapid_index + 1 < self.limit
+        self.phase == rapid::MOVE && self.rapid_index + 1 < self.limit
     }
 
     /// 满月斩只为月光斩第二段增加一次衔接。
     fn can_continue_moonlight(&self, skills: &SkillCollection) -> bool {
-        self.phase == 0 || self.phase == 1 && GetSkillLevel(skills, 80) > 0
+        self.phase == MOONLIGHT_FIRST || self.phase == MOONLIGHT_SECOND && GetSkillLevel(skills, MOONLIGHT_SLASH_FULL) > 0
     }
 }
 impl super::Swordman {
@@ -295,16 +321,16 @@ impl super::Swordman {
         let common = &r.common_skills;
         let mut v = Values { skills: &r.skills, modifier };
         match (state.job::<State>(), id) {
-            (Some(State::RapidMoveSlash), 72) => return Some(Use(SkillUseOptions::MP_ONLY)),
-            (Some(State::MoonlightSlash), 77) => return Some(if self.techniques.can_continue_moonlight(&r.skills) {
+            (Some(State::RapidMoveSlash), skill_id::RAPID_MOVE_SLASH) => return Some(Use(SkillUseOptions::MP_ONLY)),
+            (Some(State::MoonlightSlash), skill_id::MOONLIGHT_SLASH) => return Some(if self.techniques.can_continue_moonlight(&r.skills) {
                 InputOnly
             } else { Disabled }),
-            (Some(State::MomentarySlash), 9) => return Some(if self.techniques.phase == 0
+            (Some(State::MomentarySlash), skill_id::MOMENTARY_SLASH) => return Some(if self.techniques.phase == MOMENTARY_INPUT
                 && v.unlocked(kind, &[(Katana, 2), (LightSword, 3)]) {
                 InputOnly
             } else { Disabled }),
-            (Some(State::StandAloneWave), 62) if self.techniques.charging_stand_alone(r) => return Some(InputOnly),
-            (Some(State::IllusionSlash), 73) => return Some(if self.techniques.illusion.accepting_presses() {
+            (Some(State::StandAloneWave), skill_id::STAND_ALONE_WAVE) if self.techniques.charging_stand_alone(r) => return Some(InputOnly),
+            (Some(State::IllusionSlash), skill_id::ILLUSION_SLASH) => return Some(if self.techniques.illusion.accepting_presses() {
                 InputOnly
             } else { Disabled }),
             _ => {}
@@ -312,19 +338,19 @@ impl super::Swordman {
         if state == Action::NormalAttack && self.attack_state == SwordmanAttackState::UpperSlash && id == UPPER_SLASH {
             return Some(InputOnly);
         }
-        if state == Action::Casting && id == 74 && self.techniques.wave_area.spinning() {
+        if state == Action::Casting && id == skill_id::WAVE_SPIN_AREA && self.techniques.wave_area.spinning() {
             return Some(InputOnly);
         }
         // 追加操作在上面已经返回。普通起手先核对职业入口的生命、持续状态和场上对象条件。
         let hp = r.hp.value;
         match id {
-            2 | 74 if common.wave_mark_count() == 0 => Some(Disabled),
-            23 => {
+            skill_id::REFLECT_GUARD | skill_id::WAVE_SPIN_AREA if common.wave_mark_count() == 0 => Some(Disabled),
+            skill_id::SACRIFICE => {
                 let max = r.attributes.integer("[hp max]");
                 (!max.is_ok_and(|max| hp > sacrifice::cost(&mut v, max))).then_some(Disabled)
             }
-            64 if hp <= gore::GoreCross::cost(&mut v, r.regeneration_scene.hp_scale) => Some(Disabled),
-            76 => {
+            skill_id::GORE_CROSS if hp <= gore::GoreCross::cost(&mut v, r.regeneration_scene.hp_scale) => Some(Disabled),
+            skill_id::FRENZY => {
                 let age = common.sustained_for(id, r.resources.now_ms);
                 if !berserker::frenzy_allowed(&mut v, hp, age) {
                     Some(Disabled)
@@ -332,16 +358,16 @@ impl super::Swordman {
                     age.map(|_| Use(SkillUseOptions::NO_COST))
                 }
             }
-            79 if !berserker::rave_allowed(common, hp) => Some(Disabled),
-            81 if !common.active(76) || hp <= outrage::cost(&mut v) => Some(Disabled),
-            87 if !self.techniques.ghost.enough => Some(Disabled),
+            skill_id::BLOODY_RAVE if !berserker::rave_allowed(common, hp) => Some(Disabled),
+            skill_id::OUTRAGE_BREAK if !common.active(skill_id::FRENZY) || hp <= outrage::cost(&mut v) => Some(Disabled),
+            skill_id::BLACHE if !self.techniques.ghost.enough => Some(Disabled),
             // 终结技只查询按键，主动关闭与波动眼替代技仍走使用入口，保留冷却和次数判定。
-            82 | 88 if common.active(id) => Some(InputOnly),
-            85 if common.meter.as_ref().is_some_and(|m| m.skill == id) => Some(InputOnly),
-            47 | 52 => common.sustained_for(id, r.resources.now_ms).map(|age| {
+            skill_id::KALLA | skill_id::WAVE_EYE if common.active(id) => Some(InputOnly),
+            skill_id::HELLBENTER if common.meter.as_ref().is_some_and(|m| m.skill == id) => Some(InputOnly),
+            skill_id::WAVE_MARK | skill_id::DOT_AREA => common.sustained_for(id, r.resources.now_ms).map(|age| {
                 if asura::can_stop(&mut v, id, age) { Use(SkillUseOptions::NO_COST) } else { Disabled }
             }),
-            20..=22 if common.active(88) => Some(Use(SkillUseOptions::NO_COST)),
+            skill_id::NORMAL_WAVE..=skill_id::FIRE_WAVE if common.active(skill_id::WAVE_EYE) => Some(Use(SkillUseOptions::NO_COST)),
             _ => None,
         }
     }
@@ -359,37 +385,37 @@ impl Techniques {
         let res = &r.resources;
         let mut v = Values { skills: &r.skills, modifier };
         match id {
-            1 => Some(SkillHold {
-                active: state == Some(State::Guard) && self.phase == 0,
+            skill_id::GUARD_SKILL => Some(SkillHold {
+                active: state == Some(State::Guard) && self.phase == guard::READY,
                 progress: 0.,
             }),
-            5 if self.loaded.contains(&6) && v.rank(6) > 0 => Some(self.hard_hold(r)),
-            50 if v.rank(51) > 0 => Some(if state == Some(State::GrandWave) {
+            skill_id::HARD_ATTACK if self.loaded.contains(&skill_id::HARD_ATTACK_CHARGE) && v.rank(skill_id::HARD_ATTACK_CHARGE) > 0 => Some(self.hard_hold(r)),
+            skill_id::GRAND_WAVE if v.rank(skill_id::GRAND_WAVE_CHARGE) > 0 => Some(if state == Some(State::GrandWave) {
                 match self.grand.phase {
-                    0 => SkillHold::active(0, 0),
-                    1 => SkillHold::active(ChargeTime::elapsed(res), v.fixed(51, 0)),
+                    GrandWavePhase::Preparing => SkillHold::active(0, 0),
+                    GrandWavePhase::Charging => SkillHold::active(ChargeTime::elapsed(res), v.fixed(skill_id::GRAND_WAVE_CHARGE, 0)),
                     _ => SkillHold::default(),
                 }
             } else {
                 SkillHold::default()
             }),
-            65 => Some(if state == Some(State::HopSmash) {
+            skill_id::HOP_SMASH => Some(if state == Some(State::HopSmash) {
                 self.hop.hold_progress(res)
             } else {
                 SkillHold::default()
             }),
-            68 if v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]) => {
+            skill_id::CHARGE_CRASH if v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]) => {
                 Some(if state == Some(State::ChargeCrash) {
                     match self.phase {
-                        0 | 1 => SkillHold::active(0, 0),
-                        2 => self.charge_time.progress(res),
+                        charge_crash::DASH | charge_crash::UPPER => SkillHold::active(0, 0),
+                        charge_crash::CHARGE => self.charge_time.progress(res),
                         _ => SkillHold::default(),
                     }
                 } else {
                     SkillHold::default()
                 })
             }
-            79 => Some(if state == Some(State::BloodyRave) && self.phase == 0 {
+            skill_id::BLOODY_RAVE => Some(if state == Some(State::BloodyRave) && self.phase == rave::INHALE {
                 SkillHold::active(rave::inhale_time(res), self.rave.maximum)
             } else {
                 SkillHold::default()
@@ -401,11 +427,11 @@ impl Techniques {
     /// 79C91B、79C96A 分别计算普通跳跃攻击和后跳斩的冲击波、浮空力、击退力。
     fn blunt(kind: SwordmanWeapon, v: &mut Values<'_>, back_step: bool) -> Option<(i32,i32,i32)> {
         if back_step {
-            (v.rank(49)>0 && v.unlocked(kind,&[(Blunt, 0)]))
-                .then(|| (v.damage(15,3),v.level(15,2),v.fixed(49,0)))
+            (v.rank(skill_id::BACKSTEP_CUTTER)>0 && v.unlocked(kind,&[(Blunt, 0)]))
+                .then(|| (v.damage(skill_id::BLUNT_MASTERY,3),v.level(skill_id::BLUNT_MASTERY,2),v.fixed(skill_id::BACKSTEP_CUTTER,0)))
         } else {
             v.unlocked(kind,&[(Blunt, 2)])
-                .then(|| (v.damage(15,8),v.level(15,7),v.fixed(15,3)))
+                .then(|| (v.damage(skill_id::BLUNT_MASTERY,8),v.level(skill_id::BLUNT_MASTERY,7),v.fixed(skill_id::BLUNT_MASTERY,3)))
         }
     }
     /// +104 重播原缓存层，依据层号在角色之前或之后绘制。
@@ -468,11 +494,11 @@ impl Techniques {
         if matches!(
             GetState(&r.action).job::<State>(),
             Some(State::Guard | State::AshenFork | State::GrandWave | State::HardAttack)
-        ) || GetState(&r.action).job::<State>() == Some(State::ChargeCrash) && self.phase == 2
+        ) || GetState(&r.action).job::<State>() == Some(State::ChargeCrash) && self.phase == charge_crash::CHARGE
         {
             r.resources.motions.set_paused(false, r.resources.now_ms)?;
         }
-        if GetState(&r.action).job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
+        if GetState(&r.action).job::<State>() == Some(State::BloodyRave) && self.phase == rave::INHALE {
             r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StopSoundGroup(0x19));
         }
         if GetState(&r.action).job::<State>() == Some(State::StandAloneWave) {
@@ -522,10 +548,10 @@ impl super::Swordman {
     ) -> Result<()> {
         self.techniques.refresh_stand_alone(r, &mut self.job.input_state, modifier)?;
         let kind = self.job.input_state.weapon_kind;
-        if IsMyControlObject(r) && self.techniques.loaded.contains(&34) {
+        if IsMyControlObject(r) && self.techniques.loaded.contains(&skill_id::DIE_HARD) {
             let available = matches!(GetState(&r.action), Action::Standing | Action::Running)
                 && berserker::can_recover(r, modifier)?;
-            if let Some(skill) = r.skills.skills.get_mut(&34) {
+            if let Some(skill) = r.skills.skills.get_mut(&DIE_HARD) {
                 skill.setCommandEnable(available, &mut r.checker)?;
             }
         }
@@ -551,7 +577,7 @@ impl super::Swordman {
                 combo_accept_frame.filter(|_| cancel),
             )?;
         }
-        if GetState(&r.action) == Action::DashAttack && self.techniques.loaded.contains(&11) {
+        if GetState(&r.action) == Action::DashAttack && self.techniques.loaded.contains(&skill_id::DASH_ATTACK_MULTI_HIT) {
             r.set_follow_up_frame(11, Some(self.techniques.dash_frame))?;
         }
         Ok(())
@@ -564,8 +590,8 @@ impl Techniques {
         queue: &mut StateRequestQueue,
         n: i32,
     ) -> Result<bool> {
-        if let Some(dir) = input.match_skill(8)?
-            && input.use_skill(8, SkillUseOptions::STANDARD)?
+        if let Some(dir) = input.match_skill(skill_id::TRIPLE_SLASH)?
+            && input.use_skill(skill_id::TRIPLE_SLASH, SkillUseOptions::STANDARD)?
         {
             return Ok(AddSetStatePacketActiveObject(
                 queue,
@@ -590,7 +616,7 @@ impl Techniques {
         }
         let frame = c.animation_frame;
         match c.state.job::<State>() {
-            Some(State::MoonlightSlash) if self.phase == 0 && frame >= 2 => {
+            Some(State::MoonlightSlash) if self.phase == MOONLIGHT_FIRST && frame >= 2 => {
                 self.attach(res, fx, moonlight::LAYERS[0], 1, [0; 2])?;
             }
             Some(State::DashAttackMultiHit) if frame >= 1 => {
@@ -601,7 +627,7 @@ impl Techniques {
                 Self::play(res, &mut fx.animations[UpperSlashAnimation::Second as usize], 2, [0; 2])?
             }
             Some(State::MomentarySlash) if frame >= 2 => {
-                let color = if self.phase == 0 {
+                let color = if self.phase == MOMENTARY_INPUT {
                     "blue_ldodge"
                 } else if kind == Katana {
                     "red_ldodge"
@@ -628,9 +654,9 @@ impl Techniques {
                 }
             }
             Some(State::ChargeCrash) => match self.phase {
-                0 if frame >= 3 => self.attach(res, fx, "chargecrash/dustdashlast", 3, [0; 2])?,
-                1 if frame >= 1 => self.attach(res, fx, "chargecrash/up-slash", 1, [0; 2])?,
-                3 if frame >= 3 => {
+                charge_crash::DASH if frame >= 3 => self.attach(res, fx, "chargecrash/dustdashlast", 3, [0; 2])?,
+                charge_crash::UPPER if frame >= 1 => self.attach(res, fx, "chargecrash/up-slash", 1, [0; 2])?,
+                charge_crash::DOWN if frame >= 3 => {
                     self.attach(res, fx, "chargecrash/down-slash", 1, [135, 10])?;
                     res.play("CCRASH_CRASH");
                     if self.full_charge {

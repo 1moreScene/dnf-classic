@@ -535,8 +535,9 @@ fn equipment_pvp_damage() -> Result<()> {
     let mut worn = [0; 23];
     worn[12] = 14059;
     worn[9] = 27063;
-    let selected = Specific::new(&worn, &[], 0, 0, 0);
-    r.resources.equipment_damage.counter_weapon = Some([100, 40]);
+    worn[18] = 24081;
+    let selected = Specific::new(&worn, &[], Some(worn[9]), 100, 40, 0);
+    r.resources.equipment_damage.specific = selected;
     for (mode, human, ratio, extra) in [
         (3, true, 0.7, 50),
         (4, true, 0.9, 25),
@@ -554,7 +555,7 @@ fn equipment_pvp_damage() -> Result<()> {
             h.attacker.damage_multiplier,
             hit.attacker.damage_multiplier * ratio
         );
-        r.apply_equipment_hit(&mut h, [0; 3]);
+        r.apply_equipment_hit(&mut h, [0; 3], true, false, None);
         let mut value = r.attributes.weapon_attack[0];
         value.add_base(extra);
         assert_eq!(h.attacker.weapon_attack[0], value.integer() as f32);
@@ -563,7 +564,7 @@ fn equipment_pvp_damage() -> Result<()> {
             Some(TargetRequest::Hp(987))
         ));
         assert!(target_request(27651, 0, 1234, || 2).is_none());
-        selected.attack(r, &mut h, 0, Some((1, &[7], 0)));
+        r.apply_equipment_hit(&mut h, [0; 3], false, true, Some((1, &[7], 0)));
         assert_eq!(
             h.attacker.damage_multiplier,
             hit.attacker.damage_multiplier * ratio * 2.5
@@ -603,5 +604,82 @@ fn equipment_jump_gravity() -> Result<()> {
         assert_eq!(r.physics.axes[2].acceleration, g * 3);
         assert_ne!(r.physics.synchronization_needed, 0);
     }
+    Ok(())
+}
+
+/// 角色和怪物共用破招加成。numbers.py 的原指令夹具以物攻 103、力量 43 逐槽核对。
+#[test]
+fn phase11_counter_equipment() -> Result<()> {
+    use super::specific::Specific;
+    use crate::combat::damage::*;
+    let pvf = crate::test_archive()?;
+    let mut player = crate::jobs::player::PlayerCharacter::load_job(&pvf, 1, [0.; 3], 0, 0, 60, 0)?;
+    let r = &mut player.runtime;
+    r.resources.statuses.mode = 3;
+    let a = &r.attributes;
+    let mut hit = DamageCalculationInput {
+        attack: crate::attack::AttackInfo {
+            damage: 1000.,
+            damage_reaction: 1,
+            ..Default::default()
+        },
+        attacker: AttackerDamageProperties::initial_character(a, 0x111, a.level)?,
+        defender: DefenderDamageProperties::initial_character(a, 0x111, a.level)?,
+        event: DamageEvent::initial_character(0, 100, false, true),
+        rules: DamageRules::load(&pvf)?,
+    };
+    hit.event.counter_attack = true;
+    hit.event.target_rate_categories[0] = false;
+    let suit = [SetAbilitySelection {
+        item: 11253,
+        slot: 11,
+        part_set: None,
+        count: 0,
+    }];
+    for (weapon, ring, coat, full, body, human, mode, expected) in [
+        (30227, 0, 0, false, true, false, 3, [20, 8]),
+        (27063, 24081, 0, false, true, false, 3, [51, 21]),
+        (30227, 24081, 0, false, true, false, 3, [81, 33]),
+        (30227, 24081, 11253, false, true, false, 3, [81, 33]),
+        (30227, 24081, 11253, true, true, false, 3, [142, 58]),
+        (30227, 24081, 0, false, true, true, 4, [50, 20]),
+        (30227, 24081, 11253, true, true, true, 4, [111, 45]),
+        (30227, 24081, 0, false, false, false, 3, [0, 0]),
+        (30227, 24081, 11253, true, false, false, 3, [0, 0]),
+        (27063, 0, 11253, true, true, false, 3, [51, 21]),
+    ] {
+        let mut worn = [0; 23];
+        worn[9] = weapon;
+        worn[11] = coat;
+        worn[18] = ring;
+        r.resources.statuses.mode = mode;
+        r.resources.equipment_damage.specific =
+            Specific::new(&worn, if full { &suit } else { &[] }, Some(weapon), 103, 43, 1);
+        for target in [None, Some((1, &[][..], 0))] {
+            for counter in [false, true] {
+                let mut h = hit.clone();
+                h.event.counter_attack = counter;
+                h.event.target_rate_categories[0] = human;
+                r.apply_equipment_hit(&mut h, [0; 3], body, !body, target);
+                let increments = [
+                    h.attacker.weapon_attack[0] - hit.attacker.weapon_attack[0],
+                    h.attacker.strength - hit.attacker.strength,
+                ];
+                assert_eq!(
+                    increments,
+                    if counter {
+                        expected.map(|x| x as f32)
+                    } else {
+                        [0.; 2]
+                    }
+                );
+            }
+        }
+    }
+    // 两个各自截断的增量不能在倍率之后分开做差。
+    let mut stat = r.attributes.weapon_attack[0];
+    stat.base = 1;
+    stat.multiplier = 1.5;
+    assert_eq!(stat.combat_delta(81), 122.);
     Ok(())
 }

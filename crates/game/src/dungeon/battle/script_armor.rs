@@ -4,6 +4,15 @@ use crate::passive_object::{AttachedAnimation, EffectClip};
 use dnf_protocol::peer::MonsterArmorPacket;
 use dnf_pvf::monster::additional::Field;
 
+// 9069F2、906B86 事件与攻击使用同一组种类，攻击表在编码时加偏移。
+const BREAKABLE: i32 = 0;
+const HALF: i32 = 1;
+const UNBREAKABLE: i32 = 2;
+const ATTACK_OFFSET: i32 = 13;
+const ATTACK_BREAKABLE: i32 = ATTACK_OFFSET + BREAKABLE;
+const ATTACK_HALF: i32 = ATTACK_OFFSET + HALF;
+const ATTACK_UNBREAKABLE: i32 = ATTACK_OFFSET + UNBREAKABLE;
+
 #[derive(Clone, Copy)]
 struct Entry {
     condition: i32,
@@ -43,11 +52,11 @@ impl Parameters {
                     };
                 let attack = usize::from(condition < 0);
                 let kind = match row.kind {
-                    "[breakable]" => 0,
-                    "[half]" => 1,
-                    "[unbreakable]" => 2,
+                    "[breakable]" => BREAKABLE,
+                    "[half]" => HALF,
+                    "[unbreakable]" => UNBREAKABLE,
                     _ => anyhow::bail!("invalid MOB super armor type"),
-                } + if attack != 0 { 13 } else { 0 };
+                } + if attack != 0 { ATTACK_OFFSET } else { 0 };
                 rows.push(Entry {
                     condition,
                     slot,
@@ -121,7 +130,7 @@ impl Status {
     }
     /// 7B1D00 按原整数顺序计算两段消耗，前两次除以一百均发生在乘伤害以前。
     fn hit(&mut self, row: Entry, damage: i32) {
-        if !matches!(row.kind, 0 | 13) {
+        if !matches!(row.kind, BREAKABLE | ATTACK_BREAKABLE) {
             return;
         }
         let [a, _, b, c] = row.parameters.map(|n| n.min(100) / 100);
@@ -162,19 +171,19 @@ impl Status {
         if !self.active {
             return None;
         }
-        let broken = matches!(row.kind, 0 | 13) && self.remaining <= 0;
+        let broken = matches!(row.kind, BREAKABLE | ATTACK_BREAKABLE) && self.remaining <= 0;
         let expired = matches!(row.condition, 0 | 1)
             && row.duration != -1
             && now.wrapping_sub(self.since) > row.duration;
         if broken || expired {
-            if matches!(row.kind, 0 | 13) && !controller {
+            if matches!(row.kind, BREAKABLE | ATTACK_BREAKABLE) && !controller {
                 return None;
             }
             self.set(row, false, now);
-            return matches!(row.kind, 0 | 13).then_some(false);
+            return matches!(row.kind, BREAKABLE | ATTACK_BREAKABLE).then_some(false);
         }
         // 7B1C30 达到一个整数点时丢弃余数，不能将每帧的小数直接截为零。
-        if matches!(row.kind, 0 | 13) && self.remaining != self.maximum {
+        if matches!(row.kind, BREAKABLE | ATTACK_BREAKABLE) && self.remaining != self.maximum {
             self.fraction += self.recovery.wrapping_mul(now.wrapping_sub(self.last)) as f32 * 0.001;
             if self.fraction.abs() >= 1. {
                 self.remaining = self
@@ -237,7 +246,7 @@ impl Monster {
             if row.condition == -1 {
                 if status.active {
                     // 7B1ED9…7B1EFA 已激活的可破攻击霸体在正常退招时也要通知。
-                    if row.kind == 13
+                    if row.kind == ATTACK_BREAKABLE
                         && instance.controller
                         && let Some(actor) = master
                     {
@@ -268,7 +277,7 @@ impl Monster {
         };
         instance
             .selected(p)
-            .is_some_and(|i| !character || !matches!(p.rows[i].kind, 1 | 14))
+            .is_some_and(|i| !character || !matches!(p.rows[i].kind, HALF | ATTACK_HALF))
     }
     /// 控制端按 501980 发送时间触发和破甲，攻击进入退出和生命阶段在两端独立推进。
     pub(super) fn advance_script_armor(&mut self, now: i32, controller: bool) -> Result<()> {
@@ -327,11 +336,11 @@ impl Monster {
             return Ok(());
         };
         let kind = p.rows[i].kind;
-        if matches!(kind, 2 | 15) {
+        if matches!(kind, UNBREAKABLE | ATTACK_UNBREAKABLE) {
             return Ok(());
         }
         let large = character
-            && !matches!(kind, 1 | 14)
+            && !matches!(kind, HALF | ATTACK_HALF)
             && instance.large.is_none_or(|t| now.wrapping_sub(t) >= 400);
         let range = if large {
             instance.large = Some(now);
@@ -403,7 +412,7 @@ impl Battle {
             return false;
         };
         let row = p.rows[i];
-        if (packet.active && row.condition != 0) || (!packet.active && !matches!(row.kind, 0 | 13))
+        if (packet.active && row.condition != 0) || (!packet.active && !matches!(row.kind, BREAKABLE | ATTACK_BREAKABLE))
         {
             return false;
         }

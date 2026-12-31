@@ -1,4 +1,5 @@
 //! CNRDActiveStatus 在控制端通过公共状态队列驱动动作，接收端只执行状态通知。
+use crate::character::damage::FallKind;
 use crate::global::animation::GetCurrentAnimation;
 use crate::global::motion::IsMovablePosCollisionObject;
 use crate::global::object::{GetState, GetXPos};
@@ -45,7 +46,7 @@ impl super::ActiveStatuses {
 
     /// 528B9E 和 52936C 进入睡眠及结束睡眠使用相同的状态 4 恢复参数。
     pub(crate) fn sleep_arguments() -> Vec<i32> {
-        vec![4, 2, 0, 0, 0]
+        FallKind::Distance.recovery()
     }
 }
 

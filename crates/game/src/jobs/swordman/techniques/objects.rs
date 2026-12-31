@@ -1,31 +1,32 @@
 //! 物件创建、接收和本次技能参数交接。
+use crate::jobs::constants::swordman as skill_id;
 use super::*;
 
 impl Techniques {
     /// 79AD15、78B3B1 共用同一份技能前置与创建参数，接收端也从角色技能复核。
     pub(super) fn parameter(index: u16, kind: SwordmanWeapon, v: &mut Values<'_>) -> Option<i32> {
         match index {
-            20013 if v.rank(41)>0 => Some(v.rank(41)),
-            20012 if v.rank(36)>0 => Some(v.rank(36)),
-            20018 if v.rank(32)>0 => Some(v.damage(32,0)),
-            20011 if v.rank(25)>0 => Some(v.rank(25)),
-            20001 if v.rank(20)>0 => Some(v.rank(20)),
-            20002 if v.rank(21)>0 => Some(v.rank(21)),
-            20024 | 20025 if v.rank(22)>0 => Some(v.rank(22)),
-            20016 if v.rank(16) > 0 => Some(v.damage(16, 1)),
+            20013 if v.rank(skill_id::BREMEN)>0 => Some(v.rank(skill_id::BREMEN)),
+            20012 if v.rank(skill_id::SAYA)>0 => Some(v.rank(skill_id::SAYA)),
+            20018 if v.rank(skill_id::RELEASE_WAVE)>0 => Some(v.damage(skill_id::RELEASE_WAVE,0)),
+            20011 if v.rank(skill_id::KHAZAN)>0 => Some(v.rank(skill_id::KHAZAN)),
+            20001 if v.rank(skill_id::NORMAL_WAVE)>0 => Some(v.rank(skill_id::NORMAL_WAVE)),
+            20002 if v.rank(skill_id::ICE_WAVE)>0 => Some(v.rank(skill_id::ICE_WAVE)),
+            20024 | 20025 if v.rank(skill_id::FIRE_WAVE)>0 => Some(v.rank(skill_id::FIRE_WAVE)),
+            20016 if v.rank(skill_id::ASHEN_FORK) > 0 => Some(v.damage(skill_id::ASHEN_FORK, 1)),
             20029
-                if v.rank(72) > 0 || v.rank(76)>0
-                    || kind == LightSword && v.rank(67) > 0
+                if v.rank(skill_id::RAPID_MOVE_SLASH) > 0 || v.rank(skill_id::FRENZY)>0
+                    || kind == LightSword && v.rank(skill_id::WEAPON_COMBO) > 0
                     || v.rank(AIR_CHAIN_SLASH) > 0 && v.unlocked(kind, &[(Katana, 1)]) =>
             {
                 Some(0)
             }
             20039 => Self::guard_data(kind, v).map(|w| w.0),
-            20020 if v.rank(11) > 0 && v.unlocked(kind, &[(LightSword, 0)]) => Some(v.percent(4, 2) - 100),
-            20030 if v.rank(68) > 0 && v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]) => Some(if kind == GreatSword {
-                v.damage(14, 2)
+            20020 if v.rank(skill_id::DASH_ATTACK_MULTI_HIT) > 0 && v.unlocked(kind, &[(LightSword, 0)]) => Some(v.percent(skill_id::LIGHT_SWORD_MASTERY, 2) - 100),
+            20030 if v.rank(skill_id::CHARGE_CRASH) > 0 && v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]) => Some(if kind == GreatSword {
+                v.damage(skill_id::HEAVY_SWORD_MASTERY, 2)
             } else {
-                v.damage(15, 4)
+                v.damage(skill_id::BLUNT_MASTERY, 4)
             }),
             _ => None,
         }
@@ -46,7 +47,7 @@ impl Techniques {
                 self.create_bead_explosion(r,objects,explosion,None,r.resources.now_ms)?;
             }
         }
-        if IsMyControlObject(r) && self.loaded.contains(&88) {
+        if IsMyControlObject(r) && self.loaded.contains(&skill_id::WAVE_EYE) {
             self.emit_eye(r, objects, modifier)?;
         }
         if IsMyControlObject(r)
@@ -205,13 +206,13 @@ impl Techniques {
             let atk = o.attack.as_mut().context("missing Saya attack")?;
             v.install_freeze(atk, 36, o.level, 2)?;
             o.install_saya(
-                v.fixed(36, 1),
-                v.fixed(36, 2),
-                v.fixed(36, 3),
-                GetLevelData(&v.skills.skills[&36], 1, o.level, Some(v.modifier)),
+                v.fixed(skill_id::SAYA, 1),
+                v.fixed(skill_id::SAYA, 2),
+                v.fixed(skill_id::SAYA, 3),
+                GetLevelData(&v.skills.skills[&skill_id::SAYA], 1, o.level, Some(v.modifier)),
             )
         } else {
-            let skill = if o.definition.index == 20011 { 25 } else { 41 };
+            let skill = if o.definition.index == 20011 { skill_id::KHAZAN } else { skill_id::BREMEN };
             o.install_khazan(
                 v.fixed(skill, 1),
                 GetLevelData(&v.skills.skills[&skill], 0, o.level, Some(v.modifier)),
@@ -314,12 +315,12 @@ impl Techniques {
         };
         let mut v = Values {skills:&r.skills,modifier};
         let valid_parameter = if matches!(header.index, 20011..=20013) {
-            v.valid_rank([25,36,41][usize::from(header.index - 20011)], header.parameter)
+            v.valid_rank([skill_id::KHAZAN, skill_id::SAYA, skill_id::BREMEN][usize::from(header.index - 20011)], header.parameter)
         } else if matches!(header.index, 20002..=20007) {
             let step = header.parameter >> 16;
-            v.rank(21) > 0
-                && header.parameter & 0xffff == v.rank(21)
-                && (0..v.level(21, 1)).contains(&step)
+            v.rank(skill_id::ICE_WAVE) > 0
+                && header.parameter & 0xffff == v.rank(skill_id::ICE_WAVE)
+                && (0..v.level(skill_id::ICE_WAVE, 1)).contains(&step)
                 && header.index == 20002 + (step % 6) as u16
         } else if header.index == 20059 {
             [false,true].into_iter().any(|back_step| Self::blunt(kind,&mut v,back_step).is_some_and(|(power,_,_)|power==header.parameter))
@@ -346,7 +347,7 @@ impl Techniques {
                 skills: &r.skills,
                 modifier,
             };
-            if !p.direction.horizontal() || u16::from_le_bytes(p.data) != v.level(16, 2) as u16 {
+            if !p.direction.horizontal() || u16::from_le_bytes(p.data) != v.level(skill_id::ASHEN_FORK, 2) as u16 {
                 return Ok(false);
             }
             (p.position, p.direction, Some(p.data.to_vec()))

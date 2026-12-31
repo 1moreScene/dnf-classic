@@ -202,8 +202,7 @@ fn fighter_brawler_strikes_native_rows() -> Result<()> {
                     for pull in [true, false] {
                         let mut t = Target::default();
                         let web = a
-                            .fighter
-                            .as_ref()
+                            .profession.fighter()
                             .unwrap()
                             .brawler_strikes
                             .web
@@ -577,8 +576,7 @@ fn fighter_brawler_strikes_timeout_and_lost_source() -> Result<()> {
     let mut a = actor(&pvf, false)?;
     enter(&mut a, CharacterState::for_job(State::ThrowWeb))?;
     let source = a
-        .fighter
-        .as_ref()
+        .profession.fighter()
         .unwrap()
         .brawler_strikes
         .web

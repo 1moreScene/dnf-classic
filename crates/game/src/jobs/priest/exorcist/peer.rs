@@ -1,4 +1,5 @@
 //! 5C37C0、4FA3A0。1A 只传连击、蓄力和输入决定。15 的归属、场景号和创建次数另行校验。
+use crate::jobs::constants::priest as skill_id;
 use crate::global::attack::{
     GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCurrentAttackPower,
 };
@@ -85,7 +86,7 @@ impl PlayerCharacter {
         let w = &mut self.objects;
         // 原方向与蓄气属于发射动作，后续移动、转身或开始另一技能均不得改变这两项。
         for (mut s, charge) in std::mem::take(&mut x.peer.released) {
-            if !s.valid(r, w) || !learned(r, 50) {
+            if !s.valid(r, w) || !learned(r, crate::jobs::priest::THROW_WEAPON_SKILL) {
                 continue;
             }
             let (sample, kind) = x.throw_sample(r, env, charge, s.packet.motion.right)?;
@@ -97,9 +98,9 @@ impl PlayerCharacter {
         }
         if let Some(window) = &x.peer.flying {
             if !window.belongs_to(r)
-                || !learned(r, 50)
+                || !learned(r, crate::jobs::priest::THROW_WEAPON_SKILL)
                 || GetState(&r.action) != state(State::ThrowWeapon)
-                || x.phase != 3
+                || x.phase != WEAPON_THROW
             {
                 x.peer.flying = None;
             } else {
@@ -119,7 +120,14 @@ impl PlayerCharacter {
     }
 }
 
+use crate::jobs::constants::priest::ANTIAIR_UPPER;
+use crate::jobs::constants::priest::GIANT_SWING;
+
 impl PlayerCharacter {
+    /// 分派和技能消费共用这六种 1Ah 受体编号。
+    pub(in crate::jobs) const EXORCIST_EFFECTS: [i32; 6] =
+        [ANTIAIR_UPPER, GIANT_SWING, HOME_RUN, SMASH, LATENT_DRAGON, ATOMIC];
+
     /// 与其余职业的技能通知一起取走本帧消息，单机也消费队列以免积压。
     pub(crate) fn take_exorcist_effects(&mut self) -> Vec<PeerMessage> {
         self.priest_actions.exorcist
@@ -129,7 +137,7 @@ impl PlayerCharacter {
     }
 
     /// 760CB5、760E83、760FCE、761056 先验证施放席和当前阶段，不能跨职业或跨动作借用同号技能。
-    pub fn receive_exorcist_effect(&mut self, body: &[u8]) -> Result<bool> {
+    pub fn receive_exorcist_effect<'a>(&mut self, body: impl dnf_protocol::peer::ReadSkillEffect<'a>) -> Result<bool> {
         let WeaponSubType::Priest(weapon) = self.weapon() else {
             return Ok(false);
         };
@@ -140,10 +148,14 @@ impl PlayerCharacter {
         if IsMyControlObject(r) || r.hp.dead {
             return Ok(false);
         }
-        let owner = r.network_identity;
-        if let Ok(p) = SkillEffectPacket::<1>::decode_body(body)
-            && Some(p.identity) == owner
-            && matches!(p.skill, 1 | 66)
+        let Ok(body) = body.read_skill_effect() else { return Ok(false) };
+        let (h, _) = body.parts();
+        if Some(h.identity) != r.network_identity {
+            return Ok(false);
+        }
+        let skill = i32::from(h.skill);
+        if let Some(p) = body.fixed::<1>()
+            && matches!(skill, ANTIAIR_UPPER | LATENT_DRAGON)
         {
             if !x.resolve_charge(
                 r,
@@ -154,7 +166,7 @@ impl PlayerCharacter {
                 return Ok(false);
             }
             if p.data[0] == 100 {
-                let waves: &[u16] = if p.skill == 1 {
+                let waves: &[u16] = if skill == ANTIAIR_UPPER {
                     &[24017, 24018]
                 } else {
                     &[24016]
@@ -171,34 +183,27 @@ impl PlayerCharacter {
             }
             return Ok(true);
         }
-        if let Ok(p) = SkillEffectPacket::<0>::decode_body(body)
-            && Some(p.identity) == owner
-            && p.skill == 41
-            && x.continuation(r, 41)
+        if skill == HOME_RUN && body.fixed::<0>().is_some() && x.continuation(r, HOME_RUN)
         {
             return Ok(x.grab.accept_press());
         }
-        if let Ok(p) = SkillEffectPacket::<4>::decode_body(body)
-            && Some(p.identity) == owner
-            && p.skill == 88
+        if skill == ATOMIC && let Some(p) = body.fixed::<4>()
             && x.atomic(r)
             && x.probing(r)
         {
             let key = u32::from_le_bytes(p.data);
             return Ok(x.grab.contacts.remove(&key) && x.grab.bind_atomic(key, r));
         }
-        let (speed, movement, dir) = if let Ok(p) = SkillEffectPacket::<4>::decode_body(body)
-            && Some(p.identity) == owner
-            && p.skill == 5
-            && x.skill == 5
-            && x.phase == 1
+        let (speed, movement, dir) = if skill == GIANT_SWING
+            && let Some(p) = body.fixed::<4>()
+            && x.skill == GIANT_SWING
+            && x.phase == GIANT_SPIN
             && GetState(&r.action) == state(State::GiantSwing)
         {
             (word(&p.data, 0), word(&p.data, 2), 4)
-        } else if let Ok(p) = SkillEffectPacket::<3>::decode_body(body)
-            && Some(p.identity) == owner
-            && p.skill == 49
-            && x.continuation(r, 49)
+        } else if skill == SMASH
+            && let Some(p) = body.fixed::<3>()
+            && x.continuation(r, SMASH)
             && matches!(p.data[2], 0 | 1 | 4)
         {
             (word(&p.data, 0), 100, i32::from(p.data[2]))
@@ -207,7 +212,7 @@ impl PlayerCharacter {
         };
         let s = &r.skills.skills[&x.skill];
         let m = &mut self.skill_environment.modifier;
-        let (a, b) = if x.skill == 5 {
+        let (a, b) = if x.skill == GIANT_SWING {
             (GetIntData(s, 3, Some(m)), GetIntData(s, 4, Some(m)))
         } else {
             (GetIntData(s, 1, Some(m)), 100)
@@ -327,10 +332,10 @@ impl Exorcist {
     ) {
         let [a, b] = (speed as u16).to_le_bytes();
         let [c, d] = (movement as u16).to_le_bytes();
-        if self.skill == 5 {
-            self.notice(r, 5, [a, b, c, d]);
+        if self.skill == GIANT_SWING {
+            self.notice(r, GIANT_SWING, [a, b, c, d]);
         } else {
-            self.notice(r, 49, [a, b, dir as u8]);
+            self.notice(r, SMASH, [a, b, dir as u8]);
         }
     }
 
@@ -343,7 +348,7 @@ impl Exorcist {
         index: u16,
         weapon: PriestWeapon,
     ) -> Result<()> {
-        let s = &r.skills.skills[&66];
+        let s = &r.skills.skills[&LATENT_DRAGON];
         let mut data = |c| GetIntData(s, c, Some(&mut env.modifier));
         let base = GetCurrentAttackBonusRate(&r.resources.motions.attack) + 100;
         let (dx, parameter, extra) = match index {
@@ -371,7 +376,7 @@ impl Exorcist {
         w: &mut ObjectWorld,
         weapon: PriestWeapon,
     ) -> Result<()> {
-        let s = &r.skills.skills[&49];
+        let s = &r.skills.skills[&SMASH];
         let mut level = |i| GetLevelData(s, i, s.level, Some(&mut env.modifier));
         let mut bytes = (level(4) as u16).to_le_bytes().to_vec();
         bytes.extend((level(6) as f32 * 0.1).to_le_bytes());
@@ -492,10 +497,10 @@ impl Exorcist {
         charge: i32,
         right: bool,
     ) -> Result<(Packet, Option<usize>)> {
-        let s = &r.skills.skills[&50];
+        let s = &r.skills.skills[&crate::jobs::priest::THROW_WEAPON_SKILL];
         let m = &mut env.modifier;
         let [damage, flight, stay] = [12, 13, 14].map(|col| {
-            GetSkill(&r.skills, 66)
+            GetSkill(&r.skills, LATENT_DRAGON)
                 .filter(|v| v.level > 0)
                 .map_or(0, |v| mix(0, GetIntData(v, col, Some(m)), charge, 100))
         });
@@ -549,7 +554,7 @@ impl Exorcist {
         env: &mut PlayerSkillEnvironment,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if !learned(r, 50) || (!IsMyControlObject(r) && self.peer.flying.is_none()) {
+        if !learned(r, crate::jobs::priest::THROW_WEAPON_SKILL) || (!IsMyControlObject(r) && self.peer.flying.is_none()) {
             return Ok(());
         }
         let (packet, kind) = self.throw_packet(r, env)?;
@@ -571,8 +576,8 @@ impl Exorcist {
         seat: u8,
         now: i32,
     ) -> Result<bool> {
-        if !learned(r, 50)
-            || self.phase != 3
+        if !learned(r, crate::jobs::priest::THROW_WEAPON_SKILL)
+            || self.phase != WEAPON_THROW
             || GetState(&r.action) != state(State::ThrowWeapon)
             || !self
                 .peer
@@ -672,48 +677,48 @@ impl Exorcist {
         let args = request.arguments.as_slice();
         let (id, ok) = match request.state.job::<State>() {
             Some(State::GiantSwing) => (
-                5,
+                GIANT_SWING,
                 match args {
-                    [0] => !same,
-                    [1] => same && self.phase == 0,
-                    [2, speed] => same && self.phase == 1 && *speed > 0,
+                    [START] => !same,
+                    [GIANT_SPIN] => same && self.phase == START,
+                    [GIANT_FINISH, speed] => same && self.phase == GIANT_SPIN && *speed > 0,
                     _ => false,
                 },
             ),
             Some(State::HomeRun) => (
-                41,
+                HOME_RUN,
                 match args {
-                    [0] => !same,
-                    [1, k, time] => {
-                        same && self.phase == 0
+                    [START] => !same,
+                    [HOME_CATCH, k, time] => {
+                        same && self.phase == START
                             && *time >= 0
                             && (self.grab.pending == Some(*k as u32)
                                 || !IsMyControlObject(r)
                                     && self.grab.contacts.contains(&(*k as u32)))
                     }
-                    [2, count] => same && self.phase == 1 && (0..=self.grab.limit).contains(count),
+                    [HOME_THROW, count] => same && self.phase == HOME_CATCH && (0..=self.grab.limit).contains(count),
                     _ => false,
                 },
             ),
             Some(State::RepeatedSmash) => (
-                49,
+                SMASH,
                 match args {
-                    [0] => !same,
-                    [1, 0 | 1 | 4] => same && self.phase == 0,
+                    [START] => !same,
+                    [SMASH_FINISH, 0 | 1 | 4] => same && self.phase == START,
                     _ => false,
                 },
             ),
             Some(State::ThrowWeapon) => (
-                50,
+                crate::jobs::priest::THROW_WEAPON_SKILL,
                 match args {
-                    [0] => !same,
-                    [1] => same && self.phase == 0 && learned(r, 66),
-                    [2] => same && self.phase == 1 && learned(r, 66),
-                    [3, n] => {
+                    [START] => !same,
+                    [WEAPON_CHARGE] => same && self.phase == START && learned(r, LATENT_DRAGON),
+                    [WEAPON_SWEEP] => same && self.phase == WEAPON_CHARGE && learned(r, LATENT_DRAGON),
+                    [WEAPON_THROW, n] => {
                         same && match self.phase {
-                            0 => *n == 0,
-                            1 => (0..100).contains(n),
-                            2 => *n == 100,
+                            START => *n == 0,
+                            WEAPON_CHARGE => (0..100).contains(n),
+                            WEAPON_SWEEP => *n == 100,
                             _ => false,
                         }
                     }
@@ -721,24 +726,24 @@ impl Exorcist {
                 },
             ),
             Some(State::GaleSmash) => (
-                85,
+                skill_id::GALE_SMASH,
                 match args {
-                    [0] => !same,
-                    [1] => same && self.phase == 0,
+                    [START] => !same,
+                    [GALE_FINISH] => same && self.phase == START,
                     _ => false,
                 },
             ),
-            Some(State::AtomicSmash) => (88, !same && args.is_empty()),
-            Some(State::CuttingDarkness) => (100, self.magic.accepts_cut(same, args)),
+            Some(State::AtomicSmash) => (ATOMIC, !same && args.is_empty()),
+            Some(State::CuttingDarkness) => (skill_id::CUT, self.magic.accepts_cut(same, args)),
             Some(State::ThrowTalisman) => {
-                let &[id @ 38..=40, phase] = args else {
+                let &[id @ skill_id::NIRVANA_KILL..=skill_id::THUNDERBOLT_TALISMAN, phase] = args else {
                     anyhow::bail!("invalid priest talisman")
                 };
                 (
                     id,
                     match phase {
-                        0 => !same,
-                        1 => same && self.skill == id && self.phase == 0,
+                        START => !same,
+                        TALISMAN_THROW => same && self.skill == id && self.phase == START,
                         _ => false,
                     },
                 )

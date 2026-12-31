@@ -1,4 +1,5 @@
 //! 主对象的寿命和改装，旋雷者的充放电，捕食者的选敌与直击。
+use crate::character::state::CastingStyle;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetSkill};
 use super::*;
@@ -88,7 +89,7 @@ impl Form {
                 !self.children.iter().any(|&id| {
                     object(w, id).is_some_and(|o| {
                         let (state, arg, _) = o.g_phase();
-                        state == 3 && arg == Some(key)
+                        state == g::ATTACKING && arg == Some(key)
                     })
                 })
             })
@@ -114,7 +115,7 @@ impl Form {
         let recall = self
             .children
             .iter()
-            .any(|&id| object(w, id).is_some_and(|o| o.g_phase().0 == 3));
+            .any(|&id| object(w, id).is_some_and(|o| o.g_phase().0 == g::ATTACKING));
         let targets = if recall {
             vec![]
         } else {
@@ -127,12 +128,12 @@ impl Form {
         for (i, &id) in self.children.iter().enumerate() {
             let Some(o) = object_mut(w, id) else { continue };
             if recall {
-                o.g_command(2, vec![], now)?;
+                o.g_command(g::IDLE, vec![], now)?;
             } else if let Some(&network) = targets.get(i / 2) {
-                o.g_command(3, vec![network], now)?;
+                o.g_command(g::ATTACKING, vec![network], now)?;
             } else {
                 // 672FE1 将留守者按剩余数量等分一圈。
-                o.g_command(2, vec![((i - active) * 360 / (6 - active)) as i32], now)?;
+                o.g_command(g::IDLE, vec![((i - active) * 360 / (6 - active)) as i32], now)?;
             }
         }
         Ok(())
@@ -165,7 +166,7 @@ impl Form {
     ) -> Result<()> {
         let (state, argument, changed) = object(w, self.manager).unwrap().g_phase();
         let mut completed = false;
-        if state == 3 {
+        if state == g::ATTACKING {
             self.rotation = changed.wrapping_sub(argument.context("missing G2 spin time")?);
         }
         for (i, &id) in self.children.iter().enumerate() {
@@ -173,10 +174,10 @@ impl Form {
             let Parameters::Rotor { period, radius, .. } = o.g_parameters()? else {
                 unreachable!()
             };
-            if state == 4 {
+            if state == g::ASSEMBLING {
                 let p = Geometry::rotor(center, right, period, radius, i, 0)?;
                 o.g_transform(p, now, geo.thunder_move);
-            } else if state != 5 {
+            } else if state != g::SWITCHING {
                 let p = Geometry::rotor(
                     center,
                     right,
@@ -188,9 +189,9 @@ impl Form {
                 o.g_follow(p, right, now, 0);
             }
             match state {
-                2 => o.g_rotor(now),
-                3 if o.g_charged() => {
-                    o.g_state(3, &[], now)?;
+                g::IDLE => o.g_rotor(now),
+                g::ATTACKING if o.g_charged() => {
+                    o.g_state(g::ATTACKING, &[], now)?;
                     // 6709CF…670A0C 只给 ETC 8 的纵向比例取随机符号，本体攻击框不翻转。
                     let y = if r.damage.random_value() % 2 == 0 {
                         1.
@@ -203,26 +204,26 @@ impl Form {
                         .clock
                         .setImageRate([1., y]);
                 }
-                3 if o.g_phase().0 == 3 => completed |= o.g_finished(),
-                4 => completed |= now.wrapping_sub(changed) >= geo.thunder_move,
-                5 => completed |= o.g_finished(),
+                g::ATTACKING if o.g_phase().0 == g::ATTACKING => completed |= o.g_finished(),
+                g::ASSEMBLING => completed |= now.wrapping_sub(changed) >= geo.thunder_move,
+                g::SWITCHING => completed |= o.g_finished(),
                 _ => {}
             }
         }
         let timer = self.charge.as_mut().unwrap();
         if completed && self.children.len() == 3 {
             self.joint = true;
-            if matches!(state, 4 | 5) {
+            if matches!(state, g::ASSEMBLING | g::SWITCHING) {
                 self.rotation = now;
             }
             timer.reset();
-            object_mut(w, self.manager).unwrap().g_state(2, &[], now)?;
+            object_mut(w, self.manager).unwrap().g_state(g::IDLE, &[], now)?;
             for &id in &self.children {
                 if let Some(o) = object_mut(w, id) {
-                    o.g_state(2, &[], now)?;
+                    o.g_state(g::IDLE, &[], now)?;
                 }
             }
-        } else if state == 2 && IsMyControlObject(r) && timer.isOnEvent(now) {
+        } else if state == g::IDLE && IsMyControlObject(r) && timer.isOnEvent(now) {
             // 66FF87…66FFD8 用 S1、三次、计划周期、非立即启动，在状态 2 的首次检查建立起点。
             if let Some(&id) = self.children.get((timer.count() - 1) as usize)
                 && let Some(o) = object_mut(w, id)
@@ -248,14 +249,14 @@ impl Form {
         };
         if !self.joint && self.children.len() == 6 && elapsed >= geo.transform_time {
             self.joint = true;
-            object_mut(w, self.manager).unwrap().g_state(2, &[], now)?;
+            object_mut(w, self.manager).unwrap().g_state(g::IDLE, &[], now)?;
         }
         let right = GetDirection(&r.resources) == MovementDirection::Right;
         for (i, &id) in self.children.iter().enumerate() {
             let Some(o) = object(w, id) else { continue };
             let (state, arg, changed) = o.g_phase();
             let target = arg
-                .filter(|_| state == 3)
+                .filter(|_| state == g::ATTACKING)
                 .and_then(|identity| {
                     w.action_scene()
                         .iter()
@@ -269,7 +270,7 @@ impl Form {
                     w.target_body_height(c.key)
                         .map(|height| (c.key, c.position, height))
                 });
-            if state == 3 && target.is_none() && i % 2 == 0 && IsMyControlObject(r) {
+            if state == g::ATTACKING && target.is_none() && i % 2 == 0 && IsMyControlObject(r) {
                 // 672980 为失去目标的编队补选。无剩余受体时与留守机重新均分角度。
                 let next = r.network_identity.and_then(|owner| {
                     self.available(w, owner, r.position(), radius)
@@ -279,7 +280,7 @@ impl Form {
                 if let Some(next) = next {
                     for &child in &self.children[i..(i + 2).min(self.children.len())] {
                         if let Some(o) = object_mut(w, child) {
-                            o.g_command(3, vec![next], now)?;
+                            o.g_command(g::ATTACKING, vec![next], now)?;
                         }
                     }
                 } else {
@@ -288,13 +289,13 @@ impl Form {
                         .iter()
                         .enumerate()
                         .filter_map(|(n, &id)| {
-                            ((n / 2 == i / 2) || object(w, id).is_some_and(|o| o.g_phase().0 == 2))
+                            ((n / 2 == i / 2) || object(w, id).is_some_and(|o| o.g_phase().0 == g::IDLE))
                                 .then_some(id)
                         })
                         .collect::<Vec<_>>();
                     for (n, &id) in idle.iter().enumerate() {
                         if let Some(o) = object_mut(w, id) {
-                            o.g_command(2, vec![(n * 360 / idle.len()) as i32], now)?;
+                            o.g_command(g::IDLE, vec![(n * 360 / idle.len()) as i32], now)?;
                         }
                     }
                 }
@@ -302,7 +303,7 @@ impl Form {
             }
             let (mut pos, height) = target.map_or((r.position(), r.height), |(_, p, h)| (p, h));
             pos[2] += height / 2;
-            let angle = if state == 3 {
+            let angle = if state == g::ATTACKING {
                 ((i / 2) * 60 + (i % 2) * 180) as i32
             } else {
                 arg.unwrap_or(i as i32 * 60)
@@ -311,7 +312,7 @@ impl Form {
                 pos,
                 height,
                 angle,
-                if state == 3 {
+                if state == g::ATTACKING {
                     now.wrapping_sub(changed)
                 } else {
                     elapsed
@@ -319,7 +320,7 @@ impl Form {
             );
             let travel = if !o.g_in_transit() {
                 0
-            } else if state == 4 {
+            } else if state == g::ASSEMBLING {
                 geo.transform_time
             } else {
                 geo.move_time
@@ -353,8 +354,8 @@ impl Form {
         let right = GetDirection(&r.resources) == MovementDirection::Right;
         if self.changing.is_none() {
             let new = match (self.skill, state) {
-                (CORONA, 7) | (RAPTOR, 7) => THUNDER,
-                (THUNDER | RAPTOR, 6) => CORONA,
+                (CORONA, g::CORONA_TO_THUNDER) | (RAPTOR, g::TO_OTHER) => THUNDER,
+                (THUNDER | RAPTOR, g::TO_CORONA) => CORONA,
                 _ => RAPTOR,
             };
             self.changing = Some(new);
@@ -369,10 +370,10 @@ impl Form {
         } else {
             geo.transform_time
         };
-        if state == 6 || self.skill == RAPTOR && state == 7 {
+        if state == g::TO_CORONA || self.skill == RAPTOR && state == g::TO_OTHER {
             for (i, &id) in self.children.iter().enumerate() {
                 let Some(o) = object_mut(w, id) else { continue };
-                let destination = if state == 6 {
+                let destination = if state == g::TO_CORONA {
                     geo.center(CORONA, r.position(), right)
                 } else {
                     let s = GetSkill(&r.skills, THUNDER).context("missing G2")?;
@@ -390,7 +391,7 @@ impl Form {
         }
         Ok(match self.skill {
             CORONA => object(w, self.manager).is_some_and(|o| o.g_finished()),
-            THUNDER if state == 7 => self
+            THUNDER if state == g::TO_OTHER => self
                 .children
                 .iter()
                 .any(|&id| object(w, id).is_some_and(|o| o.g_finished())),
@@ -415,7 +416,7 @@ impl GSeries {
         let right = GetDirection(&r.resources) == MovementDirection::Right;
         let casting = GetState(&r.action) == CharacterState::Casting
             && r.casting
-                .is_some_and(|c| c.item_style == 0 && matches!(c.skill, CORONA..=RAPTOR));
+                .is_some_and(|c| c.item_style == CastingStyle::Normal && matches!(c.skill, CORONA..=RAPTOR));
         let g0 = GetState(&r.action).job::<crate::jobs::gunner::GunnerState>()
             == Some(crate::jobs::gunner::GunnerState::G0);
         // 713B7A 发出的旧主对象 05 优先于普通改装。观察席停在终点，等待每个实例的 17。
@@ -437,7 +438,8 @@ impl GSeries {
         let (phase, _, changed) = manager.g_phase();
         let transform = matches!(
             (f.skill, phase),
-            (CORONA, 7 | 8) | (THUNDER | RAPTOR, 6 | 7)
+            (CORONA, g::CORONA_TO_THUNDER | g::CORONA_TO_RAPTOR)
+                | (THUNDER | RAPTOR, g::TO_CORONA | g::TO_OTHER)
         );
         if IsMyControlObject(r)
             && (r.hp.dead || (!transform && !casting && !g0 && f.elapsed(now) >= f.duration))
@@ -478,20 +480,20 @@ impl GSeries {
                 } => {
                     if !f.joint && manager.g_finished() {
                         f.joint = true;
-                        manager.g_state(2, &[], now)?;
-                    } else if phase == 3 && now.wrapping_sub(changed) >= 100 {
-                        manager.g_state(2, &[], now)?;
+                        manager.g_state(g::IDLE, &[], now)?;
+                    } else if phase == g::ATTACKING && now.wrapping_sub(changed) >= 100 {
+                        manager.g_state(g::IDLE, &[], now)?;
                     }
                     if f.joint
                         && IsMyControlObject(r)
-                        && manager.g_phase().0 == 2
+                        && manager.g_phase().0 == g::IDLE
                         && f.due(now, count, interval)
                     {
-                        manager.g_command(3, vec![0], now)?;
+                        manager.g_command(g::ATTACKING, vec![0], now)?;
                         f.last_shot = Some(now);
                         let packet = self.bullet(r, m, manager.g_muzzle_position(), right)?;
                         manager.g_shot_delivered();
-                        if w.permits_creation(r.network_identity.map(Key::Character), crate::passive_object::mechanic_gseries::CORONA_BULLET) {
+                        if w.permits_creation(r.network_identity.map(Key::Character), g::CORONA_BULLET) {
                             w.skill_motion(
                                 self.definitions[1].clone(),
                                 self.particle.clone(),

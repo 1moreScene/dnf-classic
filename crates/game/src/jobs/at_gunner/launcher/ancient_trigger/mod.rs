@@ -1,4 +1,5 @@
 //! 72828B、715DB7。女枪手只负责发动、登炮、输入和退场，炮体由 22270 独立推进。
+use crate::jobs::constants::job;
 use crate::character::movement_control::RateSource;
 use crate::global::motion::{IsMovablePosCollisionObject};
 use crate::global::object::{GetDirection, GetState, GetYPos, IsMyControlObject, getGrowType};
@@ -20,7 +21,7 @@ use crate::{
         basic,
         gunner::{GunnerState, launcher},
     },
-    passive_object::{ObjectDefinition, ObjectWorld, PassiveObject, at_launcher::Parameters},
+    passive_object::{ObjectDefinition, ObjectWorld, PassiveObject, at_launcher::{GAUGE_FULL, MAIN_BEAM, SUB_BEAM, Parameters}},
     skill::SkillModifierChain,
 };
 use anyhow::{Context, Result, ensure};
@@ -28,7 +29,7 @@ use dnf_protocol::peer::{SkillEffectPacket, StationaryObjectPacket, passive_netw
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-pub(in crate::jobs) const SKILL: i32 = 97;
+pub(in crate::jobs) use crate::jobs::constants::at_gunner::ANCIENT_TRIGGER as SKILL;
 const OBJECT: u16 = 22270;
 #[cfg(test)]
 #[path = "ancient_trigger_test.rs"]
@@ -38,6 +39,10 @@ mod tests;
 pub(in crate::jobs) fn state() -> CharacterState {
     CharacterState::for_job(GunnerState::AncientTrigger)
 }
+
+/// 44 的首项区分装置召出和乘坐。
+const SUMMON: i32 = 0;
+const RIDE: i32 = 1;
 
 pub(in crate::jobs) struct AncientTrigger {
     definition: Arc<ObjectDefinition>,
@@ -116,7 +121,7 @@ impl AncientTrigger {
         if matches!(c.state, CharacterState::Standing | CharacterState::Running)
             && input.match_skill(SKILL)?.is_some()
         {
-            return basic::request_matched_skill(input, queue, SKILL, state(), &[0]);
+            return basic::request_matched_skill(input, queue, SKILL, state(), &[SUMMON]);
         }
         if c.state == state()
             && self.origin.is_some()
@@ -124,7 +129,7 @@ impl AncientTrigger {
                 .instances
                 .iter_mut()
                 .find(|o| Some(o.id) == self.id && !o.dead)
-            && o.received_state == Some(5)
+            && o.received_state == Some(MAIN_BEAM)
             && (attack || input.match_skill(SKILL)?.is_some())
         {
             o.press_ancient_trigger(now)?;
@@ -185,18 +190,18 @@ impl AncientTrigger {
         arguments: &[i32],
         w: &ObjectWorld,
     ) -> bool {
-        if r.hp.dead || getGrowType(&r.attributes) != 2 || GetSkillLevel(&r.skills, SKILL) <= 0 {
+        if r.hp.dead || getGrowType(&r.attributes) != job::gunner::LAUNCHER || GetSkillLevel(&r.skills, SKILL) <= 0 {
             return false;
         }
         match arguments {
-            [0] => {
+            [SUMMON] => {
                 self.id.is_none()
                     && matches!(
                         GetState(&r.action),
                         CharacterState::Standing | CharacterState::Running
                     )
             }
-            [1] => {
+            [RIDE] => {
                 GetState(&r.action) == state()
                     && self.origin.is_none()
                     && crate::global::object::GetPassiveObjectByState(self.object(w), 4).is_some()
@@ -216,8 +221,8 @@ impl AncientTrigger {
         let &[phase] = request.arguments.as_slice() else {
             anyhow::bail!("invalid Ancient Trigger state")
         };
-        ensure!(matches!(phase, 0 | 1), "invalid Ancient Trigger phase");
-        let ride = phase == 1;
+        ensure!(matches!(phase, SUMMON | RIDE), "invalid Ancient Trigger phase");
+        let ride = phase == RIDE;
         ensure!(
             !ride || self.origin.is_none() && self.id.is_some(),
             "missing Ancient Trigger"
@@ -308,8 +313,8 @@ impl AncientTrigger {
             return;
         }
         match (self.origin, self.object(w)) {
-            (None, Some(o)) if o.received_state == Some(4) => {
-                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 0, true);
+            (None, Some(o)) if o.received_state == Some(SUB_BEAM) => {
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![RIDE], 0, true);
             }
             (None, None) if ChargeTime::elapsed(&r.resources) >= 3000 => {
                 AddSetStatePacketActiveObject(
@@ -432,7 +437,7 @@ impl crate::jobs::player::PlayerCharacter {
     }
     /// 945CFC 先按物件身份匹配；0 负责离场，1 到 3 只更新蓄电。
     pub fn receive_ancient_effect(&mut self, p: SkillEffectPacket<0>) -> Result<bool> {
-        if IsMyControlObject(&self.runtime) || p.skill > 3 {
+        if IsMyControlObject(&self.runtime) || p.skill > GAUGE_FULL {
             return Ok(false);
         }
         let Some(o) = self.objects.instances.iter_mut().find(|o| {

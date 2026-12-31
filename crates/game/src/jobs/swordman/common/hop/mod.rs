@@ -1,4 +1,9 @@
 //! 78EAFC、797EDE。崩山击以准备动作时间决定第二段参数，落地血气另由 63 决定。
+
+pub(super) const PREPARE: i32 = 0;
+pub(super) const JUMP: i32 = 1;
+
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::animation::{GetFrameStartTime, IsEnd};
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::motion::GetUniformVelocity;
@@ -13,7 +18,7 @@ use crate::{
     random::{interpolate_curve, interpolate_range},
     world::{CNRDMap, PassiveObjectCollision},
 };
-const ID: i32 = 65;
+use crate::jobs::constants::swordman::HOP_SMASH as ID;
 const SUB: u16 = 20050;
 pub(super) const LAYERS: [&str; 2] = ["hopsmash/sword", "hopsmash/smash"];
 #[derive(Default)]
@@ -58,7 +63,7 @@ impl HopSmash {
                 AddSetStatePacketActiveObject(
                     queue,
                     c.state,
-                    vec![1, linear(0, 100, elapsed - a, b - a)],
+                    vec![JUMP, linear(0, 100, elapsed - a, b - a)],
                     0,
                     true,
                 );
@@ -71,12 +76,12 @@ impl HopSmash {
     /// 789C6F 和 5FC5F0。接收的大小是 WORD，5FC835 用 D74BCC 转回比例。
     fn blood(&self, v: &mut Values<'_>) -> Option<(i32, [u8; 16])> {
         let power = self.power?;
-        if v.rank(63) <= 0 || v.rank(ID) <= 0 {
+        if v.rank(skill_id::BLOODY_VIGOROUS) <= 0 || v.rank(ID) <= 0 {
             return None;
         }
         let mut data = [0; 16];
         data[0..4].copy_from_slice(&(v.level(ID, 2) as f32 * 0.1).to_le_bytes());
-        let level = v.level(ID, 3) + if v.rank(90) > 0 { v.level(90, 0) } else { 0 };
+        let level = v.level(ID, 3) + if v.rank(skill_id::BLEEDING_MASTERY) > 0 { v.level(skill_id::BLEEDING_MASTERY, 0) } else { 0 };
         data[4..6].copy_from_slice(&(level as u16).to_le_bytes());
         data[6..10].copy_from_slice(&v.level(ID, 4).to_le_bytes());
         data[10..14].copy_from_slice(&v.level(ID, 5).to_le_bytes());
@@ -129,8 +134,8 @@ impl Techniques {
             ..Default::default()
         };
         let power = match request.arguments.as_slice() {
-            [0] => None,
-            [1, n @ 0..=100] => Some(*n),
+            [PREPARE] => None,
+            [JUMP, n @ 0..=100] => Some(*n),
             _ => anyhow::bail!("invalid hop smash"),
         };
         hop.power = power;

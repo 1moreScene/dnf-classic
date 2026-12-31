@@ -1,4 +1,8 @@
 //! 795A65、788610。波动剑在职业状态内先施法，再切到挥剑帧。
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::NORMAL_WAVE;
+use crate::jobs::constants::swordman::ICE_WAVE;
+
 use crate::global::effects::StartDrawCastGauge;
 use crate::character::movement_control::RateSource;
 use crate::global::attack::SetCurrentAttackPower;
@@ -31,7 +35,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let &[skill @ 20..=22] = request.arguments.as_slice() else {
+        let &[skill @ (NORMAL_WAVE | ICE_WAVE | skill_id::FIRE_WAVE)] = request.arguments.as_slice() else {
             anyhow::bail!("invalid wave");
         };
         ensure!(
@@ -39,12 +43,12 @@ impl Techniques {
             "missing wave"
         );
         let ms = GetCastTime(&v.skills.skills[&skill], v.modifier);
-        let movement = (skill == 20).then(|| (v.fixed(20, 1), v.fixed(20, 2)));
-        let after = v.fixed(skill, i32::from(skill == 21));
+        let movement = (skill == skill_id::NORMAL_WAVE).then(|| (v.fixed(skill_id::NORMAL_WAVE, 1), v.fixed(skill_id::NORMAL_WAVE, 2)));
+        let after = v.fixed(skill, i32::from(skill == skill_id::ICE_WAVE));
         let scale = match (skill, kind) {
-            (22, ShortSword) => 0.8,
-            (22, GreatSword) => 1.,
-            (22, _) => 0.9,
+            (skill_id::FIRE_WAVE, ShortSword) => 0.8,
+            (skill_id::FIRE_WAVE, GreatSword) => 1.,
+            (skill_id::FIRE_WAVE, _) => 0.9,
             _ => 1.,
         };
         basic::begin_extra(r, 9, None)?;
@@ -70,8 +74,8 @@ impl Techniques {
             ..Default::default()
         };
         r.resources.play(match skill {
-            21 => "SM_ICEWAVE",
-            22 => "SM_FIREWAVE",
+            ICE_WAVE => "SM_ICEWAVE",
+            skill_id::FIRE_WAVE => "SM_FIREWAVE",
             _ => "HADOUKEN",
         });
         basic::finish_motion(
@@ -91,8 +95,8 @@ impl Techniques {
     ) -> Result<bool> {
         let elapsed = res.GetStateTimer();
         let (layer, offset, frame, index) = match self.wave.skill {
-            21 => ("icewave", 59, 4, 20002),
-            22 => ("firewavebig-sword-effect", 59, 4, 20024),
+            ICE_WAVE => ("icewave", 59, 4, 20002),
+            skill_id::FIRE_WAVE => ("firewavebig-sword-effect", 59, 4, 20024),
             _ => ("normalwaveslash", 0, 3, 20001),
         };
         if !self.wave.swung && c.animation_frame == 0 && elapsed >= self.wave.begin {
@@ -128,7 +132,7 @@ impl Techniques {
         match o.definition.index {
             20002..=20007 => {
                 // 6459EA 将低字保存到 +880，后继冰柱仍按发射时的技能等级安装。
-                let skill = &v.skills.skills[&21];
+                let skill = &v.skills.skills[&ICE_WAVE];
                 let level = rank & 0xffff;
                 SetCurrentAttackPower(
                     atk,
@@ -136,18 +140,18 @@ impl Techniques {
                 );
                 v.install_freeze(atk, 21, level, 4)?;
                 let mut column = |n| GetLevelData(skill, n, level, Some(v.modifier));
-                return o.install_pillar(column(0), column(1), v.fixed(21, 0));
+                return o.install_pillar(column(0), column(1), v.fixed(skill_id::ICE_WAVE, 0));
             }
             20024 | 20025 => {
                 SetCurrentAttackPower(
                     atk,
-                    v.damage(22, i32::from(o.definition.index == 20025)) as f32,
+                    v.damage(skill_id::FIRE_WAVE, i32::from(o.definition.index == 20025)) as f32,
                 );
                 return Ok(());
             }
             _ => {}
         }
-        let s = &v.skills.skills[&20];
+        let s = &v.skills.skills[&NORMAL_WAVE];
         let scale = GetLevelData(s, 1, rank, None) as f32 * 0.01;
         let percent = s.damage_data(2, rank, false, None);
         let fixed = s.damage_data(0, rank, true, None);
@@ -163,8 +167,8 @@ impl Techniques {
         names: &mut Vec<String>,
     ) -> Result<()> {
         let (layer, objects) = match id {
-            21 => ("icewave", 20002..=20007),
-            22 => ("firewavebig-sword-effect", 20024..=20025),
+            skill_id::ICE_WAVE => ("icewave", 20002..=20007),
+            skill_id::FIRE_WAVE => ("firewavebig-sword-effect", 20024..=20025),
             _ => ("normalwaveslash", 20001..=20001),
         };
         names.push(layer.into());

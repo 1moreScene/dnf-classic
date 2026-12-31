@@ -1,4 +1,5 @@
 //! 鬼剑士先解释职业请求，再借用公共动作入口。请求本身一直由队列持有。
+use crate::jobs::constants::swordman as skill_id;
 use super::{
     CNSwordman,
     common::hard_attack::{self, HardAttack},
@@ -88,18 +89,19 @@ impl Swordman {
         objects: &mut ObjectWorld,
         quality: usize,
         attack: u32,
+        prepared: Option<crate::character::casting::PreparedCast>,
     ) -> Result<()> {
         let state = request.state;
         let kind = self.job.input_state.weapon_kind;
-        if state == CharacterState::Casting {
-            self.techniques.enter_cast(r, effects, modifier, request)?;
+        if let Some(prepared) = prepared {
+            self.techniques.enter_cast(r, effects, modifier, request, prepared)?;
             self.techniques.emit(r, objects, modifier, kind)?;
             self.techniques.advance_cast_armor(r)?;
             r.refresh_availability(&self.job)?;
             // 79E738 在公共状态刷新之后单独设置 +2330，只有落碑出手时允许跳跃中止。
             if IsMyControlObject(r)
                 && r.casting.is_some_and(|c| {
-                    c.skill == 44 && c.phase == crate::character::state::CastingPhase::Casting
+                    c.skill == skill_id::TOMBSTONE_RAIN && c.phase == crate::character::state::CastingPhase::Casting
                 })
             {
                 r.availability_access(None)

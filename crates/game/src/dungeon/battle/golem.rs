@@ -1,4 +1,5 @@
 //! 石巨人的 +168、+60C、+194 与 +238。控制端负责请求，附层和属性按实例更新。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation};
 use crate::global::attack::GetAttackType;
 use super::*;
@@ -250,10 +251,10 @@ impl Monster {
         self.golem.as_ref()?.focus?;
         let ints = &self.data.golem.as_ref()?.ints;
         Some(match kind {
-            3 => -ints[1],
-            2 => -ints[2],
-            10 => ints[3],
-            11 => ints[4],
+            stat::VITALITY => -ints[1],
+            stat::SPIRIT => -ints[2],
+            stat::ATTACK_SPEED => ints[3],
+            stat::MOVE_SPEED => ints[4],
             _ => return None,
         })
     }

@@ -1,4 +1,5 @@
 //! 角色 41 [0,左右,上下] 投掷和 41 [1] 接枪。动作与飞行实例的寿命相互独立。
+use crate::jobs::constants::job;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::motion::GetOppositeDirection;
@@ -8,13 +9,18 @@ use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::runtime_resources::CharacterResources,
-    passive_object::{ObjectDefinition, ObjectWorld},
+    passive_object::{ObjectDefinition, ObjectWorld, PassiveObject},
     skill::CNRDSkill,
 };
 use dnf_protocol::peer::StationaryObjectPacket;
 use std::sync::Arc;
-pub(in crate::jobs::gunner) const SKILL: i32 = 51;
-pub(in crate::jobs) const INDEX: u16 = 22254;
+pub(in crate::jobs::gunner) use crate::jobs::constants::gunner::DOUBLE_GUNHAWK as SKILL;
+/// 41 的首项区分投掷与接枪；投掷轮次另作 SKL 列偏移。
+const THROW: i32 = 0;
+const CATCH: i32 = 1;
+const FIRST_THROW: i32 = 0;
+
+pub(in crate::jobs) const INDEX: u16 = PassiveObject::DOUBLE_GUNHAWK;
 
 pub(in crate::jobs) struct DoubleGunhawk {
     definition: Arc<ObjectDefinition>,
@@ -106,7 +112,7 @@ impl DoubleGunhawk {
                 "character/gunner/effect/animation/doublegunhawk/catch.ani",
             )?,
             first,
-            stage: 0,
+            stage: FIRST_THROW,
             facing: MovementDirection::Stopped,
             angle: 0,
             pending: false,
@@ -146,10 +152,10 @@ impl DoubleGunhawk {
                 q,
                 SKILL,
                 state(),
-                &[0, GetDirection(res) as i32, y],
+                &[THROW, GetDirection(res) as i32, y],
             );
         }
-        if c.state != state() || !self.catching || self.stage >= 2 || c.animation_frame < 2 {
+        if c.state != state() || !self.catching || self.stage >= PassiveObject::LAST_GUNHAWK_THROW || c.animation_frame < 2 {
             return Ok(false);
         }
         let direction = match input.match_skill(SKILL)? {
@@ -165,7 +171,7 @@ impl DoubleGunhawk {
         Ok(AddSetStatePacketActiveObject(
             q,
             state(),
-            vec![0, face as i32, y],
+            vec![THROW, face as i32, y],
             1,
             true,
         ))
@@ -190,14 +196,14 @@ impl DoubleGunhawk {
             return false;
         }
         match req.arguments.as_slice() {
-            [0, 0 | 1, 2..=4] => {
+            [THROW, 0 | 1, 2..=4] => {
                 matches!(
                     GetState(&r.action),
                     CharacterState::Standing | CharacterState::Running
-                ) || GetState(&r.action) == state() && self.catching && self.stage < 2
+                ) || GetState(&r.action) == state() && self.catching && self.stage < PassiveObject::LAST_GUNHAWK_THROW
             }
-            [1] => {
-                self.stage < 2 && self.received.into_iter().any(|b| b) && Self::catchable(r, gun)
+            [CATCH] => {
+                self.stage < PassiveObject::LAST_GUNHAWK_THROW && self.received.into_iter().any(|b| b) && Self::catchable(r, gun)
             }
             _ => false,
         }
@@ -215,7 +221,7 @@ impl DoubleGunhawk {
         quality: usize,
     ) -> Result<()> {
         let rethrow = GetState(&r.action) == state();
-        self.catching = entry.arguments == [1];
+        self.catching = entry.arguments == [CATCH];
         basic::begin_extra(r, if self.catching { 52 } else { 51 }, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         let s = GetSkill(&r.skills, SKILL).context("missing DoubleGunhawk")?;
@@ -235,7 +241,7 @@ impl DoubleGunhawk {
                 }
             }
         } else {
-            self.stage = if rethrow { self.stage + 1 } else { 0 };
+            self.stage = if rethrow { self.stage + 1 } else { FIRST_THROW };
             self.facing = if entry.arguments[1] == 1 {
                 MovementDirection::Right
             } else {
@@ -257,7 +263,7 @@ impl DoubleGunhawk {
             .SetStaticSpeedInfo([RateSource::Fixed as i32; 2], [rate; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::finish_motion(r, entry)?;
         // 713520、713640 共用 DD4AA8 与 DD47A0。7134D3 与 71369A 的附层、独立对象纵轴相反。
-        let (hands, throw, voices) = if m.job == 5 {
+        let (hands, throw, voices) = if m.job == job::AT_GUNNER {
             ([[7, -70], [-25, -93]], [-10, 22], ["FG_DGUNHAWK_FIRST", "FG_DGUNHAWK_SEC", "FG_DGUNHAWK_THIRD"])
         } else {
             ([[-13, -108], [-37, -119]], [0; 2], ["GN_DGUNHAWK_FIRST", "GN_DGUNHAWK_SEC", "GN_DGUNHAWK_THIRD"])
@@ -366,12 +372,12 @@ impl DoubleGunhawk {
         }
         if GetState(&r.action) != state() {
             if IsMyControlObject(r)
-                && self.stage < 2
+                && self.stage < PassiveObject::LAST_GUNHAWK_THROW
                 && self.received.into_iter().any(|b| b)
                 && Self::catchable(r, gun)
                 && w.instances.iter().any(|o| o.gunhawk_in_reach(r.position()))
             {
-                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 3, true);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![CATCH], 3, true);
             }
             return Ok(());
         }
@@ -383,7 +389,7 @@ impl DoubleGunhawk {
             let [x, y, z] = r.position();
             let s = &r.skills.skills[&SKILL];
             // 71FE19 的 DD4A9C / DD4794 是两支枪的共同原点，第一支反向使用 Y 分量。
-            let [dx, dy, dz] = if m.job == 5 { [70, 10, 88] } else { [80, 10, 110] };
+            let [dx, dy, dz] = if m.job == job::AT_GUNNER { [70, 10, 88] } else { [80, 10, 110] };
             for n in 0..2u8 {
                 let bytes = data(s, m, n, self.stage, self.angle)?;
                 let parameter = GetAttackBonusRate(s, self.stage, Some(m)) - 100;

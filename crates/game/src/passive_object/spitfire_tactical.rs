@@ -1,4 +1,8 @@
 //! 600910 CNFlashMine。角色创建的定点物件沿用 4FA3A0 与 94500B。
+/// 6687D8 埋设与引爆使用同一地雷身份。
+pub(super) const FLASH_ARMED: u8 = crate::passive_object::state::FIRST_CUSTOM;
+pub(super) const FLASH_EXPLODE: u8 = 3;
+
 use crate::global::animation::GetAnimationFrameIndex;
 use crate::global::motion::GetUniformVelocity;
 use super::*;
@@ -103,7 +107,7 @@ impl PassiveObject {
         let Class::CNFlashMine(def) = &self.definition.class else {
             return Ok(());
         };
-        self.received_state = Some(2);
+        self.received_state = Some(FLASH_ARMED);
         self.vanish_on_collision = false;
         for i in [1, 2, 0] {
             self.attached
@@ -115,7 +119,7 @@ impl PassiveObject {
     /// 668870 活动受体接触即可引爆。切换动作只能由地雷控制端发布一次。
     pub(crate) fn flash_contact(&mut self, now: i32) -> Result<()> {
         if self.additional.mine.is_some()
-            && self.received_state == Some(2)
+            && self.received_state == Some(FLASH_ARMED)
             && self.native_controls()
         {
             self.request_action(ActionTarget::Custom(1), now)?;
@@ -125,7 +129,7 @@ impl PassiveObject {
 
     /// 6688B3 只有当前屏幕的受击角色可以补发本次地雷的闪屏。
     pub(crate) fn local_flash_contact(&mut self) {
-        if self.received_state == Some(3)
+        if self.received_state == Some(FLASH_EXPLODE)
             && let Some(m) = &mut self.additional.mine
         {
             m.local_contact = true;
@@ -183,7 +187,7 @@ impl PassiveObject {
             return Ok(false);
         };
         ensure!(
-            self.received_state == Some(2) && state == 3,
+            self.received_state == Some(FLASH_ARMED) && state == FLASH_EXPLODE,
             "invalid FlashMine state"
         );
         let mut attack = res.stun.clone();
@@ -209,7 +213,7 @@ impl PassiveObject {
     /// 667E91、667EBA、667EE3 和 67E49D 仅通过 AD79D0 改透明度，不能附加纯色图形效果。
     pub fn layer_alpha(&self, main: bool, path: &str) -> Option<u8> {
         if let Class::CNFlashMine(res) = &self.definition.class {
-            if self.received_state == Some(2)
+            if self.received_state == Some(FLASH_ARMED)
                 && self.remote
                 && self.animation.as_ref()?.frame? >= 15
                 && (main || path == res.clips[2].path || path == res.clips[3].path)
@@ -226,7 +230,7 @@ impl PassiveObject {
         self.additional.mine.as_ref()?;
         let age = self.last.wrapping_sub(self.last_class_reset);
         let alpha = match self.received_state {
-            Some(3) if (0..=300).contains(&age) => {
+            Some(FLASH_EXPLODE) if (0..=300).contains(&age) => {
                 GetUniformVelocity(255., 0., age, 300)
                     as u8
             }
@@ -245,7 +249,7 @@ impl PassiveObject {
             unreachable!()
         };
         let age = now.wrapping_sub(self.last_class_reset);
-        if self.received_state == Some(2) {
+        if self.received_state == Some(FLASH_ARMED) {
             if self.visual_index == 0 && age >= self.level - 2000 {
                 self.attached.retain(|v| v.path != res.clips[2].path);
                 self.attached.insert(1, res.clips[3].start(now, 0.)?);
@@ -288,7 +292,7 @@ impl PassiveObject {
 
     /// 66877E…66881D 经 +2B4 取施放角色，子爆炸与眩晕判定各自有一次命中记录。
     pub(super) fn flash_explosion(&mut self, remote: bool) -> Option<Explosion> {
-        if self.received_state != Some(3)
+        if self.received_state != Some(FLASH_EXPLODE)
             || self.dead
             || self.remote != remote
             || !remote && self.visual_index != 2

@@ -141,6 +141,7 @@ fn laser_room_hit(job: u8) -> Result<()> {
         let mut q = launcher(a, job, id, owner, origin, false, right)?;
         let mut input = BindingInputContext::default();
         let mut first = None;
+        let mut late_target = None;
         let mut blast = false;
         let mut held = false;
         for now in (1..=5001).step_by(10) {
@@ -232,8 +233,10 @@ fn laser_room_hit(job: u8) -> Result<()> {
                 .find(|v| v.opcode == CHANGE_SKILL_EFFECT)
                 .context("未发送抓取身份")?;
             let packet = SkillEffectPacket::<4>::decode_body(&msg.body)?;
-            assert!(q.objects.instances[0].receive_extruder_target(packet.clone()));
+            let mut local = actor(a, receiver, [x, y, 0])?;
+            assert!(target.receive_remote_skill_effect(owner, seat, &mut q, &mut local, &msg.body, None, now)?);
             assert!(!q.objects.instances[0].receive_extruder_target(packet));
+            late_target = Some((local, msg.body));
         }
         let uid = first.context("未发生首次判交")?;
         assert_eq!(
@@ -241,6 +244,15 @@ fn laser_room_hit(job: u8) -> Result<()> {
             (id == 71, id == 71),
             "job={job}, skill={id}, seat={seat}"
         );
+        // 17h 确认回收，更新清出物件表后再交付原来的 1Ah。无受体不能误报双刀解码失败。
+        if let Some((mut local, body)) = late_target {
+            let now = q.runtime.resources.now_ms + 1;
+            q.objects.receive_destroy(uid)?;
+            q.update(now, &Default::default(), None)?;
+            assert!(q.objects.instances.iter().all(|o| o.network_identity() != Some(uid)));
+            assert!(!target.receive_remote_skill_effect(owner, seat, &mut q, &mut local, &body, None, now)?);
+            assert!(q.body_hold(victim).is_none());
+        }
         assert_eq!(cast.monsters[0].hp, 1000000);
         assert!(cast.monsters[0].take_damage_reports().is_empty());
         assert!(target.monsters[0].hp < 1000000);

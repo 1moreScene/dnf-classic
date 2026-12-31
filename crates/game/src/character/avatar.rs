@@ -3,7 +3,7 @@ use super::{attributes::CharacterAttributes, character_entry::SkillLevelAdjustme
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::player::EquippedItem;
 use dnf_pvf::{
-    character::ATTRIBUTE_TAGS,
+    character::{ATTRIBUTE_TAGS, STATUS_RESISTANCE_TAGS},
     equipment::{Ability, Catalog, JOBS, SelectAbility},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -227,7 +227,7 @@ impl Bonuses {
                     let group = if tag == "[all elemental resistance]" {
                         &ATTRIBUTE_TAGS[6..10]
                     } else {
-                        &ATTRIBUTE_TAGS[19..]
+                        STATUS_RESISTANCE_TAGS
                     };
                     for &t in group {
                         a.add_base(t, integer)?;

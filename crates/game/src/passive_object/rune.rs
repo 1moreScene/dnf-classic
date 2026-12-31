@@ -1,4 +1,6 @@
 //! 608120…6083xx 的符文柱与 D98B34 对应的 CNAppendagedRuneGhost。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::active_status::ActiveStatus;
 use super::*;
 use dnf_protocol::peer::SummonPacket;
 use dnf_pvf::equipment::ChangeStatus;
@@ -158,7 +160,7 @@ impl PassiveObject {
                     target: c.key,
                     action: NativeTargetAction::ActiveStatus {
                         slot: crate::attack::AttackActiveStatus {
-                            status: 16,
+                            status: ActiveStatus::Hold as i32,
                             level: d[10] / 10,
                             ..Default::default()
                         },
@@ -273,7 +275,7 @@ impl ObjectWorld {
             }
             out.push((
                 id,
-                crate::global::status::CreateChangeStatus(13, true, -(percent as f32)),
+                crate::global::status::CreateChangeStatus(stat::HP_MAX, true, -(percent as f32)),
             ));
         }
     }

@@ -1,4 +1,10 @@
 //! 78ED0B 和 798304 的猛龙断空斩，准备和移动两段共享一次攻击计数。
+
+pub(super) const PREPARE: i32 = 0;
+pub(super) const MOVE: i32 = 1;
+
+use crate::character::active_status::ActiveStatus;
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::object::{GetDirection, GetState};
@@ -23,27 +29,27 @@ impl Techniques {
             modifier,
         };
         ensure!(
-            self.loaded.contains(&72)
-                && v.rank(72) > 0
-                && matches!(phase, 0 | 1)
+            self.loaded.contains(&skill_id::RAPID_MOVE_SLASH)
+                && v.rank(skill_id::RAPID_MOVE_SLASH) > 0
+                && matches!(phase, PREPARE | MOVE)
                 && (0..=4).contains(&dir),
             "invalid rapid move"
         );
         let light = v.unlocked(kind, &[(LightSword, 2)]);
         let start = GetState(&r.action) != request.state;
-        if phase == 0 {
-            self.limit = v.fixed(72, 0) + i32::from(v.unlocked(kind, &[(ShortSword, 0)]));
+        if phase == PREPARE {
+            self.limit = v.fixed(skill_id::RAPID_MOVE_SLASH, 0) + i32::from(v.unlocked(kind, &[(ShortSword, 0)]));
             self.rapid_index = if start { 0 } else { self.rapid_index + 1 };
         }
         ensure!(
-            self.rapid_index < self.limit && (start && phase == 0 || !start && self.phase != phase),
+            self.rapid_index < self.limit && (start && phase == PREPARE || !start && self.phase != phase),
             "invalid rapid sequence"
         );
         self.phase = phase;
         let last = self.rapid_index + 1 == self.limit;
         let n = usize::from(last);
         let mut axes = [Direction::Stopped; 2];
-        if phase == 0 {
+        if phase == PREPARE {
             basic::begin_extra(r, 47 + n, None)?;
             r.resources.play(if self.rapid_index == 0 {
                 "SM_MENGRYONG_START"
@@ -64,15 +70,15 @@ impl Techniques {
                 modifier,
             };
             let attack = &mut r.resources.motions.attack;
-            SetCurrentAttackBonusRate(attack, v.percent(72, n as i32) - 100);
-            self.rapid_hits = v.fixed(72, 1);
-            if light && let Some(slot) = attack.active_status.iter_mut().find(|a| a.status == 18) {
+            SetCurrentAttackBonusRate(attack, v.percent(skill_id::RAPID_MOVE_SLASH, n as i32) - 100);
+            self.rapid_hits = v.fixed(skill_id::RAPID_MOVE_SLASH, 1);
+            if light && let Some(slot) = attack.first_empty_status() {
                 *slot = crate::attack::AttackActiveStatus {
-                    status: 6,
-                    probability: v.level(4, 4) as f32 * 0.1,
-                    level: v.level(4, 5),
-                    duration: v.level(4, 6),
-                    parameters: vec![v.level(4, 7)],
+                    status: ActiveStatus::Lightning as i32,
+                    probability: v.level(skill_id::LIGHT_SWORD_MASTERY, 4) as f32 * 0.1,
+                    level: v.level(skill_id::LIGHT_SWORD_MASTERY, 5),
+                    duration: v.level(skill_id::LIGHT_SWORD_MASTERY, 6),
+                    parameters: vec![v.level(skill_id::LIGHT_SWORD_MASTERY, 7)],
                 };
             }
             r.resources.weapon_attack(0, 2);
@@ -84,14 +90,14 @@ impl Techniques {
                 _ => Direction::Stopped,
             };
         }
-        r.action.current_attack_skill = 72;
+        r.action.current_attack_skill = skill_id::RAPID_MOVE_SLASH;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        if phase == 1 {
+        if phase == MOVE {
             let mut v = Values {
                 skills: &r.skills,
                 modifier,
             };
-            let rates = [2, 4].map(|col| (v.fixed(72, col), v.fixed(72, col + 1)));
+            let rates = [2, 4].map(|col| (v.fixed(skill_id::RAPID_MOVE_SLASH, col), v.fixed(skill_id::RAPID_MOVE_SLASH, col + 1)));
             for (i, (speed, time)) in rates.into_iter().enumerate() {
                 basic::decelerate(r, i, speed, time)?;
             }
@@ -104,7 +110,7 @@ impl Techniques {
             ActionEntryRequest::from(request),
         )?;
         let res = &r.resources;
-        if phase == 1 {
+        if phase == MOVE {
             self.attach(res, fx, "rapidmoveslash/move1", 4, [0; 2])?;
             self.attach(res, fx, "rapidmoveslash/move2", 6, [0; 2])?;
             let name = format!("rapidmoveslash/slash{}", n + 1);
@@ -117,7 +123,7 @@ impl Techniques {
             self.attach(res, fx, "rapidmoveslash/dust", 1, [0; 2])?;
         }
         if light {
-            let stem = if phase == 0 {
+            let stem = if phase == PREPARE {
                 "lightready"
             } else {
                 "lightmove"
@@ -144,20 +150,20 @@ impl Techniques {
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         queue: &mut StateRequestQueue,
     ) -> Result<()> {
-        if self.phase == 0 {
+        if self.phase == PREPARE {
             if finished {
                 AddSetStatePacketActiveObject(
                     queue,
                     c.state,
-                    vec![1, res.input_directions[1] as i32],
+                    vec![MOVE, res.input_directions[1] as i32],
                     0,
                     true,
                 );
             }
-        } else if let Some(dir) = input.match_skill(72)?
-            && input.use_skill(72, SkillUseOptions::MP_ONLY)?
+        } else if let Some(dir) = input.match_skill(skill_id::RAPID_MOVE_SLASH)?
+            && input.use_skill(skill_id::RAPID_MOVE_SLASH, SkillUseOptions::MP_ONLY)?
         {
-            AddSetStatePacketActiveObject(queue, c.state, vec![0, dir as i32], 1, true);
+            AddSetStatePacketActiveObject(queue, c.state, vec![PREPARE, dir as i32], 1, true);
         } else if finished {
             AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
         }

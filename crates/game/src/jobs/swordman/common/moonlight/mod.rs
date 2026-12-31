@@ -1,4 +1,5 @@
 //! 79040E..790684 的连续输入与 79A609..79AA8C 的月光斩入口。
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::object::GetDirection;
 use super::*;
@@ -14,7 +15,7 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         request: &StateRequest,
     ) -> Result<()> {
-        let &[phase @ 0..=2] = request.arguments.as_slice() else {
+        let &[phase @ MOONLIGHT_FIRST..=FULL_MOON] = request.arguments.as_slice() else {
             anyhow::bail!("invalid moonlight slash phase");
         };
         let mut v = Values {
@@ -22,26 +23,26 @@ impl Techniques {
             modifier,
         };
         ensure!(
-            self.loaded.contains(&77) && v.rank(77) > 0,
+            self.loaded.contains(&skill_id::MOONLIGHT_SLASH) && v.rank(skill_id::MOONLIGHT_SLASH) > 0,
             "unlearned moonlight slash"
         );
-        ensure!(phase != 2 || v.rank(80) > 0, "unlearned full moon slash");
+        ensure!(phase != FULL_MOON || v.rank(skill_id::MOONLIGHT_SLASH_FULL) > 0, "unlearned full moon slash");
         let facing = GetDirection(&r.resources);
-        let mut speed = v.fixed(77, 0);
-        let mut acceleration = v.fixed(77, 1);
+        let mut speed = v.fixed(skill_id::MOONLIGHT_SLASH, 0);
+        let mut acceleration = v.fixed(skill_id::MOONLIGHT_SLASH, 1);
         match r.resources.input_directions[0] {
             Direction::Stopped => {}
             d if d == facing => {
-                speed += v.fixed(77, 2);
-                acceleration += v.fixed(77, 3);
+                speed += v.fixed(skill_id::MOONLIGHT_SLASH, 2);
+                acceleration += v.fixed(skill_id::MOONLIGHT_SLASH, 3);
             }
             _ => {
                 speed = 0;
                 acceleration = 0;
             }
         }
-        let percent = v.percent(77, phase);
-        let fixed = v.damage(77, phase + 3);
+        let percent = v.percent(skill_id::MOONLIGHT_SLASH, phase);
+        let fixed = v.damage(skill_id::MOONLIGHT_SLASH, phase + 3);
         let i = phase as usize;
         let handle = *self
             .attacks
@@ -49,7 +50,7 @@ impl Techniques {
             .context("missing moonlight attack")?;
         basic::begin_motion(r, [61, 62, 65][i], handle)?;
         self.phase = phase;
-        r.action.current_attack_skill = 77;
+        r.action.current_attack_skill = skill_id::MOONLIGHT_SLASH;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::decelerate(r, 0, speed, acceleration)?;
         r.movement
@@ -57,11 +58,11 @@ impl Techniques {
         basic::directions(r, [facing, Direction::Stopped])?;
         basic::set_skill_damage(&mut r.resources.motions.attack, percent, fixed)?;
         match phase {
-            0 => {
+            MOONLIGHT_FIRST => {
                 r.resources.play("MOON_ATK_01");
                 r.resources.play("SM_MOON_ATK");
             }
-            1 => r.resources.play("MOON_ATK_02"),
+            MOONLIGHT_SECOND => r.resources.play("MOON_ATK_02"),
             _ => {
                 r.resources.play("SM_FULLMOON_ATK");
                 r.resources.play("MOON_ATK_02");
@@ -71,7 +72,7 @@ impl Techniques {
             r,
             ActionEntryRequest::from(request),
         )?;
-        self.attached = phase != 0;
+        self.attached = phase != MOONLIGHT_FIRST;
         if self.attached {
             self.attach(&r.resources, fx, LAYERS[i], 1, [0; 2])?;
         }

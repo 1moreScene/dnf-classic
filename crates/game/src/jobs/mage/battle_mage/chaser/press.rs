@@ -1,4 +1,6 @@
 //! 74923A 状态 28。发动后按第六帧、独立施放时间和第九帧推进，不查询持续按键。
+use crate::jobs::constants::mage::{self as skill_id, CHASERS_EXPLOSION_SKILL};
+
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
 use crate::global::motion::{GetAccel, GetUniformVelocity};
@@ -6,8 +8,14 @@ use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetCastTime, GetIntData, GetLevelData};
 use super::*;
 
+crate::character::state::numeric_substate!(PressPhase, Rising, {
+    Rising = 0,
+    Gathering = 1,
+    Smash = 2,
+});
+
 pub(super) struct Press {
-    stage: Option<i32>,
+    stage: Option<PressPhase>,
     center: [i32; 2],
     start_angle: i32,
     radius: i32,
@@ -66,7 +74,7 @@ impl Press {
     }
     /// 23030 接收端只接受来自当前施放的汇总数值和唯一主体。
     pub(super) fn accept(&mut self, damage: i32, data: &[u8]) -> bool {
-        if self.stage != Some(2)
+        if self.stage != Some(PressPhase::Smash)
             || self.spawned
             || self.damage != damage
             || self.size.to_le_bytes() != data
@@ -77,8 +85,8 @@ impl Press {
         true
     }
     /// 734CC0、734EF0 按原序号分配圆周坐标、汇入开始时刻与是否播放 SizeUp。
-    fn args(&self, stage: i32, n: i32, i: i32, duration: i32, speed: i32) -> Vec<i32> {
-        if stage == 0 {
+    fn args(&self, stage: PressPhase, n: i32, i: i32, duration: i32, speed: i32) -> Vec<i32> {
+        if stage == PressPhase::Rising {
             let (s, c) = CNChaser::angle(self.start_angle + i * (360 / n));
             vec![
                 duration,
@@ -114,9 +122,9 @@ impl Chasers {
         basic::request_skill(
             input,
             queue,
-            10,
+            skill_id::CHASERS_EXPLOSION_SKILL,
             CharacterState::for_job(MageState::ChasersExplosion),
-            &[0],
+            &[PressPhase::Rising.native_code()],
         )
     }
     /// 74923A 通过原施放速度设置主体，三个阶段分别从动作头、帧六、帧七开始。
@@ -144,8 +152,13 @@ impl Chasers {
         let [stage] = e.arguments[..] else {
             anyhow::bail!("invalid ChasersExplosion arguments")
         };
+        let stage = PressPhase::from_native(stage);
         ensure!(
-            matches!((p.stage, stage), (None, 0) | (Some(0), 1) | (Some(1), 2)),
+            matches!((p.stage, stage),
+                (None, PressPhase::Rising)
+                | (Some(PressPhase::Rising), PressPhase::Gathering)
+                | (Some(PressPhase::Gathering), PressPhase::Smash)
+            ),
             "invalid ChasersExplosion stage"
         );
         let now = r.resources.now_ms;
@@ -154,13 +167,13 @@ impl Chasers {
         r.movement
             .SetStaticSpeedInfo([RateSource::Cast as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
-        e.reset_body_motion = stage == 0;
+        e.reset_body_motion = stage == PressPhase::Rising;
         basic::finish_motion(r, e)?;
         let rate = r.movement.animation_rate;
         ensure!(rate > 0, "invalid ChasersExplosion speed");
-        let s = &r.skills.skills[&10];
+        let s = &r.skills.skills[&CHASERS_EXPLOSION_SKILL];
         let ms = match stage {
-            0 => {
+            PressPhase::Rising => {
                 p.spawned = false;
                 p.expected.clear();
                 r.resources.play("WZ_CHASERP_01");
@@ -172,7 +185,7 @@ impl Chasers {
                     6,
                 )
             }
-            1 => {
+            PressPhase::Gathering => {
                 r.resources.motions.seek_frame(6, now)?;
                 r.resources.motions.set_paused(true, now)?;
                 p.damage = 0;
@@ -198,16 +211,16 @@ impl Chasers {
             }
         };
         p.stage = Some(stage);
-        if stage < 2 {
-            let queue = ordered(w, &[if stage == 0 { 2 } else { 6 }]);
+        if stage != PressPhase::Smash {
+            let queue = ordered(w, &[if stage == PressPhase::Rising { CNChaser::READY } else { CNChaser::PRESS_SPREAD }]);
             let n = queue.len() as i32;
             for (i, o) in queue.into_iter().enumerate() {
                 let args = p.args(stage, n, i as i32, ms, rate);
                 let o = &mut w.instances[o];
                 if IsMyControlObject(r) {
-                    o.request_chaser(if stage == 0 { 6 } else { 7 }, &args, now)?;
+                    o.request_chaser(if stage == PressPhase::Rising { CNChaser::PRESS_SPREAD } else { CNChaser::PRESS_GATHER }, &args, now)?;
                 }
-                if stage == 1 {
+                if stage == PressPhase::Gathering {
                     let mut data = o.mage_chaser.as_ref().unwrap().press_data(
                         o.attack.as_ref().context("missing CNChaser ATK")?.damage as i32,
                     );
@@ -228,7 +241,7 @@ impl Chasers {
         w: &mut ObjectWorld,
         data: [u8; 10],
     ) -> Result<bool> {
-        let Some(p) = self.press.as_mut().filter(|p| p.stage == Some(1)) else {
+        let Some(p) = self.press.as_mut().filter(|p| p.stage == Some(PressPhase::Gathering)) else {
             return Ok(false);
         };
         let Some(i) = p.expected.iter().position(|v| v == &data) else {
@@ -237,7 +250,7 @@ impl Chasers {
         p.expected.remove(i);
         let size = f32::from_le_bytes(data[..4].try_into()?);
         let damage = i32::from_le_bytes(data[4..8].try_into()?);
-        let s = &r.skills.skills[&10];
+        let s = &r.skills.skills[&CHASERS_EXPLOSION_SKILL];
         p.size += GetIntData(s, 1, Some(m)) as f32 * size * 0.01;
         p.damage = p
             .damage
@@ -275,20 +288,20 @@ impl Chasers {
         let finished = IsEnd(clock);
         let [high, low] = p.heights;
         match p.stage {
-            Some(0) => {
+            Some(PressPhase::Rising) => {
                 let start = GetFrameStartTime(clock, 2);
                 let end = GetFrameStartTime(clock, 6);
                 r.physics.axes[2].position =
                     GetAccel(0., high as f32, elapsed - start, end - start, true) as f32;
                 if frame >= 6 {
-                    phase(r, GetState(&r.action), vec![1]);
+                    phase(r, GetState(&r.action), vec![PressPhase::Gathering.native_code()]);
                 }
             }
-            Some(1) => {
+            Some(PressPhase::Gathering) => {
                 r.physics.axes[2].position = high as f32;
                 let deadline = p.deadline;
                 if IsMyControlObject(r) {
-                    for i in ordered(w, &[7]) {
+                    for i in ordered(w, &[CNChaser::PRESS_GATHER]) {
                         let Some(data) = w.instances[i].chaser_pressed(now) else {
                             continue;
                         };
@@ -305,11 +318,11 @@ impl Chasers {
                         }
                     }
                     if now.wrapping_sub(deadline) >= 0 {
-                        phase(r, GetState(&r.action), vec![2]);
+                        phase(r, GetState(&r.action), vec![PressPhase::Smash.native_code()]);
                     }
                 }
             }
-            Some(2) => {
+            Some(PressPhase::Smash) => {
                 let start = GetFrameStartTime(clock, 7);
                 let end = GetFrameStartTime(clock, 9);
                 r.physics.axes[2].position =
@@ -330,7 +343,7 @@ impl Chasers {
                         m,
                         None,
                     )?;
-                    if let Some(shake) = r.skills.skills[&10].shake_screen(-1) {
+                    if let Some(shake) = r.skills.skills[&CHASERS_EXPLOSION_SKILL].shake_screen(-1) {
                         w.outputs.push((
                             0,
                             r.position(),
@@ -341,7 +354,7 @@ impl Chasers {
                     self.press.as_mut().unwrap().spawned = true;
                 }
                 if finished {
-                    phase(r, CharacterState::Jump, vec![1, 0, 0]);
+                    phase(r, CharacterState::Jump, JumpPhase::Airborne.arguments(JumpMode::Normal, 0));
                 }
             }
             _ => {}
@@ -358,7 +371,7 @@ impl PlayerCharacter {
         {
             return Ok(false);
         }
-        let Some(mage) = self.mage.as_mut() else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(false);
         };
         mage.chaser.consume_press(

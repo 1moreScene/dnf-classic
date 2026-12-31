@@ -44,7 +44,7 @@ use dnf_protocol::peer::PassiveObjectPacket;
 use dnf_pvf::Archive;
 use std::{collections::BTreeSet, ops::Range};
 
-pub(super) const ID: i32 = 9;
+pub(super) use crate::jobs::constants::gunner::RANDOM_SHOOT as ID;
 
 /// DD4AB8 和 DD47B0 六个数组，按两次枪口的下标与姿势下标分别访问。
 struct Motions {
@@ -402,7 +402,7 @@ impl RandomShoot {
                 attack,
                 GetAttackBonusRate(skill, 3, Some(m)).wrapping_sub(100),
             );
-            if let Some(status) = attack.active_status.iter_mut().find(|v| v.status == 18) {
+            if let Some(status) = attack.first_empty_status() {
                 let mut level = |column| GetLevelData(skill, column, skill.level, Some(m));
                 *status = AttackActiveStatus {
                     status: ActiveStatus::Bleeding as i32,

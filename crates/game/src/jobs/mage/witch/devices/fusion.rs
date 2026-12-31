@@ -1,4 +1,5 @@
 //! 698E9F → 72C400 和 69450F → 72EE90。两台装置均借用魔法师的创建入口。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{GetCurrentFrameIndex, SetCustomRotate};
 use crate::global::motion::GetOppositeDirection;
 use crate::global::object::{GetState, IsMyControlObject};
@@ -42,8 +43,8 @@ impl Devices {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.active == Some(109)
-            && self.stage == 1
+        if self.active == Some(skill_id::FUSION_CRAFT)
+            && self.stage == DEVICE_OPERATE
             && w.instances
                 .iter_mut()
                 .any(|o| o.definition.index == device::FUSION_END && o.take_device_event() == Some(device::FUSION_END))
@@ -124,7 +125,7 @@ impl Devices {
             // 72C480 先将乘积存回单精度，5E0940 只发送截断结果的低八位。
             let now = r.resources.now_ms;
             let scaled = (self.repeat.rate(now) * 100.) as f32;
-            let limit = GetIntData(&r.skills.skills[&109], 0, Some(m));
+            let limit = GetIntData(&r.skills.skills[&skill_id::FUSION_CRAFT], 0, Some(m));
             let percent = crate::numeric::truncate_i32(f64::from(scaled) / f64::from(limit)) as u8;
             let notice = o.fire_factory(percent, now)?;
             let at = origin(index, o.position(), o.motion.right);
@@ -219,8 +220,7 @@ impl Devices {
 impl PlayerCharacter {
     /// 698F09 本轮待投递的 16h 也需要驱动没有其他怪物的决斗场。
     pub(crate) fn pending_lantern_runners(&self) -> bool {
-        self.mage
-            .as_ref()
+        self.profession.mage()
             .is_some_and(|mage| !mage.devices.runners.is_empty())
     }
 
@@ -228,8 +228,7 @@ impl PlayerCharacter {
     pub(crate) fn take_lantern_runners(
         &mut self,
     ) -> Vec<([i32; 3], bool, Option<dnf_protocol::nudp::PeerMessage>)> {
-        self.mage
-            .as_mut()
+        self.profession.mage_mut()
             .map_or_else(Vec::new, |mage| std::mem::take(&mut mage.devices.runners))
     }
 

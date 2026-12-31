@@ -1,4 +1,5 @@
 //! CNAuraMasterFireResistance 与 CNDecreaseFireResistanceFromAura 的独立范围、延迟和粒子。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::{
@@ -375,7 +376,7 @@ impl Battle {
                     NativeTargetCommand {
                         target: target.key,
                         action: NativeTargetAction::ElementTolerance {
-                            change: Some(crate::global::status::CreateChangeStatus(20, false, -50.)),
+                            change: Some(crate::global::status::CreateChangeStatus(stat::FIRE_RESISTANCE, false, -50.)),
                             sound: Some("CHARM_FIRE_USE"),
                         },
                     },

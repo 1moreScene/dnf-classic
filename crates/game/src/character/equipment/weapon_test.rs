@@ -160,3 +160,73 @@ fn weapon_sub_type_codes() {
         Fighter(FighterWeapon::Claw)
     );
 }
+
+/// 4DEB40 的实际武器与 46B821 的默认件分开，按原 EQU 穿齐碧玉重甲并切换骨戒。
+#[test]
+fn phase11_broken_weapon_and_set() -> Result<()> {
+    use crate::combat::damage::*;
+    let pvf = crate::test_archive()?;
+    let catalog = Catalog::load_runtime(&pvf)?;
+    let rules = EquipmentRules::load(&pvf)?;
+    let mut worn = [30227, 11253, 13253, 15250, 19251, 17250, 24081]
+        .into_iter()
+        .map(|id| -> Result<_> {
+            Ok(EquippedItem {
+                id, slot: catalog.get(id)?.slot, durability: 1, additional: 0,
+                attribute: 0, look: 0, enchant: 0, enhance_type: 0, enhance_value: 0,
+                avatar_sockets: vec![],
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let job = (0..6).find(|&j| catalog.0[&worn[0].id].allows_job(j)).unwrap();
+    let intact = rules.collect(&pvf, &catalog, job, &worn)?;
+    assert!(intact.weapon_physical > 0);
+    worn[0].durability = 0;
+    let broken = rules.collect(&pvf, &catalog, job, &worn)?;
+    assert!(broken.mastery.broken_weapon);
+    assert!(broken.sets.iter().any(|s| s.item == 11253 && s.count == 0));
+    assert_eq!(broken.worn_ids[WEAPON_SLOT], 0);
+    assert_eq!(broken.modifiers[WEAPON_SLOT].item_index, Some(30227));
+    assert_eq!(broken.weapon_physical, intact.weapon_physical);
+    assert_eq!(broken.weapon_strength, intact.weapon_strength);
+    let empty = rules.collect(&pvf, &catalog, job, &worn[1..])?;
+    assert_eq!(broken.weapon_id, empty.weapon_id);
+    assert_eq!((empty.weapon_physical, empty.weapon_strength), (0, 0));
+    let only_set = rules.collect(&pvf, &catalog, job, &worn[..worn.len() - 1])?;
+    let mut player = PlayerCharacter::load_job(&pvf, job, [0.; 3], intact.weapon_index()?, 0, 60, 0)?;
+    let r = &mut player.runtime;
+    r.resources.statuses.mode = 3;
+    let a = &r.attributes;
+    let mut hit = DamageCalculationInput {
+        attack: crate::attack::AttackInfo { damage: 1000., damage_reaction: 1, ..Default::default() },
+        attacker: AttackerDamageProperties::initial_character(a, 0x111, a.level)?,
+        defender: DefenderDamageProperties::initial_character(a, 0x111, a.level)?,
+        event: DamageEvent::initial_character(0, 100, false, true),
+        rules: DamageRules::load(&pvf)?,
+    };
+    hit.event.counter_attack = true;
+    hit.event.target_rate_categories[0] = false;
+    // 30227 的增量先写武器实例。破损时其余两件仍读取该值，本件不进主人面板。
+    let base = [intact.weapon_physical, intact.weapon_strength];
+    let own = base.map(|v| v / 5);
+    let later = std::array::from_fn::<_, 2, _>(|i| (base[i] + own[i]) / 2);
+    for (bonuses, applies_weapon, pieces) in [
+        (&intact, true, 2), (&broken, false, 2), (&only_set, false, 1),
+        (&empty, false, 0), (&intact, true, 2),
+    ] {
+        bonuses.install_attacks(&mut r.resources);
+        let expected = std::array::from_fn::<_, 2, _>(|i| {
+            pieces * later[i] + if applies_weapon { own[i] } else { 0 }
+        });
+        for body in [true, false, true] {
+            let mut input = hit.clone();
+            r.apply_equipment_hit(&mut input, [0; 3], body, !body, None);
+            let actual = [
+                input.attacker.weapon_attack[0] - hit.attacker.weapon_attack[0],
+                input.attacker.strength - hit.attacker.strength,
+            ];
+            assert_eq!(actual, if body { expected.map(|v| v as f32) } else { [0.; 2] });
+        }
+    }
+    Ok(())
+}

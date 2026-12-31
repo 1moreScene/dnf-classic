@@ -1,4 +1,5 @@
 //! 63F02E..63F1DA 由施法者一侧的阵选择目标，子对象真正命中后才开始附身。
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::object::IsMyControlObject;
 use crate::global::status::IsValidActiveStatus;
 use super::*;
@@ -49,8 +50,8 @@ fn select(
 fn parameters(v: &mut Values<'_>, owner: [u16; 2], field: [u16; 2], seed: u32) -> Box<Parameters> {
     let mut data = [0; 12];
     let values = [
-        v.level(75, 1) as u16,
-        v.level(75, 5) as u16,
+        v.level(skill_id::EPIDEMIC_RASA, 1) as u16,
+        v.level(skill_id::EPIDEMIC_RASA, 5) as u16,
         owner[0],
         owner[1],
         field[0],

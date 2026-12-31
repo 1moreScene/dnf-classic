@@ -183,6 +183,37 @@ fn gunner_ammo_party_and_interrupt() -> Result<()> {
     Ok(())
 }
 
+/// 目标不存在或重复进入选人时保留原方向、距离和席位，随后仍可交付给同一队员。
+#[test]
+fn casting_ammo_rejected_target_keeps_selection() -> Result<()> {
+    let a = crate::test_archive()?;
+    let mut p = player(&a)?;
+    p.install_skills(&a, &[[SILVER as u8, 1], [82, 1]])?;
+    let recipient = [0x111, 10001];
+    p.runtime.set_party_targets([
+        (p.runtime.network_identity.unwrap(), p.runtime.position()),
+        (recipient, [340, 300, 0]),
+    ]);
+    let args = arguments(
+        &p.runtime.skills.skills[&SILVER],
+        &mut p.skill_environment,
+        true,
+    );
+    enter(&mut p, CharacterState::Casting, &args)?;
+    enter(&mut p, CharacterState::Casting, &[2])?;
+    let initial = p.runtime.personal_cast().context("missing selector")?;
+    for invalid in [&[1, 10002][..], &[2]] {
+        assert!(enter(&mut p, CharacterState::Casting, invalid).is_err());
+        let saved = p.runtime.personal_cast().context("lost selector")?;
+        assert_eq!(saved.targets, initial.targets);
+        assert_eq!(saved.range, initial.range);
+        assert!(p.runtime.take_party_effect().is_none());
+    }
+    enter(&mut p, CharacterState::Casting, &[1, recipient[1].into()])?;
+    assert_eq!(p.runtime.take_party_effect().context("lost gift")?.target, recipient);
+    Ok(())
+}
+
 /// 手炮也附加光属性，其他四类各自有独立的子弹附层和跟随发射点。未消费的余量跨动作保留。
 #[test]
 fn gunner_ammo_trails_and_weapon_columns() -> Result<()> {

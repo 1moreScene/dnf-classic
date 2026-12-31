@@ -1,4 +1,10 @@
 //! 6E9D42、6EA0F8 的普通施法。创建点分别由念气波出手附层和抛沙主体推进。
+use crate::character::casting::args as cast_arg;
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::fighter as skill_id;
+use crate::jobs::constants::fighter::THROW_SAND_SKILL;
+use crate::jobs::constants::fighter::BLIND_TOLERANCE_UP;
+
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentFrameIndex, IsEnd};
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -32,7 +38,7 @@ use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::sync::Arc;
 
 use super::nen_attack::NEN_CANNON;
-pub(super) const ENERGY_BALL_SKILL: i32 = 12;
+pub(super) use crate::jobs::constants::fighter::ENERGY_BALL_SKILL;
 pub(in crate::jobs) const ENERGY_BALL: u16 = 21002;
 pub(in crate::jobs) const THROW_SAND: u16 = 21004;
 
@@ -92,8 +98,8 @@ impl Projectiles {
         {
             return Ok(false);
         }
-        for id in [ENERGY_BALL_SKILL, 13, 16, 90] {
-            if id >= 15
+        for id in [ENERGY_BALL_SKILL, skill_id::THROW_SAND_SKILL, skill_id::KIKOUKEN, skill_id::LIGHTNING_DRAGON] {
+            if id >= skill_id::SAJAHU
                 && !matches!(
                     control.state,
                     CharacterState::Standing | CharacterState::Running
@@ -109,7 +115,7 @@ impl Projectiles {
             if !matched || !input.use_skill(id, SkillUseOptions::STANDARD)? {
                 continue;
             }
-            if id == 90 {
+            if id == skill_id::LIGHTNING_DRAGON {
                 return Ok(AddSetStatePacketActiveObject(
                     queue,
                     CharacterState::for_job(super::FighterState::LightningDragon),
@@ -118,27 +124,27 @@ impl Projectiles {
                     true,
                 ));
             }
-            let args = if id == ENERGY_BALL_SKILL || id == 16 {
+            let args = if id == ENERGY_BALL_SKILL || id == skill_id::KIKOUKEN {
                 vec![
-                    0,
-                    0,
+                    cast_arg::PREPARING,
+                    cast_arg::NORMAL,
                     id,
                     input.casting_time(id)?,
                     input.static_skill_data(id, 0)?,
                     1,
-                    4,
-                    0,
+                    cast_arg::CAST,
+                    cast_arg::FIXED,
                 ]
             } else {
                 vec![
-                    0,
-                    0,
+                    cast_arg::PREPARING,
+                    cast_arg::NORMAL,
                     id,
                     input.static_skill_data(id, 0)?,
                     input.static_skill_data(id, 1)?,
                     0,
-                    2,
-                    2,
+                    cast_arg::ATTACK,
+                    cast_arg::ATTACK,
                 ]
             };
             return Ok(AddSetStatePacketActiveObject(
@@ -152,56 +158,47 @@ impl Projectiles {
         Ok(false)
     }
 
+    /// 6E9D42 念气波只在持有蓄念炮时附加蓄力百分比，普通投掷不读取该字段。
+    pub(super) fn resolve_cast(
+        &self, r: &CharacterRuntime, args: &[i32], id: i32,
+    ) -> Result<Casting> {
+        if let [cast_arg::CASTING, amount] = args {
+            ensure!(
+                id == ENERGY_BALL_SKILL && *amount >= 0
+                    && r.casting.is_some_and(|c| c.phase == CastingPhase::Preparing)
+                    && GetSkillLevel(&r.skills, NEN_CANNON) > 0,
+                "invalid EnergyBall charge"
+            );
+            return Casting::resolve_job(r, &args[..1]);
+        }
+        ensure!(matches!(id, ENERGY_BALL_SKILL | skill_id::THROW_SAND_SKILL | skill_id::SAJAHU | skill_id::KIKOUKEN) && matches!(args,
+            [cast_arg::PREPARING, cast_arg::NORMAL, ENERGY_BALL_SKILL | skill_id::KIKOUKEN, _, _, 1, cast_arg::CAST, cast_arg::FIXED] | [cast_arg::PREPARING, cast_arg::NORMAL, skill_id::THROW_SAND_SKILL, _, _, 0, cast_arg::ATTACK, cast_arg::ATTACK]
+            | [cast_arg::PREPARING, cast_arg::NORMAL, skill_id::SAJAHU, _, _, 2, cast_arg::CAST, cast_arg::CAST] | [cast_arg::CASTING]), "invalid Fighter projectile casting");
+        Casting::resolve_job(r, args)
+    }
+
     /// 4E8AED 先装 CHR。6F66BA 按技能和阶段挂层、复位一次标志并播放语音。
     pub(in crate::jobs) fn enter(
         &mut self,
         r: &mut CharacterRuntime,
         mut request: ActionEntryRequest,
+        resolved: Option<Casting>,
         effects: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
         world: &mut ObjectWorld,
         quality: usize,
     ) -> Result<()> {
-        if request.state.job::<super::FighterState>() == Some(super::FighterState::LightningDragon)
-            || matches!(
-                request.arguments.as_slice(),
-                [0, 0, 15, _, _, 2, 4, 4] | [0, 0, 16, _, _, 1, 4, 0]
-            )
-            || (request.arguments == [1] && r.casting.is_some_and(|c| matches!(c.skill, 15 | 16)))
-        {
-            return self
-                .nen
-                .enter(r, request, effects, modifier, world, quality);
+        if resolved.is_none_or(|cast| matches!(cast.skill, skill_id::SAJAHU | skill_id::KIKOUKEN)) {
+            return self.nen.enter(r, request, resolved, effects, modifier, world, quality);
         }
-        let mut charge = 0;
-        if let [1, amount] = request.arguments.as_slice() {
-            ensure!(
-                *amount >= 0
-                    && r.casting
-                        .is_some_and(|c| c.skill == ENERGY_BALL_SKILL && c.phase == CastingPhase::Preparing)
-                    && GetSkill(&r.skills, NEN_CANNON).is_some_and(|s| s.level > 0),
-                "invalid EnergyBall charge"
-            );
-            charge = (*amount).min(100) as u8;
+        let resolved = resolved.context("missing Fighter projectile")?;
+        let id = resolved.skill;
+        let charge = if let [cast_arg::CASTING, amount] = request.arguments.as_slice() {
+            let charge = (*amount).min(100) as u8;
             request.arguments.truncate(1);
-        }
-        let id = match request.arguments.as_slice() {
-            [0, 0, ENERGY_BALL_SKILL, _, _, 1, 4, 0] => ENERGY_BALL_SKILL,
-            [0, 0, 13, _, _, 0, 2, 2] => 13,
-            [1] => {
-                r.casting
-                    .filter(|c| c.item_style == 0 && matches!(c.skill, ENERGY_BALL_SKILL | 13))
-                    .context("missing Fighter preparation")?
-                    .skill
-            }
-            _ => anyhow::bail!("invalid Fighter projectile casting"),
-        };
-        ensure!(
-            GetSkillLevel(&r.skills, id) > 0,
-            "unlearned Fighter projectile"
-        );
-        let (rate, motion) = if id == ENERGY_BALL_SKILL { (0, 1) } else { (2, 0) };
-        let cast = Casting::enter_with_rate(r, request, rate, motion)?;
+            charge
+        } else { 0 };
+        let cast = resolved.apply(r, request)?;
         self.emitted = false;
         if id == ENERGY_BALL_SKILL {
             self.nen.reset_charge(charge);
@@ -231,7 +228,7 @@ impl Projectiles {
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         let Some(cast) = r.casting.filter(|c| {
-            c.item_style == 0 && matches!(c.skill, ENERGY_BALL_SKILL | 13) && c.phase == CastingPhase::Casting
+            c.item_style == CastingStyle::Normal && matches!(c.skill, ENERGY_BALL_SKILL | skill_id::THROW_SAND_SKILL) && c.phase == CastingPhase::Casting
         }) else {
             return Ok(());
         };
@@ -287,7 +284,7 @@ impl Projectiles {
                     owner,
                     identity: [u16::MAX, 0],
                     index: THROW_SAND,
-                    parameter: r.skills.skills[&13].level,
+                    parameter: r.skills.skills[&THROW_SAND_SKILL].level,
                     position: position.map(|n| n as i16),
                     direction: right.into(),
                     data: [],
@@ -321,7 +318,7 @@ impl Projectiles {
         let mut gain = 100;
         let mut chance =
             (f64::from(GetLevelData(skill, 2, rank, Some(modifier))) * f64::from(0.1f32)) as f32;
-        if let Some(passive) = GetSkill(&r.skills, 35).filter(|s| s.level > 0) {
+        if let Some(passive) = GetSkill(&r.skills, BLIND_TOLERANCE_UP).filter(|s| s.level > 0) {
             chance = (f64::from(chance)
                 * f64::from(GetIntData(passive, 1, Some(modifier)))
                 * f64::from(0.1f32)) as f32;
@@ -431,7 +428,7 @@ impl Projectiles {
             return Ok(false);
         }
         let Some(skill) =
-            GetSkill(&r.skills, 13).filter(|s| s.level > 0 && s.level == packet.parameter)
+            GetSkill(&r.skills, THROW_SAND_SKILL).filter(|s| s.level > 0 && s.level == packet.parameter)
         else {
             return Ok(false);
         };

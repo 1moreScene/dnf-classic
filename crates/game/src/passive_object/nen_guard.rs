@@ -1,4 +1,8 @@
 //! 607DC0、6D1BB0、6D1CE0 的 CNVehomosNenGuard。主体、地面和光效各有自己的动画时钟。
+/// 物件表和创建报文共用的念气环绕与念气罩模板。
+pub(crate) const SPIRAL_NEN: u16 = 21007;
+pub(crate) const NEN_GUARD: u16 = 21010;
+
 use crate::global::animation::{
     GetAnimationFrameIndex, ProcAnimation, SetAnimationCurrentTimeByFrame, SetfRotateAngle,
 };

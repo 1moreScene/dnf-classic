@@ -7,7 +7,7 @@ use crate::{
     },
     global::skill::{GetAttackBonusRate, GetIntData, GetLevelData},
     input::BindingInputContext,
-    jobs::{basic::BasicJob, common::QUICK, player::PlayerCharacter},
+    jobs::{common::QUICK, player::PlayerCharacter},
 };
 use anyhow::{Context, Result};
 use dnf_protocol::{
@@ -21,14 +21,8 @@ const DISK: Cell = Cell { slot: 3, id: 6001 };
 const CANCEL: u8 = 171;
 const MASTERY: u8 = 177;
 const OWNER: [u16; 2] = [0x111, 10000];
-const JOBS: [u8; 6] = [
-    0,
-    BasicJob::Fighter.native_code(),
-    BasicJob::Gunner.native_code(),
-    BasicJob::Mage.native_code(),
-    BasicJob::Priest.native_code(),
-    BasicJob::AtGunner.native_code(),
-];
+/// 两版共用同一测试输入，依次为鬼剑士、格斗家、男神枪手、魔法师、圣职者和女神枪手。
+const JOBS: [u8; 6] = [0, 1, 2, 3, 4, 5];
 
 /// 按既有公共技能用例打开实际客户端档案。
 fn archive() -> Result<Archive> {

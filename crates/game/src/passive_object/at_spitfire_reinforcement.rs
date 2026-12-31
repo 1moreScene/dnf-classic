@@ -4,7 +4,7 @@ use super::*;
 use crate::{character::active_status::ActiveStatus, collision::CollisionBox, skill::SkillSource};
 use dnf_protocol::peer::StationaryObjectPacket;
 
-const WEAPON_REINFORCE: i32 = 99;
+use crate::jobs::constants::{at_gunner::WEAPON_REINFORCE, job};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Ammunition {
@@ -23,7 +23,7 @@ pub(crate) struct WeaponReinforce {
 impl SkillSource<'_> {
     /// 676F26、6751CA、676ADE、5F6659 都要检查 +2414 和当前技能等级。四个入口的列和所有者实参不同。
     pub(crate) fn weapon_reinforce(self, kind: Ammunition) -> Option<WeaponReinforce> {
-        if self.modifier.job != 5 {
+        if self.modifier.job != job::AT_GUNNER {
             return None;
         }
         let skill = GetSkill(self.skills, WEAPON_REINFORCE).filter(|s| s.level > 0)?;
@@ -100,7 +100,7 @@ impl PassiveObject {
         source: SkillSource<'_>,
     ) -> Option<WeaponReinforce> {
         let kind = match self.definition.index {
-            22219 if self.received_state == Some(4) => Ammunition::Grenade,
+            22219 if self.received_state == Some(super::grenade::EXPLODING) => Ammunition::Grenade,
             22210 | 22259 => Ammunition::Napalm,
             _ => match self.current_bullet_contact(target)? {
                 42006 => Ammunition::Silver,

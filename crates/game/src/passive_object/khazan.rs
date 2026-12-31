@@ -1,4 +1,10 @@
 //! 641160、640640。范围、扫描时钟、属性和附层均由场地对象持有。
+
+const APPEAR: u8 = 0;
+const STAY: u8 = 1;
+const DISAPPEAR: u8 = 2;
+
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::skill::{GetAttackBonusRate, GetSkill};
 use super::*;
@@ -71,7 +77,7 @@ impl FieldMotions {
         age: i32,
         duration: i32,
     ) -> Result<()> {
-        if *phase == 0 && age >= self.appear.last().unwrap().clip.duration_ms() {
+        if *phase == APPEAR && age >= self.appear.last().unwrap().clip.duration_ms() {
             layers.retain(|e| {
                 !self
                     .appear
@@ -79,11 +85,11 @@ impl FieldMotions {
                     .any(|c| Arc::ptr_eq(&e.clock.clip, &c.clip))
             });
             layers.push(Self::ground(&self.stay, now)?);
-            *phase = 1;
-        } else if *phase == 1 && age >= duration - self.disappear.clip.duration_ms() {
+            *phase = STAY;
+        } else if *phase == STAY && age >= duration - self.disappear.clip.duration_ms() {
             layers.retain(|e| !Arc::ptr_eq(&e.clock.clip, &self.stay.clip));
             layers.push(Self::ground(&self.disappear, now)?);
-            *phase = 2;
+            *phase = DISAPPEAR;
         }
         Ok(())
     }
@@ -171,7 +177,7 @@ impl PassiveObject {
         clips.start(&mut self.attached, self.motion.spawn.at)?;
         self.khazan = Some(Box::new(Field {
             duration,
-            phase: 0,
+            phase: APPEAR,
             initialized: false,
             scale,
             effects: None,
@@ -241,9 +247,12 @@ impl PassiveObject {
             }
         };
         let (first, second) = if enemy {
-            (change(26, -first), change(32, -scaled(second, 1)))
+            (
+                change(stat::ALL_ACTIVE_STATUS_RESISTANCE, -first),
+                change(stat::MAGICAL_DEFENSE, -scaled(second, 1)),
+            )
         } else {
-            (change(0, scaled(first, 3)), change(1, scaled(second, 5)))
+            (change(stat::STRENGTH, scaled(first, 3)), change(stat::INTELLIGENCE, scaled(second, 5)))
         };
         let spawn = self.motion.spawn.at;
         self.start_field_motion(duration, radius as f32 * (1. / 233.))?;
@@ -306,7 +315,7 @@ impl PassiveObject {
         }
         if saya
             && let Some(source) = source
-            && let Some(skill) = GetSkill(source.skills, 36)
+            && let Some(skill) = GetSkill(source.skills, crate::jobs::constants::swordman::SAYA)
         {
             let attack = self.attack.as_mut().context("missing Saya attack")?;
             SetCurrentAttackBonusRate(
@@ -415,7 +424,7 @@ impl PassiveObject {
 
     /// 已进入消失段的对象不能重复供技能计数。
     pub(crate) fn active_field(&self) -> bool {
-        !self.dead && self.khazan.as_ref().is_some_and(|f| f.phase < 2)
+        !self.dead && self.khazan.as_ref().is_some_and(|f| f.phase < DISAPPEAR)
     }
 
     /// 827D5D 只接受 CNGhost，上层场地使用 641160 安装的同一半径。
@@ -443,13 +452,13 @@ impl PassiveObject {
         }
         let age = now.wrapping_sub(self.motion.spawn.at);
         let alpha = match field.phase {
-            0 => crate::random::interpolate_range(
+            APPEAR => crate::random::interpolate_range(
                 0.,
                 180.,
                 age,
                 motions.appear.last()?.clip.duration_ms(),
             ),
-            2 => {
+            DISAPPEAR => {
                 let span = motions.disappear.clip.duration_ms();
                 crate::random::interpolate_range(180., 0., age - (field.duration - span), span)
             }

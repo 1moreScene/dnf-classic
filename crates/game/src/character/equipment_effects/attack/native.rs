@@ -1,4 +1,6 @@
 //! 599544 的装备构造参数和 58E9A0 的事件登记。只在穿戴变化时解析一次。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::active_status::ActiveStatus;
 use crate::global::object::{GetState, getJob};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::*;
@@ -38,7 +40,7 @@ pub enum Activation {
     Restore(&'static str, i32),
     Object(u16, i32),
     Element(u16, i32),
-    Status(u8, i32),
+    Status(ActiveStatus, i32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,18 +99,18 @@ impl Native {
                 R(Attack, 1, Element(42004, 20)),
                 R(Attack, 1, Element(42003, 20)),
             ]),
-            33035 => Event(&[R(Cast(13), 3, Timed)]),
-            33635 | 33643 => Event(&[R(Cast(26), 3, Timed)]),
-            33931 => Event(&[R(Cast(37), 8, Timed)]),
+            33035 => Event(&[R(Cast(mage::SWING), 3, Timed)]),
+            33635 | 33643 => Event(&[R(Cast(mage::VOID_SKILL), 3, Timed)]),
+            33931 => Event(&[R(Cast(mage::SHIELD), 8, Timed)]),
             35038 => Event(&[R(Combo(self::Combo::PriestFinish), 100, Object(44002, 100))]),
             39378 => Event(&[R(NearAttack, 2, Restore("hp", 50))]),
             39396 => Event(&[R(Combo(self::Combo::EarthQuake), 100, Object(30054, 2))]),
             29076 => Wear([(0, 20), (3, 20)]),
             24064 => Lala,
             10476 | 10875 => Event(&[R(Hit, 2, Timed)]),
-            29070 => Event(&[R(Attack, 2, Timed), R(Hit, 5, Status(15, 10))]),
+            29070 => Event(&[R(Attack, 2, Timed), R(Hit, 5, Status(ActiveStatus::Confuse, 10))]),
             29952 => Event(&[R(Attack, 1, Timed)]),
-            33627 => Event(&[R(Cast(31), 3, Timed)]),
+            33627 => Event(&[R(Cast(mage::SUN_BURST), 3, Timed)]),
             10087 => Event(&[R(Hit, 5, Object(20011, 6))]),
             24070 => Event(&[R(Hit, 5, Object(20011, 3))]),
             20117 => Event(&[R(Inflict, 20, Object(20013, 5))]),
@@ -154,21 +156,21 @@ impl Instance {
     /// 5A0850 使用独立的 500 毫秒检查，普通限时状态由属性对象自身计时。
     pub(super) fn timed_status(&self) -> Option<&'static TimedStatus> {
         const PYTHON: &[ChangeStatus] = &[
-            change(4, true, 40.),
-            change(11, true, 3.),
-            change(5, true, -30.),
+            change(stat::PHYSICAL_ATTACK, true, 40.),
+            change(stat::MOVE_SPEED, true, 3.),
+            change(stat::PHYSICAL_DEFENSE, true, -30.),
         ];
-        const WRATH: &[ChangeStatus] = &[change(0, false, 30.), change(3, false, 30.)];
-        const BLOOD: &[ChangeStatus] = &[change(10, true, 5.)];
-        const SPEAR: &[ChangeStatus] = &[change(0, false, 80.)];
-        const BLACK_DRAGON: &[ChangeStatus] = &[change(22, false, 15.), change(1, false, 80.)];
-        const SHIELD: &[ChangeStatus] = &[change(5, false, 600.)];
-        const STORM: &[ChangeStatus] = &[change(0, false, 30.), change(1, false, 20.)];
-        const DRAGON: &[ChangeStatus] = &[change(0, false, 40.)];
-        const LALA: &[ChangeStatus] = &[change(1, true, 15.)];
-        const DEMON: &[ChangeStatus] = &[change(4, true, 30.)];
-        const STICK: &[ChangeStatus] = &[change(15, false, 100.)];
-        const MOON: &[ChangeStatus] = &[change(1, false, 50.)];
+        const WRATH: &[ChangeStatus] = &[change(stat::STRENGTH, false, 30.), change(stat::VITALITY, false, 30.)];
+        const BLOOD: &[ChangeStatus] = &[change(stat::ATTACK_SPEED, true, 5.)];
+        const SPEAR: &[ChangeStatus] = &[change(stat::STRENGTH, false, 80.)];
+        const BLACK_DRAGON: &[ChangeStatus] = &[change(stat::DARK_RESISTANCE, false, 15.), change(stat::INTELLIGENCE, false, 80.)];
+        const SHIELD: &[ChangeStatus] = &[change(stat::PHYSICAL_DEFENSE, false, 600.)];
+        const STORM: &[ChangeStatus] = &[change(stat::STRENGTH, false, 30.), change(stat::INTELLIGENCE, false, 20.)];
+        const DRAGON: &[ChangeStatus] = &[change(stat::STRENGTH, false, 40.)];
+        const LALA: &[ChangeStatus] = &[change(stat::INTELLIGENCE, true, 15.)];
+        const DEMON: &[ChangeStatus] = &[change(stat::PHYSICAL_ATTACK, true, 30.)];
+        const STICK: &[ChangeStatus] = &[change(stat::PHYSICAL_CRITICAL, false, 100.)];
+        const MOON: &[ChangeStatus] = &[change(stat::INTELLIGENCE, false, 50.)];
         match self.item {
             10457 => Some(const { &timer(20000, 0, PYTHON) }),
             11274 => Some(const { &timer(30000, 0, WRATH) }),
@@ -316,14 +318,14 @@ impl AttackInstances {
         }
         for item in &self.instances {
             match item.item {
-                14074 if count > 1 => out.push(change(5, true, (count - 1) as f32 * 10.)),
+                14074 if count > 1 => out.push(change(stat::PHYSICAL_DEFENSE, true, (count - 1) as f32 * 10.)),
                 18909
                     if GetState(&r.action) == crate::character::state::CharacterState::Running =>
                 {
-                    out.push(change(11, true, 5.))
+                    out.push(change(stat::MOVE_SPEED, true, 5.))
                 }
                 24121 if super::super::specific::heavy_weapon(weapon) => {
-                    out.push(change(10, true, 3.))
+                    out.push(change(stat::ATTACK_SPEED, true, 3.))
                 }
                 10876 | 11259 | 27555 | 35658 => super::super::specific::health_changes(
                     item.item,
@@ -402,7 +404,9 @@ impl AttackInstances {
                     (NearAttack, EquipmentEvent::AttackSuccess)
                     | (NearHit, EquipmentEvent::Hit) => ctx.distance.is_some_and(|d| d < 150),
                     (Combo(c), EquipmentEvent::AttackSuccess) => ctx.combo == Some(c),
-                    (Cast(skill), EquipmentEvent::EventUseSkill { job: 3, id }) => skill == id,
+                    (Cast(skill), EquipmentEvent::EventUseSkill { job, id }) => {
+                        i32::from(job) == job::MAGE && skill == id
+                    }
                     _ => false,
                 };
                 if !eligible
@@ -449,19 +453,19 @@ impl PlayerCharacter {
             definition, position, right, level, now, binding,
         )?;
         let skill_id = match index {
-            20011 => 25,
-            20013 => 41,
+            20011 => swordman::KHAZAN,
+            20013 => swordman::BREMEN,
             _ => return Ok(id),
         };
         let r = &self.runtime;
-        let own = getJob(&self.skill_environment) == 0;
+        let own = getJob(&self.skill_environment) == job::SWORDMAN;
         let skill = if let Some(s) = GetSkill(&r.skills, skill_id).filter(|_| own) {
             s
         } else {
             self.equipment_skills.lookup(
                 pvf,
                 self.skill_environment.modifier.mode,
-                0,
+                job::SWORDMAN as u8,
                 skill_id as u8,
             )?
         };

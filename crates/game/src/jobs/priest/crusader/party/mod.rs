@@ -1,4 +1,7 @@
 //! 4EA230、4EA520 的所属队伍与受体。名单只由控制端圈选，受体不再回读施法者的技能实例。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::runtime::skill_on::buff_category;
+use crate::jobs::constants::priest as skill_id;
 use crate::global::object::{GetDirection, IsMyControlObject, getJob};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::{Blessings, protection::Protection};
@@ -10,8 +13,16 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::{nudp::PeerMessage, peer::SkillTargetPacket};
-use std::collections::BTreeSet;
 type Id = [u16; 2];
+
+use crate::jobs::constants::priest::HEAVENLY_MELODY;
+pub(in crate::jobs::priest) use crate::jobs::constants::priest::HEAVENLY_HARMONY;
+use crate::jobs::constants::priest::SOUL_SACRIFICE;
+pub(super) use crate::jobs::constants::priest::HEAL_WIND;
+use crate::jobs::constants::priest::GLORY_BLESSING;
+use dnf_protocol::peer::heal_wind;
+/// 4EA230 的普通队伍名单没有额外的阶段字节。
+pub(super) const SINGLE_DELIVERY: u8 = 0;
 
 /// 仅在同一次施放的合法阶段接受一次名单。离开房间时不带走待分发的报文。
 #[derive(Default)]
@@ -51,7 +62,7 @@ impl Gift {
     /// D34AFC 的 +0C 直接修改上限，D20144 的 +0C 写能力行。只有后者登记下栏图标。
     fn apply(self, p: &mut PlayerCharacter) -> Result<()> {
         let r = &mut p.runtime;
-        if r.hp.dead {
+        if !r.live_on_field() {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -62,23 +73,23 @@ impl Gift {
                 values,
                 reference,
             } => {
-                let e = c.replace_foreign(0x25, self.id, now, duration, Vec::new());
+                let e = c.replace_foreign(buff_category::HEAVENLY_MELODY, self.id, now, duration, Vec::new());
                 e.parameters = values;
                 e.reference_hp = reference;
-                c.show_timed_icon(self.id, if self.id == 19 { 43 } else { 38 }, now, r.height)?;
+                c.show_timed_icon(self.id, if self.id == HEAVENLY_MELODY { 43 } else { 38 }, now, r.height)?;
                 r.resources.play(ICON_SOUND);
             }
             Benefit::Glory { duration, values } => {
                 let changes = values
                     .into_iter()
-                    .enumerate()
-                    .map(|(kind, value)| crate::global::status::CreateChangeStatus(
-                        kind as i32,
+                    .zip([stat::STRENGTH, stat::INTELLIGENCE])
+                    .map(|(value, kind)| crate::global::status::CreateChangeStatus(
+                        kind,
                         false,
                         value as f32,
                     ))
                     .collect();
-                c.capped_foreign_changes(0x2e, 1, self.id, now, duration, changes);
+                c.capped_foreign_changes(buff_category::GLORY_BLESSING, 1, self.id, now, duration, changes);
             }
             Benefit::Recover {
                 duration,
@@ -147,6 +158,11 @@ pub(crate) fn deliver(players: &mut [&mut PlayerCharacter]) -> Result<()> {
 }
 
 impl PlayerCharacter {
+    /// 1A 的范围祝福入口使用此处的技能编号，具体名单和阶段仍在 Party 校验。
+    pub(in crate::jobs) const AREA_BLESSINGS: [i32; 4] =
+        [HEAVENLY_HARMONY, SOUL_SACRIFICE, HEAL_WIND, GLORY_BLESSING];
+
+
     /// 05 和 1A 在当前帧交付。先取走一次性参数，再重新借用场景中的实际受体和独立粒子时钟。
     pub fn take_party_delivery(
         &mut self,
@@ -198,11 +214,11 @@ impl PlayerCharacter {
             self.give_blessing(id, phase, (target != list.identity).then_some(target))?;
         }
         let b = self.priest_actions.blessings.as_mut().context("missing blessing source")?;
-        if id == 25 {
+        if id == SOUL_SACRIFICE {
             b.visuals.soul(&mut self.runtime, &mut self.particles)?;
-        } else if id == 26 && phase == 2 {
+        } else if id == HEAL_WIND && phase == heal_wind::END {
             let diameter = GetIntData(
-                &self.runtime.skills.skills[&26],
+                &self.runtime.skills.skills[&HEAL_WIND],
                 1,
                 Some(&mut self.skill_environment.modifier),
             );
@@ -210,8 +226,8 @@ impl PlayerCharacter {
                 .end_wind(&self.runtime, &mut self.particles, diameter)?;
         }
         if !IsMyControlObject(&self.runtime) {
-            b.party.pending = if id == 26 && phase < 2 {
-                Some((26, phase + 1))
+            b.party.pending = if id == HEAL_WIND && phase < heal_wind::END {
+                Some((HEAL_WIND as u8, phase + 1))
             } else {
                 None
             };
@@ -220,7 +236,7 @@ impl PlayerCharacter {
     }
 
     /// 945CFC 先校验职业与来源。4EA520 按双标识还原，不使用传输后的新位置；重复名单不能重新恢复。
-    pub fn receive_priest_blessing(&mut self, body: &[u8]) -> Result<bool> {
+    pub fn receive_priest_blessing<'a>(&mut self, body: impl dnf_protocol::peer::ReadSkillEffect<'a>) -> Result<bool> {
         let Some(b)=&self.priest_actions.blessings else {return Ok(false)};
         let Some((list,phase))=b.party.receive(&self.runtime,&self.objects,&self.skill_environment,body)? else {return Ok(false)};
         self.resolve_blessing(list, phase)?;
@@ -230,7 +246,7 @@ impl PlayerCharacter {
     /// 779171 死亡状态在普通死亡处理之后只由控制者使用一次，仍受 SKL 次数限制。
     pub(crate) fn sacrifice_soul(&mut self) -> Result<()> {
         let Some(radius)=Blessings::sacrifice_soul(&self.runtime,&mut self.usage,&mut self.skill_environment)? else {return Ok(())};
-        self.send_blessing_list(25, 0, radius)
+        self.send_blessing_list(SOUL_SACRIFICE, SINGLE_DELIVERY, radius)
     }
 
     /// 05 动作之后发 1A，保留同一帧多次变更的原始次序。
@@ -268,8 +284,8 @@ impl Gift {
             .context("missing blessing skill")?;
         let own = target.is_none() || target == r.network_identity;
         let kind = match id {
-            19 | 24 => {
-                let first = GetSkill(&r.skills, 19)
+            HEAVENLY_MELODY | HEAVENLY_HARMONY => {
+                let first = GetSkill(&r.skills, HEAVENLY_MELODY)
                     .filter(|s| s.level > 0)
                     .context("missing personal melody")?;
                 let mut values = [0; 3];
@@ -279,7 +295,7 @@ impl Gift {
                         let stat = i as i32 + 2;
                         *v = blessing::scale(r, *v, stat, GetIntData(first, stat, Some(m)))?;
                     }
-                    if id == 24 {
+                    if id == HEAVENLY_HARMONY {
                         *v = v.wrapping_mul(GetLevelData(s, i as i32, s.level, Some(m))) / 100;
                     }
                 }
@@ -289,8 +305,8 @@ impl Gift {
                     reference: r.resources.statuses.mode == 4,
                 }
             }
-            20..=23 => Benefit::Protection(Protection::from_skill(r, m, id)?),
-            45 => {
+            skill_id::EMBLEM..=skill_id::REVENGE => Benefit::Protection(Protection::from_skill(r, m, id)?),
+            GLORY_BLESSING => {
                 let duration = GetLevelData(s, 0, s.level, Some(m));
                 let mut values = [0; 2];
                 for (i, v) in values.iter_mut().enumerate() {
@@ -306,7 +322,7 @@ impl Gift {
                 }
                 Benefit::Glory { duration, values }
             }
-            26 if phase == 1 => {
+            HEAL_WIND if phase == heal_wind::PROTECTION => {
                 let base = truncate_i32(
                     f64::from(GetLevelData(s, 3, s.level, Some(m)) as f32)
                         * r.attributes.scaling(2),
@@ -321,24 +337,24 @@ impl Gift {
                     capacity,
                 ))
             }
-            25 | 26 => {
+            SOUL_SACRIFICE | HEAL_WIND => {
                 let b = source.context("missing recovery source")?;
                 let duration = GetLevelData(s, 0, s.level, Some(m));
                 let base = GetLevelData(s, 1, s.level, Some(m));
-                let div = if id == 25 { 1 } else { 2 };
+                let div = if id == SOUL_SACRIFICE { 1 } else { 2 };
                 let rate = blessing::rate(r, 2, GetIntData(s, div, Some(m)))?;
                 let templates = r
                     .common_skills
                     .blessing_templates
                     .clone()
                     .context("missing priest recovery")?;
-                let variation = if id == 26 {
+                let variation = if id == HEAL_WIND {
                     blessing::variation(r, templates.heal_range)
                 } else {
                     1.
                 };
                 let hp = truncate_i32(f64::from(base as f32) * f64::from(rate) * variation);
-                let mp = if id == 26 && own {
+                let mp = if id == HEAL_WIND && own {
                     0
                 } else {
                     blessing::scale(
@@ -348,7 +364,7 @@ impl Gift {
                         GetIntData(s, div + 1, Some(m)),
                     )?
                 };
-                let layer = if id == 25 {
+                let layer = if id == SOUL_SACRIFICE {
                     b.visuals.soul_buff.clone()
                 } else {
                     None
@@ -372,6 +388,11 @@ impl Gift {
         Ok((gift, own))
     }
 }
+/// 776ABD 的受体只包括玩家和 APC，发送和接收共用同一类型限制。
+fn blessing_target(kind: crate::action::Kind) -> bool {
+    matches!(kind, crate::action::Kind::Character(_) | crate::action::Kind::Apc)
+}
+
 impl Party {
     /// 7761BE、771BF9、764D84。仅由控制席圈选本阶段的受体，观察席登记期望的技能和阶段。
     fn collect(
@@ -388,17 +409,11 @@ impl Party {
         }
         let identity = r.network_identity.unwrap_or_default();
         let mut targets = Vec::new();
-        if phase != 2 {
+        if phase != heal_wind::END {
             targets = world.collect_area(identity, r.position(), radius, true, |c, ally| {
-                (ally
-                    && matches!(
-                        c.kind,
-                        crate::action::Kind::Character(_) | crate::action::Kind::Apc
-                    ))
-                .then_some(c.network)
-                .flatten()
+                (ally && blessing_target(c.kind)).then_some(c.network).flatten()
             });
-            if id == 25 {
+            if id == SOUL_SACRIFICE {
                 targets.retain(|t| *t != identity);
             } else if !r.hp.dead && !targets.contains(&identity) {
                 targets.push(identity);
@@ -410,7 +425,7 @@ impl Party {
             targets,
         };
         if r.network_identity.is_some() {
-            self.out.push(if id == 26 {
+            self.out.push(if id == HEAL_WIND {
                 list.heal_wind_message(phase)?
             } else {
                 list.message()?
@@ -420,60 +435,36 @@ impl Party {
         Ok(Some(list))
     }
     /// 检查名单的技能、阶段、身份、队伍和重复项。验证失败不清空待接收记录。
-    fn receive(
+    fn receive<'a>(
         &self,
         r: &CharacterRuntime,
         world: &ObjectWorld,
         env: &PlayerSkillEnvironment,
-        body: &[u8],
+        body: impl dnf_protocol::peer::ReadSkillEffect<'a>,
     ) -> Result<Option<(SkillTargetPacket, u8)>> {
         let Some((skill, expected)) = self.pending else {
             return Ok(None);
         };
-        if IsMyControlObject(r) || getJob(env) != 4 || body.get(4) != Some(&skill) {
+        let body = body.read_skill_effect()?;
+        if IsMyControlObject(r) || getJob(env) != crate::jobs::constants::job::PRIEST || body.parts().0.skill != skill {
             return Ok(None);
         }
-        let (mut list, phase) = if skill == 26 {
+        let (mut list, phase) = if i32::from(skill) == HEAL_WIND {
             SkillTargetPacket::decode_heal_wind(body)?
         } else {
-            (SkillTargetPacket::decode_body(body)?, 0)
+            (SkillTargetPacket::decode_body(body)?, SINGLE_DELIVERY)
         };
         if expected != phase
             || r.network_identity != Some(list.identity)
-            || (phase != 2 && list.targets.contains(&list.identity) != (skill != 25))
+            || (phase != heal_wind::END && list.targets.contains(&list.identity) != (i32::from(skill) != SOUL_SACRIFICE))
         {
             return Ok(None);
         }
-        let scene = world.action_scene();
-        let team = scene
-            .iter()
-            .find(|c| c.network == Some(list.identity))
-            .and_then(|c| c.team);
-        let mut seen = BTreeSet::new();
-        let mut live = Vec::new();
-        for &id in &list.targets {
-            if !seen.insert(id) {
-                return Ok(None);
-            }
-            if id != list.identity {
-                let Some(other) = scene.iter().find(|c| c.network == Some(id)) else {
-                    continue;
-                };
-                if team.is_none()
-                    || other.team != team
-                    || !matches!(
-                        other.kind,
-                        crate::action::Kind::Character(_) | crate::action::Kind::Apc
-                    )
-                {
-                    return Ok(None);
-                }
-                if !other.alive {
-                    continue;
-                }
-            }
-            live.push(id);
-        }
+        let Some(live) = world.live_area_targets(&list, |other, team| {
+            team.is_some() && other.team == team && blessing_target(other.kind)
+        }) else {
+            return Ok(None);
+        };
         list.targets = live;
 
         Ok(Some((list, phase)))
@@ -486,7 +477,7 @@ impl Blessings {
         usage: &mut SkillUseState,
         env: &mut PlayerSkillEnvironment,
     ) -> Result<Option<i32>> {
-        let Some(s) = GetSkill(&r.skills, 25).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, SOUL_SACRIFICE).filter(|s| s.level > 0) else {
             return Ok(None);
         };
         ensure!(
@@ -494,7 +485,7 @@ impl Blessings {
             "invalid sacrifice state"
         );
         if IsMyControlObject(r)
-            && !usage.try_use_skill(25, Some(s), SkillUseOptions::STANDARD, env)?
+            && !usage.try_use_skill(SOUL_SACRIFICE, Some(s), SkillUseOptions::STANDARD, env)?
         {
             return Ok(None);
         }

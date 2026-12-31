@@ -67,8 +67,12 @@ impl Suspension {
         } else {
             crate::global::motion::MoveToNearMovablePos(map, foot, floating_height, self.origin, 200)
         };
-        let phase = if position[2] <= 0 && lift <= 0 { 2 } else { 0 };
-        (position, Some([MovementDirection::Stopped as i32, phase, 1, push, lift]))
+        let phase = if position[2] <= 0 && lift <= 0 {
+            super::state::DamagePhase::Recovery
+        } else {
+            super::state::DamagePhase::Impact
+        };
+        (position, Some(super::damage::FallKind::Power.arguments(MovementDirection::Stopped, phase, push, lift)))
     }
 }
 

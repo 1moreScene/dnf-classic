@@ -1,4 +1,7 @@
 //! 7233FC、726548 的空投和工厂施法，7CFC76 的风暴创建者快照。
+use crate::jobs::constants::job;
+use crate::jobs::constants::gunner as skill_id;
+
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{
     GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetPower, GetSkill,
@@ -7,7 +10,6 @@ use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     character::{
         StateRequestQueue,
-        action_entry::ActionEntryRequest,
         actions::CommonActionControl,
         casting::Casting,
         movement::MovementDirection,
@@ -22,7 +24,7 @@ use crate::{
     passive_object::{ObjectDefinition, ObjectWorld},
     skill::{CNRDSkill, SkillModifierChain},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
 use dnf_pvf::Archive;
 use std::sync::Arc;
@@ -33,8 +35,8 @@ mod tests;
 
 pub(crate) const DROP: u16 = 22223;
 pub(crate) const FACTORY: u16 = 22255;
-pub(in crate::jobs::gunner) const AIR: i32 = 59;
-pub(in crate::jobs::gunner) const SPARROW: i32 = 83;
+pub(in crate::jobs::gunner) use crate::jobs::constants::gunner::MECHA_DROP as AIR;
+pub(in crate::jobs::gunner) use crate::jobs::constants::gunner::SPARROW;
 
 /// 7CFCE2…7CFF18 固定伤害、发射节拍、持续时间和散布各自按技能调用点读取。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,12 +57,12 @@ pub(crate) struct Tempester {
 
 /// 7CFC88 确认直接来源是神枪手后，先确定当时等级，再通过公共决斗场换算取得四列固定攻击。
 pub(crate) fn tempester(r: &CharacterRuntime, m: &mut SkillModifierChain) -> Result<Tempester> {
-    let s = GetSkill(&r.skills, 63)
+    let s = GetSkill(&r.skills, skill_id::ROBOT_TEMPESTER)
         .filter(|s| s.level > 0)
         .context("missing Tempester skill")?;
     Ok(Tempester {
         // 7114AD…7114CC 由本次施法者的 +2414 选模板，16h 也验证此值。
-        template: if m.job == 5 { 60041 } else { 60018 },
+        template: if m.job == job::AT_GUNNER { 60041 } else { 60018 },
         gun: GetPower(s, 1, Some(m)),
         missile: GetPower(s, 2, Some(m)),
         blast: GetPower(s, 3, Some(m)),
@@ -90,7 +92,7 @@ pub(in crate::jobs) fn enable(
 }
 
 /// 7234A1、7265E7 将未乘施放速度的准备时间和各自的出手时间送入公共动作。
-fn arguments(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
+pub(in crate::jobs::gunner) fn arguments(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
     let (col, motion) = if skill.index == AIR { (10, 1) } else { (0, 3) };
     Casting::arguments(
         skill.index,
@@ -224,42 +226,22 @@ impl Air {
     pub(in crate::jobs) fn enter(
         &mut self,
         r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
+        cast: Casting,
         env: &mut PlayerSkillEnvironment,
         w: &mut ObjectWorld,
-    ) -> Result<bool> {
-        if entry.state != CharacterState::Casting {
-            return Ok(false);
-        }
-        let id = match entry.arguments.as_slice() {
-            [0, 0, id @ (AIR | SPARROW), ..] => *id,
-            [1] if r
-                .casting
-                .is_some_and(|c| c.item_style == 0 && matches!(c.skill, AIR | SPARROW)) =>
-            {
-                r.casting.unwrap().skill
-            }
-            _ => return Ok(false),
-        };
-        let s = GetSkill(&r.skills, id)
-            .filter(|s| s.level > 0 && !r.hp.dead)
-            .context("unavailable mechanic cast")?;
-        if entry.arguments[0] == 0 {
-            ensure!(
-                entry.arguments == arguments(s, env),
-                "invalid mechanic parameters"
-            );
+    ) -> Result<()> {
+        let id = cast.skill;
+        if cast.phase == CastingPhase::Preparing {
             self.reset();
         }
-        let cast = Casting::enter_with_rate(r, entry, 4, if id == AIR { 1 } else { 3 })?;
         match cast.phase {
             CastingPhase::Preparing if id == AIR => {
                 // 717A60 女枪跳过男枪的投掷语音，两职业仍共享轰炸机无线电。
-                if env.modifier.job == 2 { r.resources.play("GN_THROW"); }
+                if env.modifier.job == job::GUNNER { r.resources.play("GN_THROW"); }
                 r.resources.play("R_DROPSHIP_RADIO");
             }
             // 718BCF…718BE7 按 +2414 选 DD701C 或 DD6FF4。
-            CastingPhase::Preparing => r.resources.play(if env.modifier.job == 5 {
+            CastingPhase::Preparing => r.resources.play(if env.modifier.job == job::AT_GUNNER {
                 "FG_SPARROW_FACTORY"
             } else {
                 "GN_SPARROW_FACTORY"
@@ -277,7 +259,7 @@ impl Air {
             }
             _ => anyhow::bail!("unexpected mechanic phase"),
         }
-        Ok(true)
+        Ok(())
     }
 
     /// 4FA3A0 角色是直接来源，15h 的参数和附加区在创建处冻结。两端共用同一个对象安装入口。

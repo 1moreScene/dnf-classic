@@ -7,7 +7,7 @@ use crate::{
     passive_object::CNTemporaryHitData,
 };
 
-const SKILL: i32 = 11;
+use crate::jobs::constants::fighter::THUNDER_SUPLEX as SKILL;
 pub(super) const OBJECT: u16 = 21011;
 
 /// 6E602D 仅概率乘以十分之一，技能等级、时长及感电伤害按浮点逐项写入。

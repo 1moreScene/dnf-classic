@@ -1,4 +1,7 @@
 //! 男神枪手的构造参数、职业状态与初始技能。
+use crate::jobs::constants::gunner as skill_id;
+pub(super) use crate::jobs::constants::gunner::HIT_ON_SUB_WEAPON;
+
 use crate::global::object::{GetDirection, IsMyControlObject};
 use super::{
     JumpFrames,
@@ -42,55 +45,55 @@ impl<T: Copy> GrabShotTarget<T> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GunnerState {
-    AncientTrigger,
-    TwinStart,
-    TwinKnife,
-    TwinDashKnife,
-    TwinJumpKnife,
-    TwinGun,
-    TwinDashGun,
-    TwinJumpGun,
-    TwinSomersault,
-    TwinThrow,
-    TwinHawk,
-    TwinFinish,
-    AerialKnee,
-    NormalAttackSkill,
-    FastKnee,
-    RandomShoot,
-    Desperado,
-    WalkShoot,
-    MultiHeadShot,
-    Windmill,
-    /// 男女共用的技能 35，对应浮空劫击与音速劫击。
-    AirRaid,
-    BulletGuard,
-    CounterShoot,
-    DoubleGunhawk,
-    TryTread,
-    TreadShoot,
-    SubWeapon,
-    SubWeaponRecoil,
-    Extruder,
-    Robot,
-    CrossShoot,
-    BlackRose,
-    GaebolgPunch,
-    ReloadGrenade,
-    GrenadeAir,
-    C4Remote,
-    G0,
+
+super::basic::job_state! {
+    pub enum GunnerState {
+        Windmill = 19,
+        AerialKnee = 20,
+        TryTread = 21,
+        TreadShoot = 22,
+        FastKnee = 23,
+        RandomShoot = 24,
+        BulletGuard = 25,
+        SubWeapon = 26,
+        WalkShoot = 27,
+        NormalAttackSkill = 28,
+        Robot = 29,
+        SubWeaponRecoil = 30,
+        CrossShoot = 31,
+        ReloadGrenade = 32,
+        Desperado = 33,
+        GaebolgPunch = 34,
+        BlackRose = 35,
+        Extruder = 36,
+        MultiHeadShot = 37,
+        /// 男女共用的技能 35，对应浮空劫击与音速劫击。
+        AirRaid = 38,
+        C4Remote = 39,
+        CounterShoot = 40,
+        DoubleGunhawk = 41,
+        GrenadeAir = 42,
+        G0 = 43,
+        AncientTrigger = 44,
+        TwinStart = 45,
+        TwinKnife = 46,
+        TwinDashKnife = 47,
+        TwinJumpKnife = 48,
+        TwinGun = 49,
+        TwinDashGun = 50,
+        TwinJumpGun = 51,
+        TwinSomersault = 52,
+        TwinThrow = 53,
+        TwinHawk = 54,
+        TwinFinish = 55,
+    }
 }
-super::basic::job_state!(GunnerState,
-    AncientTrigger, 44,
-    TwinStart, 45, TwinKnife, 46, TwinDashKnife, 47, TwinJumpKnife, 48, TwinGun, 49, TwinDashGun, 50, TwinJumpGun, 51, TwinSomersault, 52, TwinThrow, 53, TwinHawk, 54, TwinFinish, 55,
-     BulletGuard, 25, CounterShoot, 40, DoubleGunhawk, 41, Windmill, 19, AirRaid, 38, AerialKnee, 20, TryTread, 21, TreadShoot, 22,
-    FastKnee, 23, RandomShoot, 24, Desperado, 33, WalkShoot, 27, MultiHeadShot, 37, SubWeapon, 26, SubWeaponRecoil, 30, Extruder, 36, NormalAttackSkill, 28, Robot, 29, CrossShoot, 31, BlackRose, 35, GaebolgPunch, 34, ReloadGrenade, 32, GrenadeAir, 42, C4Remote, 39, G0, 43);
-pub(super) const LIFT_SHOT: i32 = 47;
-pub(super) const HEAD_SHOT: i32 = 5;
+
+pub(super) use crate::jobs::constants::gunner::LIFT_SHOT;
+pub(super) use crate::jobs::constants::gunner::HEAD_SHOT;
 mod callbacks;
+#[path = "common/casting/mod.rs"]
+mod casting;
 #[path = "common/grab/mod.rs"]
 mod grab;
 pub(crate) use callbacks::Actions;
@@ -126,10 +129,24 @@ macro_rules! gunner_job {
     ($name:ident, $enable:path) => {
         initial_job!(
             $name, GunnerState,
-            [super::gunner::LIFT_SHOT, 85],
-            [3, 86], [super::gunner::FAST_KNEE, 18], [6, 19], [20, 24], [5, 24], [12, 16], [13, 17], [40, 88], [73, 74], [14, 25], [48, 90], [56, 87], [58, 87], [57, 87],
+            [skill_id::LIFT_SHOT, skill_id::CANCEL_LIFT_SHOT],
+            [skill_id::WINDMILL, skill_id::CANCEL_WINDMILL],
+            [super::gunner::FAST_KNEE, skill_id::CANCEL_FAST_KNEE],
+            [skill_id::PUNISHER, skill_id::CANCEL_TREAD_SHOOT],
+            [skill_id::TURNING_SHOOT, skill_id::CANCEL_HEAD_SHOT],
+            [skill_id::HEAD_SHOT, skill_id::CANCEL_HEAD_SHOT],
+            [skill_id::GATLING, skill_id::CANCEL_GATLING],
+            [skill_id::FLAME_THROWER, skill_id::CANCEL_FLAME_THROWER],
+            [skill_id::STEYR, skill_id::CANCEL_STEYR],
+            [skill_id::LAUNCHER_CANNON, skill_id::CANCEL_CANNON_BALL],
+            [skill_id::BBQ, skill_id::CANCEL_BBQ],
+            [skill_id::CROSS_SHOOT, skill_id::CANCEL_CROSS_SHOT],
+            [skill_id::GRENADE, skill_id::CANCEL_GRENADE],
+            [skill_id::GRENADE_WATER, skill_id::CANCEL_GRENADE],
+            [skill_id::GRENADE_LIGHT, skill_id::CANCEL_GRENADE],
             // 6FD5DF、6FD6F3、6FD835：两种喷火器共用 17，其余三种各查对应被动。
-            [36, 17], [39, 89],
+            [skill_id::FLAME_THROWER_BOOST, skill_id::CANCEL_FLAME_THROWER],
+            [skill_id::LASER_RIFLE, skill_id::CANCEL_LASER_RIFLE],
             $enable
         );
     };
@@ -153,16 +170,14 @@ fn enable_male(
 }
 
 /// 70D975 两职业均以 4 标识普通膝撞，BBQ 仅在试探动作共用攻击列。
-const AERIAL_KNEE: i32 = 4;
-
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {
         preload: 0..9,
         state: CharacterState::for_job(GunnerState::AerialKnee),
-        skill: AERIAL_KNEE,
-        passive: 84,
-        arguments: &[AERIAL_KNEE],
+        skill: skill_id::AERIAL_KNEE,
+        passive: skill_id::CANCEL_AERIAL_KNEE,
+        arguments: &[skill_id::AERIAL_KNEE],
         motion: 11,
         attack: 1,
         effects: &["character/gunner/effect/animation/aerialkneekick.ani"],
@@ -199,6 +214,8 @@ pub(crate) mod ranger;
 #[path = "common/projectile/mod.rs"]
 mod projectile;
 pub use heavy::BOOST_OBJECT;
+pub(crate) use heavy::{STEYR, URANIUM};
+pub(crate) use launcher_laser::EXTRUDER;
 pub use projectile::{gunner_stationary_object, mechanic_air_object, gseries_stationary_object};
 mod resources;
 #[path = "common/shooting/mod.rs"]
@@ -302,13 +319,13 @@ pub(super) fn enable_common(
     enable_shooting(state, access)?;
     // 7233FC、726548 两职业都可发起空投和工厂，检查施法者自己的技能表。
     mechanic::air::enable(state, access)?;
-    for id in 79..=81 {
+    for id in skill_id::CORONA..=skill_id::RAPTOR {
         access.set_optional_skill_enabled(id, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
     }
     ranger_rapid::enable(state,access)?;
-    access.set_optional_skill_enabled(71, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
+    access.set_optional_skill_enabled(skill_id::EXTRUDER, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
     // 7224F8、723556 两项技能都没有普攻强制入口。
-    for id in [45, 75] {
+    for id in [skill_id::URANIUM, skill_id::STINGER] {
         access.set_optional_skill_enabled(id, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
     }
     for id in mechanic::robots::SET_SKILLS {
@@ -320,7 +337,7 @@ pub(super) fn enable_common(
         access.set_optional_skill_enabled(id, ground)?;
     }
     // 7220A1 共用拔枪和蓄力入口，女枪在 71B400 后写入光子爆弹的附加参数。
-    access.set_optional_skill_enabled(53, ground)?;
+    access.set_optional_skill_enabled(skill_id::NAPALM, ground)?;
     access.set_optional_skill_enabled(spitfire::FLASH, ground)?;
     access.set_optional_skill_enabled(spitfire::C4, ground)?;
     let aiming=state.state==CharacterState::Casting && state.casting_skill==spitfire::NIEL && state.casting_phase==crate::character::state::CastingPhase::Casting;
@@ -343,8 +360,8 @@ pub(super) fn enable_shooting(
     access.set_optional_skill_enabled(ranger::FAST_SHOOT,
         matches!(state.state,CharacterState::Standing|CharacterState::Running))?;
     let windmill=matches!(state.state,CharacterState::Standing|CharacterState::Running)
-        || state.state==CharacterState::NormalAttack && state.cancel_requested && access.skill_level(86)?>0;
-    access.set_optional_skill_enabled(3,windmill)?;
+        || state.state==CharacterState::NormalAttack && state.cancel_requested && access.skill_level(skill_id::CANCEL_WINDMILL)?>0;
+    access.set_optional_skill_enabled(skill_id::WINDMILL,windmill)?;
     if state.state == CharacterState::JumpAttack
         && state.jump_attack_count < state.jump_attack_limit
     {

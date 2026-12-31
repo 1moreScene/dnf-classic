@@ -268,7 +268,7 @@ impl Apc {
         )?;
         equipment.install_modifiers(&mut player.skill_environment.modifier);
         player.skill_environment.modifier.ai = Some(profile.modifications.clone());
-        if getJob(&player.skill_environment) == 4 {
+        if getJob(&player.skill_environment) == crate::jobs::constants::job::PRIEST {
             let sd = dnf_pvf::sd::Document::parse(&pvf.read("data/skill/priest.sd")?)?;
             player.runtime.skill_effects.baek_ho_x = sd.integers.get("bh x offset").copied();
         }
@@ -403,7 +403,7 @@ impl Apc {
             axis.acceleration = 0;
             axis.acceleration_remaining_ms = 0;
         }
-        for kind in ActiveStatus::ALL.into_iter().take(17) {
+        for &kind in &ActiveStatus::ALL[..ActiveStatus::ArmorBreak as usize] {
             if IsValidActiveStatus(r, kind) {
                 ReleaseActiveStatus(r, kind, false)?;
             }
@@ -636,7 +636,7 @@ impl Apc {
         let candidates = actors.clone().filter(|p| p.runtime.network_identity == master)
             .chain(actors.filter(|p| p.runtime.network_identity != master))
             .filter(|p| !p.runtime.hp.dead && if p.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
-                p.runtime.pvp_group.is_some_and(|id| id != self.team)
+                p.runtime.pvp_hit_group().is_some_and(|id| id != self.team)
             } else { self.hostile() })
             .map(Target::Actor)
             .chain(

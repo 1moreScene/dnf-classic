@@ -41,12 +41,12 @@ use earth_break::EarthBreak;
 #[path = "strikes_test.rs"]
 mod tests;
 
-const LOW: i32 = 6;
-const CRASH: i32 = 4;
-const STOMP: i32 = 17;
-const DASH: i32 = 84;
-const FOLLOW: i32 = 85;
-const EARTH: i32 = 86;
+use crate::jobs::constants::fighter::LOW;
+use crate::jobs::constants::fighter::CRASH;
+use crate::jobs::constants::fighter::STOMP;
+use crate::jobs::constants::fighter::DASH;
+use crate::jobs::constants::fighter::FOLLOW;
+use crate::jobs::constants::fighter::EARTH;
 const STOMP_LAYERS: [&str; 2] = [
     "character/fighter/effect/animation/stomp/kick.ani",
     "character/fighter/effect/animation/stomp/lastkick.ani",
@@ -565,7 +565,7 @@ impl Strikes {
             clock: self.bones[1].start(now)?,
         });
         w.effects.push(hit);
-        super::striker::shake(r, w, CRASH);
+        crate::jobs::basic::skill_shake(r, w, CRASH);
         Ok(())
     }
 
@@ -697,12 +697,7 @@ impl Strikes {
         if let Some(s) = GetSkill(&r.skills, skill).filter(|s| s.level > 0) {
             r.skills.start_cool_time(
                 skill,
-                CoolTimeRequest {
-                    level: s.level,
-                    multiplier: 1.,
-                    duration_override_ms: None,
-                    now_ms: r.resources.now_ms,
-                },
+                CoolTimeRequest::standard(s.level, r.resources.now_ms),
                 Some(&mut env.owner()),
             )?;
         }

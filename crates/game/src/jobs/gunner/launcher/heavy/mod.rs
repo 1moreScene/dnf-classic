@@ -1,4 +1,5 @@
 //! CNGunner 状态 20 的 BBQ 和状态 26 的重火器共用装配、发射、收招。
+use crate::jobs::constants::gunner as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::attack::SetAttackInfoHitDelayRateDamager;
 use crate::global::animation::{AnimationSetPause, GetCurrentAnimation, SetfRotateAngle};
@@ -47,15 +48,21 @@ use std::{collections::BTreeSet, sync::Arc};
 
 #[path = "../bomb/mod.rs"]
 mod launcher_bomb;
+
+/// 状态 26 的第二项。再次发送同一续段时，由当前 Stage 判断是否收招。
+pub(super) const DRAW_WEAPON: i32 = 0;
+pub(super) const ADVANCE_WEAPON: i32 = 1;
+
 use launcher_bomb::{Bombs, STINGER};
-pub(in crate::jobs::gunner) const GATLING: i32 = 12;
-const FLAME: i32 = 13;
+pub(crate) use launcher_bomb::URANIUM;
+pub(in crate::jobs::gunner) use crate::jobs::constants::gunner::GATLING;
+use crate::jobs::constants::gunner::FLAME_THROWER as FLAME;
 pub(in crate::jobs) const STEYR_SHELL: u16 = 22203;
 pub(super) const FLAME_OBJECT: u16 = 22201;
 pub const BOOST_OBJECT: u16 = 22204;
-pub(super) const BBQ: i32 = 14;
-const BOOST: i32 = 36;
-const STEYR: i32 = 40;
+pub(super) use crate::jobs::constants::gunner::BBQ;
+use crate::jobs::constants::gunner::FLAME_THROWER_BOOST as BOOST;
+pub(crate) use crate::jobs::constants::gunner::STEYR;
 #[path="../steyr/mod.rs"]
 mod launcher_steyr;
 #[cfg(test)]
@@ -297,7 +304,7 @@ impl Heavy {
             },
             stream: None,
             stage: Stage::Idle,
-            skill: 0,
+            skill: crate::skill::NO_SKILL,
             up: false,
             max_time: 0,
             interval: 0,
@@ -384,17 +391,17 @@ impl Heavy {
             return Ok(true);
         }
         if basic::ground_skill_allowed(c) {
-            for id in [GATLING, FLAME, BOOST, 39, STEYR, STINGER] {
-                if id == 39 && self.laser.is_none() || id == STINGER && self.bombs.is_none() {continue;}
+            for id in [GATLING, FLAME, BOOST, skill_id::LASER_RIFLE, STEYR, STINGER] {
+                if id == skill_id::LASER_RIFLE && self.laser.is_none() || id == STINGER && self.bombs.is_none() {continue;}
                 if id == STINGER && c.state == CharacterState::NormalAttack {continue;}
                 if self.charge.matched(input, id)?
-                    && basic::request_matched_skill(input, queue, id, state(), &[id, 0])?
+                    && basic::request_matched_skill(input, queue, id, state(), &[id, DRAW_WEAPON])?
                 {
                     return Ok(true);
                 }
             }
-            if self.laser.is_some() && self.charge.matched(input, 71)?
-                && basic::request_matched_skill(input, queue, 71, CharacterState::for_job(GunnerState::Extruder), &[0])?
+            if self.laser.is_some() && self.charge.matched(input, skill_id::EXTRUDER)?
+                && basic::request_matched_skill(input, queue, skill_id::EXTRUDER, CharacterState::for_job(GunnerState::Extruder), &[super::launcher_laser::EXTRUDER_READY])?
             {
                 return Ok(true);
             }
@@ -412,7 +419,7 @@ impl Heavy {
                 _ => false,
             };
             if release {
-                AddSetStatePacketActiveObject(queue, state(), vec![self.skill, 1], 0, true);
+                AddSetStatePacketActiveObject(queue, state(), vec![self.skill, ADVANCE_WEAPON], 0, true);
             }
         }
         Ok(false)
@@ -470,11 +477,11 @@ impl Heavy {
         }
         if super::launcher_laser::handles(&entry) {
             let laser = self.laser.as_mut().context("missing launcher resources")?;
-            let draw = entry.state == state() && entry.arguments.as_slice() == [39, 0];
+            let draw = entry.state == state() && entry.arguments.as_slice() == [skill_id::LASER_RIFLE, DRAW_WEAPON];
             laser.enter(r, entry, m, e, w)?;
             if draw {
-                super::launcher::draw_attack(r, m, &self.draw_atk, 39, laser.draw_layers())?;
-                self.attach_draw(r, e, 39, false, 0)?;
+                super::launcher::draw_attack(r, m, &self.draw_atk, skill_id::LASER_RIFLE, laser.draw_layers())?;
+                self.attach_draw(r, e, skill_id::LASER_RIFLE, false, 0)?;
             }
             return Ok(());
         }
@@ -486,19 +493,19 @@ impl Heavy {
         };
         ensure!(
             matches!(id, GATLING | FLAME | BBQ | BOOST | STEYR)
-                && (phase == 0
-                    || phase == 1
+                && (phase == DRAW_WEAPON
+                    || phase == ADVANCE_WEAPON
                         && self.skill == id
                         && matches!(self.stage, Stage::Draw | Stage::Firing)),
             "invalid SubWeapon phase"
         );
-        let end = phase == 1 && self.stage == Stage::Firing;
+        let end = phase == ADVANCE_WEAPON && self.stage == Stage::Firing;
         ensure!(
             id != BBQ || self.caught.shot().is_some() && !end,
             "missing BBQ target"
         );
         self.skill = id;
-        if phase == 0 {
+        if phase == DRAW_WEAPON {
             self.up = id == BBQ;
         }
         let motion = if id == STEYR {17} else if self.up { 23 } else { 19 } + phase as usize;
@@ -509,7 +516,7 @@ impl Heavy {
             .context("unlearned SubWeapon skill")?;
         let mut rate = 1000;
         let now = r.resources.now_ms;
-        self.stage = if phase == 0 {
+        self.stage = if phase == DRAW_WEAPON {
             let duration = GetCurrentAnimation(&r.resources.motions)
                 .context("missing SubWeapon body")?
                 .1
@@ -658,7 +665,7 @@ impl Heavy {
         };
         basic::begin_motion(r, 11, self.knee)?;
         let speed = if confirmed.is_none() {
-            let s = GetSkill(&r.skills, super::AERIAL_KNEE).context("missing knee skill")?;
+            let s = GetSkill(&r.skills, skill_id::AERIAL_KNEE).context("missing knee skill")?;
             basic::set_skill_damage(
                 &mut r.resources.motions.attack,
                 GetAttackBonusRate(s, 0, Some(m)),
@@ -856,17 +863,7 @@ impl Heavy {
         if self.slots.is_none() {
             let start = e.animations.len();
             for clip in &self.layers {
-                e.animations.push(EffectAnimation {
-                    variation: None,
-                    ground: false,
-                    alpha: None,
-                    layer: 1,
-                    path: clip.path.into(),
-                    animation: clip.start(now)?,
-                    attached: false,
-                    offset: [0; 2],
-                    scale: 1.,
-                });
+                e.animations.push(EffectAnimation::detached(clip.path.into(), 1, clip.start(now)?));
             }
             self.slots = Some(start..e.animations.len());
         }
@@ -875,7 +872,7 @@ impl Heavy {
 
     /// 707114…707347 设置拔击附层的局部偏移和角度。方向切换只恢复已过时间。
     fn attach_draw(&mut self, r: &CharacterRuntime, e: &mut PlayerEffects, id:i32, up:bool, elapsed:i32) -> Result<()> {
-        if id == BBQ || GetSkillLevel(&r.skills, 34) <= 0 {
+        if id == BBQ || GetSkillLevel(&r.skills, crate::jobs::gunner::HIT_ON_SUB_WEAPON) <= 0 {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -885,8 +882,8 @@ impl Heavy {
         layer.offset = match (id, self.female, up) {
             (STEYR, true, _) => [3, 22],
             (STEYR, false, _) => [23, 19],
-            (39, true, _) => [-3, 5],
-            (39, false, _) => [27, -3],
+            (skill_id::LASER_RIFLE, true, _) => [-3, 5],
+            (skill_id::LASER_RIFLE, false, _) => [27, -3],
             (FLAME | BOOST, true, _) => [16, 19],
             (FLAME | BOOST, false, _) => [22, 0],
             (GATLING, true, true) => [95, 15],
@@ -1122,13 +1119,13 @@ impl Heavy {
                 .is_some_and(|v| v.finished);
             match self.stage {
                 Stage::Caught if ChargeTime::elapsed(&r.resources) >= 200 => {
-                    AddSetStatePacketActiveObject(&mut r.queue, state(), vec![BBQ, 0], 0, true);
+                    AddSetStatePacketActiveObject(&mut r.queue, state(), vec![BBQ, DRAW_WEAPON], 0, true);
                 }
                 Stage::Draw if finished => {
                     AddSetStatePacketActiveObject(
                         &mut r.queue,
                         state(),
-                        vec![self.skill, 1],
+                        vec![self.skill, ADVANCE_WEAPON],
                         0,
                         true,
                     );
@@ -1137,7 +1134,7 @@ impl Heavy {
                     AddSetStatePacketActiveObject(
                         &mut r.queue,
                         state(),
-                        vec![self.skill, 1],
+                        vec![self.skill, ADVANCE_WEAPON],
                         0,
                         true,
                     );

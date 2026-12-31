@@ -1,4 +1,6 @@
 //! 7B3CB0、7D4A30、7D5170 的 CNProvocationDoll 与 5D8A30 的原生范围附加。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
 use crate::global::object::{IsInCategory, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
@@ -73,7 +75,7 @@ struct Provoked {source:Key,layers:AttachedLayers,order:Option<u64>}
 /// 5D8A61 先存单精度再除以44ABC0目标倍率，整数截断后传入CNChangeStatus的浮点参数。
 pub(super) fn defense_change(defense:i32,scale:f32)->ChangeStatus {
     crate::global::status::CreateChangeStatus(
-        32,
+        stat::MAGICAL_DEFENSE,
         false,
         crate::numeric::truncate_i32(f64::from(-(defense as f32))/f64::from(scale)) as f32,
     )
@@ -87,12 +89,12 @@ impl Monster {
     pub(super) fn initialize_doll(&mut self,r:&crate::character::runtime::CharacterRuntime,modifier:&mut SkillModifierChain,now:i32)->Result<()> {
         let Some(p)=self.data.doll.clone() else{return Ok(())};
         if self.doll.configuration.is_some() {return Ok(())}
-        let s=GetSkill(&r.skills, 43).filter(|s|s.level>0).context("doll source has no skill")?;
+        let s=GetSkill(&r.skills, skill_id::PROVOCATION_DOLL).filter(|s|s.level>0).context("doll source has no skill")?;
         let mut configuration=Configuration{lifetime:GetLevelData(s, 0,s.level,Some(modifier)),radius:GetLevelData(s, 1,s.level,Some(modifier))/2,
             defense:GetLevelData(s, 2,s.level,Some(modifier)),targets:[false;5],travel:None};
         let shadow=if let Some((body,shadow))=p.improved.get(self.doll.grade as usize) {
-            let improved=GetSkill(&r.skills, 93).filter(|s|s.level>0).context("missing improved doll skill")?;
-            if let Some(friend)=GetSkill(&r.skills, 88).filter(|s|s.level>0){
+            let improved=GetSkill(&r.skills, skill_id::IMPROVED_SHURURU).filter(|s|s.level>0).context("missing improved doll skill")?;
+            if let Some(friend)=GetSkill(&r.skills, skill_id::FRIENDLY_JOL).filter(|s|s.level>0){
                 configuration.lifetime=configuration.lifetime.wrapping_add(GetLevelData(friend, 4,friend.level,Some(modifier)));
             }
             configuration.targets=std::array::from_fn(|i|improved.level>=GetIntData(improved, 10+i as i32,None));
@@ -125,7 +127,7 @@ impl Monster {
         Self::attach_layer(&mut self.doll.overlay,shadow,1,[0;2],now)?;
         self.doll.aura=Some(CNRDAuraModule::new(ItemAura{radius:configuration.radius,
             change:crate::global::status::CreateChangeStatus(
-                32,
+                stat::MAGICAL_DEFENSE,
                 false,
                 -(configuration.defense as f32),
             )},None,None));
@@ -168,11 +170,11 @@ impl Monster {
             return Ok(None);
         }
         let Some(c)=self.doll.configuration.as_mut().filter(|c|c.lifetime>0) else{return Ok(None)};
-        let Some(skill)=r.skills.skills.get_mut(&43) else{return Ok(None)};
+        let Some(skill)=r.skills.skills.get_mut(&skill_id::PROVOCATION_DOLL) else{return Ok(None)};
         skill.setCommandEnable(true,&mut r.checker)?;
-        if r.skill_input.match_skill(43,&mut r.skills,&r.checker,None,&mut player.skill_environment)?.is_none(){return Ok(None);}
+        if r.skill_input.match_skill(skill_id::PROVOCATION_DOLL,&mut r.skills,&r.checker,None,&mut player.skill_environment)?.is_none(){return Ok(None);}
         c.lifetime=0;
-        Ok(Some(SkillEffectPacket{identity:self.identity(),skill:43,data:0i32.to_le_bytes()}))
+        Ok(Some(SkillEffectPacket{identity:self.identity(),skill:Battle::DOLL_RECALL,data:0i32.to_le_bytes()}))
     }
 
     /// 7D4FE0 仅控制端在状态零或九检查到期与来源，普通舒露露通过状态五进入公共死亡链。
@@ -287,7 +289,8 @@ impl Monster {
 }
 
 impl Battle {
-    pub(super) const DOLL_RECALL: u8 = 43;
+    /// 7D4FE0 由稻草人的施法者发送原技能编号，1Ah 参数是归零计时。
+    pub(super) const DOLL_RECALL: u8 = skill_id::PROVOCATION_DOLL as u8;
 
     /// 7D46A0 处理 1A 的四字节计时值，只允许原施法者传 7D4FE0 实际写出的零。
     pub fn receive_doll_recall(&mut self,sender:u16,p:SkillEffectPacket<4>)->bool {

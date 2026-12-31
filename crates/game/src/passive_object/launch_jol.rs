@@ -146,7 +146,7 @@ impl PassiveObject {
         };
         reader.finish()?;
         ensure!((0..=1000).contains(&fraction), "invalid LaunchJOL charge");
-        let skill = GetSkill(&source.skills, 15).context("missing LaunchJOL")?;
+        let skill = GetSkill(&source.skills, crate::jobs::constants::mage::LAUNCH_JOL).context("missing LaunchJOL")?;
         let rank = self.level;
         let interpolate =
             |a: i32, b: i32| crate::random::interpolate_range(a as f32, b as f32, fraction, 1000);

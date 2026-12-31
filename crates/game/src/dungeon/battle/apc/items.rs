@@ -1,4 +1,6 @@
 //! 4D5970 按原顺序建立物品实例。4D1200 的快捷键与 53BE6D 的冷却查询使用相同的格号。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::state::CastingStyle;
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation};
 use crate::global::object::{GetState, IsMyControlObject, getJob};
 use crate::global::state::AddSetStatePacketActiveObject;
@@ -113,7 +115,7 @@ impl QuickItems {
             let stats = consumable.and_then(|c| c.stats.clone());
             // 595D30、595D79 → 4770B0 → 592350。两项独立的百分比附加属性。
             if id == 6502 {
-                for kind in [11, 10] {
+                for kind in [stat::MOVE_SPEED, stat::ATTACK_SPEED] {
                     changes.push((EquipmentEffect::Stat(crate::global::status::CreateChangeStatus(
                         kind,
                         true,
@@ -221,7 +223,7 @@ impl QuickItems {
             return Ok(None);
         }
         let key = self.edge(mask);
-        if let Some(cast) = p.runtime.casting.filter(|c| c.item_style != 0)
+        if let Some(cast) = p.runtime.casting.filter(|c| c.item_style != CastingStyle::Normal)
             && GetState(&p.runtime.action) == CharacterState::Casting
         {
             if cast.phase == CastingPhase::Preparing {
@@ -230,7 +232,7 @@ impl QuickItems {
             let frame = GetCurrentAnimation(&p.runtime.resources.motions)
                 .and_then(|(_, a)| GetAnimationFrameIndex(a));
             let (_, _, threshold) = throw_origin(getJob(&p.skill_environment));
-            if cast.item_style == 1 && frame.is_none_or(|v| v < threshold) {
+            if cast.item_style == CastingStyle::Throw && frame.is_none_or(|v| v < threshold) {
                 return Ok(None);
             }
             if let Some(n) = self.preparing.take()
@@ -251,7 +253,7 @@ impl QuickItems {
         let Some(Some(s)) = self.slots.get(n) else {
             return Ok(None);
         };
-        let Some(projectile) = s.projectile.as_ref().filter(|o| o.style != 0) else {
+        let Some(projectile) = s.projectile.as_ref().filter(|o| CastingStyle::from_native(o.style) != CastingStyle::Normal) else {
             return self.commit(n, p, now);
         };
         if !p.can_throw_item() || s.count == 0
@@ -272,18 +274,9 @@ impl QuickItems {
             && AddSetStatePacketActiveObject(
                 &mut p.runtime.queue,
                 CharacterState::Casting,
-                vec![
-                    0,
-                    projectile.style,
-                    s.id as i32,
-                    prepare,
-                    release,
-                    0,
-                    0,
-                    0,
-                    rate,
-                    rate,
-                ],
+                crate::character::casting::Casting::item_arguments(
+                    projectile.style, s.id, prepare, release, rate,
+                ),
                 0,
                 p.runtime.controlling,
             )
@@ -325,7 +318,7 @@ impl QuickItems {
             || (!releasing && self.times.cooling(item.id, item.rule, now))
             || (IsMyControlObject(&p.runtime)
                 && !releasing
-                && item.projectile.as_ref().is_some_and(|o| o.style != 0))
+                && item.projectile.as_ref().is_some_and(|o| CastingStyle::from_native(o.style) != CastingStyle::Normal))
         {
             return Ok(None);
         }

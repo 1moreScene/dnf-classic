@@ -1,4 +1,9 @@
 //! CNMage 733980…734CAC。待机、发射、自动生成和强压均读 ObjectWorld 的同一批 CNChaser。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::mage::{
+    self as skill_id, CHASER_DEFAULT, CHASER_LAUNCH, CHASER_AUTO_CREATE,
+};
+
 use crate::global::animation::GetCurrentAnimation;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
@@ -14,7 +19,7 @@ use crate::{
         runtime_resources::ActionOutput,
         skill_control::{PlayerSkillControl, PlayerSkillInput},
         skill_use::SkillUseOptions,
-        state::CharacterState,
+        state::{CharacterState, JumpMode, JumpPhase},
     },
     interval_timer::IntervalTimer,
     jobs::{
@@ -96,7 +101,7 @@ fn ordered(world: &ObjectWorld, phases: &[u8]) -> Vec<usize> {
 fn waiting(world: &ObjectWorld) -> impl Iterator<Item = (usize, i32)> + '_ {
     world.instances.iter().enumerate().filter_map(|(i, o)| {
         let c = o.mage_chaser.as_ref()?;
-        (!o.dead && c.phase == 2).then_some((i, c.ordinal))
+        (!o.dead && c.is_ready()).then_some((i, c.ordinal))
     })
 }
 
@@ -129,7 +134,7 @@ impl Chasers {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        for (group, skill) in CNChaser::SKILLS.into_iter().chain([83, 10]).enumerate() {
+        for (group, skill) in CNChaser::SKILLS.into_iter().chain([skill_id::TEANA, skill_id::CHASERS_EXPLOSION_SKILL]).enumerate() {
             if !learned(r, skill) {
                 continue;
             }
@@ -201,7 +206,7 @@ impl Chasers {
             self.waiting += 1;
         }
         if reorder {
-            for (n, i) in ordered(w, &[2]).into_iter().enumerate() {
+            for (n, i) in ordered(w, &[CNChaser::READY]).into_iter().enumerate() {
                 w.instances[i].mage_chaser.as_mut().unwrap().ordinal = n as i32;
             }
         }
@@ -229,7 +234,7 @@ impl Chasers {
         if !IsMyControlObject(r) || r.hp.dead {
             return Ok(());
         }
-        let Some(s) = GetSkill(&r.skills, 5) else {
+        let Some(s) = GetSkill(&r.skills, CHASER_DEFAULT) else {
             return Ok(());
         };
         let n = waiting(w).count() as i32;
@@ -285,7 +290,7 @@ impl Chasers {
         w: &mut ObjectWorld,
         column: Option<i32>,
     ) -> Result<()> {
-        if !IsMyControlObject(r) || !r.common_skills.active(40) || r.hp.dead {
+        if !IsMyControlObject(r) || !r.common_skills.active(skill_id::CHASER_AUTO_CREATE) || r.hp.dead {
             return Ok(());
         }
         let group = self.last.unwrap_or(4);
@@ -295,7 +300,7 @@ impl Chasers {
         if self.count() as i32 >= GetIntData(source, 1, Some(m)) {
             return Ok(());
         }
-        let s = &r.skills.skills[&40];
+        let s = &r.skills.skills[&CHASER_AUTO_CREATE];
         let chance = column.map_or(1000, |k| GetLevelData(s, k, s.level, Some(m)));
         if (r.damage.random_value() % 1000) as i32 >= chance {
             return Ok(());
@@ -319,7 +324,17 @@ impl Chasers {
         } else {
             GetLevelData(s, k, s.level, Some(m)) as f32 * 0.1
         };
-        let change = crate::global::status::CreateChangeStatus([0, 5, 15, 10, 11][g], g >= 2, value);
+        let change = crate::global::status::CreateChangeStatus(
+            [
+                stat::STRENGTH,
+                stat::PHYSICAL_DEFENSE,
+                stat::PHYSICAL_CRITICAL,
+                stat::ATTACK_SPEED,
+                stat::MOVE_SPEED,
+            ][g],
+            g >= 2,
+            value,
+        );
         let duration = GetLevelData(s, k + 1, s.level, Some(m));
         let category = 24 + g as i32;
         let effect = r.common_skills.replace_foreign(
@@ -352,28 +367,28 @@ impl Chasers {
             }
             match action {
                 Form::Prepare(ms) => {
-                    let queue = ordered(w, &[2]);
+                    let queue = ordered(w, &[CNChaser::READY]);
                     let n = queue.len() as i32;
                     for (i, o) in queue.into_iter().enumerate() {
-                        w.instances[o].request_chaser(8, &[ms, 360 / n * i as i32], now)?;
+                        w.instances[o].request_chaser(CNChaser::BELLATRIX_SPREAD, &[ms, 360 / n * i as i32], now)?;
                     }
                 }
                 Form::Gather(args) => {
-                    for o in ordered(w, &[8]) {
-                        w.instances[o].request_chaser(9, &args, now)?;
+                    for o in ordered(w, &[CNChaser::BELLATRIX_SPREAD]) {
+                        w.instances[o].request_chaser(CNChaser::BELLATRIX_GATHER, &args, now)?;
                     }
                 }
                 Form::Cancel(required) => {
-                    for (i, o) in ordered(w, &[2, 8, 9]).into_iter().enumerate() {
+                    for (i, o) in ordered(w, &[CNChaser::READY, CNChaser::BELLATRIX_SPREAD, CNChaser::BELLATRIX_GATHER]).into_iter().enumerate() {
                         w.instances[o].request_chaser(
-                            if i < required { 5 } else { 2 },
+                            if i < required { CNChaser::DISAPPEARING } else { CNChaser::READY },
                             &[],
                             now,
                         )?;
                     }
                 }
                 Form::Activate(required) => {
-                    let queue = ordered(w, &[9]);
+                    let queue = ordered(w, &[CNChaser::BELLATRIX_GATHER]);
                     let n = queue.len().saturating_sub(required);
                     for o in queue {
                         w.instances[o].destroy()?;
@@ -383,10 +398,10 @@ impl Chasers {
                     }
                 }
                 Form::Restore => {
-                    for o in ordered(w, &[2, 6, 7, 8, 9]) {
+                    for o in ordered(w, &[CNChaser::READY, CNChaser::PRESS_SPREAD, CNChaser::PRESS_GATHER, CNChaser::BELLATRIX_SPREAD, CNChaser::BELLATRIX_GATHER]) {
                         let o = &mut w.instances[o];
                         if o.mage_chaser.as_ref().unwrap().bellatrix {
-                            o.request_chaser(5, &[], now)?;
+                            o.request_chaser(CNChaser::DISAPPEARING, &[], now)?;
                         }
                     }
                 }
@@ -429,10 +444,10 @@ impl Chasers {
             }
             c.owner = r.position();
             c.right = GetDirection(&r.resources) == MovementDirection::Right;
-            if IsMyControlObject(r) && !matches!(c.phase, 3..=5) {
+            if IsMyControlObject(r) && !matches!(c.phase, CNChaser::FLYING..=CNChaser::DISAPPEARING) {
                 if r.hp.dead {
                     o.destroy()?;
-                } else if !pressing && matches!(c.phase, 6 | 7) {
+                } else if !pressing && matches!(c.phase, CNChaser::PRESS_SPREAD | CNChaser::PRESS_GATHER) {
                     o.return_chaser(now)?;
                 }
             }
@@ -443,9 +458,9 @@ impl Chasers {
             self.last = None;
         }
         self.refresh(r, w);
-        if r.common_skills.active(40) && IsMyControlObject(r) {
+        if r.common_skills.active(skill_id::CHASER_AUTO_CREATE) && IsMyControlObject(r) {
             let timer = self.auto.get_or_insert_with(|| {
-                let s = &r.skills.skills[&40];
+                let s = &r.skills.skills[&CHASER_AUTO_CREATE];
                 IntervalTimer::new(GetLevelData(s, 5, s.level, Some(m)), -1, false, true)
             });
             if timer.isOnEvent(now) {
@@ -521,7 +536,7 @@ impl Chasers {
                 return Ok(false);
             }
             let n = waiting(w).count() as i32;
-            let Some(capacity) = GetSkill(&r.skills, 5) else {
+            let Some(capacity) = GetSkill(&r.skills, CHASER_DEFAULT) else {
                 return Ok(false);
             };
             if n >= GetIntData(capacity, 1, Some(m))
@@ -578,13 +593,12 @@ impl Chasers {
 impl PlayerCharacter {
     /// 战斗计分只对已装入炫纹或斗神意志的玩家执行附加回调。
     pub(crate) fn mage_chasers_enabled(&self) -> bool {
-        self.mage
-            .as_ref()
-            .is_some_and(|v| !v.chaser.templates.is_empty() || learned(&self.runtime, 84))
+        self.profession.mage()
+            .is_some_and(|v| !v.chaser.templates.is_empty() || learned(&self.runtime, skill_id::GROOVE))
     }
     /// 733FF0 只对正向且类别至五的得分增量触发自动生成，直击与派生物件共用普通连击。
     pub(crate) fn chaser_score(&mut self, combo: i32, events: &[ScorePacket]) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         let c = &mut mage.chaser;
@@ -611,7 +625,7 @@ impl PlayerCharacter {
         if !self.mage_chasers_enabled() {
             return Ok(());
         }
-        let c = &self.mage.as_ref().unwrap().chaser;
+        let c = &self.profession.mage().unwrap().chaser;
         let combo = if self.runtime.resources.now_ms.wrapping_sub(c.combo_time) >= 1500 {
             1
         } else {
@@ -621,7 +635,7 @@ impl PlayerCharacter {
     }
     /// 传递此次接触已确认的身份、背击与连击数。
     pub fn chaser_hit(&mut self, id: [u16; 2], back: bool, combo: i32) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         mage.chaser.onAttack_Chaser(
@@ -631,7 +645,7 @@ impl PlayerCharacter {
     }
     /// 保留公共按键匹配前的发射时点，MP 仍取同一技能使用实例。
     pub(in crate::jobs) fn process_chasers(&mut self) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         mage.chaser.onProc_Chaser(
@@ -640,8 +654,7 @@ impl PlayerCharacter {
     }
     /// 1Ah 沿用物件发布队列，防止重新发布时重复提交汇聚结果。
     pub(crate) fn take_chaser_effects(&mut self) -> Vec<SkillEffectPacket<10>> {
-        self.mage
-            .as_mut()
+        self.profession.mage_mut()
             .map_or_else(Vec::new, |v| std::mem::take(&mut v.chaser.messages))
     }
 }
@@ -663,7 +676,7 @@ impl Chasers {
         }
         self.combo = combo;
         self.combo_time = r.resources.now_ms;
-        if let Some(s) = GetSkill(&r.skills, 39).filter(|s| s.level > 0) {
+        if let Some(s) = GetSkill(&r.skills, CHASER_LAUNCH).filter(|s| s.level > 0) {
             self.target = Some((
                 id,
                 r.resources.now_ms.wrapping_add(GetIntData(s, 0, Some(m))),
@@ -741,7 +754,7 @@ impl Chasers {
             if std::mem::take(&mut ch.buff) {
                 self.apply(r, &mut env.modifier, ch.group, ch.boosted);
             }
-            if o.dead || ch.phase != 4 || ch.bomb {
+            if o.dead || ch.phase != CNChaser::HIT || ch.bomb {
                 continue;
             }
             let s = &r.skills.skills[&CNChaser::SKILLS[ch.group]];
@@ -761,7 +774,7 @@ impl Chasers {
             }
             o.explode_chaser(now)?;
         }
-        if !IsMyControlObject(r) || !learned(r, 39) {
+        if !IsMyControlObject(r) || !learned(r, skill_id::CHASER_LAUNCH) {
             return Ok(());
         }
         if matches!(
@@ -785,7 +798,7 @@ impl Chasers {
             });
         r.skills
             .skills
-            .get_mut(&39)
+            .get_mut(&skill_id::CHASER_LAUNCH)
             .unwrap()
             .setCommandEnable(enabled, &mut r.checker)?;
         if !enabled {
@@ -799,8 +812,8 @@ impl Chasers {
             usage: usage,
             environment: env,
         };
-        if control.match_skill(39)?.is_none()
-            || !control.use_skill(39, SkillUseOptions::STANDARD)?
+        if control.match_skill(skill_id::CHASER_LAUNCH)?.is_none()
+            || !control.use_skill(skill_id::CHASER_LAUNCH, SkillUseOptions::STANDARD)?
         {
             return Ok(());
         }
@@ -824,7 +837,7 @@ impl Chasers {
                 "WZ_LAUNCH_COLORESS",
             ][ch.group]
         });
-        o.request_chaser(3, &[target[0].into(), target[1].into(), 400], now)?;
+        o.request_chaser(CNChaser::FLYING, &[target[0].into(), target[1].into(), 400], now)?;
         self.refresh(r, w);
         Ok(())
     }

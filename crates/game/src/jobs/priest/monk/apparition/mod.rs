@@ -1,4 +1,7 @@
 //! 幻影化身、双重幻影与天谴飓风。角色施法、延时绘制和被动对象分开计时。
+use crate::character::casting::args::{CASTING};
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::priest as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
     GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetCustomAni,
@@ -46,9 +49,9 @@ use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket};
 use dnf_pvf::Archive;
 use std::{collections::VecDeque, sync::Arc};
 
-const BOXER: i32 = 35;
-const DOUBLE: i32 = 36;
-const STORM: i32 = 37;
+pub(in crate::jobs::priest) use crate::jobs::constants::priest::BOXER;
+use crate::jobs::constants::priest::DOUBLE;
+use crate::jobs::constants::priest::STORM;
 const BODY: &str = "character/priest/effect/animation/shadowboxer/body.ani";
 
 struct Wind {
@@ -103,7 +106,7 @@ pub(in crate::jobs) struct Apparition {
 }
 
 /// 768506 使用本职业状态 34。
-fn state() -> CharacterState {
+pub(in crate::jobs::priest) fn state() -> CharacterState {
     CharacterState::for_job(PriestState::HurricaneOfJudgement)
 }
 
@@ -121,17 +124,29 @@ pub(in crate::jobs) fn process(
     Ok(false)
 }
 
-/// 7762D1。出手只识别相同技能留下的上一段，不接收其他职业投掷的后半段。
-pub(in crate::jobs) fn handles(r: &CharacterRuntime, e: &ActionEntryRequest) -> bool {
-    e.state == state()
-        || (e.state == CharacterState::Casting
-            && match e.arguments.as_slice() {
-                [0, 0, BOXER, ..] => true,
-                [1] => r
-                    .casting
-                    .is_some_and(|c| c.skill == BOXER && c.item_style == 0),
-                _ => false,
-            })
+impl Apparition {
+    /// 7762D1 准备和出手均要求武器已插地，不能在拒收后才卸除影子。
+    pub(in crate::jobs::priest) fn validate_cast(
+        &self, r: &CharacterRuntime, args: &[i32], env: &mut PlayerSkillEnvironment,
+    ) -> Result<()> {
+        ensure!(self.shadow.is_some(), "missing shadow resources");
+        let s = GetSkill(&r.skills, BOXER)
+            .filter(|s| s.level > 0)
+            .context("unlearned shadow boxer")?;
+        ensure!(
+            !r.resources.motions.isCarryWeapon()
+                && (args == [CASTING]
+                    || args
+                        == Casting::arguments(
+                            BOXER,
+                            crate::global::skill::GetCastTime(s, env),
+                            crate::global::skill::GetIntData(s, 1, Some(env)),
+                            3
+                        )),
+            "invalid shadow cast"
+        );
+        Ok(())
+    }
 }
 
 /// 4FA3A0 把角色网络标识作为直接父对象，控制席负责稍后分配物件编号。
@@ -169,13 +184,13 @@ impl Apparition {
     ) -> Result<()> {
         let learned = |id| r.skills.skills.contains_key(&id);
         let (boxer, wind) = (learned(BOXER), learned(STORM));
-        if !boxer && !wind && !learned(16) {
+        if !boxer && !wind && !learned(skill_id::CORKSCREW_MASTERY) {
             return Ok(());
         }
         let this = slot.get_or_insert_with(Self::default);
         let sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/priest.sd")?)?;
         let now = r.resources.now_ms;
-        if learned(16) && this.extra.is_none() {
+        if learned(skill_id::CORKSCREW_MASTERY) && this.extra.is_none() {
             this.extra = Some(PursuitSource::load(a, &sd, CORKSCREW)?);
         }
         if boxer && this.shadow.is_none() {
@@ -200,18 +215,8 @@ impl Apparition {
                     1,
                 ),
             ] {
-                let animation = EffectClip::load(a, path)?.start(now)?;
-                fx.animations.push(EffectAnimation {
-                    variation: None,
-                    ground: false,
-                    alpha: None,
-                    layer,
-                    path: path.into(),
-                    animation,
-                    attached: false,
-                    offset: [0; 2],
-                    scale: 1.,
-                });
+                let effect = EffectAnimation::cached(a, path, layer, now)?;
+                fx.animations.push(effect);
             }
             this.shadow = Some(Shadow {
                 base,
@@ -259,6 +264,7 @@ impl Apparition {
         &mut self,
         r: &mut CharacterRuntime,
         e: ActionEntryRequest,
+        cast: Option<Casting>,
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
@@ -283,22 +289,7 @@ impl Apparition {
             basic::finish_motion(r, e)
         } else {
             let shadow = self.shadow.as_mut().context("missing shadow resources")?;
-            let s = GetSkill(&r.skills, BOXER)
-                .filter(|s| s.level > 0)
-                .context("unlearned shadow boxer")?;
-            ensure!(
-                !r.resources.motions.isCarryWeapon()
-                    && (e.arguments == [1]
-                        || e.arguments
-                            == Casting::arguments(
-                                BOXER,
-                                crate::global::skill::GetCastTime(s, env),
-                                crate::global::skill::GetIntData(s, 1, Some(env)),
-                                3
-                            )),
-                "invalid shadow cast"
-            );
-            let cast = Casting::enter_with_rate(r, e, 4, 3)?;
+            let cast = cast.context("missing shadow cast")?;
             if cast.phase == CastingPhase::Preparing {
                 PlayerEffects::start(
                     &mut fx.animations[shadow.base..shadow.base + 3],
@@ -496,7 +487,7 @@ impl Apparition {
     pub(in crate::jobs) fn detach_cast(&self, r: &CharacterRuntime, fx: &mut PlayerEffects) {
         if GetState(&r.action) == CharacterState::Casting
             && r.casting
-                .is_some_and(|c| c.skill == BOXER && c.item_style == 0)
+                .is_some_and(|c| c.skill == BOXER && c.item_style == CastingStyle::Normal)
             && let Some(s) = &self.shadow
         {
             for a in &mut fx.animations[s.base..s.base + 4] {
@@ -525,7 +516,7 @@ impl Apparition {
         GetState(&r.action) == state()
             || (GetState(&r.action) == CharacterState::Casting
                 && r.casting
-                    .is_some_and(|c| c.skill == BOXER && c.item_style == 0))
+                    .is_some_and(|c| c.skill == BOXER && c.item_style == CastingStyle::Normal))
     }
 
     /// 5E1791 在死亡、退出地下城和武器回到手中后停止幻影和循环音。
@@ -941,7 +932,7 @@ impl PlayerCharacter {
         let c = self
             .runtime
             .casting
-            .filter(|v| v.skill == BOXER && v.item_style == 0)?;
+            .filter(|v| v.skill == BOXER && v.item_style == CastingStyle::Normal)?;
         let s = self.priest_actions.apparition.as_ref()?.shadow.as_ref()?;
         let alpha = match c.phase {
             CastingPhase::Preparing

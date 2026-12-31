@@ -1,4 +1,5 @@
 //! CNDecoy：68C590 的普通三轴、68C540 的随机暂停帧及68C620受体控制端的友方加速。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{AnimationSetPause, SetAnimationCurrentTimeByFrame};
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetLevelData, GetSkill};
@@ -21,7 +22,7 @@ impl Decoy {
                 parameters: vec![read(8), read(9)],
             },
             spirit_duration: read(1),
-            spirit_changes: [(2, 11), (3, 10), (4, 0), (5, 1)]
+            spirit_changes: [(2, stat::MOVE_SPEED), (3, stat::ATTACK_SPEED), (4, stat::STRENGTH), (5, stat::INTELLIGENCE)]
                 .into_iter()
                 .map(|(column, kind)| crate::global::status::CreateChangeStatus(
                     kind,
@@ -61,7 +62,7 @@ impl PassiveObject {
         data: &[u8],
     ) -> Result<()> {
         ensure!(data.is_empty(), "unexpected CNDecoy data");
-        let skill = GetSkill(&source.skills, 3).context("missing Decoy skill definition")?;
+        let skill = GetSkill(&source.skills, crate::jobs::constants::mage::WARP_ON_DAMAGE).context("missing Decoy skill definition")?;
         self.decoy = Some(Decoy::from_skill(skill, self.level));
         Ok(())
     }

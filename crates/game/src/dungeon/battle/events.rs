@@ -49,7 +49,7 @@ impl Events {
     /// 7AD8F7 初始值来自 MOB，后续由 ACT 重置。
     pub(super) fn new(duration: i32, now: i32) -> Self {
         Self {
-            attack_skill: -1,
+            attack_skill: crate::skill::NO_ATTACK_SKILL,
             window: DamageWindow {
                 duration,
                 start: now,
@@ -224,7 +224,7 @@ impl AttackTarget {
         let r = &p.runtime;
         if r.hp.dead
             || p.effects.camouflaged
-            || GetState(&r.action).native_code() == 4
+            || GetState(&r.action) == crate::character::state::CharacterState::Damage
                 && !IsValidActiveStatus(r, crate::character::active_status::ActiveStatus::ALL[8])
         {
             return None;

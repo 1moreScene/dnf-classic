@@ -1,4 +1,5 @@
 //! 暗黑城原生派生回调。状态 8、方向选择、命中历史与物件取号沿用公共战斗流程。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::attack::AddHitObject;
 use crate::global::motion::IsMovablePosCollisionObject;
@@ -172,7 +173,7 @@ impl Monster {
         match r.phase {
             0 if self.hp < max / 3 * 2 => {
                 r.phase = 1;
-                for (kind, v) in [(11, d.ints[1]), (10, d.ints[2])] {
+                for (kind, v) in [(stat::MOVE_SPEED, d.ints[1]), (stat::ATTACK_SPEED, d.ints[2])] {
                     *self.native_multipliers.entry(kind).or_insert(1.) += v as f32 * 0.01;
                 }
             }

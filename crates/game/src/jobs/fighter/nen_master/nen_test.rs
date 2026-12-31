@@ -314,8 +314,8 @@ fn fighter_nen_tiger_notification_damage_and_expiry() -> Result<()> {
     let mut receiver = fighter(&a)?;
     receiver.runtime.controlling = false;
     receiver.runtime.physics.locally_controlled = false;
-    caster.fighter.as_mut().unwrap().begin_tiger(&mut caster.runtime, &mut caster.skill_environment.modifier, &caster.objects)?;
-    receiver.fighter.as_mut().unwrap().begin_tiger(&mut receiver.runtime, &mut receiver.skill_environment.modifier, &receiver.objects)?;
+    caster.profession.fighter_mut().unwrap().begin_tiger(&mut caster.runtime, &mut caster.skill_environment.modifier, &caster.objects)?;
+    receiver.profession.fighter_mut().unwrap().begin_tiger(&mut receiver.runtime, &mut receiver.skill_environment.modifier, &receiver.objects)?;
     let packet = caster.runtime.common_skills.area_packet.take().unwrap();
     let mut duplicate = packet.clone();
     duplicate.targets.push(packet.identity);
@@ -355,7 +355,7 @@ fn fighter_nen_dungeon_and_arena_tables() -> Result<()> {
         }
         personal(&mut p, 30, None)?;
         personal(&mut p, 31, None)?;
-        p.fighter.as_mut().unwrap().begin_tiger(&mut p.runtime, &mut p.skill_environment.modifier, &p.objects)?;
+        p.profession.fighter_mut().unwrap().begin_tiger(&mut p.runtime, &mut p.skill_environment.modifier, &p.objects)?;
         let c = &p.runtime.common_skills;
         assert!(
             c.timed_statuses(0)

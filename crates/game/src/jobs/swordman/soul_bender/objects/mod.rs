@@ -1,4 +1,7 @@
 //! 4FA8F0、4FA3A0 的创建参数和 944CEE 接收端共用的对象初始化。
+use crate::passive_object::blache::{FIRST_SPLASH, STOP_SHAKE, SECOND_SPLASH};
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::passive_object::kalla::{KALLA_GROUND, KALLA_AIR};
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentFrameIndex, GetCustomAni, IsEnd};
@@ -69,7 +72,7 @@ impl Techniques {
                     });
                     [
                         ChangeStatus { value: slow.value * rate, ..slow.clone() },
-                        crate::global::status::CreateChangeStatus(33, false, s.penalty * rate),
+                        crate::global::status::CreateChangeStatus(stat::STUCK, false, s.penalty * rate),
                     ]
                 });
         }
@@ -99,7 +102,7 @@ fn spirits(
     });
     let nearby = inside(r.position());
     fields.chain(
-        [(84, 13), (18, 14), (82, 15)]
+        [(skill_id::KEIGA, 13), (skill_id::GHOST_STEP, 14), (skill_id::KALLA, 15)]
             .into_iter()
             .filter_map(move |(skill, col)| {
                 (nearby && r.common_skills.active(skill)).then_some((col, None))
@@ -111,20 +114,20 @@ fn spirits(
 fn data(index: u16, owner: [u16; 2], v: &mut Values<'_>) -> Vec<u8> {
     let mut out = vec![];
     if matches!(index, 20053 | BLACHE_BODY) {
-        for n in [v.fixed(87, 7), v.fixed(87, 8), v.fixed(87, 2) / 2] {
+        for n in [v.fixed(skill_id::BLACHE, 7), v.fixed(skill_id::BLACHE, 8), v.fixed(skill_id::BLACHE, 2) / 2] {
             out.extend((n as u16).to_le_bytes());
         }
         if index == 20053 {
-            for n in [v.fixed(87, 5), v.fixed(87, 6), -v.level(87, 0)] {
+            for n in [v.fixed(skill_id::BLACHE, 5), v.fixed(skill_id::BLACHE, 6), -v.level(skill_id::BLACHE, 0)] {
                 out.extend((n as u16).to_le_bytes());
             }
-            out.extend((v.level(87, 1) as f32 * 0.1).to_le_bytes());
+            out.extend((v.level(skill_id::BLACHE, 1) as f32 * 0.1).to_le_bytes());
             for col in 16..=18 {
-                out.push(v.fixed(87, col) as u8);
+                out.push(v.fixed(skill_id::BLACHE, col) as u8);
             }
         } else {
             for col in [4, 5] {
-                out.extend(v.damage(87, col).to_le_bytes());
+                out.extend(v.damage(skill_id::BLACHE, col).to_le_bytes());
             }
         }
     }
@@ -138,9 +141,9 @@ fn data(index: u16, owner: [u16; 2], v: &mut Values<'_>) -> Vec<u8> {
 
 /// 78A913 取本次固定伤害，燃烧次数、间隔和每跳伤害按 1、2、4 字节保留。
 pub(in crate::jobs::swordman::techniques) fn fire_data(v: &mut Values<'_>) -> Vec<u8> {
-    let mut data = vec![v.level(82, 5) as u8];
-    data.extend((v.level(82, 6) as u16).to_le_bytes());
-    data.extend(v.damage(82, 7).to_le_bytes());
+    let mut data = vec![v.level(skill_id::KALLA, 5) as u8];
+    data.extend((v.level(skill_id::KALLA, 6) as u16).to_le_bytes());
+    data.extend(v.damage(skill_id::KALLA, 7).to_le_bytes());
     data
 }
 
@@ -172,16 +175,16 @@ impl Techniques {
         if GetState(&r.action).job::<State>() != Some(State::Kalla)
             || self.ghost.phase != phase as i32
             || self.ghost.shoot
-            || v.rank(82) <= 0
+            || v.rank(skill_id::KALLA) <= 0
         {
             return Ok(false);
         }
         let doc = &self.ghost.projectiles[phase];
         let right = GetDirection(&r.resources) == Direction::Right;
         let mut position = r.position();
-        let dx = if phase == 0 { 110 } else { 81 };
+        let dx = if phase == KALLA_GROUND_ATTACK as usize { 110 } else { 81 };
         position[0] += if right { dx } else { -dx };
-        if phase == 0 {
+        if phase == KALLA_GROUND_ATTACK as usize {
             position[2] += 53;
         }
         let motion = StraightParticle {
@@ -195,7 +198,7 @@ impl Techniques {
             life: doc.life.context("missing Kalla lifetime")?,
             alpha: doc.transparency.unwrap_or([100; 2]).map(|n| n as u8),
         };
-        let damage = v.damage(82, 1);
+        let damage = v.damage(skill_id::KALLA, 1);
         let data = fire_data(v);
         if let Some(p) = &peer
             && (p.parameter != damage
@@ -250,7 +253,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(82, 2 + n as i32) - 100);
+        SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(skill_id::KALLA, 2 + n as i32) - 100);
         res.play(if n < 2 { "KALA_ATK_12" } else { "KALA_ATK_3" });
         // 78A3D5、78A4C0、78A5B3 先卸下上一段的四层。层号零留给角色主体。
         let old = ["finishready", "finish1-", "finish2-"][n];
@@ -265,8 +268,8 @@ impl Techniques {
         if r.controlling {
             let facing = GetDirection(res);
             let (speed, acceleration) = match res.input_directions[0] {
-                Direction::Stopped => (v.fixed(82, 1), v.fixed(82, 2)),
-                direction if direction == facing => (v.fixed(82, 3), v.fixed(82, 4)),
+                Direction::Stopped => (v.fixed(skill_id::KALLA, 1), v.fixed(skill_id::KALLA, 2)),
+                direction if direction == facing => (v.fixed(skill_id::KALLA, 3), v.fixed(skill_id::KALLA, 4)),
                 _ => (0, 0),
             };
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
@@ -302,10 +305,10 @@ impl Techniques {
             position[1] += 1;
         }
         let parameter = match index {
-            20014 => v.rank(44),
-            20040 => v.rank(75),
+            20014 => v.rank(skill_id::TOMBSTONE_RAIN),
+            20040 => v.rank(skill_id::EPIDEMIC_RASA),
             20026 => 0,
-            20053 => v.fixed(87, 4) / 2,
+            20053 => v.fixed(skill_id::BLACHE, 4) / 2,
             _ => anyhow::bail!("invalid ghost creation"),
         };
         self.stationary_ghost(
@@ -370,25 +373,25 @@ impl Techniques {
                     .is_some_and(|c| c.skill == id && c.phase == CastingPhase::Casting)
         };
         let valid = match index {
-            20014 => casting(44) && h.parameter == v.rank(44),
+            20014 => casting(skill_id::TOMBSTONE_RAIN) && h.parameter == v.rank(skill_id::TOMBSTONE_RAIN),
             20015 => self.ghost.shower.is_some()
                 && self.ghost.rain.as_ref().is_some_and(|rain| h.parameter == rain.level),
-            20040 => casting(75) && v.valid_rank(75, h.parameter),
+            20040 => casting(skill_id::EPIDEMIC_RASA) && v.valid_rank(skill_id::EPIDEMIC_RASA, h.parameter),
             20026 => {
                 state == Some(State::GhostStepSlash)
-                    && self.ghost.phase == 1
+                    && self.ghost.phase == GHOST_RELEASE
                     && !self.ghost.shoot
                     && h.parameter == 0
             }
             20053 => {
                 state == Some(State::Blache)
-                    && self.ghost.phase == 1
+                    && self.ghost.phase == GHOST_RELEASE
                     && !self.ghost.shoot
-                    && h.parameter == v.fixed(87, 4) / 2
+                    && h.parameter == v.fixed(skill_id::BLACHE, 4) / 2
             }
             BLACHE_BODY => {
                 self.ghost.swamp.as_ref().is_some_and(|s| !s.spawned)
-                    && h.parameter == v.damage(87, 3)
+                    && h.parameter == v.damage(skill_id::BLACHE, 3)
             }
             _ => false,
         };
@@ -474,13 +477,13 @@ impl Techniques {
                     .rain
                     .as_mut()
                     .context("missing rain")?
-                    .configure(parameter, v.level(44, 0), v.level(44, 1), v.level(44, 2))?;
+                    .configure(parameter, v.level(skill_id::TOMBSTONE_RAIN, 0), v.level(skill_id::TOMBSTONE_RAIN, 1), v.level(skill_id::TOMBSTONE_RAIN, 2))?;
                 self.ghost.shower = Some(Shower::new(id, position, now));
             }
             20015 => {
                 let atk = o.attack.as_mut().context("missing TombStone attack")?;
                 // 648CE4..648F42 使用子对象的创建参数，仍经过原来的能力修正与决斗场换算。
-                let skill = &v.skills.skills[&44];
+                let skill = &v.skills.skills[&skill_id::TOMBSTONE_RAIN];
                 SetCurrentAttackPower(
                     atk,
                     skill.damage_data(3, parameter, true, Some(v.modifier)) as f32,
@@ -497,7 +500,7 @@ impl Techniques {
             }
             20040 => {
                 self.cast_received = true;
-                o.install_rasa_field(v.level(75, 0), v.fixed(75, 6) as f32 / 233., v.fixed(75, 1))?;
+                o.install_rasa_field(v.level(skill_id::EPIDEMIC_RASA, 0), v.fixed(skill_id::EPIDEMIC_RASA, 6) as f32 / 233., v.fixed(skill_id::EPIDEMIC_RASA, 1))?;
             }
             20053 | BLACHE_BODY => {
                 self.ghost
@@ -507,21 +510,21 @@ impl Techniques {
                     .begin(o, now, parameter)?;
                 if index == 20053 {
                     self.ghost.shoot = true;
-                    self.balls.begin_souls(v.fixed(87, 3));
+                    self.balls.begin_souls(v.fixed(skill_id::BLACHE, 3));
                     self.ghost.swamp = Some(Swamp {
                         start: now,
                         aura: CNRDAuraModule::new(ItemAura {
                             radius: parameter,
                             change: crate::global::status::CreateChangeStatus(
-                                11,
+                                stat::MOVE_SPEED,
                                 false,
-                                -v.level(87, 0) as f32,
+                                -v.level(skill_id::BLACHE, 0) as f32,
                             ),
                         }, None, None),
-                        penalty: v.level(87, 1) as f32 * 0.1,
-                        rates: [16, 17, 18].map(|col| v.fixed(87, col) as f32 * 0.01),
+                        penalty: v.level(skill_id::BLACHE, 1) as f32 * 0.1,
+                        rates: [16, 17, 18].map(|col| v.fixed(skill_id::BLACHE, col) as f32 * 0.01),
                         shake_at: None,
-                        shake_stage: 0,
+                        shake_stage: FIRST_SPLASH,
                         id,
                         center: position,
                         last: None,
@@ -595,7 +598,7 @@ impl Techniques {
         if let Some(s) = &mut self.ghost.shower {
             let casting = GetState(&r.action) == Action::Casting
                 && r.casting
-                    .is_some_and(|c| c.skill == 44 && c.phase == CastingPhase::Casting);
+                    .is_some_and(|c| c.skill == skill_id::TOMBSTONE_RAIN && c.phase == CastingPhase::Casting);
             // 4E831A 将逻辑键 6 登记在 +2308，78DCCB 只允许出手期间用跳跃中止。
             let cancel = casting
                 && IsMyControlObject(r)
@@ -654,7 +657,7 @@ impl Techniques {
         }
         if GetState(&r.action).job::<State>() == Some(State::GhostStepSlash) {
             match self.ghost.phase {
-                0 if IsMyControlObject(r)
+                GHOST_PREPARE if IsMyControlObject(r)
                     && r.resources
                         .motions
                         .motion_snapshot()
@@ -662,8 +665,8 @@ impl Techniques {
                 {
                     self.prepare_slash_move(r, w, map, modifier);
                 }
-                1 => self.ghost.slash.refresh_targets(r, w),
-                2 => self.ghost.slash.advance(r, fx, w)?,
+                GHOST_RELEASE => self.ghost.slash.refresh_targets(r, w),
+                GHOST_CUT => self.ghost.slash.advance(r, fx, w)?,
                 _ => {}
             }
         }
@@ -672,7 +675,7 @@ impl Techniques {
         {
             match self.ghost.phase {
                 // 78A6D8..78A894 主体 73 到第 2 帧后独立创建一次爆炸，不附加攻击框。
-                2 if self.ghost.finisher == 3
+                KALLA_FINISH if self.ghost.finisher == 3
                     && GetCurrentFrameIndex(&m) >= 2
                     && !self.ghost.shoot =>
                 {
@@ -684,8 +687,8 @@ impl Techniques {
                     }
                     self.ghost.shoot = true;
                 }
-                2 if m.finished => self.kalla_finish(r, fx, modifier)?,
-                phase @ (0 | 1)
+                KALLA_FINISH if m.finished => self.kalla_finish(r, fx, modifier)?,
+                phase @ (KALLA_GROUND_ATTACK | KALLA_AIR_ATTACK)
                     if IsMyControlObject(r)
                         && !self.ghost.shoot
                         && GetCurrentFrameIndex(&m) >= 3 - phase =>
@@ -705,7 +708,7 @@ impl Techniques {
                 _ => {}
             }
             // 78F7EA..78F8F0。触地优先于动画结束，未落地则回到原跳跃且不再施加起跳力。
-            if self.ghost.phase == 1
+            if self.ghost.phase == KALLA_AIR_ATTACK
                 && IsMyControlObject(r)
                 && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full
             {
@@ -726,7 +729,7 @@ impl Techniques {
                 }
             }
         }
-        if self.loaded.contains(&87) && GetSkillLevel(&r.skills, 87) > 0 {
+        if self.loaded.contains(&skill_id::BLACHE) && GetSkillLevel(&r.skills, skill_id::BLACHE) > 0 {
             self.update_blache(r, w, modifier, now)?;
         }
         Ok(())
@@ -790,8 +793,8 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let radius = v.fixed(87, 2) / 2;
-        let minimum = v.fixed(87, 0).max(0) as usize;
+        let radius = v.fixed(skill_id::BLACHE, 2) / 2;
+        let minimum = v.fixed(skill_id::BLACHE, 0).max(0) as usize;
         self.ghost.enough = spirits(r, w, center, radius).take(minimum).count() == minimum;
         let Some(swamp) = &mut self.ghost.swamp else {
             return Ok(());
@@ -809,8 +812,8 @@ impl Techniques {
             return Ok(());
         }
         let center = swamp.center;
-        let low = v.fixed(87, 7);
-        let high = v.fixed(87, 8);
+        let low = v.fixed(skill_id::BLACHE, 7);
+        let high = v.fixed(skill_id::BLACHE, 8);
         let interpolate = |a: i32, b: i32, weight: i32| {
             interpolate_range(a as f32, b as f32, weight - low, high - low)
         };
@@ -818,10 +821,10 @@ impl Techniques {
         use crate::character::equipment_effects::scan_due;
         if !swamp.spawned && scan_due(&mut swamp.last_weight, now, 250) {
             let weight = spirits(r, w, center, radius)
-                .map(|(col, _)| v.fixed(87, col))
+                .map(|(col, _)| v.fixed(skill_id::BLACHE, col))
                 .sum::<i32>();
             swamp.factor = interpolate_range(
-                1., v.fixed(87, 6) as f32 * 0.01, weight - low, high - low,
+                1., v.fixed(skill_id::BLACHE, 6) as f32 * 0.01, weight - low, high - low,
             ) as f32;
         }
         let previous = swamp.last;
@@ -834,12 +837,12 @@ impl Techniques {
             };
             let right = source.motion.right;
             swamp.progress = (f64::from(swamp.progress)
-                + f64::from(now.wrapping_sub(last)) * 100. / f64::from(v.fixed(87, 5))
+                + f64::from(now.wrapping_sub(last)) * 100. / f64::from(v.fixed(skill_id::BLACHE, 5))
                 * f64::from(swamp.factor)) as f32;
             if IsMyControlObject(r) && swamp.progress >= 100. {
                 let mut position = center;
                 position[1] += 15;
-                let parameter = v.damage(87, 3);
+                let parameter = v.damage(skill_id::BLACHE, 3);
                 self.stationary_ghost(
                     r,
                     w,
@@ -856,7 +859,7 @@ impl Techniques {
             }
         }
         if let Some(s) = &mut self.ghost.swamp
-            && s.shake_stage < 2 && (!s.spawned || self.ghost.body.is_some())
+            && s.shake_stage < SECOND_SPLASH && (!s.spawned || self.ghost.body.is_some())
             && scan_due(&mut s.shake_at, now, 250)
         {
             let [threshold, initial, final_degree] = self.ghost.shake;
@@ -888,9 +891,9 @@ impl Techniques {
         // 63B43E 的阶段与 +8A4、+8A5 两次攻击换算分离，跨过多帧时每次只推进一段。
         if let Some(s) = &mut self.ghost.swamp
             && let Some(phase) = crate::passive_object::blache::surface_stage(&mut s.shake_stage, frame)
-            && phase != 0
+            && phase != FIRST_SPLASH
         {
-            let shake = if phase == 1 { [0, 0] } else { [30, 300] };
+            let shake = if phase == STOP_SHAKE { [0, 0] } else { [30, 300] };
             w.outputs.push((id, center, right, crate::action::Command::Shake(shake)));
         }
         for (step, threshold) in [(0, 7), (1, 9)] {
@@ -898,8 +901,8 @@ impl Techniques {
                 continue;
             }
             let targets: Vec<_> = spirits(r, w, center, radius).collect();
-            let weight = targets.iter().map(|(col, _)| v.fixed(87, *col)).sum();
-            let damage = truncate_i32(interpolate(v.damage(87, 4), v.damage(87, 5), weight));
+            let weight = targets.iter().map(|(col, _)| v.fixed(skill_id::BLACHE, *col)).sum();
+            let damage = truncate_i32(interpolate(v.damage(skill_id::BLACHE, 4), v.damage(skill_id::BLACHE, 5), weight));
             let body = w.instances.iter_mut().find(|o| o.id == id).unwrap();
             self.ghost
                 .blache
@@ -914,7 +917,7 @@ impl Techniques {
                         }
                     } else {
                         r.common_skills
-                            .remove_effect([84, 18, 82][(col - 13) as usize]);
+                            .remove_effect([skill_id::KEIGA, skill_id::GHOST_STEP, skill_id::KALLA][(col - 13) as usize]);
                     }
                 }
             }

@@ -1,4 +1,12 @@
 //! 742520…7430BF 的职业状态与 740F21 的普通施法共用原装置创建和退场入口。
+// 初段由技能携带档位，后续操作和生成机械的阶段由各自的 MageState 决定。
+const DEVICE_PREPARE: i32 = 0;
+const DEVICE_OPERATE: i32 = 1;
+const DEVICE_CREATE: i32 = 2;
+const DEVICE_RELEASE: i32 = 3;
+
+use crate::character::casting::args::{CAST, FIXED, NORMAL, PREPARING};
+use crate::jobs::constants::mage as skill_id;
 use crate::global::effects::StartDrawCastGauge;
 use crate::global::effects::EndDrawCastGauge;
 use crate::global::attack::{SetCurrentAttackPower, SetCustomDamageType};
@@ -78,10 +86,10 @@ pub(crate) fn prepare(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> R
         return Ok(());
     };
     let id = match (q.state.job::<MageState>(), q.arguments.as_slice()) {
-        (Some(AntiGravityStarter), [0]) => 103,
-        (Some(FluoreColliderCast), [0]) => 105,
-        (Some(HeatingFurnaceCast), [0]) => 106,
-        (None, [0, 0, 104, _, -1, 1, 4, 0]) if q.state == CharacterState::Casting => 104,
+        (Some(AntiGravityStarter), [DEVICE_PREPARE]) => skill_id::ANTI_GRAVITY_STARTER,
+        (Some(FluoreColliderCast), [DEVICE_PREPARE]) => skill_id::FLUORE_COLLIDER,
+        (Some(HeatingFurnaceCast), [DEVICE_PREPARE]) => skill_id::HEATING_FURNACE,
+        (None, [PREPARING, NORMAL, skill_id::MEGA_DRILL, _, -1, 1, CAST, FIXED]) if q.state == CharacterState::Casting => skill_id::MEGA_DRILL,
         _ => return Ok(()),
     };
     let grade = super::experiment(r, id, m)?;
@@ -91,7 +99,7 @@ pub(crate) fn prepare(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> R
         .as_mut()
         .context("missing device request")?
         .arguments;
-    if id == 104 {
+    if id == skill_id::MEGA_DRILL {
         args.extend([1000, 1000, -1, 0, 0]);
     }
     args.push(grade);
@@ -113,11 +121,11 @@ const FUSION_MACHINES: [(usize, u16, i32, i32); 4] = [
 /// 将成对的安装、操纵状态映回同一技能，供打断和消耗检查共用。
 fn device_skill(state: CharacterState) -> Option<i32> {
     Some(match state.job::<MageState>()? {
-        AntiGravityStarter => 103,
-        MegaDrill => 104,
-        FluoreColliderCast | FluoreCollider => 105,
-        HeatingFurnaceCast | HeatingFurnace => 106,
-        FusionCraft => 109,
+        AntiGravityStarter => skill_id::ANTI_GRAVITY_STARTER,
+        MegaDrill => skill_id::MEGA_DRILL,
+        FluoreColliderCast | FluoreCollider => skill_id::FLUORE_COLLIDER,
+        HeatingFurnaceCast | HeatingFurnace => skill_id::HEATING_FURNACE,
+        FusionCraft => skill_id::FUSION_CRAFT,
         _ => return None,
     })
 }
@@ -162,11 +170,11 @@ impl Devices {
         e: &mut PlayerEffects,
     ) -> Result<()> {
         for (id, body, objects) in [
-            (103, 40..=40, ANTI_GRAVITY_STARTER..=23050),
-            (104, 41..=42, 23051..=23053),
-            (105, 43..=46, FLUORE_COLLIDER..=23055),
-            (106, 47..=48, HEATING_FURNACE..=23061),
-            (109, 49..=53, FLUORE_RASA..=FUSION_END),
+            (skill_id::ANTI_GRAVITY_STARTER, 40..=40, ANTI_GRAVITY_STARTER..=23050),
+            (skill_id::MEGA_DRILL, 41..=42, 23051..=23053),
+            (skill_id::FLUORE_COLLIDER, 43..=46, FLUORE_COLLIDER..=23055),
+            (skill_id::HEATING_FURNACE, 47..=48, HEATING_FURNACE..=23061),
+            (skill_id::FUSION_CRAFT, 49..=53, FLUORE_RASA..=FUSION_END),
         ] {
             if GetSkillLevel(&r.skills, id) <= 0 {
                 continue;
@@ -182,11 +190,11 @@ impl Devices {
                     .motions
                     .load_extra(a, motion, r.resources.now_ms)?;
             }
-            if id == 104 {
+            if id == skill_id::MEGA_DRILL {
                 self.drill_attack = r.resources.load_attack(a, AttackSelection::Extra(28))?;
             }
             // 5E2E8B 共用圣职者的 hr spin time，并非技艺融合 SKL 的制作时长。
-            if id == 109 {
+            if id == skill_id::FUSION_CRAFT {
                 self.spin_time = dnf_pvf::sd::Document::parse(&a.read("data/skill/priest.sd")?)?
                     .integers
                     .into_iter()
@@ -222,7 +230,10 @@ impl Devices {
 
     /// 72D699…72D744 允许当前活动装置的连按命令使用本次发动入口。
     pub(in crate::jobs) fn accepts(&self, id: i32) -> bool {
-        self.active == Some(id) && self.stage == 1 && matches!(id, 104 | 105 | 106 | 109)
+        self.active == Some(id) && self.stage == DEVICE_OPERATE && matches!(id, skill_id::MEGA_DRILL
+            | skill_id::FLUORE_COLLIDER
+            | skill_id::HEATING_FURNACE
+            | skill_id::FUSION_CRAFT)
     }
 
     /// 742520、74283D、7429F9、742D7A 独立状态的常规扣费；104 由 FE8428 处理。
@@ -240,7 +251,7 @@ impl Devices {
         if let Some(id) = device_skill(c.state) {
             if self.accepts(id) {
                 if commands.attack
-                    || if id == 106 {
+                    || if id == skill_id::HEATING_FURNACE {
                         commands.skill
                     } else {
                         input.match_skill(id)?.is_some()
@@ -248,18 +259,18 @@ impl Devices {
                 {
                     self.repeat.press(res.now_ms);
                 }
-                self.jump |= id == 106 && commands.jump;
+                self.jump |= id == skill_id::HEATING_FURNACE && commands.jump;
             }
             return Ok(true);
         }
         if matches!(c.state, CharacterState::Standing | CharacterState::Running) {
             for (id, state) in [
-                (103, AntiGravityStarter),
-                (109, FusionCraft),
-                (105, FluoreColliderCast),
-                (106, HeatingFurnaceCast),
+                (skill_id::ANTI_GRAVITY_STARTER, AntiGravityStarter),
+                (skill_id::FUSION_CRAFT, FusionCraft),
+                (skill_id::FLUORE_COLLIDER, FluoreColliderCast),
+                (skill_id::HEATING_FURNACE, HeatingFurnaceCast),
             ] {
-                if basic::request_skill(input, queue, id, CharacterState::for_job(state), &[0])? {
+                if basic::request_skill(input, queue, id, CharacterState::for_job(state), &[DEVICE_PREPARE])? {
                     return Ok(true);
                 }
             }
@@ -271,7 +282,7 @@ impl Devices {
     fn start(&mut self, r: &CharacterRuntime, id: i32, grade: i32) {
         self.active = Some(id);
         self.grade = grade;
-        self.stage = 0;
+        self.stage = DEVICE_PREPARE;
         self.origin = r.position();
         self.right = GetDirection(&r.resources) == MovementDirection::Right;
         self.duration = 0;
@@ -296,10 +307,10 @@ impl Devices {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         if cast.phase == CastingPhase::Preparing {
-            self.start(r, 104, *args.get(13).context("missing MegaDrill grade")?);
+            self.start(r, skill_id::MEGA_DRILL, *args.get(13).context("missing MegaDrill grade")?);
             r.resources.play("WZ_MEGA_DRILL");
         } else if cast.phase == CastingPhase::Casting {
-            ensure!(self.active == Some(104), "missing MegaDrill preparation");
+            ensure!(self.active == Some(skill_id::MEGA_DRILL), "missing MegaDrill preparation");
             let mut at = r.position();
             at[2] += self.sd["md object z offset"];
             self.create(r, m, w, MEGA_DRILL, at, self.right)?;
@@ -329,8 +340,8 @@ impl Devices {
             (state, args),
             (
                 AntiGravityStarter | FluoreColliderCast | HeatingFurnaceCast,
-                [0, 0..=2]
-            ) | (FusionCraft, [0])
+                [DEVICE_PREPARE, 0..=2]
+            ) | (FusionCraft, [DEVICE_PREPARE])
         );
         if first {
             ensure!(
@@ -342,26 +353,26 @@ impl Devices {
             ensure!(self.active == Some(id), "device without preparation");
         }
         let stage = match (state, args) {
-            (MegaDrill, [_, _]) if self.grade > 0 => 1,
-            (FluoreCollider | HeatingFurnace, []) => 1,
-            (_, _) if first => 0,
-            (AntiGravityStarter | HeatingFurnaceCast, [n @ 1..=2]) => *n,
-            (AntiGravityStarter, [3, ms]) if *ms >= 0 => 3,
-            (FusionCraft | FluoreColliderCast, [1]) => 1,
+            (MegaDrill, [_, _]) if self.grade > 0 => DEVICE_OPERATE,
+            (FluoreCollider | HeatingFurnace, []) => DEVICE_OPERATE,
+            (_, _) if first => DEVICE_PREPARE,
+            (AntiGravityStarter | HeatingFurnaceCast, [n @ DEVICE_OPERATE..=DEVICE_CREATE]) => *n,
+            (AntiGravityStarter, [DEVICE_RELEASE, ms]) if *ms >= 0 => DEVICE_RELEASE,
+            (FusionCraft | FluoreColliderCast, [DEVICE_OPERATE]) => DEVICE_OPERATE,
             _ => anyhow::bail!("invalid device stage"),
         };
         self.stage = stage;
         EndDrawCastGauge(r);
-        if stage > 0 && matches!(state, AntiGravityStarter | HeatingFurnaceCast) {
-            if stage == 1 {
+        if stage > DEVICE_PREPARE && matches!(state, AntiGravityStarter | HeatingFurnaceCast) {
+            if stage == DEVICE_OPERATE {
                 self.layers.switch(e, id, self.grade, now)?;
                 // 74B84C 写入的是 +3BF4，反重力阶段一仍读取 +3B50 的首次时长。
-                if id == 106 {
+                if id == skill_id::HEATING_FURNACE {
                     self.duration = 240;
                     SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                 }
-            } else if stage == 2 {
-                let (index, x, y) = if id == 103 {
+            } else if stage == DEVICE_CREATE {
+                let (index, x, y) = if id == skill_id::ANTI_GRAVITY_STARTER {
                     (ANTI_GRAVITY_STARTER, 70, 0)
                 } else {
                     (HEATING_FURNACE, 100, -1)
@@ -370,7 +381,7 @@ impl Devices {
                 pos[0] += if self.right { x } else { -x };
                 pos[1] += y;
                 self.create(r, m, w, index, pos, self.right)?;
-                if id == 106 {
+                if id == skill_id::HEATING_FURNACE {
                     r.resources.play("HFURNACE_CRATE");
                 }
             } else {
@@ -419,7 +430,7 @@ impl Devices {
             ensure!(raw >= 0, "negative device casting time");
             self.duration = raw;
             StartDrawCastGauge(r, raw, true);
-            if id == 109 && raw > 0 {
+            if id == skill_id::FUSION_CRAFT && raw > 0 {
                 factor = r
                     .resources
                     .motions
@@ -441,10 +452,10 @@ impl Devices {
                 .wrapping_mul(1000)
                 .checked_div(r.movement.animation_rate)
                 .context("invalid device cast rate")?;
-            if id == 103 {
+            if id == skill_id::ANTI_GRAVITY_STARTER {
                 r.resources.play("WZ_ANTIGRAVITY_STARTER");
             }
-            if id == 106 {
+            if id == skill_id::HEATING_FURNACE {
                 r.resources.play("WZ_FH_FURNACE");
             }
         } else {
@@ -464,7 +475,7 @@ impl Devices {
                     r.physics.axes[0].position = args[0] as f32;
                     r.physics.axes[1].position = args[1] as f32;
                     r.physics.axes[2].position = 0.;
-                    let s = &r.skills.skills[&104];
+                    let s = &r.skills.skills[&skill_id::MEGA_DRILL];
                     self.drill_hits = Some(crate::interval_timer::IntervalTimer::new(
                         GetIntData(s, 6, Some(m)),
                         -1,
@@ -546,7 +557,7 @@ impl Devices {
             basic::select_extra_motion(r, 50 + pose)?;
         }
         self.layers
-            .switch(e, 109, pose as i32, r.resources.now_ms)?;
+            .switch(e, skill_id::FUSION_CRAFT, pose as i32, r.resources.now_ms)?;
         if let Some(&(_, index, x, y)) = FUSION_MACHINES.iter().find(|row| row.0 == n) {
             let [a, b, _] = self.origin;
             self.create(
@@ -569,9 +580,9 @@ impl Devices {
     ) -> Result<()> {
         if self.active.is_some()
             && device_skill(GetState(&r.action)) != self.active
-            && !(self.active == Some(104)
+            && !(self.active == Some(skill_id::MEGA_DRILL)
                 && GetState(&r.action) == CharacterState::Casting
-                && r.casting.is_some_and(|c| c.skill == 104))
+                && r.casting.is_some_and(|c| c.skill == skill_id::MEGA_DRILL))
         {
             self.end_control(r, e)?;
         }
@@ -596,13 +607,13 @@ impl Devices {
         if self.active.is_none() {
             return Ok(());
         }
-        if self.active == Some(106) {
+        if self.active == Some(skill_id::HEATING_FURNACE) {
             SetCustomDamageType(&mut r.resources.motions, None, r.resources.now_ms)?;
         }
-        if matches!(self.active, Some(105 | 106 | 109)) {
+        if matches!(self.active, Some(skill_id::FLUORE_COLLIDER | skill_id::HEATING_FURNACE | skill_id::FUSION_CRAFT)) {
             r.skill_effects.ungrabbable = false;
         }
-        if self.active == Some(104) {
+        if self.active == Some(skill_id::MEGA_DRILL) {
             r.resources.stop_sound_group(28);
         }
         if self.restoring {
@@ -613,7 +624,7 @@ impl Devices {
         if GetState(&r.action) != CharacterState::Buff {
             EndDrawCastGauge(r);
         }
-        self.pending_exit = self.active != Some(103);
+        self.pending_exit = self.active != Some(skill_id::ANTI_GRAVITY_STARTER);
         self.active = None;
         self.pull = None;
         self.refresh = None;

@@ -19,7 +19,7 @@ pub(super) fn field_packet(
     now: i32,
 ) -> Result<Option<HitPacket>> {
     let r = &player.runtime;
-    if r.regeneration_scene.pvp_elapsed_ms.is_some() &&r.pvp_group.is_none(){return Ok(None);}
+    if !r.scene_allows_hit(){return Ok(None);}
     let group=r.pvp_group.unwrap_or(0);
     let key = HitHistory::party_target(r.network_identity.context("missing field target")?);
     let fairy = o.fairy().is_some();

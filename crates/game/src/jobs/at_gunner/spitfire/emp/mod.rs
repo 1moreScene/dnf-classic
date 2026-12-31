@@ -1,4 +1,7 @@
 //! 战争女神的 EMP 磁暴。准备和出手沿用 CNGunner 的普通施法，装配完成后由 OBJ 持有数据。
+use crate::character::casting::args as cast_arg;
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::job;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject, getGrowType, getJob};
 use crate::global::skill::{GetAttackBonusRate, GetCastTime, GetIntData, GetSkill};
 use crate::global::state::AddSetStatePacketActiveObject;
@@ -6,7 +9,6 @@ use crate::{
     action::Key,
     character::{
         StateRequestQueue,
-        action_entry::ActionEntryRequest,
         actions::CommonActionControl,
         casting::Casting,
         movement::MovementDirection,
@@ -25,7 +27,7 @@ use dnf_protocol::peer::{PassiveObjectHeader, StationaryObjectPacket, passive_ne
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-pub(in crate::jobs) const EMP: i32 = 98;
+pub(in crate::jobs) use crate::jobs::constants::at_gunner::EMP;
 const BOMB: u16 = 22278;
 type StormPacket = StationaryObjectPacket<23>;
 
@@ -105,40 +107,33 @@ impl EmpStorm {
             expected: None,
         })
     }
-    /// 7199D2…719A3A 准备只播放语音，出手时仅控制席真正创建 22278。
-    pub(in crate::jobs) fn enter(
-        &mut self,
-        r: &mut CharacterRuntime,
-        entry: &ActionEntryRequest,
-        env: &mut PlayerSkillEnvironment,
-        world: &mut ObjectWorld,
-    ) -> Result<bool> {
-        if entry.state != CharacterState::Casting {
-            return Ok(false);
-        }
-        let preparing = match entry.arguments.as_slice() {
-            [0, 0, EMP, ..] => true,
-            [1] if r
-                .casting
-                .is_some_and(|c| c.skill == EMP && c.item_style == 0) =>
-            {
-                false
-            }
-            _ => return Ok(false),
-        };
+    /// 只在女弹药所属的站立或奔跑起手接受 EMP，释放时保留首段状态。
+    pub(in crate::jobs) fn validate_cast(
+        &self, r: &CharacterRuntime, args: &[i32], env: &mut PlayerSkillEnvironment,
+    ) -> Result<()> {
         let s = GetSkill(&r.skills, EMP)
-            .filter(|s| s.level > 0 && !r.hp.dead && getGrowType(&r.attributes) == 4 && getJob(env) == 5)
+            .filter(|s| s.level > 0 && !r.hp.dead && getGrowType(&r.attributes) == job::gunner::SPITFIRE && getJob(env) == job::AT_GUNNER)
             .context("EMP Storm unavailable")?;
-        if preparing {
+        if args != [cast_arg::CASTING] {
             ensure!(
                 matches!(
                     r.action.state,
                     CharacterState::Standing | CharacterState::Running
-                ) && entry.arguments == arguments(s, env),
+                ) && args == arguments(s, env),
                 "invalid EMP Storm preparation"
             );
         }
-        let cast = Casting::enter_with_rate(r, entry.clone(), 4, 1)?;
+        Ok(())
+    }
+
+    /// 7199D2…719A3A 准备只播放语音，出手时仅控制席真正创建 22278。
+    pub(in crate::jobs) fn enter(
+        &mut self,
+        r: &mut CharacterRuntime,
+        cast: Casting,
+        env: &mut PlayerSkillEnvironment,
+        world: &mut ObjectWorld,
+    ) -> Result<()> {
         self.expected = None;
         if cast.phase == CastingPhase::Preparing {
             r.resources.play("FG_EMPSTORM");
@@ -150,7 +145,7 @@ impl EmpStorm {
                 self.expected = Some(p);
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     /// 4FA3A0 与 94500B 经同一个角色定点物件工厂装入附加区。直接子对象只由母体管理。
@@ -233,7 +228,7 @@ impl EmpStorm {
             || h.owner != r.network_identity
             || GetState(&r.action) != CharacterState::Casting
             || !r.casting.is_some_and(|c| {
-                c.item_style == 0 && c.skill == EMP && c.phase == CastingPhase::Casting
+                c.item_style == CastingStyle::Normal && c.skill == EMP && c.phase == CastingPhase::Casting
             })
         {
             return Ok(false);

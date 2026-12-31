@@ -1,5 +1,13 @@
 //! 6037B0、6A1610、6A0BD0。天启之珠由 15h 创建，05h 推动阶段，17h 结束。
 //! 发光地面只参与同队扫描，激光和尾迹不登记碰撞体，两个无图的主体动作才提供攻击框。
+
+const APOCAL_APPEAR: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const APOCAL_BUFF: u8 = 3;
+const APOCAL_CHARGE: u8 = 4;
+const APOCAL_LASER: u8 = 5;
+const APOCAL_END: u8 = 6;
+
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::IsEnd;
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::object::IsMyControlObject;
@@ -125,7 +133,14 @@ impl PassiveObject {
         let rows: [ChangeStatus; 6] = std::array::from_fn(|i| {
             let raw = [a, b, c, d, e, f][i];
             crate::global::status::CreateChangeStatus(
-                [0, 1, 5, 32, 10, 11][i],
+                [
+                    stat::STRENGTH,
+                    stat::INTELLIGENCE,
+                    stat::PHYSICAL_DEFENSE,
+                    stat::MAGICAL_DEFENSE,
+                    stat::ATTACK_SPEED,
+                    stat::MOVE_SPEED,
+                ][i],
                 i >= 4,
                 if i >= 4 {
                     raw as f32 * 0.1
@@ -168,7 +183,7 @@ impl PassiveObject {
             shake: None,
         }));
         self.received_state = None;
-        self.apocalypse_state(2, now)
+        self.apocalypse_state(APOCAL_APPEAR, now)
     }
 
     /// 6A13C0…6A15EB 只有状态 3 参加 578430。实际受体离开后仅撤销当前物件产生的六项。
@@ -179,7 +194,7 @@ impl PassiveObject {
         actors: &[AuraActor],
         changes: &mut AuraChanges,
     ) {
-        if self.received_state != Some(3) {
+        if self.received_state != Some(APOCAL_BUFF) {
             return;
         }
         let point = AuraActor {
@@ -225,13 +240,13 @@ impl PassiveObject {
     pub(super) fn apocalypse_aura(&self) -> Option<&CNRDAuraModule> {
         self.apocalypse
             .as_deref()
-            .filter(|_| self.received_state == Some(3))
+            .filter(|_| self.received_state == Some(APOCAL_BUFF))
             .map(|f| &f.aura)
     }
 
     /// 6A1FE0…6A26AA 顺序切换阶段。同一状态重复到达不能重放攻击和音效，观察端也执行相同的装配。
     pub(super) fn apocalypse_state(&mut self, state: u8, now: i32) -> Result<()> {
-        if !(2..=6).contains(&state) || self.received_state.unwrap_or(1) + 1 != state {
+        if !(APOCAL_APPEAR..=APOCAL_END).contains(&state) || self.received_state.map_or(APOCAL_APPEAR, |s| s + 1) != state {
             return Ok(());
         }
         let origin = self.position();
@@ -245,15 +260,15 @@ impl PassiveObject {
         f.started = now;
         f.flash(state, now, origin);
         f.layers(state, now, res, &mut self.attached, &mut self.random)?;
-        if state == 4 {
+        if state == APOCAL_CHARGE {
             f.aura.members.clear();
         }
-        if state >= 5 {
-            let mut hit = res.clips[usize::from(state - 5)].clone();
+        if state >= APOCAL_LASER {
+            let mut hit = res.clips[usize::from(state - APOCAL_LASER)].clone();
             hit.scale_boxes(f.diameters[1] as f32 * 0.0025);
             self.animation = Some(hit.start(now, 0.)?.clock);
             self.motion_path = Some(hit.path);
-            if state == 6 {
+            if state == APOCAL_END {
                 let mut finish = res.finish.clone();
                 SetCurrentAttackPower(
                     &mut finish,
@@ -266,23 +281,23 @@ impl PassiveObject {
         }
         if f.local {
             f.shake = match state {
-                4 | 6 => Some([5, 200]),
-                5 => Some([2, f.laser_ms]),
+                APOCAL_CHARGE | APOCAL_END => Some([5, 200]),
+                APOCAL_LASER => Some([2, f.laser_ms]),
                 _ => None,
             };
         }
         self.received_state = Some(state);
         match state {
-            3 => self.play_motion_sound(10000, "APOCAL_BUFF_LOOP"),
-            4 => {
+            APOCAL_BUFF => self.play_motion_sound(10000, "APOCAL_BUFF_LOOP"),
+            APOCAL_CHARGE => {
                 self.stop_motion_sound();
                 self.class_sound("APOCAL_FLASH");
             }
-            5 => {
+            APOCAL_LASER => {
                 self.class_sound("APOCAL_LASER_SHOT");
                 self.play_motion_sound(10000, "APOCAL_LASER_LOOP");
             }
-            6 => self.stop_motion_sound(),
+            APOCAL_END => self.stop_motion_sound(),
             _ => {}
         }
         Ok(())
@@ -304,8 +319,8 @@ impl PassiveObject {
             .as_deref_mut()
             .context("missing Apocalypse field")?;
         let age = now.wrapping_sub(f.started);
-        if state == 2 && age >= res.clips[3].clip.duration_ms() - 300 && f.flashes.is_empty() {
-            f.flash(2, now, origin);
+        if state == APOCAL_APPEAR && age >= res.clips[3].clip.duration_ms() - 300 && f.flashes.is_empty() {
+            f.flash(APOCAL_APPEAR, now, origin);
         }
         f.advance(
             state,
@@ -318,20 +333,20 @@ impl PassiveObject {
             effects,
         )?;
         let done = match state {
-            2 => age >= res.clips[3].clip.duration_ms(),
-            3 => age >= f.buff_ms,
-            4 => age >= res.clips[40].clip.duration_ms(),
-            5 => {
+            APOCAL_APPEAR => age >= res.clips[3].clip.duration_ms(),
+            APOCAL_BUFF => age >= f.buff_ms,
+            APOCAL_CHARGE => age >= res.clips[40].clip.duration_ms(),
+            APOCAL_LASER => {
                 if f.hits.isOnEvent(now) {
                     self.history.reset_for_attack();
                 }
                 age >= f.laser_ms
             }
-            6 => self.animation.as_ref().is_some_and(|clock| IsEnd(clock)),
+            APOCAL_END => self.animation.as_ref().is_some_and(|clock| IsEnd(clock)),
             _ => false,
         };
         if done && self.native_controls() {
-            if state == 6 {
+            if state == APOCAL_END {
                 self.destroy()?;
             } else {
                 self.request_action(ActionTarget::Custom(usize::from(state - 1)), now)?;

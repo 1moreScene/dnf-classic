@@ -1,8 +1,9 @@
 //! 6E2E2F 的第二次投掷。频道没有单独的复投标记，按 4EF0DC 的报告和服务器已知的学习、穿戴资料校验。
+use dnf_game::character::state::CastingStyle;
 use super::*;
 use dnf_game::{
     character::{attributes::CharacterAttributes, equipment::EquipmentBonuses},
-    jobs::fighter::DOUBLE_THROW,
+    jobs::constants::{fighter::DOUBLE_THROW, job},
     skill::{CNRDSkill, SkillOwner, learning},
 };
 use dnf_pvf::{Archive, equipment::ThrowItem};
@@ -28,11 +29,11 @@ impl DoubleThrow {
         if learned == 0 {
             return Ok(None);
         }
-        let skill = CNRDSkill::new(DOUBLE_THROW, learning::load(a, 1, DOUBLE_THROW as u8)?);
+        let skill = CNRDSkill::new(DOUBLE_THROW, learning::load(a, job::FIGHTER as u8, DOUBLE_THROW as u8)?);
         if i32::from(learned) > learning::teacher_limit(&skill.data, growth).unwrap_or_default() {
             return Ok(None);
         }
-        let (skills, mut modifier) = crate::dungeon::equipped_skills(1, equipment, [(skill, learned)]);
+        let (skills, mut modifier) = crate::dungeon::equipped_skills(job::FIGHTER as u8, equipment, [(skill, learned)]);
         let s = &skills.skills[&DOUBLE_THROW];
         let duration = dnf_game::global::skill::GetLevelData(s, 0, s.level, Some(&mut modifier));
         if duration <= 0 {
@@ -66,7 +67,7 @@ impl DoubleThrow {
 
     /// 6F65F1 只允许手抛样式。普通消耗品、放置物品和技能均不取得第二次确认。
     pub(super) fn permits(&self, item: Option<&ThrowItem>, now: Instant) -> bool {
-        now >= self.start && now < self.end && item.is_some_and(|item| item.style == 1)
+        now >= self.start && now < self.end && item.is_some_and(|item| CastingStyle::from_native(item.style) == CastingStyle::Throw)
     }
 }
 
@@ -76,7 +77,7 @@ impl Session {
         let (Some(row), Some(data)) = (&self.selected, &self.loading_data) else {
             return Ok(());
         };
-        if row.character.job != 1 || !store.leases.contains(&row.id) {
+        if i32::from(row.character.job) != job::FIGHTER || !store.leases.contains(&row.id) {
             return Ok(());
         }
         let Some(level) = data.skill_info.as_ref().and_then(|i| {
@@ -112,7 +113,7 @@ impl Session {
         let equipment = store.equipment_rules.collect(
             &store.archive,
             &store.equipment,
-            1,
+            row.character.job,
             &details.equipment,
         )?;
         let mut stats = CharacterAttributes::from_level(

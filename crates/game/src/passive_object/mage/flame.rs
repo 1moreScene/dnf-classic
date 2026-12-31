@@ -42,7 +42,7 @@ impl PassiveObject {
         data: &[u8],
     ) -> Result<()> {
         ensure!(data.is_empty(), "unexpected FlameStrike data");
-        let skill = GetSkill(&source.skills, 57)
+        let skill = GetSkill(&source.skills, crate::jobs::constants::mage::FLAME_STRIKE)
             .filter(|s| s.level > 0)
             .context("FlameStrike not learned")?;
         let range = GetLevelData(skill, 1, skill.level, Some(modifier)) as u16;

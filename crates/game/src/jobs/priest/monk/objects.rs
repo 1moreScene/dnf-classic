@@ -1,4 +1,5 @@
 //! 75BAD0、7649CD、75EEAD。破碎之锤跟随实际受体落地，圣拳锤击固定在出拳者前方。
+use crate::jobs::constants::priest as skill_id;
 use crate::global::animation::{GetCustomAni, SetfRotateAngle};
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::object::{GetDirection, GetYPos, IsMyControlObject};
@@ -102,7 +103,7 @@ impl Objects {
             rgb_ms: 100,
             colors: [[255, 108, 0, 255]; 2],
         });
-        w.effects.push(self.weave[(id - 2) as usize].CreateDrawOnlyObject(
+        w.effects.push(self.weave[(id - skill_id::DUCKING) as usize].CreateDrawOnlyObject(
             r.resources.now_ms,
             r.position(),
             GetDirection(&r.resources) == Direction::Right,
@@ -155,7 +156,7 @@ impl Objects {
         if !IsMyControlObject(r) {
             return Ok(());
         }
-        let index = if id == 33 { CHOPPING_HAMMER } else { DIVINE_CRUSH };
+        let index = if id == skill_id::CHOPPING_HAMMER { CHOPPING_HAMMER } else { DIVINE_CRUSH };
         let parameter = GetPower(&r.skills.skills[&id], 1, Some(m));
         self.spawn(
             w,
@@ -225,7 +226,7 @@ impl Monk {
         height: i32,
         now: i32,
     ) {
-        if self.skill == 33 {
+        if self.skill == skill_id::CHOPPING_HAMMER {
             self.objects.landing.contact(target, landed, height, now);
         }
     }
@@ -257,7 +258,7 @@ impl Monk {
         position: [i32; 3],
     ) -> Result<()> {
         // 75EDAE…75EEAA 第一拳仅牵引 Y 较大者，第二拳仅牵引 Y 较小者，终点取命中时的世界坐标。
-        if self.skill == 75 {
+        if self.skill == skill_id::HEAVENLY_COMBINATION {
             let y = GetYPos(r);
             if self.hit == 0 && position[1] > y || self.hit == 1 && position[1] < y {
                 crate::global::motion::AtrractionForce(
@@ -281,7 +282,7 @@ impl Monk {
         at: [i32; 3],
         bounds: CollisionBox,
     ) -> Result<()> {
-        if self.skill == 4 && self.phase == 0 {
+        if self.skill == skill_id::HURRICANE_ROLL && self.phase == START {
             let right = self.objects.visual_sample(r.resources.now_ms) % 2 != 0;
             let mut pos = bounds.center();
             pos[1] = at[1];
@@ -310,22 +311,22 @@ impl Monk {
         bounds: CollisionBox,
     ) -> Result<()> {
         let i = match self.skill {
-            56 => 0,
-            58 => 1,
-            31 => 2,
+            skill_id::DUCKING_STRAIGHT => 0,
+            skill_id::DUCKING_UPPER => 1,
+            skill_id::GORGEOUS_COMBINATION => 2,
             _ => return Ok(()),
         };
         let mut v = Values {
             skills: &r.skills,
             modifier: m,
         };
-        if !v.learned(16, i) {
+        if !v.learned(skill_id::CORKSCREW_MASTERY, i) {
             return Ok(());
         }
-        let count = usize::try_from(v.data(16, 3 + i))?;
-        let pct = i16::try_from(v.value(16, i) - 100)?;
-        let delay = u16::try_from(v.data(16, 6))?;
-        let react = v.data(16, 7) == 1;
+        let count = usize::try_from(v.data(skill_id::CORKSCREW_MASTERY, 3 + i))?;
+        let pct = i16::try_from(v.value(skill_id::CORKSCREW_MASTERY, i) - 100)?;
+        let delay = u16::try_from(v.data(skill_id::CORKSCREW_MASTERY, 6))?;
+        let react = v.data(skill_id::CORKSCREW_MASTERY, 7) == 1;
         let mut pos = bounds.center();
         // 75F25C…75F3A6 的 AD8EB0 逐帧累加角度，俯冲翔拳额外转直角。
         let me = r.position();
@@ -370,8 +371,8 @@ impl Monk {
         now: i32,
     ) -> Result<Option<bool>> {
         let id = match p.index {
-            CHOPPING_HAMMER => 33,
-            DIVINE_CRUSH => 76,
+            CHOPPING_HAMMER => skill_id::CHOPPING_HAMMER,
+            DIVINE_CRUSH => skill_id::DIVINE_CRUSH,
             _ => return Ok(None),
         };
         if N != 0
@@ -379,10 +380,10 @@ impl Monk {
             || r.hp.dead
             || p.owner != r.network_identity
             || p.direction != ObjectDirection::Neutral
-            || (if id == 33 {
+            || (if id == skill_id::CHOPPING_HAMMER {
                 !self.objects.landing.pending(now)
             } else {
-                self.skill != 76 || self.objects.crush_sent
+                self.skill != skill_id::DIVINE_CRUSH || self.objects.crush_sent
             })
             || !GetSkill(&r.skills, id)
                 .is_some_and(|s| s.level > 0 && GetPower(s, 1, Some(m)) == p.parameter)
@@ -403,7 +404,7 @@ impl Monk {
             now,
             false,
         )?;
-        if id == 33 {
+        if id == skill_id::CHOPPING_HAMMER {
             self.objects.landing = Default::default();
         } else {
             self.objects.crush_sent = true;

@@ -32,7 +32,7 @@ pub(super) fn poles(
     now: i32,
     stage: u8,
 ) -> Result<()> {
-    if stage > 0 {
+    if stage > GAUGE_EMPTY {
         stack.retain(|a| !d.poles[4].owns(&a.clock));
     }
     for (x, y) in [(290, -30), (200, 45), (100, -30), (10, 45)] {
@@ -44,13 +44,13 @@ pub(super) fn poles(
             stack.push(a);
             Ok(())
         };
-        if stage == 0 {
+        if stage == GAUGE_EMPTY {
             add(0, 0, 0, false)?;
         } else {
             let dy = 8 - i32::from(stage) * 8;
             add(usize::from(stage), 1, dy, true)?;
             add(4, 2, dy, false)?;
-            if stage == 3 {
+            if stage == GAUGE_FULL {
                 add(5, 3, 0, false)?;
             }
         }

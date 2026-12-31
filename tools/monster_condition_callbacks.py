@@ -1,10 +1,23 @@
 """在隔离映像上读取 500DD0 的条件回调对选敌参数、攻击开关和概率的操作。"""
 from collections import defaultdict
 import json
+import re
 import struct
 from unicorn import UC_HOOK_CODE
 from unicorn.x86_const import UC_X86_REG_ECX, UC_X86_REG_EIP, UC_X86_REG_ESP
 from reference_game_windows_exe import OriginalGameWindows, ROOT
+
+
+def active_statuses():
+    """读取 FECD90 顺序的 Rust 枚举名称，防止重新生成选敌条件时写回裸槽号。"""
+    path = ROOT / 'crates/pvf/src/active_status.rs'
+    names = re.findall(r'^\s+(\w+) => \("[^"]+", \d+\),', path.read_text(), re.MULTILINE)
+    assert len(names) == len(set(names)) == 18
+    return names
+
+
+STATUS_NAMES = active_statuses()
+
 
 class Conditions(OriginalGameWindows):
     """对象管理器、属性刷新、声音和附加创建与选敌分开，保留条件分支及攻击表槽偏移。"""
@@ -72,7 +85,7 @@ def operations(machine, entry, hp, allies):
     assert (ops,switches)==(ops2,switches2)
     fields = [(0x2575,'Speed'), (0x258d,'Appendage'), (0x258e,'Downed')]
     fields += [(0x2576+i, f'Element({i}, ') for i in range(4)]
-    fields += [(0x257a+i, f'Status({i}, ') for i in range(18)]
+    fields += [(0x257a+i, f'Status({i}, ') for i in range(len(STATUS_NAMES))]
     fields += [(0x2594+i*4, f'Extreme({i}, ') for i in range(3)]
     fields += [(0x25a0+i*4, f'Primary({i}, ') for i in range(4)]
     result = []
@@ -128,7 +141,7 @@ def generate(report):
             size=(len(doc.get('[attack kind]', [[]])[-1])+11)//12
             groups[offset,entry,size].append(int(i))
     out=['//! tools/monster_condition_callbacks.py 根据原版 500DD0 的前后回调生成。',
-         'use super::Change::{self, *};','']
+         'use super::Change::{self, *};', 'use super::ActiveStatus;', '']
     evidence=[]
     for offset,fn in [(0x6e0,'leave'),(0x6e4,'enter')]:
         mapping=defaultdict(list)
@@ -160,7 +173,11 @@ def generate(report):
                 evidence.append((f'+{offset:X}',f'{entry:X}',choices,pattern,code))
             out+=['            _ => &[],','        },']
         out+=['        _ => &[],','    }','}','']
-    return '\n'.join(out),table(('槽','原版回调','MOB','生命与队伍条件差值','选敌及攻击表操作'),evidence)
+    # 证据表保留 EXE 的原槽号。只将写入 Rust 的部分转换为具名变体。
+    code = '\n'.join(out)
+    for i, name in enumerate(STATUS_NAMES):
+        code = code.replace(f'Status({i}, ', f'Status(ActiveStatus::{name}, ')
+    return code,table(('槽','原版回调','MOB','生命与队伍条件差值','选敌及攻击表操作'),evidence)
 
 
 def main():

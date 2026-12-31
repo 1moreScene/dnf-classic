@@ -1,4 +1,11 @@
 //! CNPriest 的驱魔师被动。斗志进度、有效附加与网络通知各自有独立的生命周期。
+
+const FINAL_SWING: usize = 2;
+
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::priest as skill_id;
+use crate::jobs::constants::priest::SCYTHE_MASTERY;
+
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::attack::SetCustomDamageType;
 use crate::global::motion::GetOppositeDirection;
@@ -7,7 +14,7 @@ use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkil
 use crate::jobs::{common::CountedGauge, player::PlayerCharacter};
 use dnf_protocol::peer::SkillEffectPacket;
 
-const AURA: i32 = 89;
+use crate::jobs::constants::priest::RADIATE_FIGHTING_AURA as AURA;
 const FULL: i32 = 100; // 757133、7573C4 的表盘上限，不是技能等级列。
 
 /// 75E7A2 初始化的角色状态，随 CommonSkills 在新副本清空，过门保留。
@@ -94,7 +101,7 @@ impl FightingAura {
         if r.common_skills.effect_clock(AURA, now).is_some() {
             return false;
         }
-        let changes = [0, 1]
+        let changes = [stat::STRENGTH, stat::INTELLIGENCE]
             .into_iter()
             .map(|kind| {
                 crate::global::status::CreateChangeStatus(
@@ -129,7 +136,7 @@ impl FightingAura {
     /// 读取当前表盘与附加时钟，两者保留各自的生命周期。
     fn gauge(r: &CharacterRuntime) -> CountedGauge {
         CountedGauge {
-            slot: i32::from(GetSkillLevel(&r.skills, 87) > 0),
+            slot: i32::from(GetSkillLevel(&r.skills, crate::jobs::priest::monk::awakening::DRY_OUT) > 0),
             icon: 0x1a,
             elapsed: FULL - r.common_skills.fighting_aura.progress as i32,
             duration: FULL,
@@ -159,7 +166,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
-const FORCE: i32 = 67;
+use crate::jobs::constants::priest::FORCE;
 
 /// 76C74C 先查意念驱动离手，再查驱魔震慑的有效等级。
 pub(in crate::jobs) fn force_active(r: &CharacterRuntime) -> bool {
@@ -199,7 +206,7 @@ impl Masteries {
 
     /// 75B1F7、75B5FD 从 CHR 两张独立表解析入口，重装技能时复用已有句柄。
     pub(in crate::jobs) fn load(&mut self, a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
-        for (i, (skill, index)) in [(82, SCYTHE), (83, AXE)].into_iter().enumerate() {
+        for (i, (skill, index)) in [(skill_id::SCYTHE_MASTERY, SCYTHE), (skill_id::BATTLE_AXE_MASTERY, AXE)].into_iter().enumerate() {
             if self.hits[i].is_none() && r.skills.skills.contains_key(&skill) {
                 self.hits[i] = Some(MasteryHit::load(a, index)?);
             }
@@ -231,7 +238,7 @@ impl Masteries {
             r.common_skills.priest_attack_skill = None;
         } else if GetState(&r.action) != CharacterState::NormalAttack {
             r.common_skills.priest_attack_skill =
-                request.arguments.get(1).copied().filter(|&v| v != -1);
+                request.arguments.get(1).copied().filter(|&v| v != crate::skill::NO_ATTACK_SKILL);
         }
         Ok(())
     }
@@ -245,7 +252,7 @@ impl Masteries {
         if e.state != CharacterState::NormalAttack || !force_active(r) {
             return Ok(());
         }
-        let Some(&i @ 0..=2) = e.arguments.first() else {
+        let Some(&i) = e.arguments.first().filter(|&&i| (0..=FINAL_SWING as i32).contains(&i)) else {
             anyhow::bail!("驱魔震慑普攻段号无效")
         };
         let attacks = self.attacks.context("未读取驱魔震慑攻击资料")?;
@@ -268,7 +275,7 @@ impl Masteries {
         };
         r.resources.attack_motion = None;
         r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
-        if i == 2 {
+        if i == FINAL_SWING {
             r.resources.play("PR_WEAPONATK_FIN");
         }
         let skill = &r.skills.skills[&FORCE];
@@ -433,8 +440,8 @@ impl Masteries {
     /// 75F505、75B29A 分别只查战斧接触或镰刀暴击。武器以 +644 当前子类型为准。
     fn weapon_mastery_skill(weapon: WeaponSubType, index: u16) -> Option<(i32, usize)> {
         match (weapon, index) {
-            (WeaponSubType::Priest(PriestWeapon::Scythe), SCYTHE) => Some((82, 0)),
-            (WeaponSubType::Priest(PriestWeapon::BattleAxe), AXE) => Some((83, 1)),
+            (WeaponSubType::Priest(PriestWeapon::Scythe), SCYTHE) => Some((skill_id::SCYTHE_MASTERY, 0)),
+            (WeaponSubType::Priest(PriestWeapon::BattleAxe), AXE) => Some((skill_id::BATTLE_AXE_MASTERY, 1)),
             _ => None,
         }
     }
@@ -449,7 +456,7 @@ impl Masteries {
         let s = &r.skills.skills[&id];
         let key = crate::global::network::GetObjectId(target);
         let mut data = key.to_le_bytes().to_vec();
-        if id == 82 {
+        if id == skill_id::SCYTHE_MASTERY {
             data.extend((GetLevelData(s, 3, s.level, Some(m)) as u16).to_le_bytes());
             for i in [4, 5] {
                 data.extend(GetLevelData(s, i, s.level, Some(m)).to_le_bytes());
@@ -470,7 +477,7 @@ impl Masteries {
     ) {
         if IsMyControlObject(r)
             && Self::weapon_mastery_skill(weapon, SCYTHE).is_some()
-            && GetSkillLevel(&r.skills, 82) > 0
+            && GetSkillLevel(&r.skills, SCYTHE_MASTERY) > 0
             && r.resources.motions.attack.weapon_damage_apply
             && r.resources.motions.attack.hit_attack_type == 1
         {
@@ -603,7 +610,7 @@ impl PlayerCharacter {
     pub(in crate::jobs) fn advance_priest_attack(&mut self) -> Result<()> {
         let r = &mut self.runtime;
         let m = &mut self.priest_actions.exorcist_mastery;
-        if m.stage == Some(2)
+        if m.stage == Some(FINAL_SWING)
             && !m.struck
             && GetState(&r.action) == CharacterState::NormalAttack
             && crate::global::state::GetPauseType(&r.movement) != PauseKind::Full

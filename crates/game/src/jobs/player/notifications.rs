@@ -11,18 +11,18 @@ impl PlayerCharacter {
 
     /// 原 5C37C0 的两字节法师通知在本机消费后交给公共对等发布器。
     pub(crate) fn take_mage_effects(&mut self)->Vec<dnf_protocol::peer::SkillEffectPacket<2>> {
-        self.mage.as_mut().map_or_else(Vec::new,|m|std::mem::take(&mut m.pierce.notifications))
+        self.profession.mage_mut().map_or_else(Vec::new,|m|std::mem::take(&mut m.pierce.notifications))
     }
 
     /// 73A11B 的暗影斗篷通知包含被拘束者的网络号和对象号。
     pub fn receive_mantle(&mut self,p:dnf_protocol::peer::SkillEffectPacket<4>)->Result<bool> {
-        let Some(mage)=&mut self.mage else{return Ok(false)};
+        let Some(mage)=self.profession.mage_mut() else{return Ok(false)};
         mage.broom.receive(&mut self.runtime,self.weapon,&mut self.skill_environment.modifier,&mut self.effects,&mut self.objects,p)
     }
 
     /// 945D8B 经 CNMage+2B0 读取原 WORD，不将二字节速度误解析成其他职业的一字节模式。
     pub fn receive_mage_effect(&mut self,p:dnf_protocol::peer::SkillEffectPacket<2>)->Result<bool> {
-        let Some(mage)=&mut self.mage else{return Ok(false)};
+        let Some(mage)=self.profession.mage_mut() else{return Ok(false)};
         mage.receive_word_skill_effect(
             &mut self.runtime, self.weapon, &mut self.skill_environment.modifier,
             &mut self.effects, &mut self.objects, p,
@@ -105,9 +105,9 @@ impl PlayerCharacter {
     /// 945D8B 空载荷交给实际受体职业。不同职业共享的技能号不能互相解释。
     pub fn receive_empty_skill_effect(&mut self, p: dnf_protocol::peer::SkillEffectPacket<0>) -> Result<bool> {
         match self.profession {
-            Profession::Basic(BasicJob::Gunner | BasicJob::AtGunner) => self.receive_gunner_effect(p),
-            Profession::Basic(BasicJob::Fighter) => self.receive_fighter_effect(p),
-            Profession::Basic(BasicJob::Priest) => Ok(self.receive_fighting_aura(p)),
+            Profession::Gunner(_) | Profession::AtGunner(_) => self.receive_gunner_effect(p),
+            Profession::Fighter(_) => self.receive_fighter_effect(p),
+            Profession::Priest => Ok(self.receive_fighting_aura(p)),
             _ => Ok(false),
         }
     }
@@ -115,8 +115,8 @@ impl PlayerCharacter {
     /// 两字节的调整速度等通知有独立的接收条件。不能将相同编号的空通知送入此处。
     pub fn receive_word_skill_effect(&mut self, p: dnf_protocol::peer::SkillEffectPacket<2>) -> Result<bool> {
         match self.profession {
-            Profession::Basic(BasicJob::Fighter) => self.receive_fighter_speed(p),
-            Profession::Basic(BasicJob::Mage) => self.receive_mage_effect(p),
+            Profession::Fighter(_) => self.receive_fighter_speed(p),
+            Profession::Mage(_) => self.receive_mage_effect(p),
             _ => Ok(false),
         }
     }
@@ -126,19 +126,17 @@ impl PlayerCharacter {
         &mut self,
         p: dnf_protocol::peer::SkillEffectPacket<1>,
     ) -> Result<bool> {
-        match self.profession {
-            Profession::Basic(job) if job.gunner() => return self.gunner_actions.onChangeSkillEffect_Gunner(
-                &mut self.runtime, &mut self.effects, job, p,
-            ),
-            Profession::Basic(BasicJob::Mage) => {
-                let Some(mage) = &mut self.mage else { return Ok(false) };
+        if let Some(job) = self.profession.gunner_job() {
+            return self.gunner_actions.onChangeSkillEffect_Gunner(&mut self.runtime, &mut self.effects, job, p);
+        }
+        match &mut self.profession {
+            Profession::Mage(mage) => {
                 return mage.onChangeSkillEffect_Mage(
                     &mut self.runtime, self.weapon, &mut self.skill_environment.modifier,
                     &mut self.effects, &mut self.objects, p,
                 );
             }
-            Profession::Basic(BasicJob::Fighter) => {
-                let Some(f) = &mut self.fighter else { return Ok(false) };
+            Profession::Fighter(f) => {
                 return f.flower.receive_nen_shield(&mut self.runtime, &mut self.skill_environment.modifier,
                     &mut self.effects, &mut self.objects, p);
             }
@@ -170,11 +168,11 @@ impl PlayerCharacter {
             || self.objects.instances.iter().any(|o|o.peer_id==Some(p.identity)) {
             return Ok(false);
         }
-        if matches!(self.profession, Profession::Basic(job) if job.gunner()) {
+        if self.profession.gunner_job().is_some() {
             return self.gunner_actions.receive_stationary(&mut self.runtime, &mut self.objects,
                 &mut self.effects, &mut self.skill_environment.modifier, p, now, self.particles.quality);
         }
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             return f.receive_skill_object(&self.runtime, &mut self.objects, &mut self.skill_environment.modifier, p);
         }
         self.priest_actions.receive_stationary(
@@ -199,7 +197,7 @@ impl PlayerCharacter {
 
     /// 944F0D 的法师完整 PTL 入口保留变速、重力与角度，不经直线投射物缩减编码。
     pub fn receive_mage_moving(&mut self,p:dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,seat:u8,_now:i32)->Result<bool> {
-        let Some(mage)=&self.mage else{return Ok(false)};
+        let Some(mage)=self.profession.mage() else{return Ok(false)};
         mage.receive_moving(&self.runtime, &mut self.objects, &mut self.skill_environment.modifier,
             p, seat, self.particles.quality)
     }
@@ -209,13 +207,13 @@ impl PlayerCharacter {
         &self, packet: &dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,
     ) -> Result<Option<crate::passive_object::reflection::ProjectileSnapshot>> {
         if let Some(shot) = self.objects.light_motion(packet) { return Ok(Some(shot)); }
-        let Some(mage) = &self.mage else {return Ok(None)};
+        let Some(mage) = self.profession.mage() else {return Ok(None)};
         mage.spells.copied_light(&self.runtime, &self.skill_environment.modifier, packet)
     }
 
     /// 27 号施法先接收预警，带缩放选项的真实后继必须匹配这份声明。
     pub fn receive_mage_warning(&mut self,p:dnf_protocol::peer::StationaryObjectPacket<129>,seat:u8,_now:i32)->Result<bool> {
-        let Some(mage)=&self.mage else{return Ok(false)};
+        let Some(mage)=self.profession.mage() else{return Ok(false)};
         mage.spells.receive_warning(&self.runtime,&mut self.objects,p,seat)
     }
 
@@ -260,19 +258,19 @@ impl PlayerCharacter {
 
     /// 94500B 按原类固定宽度读取强化星弹，概率档位不能在接收端再次抽样。
     pub fn receive_mage_stationary<const N:usize>(&mut self,p:dnf_protocol::peer::StationaryObjectPacket<N>,seat:u8,_now:i32)->Result<bool> {
-        crate::jobs::mage::native::Mage::receive_stationary(self.mage.as_mut(), &self.runtime,
+        crate::jobs::mage::native::Mage::receive_stationary(self.profession.mage_mut(), &self.runtime,
             &mut self.objects, &mut self.skill_environment.modifier, p, seat)
     }
 
     /// 752A02 的普通和大成功各有固定前缀宽度，错误长度不进入对象工厂。
     pub fn receive_mage_stationary_body(&mut self,body:&[u8],seat:u8,now:i32)->Result<bool> {
-        crate::jobs::mage::native::Mage::receive_stationary_body(self.mage.as_mut(), &self.runtime,
+        crate::jobs::mage::native::Mage::receive_stationary_body(self.profession.mage_mut(), &self.runtime,
             &mut self.objects, &mut self.skill_environment.modifier, body, seat, now)
     }
 
     /// 技能效果通知 1A 只启动走射的延时发射，不创建接收端本地弹体。
     pub fn receive_walk_shoot(&mut self,p:dnf_protocol::peer::SkillEffectPacket<0>)->bool {
-        let (Some(rapid),Some(gun))=(&mut self.gunner_actions.ranger_rapid,&self.gunner) else{return false};
+        let (Some(rapid),Some(gun))=(&mut self.gunner_actions.ranger_rapid,self.profession.gunner()) else{return false};
         rapid.receive_effect(&self.runtime,gun,&mut self.skill_environment.modifier,p)
     }
 
@@ -292,7 +290,7 @@ impl PlayerCharacter {
         map: &crate::world::CNRDMap,
         p: &dnf_protocol::peer::PassiveObjectPacket,
     ) -> Result<bool> {
-        let Some(gun) = &self.gunner else { return Ok(false) };
+        let Some(gun) = self.profession.gunner() else { return Ok(false) };
         self.gunner_actions.permits_area_emission(
             &self.runtime, &mut self.skill_environment.modifier, gun, map, p,
         )
@@ -303,9 +301,9 @@ impl PlayerCharacter {
         use crate::passive_object::ObjectFactory;
         let Some(p) = self.gunner_actions.receive_projectile(
             &mut self.runtime, &mut self.objects, &mut self.skill_environment.modifier,
-            self.gunner.as_ref(), p,
+            self.profession.gunner(), p,
         )? else { return Ok(()) };
-        self.mage.as_ref().map(|m| &m.missile)
+        self.profession.mage().map(|m| &m.missile)
             .filter(|f| f.supports(p.index))
             .context("unexpected passive object")?
             .receive(
@@ -362,7 +360,7 @@ impl PlayerCharacter {
                 crate::jobs::swordman::buff::cool_time(
                     &self.runtime, &mut self.skill_environment, index, i32::from(notification.level),
                 )?
-            } else if self.mage.is_some() {
+            } else if self.profession.mage().is_some() {
                 crate::jobs::mage::buffs::cool_time(&self.runtime,&mut self.skill_environment,index,i32::from(notification.level))?
             } else {None};
             self.runtime.skills.start_cool_time(
@@ -389,10 +387,10 @@ impl PlayerCharacter {
                 .context("received skill instance missing")?
                 .command_advantage = false;
         }
-        if let Some(mage)=&mut self.mage {
+        if let Some(mage)=self.profession.mage_mut() {
             mage.buffs.used(&mut self.runtime,&mut self.skill_environment,&mut self.effects,index)?;
         }
-        if let Some(fighter) = &mut self.fighter {
+        if let Some(fighter) = self.profession.fighter_mut() {
             fighter.status.used(&mut self.runtime, &mut self.skill_environment, &mut self.effects, index, kind)?;
         }
         self.gunner_actions.observe_skill(index, &self.runtime, &mut self.skill_environment.modifier)?;

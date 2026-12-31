@@ -1,4 +1,5 @@
 //! 759F78、75A1EF、769625 的三条潜龙分支。只从 1Ah 或后续 05h 参数决定释放强度。
+use crate::jobs::constants::priest as skill_id;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCustomDamageType};
 use crate::global::object::{GetState, IsMyControlObject};
@@ -48,7 +49,7 @@ impl Dragon {
 
     /// 只有学过潜龙才把空斩打和巨旋风的按钮显示为可持续按住。
     pub(super) fn hold(&self, r: &CharacterRuntime, id: i32) -> Option<SkillHold> {
-        if !matches!(id, 1 | 50) || !learned(r, 66) {
+        if !matches!(id, skill_id::ANTIAIR_UPPER | skill_id::THROW_WEAPON_SKILL) || !learned(r, skill_id::LATENT_DRAGON) {
             return None;
         }
         if self.source == id && self.result.is_none() {
@@ -66,12 +67,12 @@ impl Dragon {
         id: i32,
     ) -> Result<()> {
         let col = match id {
-            66 => 0,
-            1 => 4,
-            50 => 10,
+            skill_id::LATENT_DRAGON => 0,
+            skill_id::ANTIAIR_UPPER => 4,
+            skill_id::THROW_WEAPON_SKILL => 10,
             _ => anyhow::bail!("invalid charge skill"),
         };
-        self.limit = GetIntData(&r.skills.skills[&66], col, Some(&mut env.modifier));
+        self.limit = GetIntData(&r.skills.skills[&super::LATENT_DRAGON], col, Some(&mut env.modifier));
         ChargeTime::fixed(self.limit)?;
         self.source = id;
         self.result = None;
@@ -105,7 +106,7 @@ impl Dragon {
             return None;
         }
         let elapsed = self.elapsed(r);
-        let grace = GetIntData(&r.skills.skills[&66], 15, Some(&mut env.modifier));
+        let grace = GetIntData(&r.skills.skills[&super::LATENT_DRAGON], 15, Some(&mut env.modifier));
         if elapsed >= self.limit && !self.full {
             self.full = true;
             r.resources.play("JAM_GET_02");
@@ -120,7 +121,7 @@ impl Dragon {
 impl Exorcist {
     /// 761ECA 在普攻末击的命中帧使用 1A 确认的满蓄标志，声音与冲击波共用。
     pub(in crate::jobs) fn normal_full(&self) -> bool {
-        self.dragon.source == 66 && self.dragon.result == Some(100)
+        self.dragon.source == skill_id::LATENT_DRAGON && self.dragon.result == Some(100)
     }
     /// 761056、761162 在相应动作中只消费一次蓄力百分比，恢复至下一帧后才允许命中。
     pub(super) fn resolve_charge(
@@ -131,15 +132,15 @@ impl Exorcist {
         pct: i32,
     ) -> Result<bool> {
         let valid = match id {
-            1 => GetState(&r.action) == state(State::AntiairUpper),
-            66 => {
+            skill_id::ANTIAIR_UPPER => GetState(&r.action) == state(State::AntiairUpper),
+            skill_id::LATENT_DRAGON => {
                 GetState(&r.action) == CharacterState::NormalAttack
                     && r.action.getAttackIndex() == 2
                     && super::super::exorcist_mastery::force_active(r)
             }
             _ => false,
         };
-        if !valid || !learned(r, 66) || !(0..=100).contains(&pct) || self.dragon.result.is_some() {
+        if !valid || !learned(r, skill_id::LATENT_DRAGON) || !(0..=100).contains(&pct) || self.dragon.result.is_some() {
             return Ok(false);
         }
         if self.dragon.source == 0 {
@@ -149,15 +150,15 @@ impl Exorcist {
             return Ok(false);
         }
         let now = r.resources.now_ms;
-        let s = &r.skills.skills[&66];
-        let bonus = GetIntData(s, if id == 1 { 5 } else { 1 }, Some(&mut env.modifier));
+        let s = &r.skills.skills[&super::LATENT_DRAGON];
+        let bonus = GetIntData(s, if id == skill_id::ANTIAIR_UPPER { 5 } else { 1 }, Some(&mut env.modifier));
         let motions = &mut r.resources.motions;
-        motions.seek_frame(if id == 1 { 2 } else { 1 }, now)?;
+        motions.seek_frame(if id == skill_id::ANTIAIR_UPPER { 2 } else { 1 }, now)?;
         motions.set_paused(false, now)?;
         let attack = &mut motions.attack;
         attack.damage_bonus =
             (100 + GetCurrentAttackBonusRate(attack)) * mix(100, 100 + bonus, pct, 100) / 100 - 100;
-        if id == 1 {
+        if id == skill_id::ANTIAIR_UPPER {
             attack.lift_up += mix(0, GetIntData(s, 6, Some(&mut env.modifier)), pct, 100);
         } else if pct == 100 {
             self.dragon.armor(r, true)?;
@@ -175,16 +176,16 @@ impl Exorcist {
         held: &BTreeSet<i32>,
         weapon: PriestWeapon,
     ) -> Result<()> {
-        if !learned(r, 66) {
+        if !learned(r, skill_id::LATENT_DRAGON) {
             return Ok(());
         }
         let id = if GetState(&r.action) == state(State::AntiairUpper) {
-            1
+            skill_id::ANTIAIR_UPPER
         } else if GetState(&r.action) == CharacterState::NormalAttack
             && r.action.getAttackIndex() == 2
             && super::super::exorcist_mastery::force_active(r)
         {
-            66
+            skill_id::LATENT_DRAGON
         } else {
             return Ok(());
         };
@@ -194,19 +195,19 @@ impl Exorcist {
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        let frame = i32::from(id == 1);
+        let frame = i32::from(id == skill_id::ANTIAIR_UPPER);
         if let Some(pct) = self.dragon.result {
             if pct == 100 {
                 if GetCurrentFrameIndex(&body) >= 3 && self.dragon.fired == 0 {
                     self.dragon.fired = 1;
                     if IsMyControlObject(r) {
-                        self.wave(r, env, w, if id == 1 { 24017 } else { 24016 }, weapon)?;
+                        self.wave(r, env, w, if id == skill_id::ANTIAIR_UPPER { 24017 } else { 24016 }, weapon)?;
                     }
-                    if id == 1 {
+                    if id == skill_id::ANTIAIR_UPPER {
                         r.resources.play("AUPPER_SWING_2");
                     }
                 }
-                if id == 1 && GetCurrentFrameIndex(&body) >= 5 && self.dragon.fired == 1 {
+                if id == skill_id::ANTIAIR_UPPER && GetCurrentFrameIndex(&body) >= 5 && self.dragon.fired == 1 {
                     self.dragon.fired = 2;
                     if IsMyControlObject(r) {
                         self.wave(r, env, w, 24018, weapon)?;
@@ -225,7 +226,7 @@ impl Exorcist {
             self.dragon.start = Some(ChargeTime::elapsed(&r.resources));
             r.resources.play("JAM_GET_01");
         }
-        let down = if id == 66 {
+        let down = if id == skill_id::LATENT_DRAGON {
             held.contains(&(LogicalKey::Attack as i32))
         } else {
             self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources)
@@ -245,21 +246,21 @@ impl Exorcist {
         env: &mut PlayerSkillEnvironment,
         args: &[i32],
     ) -> Result<()> {
-        let charged = learned(r, 66);
+        let charged = learned(r, skill_id::LATENT_DRAGON);
         match self.phase {
-            0 => {
+            START => {
                 self.time = 0;
                 if charged {
-                    self.dragon.begin(r, env, 50)?;
+                    self.dragon.begin(r, env, skill_id::THROW_WEAPON_SKILL)?;
                 }
             }
-            1 => {
+            WEAPON_CHARGE => {
                 ensure!(charged, "charge without latent dragon");
                 self.dragon.start = Some(0);
                 r.resources.play("JAM_GET_01");
             }
-            2 | 3 => {
-                self.time = if self.phase == 2 { 100 } else { args[1] };
+            WEAPON_SWEEP | WEAPON_THROW => {
+                self.time = if self.phase == WEAPON_SWEEP { 100 } else { args[1] };
                 ensure!(charged || self.time == 0, "unlearned charge");
                 self.dragon.result = Some(self.time);
                 if self.time == 100 {
@@ -267,16 +268,16 @@ impl Exorcist {
                 }
                 let m = &mut env.modifier;
                 let add = if charged {
-                    GetIntData(&r.skills.skills[&66], 11, Some(m))
+                    GetIntData(&r.skills.skills[&super::LATENT_DRAGON], 11, Some(m))
                 } else {
                     0
                 };
-                let raw = GetAttackBonusRate(&r.skills.skills[&50], 0, Some(m));
+                let raw = GetAttackBonusRate(&r.skills.skills[&crate::jobs::priest::THROW_WEAPON_SKILL], 0, Some(m));
                 SetCurrentAttackBonusRate(
                     &mut r.resources.motions.attack,
                     raw * mix(100, 100 + add, self.time, 100) / 100 - 100,
                 );
-                r.resources.play(if self.phase == 2 {
+                r.resources.play(if self.phase == WEAPON_SWEEP {
                     "WIND_SPIN"
                 } else {
                     "PR_CIRCLE"
@@ -298,7 +299,7 @@ impl Exorcist {
         finished: bool,
     ) -> Result<()> {
         let down = self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources);
-        if self.phase == 3 && frame >= 3 && !self.emitted {
+        if self.phase == WEAPON_THROW && frame >= 3 && !self.emitted {
             self.emitted = true;
             self.projectile(r, env, w)?;
             r.resources.play("WIND_THROW");
@@ -307,20 +308,20 @@ impl Exorcist {
             return Ok(());
         }
         let next = match self.phase {
-            0 if finished => {
-                if learned(r, 66) && down {
-                    vec![1]
+            START if finished => {
+                if learned(r, skill_id::LATENT_DRAGON) && down {
+                    vec![WEAPON_CHARGE]
                 } else {
-                    vec![3, 0]
+                    vec![WEAPON_THROW, 0]
                 }
             }
-            1 => match self.dragon.release(r, env, down) {
-                Some(100) => vec![2],
-                Some(n) => vec![3, n],
+            WEAPON_CHARGE => match self.dragon.release(r, env, down) {
+                Some(100) => vec![WEAPON_SWEEP],
+                Some(n) => vec![WEAPON_THROW, n],
                 None => return Ok(()),
             },
-            2 if finished => vec![3, 100],
-            3 if finished => {
+            WEAPON_SWEEP if finished => vec![WEAPON_THROW, 100],
+            WEAPON_THROW if finished => {
                 stand(r);
                 return Ok(());
             }

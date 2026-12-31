@@ -1,4 +1,5 @@
 //! 86F590、86FC70 的原生范围附加。声明和时钟分开，属性不借用本机角色的装备。
+use dnf_pvf::equipment::change_status as stat;
 use super::*;
 use crate::character::{equipment_effects::AuraActor, native_aura::CNAuraChangeStatusMaster};
 use dnf_pvf::equipment::ChangeStatus;
@@ -27,12 +28,12 @@ impl Parameters {
         let (radius, change) = match id {
             1050 | 61425 => (300,None),
             1051 | 61426 => (300, Some(crate::global::status::CreateChangeStatus(
-                10,
+                stat::ATTACK_SPEED,
                 true,
                 doc.field("[int data]")?.integer(0)? as f32,
             ))),
             1052 | 61427 => (doc.field("[int data]")?.integer(7)?, Some(crate::global::status::CreateChangeStatus(
-                29,
+                stat::MP_REGEN,
                 false,
                 -100.,
             ))),

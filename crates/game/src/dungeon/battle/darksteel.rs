@@ -1,4 +1,5 @@
 //! CNDarkSteel 8710E0/871C40的连续波、空中阶段、钢片与云；普通物理和15沿公共来源接口。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{
     CreateAnimation, GetAnimationFrameIndex, ProcAnimation, SetAnimationCurrentTimeByFrame,
 };
@@ -153,7 +154,7 @@ impl Battle {
             if let Some((target,started))=m.darksteel.weight_target.take() {
                 let params=m.data.darksteel.as_ref().unwrap();
                 self.draw_changes.install(CLASS,crate::action::Key::Monster(m.identity()),target,10000,
-                    [11,8].map(|kind|crate::global::status::CreateChangeStatus(kind, true, -70.)).into(),&params.weight,started)?;
+                    [stat::MOVE_SPEED,stat::JUMP_POWER].map(|kind|crate::global::status::CreateChangeStatus(kind, true, -70.)).into(),&params.weight,started)?;
             }
         }
         let scene=std::iter::once(&*player).chain(others.iter().copied()).filter_map(|p|

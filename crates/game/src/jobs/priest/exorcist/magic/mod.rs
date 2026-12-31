@@ -1,5 +1,13 @@
 //! CNPriest 75CCD0、766022、7678DB、76A8F8、778303。角色施法与定点对象共用有效等级。
-use crate::global::skill::GetSkillLevel;
+use dnf_pvf::equipment::change_status as stat;
+const CUT_CHARGE: i32 = 0;
+const CUT_SLASH: i32 = 1;
+
+const DRAGON_RISE: i32 = 0;
+const DRAGON_CAST: i32 = 1;
+const DRAGON_FINISH: i32 = 2;
+
+use crate::jobs::constants::priest as skill_id;
 use crate::global::animation::{
     GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
     IsEnd, ProcAnimation, Rewind, SetfRotateAngle,
@@ -37,20 +45,20 @@ use crate::{
         exorcist_magic::{Dragons, MagicObjects},
     },
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
-const HOT: i32 = 47;
-const COLD: i32 = 48;
+use crate::jobs::constants::priest::HOT;
+use crate::jobs::constants::priest::COLD;
 
 /// 两种脉轮共用状态十四和结束入口，其他职业的同号增益不进入此分支。
 pub(in crate::jobs) fn is_chakra(id: i32) -> bool {
     matches!(id, HOT | COLD)
 }
-const BLUE: i32 = 93;
-const CUT: i32 = 100;
-const BIRDS: i32 = 101;
+use crate::jobs::constants::priest::BLUE;
+pub(crate) use crate::jobs::constants::priest::CUT;
+pub(super) use crate::jobs::constants::priest::BIRDS;
 
 macro_rules! ani {
     ($path:literal) => {
@@ -138,15 +146,15 @@ pub(in crate::jobs) fn finish_chakra(
             47,
             0,
             vec![
-                row(0, level(1) as f32),
-                row(0x21, -(level(2) as f32) * 0.1),
-                row(0x23, level(3) as f32 * 0.01),
+                row(stat::STRENGTH, level(1) as f32),
+                row(stat::STUCK, -(level(2) as f32) * 0.1),
+                row(stat::HIT_DELAY_RATE_DAMAGER, level(3) as f32 * 0.01),
             ],
         ),
         COLD => (
             46,
             1,
-            vec![row(1, level(1) as f32), row(0x0c, level(2) as f32)],
+            vec![row(stat::INTELLIGENCE, level(1) as f32), row(stat::CAST_SPEED, level(2) as f32)],
         ),
         _ => anyhow::bail!("invalid Chakra skill"),
     };
@@ -183,18 +191,8 @@ impl ExorcistMagic {
         }
         let base = fx.animations.len();
         for &(path, layer) in LAYERS {
-            let animation = EffectClip::load(a, path)?.start(now)?;
-            fx.animations.push(EffectAnimation {
-                variation: None,
-                ground: false,
-                alpha: None,
-                layer,
-                path: path.into(),
-                animation,
-                attached: false,
-                offset: [0; 2],
-                scale: 1.,
-            });
+            let effect = EffectAnimation::cached(a, path, layer, now)?;
+            fx.animations.push(effect);
         }
         Ok(Self {
             nirvana_keys: Default::default(),
@@ -282,7 +280,7 @@ impl ExorcistMagic {
                 q,
                 CUT,
                 CharacterState::for_job(State::CuttingDarkness),
-                &[0],
+                &[CUT_CHARGE],
             );
         }
         if input.match_skill(BLUE)?.is_some() {
@@ -300,7 +298,7 @@ impl ExorcistMagic {
                 q,
                 BLUE,
                 CharacterState::for_job(State::BlueDragon),
-                &[0, i32::from(!physical)],
+                &[DRAGON_RISE, i32::from(!physical)],
             );
         }
         Ok(false)
@@ -333,8 +331,8 @@ impl ExorcistMagic {
     /// 767A47 每次蓄力只提交一次松手。先核对 05h，避免重复包先拆掉本次出剑的附层。
     pub(super) fn accepts_cut(&self, same: bool, args: &[i32]) -> bool {
         match args {
-            [0] => !same,
-            [1, elapsed] => same && *elapsed >= 0 && self.cut.as_ref().is_some_and(|c| !c.released),
+            [CUT_CHARGE] => !same,
+            [CUT_SLASH, elapsed] => same && *elapsed >= 0 && self.cut.as_ref().is_some_and(|c| !c.released),
             _ => false,
         }
     }
@@ -351,7 +349,7 @@ impl ExorcistMagic {
             .filter(|s| s.level > 0)
             .context("unlearned CuttingDarkness")?;
         match entry.arguments.as_slice() {
-            [0] => {
+            [CUT_CHARGE] => {
                 let limit = GetIntData(s, 0, Some(&mut env.modifier));
                 ChargeTime::fixed(limit)?;
                 self.cut = Some(Cut {
@@ -364,7 +362,7 @@ impl ExorcistMagic {
                 Self::motion(r, entry, CUT, 69, None, 4, 1.)?;
                 self.show(r, fx, 2..4)
             }
-            &[1, elapsed] if elapsed >= 0 && GetState(&r.action) == entry.state => {
+            &[CUT_SLASH, elapsed] if elapsed >= 0 && GetState(&r.action) == entry.state => {
                 let c = self
                     .cut
                     .as_mut()
@@ -414,9 +412,9 @@ impl ExorcistMagic {
             .filter(|s| s.level > 0)
             .context("unlearned BlueDragon")?;
         let phase = match entry.arguments.as_slice() {
-            &[0, kind @ (0 | 1)] => {
+            &[DRAGON_RISE, kind @ (0 | 1)] => {
                 self.dragon = Some(Dragon {
-                    phase: 0,
+                    phase: DRAGON_RISE,
                     physical: kind == 0,
                     height: GetIntData(s, 0, Some(&mut env.modifier)),
                     spin: false,
@@ -432,9 +430,9 @@ impl ExorcistMagic {
                         [crate::global::math::ToRadian(angle), crate::global::math::ToRadian(angle + shift as f32)]
                     }),
                 });
-                0
+                DRAGON_RISE
             }
-            &[p @ 1..=2]
+            &[p @ DRAGON_CAST..=DRAGON_FINISH]
                 if entry.state == GetState(&r.action)
                     && self.dragon.as_ref().is_some_and(|v| v.phase + 1 == p) =>
             {
@@ -455,12 +453,12 @@ impl ExorcistMagic {
             entry,
             BLUE,
             66 + phase as usize,
-            (phase == 0).then_some(self.attack[0]),
+            (phase == DRAGON_RISE).then_some(self.attack[0]),
             rate,
             factor,
         )?;
-        r.hit_pause_enabled = phase != 0;
-        if phase == 0 {
+        r.hit_pause_enabled = phase != DRAGON_RISE;
+        if phase == DRAGON_RISE {
             SetCurrentAttackPower(&mut r.resources.motions.attack, damage as f32);
             setAttackInfoType(&mut r.resources.motions.attack, i32::from(!d.physical));
             // 773EF7 每道光的首帧延迟属于本次实例，不改共享剪辑。
@@ -468,7 +466,7 @@ impl ExorcistMagic {
                 crate::global::animation::SetFrameDelayTime(&mut std::sync::Arc::make_mut(&mut layer.animation.clip).frames[0], (r.damage.random_value() % 200) as i32);
             }
             self.show(r, fx, 14..17)?;
-        } else if phase == 1 {
+        } else if phase == DRAGON_CAST {
             r.physics.axes[2].position = d.height as f32;
             let physical = d.physical;
             self.objects.expect(r, env, BLUE, Some(physical))?;
@@ -486,6 +484,7 @@ impl ExorcistMagic {
         &mut self,
         r: &mut CharacterRuntime,
         entry: ActionEntryRequest,
+        cast: Option<Casting>,
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
@@ -493,16 +492,8 @@ impl ExorcistMagic {
         match entry.state.job::<State>() {
             Some(State::CuttingDarkness) => self.enter_cut(r, entry, env, fx)?,
             Some(State::BlueDragon) => self.enter_dragon(r, entry, env, fx)?,
-            _ if entry.state == CharacterState::Casting
-                && (entry.arguments.get(2) == Some(&BIRDS)
-                    || entry.arguments == [1] && r.casting.is_some_and(|c| c.skill == BIRDS)) =>
-            {
-                ensure!(
-                    GetSkillLevel(&r.skills, BIRDS) > 0,
-                    "unlearned Shikigami"
-                );
-                let c = Casting::enter_with_rate(r, entry, 4, 2)?;
-                if c.phase == CastingPhase::Preparing {
+            _ if cast.is_some_and(|c| c.skill == BIRDS) => {
+                if cast.is_some_and(|c| c.phase == CastingPhase::Preparing) {
                     self.show(r, fx, 10..12)?;
                     let mut repeat = RepeatInput::default();
                     repeat.reset(r.resources.now_ms);
@@ -527,7 +518,7 @@ impl ExorcistMagic {
         &mut self,
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
     ) -> Result<bool> {
-        self.nirvana_keys.matched(input, 38)
+        self.nirvana_keys.matched(input, skill_id::NIRVANA_KILL)
     }
 
     /// 破魔符的持有时间决定飞行距离，不借用另一个技能的蓄力上限。
@@ -542,7 +533,7 @@ impl ExorcistMagic {
         r: &CharacterRuntime,
         env: &mut PlayerSkillEnvironment,
     ) -> Result<()> {
-        self.objects.expect(r, env, 38, None)
+        self.objects.expect(r, env, skill_id::NIRVANA_KILL, None)
     }
 
     /// 765FD8 的控制端在破魔符出手帧传入具体技能等级。
@@ -552,7 +543,7 @@ impl ExorcistMagic {
         env: &mut PlayerSkillEnvironment,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        self.objects.cast(r, env, w, 38, None)
+        self.objects.cast(r, env, w, skill_id::NIRVANA_KILL, None)
     }
 
     /// 766E05 以主体结束时刻为起点，满蓄后仍需松开发动键。
@@ -608,7 +599,7 @@ impl ExorcistMagic {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     GetState(&r.action),
-                    vec![1, elapsed],
+                    vec![CUT_SLASH, elapsed],
                     1,
                     true,
                 );
@@ -645,7 +636,7 @@ impl ExorcistMagic {
         let Some(d) = self.dragon.as_mut() else {
             return Ok(());
         };
-        if d.phase == 0 {
+        if d.phase == DRAGON_RISE {
             self.objects.fly(&mut d.flight, w, r, frame)?;
             if frame >= 21 {
                 let body = GetCurrentAnimation(&r.resources.motions)
@@ -697,10 +688,10 @@ impl ExorcistMagic {
             r.physics.axes[2].position = d.height as f32;
         }
         if IsMyControlObject(r) && finished {
-            if d.phase == 1 {
+            if d.phase == DRAGON_CAST {
                 self.objects.cast(r, env, w, BLUE, Some(d.physical))?;
             }
-            if d.phase < 2 {
+            if d.phase < DRAGON_FINISH {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     GetState(&r.action),
@@ -840,9 +831,12 @@ impl PlayerCharacter {
 }
 
 impl PlayerCharacter {
+    /// 6A7F7F、760BA2 的成佛击杀确认，受体按技能字段分派。
+    pub const NIRVANA_KILL: u8 = skill_id::NIRVANA_KILL as u8;
+
     /// 击杀回调仍在原受体校验职业，驱魔只需本次施法者、技能修正和恢复图层。
     pub fn nirvana_kill(&mut self) -> Result<Option<dnf_protocol::peer::SkillEffectPacket<0>>> {
-        if getJob(&self.skill_environment) != 4 || self.runtime.hp.dead {
+        if getJob(&self.skill_environment) != crate::jobs::constants::job::PRIEST || self.runtime.hp.dead {
             return Ok(None);
         }
         let Some(x) = &self.priest_actions.exorcist else {
@@ -865,7 +859,7 @@ impl ExorcistMagic {
         recovery: &mut Vec<RecoveryVisual>,
     ) -> Result<Option<dnf_protocol::peer::SkillEffectPacket<0>>> {
         use crate::character::equipment_effects::Restore;
-        let Some(skill) = GetSkill(&r.skills, 38).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(&r.skills, i32::from(PlayerCharacter::NIRVANA_KILL)).filter(|s| s.level > 0) else {
             return Ok(None);
         };
         let now = r.resources.now_ms;
@@ -889,7 +883,7 @@ impl ExorcistMagic {
         Ok(r.network_identity
             .map(|identity| dnf_protocol::peer::SkillEffectPacket {
                 identity,
-                skill: 38,
+                skill: PlayerCharacter::NIRVANA_KILL,
                 data: [],
             }))
     }

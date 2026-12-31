@@ -1,8 +1,14 @@
 //! 5DA180、5E4AA0、751249：由直接来源选择召唤物，控制者只决定 HP 和对象的结算权。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::{job, mage as skill_id};
 use crate::global::animation::IsEnd;
 use crate::global::object::{GetDirection, GetObjectHeight, IsMyControlObject, getJob};
 use crate::global::skill::{GetLevelData, GetSkill, GetSkillLevel};
 use super::*;
+use crate::character::state::CharacterState;
+
+/// 8295C6 下级精灵的献祭通知，参数包括等级和目标名单。
+pub(super) const SACRIFICE_STATE: u8 = 21;
 use crate::{
     action::{Identity, Key},
     jobs::mage::summoner_support::{Frenzy, Sacrifice, flat},
@@ -85,11 +91,11 @@ impl Monster {
         now: i32,
     ) -> Result<()> {
         let current = owner
-            .filter(|p| getJob(&p.skill_environment) == 3)
+            .filter(|p| getJob(&p.skill_environment) == job::MAGE)
             .and_then(|p| {
                 let r = &p.runtime;
-                let (age, life) = r.common_skills.effect_clock(30, now)?;
-                let s = GetSkill(&r.skills, 30).filter(|s| s.level > 0)?;
+                let (age, life) = r.common_skills.effect_clock(skill_id::FOLLOW, now)?;
+                let s = GetSkill(&r.skills, crate::jobs::mage::buffs::FOLLOW).filter(|s| s.level > 0)?;
                 Some((s, life - age, r.common_skills.follow_contact))
             });
         if orders.follow.is_some_and(|(_, end)| {
@@ -111,7 +117,11 @@ impl Monster {
         let clips = owner.and_then(|p| p.summon_layers().0);
         if orders.follow.is_none() {
             self.attach_stat_group(
-                vec![flat(5, level(7)), flat(32, level(8)), flat(3, level(9))],
+                vec![
+                    flat(stat::PHYSICAL_DEFENSE, level(7)),
+                    flat(stat::MAGICAL_DEFENSE, level(8)),
+                    flat(stat::VITALITY, level(9)),
+                ],
                 left,
                 now,
                 true,
@@ -156,7 +166,7 @@ impl Monster {
             self.assign_ai_target(Some(key), at, false);
             self.changes.retain(|c| Some(c.order) != orders.anger);
             self.attach_stat_group(
-                vec![flat(11, level(2)), flat(10, level(3))],
+                vec![flat(stat::MOVE_SPEED, level(2)), flat(stat::ATTACK_SPEED, level(3))],
                 level(1).min(left + now.wrapping_sub(at)),
                 at,
                 true,
@@ -328,7 +338,7 @@ impl Battle {
             if m.summoner_support.is_none()
                 && owner.is_none_or(|p| {
                     let (mark, frenzy) = p.summoner_orders();
-                    mark.is_none() && frenzy.is_none() && !p.runtime.common_skills.active(30)
+                    mark.is_none() && frenzy.is_none() && !p.runtime.common_skills.active(skill_id::FOLLOW)
                 })
             {
                 continue;
@@ -398,9 +408,9 @@ impl Monster {
         if self.source().is_none()
             || self.hp <= 0
             || self.acknowledged
-            || self.state_packet().state == 9
+            || self.state_packet().state == CharacterState::Down.native_code() as u8
             || [p.network_id, p.object_id] != self.identity()
-            || p.state != 21
+            || p.state != SACRIFICE_STATE
         {
             return Some(false);
         }
@@ -590,7 +600,7 @@ pub(super) fn deliver(
             let (sac, targets) = if controls {
                 let Some(sac) = release else { continue };
                 if m.hp <= 0
-                    || m.state_packet().state == 9
+                    || m.state_packet().state == CharacterState::Down.native_code() as u8
                     || crate::global::motion::GetDistanceObject(sac.center, m.position(), false) > sac.radius
                 {
                     continue;
@@ -606,7 +616,7 @@ pub(super) fn deliver(
                     .outgoing = Some(SetStatePacket {
                     network_id,
                     object_id,
-                    state: 21,
+                    state: SACRIFICE_STATE,
                     arguments,
                 });
                 (
@@ -640,7 +650,7 @@ pub(super) fn deliver(
             };
             let mut pos = monsters[slot].position();
             let right = monsters[slot].right;
-            let change = flat(20 + col, -sac.resist[col as usize]);
+            let change = flat(stat::FIRE_RESISTANCE + col, -sac.resist[col as usize]);
             let thunder = (id == 54 && controls)
                 .then(|| GetSkill(&players[i].runtime.skills, id))
                 .flatten()

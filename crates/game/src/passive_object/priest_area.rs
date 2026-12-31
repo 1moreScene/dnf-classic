@@ -48,7 +48,7 @@ impl PassiveObject {
                 .as_mut()
                 .context("missing GraspHandOfAnger ATK")?;
             SetCurrentAttackPower(attack, grasp.damage as f32 * self.fixed_damage_scale);
-            if let Some(slot) = attack.active_status.iter_mut().find(|s| s.status == 18) {
+            if let Some(slot) = attack.first_empty_status() {
                 *slot = grasp.hold;
             }
             "GHOANGER_HIT_02".clone_into(&mut attack.hit_wav);

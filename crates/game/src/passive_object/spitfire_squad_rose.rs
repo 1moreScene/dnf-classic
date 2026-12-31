@@ -1,4 +1,21 @@
 //! 65F1C0、660680、660D70、661220。每一队由一个管理者和四个各有网络身份的 CNBlackRose 组成。
+/// 660D70 队员尚未创建时等待，全部身份到齐后才能按管理者的 05 入场。
+const ROSE_WAIT: u8 = 0;
+/// 管理者和队员共用出场、开火、跟随和退场。
+const ROSE_APPEAR: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const ROSE_FIRE: u8 = 3;
+const ROSE_FOLLOW: u8 = 4;
+pub(super) const ROSE_EXIT: u8 = 5;
+
+/// 黑玫瑰榴弹的自定义动作，与队员出场无关。
+pub(super) const ROSE_DETONATE: u8 = crate::passive_object::state::FIRST_CUSTOM;
+
+/// DBF12C 的队员模板和对应的管理者。
+pub(crate) const ROSE_MANAGER: u16 = 22229;
+pub(super) const ROSE_FIRST: u16 = 22230;
+pub(crate) const ROSE_LAST: u16 = 22233;
+pub(super) const ROSE_GRENADE: u32 = 22236;
+
 use crate::global::animation::{GetAnimationFrameIndex, GetDelaySum, IsEnd, ProcAnimation};
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::motion::GetUniformVelocity;
@@ -26,7 +43,7 @@ impl Manager {
     /// 6606D4、660E2B、660E56、65FF90。时间来自 Gunner.SD，成员索引来自 DBF12C。
     pub(super) fn load(a: &Archive) -> Result<Box<Self>> {
         let sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/gunner.sd")?)?;
-        let members = (22230..=22233)
+        let members = (u32::from(ROSE_FIRST)..=u32::from(ROSE_LAST))
             .map(|i| Ok(Arc::new(ObjectDefinition::load(a, i)?)))
             .collect::<Result<_>>()?;
         Ok(Box::new(Self {
@@ -173,7 +190,7 @@ impl Team {
             start,
             stop,
             focus_ms,
-            phase: 0,
+            phase: ROSE_WAIT,
             since: 0,
             focus: false,
             order: None,
@@ -188,10 +205,10 @@ impl Team {
     fn accepts(&self, state: u8, args: &[i32]) -> bool {
         self.slots.iter().all(|s| s.id.is_some())
             && match (self.phase, state, args) {
-                (0, 2, [_]) | (2 | 4, 3, [0..=3]) | (3, 4, []) | (2..=4, 5, [0..=3]) => {
-                    !self.focus || state == 5
+                (ROSE_WAIT, ROSE_APPEAR, [_]) | (ROSE_APPEAR | ROSE_FOLLOW, ROSE_FIRE, [0..=3]) | (ROSE_FIRE, ROSE_FOLLOW, []) | (ROSE_APPEAR..=ROSE_FOLLOW, ROSE_EXIT, [0..=3]) => {
+                    !self.focus || state == ROSE_EXIT
                 }
-                (3 | 4, 3, [0..=3, 1]) => self.order.is_some() && !self.focus,
+                (ROSE_FIRE | ROSE_FOLLOW, ROSE_FIRE, [0..=3, 1]) => self.order.is_some() && !self.focus,
                 _ => false,
             }
     }
@@ -205,7 +222,7 @@ impl Team {
         self.since = now;
         self.voice = None;
         match state {
-            2 => {
+            ROSE_APPEAR => {
                 let mut rng = SeededRandom {
                     seed: args[0] as u32,
                 };
@@ -215,21 +232,21 @@ impl Team {
                     self.slots[index].show = now + def.delay + i * def.term;
                 }
             }
-            3 => {
+            ROSE_FIRE => {
                 self.focus = args.len() == 2;
                 self.voice = Some(args[0] as usize);
                 if self.focus {
                     self.order = None;
                 }
             }
-            4 => {
+            ROSE_FOLLOW => {
                 self.last_point = now - def.way_point;
             }
-            5 => self.voice = Some(args[0] as usize),
+            ROSE_EXIT => self.voice = Some(args[0] as usize),
             _ => unreachable!(),
         }
         for s in &mut self.slots {
-            s.phase = 0;
+            s.phase = ROSE_WAIT;
         }
         Ok(())
     }
@@ -246,7 +263,7 @@ impl PassiveObject {
             .additional
             .rose
             .as_ref()
-            .filter(|t| matches!(t.phase, 2..=4))
+            .filter(|t| matches!(t.phase, ROSE_APPEAR..=ROSE_FOLLOW))
         else {
             return;
         };
@@ -309,7 +326,7 @@ impl PassiveObject {
     /// 65ED60、65EDB0、65EF10 三个来源争用同一次爆炸。
     pub(super) fn rose_grenade_contact(&mut self, now: i32) -> Result<()> {
         if matches!(self.definition.class, Class::CNBlackRoseBulletGrenade(_))
-            && self.received_state != Some(2)
+            && self.received_state != Some(ROSE_DETONATE)
             && self.native_controls()
         {
             self.request_action(ActionTarget::Custom(0), now)?;
@@ -323,7 +340,7 @@ impl PassiveObject {
             return Ok(false);
         };
         ensure!(
-            state == 2 && self.received_state != Some(2),
+            state == ROSE_DETONATE && self.received_state != Some(ROSE_DETONATE),
             "duplicate BlackRose explosion"
         );
         self.pending_impact = false;
@@ -333,7 +350,7 @@ impl PassiveObject {
                 .rose_diameter
                 .context("missing BlackRose diameter")?,
         ) * (1. / 168.);
-        self.received_state = Some(2);
+        self.received_state = Some(ROSE_DETONATE);
         self.particle = None;
         self.motion.velocity = [0.; 3];
         let body = &grenade.motion[0];
@@ -355,7 +372,7 @@ impl PassiveObject {
         if !matches!(self.definition.class, Class::CNBlackRoseBulletGrenade(_)) {
             return Ok(false);
         }
-        if self.received_state == Some(2) {
+        if self.received_state == Some(ROSE_DETONATE) {
             if finished && self.native_controls() {
                 self.destroy()?;
             }
@@ -581,7 +598,7 @@ impl ObjectWorld {
                 && o.additional
                     .rose
                     .as_ref()
-                    .is_some_and(|t| t.phase != 5 && !t.focus && t.order.is_none())
+                    .is_some_and(|t| t.phase != ROSE_EXIT && !t.focus && t.order.is_none())
         })
     }
     /// 6FD440 角色状态三十五写入集中开始时刻，出手不会重置队伍寿命。
@@ -591,7 +608,7 @@ impl ObjectWorld {
             .iter_mut()
             .filter(|o| !o.dead)
             .filter_map(|o| o.additional.rose.as_mut())
-            .find(|t| t.phase != 5 && !t.focus && t.order.is_none())
+            .find(|t| t.phase != ROSE_EXIT && !t.focus && t.order.is_none())
             .context("invalid BlackRose order")?;
         t.order = Some(time);
         Ok(())
@@ -606,7 +623,7 @@ impl ObjectWorld {
         let Some(mi) = self
             .instances
             .iter()
-            .position(|o| !o.dead && o.additional.rose.as_ref().is_some_and(|t| t.phase == 0))
+            .position(|o| !o.dead && o.additional.rose.as_ref().is_some_and(|t| t.phase == ROSE_WAIT))
         else {
             return Ok(false);
         };
@@ -690,7 +707,7 @@ impl ObjectWorld {
             m.additional
                 .rose
                 .as_ref()
-                .filter(|t| !m.dead && t.phase == 3 && t.slots.iter().any(|s| s.id == Some(o.id)))
+                .filter(|t| !m.dead && t.phase == ROSE_FIRE && t.slots.iter().any(|s| s.id == Some(o.id)))
         }) else {
             return Ok(false);
         };
@@ -788,7 +805,7 @@ impl ObjectWorld {
         if t.speed == 0 {
             t.speed = 286 * r.resources.attributes.movement_speed / 1000;
         }
-        if t.phase == 0 {
+        if t.phase == ROSE_WAIT {
             if !controller {
                 return Ok(());
             }
@@ -803,9 +820,9 @@ impl ObjectWorld {
                 )?);
             }
             let args = vec![r.damage.random_value() as i32];
-            t.change(d, 2, &args, now)?;
-            t.pending.push((2, args));
-            self.instances[mi].received_state = Some(2);
+            t.change(d, ROSE_APPEAR, &args, now)?;
+            t.pending.push((ROSE_APPEAR, args));
+            self.instances[mi].received_state = Some(ROSE_APPEAR);
         }
         let [x, y, _] = r.position();
         let right = GetDirection(&r.resources) == MovementDirection::Right;
@@ -817,13 +834,13 @@ impl ObjectWorld {
                 distance([x, y], [a, b])
             });
         let elapsed = now.wrapping_sub(t.since);
-        if t.phase == 2 && elapsed >= d.delay && !t.counted {
+        if t.phase == ROSE_APPEAR && elapsed >= d.delay && !t.counted {
             r.resources.play("BL_ENTRANCE");
             t.counted = true;
         }
         if controller {
             let next = match t.phase {
-                5 => {
+                ROSE_EXIT => {
                     if elapsed >= d.disappear {
                         self.instances[mi].destroy()?;
                     }
@@ -837,24 +854,24 @@ impl ObjectWorld {
                         t.order.is_none() && age >= duration
                     } =>
                 {
-                    Some(5)
+                    Some(ROSE_EXIT)
                 }
-                2 if elapsed >= d.appear => Some(3),
-                3 | 4 if t.order.is_some_and(|order| now >= order) => Some(3),
-                3 if !t.focus && elapsed >= d.cool && gap.is_some_and(|dist| dist >= t.start) => {
-                    Some(4)
+                ROSE_APPEAR if elapsed >= d.appear => Some(ROSE_FIRE),
+                ROSE_FIRE | ROSE_FOLLOW if t.order.is_some_and(|order| now >= order) => Some(ROSE_FIRE),
+                ROSE_FIRE if !t.focus && elapsed >= d.cool && gap.is_some_and(|dist| dist >= t.start) => {
+                    Some(ROSE_FOLLOW)
                 }
-                4 if gap.is_some_and(|dist| dist < t.stop) => Some(3),
+                ROSE_FOLLOW if gap.is_some_and(|dist| dist < t.stop) => Some(ROSE_FIRE),
                 _ => None,
             };
             if let Some(state) = next {
-                let mut args = if state == 4 {
+                let mut args = if state == ROSE_FOLLOW {
                     vec![]
                 } else {
                     vec![(r.damage.random_value() % 4) as i32]
                 };
-                if state == 3
-                    && matches!(t.phase, 3 | 4)
+                if state == ROSE_FIRE
+                    && matches!(t.phase, ROSE_FIRE | ROSE_FOLLOW)
                     && t.order.is_some_and(|order| now >= order)
                 {
                     args.push(1);
@@ -864,7 +881,7 @@ impl ObjectWorld {
                 self.instances[mi].received_state = Some(state);
             }
         }
-        let sample = t.phase == 4 && now.wrapping_sub(t.last_point) >= d.way_point;
+        let sample = t.phase == ROSE_FOLLOW && now.wrapping_sub(t.last_point) >= d.way_point;
         if sample {
             t.last_point = now;
         }
@@ -884,14 +901,14 @@ impl ObjectWorld {
                 unreachable!()
             };
             if slot.phase != t.phase {
-                if t.phase == 2 && now < slot.show {
+                if t.phase == ROSE_APPEAR && now < slot.show {
                     continue;
                 }
                 slot.phase = t.phase;
                 o.received_state = Some(t.phase);
                 match t.phase {
-                    2 => slot.motion(o, member, 0, now, false)?,
-                    3 => {
+                    ROSE_APPEAR => slot.motion(o, member, 0, now, false)?,
+                    ROSE_FIRE => {
                         if t.focus {
                             slot.idle = None;
                         }
@@ -908,18 +925,18 @@ impl ObjectWorld {
                             t.focus,
                         )?;
                     }
-                    4 => {
+                    ROSE_FOLLOW => {
                         slot.moving = false;
                         slot.path.clear();
                         slot.segment = None;
                         slot.motion(o, member, 1, now, false)?;
                     }
-                    5 => slot.motion(o, member, 4, now, false)?,
+                    ROSE_EXIT => slot.motion(o, member, 4, now, false)?,
                     _ => unreachable!(),
                 }
             }
             if voice == Some(i) {
-                let sounds = if t.phase == 5 {
+                let sounds = if t.phase == ROSE_EXIT {
                     ["BL_RO_OUT", "BL_AN_OUT", "BL_OL_OUT", "BL_ES_OUT"]
                 } else if t.focus {
                     ["BL_RO_ATK2", "BL_AN_ATK2", "BL_OL_ATK2", "BL_ES_ATK2"]
@@ -930,8 +947,8 @@ impl ObjectWorld {
             }
             let mut fire = false;
             match t.phase {
-                3 => fire = slot.fire(o, member, i, t.focus, now, right)?,
-                4 => {
+                ROSE_FIRE => fire = slot.fire(o, member, i, t.focus, now, right)?,
+                ROSE_FOLLOW => {
                     let first =
                         slot.segment.is_none() && slot.path.is_empty() && sample && now == t.since;
                     if sample && slot.path.back() != Some(&[x, y]) {
@@ -951,7 +968,7 @@ impl ObjectWorld {
                 }
                 _ => {}
             }
-            if age >= duration - 6000 && !t.focus && matches!(t.phase, 3 | 4) {
+            if age >= duration - 6000 && !t.focus && matches!(t.phase, ROSE_FIRE | ROSE_FOLLOW) {
                 slot.countdown(o, member, now, i == 0)?;
             }
             if fire && controller {

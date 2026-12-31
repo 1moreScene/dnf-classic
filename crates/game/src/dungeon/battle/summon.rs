@@ -1,4 +1,6 @@
 //! 4FAB70 直接召唤分支。地图行、席位域对象、直接来源和 +4C8 控制角色分别登记。
+use crate::jobs::constants::{job, mage as skill_id};
+use crate::jobs::mage::summoner::casillas_phase;
 use crate::global::motion::{IsMovablePosCollisionObject, SetVelocity, SetZVelocityByHeight};
 use crate::global::object::{IsBoss, IsMyControlObject, getJob};
 mod room;
@@ -263,7 +265,7 @@ impl Battle {
         player: &mut PlayerCharacter,
         summons: &crate::character::equipment_effects::summon::Summons,
     ) {
-        if getJob(&player.skill_environment) != 3 {
+        if getJob(&player.skill_environment) != job::MAGE {
             return;
         }
         let stage = player
@@ -289,7 +291,9 @@ impl Battle {
                 && !matches!(m.state,State::Down|State::Spirit(5|EXIT_STATE))
                 && !m.summon.as_ref().is_some_and(|s|s.exiting) {
                 *env.summon_counts.entry(i32::from(m.info.monster_index)).or_default()+=1;
-                if m.info.monster_index==60024 && matches!(env.summoner.casillas,Some((_,1..=3))) {
+                if m.info.monster_index == 60024
+                    && matches!(env.summoner.casillas, Some((_, casillas_phase::AIM..=casillas_phase::SLASH)))
+                {
                     env.summoner.camera=Some(m.position());
                 }
                 if matches!(m.info.monster_index,60006..=60009|60020..=60023) {
@@ -308,7 +312,7 @@ impl Battle {
     pub fn refresh_apc_summons(&mut self, summons: &crate::character::equipment_effects::summon::Summons) {
         for i in 0..self.apcs.len() {
             let a = &self.apcs[i];
-            if getJob(&a.player.skill_environment) != 3 || a.acknowledged || a.unsummoning() {
+            if getJob(&a.player.skill_environment) != job::MAGE || a.acknowledged || a.unsummoning() {
                 continue;
             }
             let stage = self.casillas_stage(a.identity());
@@ -369,7 +373,7 @@ impl Battle {
         objects: impl Iterator<Item=&'a ObjectWorld> + Clone) -> Result<()> {
         for i in 0..self.apcs.len() {
             let a = &mut self.apcs[i];
-            if getJob(&a.player.skill_environment) != 3
+            if getJob(&a.player.skill_environment) != job::MAGE
                 || !IsMyControlObject(&a.player.runtime)
                 || a.acknowledged
                 || a.unsummoning()
@@ -518,7 +522,7 @@ impl Battle {
                 }
             } else if domain != 0x111 || self.roster.group(sender).and_then(|team| {
                 let team = caster.unwrap_or(team);
-                if s.skill_id==Some(95) {
+                if s.skill_id == Some(skill_id::TRANSFORM_FLAPPER) {
                     PlayerCharacter::transformed_team(packet.index,team)
                 } else {
                     Some(team)
@@ -536,7 +540,7 @@ impl Battle {
                     let batch = packet.monster_packet()?;
                     let installed = if let Some(seat) = map_seat {
                         self.install_summon_batch(pvf, map, seat, batch, now, None, None)?
-                    } else if s.skill_id==Some(95) || s.skill_parameters.is_some() {
+                    } else if s.skill_id == Some(skill_id::TRANSFORM_FLAPPER) || s.skill_parameters.is_some() {
                         // 该 15h 已经核对施法者，16h 已按原法阵逐字段重建，沿用同一取号与工厂。
                         let Some(seat)=self.roster.members.iter().position(|m|*m==Some(sender)) else {s.dead=true;continue};
                         self.install_summon_batch(pvf,map,seat,batch,now,None,s.skill_parameters)?

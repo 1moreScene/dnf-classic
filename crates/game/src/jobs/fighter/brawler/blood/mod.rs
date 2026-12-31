@@ -16,7 +16,7 @@ use dnf_pvf::particle::ParticleDocument;
 type Packet = PassiveObjectPacket<ParticleMovement>;
 
 pub(in crate::jobs::fighter) const BLOOD_OBJECT: u16 = 21020;
-const SKILL: i32 = 65;
+pub(super) use crate::jobs::constants::fighter::POISON_MASTERY as SKILL;
 
 pub(in crate::jobs) struct Blood {
     definition: Arc<ObjectDefinition>,

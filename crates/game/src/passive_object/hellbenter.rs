@@ -1,4 +1,9 @@
 //! 642020、642710、6431E0。同一物件保留网络身份，三段分别使用 OBJ 的主动画和附层。
+
+const COLUMN_START: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const COLUMN_LOOP: u8 = 3;
+const COLUMN_END: u8 = 4;
+
 use crate::global::animation::GetFrameStartTime;
 use crate::global::attack::SetCurrentAttackPower;
 use super::*;
@@ -65,12 +70,12 @@ impl PassiveObject {
             anyhow::bail!("invalid column")
         };
         let (body, layers): (usize, &[usize]) = match stage {
-            2 => (4, &[0, 1, 2, 3]),
-            3 => (6, &[5, 7]),
-            4 => (9, &[8]),
+            COLUMN_START => (4, &[0, 1, 2, 3]),
+            COLUMN_LOOP => (6, &[5, 7]),
+            COLUMN_END => (9, &[8]),
             _ => anyhow::bail!("invalid column state"),
         };
-        let keep = (stage == 3)
+        let keep = (stage == COLUMN_LOOP)
             .then(|| self.attached.iter().position(|x| x.path == clips[0].path))
             .flatten()
             .map(|i| self.attached.remove(i));
@@ -85,14 +90,14 @@ impl PassiveObject {
                 .set_flip_type(1);
         }
         let [x, y, z] = self.position();
-        if stage == 3 {
+        if stage == COLUMN_LOOP {
             crate::global::particle::AddParticleObject(MotionEmitter::new(
                 &sources.column,
                 [x, y + 1, z + 10],
                 scale,
                 now,
             ), &mut self.motion_emitters);
-        } else if stage == 4 {
+        } else if stage == COLUMN_END {
             crate::global::particle::AddParticleObject(MotionEmitter::new(
                 &sources.disappear,
                 [x, y + 1, z + 200],
@@ -136,7 +141,7 @@ impl PassiveObject {
             count > 0 && duration > 0 && scale > 0.,
             "invalid column timing"
         );
-        self.column_motion(2, now, scale)?;
+        self.column_motion(COLUMN_START, now, scale)?;
         self.attack
             .as_mut()
             .context("missing column attack")?
@@ -150,7 +155,7 @@ impl PassiveObject {
         let interval = (GetFrameStartTime(a, 7) - start + duration) / i32::from(count);
         self.hit_reset = Some((now.wrapping_add(start + interval), interval, count - 1));
         self.column = Some(Column {
-            stage: 2,
+            stage: COLUMN_START,
             radius: i32::from(u16::from_le_bytes(data[10..12].try_into()?)),
             final_damage,
             duration,
@@ -180,7 +185,7 @@ impl PassiveObject {
 
     /// 642F 段把阶段四作为解除标志传入 5C5CA0。
     pub(crate) fn column_finishing(&self) -> bool {
-        self.column.is_some_and(|c| c.stage == 4)
+        self.column.is_some_and(|c| c.stage == COLUMN_END)
     }
 
     /// 642710 的持续时间从进入循环起算，最后一击重新开放命中，消失动作结束再注销。
@@ -193,7 +198,7 @@ impl PassiveObject {
         let Some(mut c) = self.column else {
             return Ok(());
         };
-        if c.stage == 2 && !self.class_emitted && frame.is_some_and(|x| x >= 6) {
+        if c.stage == COLUMN_START && !self.class_emitted && frame.is_some_and(|x| x >= 6) {
             self.outputs.push((
                 self.id,
                 self.position(),
@@ -203,8 +208,8 @@ impl PassiveObject {
             self.class_emitted = true;
         }
         match c.stage {
-            2 if finished => {
-                self.column_motion(3, now, c.scale)?;
+            COLUMN_START if finished => {
+                self.column_motion(COLUMN_LOOP, now, c.scale)?;
                 // 6435A2..6435AE，血柱使用独立的 10000 组。
                 self.play_motion_sound(0x2710, "B_FIRE_COLUMN_LOOP");
                 self.outputs.push((
@@ -214,10 +219,10 @@ impl PassiveObject {
                     Command::Shake([2, c.duration]),
                 ));
                 c.until = now.wrapping_add(c.duration);
-                c.stage = 3;
+                c.stage = COLUMN_LOOP;
             }
-            3 if now.wrapping_sub(c.until) >= 0 => {
-                self.column_motion(4, now, c.scale)?;
+            COLUMN_LOOP if now.wrapping_sub(c.until) >= 0 => {
+                self.column_motion(COLUMN_END, now, c.scale)?;
                 let Class::Hellbenter(_, atk, _) = &self.definition.class else {
                     unreachable!()
                 };
@@ -240,9 +245,9 @@ impl PassiveObject {
                     effect: 2,
                     layer: dnf_pvf::town::Layer::Cover,
                 });
-                c.stage = 4;
+                c.stage = COLUMN_END;
             }
-            4 if finished => return self.destroy(),
+            COLUMN_END if finished => return self.destroy(),
             _ => {}
         }
         self.column = Some(c);

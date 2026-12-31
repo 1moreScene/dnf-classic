@@ -219,7 +219,7 @@ pub(super) enum Exchange<'a> {
 /// 与抓取、直接通知共用 APC 敌我规则。
 pub(super) fn enemies(a: &Apc, actor: &PlayerCharacter) -> bool {
     if actor.runtime.regeneration_scene.pvp_elapsed_ms.is_some() {
-        actor.runtime.pvp_group.is_some_and(|group| a.team != group)
+        actor.runtime.pvp_hit_group().is_some_and(|group| a.team != group)
     } else { a.hostile() }
 }
 

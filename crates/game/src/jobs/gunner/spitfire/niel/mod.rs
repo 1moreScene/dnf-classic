@@ -1,7 +1,8 @@
 //! 71858E…718851、71F8F3、7257A5…725A20 尼尔狙击。
+use crate::character::state::CastingStyle;
 use crate::global::attack::SetCustomDamageType;
 use crate::global::object::IsMyControlObject;
-use crate::global::skill::{GetIntData, GetPower, GetSkill};
+use crate::global::skill::{GetIntData, GetPower};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
@@ -9,7 +10,7 @@ use crate::{
     passive_object::EffectClip,
     world::CNRDMap,
 };
-pub(in crate::jobs) const NIEL: i32 = 78;
+pub(in crate::jobs) use crate::jobs::constants::gunner::NIEL;
 const SCOPE: u16 = SpitfireObject::NielScope as u16;
 const HIT: u16 = SpitfireObject::NielHit as u16;
 
@@ -145,23 +146,13 @@ impl Sniping {
     pub(super) fn enter(
         &mut self,
         r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
+        cast: Casting,
         m: &mut SkillModifierChain,
         w: &mut ObjectWorld,
         fx: &mut PlayerEffects,
         female: bool,
         quality: usize,
     ) -> Result<Option<Creation>> {
-        let s = GetSkill(&r.skills, NIEL)
-            .filter(|s| s.level > 0)
-            .context("unlearned Niel")?;
-        if entry.arguments.first() == Some(&0) {
-            ensure!(
-                entry.arguments == [0, 0, NIEL, crate::global::skill::GetIntData(s, 8, Some(m)), -1, 3, 3, 3],
-                "invalid Niel cast"
-            );
-        }
-        let cast = Casting::enter_with_rate(r, entry, 3, 3)?;
         let now = r.resources.now_ms;
         if cast.phase == CastingPhase::Preparing {
             self.female = female;
@@ -254,7 +245,7 @@ impl Sniping {
         };
         if !(IsMyControlObject(r)
             && r.casting.is_some_and(|c| {
-                c.skill == NIEL && c.item_style == 0 && c.phase == CastingPhase::Casting
+                c.skill == NIEL && c.item_style == CastingStyle::Normal && c.phase == CastingPhase::Casting
             }))
         {
             return Ok(());
@@ -288,7 +279,7 @@ impl Sniping {
     ) -> Result<()> {
         let fire = std::mem::take(&mut self.fire);
         if !r.casting.is_some_and(|c| {
-            c.skill == NIEL && c.item_style == 0 && c.phase == CastingPhase::Casting
+            c.skill == NIEL && c.item_style == CastingStyle::Normal && c.phase == CastingPhase::Casting
         }) {
             return Ok(());
         }
@@ -311,7 +302,7 @@ impl Sniping {
                 fire,
                 age >= self.limit,
             )?;
-            if matches!(o.received_state, Some(3 | 4)) {
+            if o.scope_focused() {
                 self.focus = Some(o.position());
             }
             if let Some(pos) = point {

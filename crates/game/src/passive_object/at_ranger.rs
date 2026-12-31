@@ -1,4 +1,9 @@
 //! 610710 的 22273、22274 和 22275…22277。定点子弹没有运动块，刀刃的两次飞行各有一份 PTL。
+/// 684F10 第二次飞行时记录刀刃轨迹，末段只画已有轨迹。
+const TRACE_OUTBOUND: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const TRACE_SAMPLING: u8 = 3;
+const TRACE_FADE: u8 = 4;
+
 use crate::global::animation::SetfRotateAngle;
 use crate::global::motion::GetUniformVelocity;
 use super::*;
@@ -93,7 +98,7 @@ impl Flight {
     pub(super) fn install(&mut self, o: &mut PassiveObject) -> Result<()> {
         self.start = o.last;
         self.visual = o.random;
-        o.received_state = Some(2);
+        o.received_state = Some(TRACE_OUTBOUND);
         let factory::Class::TwinBlade(b) = &o.definition.class else {
             anyhow::bail!("invalid TwinGunblade owner")
         };
@@ -134,7 +139,7 @@ impl PassiveObject {
     /// 68520A 的动作通知由控制席发出，双方在 6853D7 选择原 OBJ 的基本动作。
     pub(super) fn twin_state(&mut self, state: u8, now: i32) -> Result<()> {
         ensure!(
-            self.definition.index == TWIN_TRACE && self.received_state == Some(2) && state == 3,
+            self.definition.index == TWIN_TRACE && self.received_state == Some(TRACE_OUTBOUND) && state == TRACE_SAMPLING,
             "invalid trace state"
         );
         let b = &self.definition.basic;
@@ -225,16 +230,16 @@ impl PassiveObject {
             return Ok(());
         };
         if let Some(delay) = b.delay
-            && self.received_state == Some(2)
+            && self.received_state == Some(TRACE_OUTBOUND)
         {
             if controls && now.wrapping_sub(f.start) >= delay {
-                self.twin_state(3, now)?;
+                self.twin_state(TRACE_SAMPLING, now)?;
                 if let Some([network_id, object_id]) = self.peer_id {
                     self.messages.push(
                         ObjectMessage::State(SetStatePacket {
                             network_id,
                             object_id,
-                            state: 3,
+                            state: TRACE_SAMPLING,
                             arguments: vec![],
                         })
                         .message()?,
@@ -286,7 +291,7 @@ impl PassiveObject {
         self.additional
             .twin
             .as_ref()
-            .is_none_or(|_| self.definition.index != TWIN_TRACE || self.received_state == Some(3))
+            .is_none_or(|_| self.definition.index != TWIN_TRACE || self.received_state == Some(TRACE_SAMPLING))
     }
 
     /// 已登记的指定受体才可从 4FAF50 旁路普通碰撞历史，普通帧不能再次命中。
@@ -334,9 +339,9 @@ impl PassiveObject {
         let factory::Class::TwinBlade(b) = &self.definition.class else {
             return Ok(());
         };
-        if matches!(self.received_state, Some(3 | 4)) {
+        if matches!(self.received_state, Some(TRACE_SAMPLING | TRACE_FADE)) {
             trail.borrow_mut().draw(
-                (self.received_state == Some(3)).then(|| self.position()),
+                (self.received_state == Some(TRACE_SAMPLING)).then(|| self.position()),
                 50,
                 now,
                 &b.trail,

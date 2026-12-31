@@ -318,9 +318,9 @@ impl ObjectDefinition {
     /// 43EEC0 读 +7F8。4AC22D 初始化为 2，49C213 → 61F31A 将 CNMapObject 改成 3。
     pub(super) fn first_custom_state(&self) -> u8 {
         if self.map_fallback || self.breakable.as_ref().is_some_and(|d| d.kind == Breakable::MapObject) {
-            3
+            super::state::MAP_FIRST_CUSTOM
         } else {
-            2
+            super::state::FIRST_CUSTOM
         }
     }
 
@@ -701,7 +701,7 @@ impl PassiveObject {
     /// 629930 以副本等级在两个端点之间插值，耐久写回和收包校验共用上限。
     pub(super) fn max_durability(&self) -> Option<i32> {
         if let Some(hp)=self.priest_hp() {return Some(hp);}
-        if self.definition.index==22252{return self.g_max_hp();}
+        if self.definition.index == super::mechanic_gseries::DRONE{return self.g_max_hp();}
         if let Some(max) = self.factory_hp() { return Some(max); }
         if let Some(max) = self.device_hp() {return Some(max);}
         if let Some(max) = self.deflect_hp() { return Some(max); }

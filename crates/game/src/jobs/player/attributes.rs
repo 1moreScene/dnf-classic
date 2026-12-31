@@ -164,9 +164,9 @@ impl PlayerCharacter {
         let r=&mut self.runtime;
         let m=&mut self.skill_environment.modifier;
         match self.profession {
-            Profession::Basic(BasicJob::Mage) if self.mage.is_some() => crate::jobs::mage::elementalist::refresh_passive(r,m),
-            Profession::Basic(BasicJob::Fighter) if self.fighter.is_some() => crate::jobs::fighter::buff::refresh_passive(r,m),
-            Profession::Basic(BasicJob::Priest) => crate::jobs::priest::refresh_passive(r,m),
+            Profession::Mage(_) => crate::jobs::mage::elementalist::refresh_passive(r,m),
+            Profession::Fighter(_) => crate::jobs::fighter::buff::refresh_passive(r,m),
+            Profession::Priest => crate::jobs::priest::refresh_passive(r,m),
             _=>{}
         }
     }
@@ -179,7 +179,7 @@ impl PlayerCharacter {
             a.prepare(&mut self.runtime, &mut self.skill_environment)?;
         }
         if let Some(t) = &self.gunner_actions.twin { t.refresh(&mut self.runtime)?; }
-        if let Some(mage) = &mut self.mage {
+        if let Some(mage) = self.profession.mage_mut() {
             mage.broom.refresh(&mut self.runtime, self.weapon)?;
         }
         Ok(())

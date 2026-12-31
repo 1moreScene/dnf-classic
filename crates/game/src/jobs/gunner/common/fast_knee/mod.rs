@@ -1,5 +1,6 @@
 //! 瞬踢、刺踢共用状态 23。三重控制的第一段增幅属于本次近战，第二段仍由浮空弹处理。
-use super::{TRIPLE_CLUTCH, apply_triple_clutch};
+use crate::jobs::constants::gunner as skill_id;
+use super::apply_triple_clutch;
 use crate::{
     character::{
         StateRequestQueue,
@@ -32,7 +33,7 @@ use dnf_pvf::Archive;
 #[cfg(test)]
 mod action_test;
 
-pub(in crate::jobs) const FAST_KNEE: i32 = 7;
+pub(in crate::jobs) use crate::jobs::constants::gunner::FAST_KNEE;
 pub(super) const EFFECT: &str = "character/gunner/effect/animation/fastknee.ani";
 pub(super) const AT_EFFECT: &str = "character/gunner/effect/animation/atfastknee.ani";
 
@@ -46,9 +47,9 @@ pub(in crate::jobs::gunner) fn enable(
         CharacterState::Standing | CharacterState::Running
     ) || (state.state == CharacterState::NormalAttack
         && state.cancel_requested
-        && access.skill_level(18)? > 0)
+        && access.skill_level(skill_id::CANCEL_FAST_KNEE)? > 0)
         || (state.state.job::<GunnerState>() == Some(GunnerState::Windmill)
-            && access.skill_level(TRIPLE_CLUTCH)? > 0);
+            && access.skill_level(skill_id::TRIPLE_CLUTCH)? > 0);
     access.set_optional_skill_enabled(FAST_KNEE, enabled)
 }
 

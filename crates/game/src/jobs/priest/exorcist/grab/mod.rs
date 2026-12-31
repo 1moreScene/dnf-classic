@@ -1,4 +1,5 @@
 //! 75E8B9、75F672 的接触确认及 5E32F0、5E2F50 的受体位置。每个受体独立持有状态九的原点。
+use crate::jobs::constants::priest as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
     GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
@@ -120,12 +121,12 @@ fn home_run_reach(weapon: PriestWeapon) -> [i32; 3] {
 impl Exorcist {
     /// 无双击的抓取先检查霸体和防御，再交同一受体处理。
     pub(crate) fn atomic(&self, r: &CharacterRuntime) -> bool {
-        GetState(&r.action) == state(State::AtomicSmash) && self.skill == 88
+        GetState(&r.action) == state(State::AtomicSmash) && self.skill == skill_id::ATOMIC
     }
     /// 状态 35 只接受首个受体。状态 49 在第十三帧换末击，之后不再抓取。
     pub(crate) fn probing(&self, r: &CharacterRuntime) -> bool {
-        self.skill == 41
-            && self.phase == 0
+        self.skill == skill_id::HOME_RUN
+            && self.phase == START
             && self.grab.pending.is_none()
             && GetState(&r.action) == state(State::HomeRun)
             || self.atomic(r)
@@ -148,7 +149,7 @@ impl Exorcist {
         }
         if self.atomic(r) {
             if self.grab.bind_atomic(key, r) {
-                self.notice(r, 88, key.to_le_bytes());
+                self.notice(r, skill_id::ATOMIC, key.to_le_bytes());
             }
         } else if let Some((_, ani)) = GetCurrentAnimation(&r.resources.motions) {
             let time = GetFrameStartTime(ani, GetAnimationFrameIndex(ani).unwrap_or(0) as i32)
@@ -156,7 +157,7 @@ impl Exorcist {
             if AddSetStatePacketActiveObject(
                 &mut r.queue,
                 GetState(&r.action),
-                vec![1, key as i32, time],
+                vec![HOME_CATCH, key as i32, time],
                 4,
                 true,
             ) {
@@ -166,7 +167,7 @@ impl Exorcist {
     }
     /// 只有场景已校验同一施法者、原接触和目标身份，才允许后续 05 携带该目标。
     pub(crate) fn bind_peer(&mut self, r: &CharacterRuntime, key: u32) -> bool {
-        if self.skill != 41 || !self.probing(r) || IsMyControlObject(r) {
+        if self.skill != skill_id::HOME_RUN || !self.probing(r) || IsMyControlObject(r) {
             return false;
         }
         self.grab.pending = Some(key);
@@ -174,7 +175,7 @@ impl Exorcist {
     }
     /// 旧有单目标调用仅取星落打的目标。无双击通过 holds 逐个判断。
     pub(crate) fn target(&self) -> Option<u32> {
-        (self.skill == 41)
+        (self.skill == skill_id::HOME_RUN)
             .then(|| self.grab.targets.first().copied())
             .flatten()
     }
@@ -188,7 +189,7 @@ impl Exorcist {
     }
     /// 抓取维持期间未产生末击时沿用初值，第二段重新取当前有效等级的击飞参数。
     pub(crate) fn release(&self) -> Option<[i32; 3]> {
-        if matches!(self.skill, 41 | 88) {
+        if matches!(self.skill, skill_id::HOME_RUN | skill_id::ATOMIC) {
             self.grab.speed
         } else {
             None
@@ -239,7 +240,7 @@ impl Exorcist {
         }
         let [reach, hit_x, hit_z] = self.grab.reach;
         let first = reach - height * 3 / 10;
-        if self.phase == 1 && !self.grab.charge {
+        if self.phase == HOME_CATCH && !self.grab.charge {
             if frame < 4 {
                 return start;
             }
@@ -301,12 +302,12 @@ impl Exorcist {
     }
     /// 763565、763622 的捕获阶段只有单个指定受体。763917 的挥击阶段另有普通攻击框。
     pub(crate) fn needs_home_confirmation(&self, key: u32) -> bool {
-        self.skill == 41 && (self.phase == 1 || self.phase == 2 && self.grab.pending == Some(key))
+        self.skill == skill_id::HOME_RUN && (self.phase == HOME_CATCH || self.phase == HOME_THROW && self.grab.pending == Some(key))
     }
     /// 远端的直接攻击仅对已确认的同一个目标开放。
     pub(crate) fn receive_direct(&mut self, key: u32) -> bool {
-        if self.skill != 41
-            || !matches!(self.phase, 1 | 2)
+        if self.skill != skill_id::HOME_RUN
+            || !matches!(self.phase, HOME_CATCH | HOME_THROW)
             || self.grab.received
             || self.grab.pending != Some(key)
         {
@@ -317,7 +318,7 @@ impl Exorcist {
     }
     /// 763903、763905 的 4FAF50 使用 1、0。仅被抛起的原受体有这一次，周围怪物仍用普通攻击框。
     pub(crate) fn strike_target(&self, key: u32) -> bool {
-        self.skill == 41 && matches!(self.phase, 1 | 2) && self.grab.strike == Some(key)
+        self.skill == skill_id::HOME_RUN && matches!(self.phase, HOME_CATCH | HOME_THROW) && self.grab.strike == Some(key)
     }
     /// 76386C 在第二段的第 2 帧取武器末端，直击交公共命中路径。
     pub(crate) fn direct(
@@ -332,7 +333,7 @@ impl Exorcist {
         self.grab.strike = None;
         let [x, y, z] = r.position();
         let [first, hit_x, hit_z] = self.grab.reach;
-        let (dx, dz) = if self.phase == 1 {
+        let (dx, dz) = if self.phase == HOME_CATCH {
             (first, -z)
         } else {
             (hit_x, hit_z)
@@ -404,7 +405,7 @@ impl Exorcist {
         let args = e.arguments.clone();
         self.grab.end_strike();
         let phase = self.phase;
-        if phase == 1 {
+        if phase == HOME_CATCH {
             ensure!(
                 self.grab.pending == Some(args[1] as u32)
                     || !r.controlling && self.grab.contacts.remove(&(args[1] as u32)),
@@ -413,21 +414,21 @@ impl Exorcist {
         }
         basic::begin_motion(
             r,
-            if phase == 2 { 25 } else { 23 },
+            if phase == HOME_THROW { 25 } else { 23 },
             self.attacks[&(20 + phase as usize)],
         )?;
-        r.action.current_attack_skill = 41;
+        r.action.current_attack_skill = skill_id::HOME_RUN;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         r.movement
             .SetStaticSpeedInfo([RateSource::Attack as i32, RateSource::Attack as i32], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-        let s = &r.skills.skills[&41];
+        let s = &r.skills.skills[&super::HOME_RUN];
         let m = &mut env.modifier;
         let weapon_sound = r.resources.weapon_sound(1);
         let a = &mut r.resources.motions.attack;
         match phase {
-            0 => self.grab.start_atomic(),
-            1 => {
+            START => self.grab.start_atomic(),
+            HOME_CATCH => {
                 self.grab.pending = Some(args[1] as u32);
                 self.grab.targets.insert(args[1] as u32);
                 self.grab.limit = GetIntData(s, 0, Some(m));
@@ -464,17 +465,17 @@ impl Exorcist {
         }
         self.grab.reach = home_run_reach(weapon);
         basic::finish_motion(r, e)?;
-        if phase == 1 {
+        if phase == HOME_CATCH {
             r.resources
                 .motions
                 .seek_elapsed(args[2], r.resources.now_ms)?;
         }
         match phase {
-            0 => {
+            START => {
                 self.home_layer(r, fx, 27)?;
                 r.resources.sound_at_frame(3, r.resources.weapon_sound(0));
             }
-            1 => {
+            HOME_CATCH => {
                 // 763567、763573 在捕获期关闭自动判交和受击。指定受体的 4FAF50 独立处理。
                 self.home_boxes = Some([r.attack_enabled, r.hit_enabled]);
                 r.attack_enabled = false;
@@ -541,7 +542,7 @@ impl Exorcist {
         finished: bool,
     ) -> Result<()> {
         // 76358D…76368E 在同一帧先交首击，再检查本动作是否已经结束。
-        if self.phase == 1 && !self.grab.charge && !self.emitted && frame >= 4 {
+        if self.phase == HOME_CATCH && !self.grab.charge && !self.emitted && frame >= 4 {
             self.emitted = true;
             self.grab.reach = home_run_reach(weapon);
             self.grab.strike = self.target();
@@ -550,22 +551,22 @@ impl Exorcist {
             }
         }
         match self.phase {
-            1 if self.grab.charge => {
+            HOME_CATCH if self.grab.charge => {
                 if std::mem::take(&mut self.grab.pressing) && frame >= 2 && self.grab.accept_press()
                 {
-                    self.notice(r, 41, []);
+                    self.notice(r, skill_id::HOME_RUN, []);
                 }
                 if IsMyControlObject(r) && finished {
                     AddSetStatePacketActiveObject(
                         &mut r.queue,
                         GetState(&r.action),
-                        vec![2, self.grab.accepted],
+                        vec![HOME_THROW, self.grab.accepted],
                         0,
                         true,
                     );
                 }
             }
-            1 if finished => {
+            HOME_CATCH if finished => {
                 basic::select_extra_motion(r, 24)?;
                 r.movement.SetStaticSpeedInfo([RateSource::Fixed as i32, RateSource::Fixed as i32],
                     [1000; 2],
@@ -586,7 +587,7 @@ impl Exorcist {
                     self.layer(r, fx, path, 1.)?;
                 }
             }
-            2 if frame >= 2 && !self.emitted => {
+            HOME_THROW if frame >= 2 && !self.emitted => {
                 self.emitted = true;
                 self.grab.reach = home_run_reach(weapon);
                 self.grab.strike = self.target();
@@ -598,7 +599,7 @@ impl Exorcist {
             }
             _ => {}
         }
-        if finished && IsMyControlObject(r) && self.phase != 1 {
+        if finished && IsMyControlObject(r) && self.phase != HOME_CATCH {
             stand(r);
         }
         Ok(())

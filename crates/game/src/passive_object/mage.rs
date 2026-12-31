@@ -71,7 +71,7 @@ impl PassiveObject {
             factory::Class::Device(_)=>self.install_device(source,modifier,data),
             factory::Class::FireExplosion(_) if matches!(self.definition.index,23059|23060) && data.len()==3=>self.apply_creation_data(&data[..2]),
             factory::Class::FireExplosion(_) if (devices::ANTI_GRAVITY_STARTER..=devices::FUSION_END).contains(&self.definition.index)=>self.apply_creation_data(data),
-            factory::Class::CNElementalShower(_)=>self.install_shower(data,source.skills.skills[&74].shake_screen(-1)),
+            factory::Class::CNElementalShower(_)=>self.install_shower(data,source.skills.skills[&crate::jobs::constants::mage::ELEMENTAL_SHOWER].shake_screen(-1)),
             factory::Class::HalloweenBuster(_)|factory::Class::HalloweenBusterSub(_)=>self.install_halloween(source,modifier,data),
             factory::Class::EnhancedMagicMissile(_)=>self.install_enhanced(data),
             // 74A115 的唯一实参是冲击固定攻击力，构造器已写入，未附加字节。
@@ -95,7 +95,7 @@ impl PassiveObject {
         let fraction = i32::from(bytes.u16()?);
         bytes.finish()?;
         ensure!((0..=1000).contains(&fraction), "invalid fluorescent charge");
-        let skill = GetSkill(&source.skills, 17).context("missing fluorescent skill")?;
+        let skill = GetSkill(&source.skills, crate::jobs::constants::mage::LAUNCH_FLUORESCENT).context("missing fluorescent skill")?;
         let rank = self.level;
         let percent = GetUniformVelocity(
             skill.damage_data(0, rank, false, Some(modifier)) as f32,

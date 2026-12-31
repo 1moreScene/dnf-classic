@@ -1,4 +1,5 @@
 //! 通知 29 建立的普通怪物实例。动画、受击框、攻击框和投掷帧共用同一个动作时钟。
+use dnf_pvf::equipment::change_status as stat;
 use crate::combat::target_kind::ObjectFlags;
 use crate::global::animation::{
     CreateAnimation, GetAniFrameNumber, GetAnifRotateAngle, GetAnimationFrameIndex, IsEnd,
@@ -75,6 +76,8 @@ mod control;
 mod condition;
 pub mod death;
 mod dendroid;
+/// 05h 怪物自定义动作的起始状态，独立于职业状态和 OBJ 的自定义动作表。
+const FIRST_CUSTOM_STATE: u8 = 17;
 mod equipment;
 mod monster_equipment;
 mod motion_scale;
@@ -571,7 +574,7 @@ struct Template {
     delay: Option<i32>,
     attacker: AttackerDamageProperties,
     defender: DefenderDamageProperties,
-    resistances: [i32; 18],
+    resistances: [i32; dnf_pvf::active_status::COUNT],
     stuck_resistance: i32,
     piercing_resistance: i32,
     hp: i32,
@@ -1341,7 +1344,7 @@ impl Template {
                 .next()
                 .unwrap_or_default()
         };
-        let mut resistances = [0; 18];
+        let mut resistances = [0; dnf_pvf::active_status::COUNT];
         for kind in crate::character::active_status::ActiveStatus::ALL {
             if let Some(tag) = kind.resistance_tag()
                 && mob.get(tag).is_some()
@@ -2657,7 +2660,7 @@ impl Monster {
 
     /// HUD、对等包和死亡时钟都使用同一个最终最大生命值。
     pub fn max_hp(&self) -> i32 {
-        self.equipment_value(13, self.data.hp).max(1)
+        self.equipment_value(stat::HP_MAX, self.data.hp).max(1)
     }
 
     /// 只读展示资料，实例 HP 与控制权始终归实际对象所有。
@@ -3823,12 +3826,11 @@ impl Monster {
             event,
             rules: rules.clone(),
         };
-        if Some(attacker) == r.network_identity {
-            r.apply_equipment_hit(&mut input, self.position());
-        }
-        if Some(attacker) == r.network_identity || object.is_some_and(|i| player.objects.instances[i].gunner_bullet || (r.action.getCurrentSkillIndex() >= 0 && input.attack.weapon_damage_apply)) {
-            r.resources.equipment_damage.specific.attack(
-                r, &mut input, self.position()[2],
+        let body = Some(attacker) == r.network_identity;
+        if body || object.is_some() {
+            let bullet = object.is_some_and(|i| player.objects.instances[i].gunner_bullet);
+            r.apply_equipment_hit(
+                &mut input, self.position(), body, bullet,
                 Some((self.info.monster_index, &self.display().categories, self.data.weight)),
             );
         }
@@ -4153,7 +4155,7 @@ impl Monster {
             }
         }
         let r = &mut player.runtime;
-        if attack.active_status.iter().any(|slot| slot.status != 18)
+        if attack.active_status.iter().any(|slot| !slot.is_empty())
             || IsValidActiveStatus(r, crate::character::active_status::ActiveStatus::Freeze)
         {
             r.apply_attack_statuses(
@@ -4235,7 +4237,7 @@ impl Monster {
             || attack
                 .active_status
                 .iter()
-                .any(|s| s.status != crate::attack::AttackActiveStatus::default().status)
+                .any(|s| !s.is_empty())
         {
             context.contact=Some(hit.bounds.temporary_contact());
             events.extend(context.hit_events(
@@ -4589,7 +4591,7 @@ impl Monster {
         }
         let team = self.team();
         let hero_team = player.runtime.combat_team();
-        let participating = player.runtime.regeneration_scene.pvp_elapsed_ms.is_none() || player.runtime.pvp_group.is_some();
+        let participating = player.runtime.scene_allows_hit();
         let collides = |player: &PlayerCharacter, boxes: &[[i32; 6]], p, right| {
             let r = &player.runtime;
             if !r.hit_enabled || !r.damage_box_active() || r.hp.dead || r.protected() {
@@ -5508,7 +5510,7 @@ impl Monster {
                 targets.extend(
                     std::iter::once(&*player)
                         .chain(party.others.iter().copied())
-                        .filter(|p| p.runtime.regeneration_scene.pvp_elapsed_ms.is_none() || p.runtime.pvp_group.is_some())
+                        .filter(|p| p.runtime.scene_allows_hit())
                         .filter_map(|p| T::actor(p, p.runtime.combat_team())),
                 );
                 targets.extend(

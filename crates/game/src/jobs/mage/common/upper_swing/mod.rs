@@ -1,4 +1,5 @@
 //! 天击。起手采样纵向，首次达到第 1 帧时只处理本次动作。
+use crate::jobs::constants::mage as skill_id;
 use super::{MAGIC_MISSILE, MageState};
 use crate::{
     character::{
@@ -36,9 +37,9 @@ pub(in crate::jobs) fn launch() -> Launch {
     Launch {
         preload: 0..1,
         state: CharacterState::for_job(MageState::UpperSwing),
-        skill: 12,
-        passive: 34,
-        arguments: &[12],
+        skill: skill_id::UPPER_SWING,
+        passive: skill_id::CANCEL_UPPER_SWING,
+        arguments: &[skill_id::UPPER_SWING],
         motion: 2,
         attack: 1,
         effects: &["character/mage/effect/animation/upperswing.ani"],

@@ -1,10 +1,13 @@
 //! 6DFF98 抓轰炮只从背摔或抛投转入，使用普通施放时钟，无第二份消耗。
+use crate::character::casting::args as cast_arg;
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::animation::{CurrentAnimationProc, GetCustomAni};
 use crate::global::motion::GetOppositeDirection;
 use crate::global::object::{GetDirection, GetState, GetXPos, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetPower, GetSkill};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
+use crate::jobs::fighter::GRAB_CANNON;
 use crate::character::{
     action_entry::ActionEntryEnvironment, casting::Casting, state::CastingPhase,
 };
@@ -31,7 +34,7 @@ impl Holds {
         k: u32,
         position: [i32; 3],
     ) {
-        let Some(s) = GetSkill(&r.skills, 55).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, GRAB_CANNON).filter(|s| s.level > 0) else {
             return;
         };
         if !IsMyControlObject(r) || r.queue.pending.is_some() {
@@ -46,14 +49,14 @@ impl Holds {
             MovementDirection::Left
         };
         let args = vec![
-            0,
-            0,
-            55,
+            cast_arg::PREPARING,
+            cast_arg::NORMAL,
+            GRAB_CANNON,
             GetIntData(s, 0, Some(m)) + GetIntData(s, 1, Some(m)),
             GetIntData(s, 2, Some(m)),
             1,
-            3,
-            3,
+            cast_arg::JUMP_ATTACK,
+            cast_arg::JUMP_ATTACK,
             1000,
             1000,
             -1,
@@ -64,28 +67,11 @@ impl Holds {
         AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Casting, args, 4, true);
     }
 
-    /// 6F6C7A 的扩展只在格斗家抓轰炮的 05 分派，不扩大其他普通施法的接收范围。
-    pub(in crate::jobs) fn cannon_cast(
-        &self,
-        r: &CharacterRuntime,
-        e: &ActionEntryRequest,
-    ) -> bool {
-        e.state == CharacterState::Casting
-            && (matches!(e.arguments.as_slice(), [0, 0, 55, ..])
-                || e.arguments == [1]
-                    && r.casting
-                        .is_some_and(|v| v.skill == 55 && v.item_style == 0))
-    }
-
-    /// 6F6D3C…6F6E36 分开读取背摔百分比与抛投固定伤害。6F6ECC 从公共准备进入释放。
-    pub(in crate::jobs) fn enter_cannon(
-        &mut self,
-        r: &mut CharacterRuntime,
-        mut e: ActionEntryRequest,
-        m: &mut SkillModifierChain,
-        w: &mut ObjectWorld,
-    ) -> Result<()> {
-        if e.arguments == [1] {
+    /// 6F6C7A 抓轰炮先确认背摔或抛投的来源、目标和方向，公共入口只接收前八项。
+    pub(in crate::jobs::fighter) fn resolve_cannon(
+        &self, r: &CharacterRuntime, args: &[i32], m: &mut SkillModifierChain,
+    ) -> Result<Casting> {
+        if args == [cast_arg::CASTING] {
             let c = self
                 .cannon
                 .as_ref()
@@ -96,34 +82,28 @@ impl Holds {
                         .is_some_and(|v| v.phase == CastingPhase::Preparing),
                 "repeated GrabCannon release"
             );
-            Casting::enter_with_rate(r, e, 3, 1)?;
-            let c = self.cannon.as_mut().unwrap();
-            c.impact = true;
-            r.action.current_attack_skill = 55;
-            r.resources.motions.attack = c.attack.clone();
-            self.wave(r, m, w, 21012, None)?;
-            return Ok(());
+            return Casting::resolve_job(r, args);
         }
         let &[
-            0,
-            0,
-            55,
+            cast_arg::PREPARING,
+            cast_arg::NORMAL,
+            GRAB_CANNON,
             prepare,
             release,
             1,
-            3,
-            3,
+            cast_arg::JUMP_ATTACK,
+            cast_arg::JUMP_ATTACK,
             1000,
             1000,
             -1,
-            k,
+            _,
             source @ (ID | THROW),
-            face @ (0 | 1),
-        ] = e.arguments.as_slice()
+            0 | 1,
+        ] = args
         else {
             anyhow::bail!("invalid GrabCannon preparation")
         };
-        let skill = GetSkill(&r.skills, 55)
+        let skill = GetSkill(&r.skills, GRAB_CANNON)
             .filter(|s| s.level > 0)
             .context("missing GrabCannon")?;
         let delay = GetIntData(skill, 0, Some(m));
@@ -134,8 +114,28 @@ impl Holds {
                 && release == crate::global::skill::GetIntData(skill, 2, Some(m)),
             "invalid GrabCannon source"
         );
-        let size = grappler::level(r, m, 55, if source == ID { 0 } else { 1 }).unwrap_or_default()
-            * grappler::level(r, m, 22, 0).unwrap_or(100)
+        ensure!(r.skills.skills.contains_key(&source), "missing GrabCannon source");
+        Casting::resolve_job(r, &args[..8])
+    }
+
+    /// 6F6D3C…6F6E36 按原来源取技能列，提交时才切换朝向和实际主体。
+    pub(in crate::jobs::fighter) fn enter_cannon(
+        &mut self, r: &mut CharacterRuntime, mut e: ActionEntryRequest, resolved: Casting,
+        m: &mut SkillModifierChain, w: &mut ObjectWorld,
+    ) -> Result<()> {
+        if resolved.phase == CastingPhase::Casting {
+            resolved.apply(r, e)?;
+            let c = self.cannon.as_mut().context("missing GrabCannon preparation")?;
+            c.impact = true;
+            r.action.current_attack_skill = GRAB_CANNON;
+            r.resources.motions.attack = c.attack.clone();
+            self.wave(r, m, w, 21012, None)?;
+            return Ok(());
+        }
+        let [k, source, face] = e.arguments[11..].try_into()?;
+        let delay = GetIntData(&r.skills.skills[&GRAB_CANNON], 0, Some(m));
+        let size = grappler::level(r, m, GRAB_CANNON, if source == ID { 0 } else { 1 }).unwrap_or_default()
+            * grappler::level(r, m, skill_id::SUPLEX_SUB_POWER_UP, 0).unwrap_or(100)
             / 100;
         let skill = &r.skills.skills[&source];
         let fixed = GetPower(skill, 0, Some(m));
@@ -153,7 +153,7 @@ impl Holds {
             percent
         };
         e.arguments.truncate(8);
-        Casting::enter_with_rate(r, e, 3, 1)?;
+        resolved.apply(r, e)?;
         crate::global::motion::SetCurrentDirection(if face == 0 {
             MovementDirection::Right
         } else {
@@ -185,7 +185,7 @@ impl Holds {
         if let Some(c) = &mut self.cannon {
             if r.hp.dead
                 || GetState(&r.action) != CharacterState::Casting
-                || r.casting.is_none_or(|s| s.skill != 55)
+                || r.casting.is_none_or(|s| s.skill != GRAB_CANNON)
             {
                 self.cannon = None;
             } else if !c.impact && !c.switched && ChargeTime::elapsed(&r.resources) >= c.prepared {
@@ -232,7 +232,7 @@ impl Holds {
 impl PlayerCharacter {
     /// 无需单体绑定的 4FAF50 也必须进入直接接触路径。
     pub(crate) fn fighter_direct_target(&self, id: [u16; 2]) -> bool {
-        let Some(f) = &self.fighter else { return false };
+        let Some(f) = self.profession.fighter() else { return false };
         f.suplex.holds.direct_target(id)
     }
 }
@@ -246,7 +246,7 @@ impl Holds {
             .is_some_and(|c| c.impact && c.target == key)
             || self.run.skill == SPIRE && self.run.impact && self.run.victims.contains_key(&key)
             || self.run.skill == CYCLONE
-                && self.run.phase == 2
+                && self.run.phase == CYCLONE_FINISH
                 && self.run.impact
                 && self.run.selected == Some(key)
     }

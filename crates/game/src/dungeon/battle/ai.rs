@@ -1,4 +1,5 @@
 //! 7AC930 的动作判定由控制者执行，返回的是脚本攻击序号，副本只接受状态包。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::{GetDirection, GetState, getJob};
 use super::*;
 use dnf_pvf::monster::ai::{
@@ -211,7 +212,7 @@ impl Monster {
     fn refresh_cooltimes(&mut self, now: i32) {
         let reduction=self.summoner_cooldown(now);
         // 5A7812 读取未修正的技能间隔乘 0.8。保留计时起点，离开范围立即恢复。
-        let flit=self.info.monster_index==60030 && self.aura_changes.iter().any(|v|v.kind==30 && v.percent && v.value==20.);
+        let flit=self.info.monster_index==60030 && self.aura_changes.iter().any(|v|v.kind==stat::EXTRA_SPEED_RATE && v.percent && v.value==20.);
         for (timer, skill) in self.attack_timers.iter_mut().zip(&self.data.skills) {
             let base=if flit {(f64::from(skill.cooltime)*0.8) as i32}else{skill.cooltime};
             timer.ready(super::summoner_support::cooltime(base,reduction), now);

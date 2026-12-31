@@ -21,72 +21,60 @@ impl JobState for NoJobState {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CharacterState {
-    Standing,
-    SittingMotion,
-    SittingHold,
-    Knockback,
-    Damage,
-    Dead,
-    Jump,
-    JumpAttack,
-    NormalAttack,
-    Down,
-    Casting,
-    Running,
-    DashAttack,
-    PickUp,
-    Buff,
-    QuickStanding,
-    /// 不属于公共状态的原值仅作为职业转换边界保存，公共业务不得数值匹配此载荷。
-    JobSpecific(i32),
+/// 公共状态与子状态都允许携带未由本层解释的原值。编号可以来自职业技能表。
+macro_rules! numeric_state {
+    ($name:ident, $unknown:ident, { $($variant:ident = $value:expr),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum $name {
+            $($variant,)+
+            $unknown(i32),
+        }
+        impl $name {
+            /// 仅在原参数和报文入口解码，不能把未知编号归到某个已知阶段。
+            pub const fn from_native(value: i32) -> Self {
+                $(if value == $value { return Self::$variant; })+
+                Self::$unknown(value)
+            }
+            /// 编码时保留本层未解释的原始编号。
+            pub const fn native_code(self) -> i32 {
+                match self {
+                    $(Self::$variant => $value,)+
+                    Self::$unknown(value) => value,
+                }
+            }
+        }
+    };
 }
+pub(crate) use numeric_state;
+
+// 4CA0D0 公共状态分派。步行属于 Standing，职业状态由 JobSpecific 原样转交。
+numeric_state!(CharacterState, JobSpecific, {
+    Standing = 0,
+    SittingMotion = 1,
+    SittingHold = 2,
+    Knockback = 3,
+    Damage = 4,
+    Dead = 5,
+    Jump = 6,
+    JumpAttack = 7,
+    NormalAttack = 8,
+    Down = 9,
+    Casting = 10,
+    Running = 11,
+    DashAttack = 12,
+    PickUp = 13,
+    Buff = 14,
+    QuickStanding = 15,
+});
+
+impl Default for CharacterState {
+    /// 尚未记录上一动作时按待机处理。
+    fn default() -> Self {
+        Self::Standing
+    }
+}
+
 impl CharacterState {
-    /// 原 4CA0D0 的公共状态分派；状态一使用 sit motion，步行仍属于 Standing。
-    pub const fn from_native(value: i32) -> Self {
-        match value {
-            0 => Self::Standing,
-            1 => Self::SittingMotion,
-            2 => Self::SittingHold,
-            3 => Self::Knockback,
-            4 => Self::Damage,
-            5 => Self::Dead,
-            6 => Self::Jump,
-            7 => Self::JumpAttack,
-            8 => Self::NormalAttack,
-            9 => Self::Down,
-            10 => Self::Casting,
-            11 => Self::Running,
-            12 => Self::DashAttack,
-            13 => Self::PickUp,
-            14 => Self::Buff,
-            15 => Self::QuickStanding,
-            value => Self::JobSpecific(value),
-        }
-    }
-    /// 仅在原参数、存档及协议边界恢复原整数，不能在动作业务中用数值比较。
-    pub const fn native_code(self) -> i32 {
-        match self {
-            Self::Standing => 0,
-            Self::SittingMotion => 1,
-            Self::SittingHold => 2,
-            Self::Knockback => 3,
-            Self::Damage => 4,
-            Self::Dead => 5,
-            Self::Jump => 6,
-            Self::JumpAttack => 7,
-            Self::NormalAttack => 8,
-            Self::Down => 9,
-            Self::Casting => 10,
-            Self::Running => 11,
-            Self::DashAttack => 12,
-            Self::PickUp => 13,
-            Self::Buff => 14,
-            Self::QuickStanding => 15,
-            Self::JobSpecific(value) => value,
-        }
-    }
     /// 职业入口显式选择所属枚举解码，公共状态不会错误转成另一职业的技能。
     pub fn job<J: JobState>(self) -> Option<J> {
         match self {
@@ -99,33 +87,35 @@ impl CharacterState {
         Self::JobSpecific(state.native_code())
     }
 }
-/// 为已经核对的子状态建立枚举和数值转换，未证实值只在边界保留，不编造语义。
+/// 子状态还需指定构造器使用的默认阶段，原编号不一定从零开始。
 macro_rules! numeric_substate {
-    ($name:ident,$default:ident,{$($variant:ident=$value:literal),+$(,)?})=>{
-        #[derive(Clone,Copy,Debug,PartialEq,Eq)]
-        pub enum $name {$($variant,)+ Unrecognized(i32)}
-        impl $name {
-            /// 解码原数据；所有业务分支使用具名变体。
-            pub const fn from_native(value:i32)->Self {match value {$($value=>Self::$variant,)+value=>Self::Unrecognized(value)}}
-            /// 仅在原参数及协议边界编码。
-            pub const fn native_code(self)->i32 {match self {$(Self::$variant=>$value,)+Self::Unrecognized(value)=>value}}
-        }
+    ($name:ident, $default:ident, $codes:tt) => {
+        $crate::character::state::numeric_state!($name, Unrecognized, $codes);
         impl Default for $name {
-            /// 构造调用方的初始可表达状态；实际角色初始化仍由所属构造器提供。
-            fn default()->Self {Self::$default}
+            /// 实际角色初始化仍由所属构造器提供。
+            fn default() -> Self {
+                Self::$default
+            }
         }
-
-    }
+    };
 }
 pub(crate) use numeric_substate;
 
-numeric_substate!(JumpPhase,Preparing,{Preparing=0,Airborne=1,Landing=2});
-numeric_substate!(JumpMode,Normal,{Normal=0,Alternate=1});
-numeric_substate!(DamagePhase,Impact,{Impact=0,Motion=1,Recovery=2});
-numeric_substate!(CastingPhase,Preparing,{Preparing=0,Casting=1,Recovery=2});
+numeric_substate!(JumpPhase, Preparing, { Preparing = 0, Airborne = 1, Landing = 2 });
+numeric_substate!(JumpMode, Normal, { Normal = 0, Alternate = 1 });
+numeric_substate!(DamagePhase, Impact, { Impact = 0, Motion = 1, Recovery = 2 });
+numeric_substate!(CastingPhase, Preparing, { Preparing = 0, Casting = 1, Recovery = 2 });
 numeric_substate!(CastingStyle, Normal, { Normal = 0, Throw = 1, Set = 2 });
-numeric_substate!(PauseKind,None,{None=0,Partial=1,Full=2});
-numeric_substate!(GravityMode,Explicit,{Explicit=0,Fixed=1,WeightAdjusted=2});
+numeric_substate!(PauseKind, None, { None = 0, Partial = 1, Full = 2 });
+numeric_substate!(GravityMode, Explicit, { Explicit = 0, Fixed = 1, WeightAdjusted = 2 });
+
+impl DamagePhase {
+    /// 4C20A6、4CA65E 按原阶段号比较，保留探针传入未识别值时的有符号比较。
+    pub(crate) const fn reached(self, phase: Self) -> bool {
+        self.native_code() >= phase.native_code()
+    }
+}
+
 impl JumpMode {
     /// 原 4CA0D0 将跳跃模式参数按非零归一化。
     pub const fn from_flag(alternate: bool) -> Self {
@@ -168,3 +158,7 @@ impl JumpArguments {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "state_test.rs"]
+mod tests;

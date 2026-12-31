@@ -1,4 +1,5 @@
 //! 72501A、725192、7257A5 的弹药专家地面输入与定点技能物件。
+use crate::character::casting::args as cast_arg;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
 use crate::{
@@ -33,7 +34,7 @@ use dnf_protocol::peer::{SkillEffectPacket, SpitfireObject};
 pub(in crate::jobs) use niel::NIEL;
 use niel::Sniping;
 
-pub(in crate::jobs) const FLASH: i32 = 76;
+pub(in crate::jobs) use crate::jobs::constants::gunner::FLASH_MINE as FLASH;
 const MINE: u16 = SpitfireObject::FlashMine as u16;
 
 #[cfg(test)]
@@ -146,14 +147,14 @@ impl Tactical {
         }
         if input.match_skill(FLASH)?.is_some() {
             let args = [
-                0,
-                0,
+                cast_arg::PREPARING,
+                cast_arg::NORMAL,
                 FLASH,
                 input.static_skill_data(FLASH, 4)?,
                 input.static_skill_data(FLASH, 0)?,
                 3,
-                2,
-                2,
+                cast_arg::ATTACK,
+                cast_arg::ATTACK,
             ];
             return basic::request_matched_skill(
                 input,
@@ -167,7 +168,7 @@ impl Tactical {
             return Ok(true);
         }
         if input.match_skill(NIEL)?.is_some() {
-            let args = [0, 0, NIEL, input.static_skill_data(NIEL, 8)?, -1, 3, 3, 3];
+            let args = [cast_arg::PREPARING, cast_arg::NORMAL, NIEL, input.static_skill_data(NIEL, 8)?, -1, 3, cast_arg::JUMP_ATTACK, cast_arg::JUMP_ATTACK];
             return basic::request_matched_skill(
                 input,
                 queue,
@@ -204,72 +205,50 @@ impl Tactical {
         )
     }
 
-    /// 首段绑定技能号，第二段只允许已准备的这一次施法。
+    /// 725192 先区分普通引爆和独立职业动作，后者仍由 C4Remote 的装备状态确认。
     pub(in crate::jobs) fn enter(
-        &mut self,
-        r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
-        env: &mut PlayerSkillEnvironment,
-        w: &mut ObjectWorld,
-        fx: &mut PlayerEffects,
-        quality: usize,
+        &mut self, r: &mut CharacterRuntime, entry: ActionEntryRequest, env: &mut PlayerSkillEnvironment,
     ) -> Result<bool> {
-        if c4::Remote::handles(entry.state) {
-            self.c4.onSetState_C4Remote(r, entry, &mut env.modifier)?;
-            return Ok(true);
-        }
-        if entry.state != CharacterState::Casting {
+        if !c4::Remote::handles(entry.state) {
             return Ok(false);
         }
-        let id = match entry.arguments.as_slice() {
-            [phase, style, id, ..]
-                if CastingPhase::from_native(*phase) == CastingPhase::Preparing
-                    && CastingStyle::from_native(*style) == CastingStyle::Normal =>
-            {
-                *id
-            }
-            [phase]
-                if CastingPhase::from_native(*phase) == CastingPhase::Casting
-                    && r.casting
-                        .is_some_and(|c| c.item_style == CastingStyle::Normal.native_code()) =>
-            {
-                r.casting.unwrap().skill
-            }
-            _ => return Ok(false),
-        };
+        self.c4.onSetState_C4Remote(r, entry, &mut env.modifier)?;
+        Ok(true)
+    }
+
+    /// 72501A、725192、72582E 三项准备参数由弹药专家自己确认，收枪时间由狙击收尾决定。
+    pub(super) fn validate_cast(
+        &self, r: &CharacterRuntime, args: &[i32], id: i32, m: &mut SkillModifierChain,
+    ) -> Result<()> {
         if id == C4 {
-            self.c4.cast(r, entry, &mut env.modifier, w)?;
-            return Ok(true);
-        }
-        if id == NIEL {
-            self.expected =
-                self.niel
-                    .enter(r, entry, &mut env.modifier, w, fx, self.female, quality)?;
-            return Ok(true);
-        }
-        if id != FLASH {
-            return Ok(false);
+            return self.c4.validate_cast(r, args, m);
         }
         let s = GetSkill(&r.skills, id)
             .filter(|s| s.level > 0)
             .context("unlearned tactical skill")?;
-        if entry.arguments.first() == Some(&CastingPhase::Preparing.native_code()) {
-            ensure!(
-                entry.arguments
-                    == [
-                        0,
-                        0,
-                        id,
-                        crate::global::skill::GetIntData(s, 4, Some(&mut env.modifier)),
-                        crate::global::skill::GetIntData(s, 0, Some(&mut env.modifier)),
-                        3,
-                        2,
-                        2
-                    ],
-                "invalid FlashMine cast"
-            );
+        if args != [cast_arg::CASTING] {
+            let expected = if id == NIEL {
+                [cast_arg::PREPARING, cast_arg::NORMAL, NIEL, GetIntData(s, 8, Some(m)), -1, 3, cast_arg::JUMP_ATTACK, cast_arg::JUMP_ATTACK]
+            } else {
+                [cast_arg::PREPARING, cast_arg::NORMAL, FLASH, GetIntData(s, 4, Some(m)), GetIntData(s, 0, Some(m)), 3, cast_arg::ATTACK, cast_arg::ATTACK]
+            };
+            ensure!(args == expected, "invalid tactical preparation");
         }
-        let cast = Casting::enter_with_rate(r, entry, 2, 3)?;
+        Ok(())
+    }
+
+    /// 仅消费枪手入口已核实的施法，装配和狙击物件仍在自己的阶段更新。
+    pub(super) fn enter_cast(
+        &mut self, r: &mut CharacterRuntime, cast: Casting, env: &mut PlayerSkillEnvironment,
+        w: &mut ObjectWorld, fx: &mut PlayerEffects, quality: usize,
+    ) -> Result<()> {
+        if cast.skill == C4 {
+            return self.c4.cast(r, cast, w);
+        }
+        if cast.skill == NIEL {
+            self.expected = self.niel.enter(r, cast, &mut env.modifier, w, fx, self.female, quality)?;
+            return Ok(());
+        }
         if cast.phase == CastingPhase::Preparing {
             r.resources.play(if self.female {
                 "FG_FLASHMINE"
@@ -292,7 +271,7 @@ impl Tactical {
                 self.expected = Some(p);
             }
         }
-        Ok(true)
+        Ok(())
     }
 
     /// 接收席按对应出手阶段或地雷的引爆状态授权一次创建，技能输入不会在观察端再次执行。
@@ -347,7 +326,7 @@ impl Tactical {
     ) -> Result<Option<[i32; 3]>> {
         self.expected = None;
         if r.casting
-            .is_some_and(|c| c.skill == NIEL && c.item_style == CastingStyle::Normal.native_code())
+            .is_some_and(|c| c.skill == NIEL && c.item_style == CastingStyle::Normal)
         {
             return self.niel.leave(r, fx, w);
         }

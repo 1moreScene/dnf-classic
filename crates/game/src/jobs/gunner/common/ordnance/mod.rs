@@ -1,4 +1,6 @@
 //! 722CE9、7240C6。男女枪手共用装填和机器人状态，女枪的空中投掷另按 7029B3 检查。
+use crate::character::casting::args as cast_arg;
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::effects::StartDrawCastGauge;
 use crate::global::effects::EndDrawCastGauge;
 use crate::character::movement_control::RateSource;
@@ -37,10 +39,10 @@ use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, passive_network}
 use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::{cell::Cell, sync::Arc};
 
-const GRENADE: i32 = 56;
-const CHARGING_SUPPLY: i32 = 82;
-// FE8198、6FDB30 和 610710 的输入顺序、库存槽与工厂范围。实际出手的编号始终取 S6。
-pub(crate) const GRENADE_SKILLS: [i32; 3] = [GRENADE, 57, 58];
+use crate::jobs::constants::gunner::GRENADE;
+pub(super) use crate::jobs::constants::gunner::CHARGING_SUPPLY;
+/// FE8198、6FDB30 和 610710 共用的手雷输入顺序、库存槽与工厂范围。实际出手编号取 S6。
+pub(crate) const GRENADE_SKILLS: [i32; 3] = [GRENADE, skill_id::GRENADE_LIGHT, skill_id::GRENADE_WATER];
 const GRENADE_OBJECTS: std::ops::RangeInclusive<u16> = 22219..=22221;
 /// 6FDB30 与 728FD0 共用同一序号，非法状态请求不能索引其他库存。
 pub(crate) fn grenade_slot(skill: i32) -> Result<usize> {
@@ -360,12 +362,7 @@ impl Ordnance {
     ) -> Result<()> {
         r.skills.start_cool_time(
             skill,
-            CoolTimeRequest {
-                level: -1,
-                multiplier: 1.,
-                duration_override_ms: None,
-                now_ms: r.resources.now_ms,
-            },
+            CoolTimeRequest::standard(-1, r.resources.now_ms),
             Some(&mut env.owner()),
         )?;
         Ok(())
@@ -430,6 +427,51 @@ impl Ordnance {
         Ok(())
     }
 
+    /// 71818A 弹药库存和跳跃状态均在拆除旧动作之前检查，出手不重复扣发。
+    pub(super) fn validate_grenade(
+        &self, r: &CharacterRuntime, args: &[i32], id: i32, env: &mut PlayerSkillEnvironment,
+    ) -> Result<()> {
+        let slot = grenade_slot(id)?;
+        let skill = GetSkill(&r.skills, id)
+            .filter(|s| s.level > 0)
+            .context("unlearned grenade")?;
+        if args != [cast_arg::CASTING] {
+            let prep = GetIntData(skill, 1, Some(&mut env.modifier));
+            let release = GetIntData(skill, 2, Some(&mut env.modifier));
+            ensure!(
+                r.skill_effects.grenades[slot].getRemainLoadNumber() > 0
+                    && !matches!(
+                        r.action.state,
+                        CharacterState::Jump | CharacterState::JumpAttack
+                    )
+                    && args == Casting::arguments(id, prep, release, 2),
+                "invalid grenade preparation"
+            );
+        }
+        Ok(())
+    }
+
+    /// 71818A、718255 机械指令不访问手雷库存，投掷只在准备时扣发。
+    pub(super) fn enter_cast(
+        &mut self, r: &mut CharacterRuntime, cast: Casting,
+        env: &mut PlayerSkillEnvironment, world: &mut ObjectWorld,
+    ) -> Result<()> {
+        if super::mechanic::commands::SKILLS.contains(&cast.skill) {
+            return self.mechanic.commands.enter(r, cast, env, world);
+        }
+        let slot = grenade_slot(cast.skill)?;
+        if cast.phase == CastingPhase::Preparing {
+            // 718232 → 7A6B10 取消投掷段公共读条，装填时的读条独立。
+            if let Some(cast) = &mut r.casting {
+                cast.hide_gauge();
+            }
+            self.consume(r, env, slot, false)?;
+        } else {
+            self.throw(r, &mut env.modifier, world, slot, ThrowKind::Ground)?;
+        }
+        Ok(())
+    }
+
     /// 7113B7 记录世界坐标。71818A 在准备段扣一发，718255 在出手段独立发射。
     pub(in crate::jobs) fn enter(
         &mut self,
@@ -486,46 +528,6 @@ impl Ordnance {
                 };
                 r.resources.play(voices[slot]);
                 self.loading = Some((slot, Reload::Started));
-            }
-            _ if entry.state == CharacterState::Casting => {
-                let id = match entry.arguments.as_slice() {
-                    [0, 0, skill, ..] => *skill,
-                    [1] if r.casting.is_some_and(|c| c.item_style == 0) => r.casting.unwrap().skill,
-                    _ => return Ok(false),
-                };
-                if super::mechanic::commands::SKILLS.contains(&id) {
-                    self.mechanic.commands.enter(r,entry,env,world)?;
-                    return Ok(true);
-                }
-                let Ok(slot) = grenade_slot(id) else {
-                    return Ok(false);
-                };
-                let skill = GetSkill(&r.skills, id)
-                    .filter(|s| s.level > 0)
-                    .context("unlearned grenade")?;
-                if entry.arguments.first() == Some(&0) {
-                    let prep = GetIntData(skill, 1, Some(&mut env.modifier));
-                    let release = GetIntData(skill, 2, Some(&mut env.modifier));
-                    ensure!(
-                        r.skill_effects.grenades[slot].getRemainLoadNumber() > 0
-                            && !matches!(
-                                r.action.state,
-                                CharacterState::Jump | CharacterState::JumpAttack
-                            )
-                            && entry.arguments == Casting::arguments(id, prep, release, 2),
-                        "invalid grenade preparation"
-                    );
-                }
-                let cast = Casting::enter_with_rate(r, entry, 4, 2)?;
-                if cast.phase == CastingPhase::Preparing {
-                    // 718232 → 7A6B10 取消投掷段公共读条，装填时的读条独立。
-                    if let Some(cast) = &mut r.casting {
-                        cast.hide_gauge();
-                    }
-                    self.consume(r, env, slot, false)?;
-                } else {
-                    self.throw(r, &mut env.modifier, world, slot, ThrowKind::Ground)?;
-                }
             }
             _ => return Ok(false),
         }
@@ -735,8 +737,8 @@ impl Ordnance {
         let diameter = GetLevelData(s, 1, s.level, Some(m)) as u16;
         let mut data = [fuse.to_le_bytes(), diameter.to_le_bytes()].concat();
         let status = match skill {
-            57 => Some(ActiveStatus::Lightning),
-            58 => Some(ActiveStatus::Freeze),
+            skill_id::GRENADE_LIGHT => Some(ActiveStatus::Lightning),
+            skill_id::GRENADE_WATER => Some(ActiveStatus::Freeze),
             _ => None,
         };
         if let Some(status) = status {

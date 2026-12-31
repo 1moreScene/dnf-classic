@@ -1,4 +1,5 @@
 //! 活动角色的资源与动作环境；主体时钟、当前攻击资料和物理入口共用实际实例。
+use crate::character::active_status::ActiveStatus;
 use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager, SetCurrentAttackeHitStunTime};
 use crate::global::animation::{
     CurrentAnimationProc, GetCurrentAnimation, GetCurrentFrameIndex, GetCustomAni,
@@ -378,8 +379,8 @@ impl MovementEnvironment for CharacterResources {
 }
 impl ActionEntryEnvironment for CharacterResources {
     /// 4BAA60 的公共状态门与命中、移动、绘制读取同一个活动对象。
-    fn has_status(&mut self, status: i32) -> bool {
-        super::active_status::ActiveStatus::from_id(status).is_ok_and(|k| self.statuses.has(k))
+    fn has_status(&mut self, status: ActiveStatus) -> bool {
+        self.statuses.has(status)
     }
     /// 声音输出由客户端统一设备消费者处理。
     fn stop_sound_group(&mut self, group: i32) {

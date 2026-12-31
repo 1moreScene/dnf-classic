@@ -20,6 +20,10 @@ use dnf_pvf::{
 use super::item_cool_time::ItemCoolTime;
 use super::weapon::WeaponSubType;
 pub(crate) mod wear;
+
+/// 4DEB40 的第九槽保存实际武器，损坏时属性投影可以改用职业默认件。
+pub(super) const WEAPON_SLOT: usize = 9;
+
 #[cfg(test)]
 #[path = "equipment/weapon_test.rs"]
 mod weapon_tests;
@@ -277,17 +281,19 @@ impl EquipmentRules {
                 .apply(&mut fields, id, slot, instance.map_or(0, |i| i.additional))?;
             let ability = Ability::from_fields(&fields)?;
             if slot == 9 && let Some(actual) = item {
-                if instance.is_some() {
-                    result.weapon_strength=ability.values.get("[physical attack]").copied().unwrap_or_default();
-                    result.weapon_physical = ability.equipment_physical_attack.map_or(0, |row| row[0]);
-                } else if super::equipment_effects::attack::AttackInstances::uses_quick_slots(actual.id)
-                    || worn.iter().any(|v| v.slot==18 && v.id==24081) {
-                    // 4DEB40 只过滤默认实例。46B821 的破损替身不改写 +1DB0 所指的原件。
-                    let mut original = catalog.item_info(archive, actual.id)?;
-                    self.variation.apply(&mut original, actual.id, slot, actual.additional)?;
-                    result.weapon_strength=original.number("[physical attack]").unwrap_or_default();
-                    result.weapon_physical = original.number("[equipment physical attack]").unwrap_or_default();
-                }
+                // 4DEB40 只过滤默认实例。46B821 的破损替身不改写 +1DB0 所指的原件。
+                // 59F452、59F614 和 59F942 经 +44C(9) 查询同一个装备实例。
+                let original;
+                let weapon = if instance.is_some() {
+                    &ability
+                } else {
+                    let mut fields = catalog.item_info(archive, actual.id)?;
+                    self.variation.apply(&mut fields, actual.id, slot, actual.additional)?;
+                    original = Ability::from_fields(&fields)?;
+                    &original
+                };
+                result.weapon_strength = weapon.values.get("[physical attack]").copied().unwrap_or_default();
+                result.weapon_physical = weapon.equipment_physical_attack.map_or(0, |row| row[0]);
             }
             let mut attack = EquipmentAttackAbility::from_ability(slot, &ability);
             if let Some(p) = &equ.parameters {
@@ -598,11 +604,9 @@ impl EquipmentBonuses {
             super::equipment_effects::damage::HitConditions::collect(&self.effects, self.job);
         damage.skill_damage = self.skill_damage;
         damage.specific = super::equipment_effects::specific::Specific::new(
-            &self.worn_ids, &self.sets, self.weapon_physical, self.weapon_strength, self.job,
+            &self.worn_ids, &self.sets, self.modifiers[WEAPON_SLOT].item_index,
+            self.weapon_physical, self.weapon_strength, self.job,
         );
-        if self.worn_ids[18]==24081 {
-            damage.counter_weapon=Some([self.weapon_physical,self.weapon_strength]);
-        }
         damage.specific.bullet_guard=self.worn_ids[16]==20115 && resources.equipment_damage.specific.bullet_guard;
         resources.equipment_damage = damage;
     }

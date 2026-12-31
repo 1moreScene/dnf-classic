@@ -49,7 +49,7 @@ impl Field {
                 let mut a = previous[index]
                     .take()
                     .context("duplicate Apocalypse slot")?;
-                if matches!((state, slot), (4, 4) | (6, 43)) {
+                if matches!((state, slot), (APOCAL_CHARGE, 4) | (APOCAL_END, 43)) {
                     SetAnimationCurrentTimeByFrame(&mut a.clock, 3, now)?;
                     AnimationProc(&mut a.clock, now)?;
                 }
@@ -97,13 +97,13 @@ impl Field {
             };
             a.offset[1] = dy;
             a.layer = layer;
-            if state == 3 && (6..=39).contains(&slot) {
+            if state == APOCAL_BUFF && (6..=39).contains(&slot) {
                 a.clock.alpha_rate = Some(1);
             }
-            if state == 4 && slot >= 44 {
+            if state == APOCAL_CHARGE && slot >= 44 {
                 a.clock.alpha_rate = Some(0);
             }
-            if state == 5 {
+            if state == APOCAL_LASER {
                 a.clock.alpha_rate = None;
             }
             self.slots.push(slot);
@@ -111,17 +111,17 @@ impl Field {
             Ok(())
         };
         match state {
-            2 => {
+            APOCAL_APPEAR => {
                 for slot in 2..=4 {
                     add(slot, 1, 0)?;
                 }
             }
-            3 | 4 => {
+            APOCAL_BUFF | APOCAL_CHARGE => {
                 add(4, 1, 0)?;
                 for slot in 5..=39 {
                     add(slot, 0, -300)?;
                 }
-                if state == 4 {
+                if state == APOCAL_CHARGE {
                     for slot in 40..=42 {
                         add(slot, slot as i32 - 39, -300)?;
                     }
@@ -131,14 +131,14 @@ impl Field {
                     }
                 }
             }
-            5 => {
+            APOCAL_LASER => {
                 add(43, 1, 0)?;
                 for slot in (48..=53).chain(44..=47) {
                     add(slot, 0, -300)?;
                 }
                 self.beams = Some(Beams::new(res, now, self.grade, self.laser_ms)?);
             }
-            6 => {
+            APOCAL_END => {
                 self.beams = None;
                 add(43, 1, 0)?;
                 add(60, 3, -300)?;
@@ -163,8 +163,8 @@ impl Field {
         effects: &mut Vec<WorldAnimation>,
     ) -> Result<()> {
         let fade = match state {
-            3 => interpolate_range(1., 255., age, 150) as u8,
-            4 => interpolate_range(255., 0., age, 150) as u8,
+            APOCAL_BUFF => interpolate_range(1., 255., age, 150) as u8,
+            APOCAL_CHARGE => interpolate_range(255., 0., age, 150) as u8,
             _ => 255,
         };
         for (&slot, a) in self.slots.iter().zip(layers.iter_mut()) {
@@ -176,7 +176,7 @@ impl Field {
             if (5..=39).contains(&slot) {
                 a.clock.alpha_rate = Some(if slot == 5 && fade > 0 { 255 } else { fade });
             }
-            if state == 4 && (44..=45).contains(&slot) {
+            if state == APOCAL_CHARGE && (44..=45).contains(&slot) {
                 a.clock.alpha_rate = Some(interpolate_range(0., 255., age, 200) as u8);
             }
             if (23..=34).contains(&slot) {
@@ -371,20 +371,20 @@ impl Field {
             layer,
         };
         match state {
-            2 => self
+            APOCAL_APPEAR => self
                 .flashes
                 .push(make([300, 60000, 0], [0, 100, 200, 40], 2, Layer::Bottom)),
-            3 => self
+            APOCAL_BUFF => self
                 .flashes
                 .push(make([0, 0, 500], [255, 255, 255, 30], 2, Layer::Cover)),
-            4 => {
+            APOCAL_CHARGE => {
                 self.flashes.clear();
                 self.flashes
                     .push(make([0, 0, 300], [0, 0, 0, 90], 0, Layer::Cover));
                 self.flashes
                     .push(make([300, 60000, 300], [0, 0, 0, 80], 0, Layer::Bottom));
             }
-            6 => {
+            APOCAL_END => {
                 for f in &mut self.flashes {
                     if f.layer == Layer::Bottom {
                         f.start = now;

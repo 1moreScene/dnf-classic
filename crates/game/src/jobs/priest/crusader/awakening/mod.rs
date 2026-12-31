@@ -1,4 +1,10 @@
 //! 76AEB0、77425C 和 779CD0。角色持有信念光环，天启之珠从交付起由物件单独计时。
+
+// 角色的准备、交付与天启之珠物件的五个阶段各自计时。
+const PREPARE: i32 = 0;
+const RELEASE: i32 = 1;
+
+use dnf_pvf::equipment::change_status as stat;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetCurrentAnimation, SetfRotateAngle};
 use crate::global::effects::{EndDrawCastGauge, StartDrawCastGauge};
@@ -40,8 +46,8 @@ pub(crate) use visual::Recipient;
 #[path = "awakening_test.rs"]
 mod tests;
 
-const SKILL: i32 = 84;
-pub(in crate::jobs::priest) const FAITH: i32 = 86;
+use crate::jobs::constants::priest::APOCALYPSE as SKILL;
+pub(in crate::jobs::priest) use crate::jobs::constants::priest::FAITH;
 const FAITH_GROUP: i32 = 0x4a;
 const MOTION: usize = 55;
 pub(crate) const OBJECT: u16 = 24029;
@@ -89,7 +95,16 @@ fn faith_rows(
         } else {
             (f64::from(raw) / scene.scaling(target, CATEGORIES[i])) as f32
         };
-        crate::global::status::CreateChangeStatus([0, 1, 3, 2][i], false, value.round())
+        crate::global::status::CreateChangeStatus(
+            [
+                stat::STRENGTH,
+                stat::INTELLIGENCE,
+                stat::VITALITY,
+                stat::SPIRIT,
+            ][i],
+            false,
+            value.round(),
+        )
     })
 }
 
@@ -174,7 +189,7 @@ impl Awakening {
             module: CNRDAuraModule::new(
                 ItemAura {
                     radius,
-                    change: crate::global::status::CreateChangeStatus(0, false, 0.),
+                    change: crate::global::status::CreateChangeStatus(stat::STRENGTH, false, 0.),
                 },
                 None,
                 None,
@@ -239,7 +254,7 @@ impl Awakening {
         {
             return Ok(false);
         }
-        basic::request_skill(input, queue, SKILL, state(), &[0])
+        basic::request_skill(input, queue, SKILL, state(), &[PREPARE])
     }
 
     /// 76AF60…76AFBC 只有处在准备阶段的释放者才能交付。收件时先排除重播，避免清掉当前读条和待核对的 15h。
@@ -249,8 +264,8 @@ impl Awakening {
             && GetCastSpeed(&r.resources.attributes) > 0
             && GetSkillLevel(&r.skills, SKILL) > 0
             && match args {
-                [0] => GetState(&r.action) != state(),
-                [1] => GetState(&r.action) == state() && r.action.first_state_argument == Some(0),
+                [PREPARE] => GetState(&r.action) != state(),
+                [RELEASE] => GetState(&r.action) == state() && r.action.first_state_argument == Some(PREPARE),
                 _ => false,
             }
     }
@@ -284,7 +299,7 @@ impl Awakening {
         );
         let now = r.resources.now_ms;
         match entry.arguments.as_slice() {
-            [0] if GetState(&r.action) != state() => {
+            [PREPARE] if GetState(&r.action) != state() => {
                 let duration = GetCastTime(&r.skills.skills[&SKILL], m);
                 ensure!(duration > 0, "invalid Apocalypse time");
                 basic::begin_extra(r, MOTION, None)?;
@@ -325,7 +340,7 @@ impl Awakening {
                     });
                 }
             }
-            [1] if GetState(&r.action) == state() && r.action.first_state_argument == Some(0) => {
+            [RELEASE] if GetState(&r.action) == state() && r.action.first_state_argument == Some(PREPARE) => {
                 c.recovery =
                     GetIntData(&r.skills.skills[&SKILL], 0, Some(m)).wrapping_mul(1000) / speed;
                 r.movement.SetStaticSpeedInfo([RateSource::Cast as i32; 2],
@@ -364,15 +379,15 @@ impl Awakening {
         }
         let Some(c) = &self.cast else { return };
         match r.action.first_state_argument {
-            Some(0)
+            Some(PREPARE)
                 if r.resources
                     .motions
                     .motion_snapshot()
                     .is_some_and(|s| s.finished) =>
             {
-                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![1], 0, true);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![RELEASE], 0, true);
             }
-            Some(1)
+            Some(RELEASE)
                 if r.resources.GetStateTimer()
                     >= c.recovery =>
             {
@@ -405,7 +420,7 @@ impl Awakening {
         if IsMyControlObject(r)
             || r.hp.dead
             || GetState(&r.action) != state()
-            || r.action.first_state_argument != Some(1)
+            || r.action.first_state_argument != Some(RELEASE)
             || p.owner.is_none()
             || p.owner != r.network_identity
             || !p.matches_creation(expected)

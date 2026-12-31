@@ -1,4 +1,5 @@
 //! 原 4EC9B0 的公共动作指令分派；职业模块提供动作可用性和当前连段窗口。
+use crate::jobs::constants::common as skill_id;
 use crate::global::input::IsEnterCommand;
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::state::{CharacterState, JumpMode, JumpPhase, PauseKind};
@@ -74,9 +75,9 @@ impl CommonActionControl {
                 self.state,
                 CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack
             )
-            || input.match_skill(169)?.is_none()
+            || input.match_skill(skill_id::BACK_STEP)?.is_none()
             || !input.use_skill(
-                169,
+                skill_id::BACK_STEP,
                 super::skill_use::SkillUseOptions {
                     show_alerts: true,
                     consume_mp: true,
@@ -86,7 +87,7 @@ impl CommonActionControl {
         {
             return Ok(false);
         }
-        let power = input.static_skill_data(169, 0)?;
+        let power = input.static_skill_data(skill_id::BACK_STEP, 0)?;
         Ok(AddSetStatePacketActiveObject(
             queue,
             CharacterState::Jump,

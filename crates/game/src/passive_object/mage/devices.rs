@@ -1,4 +1,18 @@
 //! CNMage 的装置派生类。15h 只携带构造值与各类的附加数据，主附动画按实例计时。
+
+// 装置从使魔出现开始。钻孔车落地后弹起，融合装置的结束段由各自的结束通知驱动。
+const DEVICE_START: i32 = crate::passive_object::state::FIRST_CUSTOM as i32;
+const DEVICE_ASSEMBLY: i32 = 3;
+const DEVICE_OPERATING: i32 = 4;
+const DRILL_FALL: i32 = 4;
+const DRILL_BOUNCE: i32 = 5;
+const DRILL_READY: i32 = 6;
+const FUSION_OPERATING: i32 = 3;
+const FUSION_ENDING: i32 = 4;
+const PLUTO_PUNCH: i32 = 4;
+const PLUTO_END: i32 = 5;
+
+use crate::character::active_status::ActiveStatus;
 use crate::global::attack::{AddHitObject, SetCurrentAttackPower};
 use crate::global::skill::{GetPower, GetSkill};
 use super::*;
@@ -17,6 +31,12 @@ pub(crate) const FROST_SPIN_MACHINE: u32 = templates::FROST_SPIN_MACHINE as u32;
 pub(crate) const FUSION_END: u32 = templates::FUSION_END as u32;
 
 mod collider;
+pub(crate) use collider::{ADD_TARGETS, REMOVE_TARGETS};
+
+/// 1Ah 的物件命令。标识相同，按物件类别和附加区长度分派。
+pub(crate) const GRAVITY_END: u8 = 0;
+pub(crate) const FACTORY_RATE: u8 = 0;
+pub(crate) const FLUORE_TARGETS: u8 = 0;
 mod fluore_rasa;
 mod frost_spin;
 mod pluto;
@@ -329,7 +349,7 @@ impl PassiveObject {
         let now = self.motion.spawn.at;
         let index = self.definition.index;
         let mut s = Device {
-            phase: 2,
+            phase: DEVICE_START,
             start: now,
             origin: self.position(),
             ..Device::default()
@@ -345,7 +365,7 @@ impl PassiveObject {
             ANTI_GRAVITY_STARTER => {
                 let scale = i32::from(b.u16()?);
                 s.radius = 200 * scale / 100;
-                let skill = GetSkill(&source.skills, 103).context("missing anti gravity")?;
+                let skill = GetSkill(&source.skills, crate::jobs::constants::mage::ANTI_GRAVITY_STARTER).context("missing anti gravity")?;
                 damage = GetPower(skill, s.grade, Some(m));
                 if s.grade == 2 {
                     self.attack
@@ -394,7 +414,7 @@ impl PassiveObject {
                         .as_mut()
                         .context("missing collider ATK")?
                         .active_status[0] = AttackActiveStatus {
-                        status: 6,
+                        status: ActiveStatus::Lightning as i32,
                         probability: f32::from_bits(b.u32()?),
                         level: i32::from(b.u8()?),
                         duration: b.u32()? as i32,
@@ -450,7 +470,7 @@ impl PassiveObject {
                     .as_mut()
                     .context("missing Fluore Rasa ATK")?
                     .active_status[0] = AttackActiveStatus {
-                    status: 16,
+                    status: ActiveStatus::Hold as i32,
                     probability: f32::from_bits(b.u32()?),
                     level: i32::from(b.u16()?),
                     duration: b.u32()? as i32,
@@ -583,7 +603,7 @@ impl PassiveObject {
     pub(crate) fn machine_ready(&self) -> bool {
         self.mage_device
             .as_ref()
-            .is_some_and(|s| s.phase == if self.definition.index == MEGA_DRILL { 6 } else { 4 })
+            .is_some_and(|s| s.phase == if self.definition.index == MEGA_DRILL { DRILL_READY } else { DEVICE_OPERATING })
     }
 
     /// 派生事件只有持有者可取走一次，观察席从 15h 收取结果。
@@ -758,7 +778,7 @@ impl PassiveObject {
         };
         let msg = dnf_protocol::peer::SkillEffectPacket {
             identity,
-            skill: 0,
+            skill: FACTORY_RATE,
             data: [percent],
         }
         .message();
@@ -774,7 +794,7 @@ impl PassiveObject {
         if self.dead || !self.fusion_rate_source() {
             return Ok(false);
         }
-        let Some(d) = self.mage_device.as_mut().filter(|d| d.phase == 3) else {
+        let Some(d) = self.mage_device.as_mut().filter(|d| d.phase == FUSION_OPERATING) else {
             return Ok(false);
         };
         let Some(timer) = d.emission.as_mut() else {
@@ -795,22 +815,26 @@ impl PassiveObject {
 
 impl PassiveObject {
     /// 68898C、690CD1、693A61、694548 先识别数据形态。APC 的登记范围不能用玩家单次技能的筛选条件替代。
-    pub(in crate::passive_object) fn device_effect_source(&self, body: &[u8], skill: u8, data: &[u8], apc: bool) -> bool {
+    pub(in crate::passive_object) fn device_effect_source(&self, body: dnf_protocol::peer::SkillEffectData<'_>, apc: bool) -> bool {
+        let (header, data) = body.parts();
+        let skill = header.skill;
         let index = self.definition.index;
         let registered = apc && matches!(index, ANTI_GRAVITY_STARTER | FLUORE_COLLIDER | HEATING_FURNACE | FLUORE_RASA | LANTERN_FACTORY | FROST_SPIN_MACHINE);
         match (skill, data) {
-            (0, []) if registered || self.gravity_direct() => true,
-            (0, [_]) if registered || self.fusion_rate_source() => true,
-            (0, _)
+            (GRAVITY_END, []) if registered || self.gravity_direct() => true,
+            (FACTORY_RATE, [_]) if registered || self.fusion_rate_source() => true,
+            (FLUORE_TARGETS, _)
                 if (registered || self.fluore_circle())
                     && SkillTargetPacket::decode_body(body).is_ok() =>
             {
                 true
             }
-            (0 | 1, _) if registered || index == FLUORE_COLLIDER => {
+            (ADD_TARGETS | REMOVE_TARGETS, _) if registered || index == FLUORE_COLLIDER => {
                 SkillTargetPacket::decode_byte_count(body).is_ok()
             }
-            (104..=106, _) => registered || index == HEATING_FURNACE,
+            (s, _) if crate::jobs::player::PlayerCharacter::DEVICE_EFFECTS.contains(&s) => {
+                registered || index == HEATING_FURNACE
+            }
             _ => false,
         }
     }

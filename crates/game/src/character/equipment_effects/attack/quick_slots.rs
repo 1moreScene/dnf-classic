@@ -1,4 +1,5 @@
 //! 5A5210、5A3270、5A5250。快捷栏变更只登记一次，战斗帧在原检查时刻消费最后一份快照。
+use dnf_pvf::equipment::change_status as stat;
 use super::{AttackInstances, Class};
 use crate::numeric::truncate_i32;
 use dnf_protocol::{
@@ -85,12 +86,12 @@ impl QuickSlots {
         let product = physical.wrapping_mul(i32::from(self.count));
         let value = truncate_i32(f64::from(product) * f64::from(rate));
         if value != 0 {
-            changes.push(crate::global::status::CreateChangeStatus(4, false, value as f32));
+            changes.push(crate::global::status::CreateChangeStatus(stat::PHYSICAL_ATTACK, false, value as f32));
         }
         // 按万剑之王的说明，每把短剑固定增加 0.5 个百分点。10 的固定单位为千分之一。
         if self.item == 27115 && self.count != 0 {
             changes.push(crate::global::status::CreateChangeStatus(
-                10,
+                stat::ATTACK_SPEED,
                 false,
                 5. * f32::from(self.count),
             ));

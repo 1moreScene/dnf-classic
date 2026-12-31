@@ -13,8 +13,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use dnf_pvf::Archive;
 
-const SKILL: i32 = 5;
-const CHARGE: i32 = 6;
+use crate::jobs::constants::swordman::{HARD_ATTACK as SKILL, HARD_ATTACK_CHARGE as CHARGE};
 const ARGUMENTS: [i32; 2] = [0, 0];
 pub(in crate::jobs::swordman) const EFFECTS: &[&str] = &[
     "character/swordman/effect/animation/hardattack1.ani",

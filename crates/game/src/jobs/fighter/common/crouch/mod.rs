@@ -22,7 +22,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
-pub(super) const SKILL: i32 = 2;
+pub(super) use crate::jobs::constants::fighter::CROUCH as SKILL;
 
 pub(super) struct Crouch {
     duration: i32,

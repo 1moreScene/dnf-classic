@@ -1,4 +1,5 @@
 //! 4BC280 的可抓取门和 785410 的释放。持续期间仅停止目标自身动作，已投出的物件保持独立。
+use crate::passive_object::exorcist_field::HYUNMOO;
 use crate::global::animation::{
     GetAniFrameNumber, GetAnimationFrameIndex, ProcAnimation, SetAnimationCurrentTimeByFrame,
     SetfRotateAngle,
@@ -23,8 +24,8 @@ pub(super) struct Held {
 impl Battle {
     /// 6AAE4A、6AB96F 先应用 +308、+310 和固定物类别，另按实际受体分派 21h 的挣脱输入。
     pub fn install_hyunmoo_targets(&mut self,players:&mut [&mut PlayerCharacter],map:&CNRDMap) {
-        if !players.iter().any(|p|p.objects.instances.iter().any(|o|o.definition.index==24019))
-            && !self.apcs.iter().any(|a|a.player.objects.instances.iter().any(|o|o.definition.index==24019)){return;}
+        if !players.iter().any(|p|p.objects.instances.iter().any(|o|o.definition.index == u32::from(HYUNMOO)))
+            && !self.apcs.iter().any(|a|a.player.objects.instances.iter().any(|o|o.definition.index == u32::from(HYUNMOO))){return;}
         let mut party=players.iter_mut().map(|p|&mut **p).chain(self.apcs.iter_mut()
             .filter(|a|!a.acknowledged && !a.unsummoning()).map(|a|&mut a.player)).collect::<Vec<_>>();
         let mut targets=crate::passive_object::exorcist_field::HyunMooTargets::default();
@@ -60,7 +61,7 @@ impl Battle {
             let (first,rest)=party.split_at_mut(i);
             let (p,last)=rest.split_first_mut().unwrap();
             for o in &mut p.objects.instances {
-                if o.definition.index!=24019 {continue;}
+                if o.definition.index != u32::from(HYUNMOO) {continue;}
                 let receiver=o.hyunmoo_target().and_then(|id|first.iter().chain(last.iter())
                     .map(|v|&v.runtime).find(|r|r.network_identity==Some(id)));
                 o.update_hyunmoo_targets(&snapshot,receiver,map);

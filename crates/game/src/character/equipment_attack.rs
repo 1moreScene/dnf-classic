@@ -1,4 +1,5 @@
 //! 原 4BEBD0 → 46B550 → 463730 的装备攻击资料追加；与角色面板属性分开消费。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager};
 use crate::global::attack::GetCurrentAttackBonusRate;
 use crate::global::motion::GetUniformVelocity;
@@ -26,7 +27,7 @@ impl CNStriking {
 /// 不修改面板僵直度。先取当时的单精度倍率，百分比行和固定行依次累加。
 pub(super) fn install_attack_changes(attack: &mut AttackInfo, changes: &[dnf_pvf::equipment::ChangeStatus]) {
     for c in changes {
-        if c.kind == 35 {
+        if c.kind == stat::HIT_DELAY_RATE_DAMAGER {
             let current = GetAttackInfoHitDelayRateDamager(attack);
             let add = if c.percent {
                 (f64::from(current) * f64::from(c.value) * f64::from(0.01_f32)) as f32
@@ -71,7 +72,7 @@ impl StatusEnchantment {
             return;
         }
         let slots = &mut attack.active_status;
-        let i = slots.iter().position(|s| s.status == 18).unwrap_or(slots.len() - 1);
+        let i = slots.iter().position(|s| s.is_empty()).unwrap_or(slots.len() - 1);
         slots[i].clone_from(&self.status);
     }
 }

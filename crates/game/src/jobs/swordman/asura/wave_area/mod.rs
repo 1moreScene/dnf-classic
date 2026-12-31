@@ -1,4 +1,13 @@
 //! 78E276、78CFDD 的两种波动阵。角色只负责施放、选敌和释放，物件拥有独立的命中和显示时钟。
+
+pub(super) const SHOCK_PREPARE: i32 = 0;
+pub(super) const SHOCK_SMASH: i32 = 1;
+
+use crate::character::casting::args::{CAST as CAST_RATE, FIXED, NORMAL, PREPARING};
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::SHOCK_WAVE_AREA;
+use crate::jobs::constants::swordman::WAVE_SPIN_AREA;
+
 use crate::global::effects::StartDrawCastGauge;
 use crate::global::animation::{
     GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation,
@@ -90,7 +99,7 @@ impl WaveArea {
                 AddSetStatePacketActiveObject(
                     queue,
                     Action::for_job(State::ShockWaveArea),
-                    vec![1],
+                    vec![SHOCK_SMASH],
                     0,
                     true,
                 );
@@ -115,7 +124,7 @@ impl WaveArea {
             return Ok(());
         };
         let now = input.environment.actor_elapsed_ms;
-        if attack || input.match_skill(74)?.is_some() {
+        if attack || input.match_skill(skill_id::WAVE_SPIN_AREA)?.is_some() {
             s.pressed.press(now);
         }
         // 78D20D 首次检查只记起点，迟到时以本帧为下轮起点，不追赶遗漏的周期。
@@ -129,9 +138,9 @@ impl WaveArea {
         };
         s.rate = Some(interpolate_range(
             1.,
-            v.fixed(74, 3) as f32 * 0.01,
+            v.fixed(skill_id::WAVE_SPIN_AREA, 3) as f32 * 0.01,
             per_second,
-            v.fixed(74, 2) * 1000,
+            v.fixed(skill_id::WAVE_SPIN_AREA, 2) * 1000,
         ) as f32);
         Ok(())
     }
@@ -239,7 +248,7 @@ impl WaveArea {
                     skills: &r.skills,
                     modifier,
                 };
-                if !(1.0..=v.fixed(74, 3) as f32 * 0.01).contains(&rate) {
+                if !(1.0..=v.fixed(skill_id::WAVE_SPIN_AREA, 3) as f32 * 0.01).contains(&rate) {
                     return false;
                 }
                 for o in &mut world.instances {
@@ -273,7 +282,7 @@ impl Techniques {
     ) -> Result<()> {
         let sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/swordman.sd")?)?;
         Casting::load_gauge(a, r)?;
-        let index = if id == 57 {
+        let index = if id == skill_id::SHOCK_WAVE_AREA {
             for name in [CAST, SMASH, AREA] {
                 self.load_layer(a, r, fx, name.into())?;
             }
@@ -308,10 +317,10 @@ impl Techniques {
     }
 
     /// 78D0B7 用收招动作的第六帧时间补足旋转总长。
-    fn spin_arguments(v: &mut Values<'_>, res: &CharacterResources) -> Result<[i32; 8]> {
-        let ms = GetCastTime(&v.skills.skills[&74], v.modifier);
+    pub(super) fn spin_arguments(v: &mut Values<'_>, res: &CharacterResources) -> Result<[i32; 8]> {
+        let ms = GetCastTime(&v.skills.skills[&WAVE_SPIN_AREA], v.modifier);
         let end = res.motions.body_frame_time(ActionMotion::Extra, 56, 6)?;
-        Ok([0, 0, 74, ms, v.fixed(74, 0) - end, 1, 4, 0])
+        Ok([PREPARING, NORMAL, WAVE_SPIN_AREA, ms, v.fixed(WAVE_SPIN_AREA, 0) - end, 1, CAST_RATE, FIXED])
     }
 
     /// 78CFF7 先查印数，再向公共入口申请材料、MP 与冷却。
@@ -322,9 +331,9 @@ impl Techniques {
         common: &crate::jobs::common::CommonSkills,
         res: &CharacterResources,
     ) -> Result<bool> {
-        if self.loaded.contains(&74)
+        if self.loaded.contains(&skill_id::WAVE_SPIN_AREA)
             && common.wave_mark_count() > 0
-            && input.match_skill(74)?.is_some()
+            && input.match_skill(skill_id::WAVE_SPIN_AREA)?.is_some()
         {
             let args = Self::spin_arguments(
                 &mut Values {
@@ -333,17 +342,17 @@ impl Techniques {
                 },
                 res,
             )?;
-            if basic::request_matched_skill(input, queue, 74, Action::Casting, &args)? {
+            if basic::request_matched_skill(input, queue, skill_id::WAVE_SPIN_AREA, Action::Casting, &args)? {
                 return Ok(true);
             }
         }
-        if self.loaded.contains(&57) {
+        if self.loaded.contains(&skill_id::SHOCK_WAVE_AREA) {
             return basic::request_skill(
                 input,
                 queue,
-                57,
+                skill_id::SHOCK_WAVE_AREA,
                 Action::for_job(State::ShockWaveArea),
-                &[0],
+                &[SHOCK_PREPARE],
             );
         }
         Ok(false)
@@ -355,27 +364,9 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
-        request: &StateRequest,
+        cast: Casting,
     ) -> Result<()> {
-        let mut v = Values {
-            skills: &r.skills,
-            modifier,
-        };
-        ensure!(
-            self.loaded.contains(&74) && v.rank(74) > 0,
-            "unlearned wave spin area"
-        );
-        let radius = v.fixed(74, 4) / 2;
-        let release = request.arguments == [1];
-        ensure!(
-            release || request.arguments == Self::spin_arguments(&mut v, &r.resources)?,
-            "bad wave spin parameters"
-        );
-        ensure!(
-            !r.controlling || r.common_skills.wave_mark_count() > 0,
-            "no wave marks"
-        );
-        let cast = Casting::enter_with_rate(r, ActionEntryRequest::from(request), 0, 1)?;
+        let radius = Values { skills: &r.skills, modifier }.fixed(WAVE_SPIN_AREA, 4) / 2;
         if cast.phase == CastingPhase::Preparing {
             r.resources.play("SM_BOODONG_START");
             return Ok(());
@@ -428,16 +419,16 @@ impl Techniques {
                 request.arguments.is_empty() && self.wave_area.spin.is_some(),
                 "missing spin phase"
             );
-            (56, None, 74)
+            (56, None, WAVE_SPIN_AREA)
         } else {
             ensure!(
-                self.loaded.contains(&57) && r.skills.skills[&57].level > 0,
+                self.loaded.contains(&skill_id::SHOCK_WAVE_AREA) && r.skills.skills[&SHOCK_WAVE_AREA].level > 0,
                 "missing shock area"
             );
             match request.arguments.as_slice() {
-                [0] if self.wave_area.shock.is_none() => (12, None, 57),
-                [1] if self.wave_area.shock.as_ref().is_some_and(|s| !s.smash) => {
-                    (13, Some(self.attacks[&15]), 57)
+                [SHOCK_PREPARE] if self.wave_area.shock.is_none() => (12, None, SHOCK_WAVE_AREA),
+                [SHOCK_SMASH] if self.wave_area.shock.as_ref().is_some_and(|s| !s.smash) => {
+                    (13, Some(self.attacks[&15]), SHOCK_WAVE_AREA)
                 }
                 _ => anyhow::bail!("invalid shock area phase"),
             }
@@ -451,7 +442,7 @@ impl Techniques {
         };
         let (rate, speed) = if motion == 12 {
             let duration = r.resources.motions.body_duration(ActionMotion::Extra, 12)?;
-            let ms = GetCastTime(&v.skills.skills[&57], v.modifier);
+            let ms = GetCastTime(&v.skills.skills[&SHOCK_WAVE_AREA], v.modifier);
             ensure!(ms > 0, "invalid shock cast time");
             StartDrawCastGauge(r, duration, true);
             (4, duration as f32 / ms as f32)
@@ -482,8 +473,8 @@ impl Techniques {
                 skills: &r.skills,
                 modifier,
             };
-            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, v.percent(57, 0) - 100);
-            let radius = v.level(57, 4) / 2;
+            SetCurrentAttackBonusRate(&mut r.resources.motions.attack, v.percent(skill_id::SHOCK_WAVE_AREA, 0) - 100);
+            let radius = v.level(skill_id::SHOCK_WAVE_AREA, 4) / 2;
             let shock = self.wave_area.shock.as_mut().unwrap();
             shock.smash = true;
             shock.radius = radius;
@@ -554,7 +545,7 @@ impl Techniques {
         {
             let clock = &fx.animations[self.layers[AREA]].animation;
             if GetAnimationFrameIndex(clock).is_some_and(|n| n >= 3) || IsEnd(clock) {
-                let duration = v.fixed(57, 1);
+                let duration = v.fixed(skill_id::SHOCK_WAVE_AREA, 1);
                 shock.exit = Some(now.wrapping_add(duration + self.wave_area.shock_after));
                 if IsMyControlObject(r)
                     && let Some(owner) = owner
@@ -566,15 +557,15 @@ impl Techniques {
                         -self.wave_area.shock_offset
                     };
                     let mut targets =
-                        world.wave_targets(owner, center, shock.radius, v.fixed(57, 0), false);
+                        world.wave_targets(owner, center, shock.radius, v.fixed(skill_id::SHOCK_WAVE_AREA, 0), false);
                     targets.sort_by_key(|(c, _)| std::cmp::Reverse(c.hp.unwrap_or_default()));
-                    let limit = v.fixed(57, 3);
+                    let limit = v.fixed(skill_id::SHOCK_WAVE_AREA, 3);
                     for (n, (target, height)) in targets.into_iter().enumerate() {
                         let id = target.network.context("missing shock target")?;
                         let scale = interpolate_range(60., 180., height - 70, 180) as u8;
                         let data = shock_data(&mut v, id, scale, (n as i32) < limit);
                         let [x, y, z] = target.position;
-                        let parameter = v.damage(57, 3);
+                        let parameter = v.damage(skill_id::SHOCK_WAVE_AREA, 3);
                         let obj = spawn(
                             world,
                             &self.objects[&20021],
@@ -614,8 +605,8 @@ impl Techniques {
                 .wave_targets(
                     owner,
                     r.position(),
-                    v.fixed(74, 4) / 2,
-                    v.fixed(74, 5),
+                    v.fixed(skill_id::WAVE_SPIN_AREA, 4) / 2,
+                    v.fixed(skill_id::WAVE_SPIN_AREA, 5),
                     true,
                 )
                 .into_iter()
@@ -736,9 +727,9 @@ impl Techniques {
                     let position = [GetXPos(r), GetYPos(r), 130];
                     for i in 0..s.count {
                         let angle = (i * 360 / s.count) as u16;
-                        let remaining = (v.fixed(74, 0) - age).max(1) as u16;
+                        let remaining = (v.fixed(skill_id::WAVE_SPIN_AREA, 0) - age).max(1) as u16;
                         let data = spin_data(&mut v, r.damage.random_value(), angle, remaining);
-                        let parameter = v.damage(74, 0);
+                        let parameter = v.damage(skill_id::WAVE_SPIN_AREA, 0);
                         let obj = spawn(
                             world,
                             &self.objects[&20038],
@@ -812,7 +803,7 @@ impl Techniques {
             if !p.direction.horizontal()
                 || id[0] == u16::MAX
                 || Some(id) == r.network_identity
-                || p.parameter != v.damage(57, 3)
+                || p.parameter != v.damage(skill_id::SHOCK_WAVE_AREA, 3)
                 || !(60..=180).contains(&p.data[11])
                 || p.data != shock_data(&mut v, id, p.data[11], p.data[12] != 0)
                 || !s.targets.insert(id)
@@ -838,13 +829,13 @@ impl Techniques {
             let remains = u16::from_le_bytes([p.data[12], p.data[13]]);
             let seed = u32::from_le_bytes(p.data[4..8].try_into()?);
             if p.direction != ObjectDirection::Neutral
-                || !v.skills.skills.contains_key(&47)
-                || p.parameter != v.damage(74, 0)
+                || !v.skills.skills.contains_key(&super::asura::WAVE_MARK)
+                || p.parameter != v.damage(skill_id::WAVE_SPIN_AREA, 0)
                 || p.position[2] != 130
-                || !(1..=v.fixed(74, 0)).contains(&i32::from(remains))
+                || !(1..=v.fixed(skill_id::WAVE_SPIN_AREA, 0)).contains(&i32::from(remains))
                 || p.data != spin_data(&mut v, seed, angle, remains)
                 || angle >= 360
-                || s.angles.len() as i32 >= v.fixed(47, 2)
+                || s.angles.len() as i32 >= v.fixed(skill_id::WAVE_MARK, 2)
                 || (s.count > 0 && !(0..s.count).any(|n| n * 360 / s.count == i32::from(angle)))
                 || !s.angles.insert(angle)
             {
@@ -870,10 +861,10 @@ fn shock_data(v: &mut Values<'_>, id: [u16; 2], scale: u8, explode: bool) -> [u8
     let mut data = [0; 13];
     data[..2].copy_from_slice(&id[0].to_le_bytes());
     data[2..4].copy_from_slice(&id[1].to_le_bytes());
-    data[4..6].copy_from_slice(&((v.percent(57, 1) - 100) as i16).to_le_bytes());
-    data[6] = v.fixed(57, 2) as u8;
-    data[7..9].copy_from_slice(&((v.percent(57, 2) - 100) as i16).to_le_bytes());
-    data[9..11].copy_from_slice(&(v.fixed(57, 1) as u16).to_le_bytes());
+    data[4..6].copy_from_slice(&((v.percent(skill_id::SHOCK_WAVE_AREA, 1) - 100) as i16).to_le_bytes());
+    data[6] = v.fixed(skill_id::SHOCK_WAVE_AREA, 2) as u8;
+    data[7..9].copy_from_slice(&((v.percent(skill_id::SHOCK_WAVE_AREA, 2) - 100) as i16).to_le_bytes());
+    data[9..11].copy_from_slice(&(v.fixed(skill_id::SHOCK_WAVE_AREA, 1) as u16).to_le_bytes());
     data[11] = scale;
     data[12] = u8::from(explode);
     data
@@ -882,10 +873,10 @@ fn shock_data(v: &mut Values<'_>, id: [u16; 2], scale: u8, explode: bool) -> [u8
 /// 78887D、64D310 首项为爆炸伤害，之后是随机数、起始角、旋转周期和剩余时长。
 fn spin_data(v: &mut Values<'_>, seed: u32, angle: u16, remaining: u16) -> [u8; 14] {
     let mut data = [0; 14];
-    data[..4].copy_from_slice(&v.damage(74, 1).to_le_bytes());
+    data[..4].copy_from_slice(&v.damage(skill_id::WAVE_SPIN_AREA, 1).to_le_bytes());
     data[4..8].copy_from_slice(&seed.to_le_bytes());
     data[8..10].copy_from_slice(&angle.to_le_bytes());
-    data[10..12].copy_from_slice(&(v.fixed(74, 1) as u16).to_le_bytes());
+    data[10..12].copy_from_slice(&(v.fixed(skill_id::WAVE_SPIN_AREA, 1) as u16).to_le_bytes());
     data[12..14].copy_from_slice(&remaining.to_le_bytes());
     data
 }

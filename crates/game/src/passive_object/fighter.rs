@@ -1,4 +1,9 @@
 //! D5D154 CNEnergyBall 和 D5D4EC CNThrowSand 的数据、碰撞、运动及销毁回调。
+/// 64EA69 念气波、接触爆炸和蓄念炮沿用各自动作。
+pub(super) const ENERGY_FLYING: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const ENERGY_BURST: u8 = 3;
+const ENERGY_CHARGED: u8 = 4;
+
 use crate::global::animation::{
     GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd,
     SetAnimationCurrentTimeByFrame, SetfRotateAngle,
@@ -331,9 +336,13 @@ impl PassiveObject {
         }
         Ok(())
     }
-    /// 64F850 雷龙只接受状态二和单个方向下标。延至角色的同一更新入口再换向。
-    pub(crate) fn accepts_dragon_turn(&self, state: u8, args: &[i32]) -> bool {
-        self.definition.index == 21041 && state == 2 && matches!(args, [0..=9])
+    /// 雷龙出海的龙头转向状态号，参数为新的朝向。
+    const DRAGON_TURN: u8 = 2;
+
+    /// 64F850 仅认领龙头状态二，其他状态仍可交给 4AA9E0 的通用入口。
+    pub(crate) fn accepts_dragon_turn(&self, state: u8, args: &[i32]) -> Option<bool> {
+        (self.definition.index == 21041 && state == Self::DRAGON_TURN)
+            .then_some(matches!(args, [0..=9]))
     }
     /// 6508B3 发送龙头自身身份，身体、尾部沿相同历史轨迹运动。
     pub(crate) fn dragon_turn(&mut self, heading: u8) -> Result<()> {
@@ -343,7 +352,7 @@ impl PassiveObject {
                     dnf_protocol::peer::ObjectMessage::State(SetStatePacket {
                         network_id,
                         object_id,
-                        state: 2,
+                        state: Self::DRAGON_TURN,
                         arguments: vec![i32::from(heading)],
                     })
                     .message()?,
@@ -401,11 +410,11 @@ impl PassiveObject {
         let mut atk = template.charged_attack.clone();
         SetCurrentAttackBonusRate(&mut atk, self.level);
         SetCurrentAttackPower(&mut atk, data.fixed * self.fixed_damage_scale);
-        if let Some(slot) = atk.active_status.iter_mut().find(|s| s.status == 18) {
+        if let Some(slot) = atk.first_empty_status() {
             *slot = data.status.clone();
         }
         self.attack = Some(atk);
-        self.received_state = Some(4);
+        self.received_state = Some(ENERGY_CHARGED);
         self.piercing_power = Some(100);
         self.install_motion(
             template.charged.path.clone(),
@@ -421,7 +430,7 @@ impl PassiveObject {
         target_y: i32,
         now: i32,
     ) -> Result<()> {
-        if self.received_state == Some(4)
+        if self.received_state == Some(ENERGY_CHARGED)
             && let Class::CNEnergyBall(template) = &self.definition.class
         {
             let [x, _, z] = contact.center();
@@ -440,7 +449,7 @@ impl PassiveObject {
             self.contact_effects.push(hit);
             return Ok(());
         }
-        if self.received_state != Some(2) || !self.native_controls() {
+        if self.received_state != Some(ENERGY_FLYING) || !self.native_controls() {
             return Ok(());
         }
         let point = contact.center();
@@ -449,7 +458,7 @@ impl PassiveObject {
                 dnf_protocol::peer::ObjectMessage::State(SetStatePacket {
                     network_id,
                     object_id,
-                    state: 3,
+                    state: ENERGY_BURST,
                     arguments: point.to_vec(),
                 })
                 .message()?,
@@ -461,8 +470,8 @@ impl PassiveObject {
     /// 只接受从飞行状态切换一次，状态参数必须是原三维坐标。
     pub(crate) fn accepts_energy_burst(&self, state: u8, args: &[i32]) -> bool {
         matches!(self.definition.class, Class::CNEnergyBall(_))
-            && self.received_state == Some(2)
-            && state == 3
+            && self.received_state == Some(ENERGY_FLYING)
+            && state == ENERGY_BURST
             && args.len() == 3
     }
 
@@ -476,7 +485,7 @@ impl PassiveObject {
         SetCurrentAttackBonusRate(&mut attack, self.level);
         if let Some(data) = &self.additional.energy {
             SetCurrentAttackPower(&mut attack, data.fixed * self.fixed_damage_scale);
-            if let Some(slot) = attack.active_status.iter_mut().find(|s| s.status == 18) {
+            if let Some(slot) = attack.first_empty_status() {
                 *slot = data.status.clone();
             }
         }
@@ -486,7 +495,7 @@ impl PassiveObject {
         self.motion.velocity = [0.; 3];
         self.attack = Some(attack);
         self.history.reset_for_attack();
-        self.received_state = Some(3);
+        self.received_state = Some(ENERGY_BURST);
         self.install_motion(
             template.burst.path.clone(),
             Some(template.burst.clip.clone()),
@@ -503,7 +512,7 @@ impl PassiveObject {
 
     /// 656C60..656D70 两个场景粒子组只发射一次；64E2A0 仅在念气波爆炸动画结束后注销。
     pub(super) fn advance_fighter_projectile(&mut self, finished: bool, now: i32) -> Result<()> {
-        if self.received_state == Some(4)
+        if self.received_state == Some(ENERGY_CHARGED)
             && !self.class_emitted
             && let Some(clock) = &mut self.animation
             && let Some(life) = self.particle.as_ref().and_then(|p| p.life)
@@ -534,7 +543,7 @@ impl PassiveObject {
         }
         if finished
             && self.native_controls()
-            && (self.received_state == Some(3)
+            && (self.received_state == Some(ENERGY_BURST)
                 || matches!(self.definition.class, Class::CNThrowSand))
         {
             self.destroy()?;

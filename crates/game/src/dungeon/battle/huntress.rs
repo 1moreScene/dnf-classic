@@ -1,4 +1,5 @@
 //! CNSkillHuntress。+6EC 发出状态请求，+6F4 绑定角色，+238 在离开招式时消费职业。
+use crate::jobs::constants::job;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::object::{GetState, GetZPos, getJob};
 use super::*;
@@ -148,7 +149,7 @@ impl Monster {
         let Some([0x111, uid]) = r.network_identity else {
             return Ok(());
         };
-        if GetState(&r.action).native_code() != 0 || !Grab::eligible(r) || self.hp <= 0 {
+        if GetState(&r.action) != crate::character::state::CharacterState::Standing || !Grab::eligible(r) || self.hp <= 0 {
             return Ok(());
         }
         self.begin_huntress([0x111, uid], getJob(&player.skill_environment), now, false)?;
@@ -170,7 +171,7 @@ impl Monster {
             || self.state == BIND
             || target[0] != 0x111
             || target[1] == u16::MAX
-            || !(0..=5).contains(&job)
+            || !(job::SWORDMAN..=job::AT_GUNNER).contains(&job)
         {
             return Ok(false);
         }
@@ -281,7 +282,7 @@ impl Monster {
                 if IsEnd(&self.animation)
                     && h.held.is_some()
                     && let Some(a) = actor
-                    && GetState(&a.runtime.action).native_code() == 9
+                    && GetState(&a.runtime.action) == crate::character::state::CharacterState::Down
                     && let Some(id) = id
                     && let Some(&(dx, dz)) = OFFSETS.get(getJob(&a.skill_environment) as usize)
                 {
@@ -330,9 +331,9 @@ impl Monster {
             .enemy_in_rectangle([100, 100], player, party, apcs)
             .map_or(self.right, |v| v[0] > x);
         match job {
-            0 | 1 => {
+            job::SWORDMAN | job::FIGHTER => {
                 // 7F8DF9 改 PTL 的反向位，4FA9AD 随后按传入的方向覆盖。格斗分支传方向四。
-                let (shot, dir, dx, dz, level, params) = if job == 0 {
+                let (shot, dir, dx, dz, level, params) = if job == job::SWORDMAN {
                     (&p.wave, right, 80, 0, p.d[5], p.wave_data())
                 } else {
                     (&p.ball, self.right, 70, 63, p.d[8], vec![])
@@ -347,7 +348,7 @@ impl Monster {
                     level,
                     params,
                 )?;
-                if job == 0 {
+                if job == job::SWORDMAN {
                     self.objects
                         .instances
                         .iter_mut()
@@ -356,7 +357,7 @@ impl Monster {
                         .grand_wave(p.d[6], p.d[7], now)?;
                 }
             }
-            2 | 5 => {
+            job::GUNNER | job::AT_GUNNER => {
                 let mut r = |n| player.runtime.damage.random_value() % n;
                 let mut buf = vec![];
                 for v in [25 + r(50), 25 + r(50)] {
@@ -368,7 +369,7 @@ impl Monster {
                 self.huntress.as_mut().unwrap().robot =
                     Some(self.huntress_robot([u16::MAX; 2], buf)?);
             }
-            3 => {
+            job::MAGE => {
                 let pos = [x + if right { 68 } else { -68 }, y, z + 30];
                 let (_, identity) = self.bind_stationary(
                     player,
@@ -400,7 +401,7 @@ impl Monster {
                     );
                 }
             }
-            4 => {
+            job::PRIEST => {
                 if let Some(w) = &mut self.huntress.as_mut().unwrap().window {
                     w[0] = now;
                 }

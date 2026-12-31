@@ -1,4 +1,5 @@
 //! 738A70 掌握扫把的普通、飘浮、平飞、斜飞四种模式。三份 PTL 各自保留发射时钟。
+use crate::jobs::constants::mage as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::attack::SetCurrentAttacknUpForce;
@@ -210,10 +211,12 @@ impl Broom {
             && ready
             && GetSkill(&r.skills, BROOM_SKILL).is_some_and(|s| !s.isSealFunction())
         {
+            let mut args = JumpPhase::Airborne.arguments(JumpMode::Normal, 0);
+            args.push(3); // 73EE48 扫把起跳从指定帧开始。
             AddSetStatePacketActiveObject(
                 &mut r.queue,
                 CharacterState::Jump,
-                vec![1, 0, 0, 3],
+                args,
                 1,
                 true,
             );
@@ -445,7 +448,7 @@ impl Broom {
                 }
                 r.resources.motions.attack.hit_wav = wav;
                 self.attach(r, fx, ATTACK[idx as usize], 1, [0, 0], None, true)?;
-                let bonus = level(r, m, 85, 10);
+                let bonus = level(r, m, skill_id::FRIENDLY_BLACK_CAT, 10);
                 basic::multiply_skill_damage(&mut r.resources.motions.attack, bonus);
             }
             _ => {

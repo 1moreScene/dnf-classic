@@ -1,4 +1,5 @@
 //! 600A10、661DE0、662120。CNC4Remote 的每个实例只追踪命中时登记的一个对象。
+use dnf_pvf::equipment::change_status as stat;
 use super::*;
 use crate::global::attack::AddHitObject;
 use crate::{
@@ -15,12 +16,6 @@ enum Phase {
     Detonating = 3,
 }
 
-/// 661EAD 的属性编号与 661E05 传输顺序相反，安装时显式转换到 ChangeStatus。
-#[repr(i32)]
-enum SlowAttribute {
-    AttackSpeed = 10,
-    MoveSpeed = 11,
-}
 const LOOP_SOUND_GROUP: i32 = 10000;
 
 pub(in crate::passive_object) struct Remote {
@@ -74,14 +69,15 @@ impl Attachment {
         let low = r.u16()?;
         let target = [r.u16()?, low];
         let scale = f32::from(r.u16()?) * 0.01;
+        // 661EAD 的能力编号与 661E05 传输顺序相反。
         let modifiers = [
             crate::global::status::CreateChangeStatus(
-                SlowAttribute::MoveSpeed as i32,
+                stat::MOVE_SPEED,
                 false,
                 -f32::from(r.u16()?),
             ),
             crate::global::status::CreateChangeStatus(
-                SlowAttribute::AttackSpeed as i32,
+                stat::ATTACK_SPEED,
                 false,
                 -f32::from(r.u16()?),
             ),

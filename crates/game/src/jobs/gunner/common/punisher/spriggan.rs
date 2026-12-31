@@ -223,7 +223,7 @@ impl Punisher {
         request: &StateRequest,
     ) {
         if request.state.job::<GunnerState>() == Some(GunnerState::TreadShoot)
-            && request.arguments == [1]
+            && request.arguments == [super::SHOOT]
             && self.accepts(r, request)
             && let Some(at) = &mut self.spriggan
         {

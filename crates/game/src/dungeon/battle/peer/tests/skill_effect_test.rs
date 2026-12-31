@@ -65,3 +65,51 @@ fn phase8_offline_and_duplicate_notifications() -> Result<()> {
     assert_eq!(out, batch.map(|p| p.message()));
     Ok(())
 }
+
+/// 945D74 无受体的三个物件通知终止于查找。相同技能号的双刀仍检查完整载荷和延迟。
+#[test]
+fn phase11_absent_object_effects_and_dual_hits() -> Result<()> {
+    use dnf_protocol::peer::{DualSwordHitPacket, passive_network};
+    let (pvf, _room, mut battle, party) = fixture()?;
+    let sender = party.members[1].unwrap();
+    battle.install_control(11, Some(party), 0);
+    let mut local = actor(&pvf, 11, [0; 3])?;
+    let mut remote = actor(&pvf, sender, [0; 3])?;
+    remote.runtime.controlling = false;
+    remote.runtime.physics.locally_controlled = false;
+    let mut receive = |body: &[u8]| {
+        battle.receive_remote_skill_effect(sender, 1, &mut remote, &mut local, body, None, 0)
+    };
+    let identity = [passive_network(1), 345];
+    let h = SkillEffectPacket { identity, skill: 0, data: [] };
+    for packet in [
+        h.with_data([17, 1, 11, 0]).message(),
+        h.with_data([17, 1, 11, 0, 0, 0, 0, 0]).message(),
+        SkillEffectPacket { identity, skill: 2, data: [17, 1, 11, 0, 0] }.message(),
+    ] {
+        assert!(!receive(&packet.body)?);
+        assert!(receive(&packet.body[..packet.body.len() - 1]).is_err());
+    }
+    assert!(receive(&h.with_data([0; 7]).message().body).is_err());
+    let dual = DualSwordHitPacket {
+        identity,
+        target: [0x111, 11],
+        center: [0; 3],
+        delay: 50,
+        direction: 0,
+        follow_owner: false,
+        bleeding: None,
+    };
+    for packet in [
+        dual,
+        DualSwordHitPacket { delay: 200, follow_owner: true, ..dual },
+        DualSwordHitPacket { delay: 70, bleeding: Some((1f32.to_bits(), 1, 100, 1)), ..dual },
+    ] {
+        let message = packet.message();
+        assert_eq!(DualSwordHitPacket::decode_body(&message.body)?, packet);
+        assert!(!receive(&message.body)?);
+    }
+    let invalid = DualSwordHitPacket { delay: 51, ..dual };
+    assert!(receive(&invalid.message().body).is_err());
+    Ok(())
+}

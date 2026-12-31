@@ -1,4 +1,21 @@
 //! 75C250、761B00、76A3DE、7729F3。干涸之泉和泯灭神击。原状态表与动作见 docs/pvf-script/monk-awakening.md。
+
+// 泯灭神击按打击顺序取动作、强化结果和附层，参数首项为同一个段号。
+const READY: usize = 0;
+const FIRST: usize = 1;
+const SECOND: usize = 2;
+const THIRD: usize = 3;
+const FINAL: usize = 4;
+const READY_ARG: i32 = READY as i32;
+const FIRST_ARG: i32 = FIRST as i32;
+const FINAL_ARG: i32 = FINAL as i32;
+
+const COST_ONLY: i32 = -1;
+const WEAPON_PLACED: i32 = 0;
+const WEAPON_HELD: i32 = 1;
+const EITHER: i32 = 2;
+
+use crate::jobs::constants::priest as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::attack::SetCurrentAttackPower;
@@ -20,7 +37,7 @@ use crate::{
             BasicCommand, SkillAvailabilityAccess, SkillAvailabilityContext, SkillAvailabilityState,
         },
         skill_control::{PlayerSkillControl, PlayerSkillInput},
-        state::{CharacterState, JobState, PauseKind},
+        state::{CharacterState, PauseKind},
     },
     jobs::{
         basic,
@@ -36,43 +53,52 @@ use dnf_pvf::Archive;
 mod visual;
 use visual::Visual;
 
-const DRY_OUT: i32 = 87;
-pub(in crate::jobs) const PUNCH: i32 = 90;
-// 77A9F8 从 DE3C08 复制的技能号和模式。-1 只参与使用通知、MP及冷却，不开放独立输入。
+pub(in crate::jobs::priest) use crate::jobs::constants::priest::DRY_OUT;
+pub(in crate::jobs) use crate::jobs::constants::priest::BIG_BANG_PUNCH as PUNCH;
+/// 77A9F8 从 DE3C08 复制干涸之泉的技能号和模式。模式 -1 只参与使用通知、MP 和冷却。
 const TARGETS: [(i32, i32); 14] = [
-    (8, 2),
-    (30, 2),
-    (31, 0),
-    (33, -1),
-    (37, 2),
-    (56, -1),
-    (57, -1),
-    (58, -1),
-    (61, 2),
-    (63, -1),
-    (75, 0),
-    (76, 0),
-    (77, 0),
-    (78, 0),
+    (skill_id::SMASHER, EITHER),
+    (skill_id::HOLY_COUNTER, EITHER),
+    (skill_id::GORGEOUS_COMBINATION, WEAPON_PLACED),
+    (skill_id::CHOPPING_HAMMER, COST_ONLY),
+    (skill_id::STORM, EITHER),
+    (skill_id::DUCKING_STRAIGHT, COST_ONLY),
+    (skill_id::DUCKING_BODY_BLOW, COST_ONLY),
+    (skill_id::DUCKING_UPPER, COST_ONLY),
+    (skill_id::STRAIGHT, EITHER),
+    (skill_id::UPPER, COST_ONLY),
+    (skill_id::HEAVENLY_COMBINATION, WEAPON_PLACED),
+    (skill_id::DIVINE_CRUSH, WEAPON_PLACED),
+    (skill_id::SIDEWIND, WEAPON_PLACED),
+    (skill_id::MACHINE_GUN_JAB, WEAPON_PLACED),
 ];
-// 77AA4E 从 DE3C78 复制的是状态号，先按职业反序列化。
-const SOURCES: [i32; 12] = [25, 31, 32, 33, 34, 28, 29, 30, 42, 43, 44, 45];
+// 77AA4E 从 DE3C78 复制的职业状态，保持原顺序。
+const SOURCES: [PriestState; 12] = [
+    PriestState::Smasher,
+    PriestState::HolyCounter,
+    PriestState::GorgeousCombination,
+    PriestState::ChoppingHammer,
+    PriestState::HurricaneOfJudgement,
+    PriestState::DuckingAttack,
+    PriestState::LuckyStraight,
+    PriestState::SecondUpper,
+    PriestState::HeavenlyCombination,
+    PriestState::DivineCrush,
+    PriestState::Sidewind,
+    PriestState::MachineGunJab,
+];
 
 /// 77B770 只在神击近战的十二种来源状态取消，俯冲、摆动及觉醒不在表中。
 fn source(current: CharacterState) -> bool {
-    current.job::<PriestState>().is_some_and(|state| {
-        SOURCES
-            .into_iter()
-            .any(|raw| PriestState::from_native(raw) == Some(state))
-    })
+    current.job::<PriestState>().is_some_and(|state| SOURCES.contains(&state))
 }
 
 /// 75C340、75C357 的 +333C 表示武器在手，可用性快照 priest_13 表示武器离手。
 fn target(mode: i32, placed: bool) -> bool {
     match mode {
-        0 => placed,
-        1 => !placed,
-        2 => true,
+        WEAPON_PLACED => placed,
+        WEAPON_HELD => !placed,
+        EITHER => true,
         _ => false,
     }
 }
@@ -121,15 +147,15 @@ pub(in crate::jobs) fn can_cancel(
 /// 767D57…769EDB 每个独立目标的职业状态，保留本动作自己的普通接续输入。
 fn direct_state(id: i32) -> Option<PriestState> {
     Some(match id {
-        8 => PriestState::Smasher,
-        30 => PriestState::HolyCounter,
-        31 => PriestState::GorgeousCombination,
-        37 => PriestState::HurricaneOfJudgement,
-        61 => PriestState::LuckyStraight,
-        75 => PriestState::HeavenlyCombination,
-        76 => PriestState::DivineCrush,
-        77 => PriestState::Sidewind,
-        78 => PriestState::MachineGunJab,
+        skill_id::SMASHER => PriestState::Smasher,
+        skill_id::HOLY_COUNTER => PriestState::HolyCounter,
+        skill_id::GORGEOUS_COMBINATION => PriestState::GorgeousCombination,
+        skill_id::STORM => PriestState::HurricaneOfJudgement,
+        skill_id::STRAIGHT => PriestState::LuckyStraight,
+        skill_id::HEAVENLY_COMBINATION => PriestState::HeavenlyCombination,
+        skill_id::DIVINE_CRUSH => PriestState::DivineCrush,
+        skill_id::SIDEWIND => PriestState::Sidewind,
+        skill_id::MACHINE_GUN_JAB => PriestState::MachineGunJab,
         _ => return None,
     })
 }
@@ -143,7 +169,7 @@ impl PlayerCharacter {
     /// 757320…757378 第一槽使用当前实际冷却为期限。剩余毫秒取负后独立控制图标和亮框。
     pub(in crate::jobs) fn dryout_gauge(&self) -> Option<CountedGauge> {
         let env = &self.skill_environment;
-        if getJob(env) != 4 {
+        if getJob(env) != crate::jobs::constants::job::PRIEST {
             return None;
         }
         let s = GetSkill(&self.runtime.skills, DRY_OUT)?;
@@ -222,7 +248,7 @@ impl Awakening {
             modifier: None,
         };
         for (id, mode) in TARGETS {
-            if mode < 0 || direct_state(id) == GetState(&r.action).job::<PriestState>() {
+            if mode < WEAPON_PLACED || direct_state(id) == GetState(&r.action).job::<PriestState>() {
                 continue;
             }
             let enabled =
@@ -250,12 +276,7 @@ impl Awakening {
             fx.body.begin_cancel(r, kind);
             r.skills.start_cool_time(
                 DRY_OUT,
-                CoolTimeRequest {
-                    level: r.skills.skills[&DRY_OUT].level,
-                    multiplier: 1.,
-                    duration_override_ms: None,
-                    now_ms: now,
-                },
+                CoolTimeRequest::standard(r.skills.skills[&DRY_OUT].level, now),
                 Some(&mut env.owner()),
             )?;
             env.cancel_mp = None;
@@ -283,19 +304,19 @@ impl Awakening {
             CharacterState::Standing | CharacterState::Running
         ) && placed
         {
-            return basic::request_skill(input, queue, PUNCH, state(), &[0]);
+            return basic::request_skill(input, queue, PUNCH, state(), &[READY_ARG]);
         }
         if control.state != state() {
             return Ok(false);
         }
-        if p.phase < 4 && p.judgement.is_none() && (input.match_skill(PUNCH)?.is_some() || attack) {
+        if p.phase < FINAL && p.judgement.is_none() && (input.match_skill(PUNCH)?.is_some() || attack) {
             p.judgement = timing(p.phase, control.animation_frame);
             if p.judgement == Some(true) {
                 p.show_success = true;
             }
         }
         if p.finished && !p.sent {
-            p.sent = if p.phase == 4 {
+            p.sent = if p.phase == FINAL {
                 AddSetStatePacketActiveObject(queue, CharacterState::Standing, Vec::new(), 0, true)
             } else {
                 AddSetStatePacketActiveObject(
@@ -385,13 +406,13 @@ impl Awakening {
             return false;
         }
         match args {
-            [0] => {
+            [READY_ARG] => {
                 matches!(
                     GetState(&r.action),
                     CharacterState::Standing | CharacterState::Running
                 ) && !r.resources.motions.isCarryWeapon()
             }
-            [phase @ 1..=4, 0 | 1] => GetState(&r.action) == state() && (*phase as usize) == p.phase + 1,
+            [phase @ FIRST_ARG..=FINAL_ARG, 0 | 1] => GetState(&r.action) == state() && (*phase as usize) == p.phase + 1,
             _ => false,
         }
     }
@@ -420,7 +441,7 @@ fn timing(phase: usize, frame: i32) -> Option<bool> {
 
 /// 7730CC…773164 首三拳各取两列；末拳另有四次全部成功的第九列。
 fn column(phase: usize, enhanced: [bool; 4]) -> i32 {
-    if phase == 4 && enhanced.iter().all(|&b| b) {
+    if phase == FINAL && enhanced.iter().all(|&b| b) {
         8
     } else {
         2 * (phase as i32 - 1) + i32::from(enhanced[phase - 1])
@@ -453,7 +474,7 @@ impl BigBangPunch {
         }
         Ok(Self {
             attacks,
-            phase: 0,
+            phase: READY,
             judgement: None,
             enhanced: [false; 4],
             show_success: false,
@@ -474,11 +495,11 @@ impl BigBangPunch {
     ) -> Result<()> {
         let active = GetState(&r.action) == state();
         match entry.arguments.as_slice() {
-            [0] if !active => {
-                self.phase = 0;
+            [READY_ARG] if !active => {
+                self.phase = READY;
                 self.enhanced = [false; 4];
             }
-            [phase @ 1..=4, bit @ 0..=1] if active && *phase as usize == self.phase + 1 => {
+            [phase @ FIRST_ARG..=FINAL_ARG, bit @ 0..=1] if active && *phase as usize == self.phase + 1 => {
                 self.phase = *phase as usize;
                 self.enhanced[self.phase - 1] = *bit == 1;
             }
@@ -492,8 +513,8 @@ impl BigBangPunch {
         self.sent = false;
         let phase = self.phase;
         let damage =
-            (phase != 0).then(|| GetPower(s, column(phase, self.enhanced), Some(modifier)));
-        let motion = (phase == 4).then(|| MovementAxisControl {
+            (phase != READY).then(|| GetPower(s, column(phase, self.enhanced), Some(modifier)));
+        let motion = (phase == FINAL).then(|| MovementAxisControl {
             parameters: MovementAxisParameters {
                 acceleration: GetIntData(s, 1, Some(modifier)),
                 diagonal_speed: GetIntData(s, 0, Some(modifier)),
@@ -508,7 +529,7 @@ impl BigBangPunch {
         if let Some(axis) = motion {
             r.movement.SetStaticMoveInfo(0, axis, &mut r.physics)?;
         }
-        let dir = if phase == 4 {
+        let dir = if phase == FINAL {
             GetDirection(&r.resources)
         } else {
             stopped
@@ -518,7 +539,7 @@ impl BigBangPunch {
             .SetStaticSpeedInfo([RateSource::JumpAttack as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if let Some(value) = damage {
             SetCurrentAttackPower(&mut r.resources.motions.attack, value as f32);
-            if phase == 4 {
+            if phase == FINAL {
                 r.resources.play(if self.enhanced.iter().all(|&b| b) {
                     "BIGPUNCH_4SWING_GREAT"
                 } else {

@@ -7,7 +7,7 @@ use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPowe
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::FighterState as State;
 use crate::{
-    action::{Command, Key},
+    action::Key,
     attack::AttackActiveStatus,
     character::{
         StateRequestQueue,
@@ -41,9 +41,9 @@ use target::Web;
 #[path = "strikes_test.rs"]
 mod tests;
 
-pub(super) const WEB: i32 = 52;
-const BLOCK: i32 = 60;
-const STING: i32 = 75;
+pub(super) use crate::jobs::constants::fighter::WEB;
+use crate::jobs::constants::fighter::BLOCK;
+use crate::jobs::constants::fighter::STING;
 pub(in crate::jobs) const BRICK_SUB: u16 = 21013;
 
 /// +268 的活动受体。普通角色和怪物分别提供当前受击框、分类、位置及同一个硬直记录。
@@ -401,7 +401,7 @@ impl BrawlerStrikes {
 impl PlayerCharacter {
     /// 只为当前状态真正使用 +268 附加效果的角色查询额外防御响应。
     pub(crate) fn brawler_striking(&self) -> bool {
-        self.fighter.is_some() && BrawlerStrikes::handles(GetState(&self.runtime.action))
+        self.profession.fighter().is_some() && BrawlerStrikes::handles(GetState(&self.runtime.action))
     }
     /// 6DF0D4 对本次目标重设眩晕概率，6E0BE8、6E0FE8、6E10BD 分别执行同一 +268 的三段回调。
     pub(crate) fn brawler_contact(
@@ -411,7 +411,7 @@ impl PlayerCharacter {
         damage_percent: i32,
         target: Option<Contact<'_>>,
     ) -> Result<()> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(());
         };
         f.brawler_strikes.onAttack_BrawlerStrikes(&mut self.runtime, &mut self.skill_environment.modifier,
@@ -515,14 +515,8 @@ impl BrawlerStrikes {
             }
             _ => return Ok(()),
         };
-        if let Some(shake) = GetSkill(&r.skills, id).context("missing Fighter contact skill")?.shake_screen(-1) {
-            world.outputs.push((
-                0,
-                r.position(),
-                GetDirection(&r.resources) == Direction::Right,
-                Command::Shake(shake),
-            ));
-        }
+        let skill = GetSkill(&r.skills, id).context("missing Fighter contact skill")?;
+        crate::jobs::basic::queue_shake(r, world, skill.shake_screen(-1));
         Ok(())
     }
 }

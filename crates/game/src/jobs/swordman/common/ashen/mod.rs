@@ -1,4 +1,7 @@
 //! 银光落刃复用跳跃攻击末帧。下落中按高度修正本击，着地后单独创建冲击波。
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::ASHEN_FORK;
+
 use crate::global::skill::GetSkillLevel;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAniFrameNumber, GetCurrentAnimation};
@@ -29,8 +32,8 @@ impl Techniques {
     ) -> Result<()> {
         ensure!(
             request.arguments.is_empty()
-                && self.loaded.contains(&16)
-                && GetSkillLevel(&r.skills, 16) > 0,
+                && self.loaded.contains(&skill_id::ASHEN_FORK)
+                && GetSkillLevel(&r.skills, ASHEN_FORK) > 0,
             "invalid ashen fork"
         );
         let height = GetZPos(r);
@@ -54,7 +57,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let percent = v.percent(16, 0);
+        let percent = v.percent(skill_id::ASHEN_FORK, 0);
         self.ashen = Ashen {
             height,
             percent,
@@ -62,14 +65,14 @@ impl Techniques {
         };
         if v.unlocked(kind, &[(GreatSword, 1)]) {
             self.armored = true;
-            self.ashen.interval = v.fixed(14, 3);
-            self.ashen.remaining = v.fixed(14, 4);
+            self.ashen.interval = v.fixed(skill_id::HEAVY_SWORD_MASTERY, 3);
+            self.ashen.remaining = v.fixed(skill_id::HEAVY_SWORD_MASTERY, 4);
         }
         SetCurrentAttackBonusRate(&mut res.motions.attack, percent - 100);
         res.weapon_attack(1, 3);
         res.play("SKYRADE_SWING");
         r.action.jump_attack_count += 1;
-        r.action.current_attack_skill = 16;
+        r.action.current_attack_skill = skill_id::ASHEN_FORK;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
             .SetStaticSpeedInfo([RateSource::Attack as i32, RateSource::Fixed as i32], [1000; 2], [1.; 2], &mut r.physics, res)?;
@@ -123,13 +126,13 @@ impl Techniques {
         if self.ashen.remaining > 0 && now.wrapping_sub(self.ashen.next) >= 0 {
             self.ashen.next = self.ashen.next.wrapping_add(self.ashen.interval);
             self.ashen.remaining -= 1;
-            self.ashen.percent = v.percent(14, 7);
+            self.ashen.percent = v.percent(skill_id::HEAVY_SWORD_MASTERY, 7);
             r.resources.motions.hit_history = Default::default();
         }
         let position = r.position();
-        let fall = self.ashen.height - position[2] - v.fixed(16, 0);
+        let fall = self.ashen.height - position[2] - v.fixed(skill_id::ASHEN_FORK, 0);
         let extra = if fall >= 0 {
-            (fall * v.fixed(16, 1) / 100).min(v.fixed(16, 2))
+            (fall * v.fixed(skill_id::ASHEN_FORK, 1) / 100).min(v.fixed(skill_id::ASHEN_FORK, 2))
         } else {
             0
         };
@@ -138,9 +141,9 @@ impl Techniques {
             self.ashen.percent - 100 + self.ashen.percent * extra / 100,
         );
         if r.vertical_motion == crate::physics::AxisMotionState::Blocked && IsMyControlObject(r) {
-            if self.ashen.height >= v.fixed(16, 3) {
-                let data = (v.level(16, 2) as u16).to_le_bytes();
-                let parameter = v.damage(16, 1);
+            if self.ashen.height >= v.fixed(skill_id::ASHEN_FORK, 3) {
+                let data = (v.level(skill_id::ASHEN_FORK, 2) as u16).to_le_bytes();
+                let parameter = v.damage(skill_id::ASHEN_FORK, 1);
                 let right = GetDirection(&r.resources) == Direction::Right;
                 let def = self
                     .objects

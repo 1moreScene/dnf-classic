@@ -1,4 +1,11 @@
 //! 5FAF10、5FB170、5FB2A0、5FB6D0。真实攻击只保留在原主体，独立冰柱按各自 ANI 的最长延迟结束。
+
+const ICE_START: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const ICE_ACTIVE: u8 = 3;
+const ICE_END: u8 = 4;
+
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::active_status::ActiveStatus;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::skill::GetSkill;
@@ -124,7 +131,7 @@ fn aura(radius: i32, slow: i32) -> CNRDAuraModule {
     CNRDAuraModule::new(
         ItemAura {
             radius,
-            change: change(11, slow),
+            change: change(stat::MOVE_SPEED, slow),
         },
         None,
         None,
@@ -193,7 +200,7 @@ impl PassiveObject {
         let mut bytes = dnf_protocol::Reader::new(data);
         match self.definition.index {
             23020 => {
-                let shake = GetSkill(&source.skills, 55).and_then(|s| s.shake_screen(-1));
+                let shake = GetSkill(&source.skills, crate::jobs::constants::mage::THUNDER_STRIKE).and_then(|s| s.shake_screen(-1));
                 self.mage_storm = Some(Box::new(StormObject::Lightning { shake }));
                 if !data.is_empty() {
                     ensure!(data.len() == 10, "invalid thunder status");
@@ -201,7 +208,7 @@ impl PassiveObject {
                         .as_mut()
                         .context("missing lightning attack")?
                         .active_status[0] = AttackActiveStatus {
-                        status: 3,
+                        status: ActiveStatus::Stun as i32,
                         probability: f32::from_le_bytes(data[..4].try_into()?),
                         level: u16::from_le_bytes(data[4..6].try_into()?) as i32,
                         duration: i32::from_le_bytes(data[6..10].try_into()?),
@@ -239,7 +246,7 @@ impl PassiveObject {
                 let interval = 40_000_000 / (4 * 29 * radius * radius / 100);
                 ensure!(interval > 0, "invalid ice field timer");
                 self.mage_storm = Some(Box::new(StormObject::Field {
-                    phase: 2,
+                    phase: ICE_START,
                     scale,
                     until: None,
                     timer: IntervalTimer::new(interval, -1, false, true),
@@ -255,7 +262,7 @@ impl PassiveObject {
     /// 697CE0 重开 100ms 攻击窗并清命中历史，攻击框来自 ETC0 的四个原框。
     fn ice_strike(&mut self, now: i32) {
         if let Some(StormObject::Field {
-            phase: 2 | 3,
+            phase: ICE_START | ICE_ACTIVE,
             until,
             ..
         }) = self.mage_storm.as_deref_mut()
@@ -278,11 +285,11 @@ impl PassiveObject {
         let factory::Class::Storm(d) = &self.definition.class else {
             unreachable!()
         };
-        let clip = &d.etc[(next - 3) as usize];
+        let clip = &d.etc[(next - ICE_ACTIVE) as usize];
         self.install_motion(clip.path.clone(), Some(clip.clip.clone()), now)?;
         self.scale_motion(scale)?;
         self.attack_enabled = false;
-        if next == 3 {
+        if next == ICE_ACTIVE {
             self.ice_strike(now);
         }
         Ok(())
@@ -374,10 +381,10 @@ impl PassiveObject {
                 ..
             }) => {
                 match *phase {
-                    2 if self.animation.as_ref().is_some_and(|a| IsEnd(a)) => {
-                        self.ice_phase(3, now)?
+                    ICE_START if self.animation.as_ref().is_some_and(|a| IsEnd(a)) => {
+                        self.ice_phase(ICE_ACTIVE, now)?
                     }
-                    3 => {
+                    ICE_ACTIVE => {
                         // 698740 写 -1 后，下一次 +194 才在 698711 关闭攻击。
                         if until.is_none() {
                             self.attack_enabled = false;
@@ -395,7 +402,7 @@ impl PassiveObject {
                             }
                         }
                     }
-                    4 if self.animation.as_ref().is_some_and(|a| IsEnd(a)) => self.destroy()?,
+                    ICE_END if self.animation.as_ref().is_some_and(|a| IsEnd(a)) => self.destroy()?,
                     _ => {}
                 }
             }
@@ -451,13 +458,13 @@ impl PassiveObject {
                     changes.insert_pair(
                         id,
                         0x32,
-                        [change(11, slow[0]), change(10, slow[1])],
+                        [change(stat::MOVE_SPEED, slow[0]), change(stat::ATTACK_SPEED, slow[1])],
                         |old, new| old <= new,
                     );
                 }
             }
             Some(StormObject::Field {
-                phase: 3,
+                phase: ICE_ACTIVE,
                 height,
                 aura,
                 ..
@@ -490,7 +497,7 @@ impl ObjectWorld {
                 && id.is_none_or(|id| id == o.id)
                 && matches!(
                     o.mage_storm.as_deref(),
-                    Some(StormObject::Field { phase: 2 | 3, .. })
+                    Some(StormObject::Field { phase: ICE_START | ICE_ACTIVE, .. })
                 )
         }) {
             o.ice_strike(now);
@@ -504,10 +511,10 @@ impl ObjectWorld {
             if !o.dead
                 && matches!(
                     o.mage_storm.as_deref(),
-                    Some(StormObject::Field { phase: 2 | 3, .. })
+                    Some(StormObject::Field { phase: ICE_START | ICE_ACTIVE, .. })
                 )
             {
-                o.ice_phase(4, now)?;
+                o.ice_phase(ICE_END, now)?;
             }
         }
         Ok(())

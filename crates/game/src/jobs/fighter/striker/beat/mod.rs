@@ -29,15 +29,32 @@ const PATHS: [&str; 7] = [
     "character/fighter/effect/animation/randomkick/randomkickpunch.ani",
 ];
 
+crate::character::state::numeric_substate!(KickPhase, Start, {
+    Start = 0,
+    Kick = 1,
+    Turn = 2,
+    FollowThrough = 3,
+    Punch = 4
+});
+
+/// 6E471B 末拳附层触发后，在其第一帧和第二帧各闪屏一次。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PunchEffect {
+    Inactive,
+    Pending,
+    FirstFlash,
+    SecondFlash,
+}
+
 pub(super) struct Beat {
     attacks: [u32; 2],
     base: usize,
     dust: [EffectClip; 2],
-    pub(super) phase: i32,
+    pub(super) phase: KickPhase,
     follow: bool,
     count: i32,
     limit: i32,
-    punch: i32,
+    punch: PunchEffect,
     repeat: RepeatInput,
     timer: IntervalTimer,
     pub(super) packet: Option<SkillEffectPacket<4>>,
@@ -70,11 +87,11 @@ impl Beat {
                     "character/fighter/effect/animation/randomkick/kick_dust_foot_right.ani",
                 )?,
             ],
-            phase: 0,
+            phase: KickPhase::Start,
             follow: false,
             count: 0,
             limit: 0,
-            punch: 0,
+            punch: PunchEffect::Inactive,
             repeat: RepeatInput::default(),
             timer: IntervalTimer::new(200, -1, false, false),
             packet: None,
@@ -96,16 +113,20 @@ impl Beat {
         quality: usize,
         world: &mut Vec<WorldAnimation>,
     ) -> Result<()> {
-        let phase = match req.arguments.as_slice() {
-            [0] => 0,
-            [1] if self.phase == 0 => 1,
-            [2] | [2, 1] if self.phase == 1 => 2,
-            [3, 1] if self.phase == 2 => 3,
-            [4] if self.phase == 3 => 4,
-            _ => anyhow::bail!("invalid RandomKick phase"),
+        let Some((&raw, args)) = req.arguments.split_first() else {
+            anyhow::bail!("invalid RandomKick phase");
         };
+        let phase = KickPhase::from_native(raw);
+        match (phase, args) {
+            (KickPhase::Start, []) => {}
+            (KickPhase::Kick, []) if self.phase == KickPhase::Start => {}
+            (KickPhase::Turn, [] | [1]) if self.phase == KickPhase::Kick => {}
+            (KickPhase::FollowThrough, [1]) if self.phase == KickPhase::Turn => {}
+            (KickPhase::Punch, []) if self.phase == KickPhase::FollowThrough => {}
+            _ => anyhow::bail!("invalid RandomKick phase"),
+        }
         ensure!(
-            phase == 0 || r.action.state == req.state,
+            phase == KickPhase::Start || r.action.state == req.state,
             "RandomKick sequence without start"
         );
         let s = GetSkill(&r.skills, BEAT)
@@ -116,8 +137,8 @@ impl Beat {
         let scale = (f64::from(GetIntData(s, 10, Some(m))) * f64::from(0.001_f32)) as f32;
         ensure!(min > 0 && max >= min, "invalid RandomKick limit");
         let damage = match phase {
-            1 => GetAttackBonusRate(s, 0, Some(m)).wrapping_sub(100),
-            2 => mix(
+            KickPhase::Kick => GetAttackBonusRate(s, 0, Some(m)).wrapping_sub(100),
+            KickPhase::Turn => mix(
                 GetAttackBonusRate(s, 1, Some(m)).wrapping_sub(100),
                 GetAttackBonusRate(s, 2, Some(m)).wrapping_sub(100),
                 self.count,
@@ -127,12 +148,12 @@ impl Beat {
         };
         self.phase = phase;
         self.follow = req.arguments.get(1) == Some(&1);
-        if phase == 0 {
+        if phase == KickPhase::Start {
             self.repeat.reset(GetObjectTime(r));
             self.limit = min;
             self.count = 0;
             self.packet = None;
-            self.punch = 0;
+            self.punch = PunchEffect::Inactive;
             r.resources.play("FT_BEAT_DRIVE");
             basic::begin_extra(r, 56, None)?;
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
@@ -144,7 +165,7 @@ impl Beat {
                     colors: [[0, 150, 255, 255], [0, 0, 150, 0]],
                 }));
             }
-        } else if phase == 1 {
+        } else if phase == KickPhase::Kick {
             basic::begin_motion(r, 57, self.attacks[0])?;
             SetCurrentAttackBonusRate(&mut r.resources.motions.attack, damage);
             let attack = &mut r.resources.motions.attack;
@@ -152,7 +173,7 @@ impl Beat {
             SetAttackInfoHitDelayRateDamager(attack, hit_rate);
             SetZVelocity(&mut r.physics, 0.)?;
             self.timer.resetInstant(0);
-        } else if phase == 2 {
+        } else if phase == KickPhase::Turn {
             r.resources.play("CHASERP_SWING");
             r.resources.play("FT_BEAT_DRIVE_SPIN");
             basic::begin_motion(r, 58, self.attacks[1])?;
@@ -172,14 +193,14 @@ impl Beat {
             r.character
                 .begin_common_entry(GetState(&r.action), &mut r.resources);
             r.action.begin_common_entry(&mut r.resources);
-            if phase == 3 {
+            if phase == KickPhase::FollowThrough {
                 req.reset_body_motion = false;
             } else {
                 let body =
                     GetCustomAni(&r.resources.motions, 59).context("missing RandomKick punch")?;
                 r.resources.motions.setCurrentAnimation(Some(body))?;
                 r.resources.play("H_COUNTER");
-                self.punch = 1;
+                self.punch = PunchEffect::Pending;
             }
         }
         r.movement
@@ -187,13 +208,13 @@ impl Beat {
         basic::finish_motion(r, req)?;
         let i = self.base;
         match phase {
-            1 => {
+            KickPhase::Kick => {
                 fx.attach_melee_range(r, 1., [0; 2], i..i + 1)?;
                 if quality > 0 {
                     fx.attach_melee_range(r, 1., [0; 2], i + 4..i + 5)?;
                 }
             }
-            3 => {
+            KickPhase::FollowThrough => {
                 fx.attach_melee_range(r, 1., [0; 2], i + 1..i + 4)?;
                 let frame = r
                     .resources
@@ -210,7 +231,7 @@ impl Beat {
                     }
                 }
             }
-            4 if quality > 0 => fx.attach_melee_range(r, 1., [0; 2], i + 5..i + 6)?,
+            KickPhase::Punch if quality > 0 => fx.attach_melee_range(r, 1., [0; 2], i + 5..i + 6)?,
             _ => {}
         }
         Ok(())
@@ -245,7 +266,7 @@ impl Beat {
         follow: bool,
     ) -> Result<()> {
         if self.count >= self.limit {
-            next(r, vec![2], 1);
+            next(r, vec![KickPhase::Turn.native_code()], 1);
             return Ok(());
         }
         if IsMyControlObject(r) {
@@ -299,7 +320,7 @@ impl Beat {
                 }
             }
             if follow {
-                next(r, vec![2, 1], 1);
+                next(r, vec![KickPhase::Turn.native_code(), 1], 1);
             }
         }
         if r.resources
@@ -332,28 +353,28 @@ impl Beat {
             .context("RandomKick without body")?;
         let follow = IsMyControlObject(r) && IsEnterCommand(&r.checker.commands[r.bindings.skill]);
         match self.phase {
-            0 if body.finished => next(r, vec![1], 1),
-            1 => self.kicking(r, fx, m, follow)?,
-            2 if !body.finished && (self.follow || follow) => next(r, vec![3, 1], 1),
-            2 if body.finished && !self.follow => finish(r),
-            3 if body.finished => next(r, vec![4], 1),
-            4 => {
+            KickPhase::Start if body.finished => next(r, vec![KickPhase::Kick.native_code()], 1),
+            KickPhase::Kick => self.kicking(r, fx, m, follow)?,
+            KickPhase::Turn if !body.finished && (self.follow || follow) => next(r, vec![KickPhase::FollowThrough.native_code(), 1], 1),
+            KickPhase::Turn if body.finished && !self.follow => finish(r),
+            KickPhase::FollowThrough if body.finished => next(r, vec![KickPhase::Punch.native_code()], 1),
+            KickPhase::Punch => {
                 let i = self.base + 6;
-                if self.punch == 1 && GetCurrentFrameIndex(&body) >= 2 {
+                if self.punch == PunchEffect::Pending && GetCurrentFrameIndex(&body) >= 2 {
                     r.resources.play("FT_BEAT_DRIVE_FIN");
                     fx.attach_melee_range(r, 1., [60, -65], i..i + 1)?;
-                    self.punch = 2;
-                } else if matches!(self.punch, 2 | 3)
+                    self.punch = PunchEffect::FirstFlash;
+                } else if matches!(self.punch, PunchEffect::FirstFlash | PunchEffect::SecondFlash)
                     && fx
                         .melee_layer_mut(i)
                         .and_then(|l| GetAnimationFrameIndex(&l.animation))
-                        .is_some_and(|f| f >= self.punch as usize - 1)
+                        .is_some_and(|f| f >= if self.punch == PunchEffect::FirstFlash { 1 } else { 2 })
                 {
                     // 6E46A1 只对本机玩家操作镜头。玩家和 APC 共用 0111 网络号。
                     if IsMyControlObject(r) && m.ai.is_none() {
                         fx.zoom(
                             r.resources.now_ms,
-                            if self.punch == 2 { 1.2 } else { 1.05 },
+                            if self.punch == PunchEffect::FirstFlash { 1.2 } else { 1.05 },
                             30,
                             0,
                             [-1; 3],
@@ -363,12 +384,16 @@ impl Beat {
                     crate::global::effects::addFlashScreen(&mut fx.flashes, FlashScreen {
                         origin: r.position(),
                         start: r.resources.now_ms,
-                        spans: [0, 0, if self.punch == 2 { 20 } else { 120 }],
+                        spans: [0, 0, if self.punch == PunchEffect::FirstFlash { 20 } else { 120 }],
                         rgba: [0, 0, 0, 200],
                         effect: 0,
                         layer: dnf_pvf::town::Layer::Normal,
                     });
-                    self.punch += 1;
+                    self.punch = if self.punch == PunchEffect::FirstFlash {
+                        PunchEffect::SecondFlash
+                    } else {
+                        PunchEffect::Inactive
+                    };
                 }
                 if body.finished {
                     finish(r);
@@ -384,7 +409,7 @@ impl Beat {
         if let Some(frames) = &mut fx.frame_afterimages {
             frames.endCreateSpectrum();
         }
-        self.phase = 0;
+        self.phase = KickPhase::Start;
         self.repeat = RepeatInput::default();
         self.packet = None;
         self.follow = false;

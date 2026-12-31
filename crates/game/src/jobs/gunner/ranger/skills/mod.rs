@@ -1,9 +1,8 @@
 //! 同一次射击的入口、动作附层与武器修正。状态 28 的第二项是输入技能，发射时 20 已转换为 5。
-use crate::global::animation::CreateAnimation;
 use crate::global::motion::GetOppositeDirection;
 use crate::global::object::{GetDirection, GetState};
 use crate::global::skill::{GetLevelData, GetSkill};
-use super::{GunnerState, HEAD_SHOT, LIFT_SHOT};
+use super::{GunnerState, HEAD_SHOT, LIFT_SHOT, shooting::{FINAL_SHOT, NORMAL_SHOT}};
 use crate::{
     character::{
         StateRequestQueue, runtime::CharacterRuntime, skill_control::PlayerSkillInput,
@@ -42,9 +41,9 @@ pub(super) fn flashes(a: &Archive) -> Result<[crate::passive_object::EffectClip;
     ])
 }
 
-pub(in crate::jobs) const FAST_SHOOT: i32 = 11;
-pub(in crate::jobs) const TURNING_SHOOT: i32 = 20;
-pub(in crate::jobs) const DEATH_BY_REVOLVER: i32 = 60;
+pub(in crate::jobs) use crate::jobs::constants::gunner::FAST_SHOOT;
+pub(in crate::jobs) use crate::jobs::constants::gunner::TURNING_SHOOT;
+pub(in crate::jobs) use crate::jobs::constants::gunner::DEATH_BY_REVOLVER;
 
 /// 721ED4 用 20 做按键匹配，+78C 对 5 查询消耗、条件和联动冷却。快捷格和动作共用。
 pub(in crate::jobs) fn use_index(binding: i32) -> i32 {
@@ -62,10 +61,10 @@ pub(in crate::jobs) fn request(
 ) -> Result<bool> {
     let state = CharacterState::for_job(GunnerState::NormalAttackSkill);
     for (binding, stage) in [
-        (HEAD_SHOT, 1),
-        (TURNING_SHOOT, 1),
-        (LIFT_SHOT, 1),
-        (FAST_SHOOT, 0),
+        (HEAD_SHOT, FINAL_SHOT),
+        (TURNING_SHOOT, FINAL_SHOT),
+        (LIFT_SHOT, FINAL_SHOT),
+        (FAST_SHOOT, NORMAL_SHOT),
     ] {
         if input.match_skill(binding)?.is_some()
             && basic::request_matched_skill(
@@ -104,7 +103,7 @@ pub(crate) fn critical_rate(r: &CharacterRuntime, object: Option<&PassiveObject>
         return 1.;
     }
     let applicable = match object {
-        Some(o) => o.gunner_bullet || o.definition.index == 22254,
+        Some(o) => o.gunner_bullet || o.definition.index == u32::from(PassiveObject::DOUBLE_GUNHAWK),
         None => GetState(&r.action).job::<GunnerState>() == Some(GunnerState::CounterShoot),
     };
     if applicable && let Some([bonus, ..]) = r.common_skills.parameters(DEATH_BY_REVOLVER) {
@@ -140,19 +139,8 @@ pub(in crate::jobs) fn load(
             name.to_owned()
         };
         let path = format!("character/gunner/effect/animation/{name}.ani");
-        let ani = dnf_pvf::ani::Animation::parse(&a.read(&path)?)?;
-        let clip = crate::animation::AnimationClip::from_animation(&ani)?;
-        fx.animations.push(EffectAnimation {
-            variation: None,
-            ground: false,
-            alpha: None,
-            layer: if i == 6 { 2 } else { 1 },
-            path,
-            animation: CreateAnimation(std::sync::Arc::new(clip), r.resources.now_ms)?,
-            attached: false,
-            offset: [0; 2],
-            scale: 1.,
-        });
+        let effect = EffectAnimation::load(a, path, if i == 6 { 2 } else { 1 }, r.resources.now_ms)?;
+        fx.animations.push(effect);
     }
     fx.ranger_layers = Some(start);
     Ok(())

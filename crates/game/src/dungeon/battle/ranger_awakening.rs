@@ -1,5 +1,6 @@
 //! 67657F → 707670 在已死亡目标上挂接 9 [0,0,1]。归属由本次 13 和同一弹体的 14 确认。
 //! 709B20 恢复时只有受体控制席发布 4 或 5。角色和怪物之间不保存相互的强引用。
+use crate::character::damage::FallKind;
 use crate::global::animation::IsEnd;
 use crate::global::object::IsBoss;
 mod display;
@@ -159,7 +160,7 @@ impl Monster {
             return Ok(());
         }
         if self.desperado_air_death() {
-            self.enter_reaction(State::Damage, vec![4, 0, 0, 300, 100], now)?;
+            self.enter_reaction(State::Damage, FallKind::Distance.impact(300, 100), now)?;
         } else {
             self.end_desperado(now, 2)?;
         }

@@ -74,8 +74,7 @@ impl DungeonScene {
                 local.sync_attack_status()?;
                 self.publish_timed_equipment(local, now)?;
             }
-            Activation::Status(id, level) => {
-                let kind = ActiveStatus::from_id(i32::from(id))?;
+            Activation::Status(kind, level) => {
                 let source = ActiveStatusSource::character(r)?;
                 local
                     .player

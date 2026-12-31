@@ -150,7 +150,7 @@ impl PlayerCharacter {
                 if owner == id || a.contacts.get(&id).is_some_and(|v| v.until > now) {
                     return Ok(());
                 }
-                let s = &r.skills.skills[&74];
+                let s = &r.skills.skills[&crate::jobs::priest::HAMMER_OF_CONTRITION];
                 let m = &mut self.skill_environment.modifier;
                 let column = match kind {
                     TargetKind::Hell => Some(3),

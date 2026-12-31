@@ -1,4 +1,6 @@
 //! 786B41、786C26 以三项短坐标创建移动物件。血球抵达后才交付能力变化或恢复量。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation, SetfRotateAngle};
 use crate::global::motion::{GetAccel, GetUniformVelocity};
 use crate::global::object::IsMyControlObject;
@@ -65,7 +67,7 @@ impl BloodBalls {
         if let Some(identity) = r.network_identity {
             self.coordinates.push(SkillEffectPacket {
                 identity,
-                skill: 87,
+                skill: skill_id::BLACHE as u8,
                 data,
             });
         }
@@ -77,7 +79,7 @@ impl BloodBalls {
         if IsMyControlObject(r)
             || r.hp.dead
             || self.remaining_souls <= 0
-            || p.skill != 87
+            || p.skill != skill_id::BLACHE as u8
             || r.network_identity != Some(p.identity)
         {
             return false;
@@ -107,7 +109,7 @@ impl BloodBalls {
         now: i32,
         list: impl Iterator<Item = [u16; 2]>,
     ) {
-        if !IsMyControlObject(r) || !r.common_skills.active(76) || r.hp.dead {
+        if !IsMyControlObject(r) || !r.common_skills.active(skill_id::FRENZY) || r.hp.dead {
             self.last_scan = None;
             self.bleeding.clear();
             return;
@@ -128,19 +130,19 @@ impl BloodBalls {
         pos: [i32; 3],
         max_hp: i32,
     ) {
-        if !IsMyControlObject(r) || !r.common_skills.active(76) || !self.bleeding.remove(&id) {
+        if !IsMyControlObject(r) || !r.common_skills.active(skill_id::FRENZY) || !self.bleeding.remove(&id) {
             return;
         }
         let mut v = Values {
             skills: &r.skills,
             modifier,
         };
-        if v.rank(76) <= 0 {
+        if v.rank(skill_id::FRENZY) <= 0 {
             return;
         }
-        let cap = truncate_i32(f64::from(v.level(76, 15)) * r.regeneration_scene.hp_scale);
+        let cap = truncate_i32(f64::from(v.level(skill_id::FRENZY, 15)) * r.regeneration_scene.hp_scale);
         let value =
-            truncate_i32(f64::from(max_hp as f32) * f64::from(v.level(76, 2) as f32 * 0.0001))
+            truncate_i32(f64::from(max_hp as f32) * f64::from(v.level(skill_id::FRENZY, 2) as f32 * 0.0001))
                 .min(cap);
         if value <= 0 {
             return;
@@ -153,7 +155,7 @@ impl BloodBalls {
         if let Some(identity) = r.network_identity {
             self.messages.push(SkillEffectPacket {
                 identity,
-                skill: 76,
+                skill: skill_id::FRENZY as u8,
                 data,
             });
         }
@@ -172,9 +174,9 @@ impl BloodBalls {
     pub(crate) fn receive_heal(&mut self, r: &CharacterRuntime, p: SkillEffectPacket<10>) -> bool {
         if IsMyControlObject(r)
             || r.hp.dead
-            || p.skill != 76
+            || p.skill != skill_id::FRENZY as u8
             || r.network_identity != Some(p.identity)
-            || !r.common_skills.active(76)
+            || !r.common_skills.active(skill_id::FRENZY)
         {
             return false;
         }
@@ -362,16 +364,16 @@ impl Techniques {
                             skills: &r.skills,
                             modifier,
                         };
-                        if v.rank(87) > 0 {
-                            let duration = v.fixed(87, 1);
+                        if v.rank(skill_id::BLACHE) > 0 {
+                            let duration = v.fixed(skill_id::BLACHE, 1);
                             let change = crate::global::status::CreateChangeStatus(
-                                1,
+                                stat::INTELLIGENCE,
                                 false,
-                                v.level(87, 2) as f32,
+                                v.level(skill_id::BLACHE, 2) as f32,
                             );
                             // 783D08 和 578F40 的图像参数为零，回收仅叠加能力和独立期限。
                             r.common_skills
-                                .append_projection(87, now, duration, vec![change])
+                                .append_projection(skill_id::BLACHE, now, duration, vec![change])
                                 .register_skill(0);
                         }
                     } else if let Some(m) = r.common_skills.meter.as_mut() {
@@ -379,7 +381,7 @@ impl Techniques {
                             skills: &r.skills,
                             modifier,
                         };
-                        if v.rank(85) > 0 {
+                        if v.rank(skill_id::HELLBENTER) > 0 {
                             m.amount = (m.amount + 1).min(m.limit);
                             hellbenter::speeds(m, &mut v);
                         }

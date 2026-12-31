@@ -1,4 +1,5 @@
 //! 514015 和 514233 装入的抓取和瞬移。原攻击编号与主体动画的下标分别保存。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::IsEnd;
 use crate::global::object::{GetDirection, GetXPos};
 use super::*;
@@ -470,7 +471,7 @@ impl Monster {
         let rows = rates
             .filter(|_| apply)
             .into_iter()
-            .flat_map(|rates| [10, 11].into_iter().zip(rates))
+            .flat_map(|rates| [stat::ATTACK_SPEED, stat::MOVE_SPEED].into_iter().zip(rates))
             .map(|(kind, v)| crate::global::status::CreateChangeStatus(kind, false, v as f32))
             .collect();
         player.runtime.appendages.set_native_change(source, rows);

@@ -1,4 +1,5 @@
 //! 618E2A 的跳转表在实例化时选择派生类，不能按文件名或是否有字符串表推测。
+use crate::jobs::constants::{fighter as fighter_id, job, mage as mage_id};
 use crate::global::animation::{
     CreateAnimation, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation,
     SetfRotateAngle,
@@ -13,8 +14,17 @@ use crate::global::status::ReleaseActiveStatus;
 
 // OBJ 表使用 DWORD，协议模板使用 WORD。在工厂入口扩宽，不截掉未知模板的高位。
 use dnf_protocol::peer::SpitfireObject;
+const SPIRAL_NEN: u32 = nen_guard::SPIRAL_NEN as u32;
+const NEN_GUARD: u32 = nen_guard::NEN_GUARD as u32;
+const ROSE_MANAGER: u32 = spitfire_squad_rose::ROSE_MANAGER as u32;
+const ROSE_FIRST: u32 = spitfire_squad_rose::ROSE_FIRST as u32;
+const ROSE_LAST: u32 = spitfire_squad_rose::ROSE_LAST as u32;
 const SPEAR_OF_VICTORY: u32 = crate::jobs::player::SPEAR_OF_VICTORY as u32;
 const GAEBOLG_PUNCH: u32 = dnf_protocol::peer::GAEBOLG_PUNCH as u32;
+const DOUBLE_GUNHAWK: u32 = PassiveObject::DOUBLE_GUNHAWK as u32;
+const G0_BODY: u32 = dnf_protocol::peer::G0_BODY as u32;
+pub(super) const G0_MISSILE: u32 = dnf_protocol::peer::G0_MISSILE as u32;
+pub(super) const G0_LASER: u32 = dnf_protocol::peer::G0_LASER as u32;
 const FLASH_MINE: u32 = SpitfireObject::FlashMine as u32;
 const FLASH_EXPLOSION: u32 = SpitfireObject::FlashExplosion as u32;
 const C4_REMOTE: u32 = SpitfireObject::C4Remote as u32;
@@ -40,7 +50,7 @@ impl PassiveObject {
         // 6C9310 在原 4AAE90 前检查结束位，6C9290 的落地命中音不等待接收 17。
         match self.definition.class {
             // 6617AA…6617CB 队员单独观察离场 ANI 的结束位。管理者可能已按 SD 期限先行注销。
-            Class::CNBlackRose(_) if self.received_state == Some(5)
+            Class::CNBlackRose(_) if self.received_state == Some(spitfire_squad_rose::ROSE_EXIT)
                 && self.animation.as_ref().is_some_and(|a| IsEnd(a)) => return self.destroy_with_request(false),
             Class::CNBoneOnLand if self.animation.as_ref().is_some_and(|a| IsEnd(a))
                 && self.native_controls() => return self.destroy(),
@@ -511,13 +521,13 @@ impl Class {
             21020 => Self::CNPoisonMasteryBlood,
             21029 => Self::CNJunkSpinObject,
             21006 => Self::CNEnergyField,
-            21007 => Self::CNSpiralNen(super::nen_guard::SpiralTail::load(pvf)?),
+            SPIRAL_NEN => Self::CNSpiralNen(super::nen_guard::SpiralTail::load(pvf)?),
             21021 => Self::CNNenFlowerBlast(super::nen_flower::Clips::load(pvf,owner,d)?),
             // 613A3E → 5F7870，D6942C 继承 4AAE90。未声明销毁条件，透明末帧保留身份。
             21022 => Self::CNStrongestLowKickSub,
             // 61377E → 5F3560，D5FC9C 的独立命中历史。
             21009 => Self::CNClosePunchSub,
-            21010 => Self::CNNenGuard(Box::new(super::nen_guard::Guard::layers(pvf, owner, d)?)),
+            NEN_GUARD => Self::CNNenGuard(Box::new(super::nen_guard::Guard::layers(pvf, owner, d)?)),
             // 613382 → 5F23F0。原类的首帧尘土独立登记，不能与冲击波共享寿命。
             21001 | 21003 | 21008 | 21016 => Self::CNSuplexSub(super::grappler::clips(pvf,index)?),
             21012 => Self::CNGrabCannonSub,
@@ -578,7 +588,7 @@ impl Class {
             30545=>Self::CNNugolNeedle(d.motions.iter().map(|name|AttachedClip::load(pvf,owner,name,0,0)).collect::<Result<_>>()?),
             8663 | 30544 => Self::CNNugolBall(Box::new(super::nugol_ball::Resources::load(pvf,owner,d)?)),
             // 5F7950 → 6753E0，本次只安装已核对参数的无属性手雷。
-            22269 | 22271 | 22272 => Self::CNG0(super::at_mechanic::Resources::load(pvf, owner, d, index)?),
+            G0_BODY | G0_MISSILE | G0_LASER => Self::CNG0(super::at_mechanic::Resources::load(pvf, owner, d, index)?),
             GAEBOLG_PUNCH => Self::CNGaebolgPunch(super::mechanic_gaebolg::Resources::load(pvf,owner,d)?),
             mechanic_gseries::CORONA_MANAGER..=mechanic_gseries::DRONE => Self::GSeries(Box::new(super::mechanic_gseries::Resources::load(pvf,owner,d,index)?)),
             22209 | 22258 => Self::CNNapalmBomb(super::spitfire_napalm::Resources::load(pvf,owner,d,index==22258)?),
@@ -614,7 +624,7 @@ impl Class {
             22206 => Self::CNUraniumBomb(super::launcher_bomb::Uranium::load(pvf,owner,d)?),
             22240 | 22260 => Self::CNStinger(super::launcher_bomb::Main::load(pvf,owner,d)?),
             22241 | 22261 => Self::CNStingerSub(super::launcher_bomb::Sub::load(pvf,owner,d,index == 22261)?),
-            22254 => Self::CNDoubleGunhawk(super::ranger_hawk::Clips::load(pvf)?),
+            DOUBLE_GUNHAWK => Self::CNDoubleGunhawk(super::ranger_hawk::Clips::load(pvf)?),
             22270 => Self::CNAncientTrigger(super::at_launcher::Resources::load(pvf, owner, d)?),
             22207 => Self::CNTreadShootSub,
             // 610710 → 603B00，六个入口共用 CNVeiledCut。
@@ -622,11 +632,11 @@ impl Class {
             TWIN_BLADE | TWIN_TRACE => Self::TwinBlade(super::at_ranger::Blade::load(pvf, index==TWIN_TRACE)?),
             TWIN_GUN..=TWIN_JUMP_GUN => Self::TwinBullet(EffectClip::load(pvf,
                 "passiveobject/character/gunner/animation/twingunblade/gunhit.ani")?),
-            22229 => Self::CNBlackRoseManager(super::spitfire_squad_rose::Manager::load(pvf)?),
-            22230..=22233 => Self::CNBlackRose(super::spitfire_squad_rose::Member::load(pvf,owner,d)?),
+            ROSE_MANAGER => Self::CNBlackRoseManager(super::spitfire_squad_rose::Manager::load(pvf)?),
+            ROSE_FIRST..=ROSE_LAST => Self::CNBlackRose(super::spitfire_squad_rose::Member::load(pvf,owner,d)?),
             22234 => Self::CNBlackRoseBulletShotGun,
             22235 => Self::CNBlackRoseBulletRifle,
-            22236 => Self::CNBlackRoseBulletGrenade(super::spitfire_squad_rose::Grenade::load(pvf,owner,d)?),
+            spitfire_squad_rose::ROSE_GRENADE => Self::CNBlackRoseBulletGrenade(super::spitfire_squad_rose::Grenade::load(pvf,owner,d)?),
             22253 => Self::CNCrossShoot,
             8172 | 22205 | 30423 => Self::CNDropBomb(super::drop_bomb::Resources::load(pvf,owner,index,d)?),
             30068 | 30069 | 48009 => Self::CNSunkenRock(super::sunken::Resources::load(pvf,owner,d)?),
@@ -799,7 +809,9 @@ impl Class {
                 let child=d.int_data.first().copied().unwrap_or(0xffff);
                 Self::CNCreateOnDestroyObject(if child==0xffff{None}else{Some(ObjectDefinition::load(pvf,child.try_into()?)?.into())},d.int_data.get(1).copied().unwrap_or_default())
             }
-            30110 => Self::CNThrowWebByMonster(Box::new(crate::skill::CNRDSkill::new(52,crate::skill::learning::load(pvf,1,52)?))),
+            30110 => Self::CNThrowWebByMonster(Box::new(crate::skill::learning::load_skill(
+                pvf, job::FIGHTER, fighter_id::WEB,
+            )?)),
             // 60AA60 和 60A9F0 共用 6B7FC0，+390 对创建者和队伍的处理不同。
             30322 => Self::CNOlreksExplosiveOil(super::explosive_oil::Definition::load(pvf,index,owner,d)?),
             50755 | 50756 => Self::CNBentinckExplosiveOil(super::explosive_oil::Definition::load(pvf,index,owner,d)?),
@@ -858,7 +870,9 @@ impl Class {
             30540 => Self::CNHeadlessSkeletonHead,
             30065 | 30321 | 40007 => Self::RedRock,
             // 68C85F 直接查 5658E0(3,3)，ACT 的创建者也可以是没有职业技能表的怪物。
-            23001 => Self::Decoy(Box::new(crate::skill::CNRDSkill::new(3,crate::skill::learning::load(pvf,3,3)?))),
+            23001 => Self::Decoy(Box::new(crate::skill::learning::load_skill(
+                pvf, job::MAGE, mage_id::WARP_ON_DAMAGE,
+            )?)),
             23008 => {
                 let [moving, _, fire, ..] = d.motions.as_slice() else {
                     anyhow::bail!("missing JOL motions")
@@ -1377,9 +1391,9 @@ impl PassiveObject {
             self.spiral_contact()?;
         }
         if self.short_fuse_contact()
-            || self.received_state == Some(2)
+            || self.received_state == Some(crate::passive_object::state::FIRST_CUSTOM)
                 && (self.additional.tempester.is_some() || self.definition.index == mechanic_gseries::CORONA_BULLET)
-            || self.received_state != Some(2)
+            || self.received_state != Some(spitfire_squad_rose::ROSE_DETONATE)
                 && matches!(self.definition.class, Class::CNBlackRoseBulletGrenade(_))
         {
             self.pending_impact = true;
@@ -1479,7 +1493,7 @@ impl PassiveObject {
                     scene.emit_following(source, clock, [x, y, z + 70], now, None)?;
                 }
             }
-            Class::CNNugolBall(r) if self.received_state==Some(2) => {
+            Class::CNNugolBall(r) if self.received_state == Some(nugol_ball::NUGOL_FLYING) => {
                 let clock = self.vehicle_emitter.get_or_insert_with(|| Box::new(scene.emitter(self.motion.spawn.at)));
                 scene.emit_directed(&r.trail, clock, point, self.motion.right, now, None)?;
             }
@@ -1734,7 +1748,7 @@ impl PassiveObject {
             }
             Class::LaunchJol { .. } => self.class_sound("LANTURN_FIRE"),
             Class::CNEnergyBall(_) => {
-                self.received_state=Some(2);
+                self.received_state = Some(fighter::ENERGY_FLYING);
                 self.class_sound("NEN_BEGIN");
             }
             Class::CNThrowSand => self.class_sound("SAND_SPREAD"),
@@ -1834,7 +1848,7 @@ impl PassiveObject {
                 // 6B72DC 合并创建者等级和传入等级。时长与参数按未合并的等级查询，概率沿用原槽。
                 let defaults = status.parameters(table, self.level, 0);
                 for slot in &mut attack.active_status {
-                    if slot.status != 18 {
+                    if !slot.is_empty() {
                         slot.level = self.source_level.wrapping_add(self.level);
                         slot.duration = defaults.duration;
                         slot.parameters.clone_from(&defaults.parameters);

@@ -94,7 +94,7 @@ fn enter(p: &mut PlayerCharacter, args: &[i32]) -> Result<()> {
 #[test]
 fn native_branches() -> Result<()> {
     let data = original()?;
-    assert_eq!(data["sources"], serde_json::json!(SOURCES));
+    assert_eq!(data["sources"], serde_json::json!(SOURCES.map(crate::character::state::JobState::native_code)));
     assert_eq!(
         data["targets"],
         serde_json::json!(TARGETS.map(|(i, m)| [i, m]).concat())

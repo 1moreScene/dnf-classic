@@ -376,10 +376,7 @@ impl Monster {
         self.piper_resume(map, basis, controller, now)?;
         let tower = self.piper_tower();
         if tower && let Some(states) = &mut self.statuses {
-            for kind in crate::character::active_status::ActiveStatus::ALL
-                .into_iter()
-                .take(18)
-            {
+            for kind in crate::character::active_status::ActiveStatus::ALL {
                 if states.has(kind) {
                     states.set_monster(kind, &Default::default(), Default::default(), now)?;
                 }

@@ -1,4 +1,24 @@
 //! 鬼神的附加状态、公共施法入口和职业动作。角色、场地及蓄力分别持有时钟。
+
+const LAYER_APPEAR: usize = 0;
+const LAYER_LOOP: usize = 1;
+const LAYER_DISAPPEAR: usize = 2;
+
+
+// 鬼影闪和第七鬼神共用准备结束后转入发动的状态参数。鬼影闪命中后继续斩击。
+const GHOST_PREPARE: i32 = 0;
+pub(in crate::jobs::swordman) const GHOST_RELEASE: i32 = 1;
+const GHOST_CUT: i32 = 2;
+const HARD_CHARGE: i32 = 1;
+const HARD_RELEASE: i32 = 2;
+const HARD_FOLLOW_UP: i32 = 3;
+const KALLA_GROUND_ATTACK: i32 = 0;
+const KALLA_AIR_ATTACK: i32 = 1;
+const KALLA_FINISH: i32 = 2;
+
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::casting::args::{CAST, FIXED, NORMAL, PREPARING};
+use crate::jobs::constants::swordman as skill_id;
 #[path = "../hard_attack/mod.rs"]
 mod hard_attack;
 use crate::global::effects::StartDrawCastGauge;
@@ -23,7 +43,6 @@ use crate::{
     },
     world::CNRDMap,
 };
-use dnf_pvf::equipment::ChangeStatus;
 #[cfg(test)]
 #[path = "action_test.rs"]
 mod action_tests;
@@ -89,22 +108,22 @@ impl Ghosts {
 }
 
 /// 78D50E、78D7EA、78DB26、78DCFD 和 78F485 传给公共状态十的八项向量。
-fn arguments(id: i32, v: &mut Values<'_>) -> [i32; 8] {
+pub(super) fn arguments(id: i32, v: &mut Values<'_>) -> [i32; 8] {
     let prepare = GetCastTime(&v.skills.skills[&id], v.modifier);
-    let release = if id == 44 {
+    let release = if id == skill_id::TOMBSTONE_RAIN {
         v.level(id, 1)
     } else {
         v.fixed(id, 0)
     };
     [
-        0,
-        0,
+        PREPARING,
+        NORMAL,
         id,
         prepare,
         release,
-        i32::from(matches!(id, 30 | 44)),
-        4,
-        if matches!(id, 44 | 75) { 0 } else { 4 },
+        i32::from(matches!(id, skill_id::DARK_MOON | skill_id::TOMBSTONE_RAIN)),
+        CAST,
+        if matches!(id, skill_id::TOMBSTONE_RAIN | skill_id::EPIDEMIC_RASA) { FIXED } else { CAST },
     ]
 }
 
@@ -118,7 +137,7 @@ impl Techniques {
         names: &mut Vec<String>,
     ) -> Result<()> {
         let objects: &[u16] = match id {
-            6 => {
+            skill_id::HARD_ATTACK_CHARGE => {
                 self.load_drive(a)?;
                 for path in [
                     "character/swordman/effect/animation/hardattackfullcharge1.ani",
@@ -143,29 +162,29 @@ impl Techniques {
                 );
                 &[]
             }
-            18 => {
+            skill_id::GHOST_STEP => {
                 self.ghost.step.load_disappear(a)?;
                 names.extend(step::FRONT.map(str::to_owned));
                 &[]
             }
-            30 => {
+            skill_id::DARK_MOON => {
                 names.extend(dark_moon::LAYERS.map(|(name, _, _)| name.to_owned()));
                 &[]
             }
-            44 => {
-                self.ghost.rain = Some(Rain::load(a, r.skills.skills[&44].level)?);
+            skill_id::TOMBSTONE_RAIN => {
+                self.ghost.rain = Some(Rain::load(a, r.skills.skills[&skill_id::TOMBSTONE_RAIN].level)?);
                 let rain = self.ghost.rain.as_ref().unwrap();
                 self.objects.insert(20014, rain.emitter.clone());
                 self.objects.insert(20015, rain.stone.clone());
                 &[]
             }
-            60 => {
+            skill_id::GHOST_STEP_SLASH => {
                 self.ghost.slash.load(a)?;
                 names.push("ghoststepslash/move".to_owned());
                 &[20026]
             }
-            75 => &[20040, 20042],
-            82 => {
+            skill_id::EPIDEMIC_RASA => &[20040, 20042],
+            skill_id::KALLA => {
                 for path in [
                     "character/swordman/particle/kallaland.ptl",
                     "character/swordman/particle/kallaair.ptl",
@@ -194,11 +213,11 @@ impl Techniques {
                 }
                 &[KALLA_GROUND, KALLA_AIR, 20047]
             }
-            84 => {
+            skill_id::KEIGA => {
                 self.ghost.keiga.load(a)?;
                 &[]
             }
-            87 => {
+            skill_id::BLACHE => {
                 let sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/swordman.sd")?)?;
                 self.ghost.center_offset = sd.int("blc x offset")?;
                 self.ghost.shake = [
@@ -218,8 +237,8 @@ impl Techniques {
             self.objects
                 .insert(index, ObjectDefinition::load(a, index.into())?.into());
         }
-        if matches!(id, 18 | 30 | 44 | 75 | 82 | 84) {
-            Casting::load_pair(a, r, usize::from(matches!(id, 30 | 44)))?;
+        if matches!(id, skill_id::GHOST_STEP | skill_id::DARK_MOON | skill_id::TOMBSTONE_RAIN | skill_id::EPIDEMIC_RASA | skill_id::KALLA | skill_id::KEIGA) {
+            Casting::load_pair(a, r, usize::from(matches!(id, skill_id::DARK_MOON | skill_id::TOMBSTONE_RAIN)))?;
         }
         if let Some((dir, stages, n)) = effect_layers(id) {
             for &stage in stages {
@@ -244,26 +263,26 @@ impl Techniques {
             return Ok(false);
         }
         if common.phased
-            && self.loaded.contains(&60)
+            && self.loaded.contains(&skill_id::GHOST_STEP_SLASH)
             && basic::request_skill(
                 input,
                 queue,
-                60,
+                skill_id::GHOST_STEP_SLASH,
                 Action::for_job(State::GhostStepSlash),
-                &[0],
+                &[GHOST_PREPARE],
             )?
         {
             return Ok(true);
         }
-        for id in [18, 30, 84, 44, 75, 82] {
+        for id in [skill_id::GHOST_STEP, skill_id::DARK_MOON, skill_id::KEIGA, skill_id::TOMBSTONE_RAIN, skill_id::EPIDEMIC_RASA, skill_id::KALLA] {
             if !self.loaded.contains(&id) || input.match_skill(id)?.is_none() {
                 continue;
             }
-            if id == 82 && common.active(id) {
+            if id == skill_id::KALLA && common.active(id) {
                 return Ok(AddSetStatePacketActiveObject(
                     queue,
                     Action::for_job(State::Kalla),
-                    vec![2],
+                    vec![KALLA_FINISH],
                     1,
                     true,
                 ));
@@ -279,9 +298,9 @@ impl Techniques {
                 return Ok(true);
             }
         }
-        if self.loaded.contains(&87)
+        if self.loaded.contains(&skill_id::BLACHE)
             && self.ghost.enough
-            && basic::request_skill(input, queue, 87, Action::for_job(State::Blache), &[0])?
+            && basic::request_skill(input, queue, skill_id::BLACHE, Action::for_job(State::Blache), &[GHOST_PREPARE])?
         {
             return Ok(true);
         }
@@ -294,33 +313,19 @@ impl Techniques {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
-        request: &StateRequest,
-        id: i32,
+        cast: Casting,
     ) -> Result<()> {
-        let mut v = Values {
-            skills: &r.skills,
-            modifier,
-        };
-        ensure!(
-            self.loaded.contains(&id) && v.rank(id) > 0,
-            "unavailable ghost cast"
-        );
-        let args = arguments(id, &mut v);
-        ensure!(
-            request.arguments == [1] || request.arguments == args,
-            "invalid ghost cast"
-        );
-        let cast = Casting::enter_with_rate(r, ActionEntryRequest::from(request), args[7], args[5])?;
+        let id = cast.skill;
         if cast.phase == CastingPhase::Preparing {
             self.cast_received = false;
             match id {
-                18 => r.resources.play("SM_KEIGA"),
-                30 => {
+                skill_id::GHOST_STEP => r.resources.play("SM_KEIGA"),
+                skill_id::DARK_MOON => {
                     self.ghost.moon = Default::default();
                     r.resources.play("SM_MOON_CURTAIN");
                 }
-                44 => r.resources.play("SM_STONE_SHOWER"),
-                82 => r.resources.play("SM_KALRA_01"),
+                skill_id::TOMBSTONE_RAIN => r.resources.play("SM_STONE_SHOWER"),
+                skill_id::KALLA => r.resources.play("SM_KALRA_01"),
                 _ => {}
             }
             return Ok(());
@@ -331,31 +336,31 @@ impl Techniques {
             modifier,
         };
         match id {
-            30 => self.begin_moon(&r.resources, fx, &mut v)?,
-            44 => self.pending = Some(20014),
-            75 => {
+            skill_id::DARK_MOON => self.begin_moon(&r.resources, fx, &mut v)?,
+            skill_id::TOMBSTONE_RAIN => self.pending = Some(20014),
+            skill_id::EPIDEMIC_RASA => {
                 r.resources.play("SM_RASA");
                 self.pending = Some(20040);
             }
-            18 | 82 | 84 => {
+            skill_id::GHOST_STEP | skill_id::KALLA | skill_id::KEIGA => {
                 let mut changes = vec![];
-                let duration = v.level(id, if id == 84 { 3 } else { 0 });
+                let duration = v.level(id, if id == skill_id::KEIGA { 3 } else { 0 });
                 match id {
-                    18 => {
+                    skill_id::GHOST_STEP => {
                         self.ghost.step.start(fx, now, v.fixed(id, 1), v.level(id, 1));
                         r.common_skills.phased = false;
                         r.resources.play("KEIGA_SUMMON");
                         changes.push(crate::global::status::CreateChangeStatus(
-                            11,
+                            stat::MOVE_SPEED,
                             false,
                             v.level(id, 2) as f32,
                         ));
                     }
-                    84 => {
+                    skill_id::KEIGA => {
                         r.common_skills.broken_barrier = None;
                         r.resources.play("KEIGA_SHIELD_SUMMON");
                         changes.push(crate::global::status::CreateChangeStatus(
-                            27,
+                            stat::STUCK_RESISTANCE,
                             false,
                             v.level(id, 2) as f32,
                         ));
@@ -372,11 +377,11 @@ impl Techniques {
                 }
                 // 鬼影步与凯贾各自的 +0C 投影不经过 CNChangeStatus 的 +50。
                 // 79EC14、79F04A、79F9C6 的 +52 只有凯贾可驱散。
-                r.common_skills.timed_projection(id, now, duration, changes).dispellable = id == 84;
-                if id == 18 {
+                r.common_skills.timed_projection(id, now, duration, changes).dispellable = id == skill_id::KEIGA;
+                if id == skill_id::GHOST_STEP {
                     r.common_skills.show_timed_icon(id, 20, now, r.height)?;
                 }
-                self.set_ghost_stage(fx, id, 0, now)?;
+                self.set_ghost_stage(fx, id, LAYER_APPEAR, now)?;
             }
             _ => unreachable!(),
         }
@@ -388,7 +393,7 @@ impl Techniques {
         let Some((dir, names, n)) = effect_layers(id) else {
             return;
         };
-        if id == 18 {
+        if id == skill_id::GHOST_STEP {
             self.ghost.step.front = step::FRONT.map(|key| self.layers[key]);
             fx.persistent_slots.extend(self.ghost.step.front);
         }
@@ -423,10 +428,10 @@ impl Techniques {
         }
         for (index, &i) in layers[stage].iter().enumerate() {
             let layer = &mut fx.animations[i];
-            if id == 18 {
+            if id == skill_id::GHOST_STEP {
                 layer.layer = -1;
                 layer.alpha = Some(255);
-            } else if id == 84 {
+            } else if id == skill_id::KEIGA {
                 layer.layer = if index < 2 { -1 } else { 1 };
             }
             Rewind(&mut layer.animation, now)?;
@@ -448,26 +453,26 @@ impl Techniques {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         let alive = |id| r.common_skills.active(id) && !r.hp.dead;
-        context.air_attack_override_active = alive(82);
+        context.air_attack_override_active = alive(skill_id::KALLA);
         self.finish_ghost_step(r, fx, world)?;
         self.advance_ghost_step(r, fx)?;
         self.advance_keiga(r, fx, world)?;
-        for id in [82] {
+        for id in [skill_id::KALLA] {
             let Some((_, stage)) = self.ghost.attached.get(&id).copied() else {
                 continue;
             };
             let slots = &self.ghost.stages[&id][stage];
             let done = slots.iter().all(|&i| !fx.animations[i].attached);
-            if stage == 2 {
+            if stage == LAYER_DISAPPEAR {
                 if done {
                     self.ghost.attached.remove(&id);
                 }
                 continue;
             }
             let next = if !r.common_skills.active(id) {
-                2
-            } else if stage >= 3 || stage == 0 && done {
-                1
+                LAYER_DISAPPEAR
+            } else if stage > LAYER_DISAPPEAR || stage == LAYER_APPEAR && done {
+                LAYER_LOOP
             } else {
                 stage
             };
@@ -484,7 +489,7 @@ impl Techniques {
 /// 5C43DA、5C775F、5C7C6F 由附加对象的阶段和层号构造模板名。
 fn effect_layers(id: i32) -> Option<(&'static str, &'static [&'static str], i32)> {
     match id {
-        18 => Some((
+        skill_id::GHOST_STEP => Some((
             "ghoststep",
             &[
                 "appear",
@@ -495,8 +500,8 @@ fn effect_layers(id: i32) -> Option<(&'static str, &'static [&'static str], i32)
             ],
             2,
         )),
-        82 => Some(("kalla", &["kallaappear", "kallastay", "kalladisappear"], 2)),
-        84 => Some(("keiga", &["appear", "loop"], 4)),
+        skill_id::KALLA => Some(("kalla", &["kallaappear", "kallastay", "kalladisappear"], 2)),
+        skill_id::KEIGA => Some(("keiga", &["appear", "loop"], 4)),
         _ => None,
     }
 }
@@ -516,40 +521,40 @@ impl Techniques {
         let phase = self.ghost.phase;
         match c.state.job::<State>() {
             Some(State::HardAttack) if self.ghost.charging => {
-                if phase == 1 && !self.charge_input.held(input, held, res) {
+                if phase == HARD_CHARGE && !self.charge_input.held(input, held, res) {
                     AddSetStatePacketActiveObject(
                         queue,
                         c.state,
-                        vec![2, self.hard_time(res).max(0)],
+                        vec![HARD_RELEASE, self.hard_time(res).max(0)],
                         0,
                         true,
                     );
-                } else if phase == 2 && self.ghost.full && c.animation_frame >= 9 {
-                    AddSetStatePacketActiveObject(queue, c.state, vec![3, 0], 0, true);
-                } else if phase != 1 && finished {
+                } else if phase == HARD_RELEASE && self.ghost.full && c.animation_frame >= 9 {
+                    AddSetStatePacketActiveObject(queue, c.state, vec![HARD_FOLLOW_UP, 0], 0, true);
+                } else if phase != HARD_CHARGE && finished {
                     AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                 }
                 Ok(true)
             }
-            Some(State::Blache | State::GhostStepSlash) if phase == 0 && finished => {
-                AddSetStatePacketActiveObject(queue, c.state, vec![1], 0, true);
+            Some(State::Blache | State::GhostStepSlash) if phase == GHOST_PREPARE && finished => {
+                AddSetStatePacketActiveObject(queue, c.state, vec![GHOST_RELEASE], 0, true);
                 Ok(true)
             }
             Some(State::GhostStepSlash)
-                if phase == 1 && finished && !common.delayed_hits.targets.is_empty() =>
+                if phase == GHOST_RELEASE && finished && !common.delayed_hits.targets.is_empty() =>
             {
-                AddSetStatePacketActiveObject(queue, c.state, vec![2], 0, true);
+                AddSetStatePacketActiveObject(queue, c.state, vec![GHOST_CUT], 0, true);
                 Ok(true)
             }
-            Some(State::GhostStepSlash) if phase == 2 => {
+            Some(State::GhostStepSlash) if phase == GHOST_CUT => {
                 if self.ghost.slash.finished(res) {
                     AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                 }
                 Ok(true)
             }
             // 空中动作由 update_ghost_objects 检查触地与收招，不能再走通用的站立请求。
-            Some(State::Kalla) if phase == 1 => Ok(true),
-            Some(State::Kalla) if phase == 2 && self.ghost.finisher < 3 => Ok(true),
+            Some(State::Kalla) if phase == KALLA_AIR_ATTACK => Ok(true),
+            Some(State::Kalla) if phase == KALLA_FINISH && self.ghost.finisher < 3 => Ok(true),
             _ => Ok(false),
         }
     }
@@ -562,7 +567,7 @@ impl Techniques {
         common: &CommonSkills,
         pressed: bool,
     ) -> bool {
-        if !pressed || !common.active(82) {
+        if !pressed || !common.active(skill_id::KALLA) {
             return false;
         }
         let phase = match c.state {
@@ -572,8 +577,8 @@ impl Techniques {
             {
                 return true;
             }
-            Action::Standing | Action::Running => 0,
-            Action::Jump if c.jump_phase == JumpPhase::Airborne => 1,
+            Action::Standing | Action::Running => KALLA_GROUND_ATTACK,
+            Action::Jump if c.jump_phase == JumpPhase::Airborne => KALLA_AIR_ATTACK,
             _ => return false,
         };
         AddSetStatePacketActiveObject(queue, Action::for_job(State::Kalla), vec![phase], 1, true)
@@ -589,10 +594,10 @@ impl Techniques {
         state: State,
     ) -> Result<()> {
         let id = match state {
-            State::HardAttack => 6,
-            State::GhostStepSlash => 60,
-            State::Kalla => 82,
-            State::Blache => 87,
+            State::HardAttack => skill_id::HARD_ATTACK_CHARGE,
+            State::GhostStepSlash => skill_id::GHOST_STEP_SLASH,
+            State::Kalla => skill_id::KALLA,
+            State::Blache => skill_id::BLACHE,
             _ => unreachable!(),
         };
         let v = Values {
@@ -608,18 +613,18 @@ impl Techniques {
         let args = request.arguments.as_slice();
         let phase = *args.first().context("missing ghost phase")?;
         let (motion, attack, rate) = match state {
-            State::HardAttack => self.hard_attack_stage(v.rank(5), same, args, phase)?,
+            State::HardAttack => self.hard_attack_stage(v.rank(skill_id::HARD_ATTACK), same, args, phase)?,
             State::GhostStepSlash => {
-                if args == [2] && same && previous == 1 {
-                    self.ghost.phase = 2;
+                if args == [GHOST_CUT] && same && previous == GHOST_RELEASE {
+                    self.ghost.phase = GHOST_CUT;
                     return self.ghost.slash.start(r, fx, request);
                 }
                 ensure!(
-                    matches!(args,[0] if !same && r.common_skills.active(18))
-                        || matches!(args,[1] if same&&previous==0),
+                    matches!(args, [GHOST_PREPARE] if !same && r.common_skills.active(skill_id::GHOST_STEP))
+                        || matches!(args, [GHOST_RELEASE] if same && previous == GHOST_PREPARE),
                     "invalid ghost step slash"
                 );
-                if phase == 0 {
+                if phase == GHOST_PREPARE {
                     (18, None, 4)
                 } else {
                     (19, Some(21), 0)
@@ -627,14 +632,14 @@ impl Techniques {
             }
             State::Kalla => {
                 ensure!(
-                    !same && r.common_skills.active(82) && matches!(args, [0..=2]),
+                    !same && r.common_skills.active(skill_id::KALLA) && matches!(args, [KALLA_GROUND_ATTACK..=KALLA_FINISH]),
                     "invalid Kalla attack"
                 );
                 (68 + phase as usize, None, 4)
             }
             State::Blache => {
                 ensure!(
-                    matches!(args,[0] if !same) || matches!(args,[1] if same&&previous==0),
+                    matches!(args, [GHOST_PREPARE] if !same) || matches!(args, [GHOST_RELEASE] if same && previous == GHOST_PREPARE),
                     "invalid Blache stage"
                 );
                 (87 + phase as usize, None, 4)
@@ -645,9 +650,9 @@ impl Techniques {
         self.ghost.phase = phase;
         self.ghost.shoot = false;
         basic::begin_extra(r, motion, attack.map(|i| self.attacks[&i]))?;
-        r.action.current_attack_skill = if id == 6 { 5 } else { id };
+        r.action.current_attack_skill = if id == skill_id::HARD_ATTACK_CHARGE { skill_id::HARD_ATTACK } else { id };
         // 79969D、7996C7 空中沿用跳跃移动并累计攻击次数。三段卡洛均依施放速度播放。
-        let move_rate = if state == State::Kalla && phase == 1 {
+        let move_rate = if state == State::Kalla && phase == KALLA_AIR_ATTACK {
             r.action.jump_attack_count = r.action.jump_attack_count.wrapping_add(1);
             1
         } else {
@@ -670,62 +675,62 @@ impl Techniques {
         let res = &mut r.resources;
         let now = res.now_ms;
         match (state, phase) {
-            (State::HardAttack, 1) => {
+            (State::HardAttack, HARD_CHARGE) => {
                 self.ghost.full = false;
-                self.ghost.charge_limit = v.fixed(6, 1);
+                self.ghost.charge_limit = v.fixed(skill_id::HARD_ATTACK_CHARGE, 1);
                 self.ghost.delay = res.motions.body_frame_time(ActionMotion::Extra, 1, 1)?;
                 res.motions.seek_frame(0, now)?;
                 res.motions.set_paused(true, now)?;
                 res.play("SM_GUE_CHARGE");
             }
-            (State::HardAttack, 2) => {
+            (State::HardAttack, HARD_RELEASE) => {
                 // 79447E 同一状态内跳过 562570，79469A 仍用本次蓄力开始时保存的 +3784。
                 let limit = self.ghost.charge_limit;
                 let elapsed = args[1];
                 self.ghost.full = elapsed >= limit;
-                let percent = v.percent(5, 0);
-                let fixed = v.damage(5, 1);
-                let bonus = GetUniformVelocity(0., v.level(6, 0) as f32, elapsed, limit);
+                let percent = v.percent(skill_id::HARD_ATTACK, 0);
+                let fixed = v.damage(skill_id::HARD_ATTACK, 1);
+                let bonus = GetUniformVelocity(0., v.level(skill_id::HARD_ATTACK_CHARGE, 0) as f32, elapsed, limit);
                 let info = &mut res.motions.attack;
                 basic::set_skill_damage(info, percent, fixed)?;
                 SetCurrentAttackBonusRate(info, percent * (100 + bonus) / 100 - 100);
                 res.motions.seek_frame(1, now)?;
                 res.play("R_SM_GUE");
                 res.weapon_attack(0, 2);
-                let scale = v.fixed(5, 0) as f32 * 0.01;
+                let scale = v.fixed(skill_id::HARD_ATTACK, 0) as f32 * 0.01;
                 fx.attach_melee(r, scale, [40, 0])?;
             }
-            (State::HardAttack, 3) => {
-                let speed = v.fixed(6, 2);
-                let acceleration = v.fixed(6, 3);
+            (State::HardAttack, HARD_FOLLOW_UP) => {
+                let speed = v.fixed(skill_id::HARD_ATTACK_CHARGE, 2);
+                let acceleration = v.fixed(skill_id::HARD_ATTACK_CHARGE, 3);
                 self.attach(res, fx, "wave-down", 1, [0; 2])?;
                 self.attach(res, fx, "wave-up", 2, [0; 2])?;
                 basic::decelerate(r, 0, speed, acceleration)?;
                 basic::directions(r, [GetDirection(&r.resources), Direction::Stopped])?;
                 self.begin_drive(r, modifier);
             }
-            (State::GhostStepSlash, 0) => {
+            (State::GhostStepSlash, GHOST_PREPARE) => {
                 res.play("KEIGA_ATK");
                 self.ghost.slash.begin(r, fx);
                 self.advance_ghost_step(r, fx)?;
             }
-            (State::GhostStepSlash, 1) => {
+            (State::GhostStepSlash, GHOST_RELEASE) => {
                 r.common_skills.delayed_hits.collecting = true;
-                self.ghost.slash.distance = v.fixed(60, 0);
-                SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(60, 0) - 100);
+                self.ghost.slash.distance = v.fixed(skill_id::GHOST_STEP_SLASH, 0);
+                SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(skill_id::GHOST_STEP_SLASH, 0) - 100);
                 self.pending = Some(20026);
                 self.attach(res, fx, "ghoststepslash/move", 1, [0; 2])?;
                 self.advance_ghost_step(r, fx)?;
             }
             (State::Kalla, _) => {
                 let (base, layers): (_, &[i32]) = match phase {
-                    0 => ("land", &[-2, -1, 1, 2]),
-                    1 => ("air", &[1, 2]),
+                    KALLA_GROUND_ATTACK => ("land", &[-2, -1, 1, 2]),
+                    KALLA_AIR_ATTACK => ("air", &[1, 2]),
                     _ => ("finishready", &[-1, 1, 2, 3]),
                 };
-                if phase == 2 {
+                if phase == KALLA_FINISH {
                     self.ghost.finisher = 0;
-                    r.common_skills.remove_effect(82);
+                    r.common_skills.remove_effect(skill_id::KALLA);
                     res.play("SM_KALRA_FIN");
                     res.play("KALA_READY");
                 } else {
@@ -735,15 +740,15 @@ impl Techniques {
                     self.attach(res, fx, &format!("kalla/{base}{}", i + 1), layer, [0; 2])?;
                 }
             }
-            (State::Blache, 0) => {
-                let ms = GetCastTime(&v.skills.skills[&87], v.modifier);
+            (State::Blache, GHOST_PREPARE) => {
+                let ms = GetCastTime(&v.skills.skills[&skill_id::BLACHE], v.modifier);
                 StartDrawCastGauge(r, ms, true);
                 let res = &mut r.resources;
                 let duration = res.motions.body_duration(ActionMotion::Extra, 87)?;
                 let speed = res.animation_percent * duration as f32 / ms as f32;
                 res.motions.change_speed(speed, now)?;
             }
-            (State::Blache, 1) => {
+            (State::Blache, GHOST_RELEASE) => {
                 self.pending = Some(20053);
                 self.attach(res, fx, "blache/smash", 1, [0; 2])?;
             }

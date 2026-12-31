@@ -516,3 +516,39 @@ fn gunner_launcher_satellite_radar_party() -> Result<()> {
     }
     Ok(())
 }
+
+/// 拒收不完整或数值不符的准备时保留原施法的附层、准星和最终光柱落点。
+#[test]
+fn gunner_launcher_satellite_rejected_preparation_keeps_cursor() -> Result<()> {
+    let a = crate::test_archive()?;
+    for dir in [MovementDirection::Right, MovementDirection::Left] {
+        let mut p = actor(&a, 1, false)?;
+        cast(&mut p, false)?;
+        p.runtime.resources.input_directions = [dir, MovementDirection::Up];
+        p.runtime.advance_target_cursor(0)?;
+        p.runtime.advance_target_cursor(100)?;
+        let [x, y] = p.runtime.cursor_position().unwrap();
+        assert_ne!([x, y], [300, 300]);
+        let attached = p.effects.snapshot_layers();
+        let mut wrong = arguments(&p.runtime.skills.skills[&LASER], &mut p.skill_environment);
+        wrong[3] += 1;
+        for arguments in [vec![0, 0, LASER], wrong, vec![2], vec![1, 0]] {
+            let result = p.receive_state(&StateRequest {
+                state: CharacterState::Casting,
+                arguments,
+                priority: 1,
+                sent: true,
+            });
+            assert!(result.is_err());
+            assert_eq!(p.runtime.cursor_position(), Some([x, y]));
+            assert_eq!(p.effects.snapshot_layers(), attached);
+            assert_eq!(p.runtime.casting.unwrap().phase, CastingPhase::Preparing);
+            assert!(p.objects.instances.is_empty());
+        }
+        cast(&mut p, true)?;
+        assert_eq!(p.objects.instances.len(), 1);
+        assert_eq!(p.objects.instances[0].position(), [x, y, 0]);
+        assert!(p.runtime.cursor_position().is_none());
+    }
+    Ok(())
+}

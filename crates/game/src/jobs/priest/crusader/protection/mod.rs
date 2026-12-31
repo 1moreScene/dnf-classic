@@ -1,4 +1,7 @@
 //! 578F40 的个人保护附加，受体按同类上限替换，技能参数只由施放者释放时读取。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::damage::FallKind;
+use crate::character::runtime::skill_on::buff_category;
 use crate::global::attack::GetAttackType;
 use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
@@ -36,11 +39,11 @@ use std::sync::Arc;
 use visual::{Layers, Resources};
 
 type Id = [u16; 2];
-const EMBLEM: i32 = 20;
-const FOUNTAIN: i32 = 21;
-const LIGHT: i32 = 22;
-const REVENGE: i32 = 23;
-const WIND: i32 = 26;
+use crate::jobs::constants::priest::EMBLEM;
+use crate::jobs::constants::priest::FOUNTAIN;
+use crate::jobs::constants::priest::LIGHT;
+use crate::jobs::constants::priest::REVENGE;
+use crate::jobs::constants::priest::HEAL_WIND as WIND;
 
 /// DE46C4、DE53EC、DE4804、DE4764 的创建数据，含受体实际绘制所需的原版资源。
 #[derive(Clone)]
@@ -281,11 +284,19 @@ impl Protection {
             }
         }
         let (id, category, icon, changes) = match &self.effect {
-            Kind::Emblem(v, _) => (EMBLEM, 0x26, Some(42), stats([5, 32, 3, 2], *v)),
-            Kind::Fountain(regen, _) => (FOUNTAIN, 0x27, Some(40), stats([14], [*regen])),
+            Kind::Emblem(v, _) => (
+                EMBLEM,
+                buff_category::EMBLEM,
+                Some(42),
+                stats(
+                    [stat::PHYSICAL_DEFENSE, stat::MAGICAL_DEFENSE, stat::VITALITY, stat::SPIRIT],
+                    *v,
+                ),
+            ),
+            Kind::Fountain(regen, _) => (FOUNTAIN, buff_category::FOUNTAIN, Some(40), stats([stat::HP_REGEN], [*regen])),
             Kind::Shield(Shield { wind: false, .. }) => (LIGHT, 0x48, Some(44), Vec::new()),
             Kind::Shield(_) => (WIND, 0x48, None, Vec::new()),
-            Kind::Revenge(v, _) => (REVENGE, 0x2d, Some(39), stats([32, 2], *v)),
+            Kind::Revenge(v, _) => (REVENGE, buff_category::REVENGE, Some(39), stats([stat::MAGICAL_DEFENSE, stat::SPIRIT], *v)),
         };
         let clock_origin = target.resources.now_ms.wrapping_sub(GetObjectTime(target));
         let c = &mut target.common_skills;
@@ -573,7 +584,7 @@ impl CharacterRuntime {
                 AddSetStatePacketActiveObject(
                     &mut self.queue,
                     CharacterState::Damage,
-                    vec![4, 0, 1, 400, 400],
+                    FallKind::Power.impact(400, 400),
                     3,
                     true,
                 );

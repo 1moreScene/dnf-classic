@@ -132,7 +132,7 @@ impl MonsterDisplay {
         &self,
         values: &mut dnf_pvf::monster::BaseParameter,
         rates: &mut health::Rates,
-        resistances: &mut [i32; 18],
+        resistances: &mut [i32; ActiveStatus::ALL.len()],
         down: &mut Option<Motion>,
     ) {
         if self.element.is_none() {
@@ -165,8 +165,11 @@ impl MonsterDisplay {
         }
         // 92ABC0 将抗性列转为异常编号。510B34 跳过武器破坏、非异常属性和编号大于 15 的项。
         if self.option(27) {
-            for (id, value) in resistances.iter_mut().enumerate() {
-                if matches!(id, 0..=9 | 11 | 15) {
+            for (kind, value) in ActiveStatus::ALL.into_iter().zip(resistances) {
+                if kind <= ActiveStatus::Confuse
+                    && kind != ActiveStatus::WeaponBreak
+                    && kind.resistance_tag().is_some()
+                {
                     *value = value.wrapping_add(100i32.wrapping_sub(*value) / 4);
                 }
             }

@@ -1,4 +1,10 @@
 //! CNPriest 的剑、盾、矛、锤和两种投掷动作。技能使用、续招与独立物件分别消费。
+
+const SPEAR_READY: i32 = 0;
+const SPEAR_CHARGING: i32 = 1;
+const SPEAR_THROW: i32 = 2;
+
+use crate::jobs::constants::priest as skill_id;
 use crate::global::effects::StartDrawCastGauge;
 use crate::global::effects::EndDrawCastGauge;
 use crate::character::movement_control::RateSource;
@@ -49,13 +55,24 @@ mod creation;
 #[path = "attacks_test.rs"]
 mod tests;
 
-const CASTS: [i32; 2] = [81, 28];
-const ACTIVE: [i32; 6] = [81, 28, 27, 43, 73, 74];
+pub(in crate::jobs::priest) use crate::jobs::constants::priest::JUDGEMENT_SKILL;
+/// 使用公共施法状态进入的圣骑士攻击技能，包括正义审判和圣光球。
+pub(in crate::jobs::priest) const CASTS: [i32; 2] = [JUDGEMENT_SKILL, skill_id::FLASH_GLOBE];
+/// 按有效学习等级装载圣骑士攻击动作和附层的技能列表。
+const ACTIVE: [i32; 6] = [
+    JUDGEMENT_SKILL,
+    skill_id::FLASH_GLOBE,
+    skill_id::DEFLECT_WALL,
+    skill_id::BLADE_OF_PURE_WHITE,
+    skill_id::SPEAR_OF_VICTORY,
+    skill_id::HAMMER_OF_CONTRITION,
+];
+/// 直接进入职业动作的四项圣骑士攻击技能及其对应状态。
 const BODY: [(i32, State); 4] = [
-    (27, State::DeflectWall),
-    (43, State::BladeOfPureWhite),
-    (73, State::SpearOfVictory),
-    (74, State::HammerOfContrition),
+    (skill_id::DEFLECT_WALL, State::DeflectWall),
+    (skill_id::BLADE_OF_PURE_WHITE, State::BladeOfPureWhite),
+    (skill_id::SPEAR_OF_VICTORY, State::SpearOfVictory),
+    (skill_id::HAMMER_OF_CONTRITION, State::HammerOfContrition),
 ];
 
 /// 75C68C 起只登记站立、奔跑的允许位，纯白之刃由职业公共强制表另行处理。
@@ -65,7 +82,7 @@ pub(crate) fn availability(
 ) -> Result<()> {
     // 75CBA1…75CC03 只在技能 81 的施放阶段打开 +2308 指令的 +28 允许位。
     if s.state == CharacterState::Casting
-        && s.casting_skill == 81
+        && s.casting_skill == JUDGEMENT_SKILL
         && s.casting_phase == CastingPhase::Casting
     {
         access.set_basic_enabled(
@@ -73,7 +90,13 @@ pub(crate) fn availability(
             true,
         )?;
     }
-    for id in [27, 28, 73, 74, 81] {
+    for id in [
+        skill_id::DEFLECT_WALL,
+        skill_id::FLASH_GLOBE,
+        skill_id::SPEAR_OF_VICTORY,
+        skill_id::HAMMER_OF_CONTRITION,
+        JUDGEMENT_SKILL,
+    ] {
         access.set_optional_skill_enabled(
             id,
             matches!(s.state, CharacterState::Standing | CharacterState::Running),
@@ -113,8 +136,8 @@ pub(crate) struct Attacks {
 /// 76F7C0、770528、770A81、778104 的附层槽位和绘制次序。只为学过的技能装载。
 fn layers(id: i32) -> &'static [(&'static str, i32)] {
     match id {
-        43 => &[("bladeofpurewhite/blade", 1)],
-        73 => &[
+        skill_id::BLADE_OF_PURE_WHITE => &[("bladeofpurewhite/blade", 1)],
+        skill_id::SPEAR_OF_VICTORY => &[
             ("spearofvictory/spearstart", 1),
             ("spearofvictory/spearloop", 1),
             ("spearofvictory/spearfullcharge", 1),
@@ -125,7 +148,7 @@ fn layers(id: i32) -> &'static [(&'static str, i32)] {
             ("spearofvictory/throwspear", -1),
             ("spearofvictory/throwspearfullcharge", -1),
         ],
-        74 => &[
+        skill_id::HAMMER_OF_CONTRITION => &[
             ("hammerofcontrition/hammer1", 1),
             ("hammerofcontrition/hammer2", 2),
             ("hammerofcontrition/effect", 4),
@@ -133,7 +156,7 @@ fn layers(id: i32) -> &'static [(&'static str, i32)] {
             ("hammerofcontrition/shock1", 5),
             ("hammerofcontrition/shock2", 6),
         ],
-        81 => &[
+        JUDGEMENT_SKILL => &[
             ("judgement/cast1", 1),
             ("judgement/cast2", 2),
             ("judgement/cast3", 2),
@@ -163,15 +186,15 @@ impl Attacks {
             }
             let now = r.resources.now_ms;
             let (motions, attack, object): (&[usize], Option<usize>, Option<u32>) = match id {
-                27 => {
+                skill_id::DEFLECT_WALL => {
                     Casting::load_gauge(a, r)?;
                     (&[35], None, Some(u32::from(DEFLECT_WALL)))
                 }
-                28 => {
+                skill_id::FLASH_GLOBE => {
                     Casting::load_pair(a, r, 2)?;
                     (&[], None, Some(u32::from(FLASH_GLOBE)))
                 }
-                43 => {
+                skill_id::BLADE_OF_PURE_WHITE => {
                     self.hit = Some([
                         EffectClip::load(
                             a,
@@ -184,8 +207,8 @@ impl Attacks {
                     ]);
                     (&[26], Some(23), None)
                 }
-                73 => (&[36, 37], None, Some(u32::from(SPEAR_OF_VICTORY))),
-                74 => {
+                skill_id::SPEAR_OF_VICTORY => (&[36, 37], None, Some(u32::from(SPEAR_OF_VICTORY))),
+                skill_id::HAMMER_OF_CONTRITION => {
                     self.contrition = Some([
                         EffectClip::load(
                             a,
@@ -212,7 +235,7 @@ impl Attacks {
                     ));
                     (&[38], Some(29), Some(u32::from(HAMMER_OF_CONTRITION)))
                 }
-                81 => {
+                JUDGEMENT_SKILL => {
                     Casting::load_pair(a, r, 2)?;
                     self.judgement_offset =
                         dnf_pvf::sd::Document::parse(&a.read("data/skill/priest.sd")?)?
@@ -243,17 +266,7 @@ impl Attacks {
                         &dnf_pvf::ani::Animation::parse_for_playback(&a.read(&path)?)?,
                     )?),
                     now)?;
-                fx.animations.push(EffectAnimation {
-                    variation: None,
-                    ground: false,
-                    alpha: None,
-                    layer,
-                    path,
-                    animation,
-                    attached: false,
-                    offset: [0; 2],
-                    scale: 1.,
-                });
+                fx.animations.push(EffectAnimation::detached(path, layer, animation));
             }
             self.layers.insert(id, start);
         }
@@ -286,14 +299,14 @@ impl Attacks {
             return Ok(false);
         }
         for (id, state) in BODY {
-            if !self.layers.contains_key(&id) || c.state == CharacterState::NormalAttack && id != 43
+            if !self.layers.contains_key(&id) || c.state == CharacterState::NormalAttack && id != skill_id::BLADE_OF_PURE_WHITE
             {
                 continue;
             }
             let state = CharacterState::for_job(state);
-            let ok = if id == 73 {
+            let ok = if id == skill_id::SPEAR_OF_VICTORY {
                 self.keys.matched(input, id)?
-                    && basic::request_matched_skill(input, queue, id, state, &[0])?
+                    && basic::request_matched_skill(input, queue, id, state, &[SPEAR_READY])?
             } else {
                 basic::request_skill(input, queue, id, state, &[])?
             };
@@ -304,17 +317,13 @@ impl Attacks {
         Ok(false)
     }
 
-    /// 10 号状态只接收本组的技能号及对应准备后的释放。
-    pub(crate) fn handles(&self, r: &CharacterRuntime, entry: &ActionEntryRequest) -> bool {
-        if entry.state == CharacterState::Casting {
-            return match entry.arguments.as_slice() {
-                [0, 0, id, ..] => CASTS.contains(id) && self.layers.contains_key(id),
-                [1] => r
-                    .casting
-                    .is_some_and(|c| c.item_style == 0 && CASTS.contains(&c.skill)),
-                _ => false,
-            };
-        }
+    /// 只允许已实际装配技能附层的施法者进入圣骑士攻击。
+    pub(in crate::jobs::priest) fn casts(&self, id: i32) -> bool {
+        CASTS.contains(&id) && self.layers.contains_key(&id)
+    }
+
+    /// 施法在状态十单独认领，其余状态查实际安装的动作层。
+    pub(crate) fn handles(&self, entry: &ActionEntryRequest) -> bool {
         BODY.iter()
             .any(|&(id, s)| entry.state.job::<State>() == Some(s) && self.layers.contains_key(&id))
     }
@@ -347,7 +356,7 @@ impl Attacks {
                 .iter_mut()
                 .enumerate()
             {
-                if !(id == 81 && i == 0 && releasing) {
+                if !(id == JUDGEMENT_SKILL && i == 0 && releasing) {
                     layer.attached = false;
                 }
             }
@@ -378,6 +387,7 @@ impl Attacks {
         &mut self,
         r: &mut CharacterRuntime,
         entry: ActionEntryRequest,
+        cast: Option<Casting>,
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
@@ -385,28 +395,27 @@ impl Attacks {
         self.emitted = false;
         self.hammer_started = false;
         self.ended = false;
-        if entry.state == CharacterState::Casting {
-            let cast = Casting::enter_with_rate(r, entry, 4, 2)?;
+        if let Some(cast) = cast {
             let preparing = cast.phase == CastingPhase::Preparing;
             match (cast.skill, preparing) {
-                (28, true) => {
+                (skill_id::FLASH_GLOBE, true) => {
                     r.resources.play("PR_FGLOVE");
                     r.resources.play("HW_GET");
                 }
-                (81, true) => {
-                    self.attach(81, 0..2, r, fx)?;
+                (JUDGEMENT_SKILL, true) => {
+                    self.attach(JUDGEMENT_SKILL, 0..2, r, fx)?;
                     r.resources.play("JUDGMENT_GET");
                     r.resources.play("PR_JUDGMENT");
                 }
-                (28, false) => {
-                    self.emit(28, r, w, m)?;
+                (skill_id::FLASH_GLOBE, false) => {
+                    self.emit(skill_id::FLASH_GLOBE, r, w, m)?;
                     r.resources.play("FG_OUT");
                 }
-                (81, false) => {
-                    self.attach(81, 2..3, r, fx)?;
+                (JUDGEMENT_SKILL, false) => {
+                    self.attach(JUDGEMENT_SKILL, 2..3, r, fx)?;
                     self.channelling = true;
                     self.judgement = None;
-                    self.emit(81, r, w, m)?;
+                    self.emit(JUDGEMENT_SKILL, r, w, m)?;
                 }
                 _ => anyhow::bail!("unexpected Crusader casting skill"),
             }
@@ -431,14 +440,14 @@ impl Attacks {
             State::SpearOfVictory => {
                 let active = GetState(&r.action).job::<State>() == Some(State::SpearOfVictory);
                 match entry.arguments.as_slice() {
-                    [0] if !active => {
-                        self.phase = 0;
+                    [SPEAR_READY] if !active => {
+                        self.phase = SPEAR_READY;
                         self.fraction = 0;
                         self.full = false;
                         36
                     }
-                    [1] if active && self.phase == 0 => {
-                        self.phase = 1;
+                    [SPEAR_CHARGING] if active && self.phase == SPEAR_READY => {
+                        self.phase = SPEAR_CHARGING;
                         let base = GetIntData(s, 0, Some(m));
                         self.charge = ChargeTime::fixed(base)?;
                         self.limit = base
@@ -446,10 +455,10 @@ impl Attacks {
                             .context("invalid spear duration")?;
                         36
                     }
-                    [2, v @ 0..=100]
-                        if active && (self.phase == 1 || self.phase == 0 && *v == 0) =>
+                    [SPEAR_THROW, v @ 0..=100]
+                        if active && (self.phase == SPEAR_CHARGING || self.phase == SPEAR_READY && *v == 0) =>
                     {
-                        self.phase = 2;
+                        self.phase = SPEAR_THROW;
                         self.fraction = *v;
                         37
                     }
@@ -472,7 +481,7 @@ impl Attacks {
             _ => unreachable!(),
         };
         ensure!(
-            id == 73 || entry.arguments.is_empty(),
+            id == skill_id::SPEAR_OF_VICTORY || entry.arguments.is_empty(),
             "invalid priest action arguments"
         );
         basic::begin_extra(r, index, self.attacks.get(&id).copied())?;
@@ -509,7 +518,7 @@ impl Attacks {
         }
         basic::finish_motion(r, entry)?;
         match id {
-            27 => {
+            skill_id::DEFLECT_WALL => {
                 let gauge_duration = GetCurrentAnimation(&r.resources.motions)
                         .unwrap()
                         .1
@@ -521,10 +530,10 @@ impl Attacks {
                         .sum();
                 StartDrawCastGauge(r, gauge_duration, true);
             }
-            43 => self.attach(id, 0..1, r, fx)?,
-            73 => match self.phase {
-                0 => self.attach(id, 0..1, r, fx)?,
-                1 => {
+            skill_id::BLADE_OF_PURE_WHITE => self.attach(id, 0..1, r, fx)?,
+            skill_id::SPEAR_OF_VICTORY => match self.phase {
+                SPEAR_READY => self.attach(id, 0..1, r, fx)?,
+                SPEAR_CHARGING => {
                     let end = GetAniFrameNumber(
                         GetCurrentAnimation(&r.resources.motions)
                             .context("missing spear body")?
@@ -548,7 +557,7 @@ impl Attacks {
                     });
                 }
             },
-            74 => self.attach(id, 0..6, r, fx)?,
+            skill_id::HAMMER_OF_CONTRITION => self.attach(id, 0..6, r, fx)?,
             _ => unreachable!(),
         }
         Ok(())
@@ -559,11 +568,11 @@ impl Attacks {
         if GetState(&r.action).job::<State>() != Some(State::SpearOfVictory) {
             return SkillHold::default();
         }
-        if self.phase == 1 {
+        if self.phase == SPEAR_CHARGING {
             self.charge.progress(&r.resources)
         } else {
             SkillHold {
-                active: self.phase == 0,
+                active: self.phase == SPEAR_READY,
                 progress: 0.,
             }
         }
@@ -590,7 +599,7 @@ impl Attacks {
             let now = r.resources.now_ms;
             SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
             if !self.ended && GetCurrentFrameIndex(&motion) >= 1 {
-                self.attach(81, 3..4, r, fx)?;
+                self.attach(JUDGEMENT_SKILL, 3..4, r, fx)?;
                 self.ended = true;
             }
             let stopped = match w.instances.iter().find(|o| Some(o.id) == self.judgement) {
@@ -615,13 +624,13 @@ impl Attacks {
             return Ok(());
         };
         match id {
-            27 if GetCurrentFrameIndex(&motion) >= 3 => self.emit(id, r, w, &mut env.modifier)?,
-            73 if self.phase != 2 => {
+            skill_id::DEFLECT_WALL if GetCurrentFrameIndex(&motion) >= 3 => self.emit(id, r, w, &mut env.modifier)?,
+            skill_id::SPEAR_OF_VICTORY if self.phase != SPEAR_THROW => {
                 let down = self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources);
-                let next = if self.phase == 0 {
+                let next = if self.phase == SPEAR_READY {
                     motion
                         .finished
-                        .then(|| if down { vec![1] } else { vec![2, 0] })
+                        .then(|| if down { vec![SPEAR_CHARGING] } else { vec![SPEAR_THROW, 0] })
                 } else {
                     let elapsed = ChargeTime::elapsed(&r.resources);
                     if !self.full && self.charge.progress(&r.resources).progress >= 1. {
@@ -635,7 +644,7 @@ impl Attacks {
                     if !down || elapsed >= self.limit {
                         let ms = GetIntData(&r.skills.skills[&id], 0, Some(&mut env.modifier));
                         ensure!(ms > 0, "invalid spear charge time");
-                        Some(vec![2, (elapsed * 100 / ms).min(100)])
+                        Some(vec![SPEAR_THROW, (elapsed * 100 / ms).min(100)])
                     } else {
                         None
                     }
@@ -647,13 +656,13 @@ impl Attacks {
                 }
                 return Ok(());
             }
-            73 if GetCurrentFrameIndex(&motion) >= 1 => self.emit(id, r, w, &mut env.modifier)?,
-            74 => {
+            skill_id::SPEAR_OF_VICTORY if GetCurrentFrameIndex(&motion) >= 1 => self.emit(id, r, w, &mut env.modifier)?,
+            skill_id::HAMMER_OF_CONTRITION => {
                 let now = r.resources.now_ms;
                 let right = GetDirection(&r.resources) == MovementDirection::Right;
                 let pos = r.position();
                 if !self.hammer_started && GetCurrentFrameIndex(&motion) >= 11 {
-                    self.emit(74, r, w, &mut env.modifier)?;
+                    self.emit(skill_id::HAMMER_OF_CONTRITION, r, w, &mut env.modifier)?;
                     let origin = [pos[0] + if right { 290 } else { -290 }, pos[1], pos[2] + 25];
                     particles.emit_at_position(
                         &self.hammer.as_ref().unwrap().0,
@@ -662,14 +671,14 @@ impl Attacks {
                         now,
                     );
                     if IsMyControlObject(r)
-                        && let Some(shake) = r.skills.skills[&74].shake_screen(-1)
+                        && let Some(shake) = r.skills.skills[&crate::jobs::priest::HAMMER_OF_CONTRITION].shake_screen(-1)
                     {
                         w.outputs
                             .push((0, pos, right, crate::action::Command::Shake(shake)));
                     }
                     self.hammer_started = true;
                 }
-                if !self.ended && IsEnd(&fx.animations[self.layers[&74] + 1].animation) {
+                if !self.ended && IsEnd(&fx.animations[self.layers[&skill_id::HAMMER_OF_CONTRITION] + 1].animation) {
                     let (_, source, clip) = self.hammer.as_ref().unwrap();
                     w.effects.push(clip.CreateDrawOnlyObject(now, pos, right)?);
                     particles.emit_at_position(

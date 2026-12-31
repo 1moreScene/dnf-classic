@@ -10,7 +10,7 @@ use crate::{
     character::{runtime::CharacterRuntime, state::CharacterState},
     jobs::{
         gunner::Actions,
-        player::{PlayerCharacter, PlayerEffects},
+        player::{PlayerCharacter, PlayerEffects, Profession},
     },
     passive_object::ObjectWorld,
     skill::SkillModifierChain,
@@ -138,7 +138,7 @@ impl PlayerCharacter {
         now: i32,
         visible: impl Fn([i32; 3]) -> bool,
     ) {
-        if self.gunner.as_ref().is_some_and(|g| !g.female) {
+        if matches!(self.profession, Profession::Gunner(_)) {
             fx.receive_gaebolg_zoom(&mut self.objects, now, visible);
         }
     }

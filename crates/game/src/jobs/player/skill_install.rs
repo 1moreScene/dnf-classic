@@ -2,6 +2,17 @@
 use super::*;
 
 impl PlayerCharacter {
+    /// 装载 CHR 和职业技能表时已确定角色职业。穿戴、AIC 和换场景不得改用另一职业的技能列。
+    pub(super) fn skill_job(&self) -> Result<i32> {
+        let id = self.profession.native_code();
+        ensure!(
+            id == getJob(&self.skill_environment) && id == self.skill_environment.modifier.job,
+            "skill environment does not match character job"
+        );
+        Ok(id)
+    }
+
+
     /// 进入场景 4 时重读模式声明。技能实例、学习等级、实际穿戴和快捷栏分别保留。
     pub fn install_pvp_skills(
         &mut self,
@@ -53,7 +64,7 @@ impl PlayerCharacter {
         equipment: &[crate::character::character_entry::SkillLevelAdjustment],
     ) -> Result<()> {
         let paths = numbered_paths(&archive.read(&self.skill_list)?)?;
-        let job = getJob(&self.skill_environment).try_into()?;
+        let job = self.skill_job()?.try_into()?;
         let mut loaded = Vec::new();
         for &index in self.runtime.skills.skills.keys() {
             let path = paths
@@ -91,9 +102,9 @@ impl PlayerCharacter {
         if matches!(self.profession, Profession::Swordman(_)) {
             crate::jobs::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
         }
-        if self.gunner.is_some() {
+        if self.profession.gunner().is_some() {
             self.gunner_actions.reload_equipment(
-                archive, &mut self.runtime, &mut self.effects, matches!(self.profession,Profession::Basic(BasicJob::AtGunner)),
+                archive, &mut self.runtime, &mut self.effects, matches!(self.profession,Profession::AtGunner(_)),
             )?;
         }
         self.refresh_player_skills()
@@ -133,6 +144,7 @@ impl PlayerCharacter {
         documents: &mut SkillDocuments<'_>,
         indexes: impl Iterator<Item = i32>,
     ) -> Result<BTreeSet<i32>> {
+        let job = self.skill_job()?.try_into()?;
         let missing: BTreeSet<_> = indexes
             .filter(|id| !self.runtime.skills.skills.contains_key(id))
             .collect();
@@ -141,7 +153,7 @@ impl PlayerCharacter {
             for &index in &missing {
                 let data = SkillDataTables::from_document(
                     documents.get(index)?,
-                    getJob(&self.skill_environment).try_into()?,
+                    job,
                     self.skill_environment.modifier.mode.try_into()?,
                 )?;
                 let mut skill = CNRDSkill::new(index, data);
@@ -192,21 +204,23 @@ impl PlayerCharacter {
             &self.runtime.character.temporary_skill_levels,
             &mut self.skill_environment.modifier,
         );
-        if let Profession::Swordman(s) = &mut self.profession {
-            crate::jobs::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
-            s.techniques.load(archive, &mut self.runtime, &mut self.effects)?;
+        match &mut self.profession {
+            Profession::Swordman(s) => {
+                crate::jobs::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
+                s.techniques.load(archive, &mut self.runtime, &mut self.effects)?;
+            }
+            Profession::Gunner(_) => self.gunner_actions.load_skills(
+                archive, &mut self.runtime, &mut self.effects, BasicJob::Gunner,
+            )?,
+            Profession::AtGunner(_) => self.gunner_actions.load_skills(
+                archive, &mut self.runtime, &mut self.effects, BasicJob::AtGunner,
+            )?,
+            Profession::Mage(mage) => mage.load(archive, &mut self.runtime, &mut self.effects)?,
+            Profession::Priest => {
+                self.priest_actions.load_skills(archive, &mut self.runtime, &mut self.effects)?;
+            }
+            Profession::Fighter(_) => {}
         }
-        if let Profession::Basic(job) = self.profession && job.gunner() {
-            self.gunner_actions.load_skills(
-                archive, &mut self.runtime, &mut self.effects, job, self.gunner.is_some(),
-            )?;
-        }
-        if let Some(mage)=&mut self.mage {mage.load(archive,&mut self.runtime,&mut self.effects)?;}
-        self.priest_actions.load_skills(
-            archive, &mut self.runtime, &mut self.effects,
-            getJob(&self.skill_environment) == i32::from(BasicJob::Priest.native_code()),
-            matches!(self.profession, Profession::Basic(BasicJob::Priest)),
-        )?;
         self.refresh_player_skills()
     }
 
@@ -239,3 +253,7 @@ impl PlayerCharacter {
         self.refresh_job_passives();
     }
 }
+
+#[cfg(test)]
+#[path = "casting_test.rs"]
+mod casting_test;

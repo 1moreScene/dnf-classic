@@ -9,6 +9,9 @@ use crate::{
 };
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, passive_network};
 
+/// 机械引爆指定坐标后，定时自爆者用此状态提交跳跃落点。
+pub(super) const COUNTDOWN_JUMP: u8 = 18;
+
 /// 5D44A0 的第 18 类附加，两个发射器拥有独立的开始时刻和结束条件。
 pub(super) struct Robotics {
     pub(super) source: Option<[u16; 2]>,

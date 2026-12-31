@@ -1,4 +1,5 @@
 //! 747D98、73BF00、7422E2。强袭流星打沿用状态 25 和发动键组，攻击结束另有回身动作。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{CurrentAnimationProc, GetCurrentFrameIndex, IsEnd};
 use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttacknUpForce, SetCustomDamageType};
 use crate::global::motion::{GetUniformVelocity, IsMovablePosCollisionObject};
@@ -43,7 +44,7 @@ impl Strength {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if !learned(r, 68) || self.res.is_some() {
+        if !learned(r, skill_id::STRENGTH_HAND_STRIKE) || self.res.is_some() {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -126,7 +127,7 @@ impl Strength {
             return Ok(AddSetStatePacketActiveObject(
                 queue,
                 CharacterState::for_job(MageState::HandStrike),
-                vec![1, ChargeTime::elapsed(res).wrapping_sub(start).max(0)],
+                vec![hand_strike::RELEASE, ChargeTime::elapsed(res).wrapping_sub(start).max(0)],
                 0,
                 true,
             ));
@@ -148,13 +149,13 @@ impl Strength {
             .context("missing StrengthHandStrike resources")?;
         let now = r.resources.now_ms;
         let right = GetDirection(&r.resources) == MovementDirection::Right;
-        ensure!(learned(r, 68), "StrengthHandStrike not learned");
+        ensure!(learned(r, skill_id::STRENGTH_HAND_STRIKE), "StrengthHandStrike not learned");
         match e.arguments.as_slice() {
-            [0, 68] => {
+            [hand_strike::PREPARE, skill_id::STRENGTH_HAND_STRIKE] => {
                 ensure!(self.stage.is_none(), "repeated StrengthHandStrike start");
                 self.origin = r.position();
                 self.correction = None;
-                self.limit = GetIntData(&r.skills.skills[&68], 2, Some(m));
+                self.limit = GetIntData(&r.skills.skills[&skill_id::STRENGTH_HAND_STRIKE], 2, Some(m));
                 ensure!(self.limit > 0, "invalid StrengthHandStrike charge");
                 basic::begin_extra(r, 15, None)?;
                 super::super::melee::Melee::stop(r, 2, 1.)?;
@@ -172,7 +173,7 @@ impl Strength {
                     .push(StatusLoop("WZ_RAIDP_01".into(), 22));
                 self.stage = Some(Stage::Start);
             }
-            [1, ms]
+            [hand_strike::RELEASE, ms]
                 if *ms >= 0 && matches!(self.stage, Some(Stage::Start | Stage::Charging(..))) =>
             {
                 let elapsed = *ms;
@@ -181,7 +182,7 @@ impl Strength {
                     GetUniformVelocity(lo as f32, hi as f32, elapsed, self.limit)
                 };
                 basic::begin_motion(r, 15, data.attack)?;
-                let s = &r.skills.skills[&68];
+                let s = &r.skills.skills[&skill_id::STRENGTH_HAND_STRIKE];
                 let speed =
                     GetIntData(s, 0, Some(m)) + if full { GetIntData(s, 3, Some(m)) } else { 0 };
                 let decel = GetIntData(s, 1, Some(m));
@@ -225,7 +226,7 @@ impl Strength {
                 self.ended = false;
                 self.stage = Some(Stage::Attack);
             }
-            [2] if self.attacking() => {
+            [hand_strike::RETURN] if self.attacking() => {
                 self.finish_attack(r, world)?;
                 let data = self
                     .res
@@ -258,7 +259,7 @@ impl Strength {
         world
             .effects
             .push(data.fade[2].CreateDrawOnlyObject(r.resources.now_ms, r.position(), right)?);
-        if let Some(shake) = r.skills.skills[&68].shake_screen(-1) {
+        if let Some(shake) = r.skills.skills[&skill_id::STRENGTH_HAND_STRIKE].shake_screen(-1) {
             world
                 .outputs
                 .push((0, r.position(), right, crate::action::Command::Shake(shake)));
@@ -306,7 +307,7 @@ impl Strength {
             }
             Stage::Attack if snap.finished => {
                 self.finish_attack(r, world)?;
-                phase(r, GetState(&r.action), vec![2]);
+                phase(r, GetState(&r.action), vec![hand_strike::RETURN]);
                 return Ok(());
             }
             Stage::Return(x) => {

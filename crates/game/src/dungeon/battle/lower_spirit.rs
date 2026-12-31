@@ -1,4 +1,5 @@
 //! 82C170、82C430、82C5C0 的精灵装备、命中通知和声音时钟。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::GetAnimationFrameIndex;
 use crate::global::status::IsSetActiveStatus;
 use super::*;
@@ -188,7 +189,7 @@ pub(super) fn notify(registered: &mut [Monster], index: u16, entered: bool) {
         } else {
             let sign = if entered { 1 } else { -1 };
             m.native.spirit_bonus += 10 * sign;
-            *m.native_multipliers.entry(11).or_insert(1.) += (20 * sign) as f32 * 0.001;
+            *m.native_multipliers.entry(stat::MOVE_SPEED).or_insert(1.) += (20 * sign) as f32 * 0.001;
         }
     }
 }

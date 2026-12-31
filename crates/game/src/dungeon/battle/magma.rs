@@ -1,4 +1,5 @@
 //! 7DDAF0、7DE060、7DE3F0、838E80。熔岩穴派生回调复用属性类别、附层、异常及原对象工厂。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::GetAnimationFrameIndex;
 use crate::global::object::IsBoss;
 use super::*;
@@ -120,7 +121,7 @@ impl Monster {
                 && self.hp < self.max_hp().wrapping_mul(p.ints[0]) / 100 =>
             {
                 // 7DE0E6 和 7DE111 向类别零的 230/240 字段各加 1.5，最终属性再由公共接口读取。
-                for kind in [10, 11] {
+                for kind in [stat::ATTACK_SPEED, stat::MOVE_SPEED] {
                     *self.native_multipliers.entry(kind).or_insert(1.) += 1.5;
                 }
                 self.magma.accelerated = true;
@@ -161,7 +162,7 @@ impl Monster {
                 if missing {
                     // 838E80 直接调用 +42C，而非 +428 的概率/等级差请求；不移除公共灼伤的传播消费者。
                     let slot = crate::attack::AttackActiveStatus {
-                        status: 9,
+                        status: ActiveStatus::Burn as i32,
                         level: p.ints[2],
                         probability: 100.,
                         duration: 999999999,

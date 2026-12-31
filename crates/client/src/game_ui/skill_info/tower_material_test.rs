@@ -55,7 +55,7 @@ fn tower_material_info() -> Result<()> {
             p.skill_environment.inventory.sync_items(&data.inventory);
             let status = p.shortcut_status(71, 0);
             win.inventory(&data);
-            win.bind(&p.skill_environment, &p.usage.use_counts);
+            win.bind(&p.skill_environment, &p.runtime.skills, &p.usage.use_counts);
             let report = win.show(&a, &mut font, (icon, [380, 441]))?;
             let (_, _, color, _) = report
                 .page
@@ -85,6 +85,73 @@ fn tower_material_info() -> Result<()> {
             assert_eq!(accepted, status.reason.is_none());
             assert_eq!(debit, accepted.then_some(vec![[item, 5]]));
             assert_eq!(color, if item == 3037 { HINT } else { RED });
+        }
+    }
+    Ok(())
+}
+
+/// 说明页和快捷栏读取同一个角色、技能和模式，确认增加重火器精通时是否一致。
+#[test]
+fn phase11_mastery_mp() -> Result<()> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
+    let mut a = Assets::open(&root)?;
+    a.load_chinese_numbered_strings()?;
+    crate::game_ui::GameUi::mount(&mut a)?;
+    a.equipment()?;
+    let mut font = Font::new(a.font()?)?;
+    for job in [2, 5] {
+        let mut win = CNRDSkillInfoWindow::default();
+        for mastery in [0, 4, 0] {
+            let mut p = PlayerCharacter::load_job(&a.pvf, job, [300., 300., 0.], 3, 0, 60, 2)?;
+            let mut rows = vec![[36, 10]];
+            if mastery > 0 {
+                rows.push([21, mastery]);
+            }
+            p.install_skills(&a.pvf, &rows)?;
+            p.runtime.network_identity = Some([0x111, 7]);
+            p.skill_environment.network_identity = p.runtime.network_identity;
+            p.runtime.controlling = true;
+            p.update(0, &Default::default(), None)?;
+            let s = &p.runtime.skills.skills[&36];
+            let icon = Preview {
+                id: 36,
+                levels: s.levels(),
+                command_blocked: s.command_blocked,
+                has_command: !s.command_bindings.commands.is_empty(),
+                context: 0,
+            };
+            assert_eq!(s.mp_cost(-1, None)?, 76);
+            let status = p.shortcut_status(36, 0);
+            win.bind(&p.skill_environment, &p.runtime.skills, &p.usage.use_counts);
+            let report = win.show(&a, &mut font, (icon, [380, 441]))?;
+            let text = report
+                .page
+                .entries()
+                .find(|(_, s, _, _)| s.contains("MP "))
+                .context("没有 MP 说明")?
+                .1;
+            let mut cold = CNRDSkillInfoWindow::default();
+            cold.bind(&p.skill_environment, &p.runtime.skills, &p.usage.use_counts);
+            let fresh = cold.show(&a, &mut font, (icon, [380, 441]))?;
+            let cold_text = fresh
+                .page
+                .entries()
+                .find(|(_, s, _, _)| s.contains("MP "))
+                .context("新建详情没有 MP 说明")?
+                .1;
+            assert_eq!(cold_text, text);
+            let old = p.usage.mp.value;
+            let ok = p.usage.try_use_skill(
+                36,
+                p.runtime.skills.skills.get(&36),
+                dnf_game::character::skill_use::SkillUseOptions::STANDARD,
+                &mut p.skill_environment,
+            )?;
+            let debit = old - p.usage.mp.value;
+            assert!(ok);
+            assert_eq!(status.mp, debit);
+            assert_eq!(debit, if mastery == 0 { 76 } else { 66 });
+            assert_eq!(text, format!("MP {debit}"));
         }
     }
     Ok(())

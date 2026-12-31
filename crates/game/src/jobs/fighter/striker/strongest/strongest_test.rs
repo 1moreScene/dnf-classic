@@ -84,7 +84,7 @@ fn fighter_striker_strongest_original() -> Result<()> {
         p.install_skills(&pvf, &[[71, rank]])?;
         enter(&mut p, 0)?;
         assert!(p.runtime.skill_effects.ungrabbable);
-        let kick = &p.fighter.as_ref().unwrap().strongest;
+        let kick = &p.profession.fighter().unwrap().strongest;
         let mut stamp = kick.packet(&p.runtime);
         stamp.identity = [dnf_protocol::peer::passive_network(1), u16::from(rank)];
         assert_eq!(stamp.parameter, row["radius"].as_i64().unwrap() as i32);
@@ -96,8 +96,7 @@ fn fighter_striker_strongest_original() -> Result<()> {
         enter(&mut p, 1)?;
         assert!(p.runtime.skill_effects.ungrabbable);
         let charge = p
-            .fighter
-            .as_ref()
+            .profession.fighter()
             .unwrap()
             .strongest
             .charge
@@ -135,7 +134,7 @@ fn fighter_striker_strongest_original() -> Result<()> {
             assert!(
                 layers.all(|a| a.animation.speed_percent == p.runtime.resources.animation_percent)
             );
-            let kick = &p.fighter.as_ref().unwrap().strongest;
+            let kick = &p.profession.fighter().unwrap().strongest;
             let pull = &kick.charge.as_ref().unwrap().pull;
             assert_eq!(serde_json::json!(pull.speed), sample["pull"]);
             assert_eq!(
@@ -196,7 +195,7 @@ fn fighter_striker_strongest_weapons() -> Result<()> {
     ] {
         enter(&mut p, 0)?;
         enter(&mut p, 1)?;
-        let pivot = p.fighter.as_ref().unwrap().strongest.radius;
+        let pivot = p.profession.fighter().unwrap().strongest.radius;
         let items = [(9, id), (14, shoe)]
             .into_iter()
             .filter(|&(_, id)| id != 0)
@@ -233,7 +232,7 @@ fn fighter_striker_strongest_weapons() -> Result<()> {
         p.apply_growth_attributes(stats)?;
         p.on_attributes_changed(true, false)?;
         assert!(p.charging_strongest());
-        assert_eq!(p.fighter.as_ref().unwrap().strongest.radius, pivot);
+        assert_eq!(p.profession.fighter().unwrap().strongest.radius, pivot);
         enter(&mut p, 2)?;
         let r = &p.runtime;
         let skill = &r.skills.skills[&SKILL];
@@ -370,13 +369,13 @@ fn fighter_striker_strongest_input() -> Result<()> {
                 let n = SkillEffectPacket::<2>::decode_body(&msg.body)?;
                 faster |= u16::from_le_bytes(n.data) > 100;
             }
-            if p.fighter.as_ref().unwrap().strongest.stage == Some(2) {
+            if p.profession.fighter().unwrap().strongest.stage == Some(KickStage::Kick) {
                 assert_eq!(Some(t - 1200), entered);
                 break;
             }
         }
         assert!(faster);
-        assert_eq!(p.fighter.as_ref().unwrap().strongest.stage, Some(2));
+        assert_eq!(p.profession.fighter().unwrap().strongest.stage, Some(KickStage::Kick));
         assert!(p.skill_environment.inventory.take_request().is_none());
         assert!(p.usage.mp.value >= after);
         assert!(!p.charging_strongest());
@@ -523,6 +522,7 @@ fn fighter_striker_strongest_charge() -> Result<()> {
     });
     let mut changes = AuraChanges::default();
     let mut rows = vec![];
+    assert!(q.needs_pull_targets() && q.has_auras() && q.needs_aura_target_kinds());
     q.advance_skill_auras(0, owner, &points, &mut changes);
     changes.append_to(&mut rows);
     // 4A6CE0 只用 X/Y 计算范围。目标 4 在减速的半径边界，Z=151 只排除牵引。
@@ -605,8 +605,8 @@ fn fighter_striker_strongest_interrupted() -> Result<()> {
             })?;
             p.update(1101, &Default::default(), None)?;
             assert!(!p.charging_strongest());
-            assert!(p.fighter.as_ref().unwrap().strongest.charge.is_none());
-            assert!(p.fighter.as_ref().unwrap().strongest.stage.is_none());
+            assert!(p.profession.fighter().unwrap().strongest.charge.is_none());
+            assert!(p.profession.fighter().unwrap().strongest.stage.is_none());
             assert!(
                 !p.effects
                     .animations
@@ -808,7 +808,7 @@ fn fighter_striker_strongest_pair_room() -> Result<()> {
             q.runtime.resources.current_motion().unwrap().0.index,
             "{t}"
         );
-        if p.fighter.as_ref().unwrap().strongest.stage != Some(2)
+        if p.profession.fighter().unwrap().strongest.stage != Some(KickStage::Kick)
             || p.runtime
                 .resources
                 .motions

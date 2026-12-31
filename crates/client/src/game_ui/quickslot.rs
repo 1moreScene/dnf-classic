@@ -389,7 +389,7 @@ impl Scene {
         if let Some(window) = &self.skill_info {
             window
                 .borrow_mut()
-                .bind(&player.skill_environment, &player.usage.use_counts);
+                .bind(&player.skill_environment, &player.runtime.skills, &player.usage.use_counts);
         }
         self.items.bind_actor(&player.runtime);
         if let Some(c) = &mut self.bellatrix_commands {

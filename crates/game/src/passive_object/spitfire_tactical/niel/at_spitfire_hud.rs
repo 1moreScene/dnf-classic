@@ -22,7 +22,7 @@ impl PassiveObject {
         let Class::CNNielSnipingScope(def) = &self.definition.class else {
             return None;
         };
-        let appearing = self.received_state == Some(2);
+        let appearing = self.received_state == Some(SCOPE_APPEAR);
         let mut y = 415;
         let mut total = self.level;
         if appearing {

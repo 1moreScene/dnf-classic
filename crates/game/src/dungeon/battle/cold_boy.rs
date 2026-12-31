@@ -1,4 +1,6 @@
 //! CNColdBoy、CNColdHeart 与 CNToy。召唤、法阵和死亡沿用房间的控制席与对象表。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::damage::FallKind;
 use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, ProcAnimation};
 use crate::global::motion::IsMovablePosCollisionObject;
 use crate::global::object::IsMyControlObject;
@@ -706,7 +708,7 @@ impl Monster {
             return None;
         }
         let v = &self.data.cold.as_ref()?.values;
-        Some(vec![4, 0, 1, v[5], v[6]])
+        Some(FallKind::Power.impact(v[5], v[6]))
     }
 
     /// 86AD07…86AD35 首次锁定的是目标相对偏移。+2CC 在最后发射时才叠加本体位置。
@@ -984,7 +986,7 @@ impl Battle {
                 continue;
             }
             // 86E0AC 最后一项再次取 6。单个来源重复施法时以新组替换原组。
-            let changes = [(0, 5), (3, 6), (10, 7), (11, 6)].map(|(kind, k)| {
+            let changes = [(stat::STRENGTH, 5), (stat::VITALITY, 6), (stat::ATTACK_SPEED, 7), (stat::MOVE_SPEED, 6)].map(|(kind, k)| {
                 crate::global::status::CreateChangeStatus(kind, true, v[k] as f32)
             });
             target

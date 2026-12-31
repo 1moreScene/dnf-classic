@@ -49,7 +49,7 @@ impl Monster {
     /// 05 只登记本次攻击能产生的参数。重发不能重置动画和计数。
     pub(super) fn receive_tree_grab(&mut self, state: u8, args: &[i32], now: i32) -> Result<bool> {
         match (state, args) {
-            (17, [0x111, b, kind @ (1 | 2)]) if self.bite_packet().is_none() && !self.rooted() => {
+            (BITE_START, [0x111, b, kind @ (1 | 2)]) if self.bite_packet().is_none() && !self.rooted() => {
                 let Ok(b) = u16::try_from(*b) else {
                     return Ok(false);
                 };
@@ -61,7 +61,7 @@ impl Monster {
                 }
                 self.start_tree_grab([0x111, b], now)?;
             }
-            (18, []) if self.attack_motion.bite.is_some() => self.release_tree(now)?,
+            (BITE_RELEASE, []) if self.attack_motion.bite.is_some() => self.release_tree(now)?,
             _ => return Ok(false),
         }
         Ok(true)

@@ -1,4 +1,6 @@
 //! 735300、740CF6、74F6C4。重复施法通过原 Casting 队列切换，接收端只推进本地动作和已收到的对象。
+use crate::character::casting::args::{CAST, CASTING, FIXED, NORMAL, PREPARING};
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{GetCurrentFrameIndex, ProcAnimation, Rewind};
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -66,9 +68,9 @@ fn parameters(
     let s = GetSkill(&r.skills, skill)
         .filter(|s| s.level > 0)
         .context("missing storm skill")?;
-    let first = if skill == 55 { 2 } else { 0 };
+    let first = if skill == skill_id::THUNDER_STRIKE { 2 } else { 0 };
     let mut percent = GetAttackBonusRate(s, first, Some(modifier));
-    if skill != 56 {
+    if skill != skill_id::WALL_OF_ICE {
         percent = between(
             percent,
             GetAttackBonusRate(s, first + 1, Some(modifier)),
@@ -81,20 +83,20 @@ fn parameters(
         modifier,
     }
     .element_mastery(
-        if skill == 55 { 3 } else { 1 },
+        if skill == skill_id::THUNDER_STRIKE { 3 } else { 1 },
         skill,
         percent.wrapping_sub(100),
     );
     let mut data = Vec::new();
     let mut word = |value: i32| data.extend((value as u16).to_le_bytes());
     match skill {
-        55 if fraction >= 1000 => {
+        skill_id::THUNDER_STRIKE if fraction >= 1000 => {
             data.extend((GetLevelData(s, 4, s.level, Some(modifier)) as f32 * 0.1).to_le_bytes());
             data.extend((GetLevelData(s, 5, s.level, Some(modifier)) as u16).to_le_bytes());
             data.extend(GetLevelData(s, 6, s.level, Some(modifier)).to_le_bytes());
         }
-        55 => {}
-        56 => {
+        skill_id::THUNDER_STRIKE => {}
+        skill_id::WALL_OF_ICE => {
             for i in 1..=4 {
                 let n = GetIntData(s, i, Some(modifier));
                 word(if i <= 2 { n / 2 } else { n });
@@ -106,7 +108,7 @@ fn parameters(
                 data.extend((GetLevelData(s, i, s.level, Some(modifier)) as u16).to_le_bytes());
             }
         }
-        59 => {
+        skill_id::ICE_FIELD => {
             word(GetIntData(s, 0, Some(modifier)));
             word(GetIntData(s, 6, Some(modifier)));
             word(between(
@@ -170,13 +172,13 @@ impl Storm {
         r: &mut CharacterRuntime,
         effects: &mut PlayerEffects,
     ) -> Result<()> {
-        if [55, 57, 74]
+        if [skill_id::THUNDER_STRIKE, skill_id::FLAME_STRIKE, skill_id::ELEMENTAL_SHOWER]
             .iter()
             .any(|id| GetSkillLevel(&r.skills, *id) > 0)
         {
             r.load_target_cursor(a)?;
         }
-        if self.thunder.is_none() && GetSkillLevel(&r.skills, 55) > 0 {
+        if self.thunder.is_none() && GetSkillLevel(&r.skills, skill_id::THUNDER_STRIKE) > 0 {
             self.thunder = Some([
                 layer(
                     a,
@@ -206,7 +208,7 @@ impl Storm {
                 &[Fixed(0), Fixed(0), Fixed(0), Fixed(2)],
             )?);
         }
-        if self.field.is_none() && GetSkillLevel(&r.skills, 59) > 0 {
+        if self.field.is_none() && GetSkillLevel(&r.skills, skill_id::ICE_FIELD) > 0 {
             self.field = Some(layer(
                 a,
                 r,
@@ -229,7 +231,7 @@ impl Storm {
             .casting
             .filter(|v| v.skill == c.skill && GetState(&r.action) == CharacterState::Casting)?;
         let [x, y, z] = r.position();
-        if c.skill == 55 {
+        if c.skill == skill_id::THUNDER_STRIKE {
             let [cx, cy] = r.cursor_position()?;
             return Some([cx, cy, z]);
         }
@@ -272,16 +274,16 @@ impl Storm {
             AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 1, true);
             return Ok(true);
         }
-        if c.skill == 55 {
+        if c.skill == skill_id::THUNDER_STRIKE {
             if c.enabled_at.is_none()
                 && c.count < c.limit
                 && (commands.attack
-                    || input.match_skill(55)?.is_some()
+                    || input.match_skill(skill_id::THUNDER_STRIKE)?.is_some()
                     || res.now_ms.wrapping_sub(c.last) > c.timeout)
             {
-                AddSetStatePacketActiveObject(queue, CharacterState::Casting, vec![1], 1, true);
+                AddSetStatePacketActiveObject(queue, CharacterState::Casting, vec![CASTING], 1, true);
             }
-        } else if commands.attack || commands.skill || input.match_skill(59)?.is_some() {
+        } else if commands.attack || commands.skill || input.match_skill(skill_id::ICE_FIELD)?.is_some() {
             self.repeat.press(res.now_ms);
         }
         Ok(true)
@@ -305,10 +307,10 @@ impl Storm {
         let id = cast.skill;
         let s = GetSkill(&r.skills, id).context("missing storm skill")?;
         if cast.phase == CastingPhase::Preparing {
-            if id == 56 {
+            if id == skill_id::WALL_OF_ICE {
                 r.resources.play("WZ_CHILLINGF");
             }
-            if id == 55 && args.get(6) == Some(&0) {
+            if id == skill_id::THUNDER_STRIKE && args.get(6) == Some(&0) {
                 let [a, b, _] = self.thunder.context("missing thunder motions")?;
                 for i in [a, b] {
                     effects.animations[i].attached = false;
@@ -317,7 +319,7 @@ impl Storm {
                     .outputs
                     .push(ActionOutput::StatusLoop("THUNDERC_ELEC_LOOP".into(), 19));
             }
-            if id == 59
+            if id == skill_id::ICE_FIELD
                 && let Some(i) = self.field
             {
                 effects.animations[i].attached = false;
@@ -329,7 +331,7 @@ impl Storm {
             .get(&id)
             .context("storm object not loaded")?;
         match id {
-            56 => {
+            skill_id::WALL_OF_ICE => {
                 if IsMyControlObject(r) {
                     let (bonus, data) = parameters(r, id, 0, modifier)?;
                     Spells::stationary(
@@ -350,7 +352,7 @@ impl Storm {
                         .push((0, pos, right, crate::action::Command::Shake(shake)));
                 }
             }
-            55 => {
+            skill_id::THUNDER_STRIKE => {
                 let [pre, blast, area] = self.thunder.context("missing thunder motions")?;
                 if self.active.is_none() {
                     let offset = GetIntData(s, 3, Some(modifier));
@@ -427,7 +429,7 @@ impl Storm {
                     }
                 }
             }
-            59 => {
+            skill_id::ICE_FIELD => {
                 show(
                     effects,
                     self.field.context("missing ice field motion")?,
@@ -501,7 +503,7 @@ impl Storm {
         _spells: &Spells,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.field.is_some() && self.active_skill() != Some(59) {
+        if self.field.is_some() && self.active_skill() != Some(skill_id::ICE_FIELD) {
             world.end_ice_field(now)?;
         }
         let Some(c) = &mut self.active else {
@@ -516,7 +518,7 @@ impl Storm {
             .pending
             .as_ref()
             .filter(|p| p.priority == 0 && !p.sent);
-        if c.skill == 55 {
+        if c.skill == skill_id::THUNDER_STRIKE {
             let [pre, _, area] = self.thunder.context("missing thunder motions")?;
             let elapsed = now.wrapping_sub(c.started).max(0);
             effects.animations[area].alpha = Some(if elapsed <= 300 {
@@ -545,7 +547,7 @@ impl Storm {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     CharacterState::Casting,
-                    vec![0, 0, 55, -1, release, 3, 0, 4],
+                    vec![PREPARING, NORMAL, skill_id::THUNDER_STRIKE, -1, release, 3, FIXED, CAST],
                     0,
                     r.controlling,
                 );
@@ -567,15 +569,15 @@ impl Storm {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     CharacterState::Casting,
-                    vec![0, 0, 59, a, b, 1, 0, 0, 1000, 1000, -1, 0, 0, speed],
+                    vec![PREPARING, NORMAL, skill_id::ICE_FIELD, a, b, 1, FIXED, FIXED, 1000, 1000, -1, 0, 0, speed],
                     0,
                     r.controlling,
                 );
-            } else if p.state == CharacterState::Casting && p.arguments == [1] {
+            } else if p.state == CharacterState::Casting && p.arguments == [CASTING] {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     CharacterState::Casting,
-                    vec![1, 0, speed],
+                    vec![CASTING, 0, speed],
                     0,
                     r.controlling,
                 );
@@ -586,7 +588,7 @@ impl Storm {
     /// 7433EF 离开状态时只撤本技能的角色层，落雷预警、冰墙和独立冰柱继续由各自对象处理。
     pub fn clear(&mut self, r: &mut CharacterRuntime, effects: &mut PlayerEffects) {
         if let Some(c) = self.active.take()
-            && c.skill == 55
+            && c.skill == skill_id::THUNDER_STRIKE
         {
             r.RemoveAimPointMark();
             r.resources.stop_sound_group(19);

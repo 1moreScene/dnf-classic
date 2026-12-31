@@ -589,10 +589,28 @@ fn summoner_monsters_luis_meteor_replay() -> Result<()> {
 /// 7F3E8F 将 ETC5 第四帧作为开关，主体达不到此帧号，15h 中保留浮点加成和无符号重置间隔。
 #[test]
 fn summoner_monsters_king_wave_replay() -> Result<()> {
+    king_wave_replay([(false, false), (true, false), (true, true)], 0)
+}
+
+/// 首次更新之前连续收 05h 和 15h 使用工厂 S9。换装后区分实际等级变化与静态列的附加修正。
+#[test]
+fn phase11_king_wave_factory_and_refresh() -> Result<()> {
+    king_wave_replay([(true, false), (true, true)], 1)
+}
+
+/// 取 30553 写给 15h 的附加区。首四字节是浮点加成，最后两个字节是命中重置间隔。
+fn king_wave_data(m: &Monster) -> Vec<u8> {
+    let template = m.data.summon_skill.as_ref().unwrap();
+    template.shot_data(30553, m.summon.as_ref().unwrap().attack)
+}
+
+/// 主端从 ETC5 实际发射，观察端收到状态后不推进场景。修正量是测试注入，不归到 33955。
+fn king_wave_replay(cases: impl IntoIterator<Item = (bool, bool)>, correction: i32) -> Result<()> {
+    use crate::skill::{SkillDataSource, SkillModification};
     use dnf_protocol::peer::PassiveObjectPacket;
     let (pvf, room, _, party) = placement_fixture(7106, 0, 60)?;
     let maps = MapCatalog::load(&pvf)?;
-    for (right, swap) in [(false, false), (true, false), (true, true)] {
+    for (right, swap) in cases {
         let mut host = Battle::load(&pvf, &maps, &room, false, 0)?;
         let mut guest = Battle::load(&pvf, &maps, &room, false, 0)?;
         let mut p = super::summoner::actor(&pvf, &[[47, 10]], false)?;
@@ -603,13 +621,50 @@ fn summoner_monsters_king_wave_replay() -> Result<()> {
             install(&pvf, &room, b, &p, 47)?;
             let m = &mut b.monsters[0];
             m.right = right;
-            m.switch(State::Attack(m.data.attack_slot(1).unwrap()), 0)?;
+            assert_eq!(m.info.monster_index, 904);
         }
+        // docs/pvf-script/evidence/summoner.json 的 skills.47.dungeon.static[9]。
+        let original = p.runtime.skills.skills[&47].static_data(9, None);
+        assert_eq!(original, 500);
+        let king = &mut host.monsters[0];
+        king.switch(State::Attack(king.data.attack_slot(1).unwrap()), 0)?;
+        let state = ObjectMessage::State(king.state_packet()).message()?;
+        let command = SetStatePacket::decode_body(&state.body)?;
+        assert!(guest.receive_object(11, ObjectMessage::State(command), &room.collision)?);
+        let receiver = &mut guest.monsters[0];
+        let clock = receiver.data.skills[receiver.data.attack_slot(1).unwrap()].cooltime;
+        let first = king_wave_data(receiver);
+        assert_eq!(first[4..], (original as u16).to_le_bytes());
+        receiver.refresh_contract_attack(std::iter::once(&remote));
+        assert!(receiver.summon.as_ref().unwrap().attack.is_none());
+        assert_eq!(king_wave_data(receiver), first);
         let mut count = 0;
         if swap {
             super::summoner_contract::swap_staff(&pvf, &mut p, &[[47, 10]])?;
             assert_eq!(p.runtime.skills.skills[&47].level, 11);
-            guest.monsters[0].refresh_contract_attack(std::iter::once(&p));
+            if correction != 0 {
+                let chain = &mut p.skill_environment.modifier;
+                chain.slots[9].appendage.push(SkillModification {
+                    job: chain.job,
+                    skill: 47,
+                    source: SkillDataSource::StaticData,
+                    index: 9,
+                    operation: 0,
+                    amount: correction,
+                    mode: chain.mode,
+                });
+            }
+            // 召唤人不在场时不能以控制席或同队其他角色重算。首次读取和已有快照分别保留。
+            receiver.refresh_contract_attack(std::iter::empty());
+            assert_eq!(king_wave_data(receiver), first);
+            receiver.refresh_contract_attack([&remote, &p].into_iter());
+            let refreshed = king_wave_data(receiver);
+            assert_ne!(refreshed[..4], first[..4]);
+            assert_eq!(refreshed[4..], ((original + correction) as u16).to_le_bytes());
+            receiver.refresh_contract_attack(std::iter::empty());
+            receiver.refresh_contract_attack(std::iter::once(&remote));
+            assert_eq!(king_wave_data(receiver), refreshed);
+            assert_eq!(receiver.data.skills[receiver.data.attack_slot(1).unwrap()].cooltime, clock);
         }
         for now in (0..2300).step_by(10) {
             p.runtime.resources.now_ms = now;
@@ -631,8 +686,12 @@ fn summoner_monsters_king_wave_replay() -> Result<()> {
                 );
                 assert_eq!(
                     packet.data[4..],
-                    (skill.static_data(9, None) as u16).to_le_bytes()
+                    ((original + if swap { correction } else { 0 }) as u16).to_le_bytes()
                 );
+                assert_eq!(packet.data, king_wave_data(&guest.monsters[0]));
+                if !swap {
+                    assert!(guest.monsters[0].summon.as_ref().unwrap().attack.is_none());
+                }
                 packet.data[4] ^= 1;
                 assert!(!guest.receive_native_throw(11, &packet, &room.collision, now)?);
                 packet.data[4] ^= 1;
@@ -642,6 +701,14 @@ fn summoner_monsters_king_wave_replay() -> Result<()> {
             }
         }
         assert_eq!(count, 1);
+        if swap && correction != 0 {
+            p.skill_environment.modifier.slots[9].appendage.pop();
+            let receiver = &mut guest.monsters[0];
+            receiver.refresh_contract_attack(std::iter::once(&p));
+            let restored = king_wave_data(receiver);
+            assert_eq!(restored[4..], first[4..]);
+            assert_ne!(restored[..4], first[..4]);
+        }
     }
     Ok(())
 }

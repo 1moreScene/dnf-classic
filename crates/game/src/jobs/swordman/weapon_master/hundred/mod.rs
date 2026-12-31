@@ -14,7 +14,7 @@ use crate::{
 };
 use State::{HundredSwordFinish as Finish, HundredSwordMove as Move, HundredSwordReady as Ready};
 use dnf_pvf::town::Layer;
-const SKILL: i32 = 86;
+use crate::jobs::constants::swordman::HUNDRED_SWORD as SKILL;
 const FIELD: u16 = 20051;
 const WEAPONS: [usize; 24] = [
     3, 0, 2, 3, 5, 2, 0, 1, 5, 3, 0, 2, 1, 5, 1, 0, 3, 5, 0, 1, 2, 5, 2, 1,

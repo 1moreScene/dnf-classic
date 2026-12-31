@@ -1,66 +1,63 @@
 //! 格斗家的构造参数、职业状态与初始技能。
+use crate::jobs::constants::fighter as skill_id;
+pub(super) use crate::jobs::constants::fighter::BACK_SUPLEX;
+pub(super) use crate::jobs::constants::fighter::SLIDE_GRAB;
+pub(super) use crate::jobs::constants::fighter::GRAB_CANNON;
+
 use super::{
     JumpFrames,
     basic::{ActionTable, initial_job},
 };
 use crate::character::state::{CharacterState, JobState};
 use anyhow::Result;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FighterState {
-    Crouch,
-    CrouchAttack,
-    DamageLowKick,
-    TryGrab,
-    JumpSuplex,
-    JumpSuplexLariat,
-    TryLegSuplex,
-    LegSuplex,
-    Typhoon,
-    TyphoonFinish,
-    ThrowEnemy,
-    HoldUp,
-    WildCannonSpike,
-    SuplexCyclone,
-    PunchAfterReturn,
-    ShoulderTackle,
-    Suplex,
-    MountTry,
-    Mount,
-    GrabExplosion,
-    Stomp,
-    DashAfterDash,
-    EarthBreak,
-    LiftUpper,
-    SingleKick,
-    DashPunch,
-    WhirlwindKick,
-    BlockBuster,
-    ThrowWeb,
-    HiddenSting,
-    NenFlower,
-    LightningDragon,
-    PoisonMist,
-    PoisonMistExplosion,
-    VenomMine,
-    JunkSpin,
-    ShoulderCharge,
-    ClosePunch,
-    LightningDance,
-    RandomKick,
-    RisingUpper,
-    StrongestLowKick,
+
+super::basic::job_state! {
+    pub enum FighterState {
+        Crouch = 19,
+        CrouchAttack = 20,
+        DamageLowKick = 21,
+        TryGrab = 22,
+        Suplex = 23,
+        JumpSuplex = 24,
+        JumpSuplexLariat = 25,
+        MountTry = 26,
+        Mount = 27,
+        Stomp = 28,
+        ClosePunch = 29,
+        LiftUpper = 30,
+        GrabExplosion = 31,
+        ShoulderTackle = 33,
+        WhirlwindKick = 34,
+        BlockBuster = 35,
+        TryLegSuplex = 36,
+        LegSuplex = 37,
+        Typhoon = 38,
+        TyphoonFinish = 39,
+        PoisonMist = 40,
+        PoisonMistExplosion = 41,
+        LightningDance = 42,
+        ThrowWeb = 43,
+        HiddenSting = 44,
+        VenomMine = 45,
+        JunkSpin = 46,
+        ShoulderCharge = 47,
+        SingleKick = 48,
+        NenFlower = 49,
+        ThrowEnemy = 50,
+        DashPunch = 51,
+        PunchAfterReturn = 52,
+        RandomKick = 53,
+        RisingUpper = 54,
+        DashAfterDash = 55,
+        EarthBreak = 56,
+        HoldUp = 57,
+        WildCannonSpike = 58,
+        SuplexCyclone = 59,
+        LightningDragon = 60,
+        StrongestLowKick = 61,
+    }
 }
-super::basic::job_state!(FighterState,
-    PoisonMist, 40, PoisonMistExplosion, 41, VenomMine, 45, JunkSpin, 46,
-    BlockBuster, 35, ThrowWeb, 43, HiddenSting, 44,
-    Crouch, 19, CrouchAttack, 20, DamageLowKick, 21, TryGrab, 22, Suplex, 23,
-    PunchAfterReturn, 52, ShoulderTackle, 33,
-    JumpSuplex, 24, JumpSuplexLariat, 25, TryLegSuplex, 36, LegSuplex, 37,
-    Typhoon, 38, TyphoonFinish, 39, ThrowEnemy, 50, HoldUp, 57, WildCannonSpike, 58, SuplexCyclone, 59,
-    MountTry, 26, Mount, 27, GrabExplosion, 31,
-    ClosePunch, 29, LightningDance, 42, ShoulderCharge, 47, RandomKick, 53,
-    RisingUpper, 54, StrongestLowKick, 61,
-    Stomp, 28, DashAfterDash, 55, EarthBreak, 56, LiftUpper, 30, SingleKick, 48, DashPunch, 51, WhirlwindKick, 34, NenFlower, 49, LightningDragon, 60);
+
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -96,18 +93,33 @@ pub(super) use common::lift_upper::{LiftUpper, launch, onSetState_LiftUpper};
 pub(super) use nen_aura::normal_attack;
 use common::single_kick::SKILL as SINGLE_KICK;
 // 6D8B80 的 DCEC58 表中，前踢对应强制技能 47。
-initial_job!(CNFighter, FighterState, [12, 21], [6, 24], [13, 25], [9, 27],
-    [18, 28], [49, 53], [grappler::strikes::NECK, 95],
-    [60, 61], [75, 96],
-    [3, 48],
-    [4, 24], [striker::CLOSE, 26], [1, 94],
-    [SINGLE_KICK, 47], [86, 92], [dash_punch::SKILL, 93], [58, 59], availability);
+initial_job!(
+    CNFighter, FighterState,
+    [skill_id::ENERGY_BALL_SKILL, skill_id::CANCEL_ENERGY_BALL],
+    [skill_id::LOW, skill_id::CANCEL_LOW_KICK],
+    [skill_id::THROW_SAND_SKILL, skill_id::CANCEL_THROW_SAND],
+    [skill_id::SUPLEX, skill_id::CANCEL_SUPLEX],
+    [skill_id::SPIRE, skill_id::CANCEL_JUMP_SUPLEX],
+    [skill_id::THROW, skill_id::CANCEL_THROW_ENEMY],
+    [grappler::strikes::NECK, skill_id::CANCEL_PUNCH_AFTER_RETURN],
+    [skill_id::BLOCK, skill_id::CANCEL_BLOCK_BUSTER],
+    [skill_id::STING, skill_id::CANCEL_HIDDEN_STING],
+    [skill_id::GRIP, skill_id::CANCEL_GRAB_EXPLOSION],
+    [skill_id::CRASH, skill_id::CANCEL_LOW_KICK],
+    [striker::CLOSE, skill_id::CANCEL_CLOSE_PUNCH],
+    [skill_id::SHOULDER, skill_id::CANCEL_SHOULDER_CHARGE],
+    [SINGLE_KICK, skill_id::CANCEL_SINGLE_KICK],
+    [skill_id::EARTH, skill_id::CANCEL_EARTH_BREAK],
+    [dash_punch::SKILL, skill_id::CANCEL_DASH_PUNCH],
+    [skill_id::WHIRLWIND_KICK, skill_id::CANCEL_WHIRLWIND_KICK],
+    availability
+);
 /// 6DC730 在站立、奔跑打开强拳和霸体；二者没有强制技能配对，不借普攻取消位开放。
 fn availability(state:&crate::character::skill_availability::SkillAvailabilityState,
     access:&mut impl crate::character::skill_availability::SkillAvailabilityAccess)->Result<()> {
     if matches!(state.state,CharacterState::Standing|CharacterState::Running) {
         access.set_optional_skill_enabled(crouch::SKILL, true)?;
-        for id in [63,87,89] { access.set_optional_skill_enabled(id,true)?; }
+        for id in [skill_id::TYPHOON,skill_id::ELBOW,skill_id::CYCLONE] { access.set_optional_skill_enabled(id,true)?; }
         access.set_optional_skill_enabled(grappler::DEFINITE, true)?;
         access.set_optional_skill_enabled(grappler::strikes::TACKLE, true)?;
         access.set_optional_skill_enabled(brawler_strikes::WEB, true)?;
@@ -116,12 +128,25 @@ fn availability(state:&crate::character::skill_availability::SkillAvailabilitySt
         for id in brawler::BUFFS {
             access.set_optional_skill_enabled(id, true)?;
         }
-        access.set_optional_skill_enabled(14, true)?;
-        for id in [68, 71, 82, 83] {
+        access.set_optional_skill_enabled(skill_id::RIDE, true)?;
+        for id in [skill_id::DANCE, skill_id::STRONGEST_LOW_KICK, skill_id::BEAT, skill_id::RISING] {
             access.set_optional_skill_enabled(id, true)?;
         }
         // 6DC730 的地面分支，技能是否习得与成长类型仍由公共允许表判断。
-        for id in [illusion::SKILL, 69, 15, 42, 36, 30, 31, 40, 16, 79, 67, 90] {
+        for id in [
+            illusion::SKILL,
+            skill_id::EXPLOSION,
+            skill_id::SAJAHU,
+            skill_id::GUARD,
+            skill_id::LIGHT_TOLERANCE_UP,
+            skill_id::LIGHT_ENCHANT_WEAPON,
+            skill_id::ATTACK_SPEED_UP,
+            skill_id::SPIRAL,
+            skill_id::KIKOUKEN,
+            skill_id::WHITE_TIGER,
+            skill_id::NEN_FLOWER,
+            skill_id::LIGHTNING_DRAGON,
+        ] {
             access.set_optional_skill_enabled(id, true)?;
         }
         access.set_optional_skill_enabled(buff::STRONG_FIST,true)?;
@@ -130,7 +155,7 @@ fn availability(state:&crate::character::skill_availability::SkillAvailabilitySt
         access.set_optional_skill_enabled(striker_status::SHIFT, true)?;
     }
     if state.state.job::<FighterState>() == Some(FighterState::RandomKick) {
-        access.set_optional_skill_enabled(82, true)?;
+        access.set_optional_skill_enabled(skill_id::BEAT, true)?;
         access.set_basic_enabled(crate::character::skill_availability::BasicCommand::Skill, true)?;
         access.set_basic_enabled(crate::character::skill_availability::BasicCommand::Attack, true)?;
     }
@@ -139,20 +164,20 @@ fn availability(state:&crate::character::skill_availability::SkillAvailabilitySt
         access.set_basic_enabled(crate::character::skill_availability::BasicCommand::Attack, true)?;
     }
     if state.state.job::<FighterState>() == Some(FighterState::Crouch) {
-        access.set_optional_skill_enabled(1, true)?;
+        access.set_optional_skill_enabled(skill_id::SHOULDER, true)?;
         use crate::character::skill_availability::BasicCommand;
         access.set_basic_enabled(BasicCommand::Attack, true)?;
         access.set_basic_enabled(BasicCommand::Jump, true)?;
     }
     // 6DC730 的状态六只在空中阶段打开旋风腿，6DCD54 的三十四、六十均跳转到 6DCCD9 打开跳跃指令。
     if state.state==CharacterState::Jump && state.jump_phase==crate::character::state::JumpPhase::Airborne {
-        for id in [62,88] { access.set_optional_skill_enabled(id,true)?; }
-        access.set_optional_skill_enabled(58,true)?;
+        for id in [skill_id::LEG,skill_id::SPIKE] { access.set_optional_skill_enabled(id,true)?; }
+        access.set_optional_skill_enabled(skill_id::WHIRLWIND_KICK,true)?;
         access.set_optional_skill_enabled(brawler_venom::MIST, true)?;
     }
     if state.state.job::<FighterState>()==Some(FighterState::ThrowEnemy) {
         use crate::character::skill_availability::BasicCommand;
-        access.set_optional_skill_enabled(49,true)?;
+        access.set_optional_skill_enabled(skill_id::THROW,true)?;
         access.set_basic_enabled(BasicCommand::Skill,true)?;
         access.set_basic_enabled(BasicCommand::Attack,true)?;
     }

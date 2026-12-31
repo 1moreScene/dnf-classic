@@ -442,7 +442,8 @@ fn witch_devices_drill_control() -> Result<()> {
             }
         }
         assert_eq!(p.runtime.action.state.job::<MageState>(), Some(MegaDrill));
-        let d = &mut p.mage.as_mut().unwrap().devices;
+        assert_eq!(p.needs_pull_targets(), p.has_device_pull());
+        let d = &mut p.profession.mage_mut().unwrap().devices;
         for row in v["drill"]
             .as_array()
             .unwrap()
@@ -487,6 +488,7 @@ fn witch_devices_drill_control() -> Result<()> {
         }
         d.leave_room(&mut p.runtime, &mut p.effects)?;
         assert!(!p.has_device_pull());
+        assert!(!p.needs_pull_targets());
         assert!(
             !p.effects
                 .animations
@@ -564,7 +566,7 @@ fn witch_devices_furnace_control() -> Result<()> {
         .find(|o| o.definition.index == 23056)
         .context("没有加热炉")?
         .id;
-    let d = &mut p.mage.as_mut().unwrap().devices;
+    let d = &mut p.profession.mage_mut().unwrap().devices;
     for row in v["control"].as_array().unwrap() {
         let dirs = std::array::from_fn(|i| row["directions"][i].as_u64().unwrap() as u8);
         let data = control::furnace_data(

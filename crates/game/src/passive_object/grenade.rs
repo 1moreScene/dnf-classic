@@ -1,4 +1,9 @@
 //! CNGrenade 5F7950。2 飞行、3 滚动、4 爆炸均保留同一个物件和创建时钟。
+/// 5F7950 手雷由飞行转为滚动，短引信可从飞行直接引爆。
+const FLYING: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const ROLLING: u8 = 3;
+pub(super) const EXPLODING: u8 = 4;
+
 use crate::global::animation::AnimationSetPause;
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::object::GetZPos;
@@ -100,7 +105,7 @@ impl PassiveObject {
     /// 675468 初始化飞行状态，675062 只播放一次循环；换动作、销毁都取消同组声音。
     pub(super) fn start_grenade(&mut self) {
         if matches!(self.definition.class, factory::Class::CNGrenade(_)) {
-            self.received_state = Some(2);
+            self.received_state = Some(FLYING);
             self.vanish_on_collision = false;
             self.play_motion_sound(10000, "THROW_GRENADE_LOOP");
         }
@@ -111,13 +116,13 @@ impl PassiveObject {
         matches!(self.definition.class, factory::Class::CNGrenade(_))
             && matches!(
                 (self.getState(), state),
-                (Some(2), 3 | 4) | (Some(3), 4)
+                (Some(FLYING), ROLLING | EXPLODING) | (Some(ROLLING), EXPLODING)
             )
     }
 
     /// 675120 在 STUCK 检查之前处理短引信的直接接触，爆炸二次命中不再进入此分支。
     pub(super) fn short_fuse_contact(&self) -> bool {
-        self.getState() == Some(2)
+        self.getState() == Some(FLYING)
             && self.additional.grenade.as_ref().is_some_and(|p| p.fuse < 1000)
     }
 
@@ -163,10 +168,10 @@ impl PassiveObject {
 
     /// 674C80 障碍只消去首段 X、Z，保留 PTL 重力。674B20 接收端以原运动块核验每次衰减。
     pub(super) fn grenade_particle(&mut self, bytes: &[u8; 103], now: i32) -> Result<bool> {
-        if self.getState() == Some(3) {
+        if self.getState() == Some(ROLLING) {
             return self.rebound(now, false, Some(bytes));
         }
-        if self.getState() != Some(2) {
+        if self.getState() != Some(FLYING) {
             return Ok(false);
         }
         let Some(mut doc) = self.particle.clone() else {
@@ -195,7 +200,7 @@ impl PassiveObject {
         bodies: &[MovementBody],
         now: i32,
     ) -> Result<()> {
-        if self.getState() != Some(2) || !self.native_controls() {
+        if self.getState() != Some(FLYING) || !self.native_controls() {
             return Ok(());
         }
         let Some(mut doc) = self.particle.clone() else {
@@ -225,7 +230,7 @@ impl PassiveObject {
             unreachable!()
         };
         self.received_state = Some(state);
-        if state == 3 {
+        if state == ROLLING {
             // 675081 控制席先推进飞行轨迹再发 05。提前收到时补齐落地这一段，避免滚动原点落后。
             if self.remote && self.last < now && let Some(doc) = &self.particle {
                 self.motion.step(doc, now)?;
@@ -283,7 +288,7 @@ impl PassiveObject {
         if !matches!(self.definition.class, factory::Class::CNGrenade(_)) {
             return Ok(false);
         }
-        if self.getState() == Some(4) {
+        if self.getState() == Some(EXPLODING) {
             if finished && self.native_controls() {
                 self.destroy()?;
             }
@@ -291,9 +296,9 @@ impl PassiveObject {
         }
         let fuse = self.additional.grenade.as_ref().map_or(0, |p| p.fuse);
         if GetZPos(self) <= 0 {
-            if self.getState() == Some(2) && self.native_controls() {
+            if self.getState() == Some(FLYING) && self.native_controls() {
                 self.request_action(ActionTarget::Custom(1), now)?;
-            } else if self.getState() == Some(3)
+            } else if self.getState() == Some(ROLLING)
                 && (self.native_controls()
                     || self
                         .particle

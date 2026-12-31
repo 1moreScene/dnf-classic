@@ -1,4 +1,6 @@
 //! CNPokeThrown 和 CNDragonSpearAppendage 绑定实际受击者，控制席负责确认，接收席只复现对应阶段。
+use crate::jobs::constants::mage::{self as skill_id, POKE_THROW};
+
 use crate::global::animation::{GetCurrentFrameIndex, GetCustomAni, SetCustomRotate};
 use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -14,6 +16,10 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 #[path = "../poke_weapon_test.rs"]
 mod poke_weapon_test;
+
+/// 7486FB 的状态参数，确认时第二项才是选中的抓取目标。
+pub(super) const TRY_GRAB: i32 = 0;
+pub(in crate::jobs::mage) const CONFIRM_GRAB: i32 = 1;
 
 struct Resources {
     try_attack: u32,
@@ -57,7 +63,7 @@ impl Poke {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if self.data.is_some() || !learned(r, 65) {
+        if self.data.is_some() || !learned(r, skill_id::POKE_THROW) {
             return Ok(());
         }
         let now = r.resources.now_ms;
@@ -82,7 +88,7 @@ impl Poke {
                     && AddSetStatePacketActiveObject(
                         &mut r.queue,
                         GetState(&r.action),
-                        vec![1, key as i32],
+                        vec![CONFIRM_GRAB, key as i32],
                         4,
                         true,
                     ))
@@ -105,14 +111,14 @@ impl Poke {
         impacts: &mut impact::Impacts,
     ) -> Result<()> {
         let data = self.data.as_ref().context("missing PokeThrow")?;
-        ensure!(learned(r, 65), "PokeThrow not learned");
+        ensure!(learned(r, skill_id::POKE_THROW), "PokeThrow not learned");
         let now = r.resources.now_ms;
         match e.arguments.as_slice() {
-            [0] => {
+            [TRY_GRAB] => {
                 ensure!(!self.trying && self.grabbed.is_none(), "repeated PokeThrow");
                 impacts.clear();
                 basic::begin_motion(r, 6, data.try_attack)?;
-                super::super::melee::Melee::stop(r, 2, speed(r, 65, m))?;
+                super::super::melee::Melee::stop(r, 2, speed(r, POKE_THROW, m))?;
                 basic::finish_motion(r, e)?;
                 let body = GetCustomAni(&r.resources.motions, 6).context("missing PokeThrowTry")?;
                 self.distance = r.resources.motions.weapon_image_right(body, 5);
@@ -124,12 +130,12 @@ impl Poke {
                 self.struck = false;
                 r.resources.play("WZ_CIRCLED_01");
             }
-            &[1, key] if self.trying && self.selected == Some(key as u32) => {
+            &[CONFIRM_GRAB, key] if self.trying && self.selected == Some(key as u32) => {
                 basic::begin_motion(r, 7, data.attack)?;
                 super::super::melee::Melee::stop(r, 2, 1.)?;
                 SetCurrentAttackBonusRate(
                     &mut r.resources.motions.attack,
-                    GetAttackBonusRate(&r.skills.skills[&65], 0, Some(m)) - 100,
+                    GetAttackBonusRate(&r.skills.skills[&POKE_THROW], 0, Some(m)) - 100,
                 );
                 basic::finish_motion(r, e)?;
                 self.trying = false;
@@ -182,7 +188,7 @@ impl Poke {
                 impacts.create(r, m, w, impact::POKE_THROW_SUB, landing(r), None)?;
             }
             r.resources.play("NANK_CRASH");
-            if let Some(shake) = r.skills.skills[&65].shake_screen(-1) {
+            if let Some(shake) = r.skills.skills[&POKE_THROW].shake_screen(-1) {
                 w.outputs.push((
                     0,
                     r.position(),

@@ -93,13 +93,13 @@ impl TwinGunblade {
         let mut next = C::Standing;
         let mut args = Vec::new();
         match (g, self.phase) {
-            (TwinKnife, 2) => {
+            (TwinKnife, KNIFE_MULTI_HIT) => {
                 while self.event < 2 && frame >= [3, 6][self.event] {
                     r.resources.motions.hit_history.reset_for_attack();
                     self.event += 1;
                 }
             }
-            (TwinKnife, 3) if frame >= 2 && self.event == 0 => {
+            (TwinKnife, KNIFE_FINAL) if frame >= 2 && self.event == 0 => {
                 r.resources.install_attack_info(Some(self.attacks[4]))?;
                 let power = damage(r, m, 12)? as f32;
                 SetCurrentAttackPower(&mut r.resources.motions.attack, power);
@@ -108,8 +108,8 @@ impl TwinGunblade {
             (TwinJumpKnife, _) if frame == 0 && GetZPos(r) <= 0 => {
                 r.resources.motions.seek_frame(1, r.resources.now_ms)?;
             }
-            (TwinGun, 0) => end = self.update_gun(r, e, w, m, elapsed, gun)?,
-            (TwinGun, 1) if frame >= 4 && self.event == 0 => {
+            (TwinGun, OPENING) => end = self.update_gun(r, e, w, m, elapsed, gun)?,
+            (TwinGun, FOLLOW_UP) if frame >= 4 && self.event == 0 => {
                 for point in [[119, 0, 98], [122, 0, 83]] {
                     self.shot(r, w, m, TWIN_GUN as u16, 14, point, false)?;
                 }
@@ -125,8 +125,8 @@ impl TwinGunblade {
                 end = frame >= 4 && GetZPos(r) <= 0;
                 next = C::SittingMotion;
             }
-            (TwinSomersault, 0) => end = false,
-            (TwinJumpGun, _) | (TwinSomersault, 1) => {
+            (TwinSomersault, OPENING) => end = false,
+            (TwinJumpGun, _) | (TwinSomersault, FOLLOW_UP) => {
                 let phase = if GetZPos(r) <= 0 {
                     JumpPhase::Landing
                 } else {
@@ -139,16 +139,16 @@ impl TwinGunblade {
                 self.hawk(r, w, m)?;
                 self.event = 1;
             }
-            (TwinFinish, 0) => {
+            (TwinFinish, FINISH_START) => {
                 if frame >= 2 && self.event == 0 {
                     r.resources.play("TWINGUN_FIN");
                     self.event = 1;
                 }
                 next = GetState(&r.action);
-                args.push(1);
+                args.push(FINISH_RAPID);
             }
-            (TwinFinish, 1 | 2) => {
-                if self.phase == 1 {
+            (TwinFinish, FINISH_RAPID | FINISH_RAPID_LAST) => {
+                if self.phase == FINISH_RAPID {
                     self.rapid_layers(r, e)?;
                 }
                 let clock = &GetCurrentAnimation(&r.resources.motions)
@@ -162,16 +162,16 @@ impl TwinGunblade {
                 }
                 if end && IsMyControlObject(r) {
                     next = GetState(&r.action);
-                    args.push(if self.phase == 2 {
-                        3
+                    args.push(if self.phase == FINISH_RAPID_LAST {
+                        FINISH_FINAL
                     } else if self.rapid >= self.finish_limit(r, m) - 1 {
-                        2
+                        FINISH_RAPID_LAST
                     } else {
-                        1
+                        FINISH_RAPID
                     });
                 }
             }
-            (TwinFinish, 3) if frame >= 1 && self.event == 0 => {
+            (TwinFinish, FINISH_FINAL) if frame >= 1 && self.event == 0 => {
                 basic::decelerate(
                     r,
                     0,

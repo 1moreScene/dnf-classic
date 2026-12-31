@@ -1,4 +1,5 @@
 //! 50F83C 与 50DEEA 分别进入公共状态入口和更新。怪物由控制端决定下一状态，其他端接收 05。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{
     AnimationSetPause, GetAniFrameNumber, GetAnimationFrameIndex, IsEnd, IsPause,
     ProcAnimation, SetAnimationCurrentTimeByFrame,
@@ -251,13 +252,13 @@ impl Monster {
                     args[1] = DamagePhase::Impact.native_code().into();
                     // ATK 没有上挑力或要求先向下反弹时，改用原距离型入参，按目标自身身高浮空。
                     if args[4] <= 0 || attack.bounce != 0 {
-                        args[2] = 0;
+                        args[2] = crate::character::damage::FallKind::Distance.native_code();
                         args[4] = self.hit_height();
                     }
                 }
                 super::TrainingReaction::Down => {
                     args[1] = DamagePhase::Recovery.native_code().into();
-                    args[2] = 0;
+                    args[2] = crate::character::damage::FallKind::Distance.native_code();
                     args[4] = 0;
                 }
                 super::TrainingReaction::Normal => {}
@@ -364,7 +365,7 @@ impl Monster {
         }
         if next == State::Damage {self.reaction.runtime.brawler.fall();self.enter_body_fall(&args);}
         // 每次受击从模板和仍有效的光环取硬直恢复，不能沿用上一次受击的值。
-        self.reaction.runtime.recovery = self.equipment_value(34, self.data.reaction.recovery);
+        self.reaction.runtime.recovery = self.equipment_value(stat::HIT_RECOVERY, self.data.reaction.recovery);
         let mut direction = match args.first() {
             Some(0) => MovementDirection::Left,
             Some(1) => MovementDirection::Right,

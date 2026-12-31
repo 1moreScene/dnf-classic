@@ -1,4 +1,6 @@
 //! 女机械师 95 G系扩张。6FE040 的改装次数随角色保存，三个形态共用，攻击在实际创建时重取。
+use crate::jobs::constants::at_gunner as skill_id;
+
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     numeric::truncate_i32,
@@ -19,7 +21,7 @@ impl GExtension {
         owner: &mut impl SkillValueModifier,
         column: i32,
     ) -> f64 {
-        let Some(skill) = GetSkill(skills, 95).filter(|s| s.level > 0) else {
+        let Some(skill) = GetSkill(skills, skill_id::G_EXTENSION).filter(|s| s.level > 0) else {
             return 1.;
         };
         let changes = self.changes.wrapping_add(i32::from(column == 3));
@@ -36,7 +38,8 @@ impl GExtension {
 
     /// 70B8C0、72B3F0 将 80/81 的下次 MP 倍率单精度入表，56328C 继续处理武器和指令。
     fn set_mp(skills: &mut SkillCollection, rate: f32) {
-        for id in [80, 81] {
+        use crate::jobs::gunner::mechanic::gseries::{RAPTOR, THUNDER};
+        for id in [THUNDER, RAPTOR] {
             if let Some(skill) = skills.skills.get_mut(&id) {
                 skill.mp_cost_rate = rate.max(0.);
             }

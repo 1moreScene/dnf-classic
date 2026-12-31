@@ -1,4 +1,5 @@
 //! 通知 45 到 47 所有的决斗地图、控制角色及比赛时钟。
+use dnf_game::jobs::constants::job;
 use dnf_game::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation};
 use super::*;
 mod protection;
@@ -245,7 +246,27 @@ impl Battle {
     }
     /// 434EC6、434ED6 的 2500 毫秒保护在双方命中入口都生效。
     pub fn hittable(&self, id: u16, now: i32) -> bool {
-        self.live(id) && !self.reviving(id, now)
+        self.participation(id, now) == dnf_game::character::runtime::PvpParticipation::Active
+    }
+
+    /// 复活角色先回到场上，再由保护时钟单独限制命中。
+    fn participation(&self, id: u16, now: i32) -> dnf_game::character::runtime::PvpParticipation {
+        use dnf_game::character::runtime::PvpParticipation;
+        if !self.live(id) {
+            PvpParticipation::OffField
+        } else if self.reviving(id, now) {
+            PvpParticipation::Protected
+        } else {
+            PvpParticipation::Active
+        }
+    }
+
+    /// 56BF10、4DF210 分别登记阵营和场上身份，观察和保护均不改变阵营。
+    pub(super) fn install_participation(&self, actor: &mut ActiveCharacter, now: i32) -> Result<()> {
+        let runtime = &mut actor.player.runtime;
+        runtime.pvp_group = Some(self.team(actor.actor_id)?);
+        runtime.pvp_participation = self.participation(actor.actor_id, now);
+        Ok(())
     }
     /// 团队生存战按队扣次数，个人生存战按席位扣次数。
     fn pool(&self, i: usize) -> usize {
@@ -316,7 +337,7 @@ impl DungeonScene {
             assets.mount(bundle)?;
         }
         // 直接进入决斗场也要能解析战斗法师的 IMG。复用已打包的炫纹、流星闪影击和公共特效。
-        if characters.values().any(|c| c.job==3 && c.grow_type()==3) {
+        if characters.values().any(|c| i32::from(c.job) == job::MAGE && c.grow_type()==3) {
             for bundle in [
                 "battle-mage-resources.json", "mage-resources.json", "skill-quickslot-resources.json",
                 "dungeon-noirpera-apc-resources.json", "equipment-effect-resources.json",
@@ -326,7 +347,7 @@ impl DungeonScene {
             }
         }
         // 直接进场也会出现使魔、粉末、变异召唤及觉醒工厂。挂载 IMG 原来所在的清单，不在魔道包重复存放。
-        if characters.values().any(|c| c.job==3 && c.grow_type()==4) {
+        if characters.values().any(|c| i32::from(c.job) == job::MAGE && c.grow_type()==4) {
             for bundle in [
                 "witch-resources.json", "mage-resources.json", "elementalist-resources.json",
                 "common-skill-resources.json", "dungeon-noirpera-apc-resources.json",

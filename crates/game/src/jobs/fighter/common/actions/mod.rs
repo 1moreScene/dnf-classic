@@ -1,4 +1,5 @@
 //! CNFighter 的原职业状态入口，主体、附层、移动和命中均共用活动角色实例。
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::object::{GetState, GetZPos};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::{
@@ -140,18 +141,27 @@ impl Fighter {
         queue: &mut crate::character::StateRequestQueue,
     ) -> Result<bool> {
         use crate::character::{casting::Casting, skill_use::SkillUseOptions};
-        for id in [super::illusion::SKILL, 69, 15, 42, 36, 30, 31, 40] {
+        for id in [
+            super::illusion::SKILL,
+            skill_id::EXPLOSION,
+            skill_id::SAJAHU,
+            skill_id::GUARD,
+            skill_id::LIGHT_TOLERANCE_UP,
+            skill_id::LIGHT_ENCHANT_WEAPON,
+            skill_id::ATTACK_SPEED_UP,
+            skill_id::SPIRAL,
+        ] {
             if input.match_skill(id)?.is_none()
-                || id == 40 && self.aura.full(input.static_skill_data(id, 2)?)
+                || id == skill_id::SPIRAL && self.aura.full(input.static_skill_data(id, 2)?)
                 || !input.use_skill(id, SkillUseOptions::STANDARD)?
             {
                 continue;
             }
-            let column = i32::from(matches!(id, 69 | 40));
+            let column = i32::from(matches!(id, skill_id::EXPLOSION | skill_id::SPIRAL));
             let mut args = Casting::arguments(
                 id, input.casting_time(id)?, input.static_skill_data(id, column)?, 2,
             ).to_vec();
-            if matches!(id, 36 | 30 | 31) {
+            if matches!(id, skill_id::LIGHT_TOLERANCE_UP | skill_id::LIGHT_ENCHANT_WEAPON | skill_id::ATTACK_SPEED_UP) {
                 args.extend([1000, 1000, input.static_skill_data(id, 1)? / 2]);
             }
             return Ok(AddSetStatePacketActiveObject(

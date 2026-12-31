@@ -1,4 +1,10 @@
 //! CNMage 的增益、魔法护盾和元素点燃。技能效果与动画时钟分开，19h 不重复扣费。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::{
+    common::{JUMP_POWER_UP, MAGICAL_ATTACK_UP, SUPER_ARMOR_ON_CAST},
+    mage::{self as skill_id, AURA_SHIELD_MASTERY, ELEMENTAL_BURN, MAGICAL_TEMPO_UP},
+};
+
 use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation, Rewind};
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
@@ -32,10 +38,13 @@ mod magic;
 mod tests;
 pub(crate) use magic::Dispel;
 
-const FOLLOW: i32 = 30;
-const ELEMENTAL_BURN: i32 = 29;
-pub(in crate::jobs) const SHIELD: i32 = 37;
-const BUFFS: [i32; 7] = [2, ELEMENTAL_BURN, FOLLOW, SHIELD, 40, 89, 90];
+pub(crate) use crate::jobs::constants::mage::FOLLOW;
+pub(in crate::jobs) use crate::jobs::constants::mage::SHIELD;
+/// 魔法师增益技能的按键查询顺序。召唤兽跟随另读开关参数。
+const BUFFS: [i32; 7] = [
+    MAGICAL_TEMPO_UP, ELEMENTAL_BURN, FOLLOW, SHIELD,
+    skill_id::CHASER_AUTO_CREATE, skill_id::CHILLING_POWDER, skill_id::DEATH_POWDER,
+];
 
 /// 7535A5 跟随的第二项表示开关，只有开启时播放语音，不能把缺参当作关闭。
 pub(in crate::jobs) fn decode_buff(args: &[i32]) -> Option<(i32, bool)> {
@@ -83,21 +92,21 @@ pub(in crate::jobs) fn request(
 pub(in crate::jobs) fn voice(id: i32, bellatrix: bool) -> Option<&'static str> {
     if bellatrix {
         return Some(match id {
-            2 => "WZ_TEANA_SHOWTIME",
-            29 => "WZ_TEANA_ELEMENTAL_BURN",
-            37 => "WZ_TEANA_SHIELD",
-            40 => "WZ_TEANA_AUTO_CHASER",
-            175 | 180 => "WZ_TEANA_UNYIELD_WILL",
-            176 => "WZ_TEANA_ANCIENT_MEMORY",
+            skill_id::MAGICAL_TEMPO_UP => "WZ_TEANA_SHOWTIME",
+            skill_id::ELEMENTAL_BURN => "WZ_TEANA_ELEMENTAL_BURN",
+            skill_id::SHIELD => "WZ_TEANA_SHIELD",
+            skill_id::CHASER_AUTO_CREATE => "WZ_TEANA_AUTO_CHASER",
+            JUMP_POWER_UP | SUPER_ARMOR_ON_CAST => "WZ_TEANA_UNYIELD_WILL",
+            MAGICAL_ATTACK_UP => "WZ_TEANA_ANCIENT_MEMORY",
             _ => return None,
         });
     }
     Some(match id {
-        2 => "WZ_SHOWTIME",
-        29 => "WZ_ELEMENTAL_BURN",
-        30 => "R_WZ_FOLLOW_ME",
-        37 => "WZ_SHIELD",
-        40 => "WZ_AUTO_CHASER_01",
+        skill_id::MAGICAL_TEMPO_UP => "WZ_SHOWTIME",
+        skill_id::ELEMENTAL_BURN => "WZ_ELEMENTAL_BURN",
+        skill_id::FOLLOW => "R_WZ_FOLLOW_ME",
+        skill_id::SHIELD => "WZ_SHIELD",
+        skill_id::CHASER_AUTO_CREATE => "WZ_AUTO_CHASER_01",
         _ => return None,
     })
 }
@@ -110,10 +119,10 @@ pub(in crate::jobs) fn finish(
 ) -> Result<()> {
     let mut level = |col| GetLevelData(s, col, s.level, Some(env));
     match s.index {
-        2 => {
+        skill_id::MAGICAL_TEMPO_UP => {
             e.icon = 34;
             e.duration = level(0);
-            e.changes.push(crate::global::status::CreateChangeStatus(12, false, level(2) as f32));
+            e.changes.push(crate::global::status::CreateChangeStatus(stat::CAST_SPEED, false, level(2) as f32));
             e.register_skill(0);
         }
         ELEMENTAL_BURN => {
@@ -126,7 +135,7 @@ pub(in crate::jobs) fn finish(
             // 737B00…737BEB，施法者和召唤物使用不同三列。
             e.icon = 31;
             e.duration = level(0);
-            for (kind, column) in [(5, 10), (32, 11), (3, 12)] {
+            for (kind, column) in [(stat::PHYSICAL_DEFENSE, 10), (stat::MAGICAL_DEFENSE, 11), (stat::VITALITY, 12)] {
                 e.changes.push(crate::global::status::CreateChangeStatus(
                     kind,
                     false,
@@ -141,7 +150,7 @@ pub(in crate::jobs) fn finish(
             e.clear_on_death = false;
             e.parameters = [level(0), level(1)];
         }
-        40 => {
+        skill_id::CHASER_AUTO_CREATE => {
             e.icon = 33;
             // 737E02 使用 D1FDAC，死亡不注销，实际生成另查存活状态。
             e.clear_on_death = false;
@@ -163,8 +172,8 @@ pub(in crate::jobs) fn cool_time(
         return Ok(None);
     }
     let s = &r.skills.skills[&index];
-    let show = GetSkill(&r.skills, 2).filter(|show| {
-        r.common_skills.active(2)
+    let show = GetSkill(&r.skills, MAGICAL_TEMPO_UP).filter(|show| {
+        r.common_skills.active(skill_id::MAGICAL_TEMPO_UP)
             && GetCastTime(s, env) > 0
             && !show.data.static_data.contains(&index)
     });
@@ -223,7 +232,7 @@ impl Buffs {
                     return Ok(true);
                 }
             }
-            89 | 90 => {
+            skill_id::CHILLING_POWDER | skill_id::DEATH_POWDER => {
                 super::powder::finish_buff(r, id, modifier)?;
                 return Ok(true);
             }
@@ -285,10 +294,10 @@ impl Buffs {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let learned = |id| GetSkillLevel(&r.skills, id) > 0;
-        if learned(97) {
+        if learned(skill_id::CANDY_SKILL) {
             self.candy.load(a, r, fx)?;
         }
-        if learned(110) {
+        if learned(skill_id::SUCCESS_PREMONITION) {
             for name in ["normal", "dodge"] {
                 self.layer(
                     a,
@@ -301,10 +310,10 @@ impl Buffs {
                 )?;
             }
         }
-        if learned(41) && self.book_clips.is_none() {
+        if learned(skill_id::MP_REGEN_RATE_UP) && self.book_clips.is_none() {
             self.load_book(a)?;
         }
-        if learned(2) && self.particles.is_empty() {
+        if learned(skill_id::MAGICAL_TEMPO_UP) && self.particles.is_empty() {
             for n in 1..=2 {
                 self.particles.push((
                     crate::global::particle::CreateParticleCreater(
@@ -315,7 +324,7 @@ impl Buffs {
                 ));
             }
         }
-        if learned(37) {
+        if learned(skill_id::SHIELD) {
             for (n, layer) in [(1, 1), (2, -1)] {
                 for phase in ["loop", "hit"] {
                     self.layer(
@@ -330,7 +339,7 @@ impl Buffs {
                 }
             }
         }
-        if learned(29) {
+        if learned(skill_id::ELEMENTAL_BURN) {
             self.layer(a, r, fx, "elementalchain/start", 1, None, true)?;
             for i in 0..4 {
                 for j in 0..2 {
@@ -362,7 +371,7 @@ impl Buffs {
                 }
             }
         }
-        if learned(28) && self.dispel_clips.is_none() {
+        if learned(skill_id::DISPEL) && self.dispel_clips.is_none() {
             self.layer(a, r, fx, "disenchantcast1", 1, None, false)?;
             self.dispel_clips = Some((
                 EffectClip::load(a, "character/mage/effect/animation/disenchantcast2.ani")?,
@@ -401,7 +410,7 @@ impl Buffs {
     pub fn emit(&mut self, r: &CharacterRuntime, scene: &mut ParticleScene) -> Result<()> {
         let now = r.resources.now_ms;
         for (source, clock) in &mut self.particles {
-            if !r.common_skills.active(2) {
+            if !r.common_skills.active(skill_id::MAGICAL_TEMPO_UP) {
                 *clock = None;
                 continue;
             }
@@ -423,13 +432,13 @@ impl Buffs {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         match id {
-            2 => {
+            skill_id::MAGICAL_TEMPO_UP => {
                 self.show = true;
                 r.resources
                     .outputs
                     .push(ActionOutput::StatusLoop("BUFF_SHOWTIME_LOOP".into(), 6));
             }
-            37 => {
+            skill_id::SHIELD => {
                 self.shield = true;
                 r.resources
                     .outputs
@@ -438,7 +447,7 @@ impl Buffs {
                     self.play(fx, &format!("aurashield/loop{n}"), [0, -r.height / 2], now)?;
                 }
             }
-            29 => {
+            skill_id::ELEMENTAL_BURN => {
                 self.chain = true;
                 self.last = None;
                 self.count = 0;
@@ -471,14 +480,14 @@ impl Buffs {
         fx: &mut PlayerEffects,
         id: i32,
     ) -> Result<()> {
-        if id == 39 {
+        if id == skill_id::CHASER_LAUNCH {
             r.resources.play("CHASER_LAUNCH");
         }
-        if id == 37 && r.common_skills.active(37) {
-            r.common_skills.remove_effect(37);
+        if id == skill_id::SHIELD && r.common_skills.active(skill_id::SHIELD) {
+            r.common_skills.remove_effect(skill_id::SHIELD);
             return self.advance(r, env, fx);
         }
-        if !r.common_skills.active(29) {
+        if !r.common_skills.active(skill_id::ELEMENTAL_BURN) {
             return Ok(());
         }
         let Some(k) = super::element_group(id) else {
@@ -489,7 +498,7 @@ impl Buffs {
             return Ok(());
         }
         if self.last.replace(k).is_some() {
-            let s = &r.skills.skills[&29];
+            let s = &r.skills.skills[&ELEMENTAL_BURN];
             self.expiry[k] = Some(now.wrapping_add(GetLevelData(s, 1, s.level, Some(env))));
             for i in [k, 4].into_iter().take(if k == 2 { 2 } else { 1 }) {
                 self.mark(fx, i, "activate", now)?;
@@ -516,28 +525,23 @@ impl Buffs {
         let now = r.resources.now_ms;
         self.candy.advance(r, fx)?;
         self.premonition(r, fx)?;
-        if self.show && !r.common_skills.active(2) {
+        if self.show && !r.common_skills.active(skill_id::MAGICAL_TEMPO_UP) {
             self.show = false;
             r.resources.stop_sound_group(6);
             for (_, timer) in &mut self.particles {
                 *timer = None;
             }
         }
-        if self.shield && !r.common_skills.active(37) {
+        if self.shield && !r.common_skills.active(skill_id::SHIELD) {
             self.shield = false;
             self.struck = false;
             self.hide(fx, "aurashield/");
             r.resources.stop_sound_group(5);
             r.common_skills.held_effect = None;
-            if GetSkillLevel(&r.skills, 37) > 0 {
+            if GetSkillLevel(&r.skills, SHIELD) > 0 {
                 r.skills.start_cool_time(
-                    37,
-                    CoolTimeRequest {
-                        level: -1,
-                        multiplier: 1.,
-                        duration_override_ms: None,
-                        now_ms: now,
-                    },
+                    skill_id::SHIELD,
+                    CoolTimeRequest::standard(-1, now),
                     Some(&mut env.owner()),
                 )?;
             }
@@ -547,7 +551,7 @@ impl Buffs {
                 self.play(fx, &format!("aurashield/hit{n}"), [0, -r.height / 2], now)?;
             }
         }
-        if !r.common_skills.active(29) {
+        if !r.common_skills.active(skill_id::ELEMENTAL_BURN) {
             if std::mem::take(&mut self.chain) {
                 self.hide(fx, "elementalchain/");
                 self.last = None;
@@ -579,16 +583,16 @@ impl Buffs {
         }
         if count != self.count {
             self.count = count;
-            let s = &r.skills.skills[&29];
+            let s = &r.skills.skills[&ELEMENTAL_BURN];
             let mut changes = vec![];
             if count > 0 {
                 changes.push(crate::global::status::CreateChangeStatus(
-                    1,
+                    stat::INTELLIGENCE,
                     false,
                     GetLevelData(s, count as i32 + 1, s.level, Some(env)) as f32,
                 ));
             }
-            r.common_skills.replace_changes(29, changes);
+            r.common_skills.replace_changes(skill_id::ELEMENTAL_BURN, changes);
         }
         Ok(())
     }
@@ -596,7 +600,7 @@ impl Buffs {
     /// 72FC60..72FEF5 使用成功预感自己的时钟。普通层开头五百毫秒变淡，两层共用三百毫秒收尾。
     fn premonition(&self, r: &CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
         let now = r.resources.now_ms;
-        let Some((age, duration)) = r.common_skills.effect_clock(110, now) else {
+        let Some((age, duration)) = r.common_skills.effect_clock(skill_id::SUCCESS_PREMONITION, now) else {
             self.hide(fx, "successpremonition/");
             return Ok(());
         };
@@ -635,7 +639,7 @@ impl Buffs {
         if damage <= 0 || !IsMyControlObject(r) || !self.shield {
             return Ok(None);
         }
-        let Some([percent, cost]) = r.common_skills.parameters(37) else {
+        let Some([percent, cost]) = r.common_skills.parameters(SHIELD) else {
             return Ok(None);
         };
         let scale = r
@@ -645,7 +649,7 @@ impl Buffs {
         let ratio = (cost as f32 * 0.01) / scale;
         let absorbed = (damage as f32 * percent as f32 * 0.01).round() as i32;
         let mut amount = (absorbed as f32 * ratio).round() as i32;
-        if let Some(s) = GetSkill(&r.skills, 60).filter(|s| s.level > 0) {
+        if let Some(s) = GetSkill(&r.skills, AURA_SHIELD_MASTERY).filter(|s| s.level > 0) {
             amount = amount.wrapping_mul(1000 - GetIntData(s, 0, Some(env))) / 1000;
         }
         let remaining = if amount > mp.value {

@@ -685,23 +685,14 @@ impl Pair<'_, '_> {
                 );
                 let bullet = self.object.as_deref().is_some_and(|o| o.gunner_bullet);
                 target.resources.equipment_damage.specific.defend(target, &mut input, self.object.is_some(), bullet);
-                if !field && (self.object.is_none() || bullet ||
-                    (source.action.getCurrentSkillIndex() >= 0 && input.attack.weapon_damage_apply)) {
-                    source.resources.equipment_damage.specific.attack(
-                        source,
-                        &mut input,
-                        GetZPos(target),
-                        None,
-                    );
-                }
                 target
                     .resources
                     .equipment_damage
                     .defend(&mut input, target.hp.value, target.resources.statuses.mode, || {
                         target.attributes.integer("[hp max]")
                     })?;
-                if self.object.is_none() {
-                    source.apply_equipment_hit(&mut input, target.position());
+                if !field {
+                    source.apply_equipment_hit(&mut input, target.position(), self.object.is_none(), bullet, None);
                 }
                 if let Some(o) = self.object.as_deref() {
                     input.event.attacker_passive_template = o.definition.index as i32;

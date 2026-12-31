@@ -1,4 +1,5 @@
 //! 830510 的旋转、墨汁和同族强化。复用 82DF70 的出生、状态附加与场景发射器。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::motion::{GetVelocity, SetVelocity};
 use crate::global::object::IsMyControlObject;
 use crate::global::status::{IsSetActiveStatus, sendSetActiveStatusPacket};
@@ -363,7 +364,7 @@ impl Battle {
                     && target.active()
                     && !target.acknowledged
                 {
-                    let changes = [10, 11].map(|kind| crate::global::status::CreateChangeStatus(
+                    let changes = [stat::ATTACK_SPEED, stat::MOVE_SPEED].map(|kind| crate::global::status::CreateChangeStatus(
                         kind,
                         true,
                         v[6] as f32,

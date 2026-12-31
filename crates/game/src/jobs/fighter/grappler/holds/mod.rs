@@ -16,7 +16,7 @@ use crate::character::{
     player_skill_environment::PlayerSkillEnvironment,
     runtime_resources::{ActionOutput, CharacterResources},
     skill_control::PlayerSkillControl,
-    state::JumpPhase,
+    state::{JumpMode, JumpPhase},
 };
 use crate::passive_object::{EffectClip, SpikeClips, SpikeTrail};
 use FighterState::*;
@@ -27,14 +27,40 @@ mod group;
 mod waves;
 
 pub const BODY_OBJECT: u16 = 48028;
+/// 试探命中前统一置 TRY。05 的首项须按职业状态解释，不能跨技能比较同号阶段。
 const TRY: i32 = -1;
-const THROW: i32 = 49;
-const ELBOW: i32 = 87;
-const LEG: i32 = 62;
-pub(in crate::jobs) const SPIRE: i32 = 18;
-const TYPHOON: i32 = 63;
-const CYCLONE: i32 = 89;
-pub(in crate::jobs) const SPIKE: i32 = 88;
+const ELBOW_START: i32 = 0;
+pub(super) const ELBOW_HOLD: i32 = 1;
+const ELBOW_STRIKE: i32 = 2;
+
+pub(super) const LEG_HOLD: i32 = 0;
+pub(super) const LEG_FREE: i32 = 1;
+
+pub(super) const THROW_HOLD: i32 = 0;
+const THROW_RELEASE: i32 = 1;
+
+pub(super) const CYCLONE_HOLD: i32 = 0;
+const CYCLONE_SPIN: i32 = 1;
+pub(super) const CYCLONE_FINISH: i32 = 2;
+
+pub(super) const TYPHOON_MOVE: i32 = 0;
+pub(super) const TYPHOON_FIXED: i32 = 1;
+const TYPHOON_FINISH: i32 = 2;
+
+const SPIRE_JUMP: i32 = 0;
+const SPIRE_LARIAT: i32 = 1;
+
+const SPIKE_START: i32 = 0;
+const SPIKE_DIVE: i32 = 1;
+const SPIKE_SLIDE: i32 = 2;
+const SPIKE_FINISH: i32 = 3;
+use crate::jobs::constants::fighter::THROW;
+use crate::jobs::constants::fighter::ELBOW;
+use crate::jobs::constants::fighter::LEG;
+pub(in crate::jobs) use crate::jobs::constants::fighter::SPIRE;
+use crate::jobs::constants::fighter::TYPHOON;
+use crate::jobs::constants::fighter::CYCLONE;
+pub(in crate::jobs) use crate::jobs::constants::fighter::SPIKE;
 
 /// 6DFC14…6DFC46 发送到 1A 的受体类别。
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -205,7 +231,7 @@ impl Holds {
                 self.run.released = Some(elapsed);
             }
             if self.run.skill == THROW
-                && self.run.phase == 0
+                && self.run.phase == THROW_HOLD
                 && (elapsed >= self.run.duration
                     || commands.skill
                     || commands.attack
@@ -215,7 +241,7 @@ impl Holds {
                 return Ok(AddSetStatePacketActiveObject(
                     queue,
                     c.state,
-                    vec![1, x as i32, y as i32],
+                    vec![THROW_RELEASE, x as i32, y as i32],
                     0,
                     true,
                 ));
@@ -230,7 +256,7 @@ impl Holds {
                     queue,
                     SPIKE,
                     CharacterState::for_job(WildCannonSpike),
-                    &[0],
+                    &[SPIKE_START],
                 )?
             {
                 return Ok(true);
@@ -268,7 +294,7 @@ impl Holds {
             }
         }
         Ok(ground
-            && basic::request_skill(input, queue, ELBOW, CharacterState::for_job(HoldUp), &[0])?)
+            && basic::request_skill(input, queue, ELBOW, CharacterState::for_job(HoldUp), &[ELBOW_START])?)
     }
 
     /// 区分技能共用的试探状态和本职业独占的确认状态。
@@ -299,7 +325,7 @@ impl Holds {
 
     /// 未进入状态时不得截获背摔或街霸的抓取。
     pub(in crate::jobs) fn active(&self) -> bool {
-        self.run.skill != 0
+        self.run.skill != crate::skill::NO_SKILL
     }
 
     /// 6DFB9D 的末日风暴与 6E1732 的裂石破天直接查询 +310。
@@ -327,7 +353,7 @@ impl Holds {
     /// 6DFB41 的单目标确认门。螺旋彗星落在时限内接受多个不同的目标。
     pub(in crate::jobs) fn trying(&self) -> bool {
         self.run.phase == TRY && self.run.selected.is_none()
-            || self.run.skill == SPIKE && matches!(self.run.phase, 1 | 2)
+            || self.run.skill == SPIKE && matches!(self.run.phase, SPIKE_DIVE | SPIKE_SLIDE)
     }
 
     /// 接收者只在本技能试探期间允许登记同一目标。
@@ -361,21 +387,21 @@ impl Holds {
             return;
         }
         let k = GetObjectId(id);
-        let back = facing == GetDirection(&r.resources) && GetSkillLevel(&r.skills, 10) > 0;
+        let back = facing == GetDirection(&r.resources) && GetSkillLevel(&r.skills, crate::jobs::fighter::BACK_SUPLEX) > 0;
         let (state, args, priority) = match self.run.skill {
-            THROW if grabbable => (ThrowEnemy, vec![0, k as i32], 4),
+            THROW if grabbable => (ThrowEnemy, vec![THROW_HOLD, k as i32], 4),
             LEG => (
                 LegSuplex,
-                vec![i32::from(!grabbable), id[0].into(), id[1].into()],
+                vec![if grabbable { LEG_HOLD } else { LEG_FREE }, id[0].into(), id[1].into()],
                 4,
             ),
-            ELBOW if damage && grabbable => (HoldUp, vec![1, k as i32], 1),
+            ELBOW if damage && grabbable => (HoldUp, vec![ELBOW_HOLD, k as i32], 1),
             CYCLONE => (
                 SuplexCyclone,
-                vec![if grabbable { 0 } else { 2 }, k as i32, i32::from(back)],
+                vec![if grabbable { CYCLONE_HOLD } else { CYCLONE_FINISH }, k as i32, i32::from(back)],
                 4,
             ),
-            TYPHOON => (Typhoon, vec![i32::from(fixture), k as i32], 4),
+            TYPHOON => (Typhoon, vec![if fixture { TYPHOON_FIXED } else { TYPHOON_MOVE }, k as i32], 4),
             _ => return,
         };
         if !IsMyControlObject(r)
@@ -400,13 +426,13 @@ impl Holds {
         let id = match (q.state.job::<FighterState>(), q.arguments.as_slice()) {
             (Some(TryGrab), &[id @ (THROW | SPIRE | TYPHOON | CYCLONE)]) => id,
             (Some(TryLegSuplex), []) => LEG,
-            (Some(HoldUp), [0]) => ELBOW,
-            (Some(WildCannonSpike), [0]) if !self.active() => SPIKE,
-            (Some(ThrowEnemy), &[0, v]) if t.skill == THROW && k(v) => THROW,
-            (Some(ThrowEnemy), [1, 0 | 1 | 4, 2..=4]) if t.skill == THROW && t.phase == 0 => THROW,
-            (Some(HoldUp), &[1, v]) if t.skill == ELBOW && k(v) => ELBOW,
-            (Some(HoldUp), [2]) if t.skill == ELBOW && t.phase == 1 => ELBOW,
-            (Some(LegSuplex), &[0 | 1, n, u])
+            (Some(HoldUp), [ELBOW_START]) => ELBOW,
+            (Some(WildCannonSpike), [SPIKE_START]) if !self.active() => SPIKE,
+            (Some(ThrowEnemy), &[THROW_HOLD, v]) if t.skill == THROW && k(v) => THROW,
+            (Some(ThrowEnemy), [THROW_RELEASE, 0 | 1 | 4, 2..=4]) if t.skill == THROW && t.phase == THROW_HOLD => THROW,
+            (Some(HoldUp), &[ELBOW_HOLD, v]) if t.skill == ELBOW && k(v) => ELBOW,
+            (Some(HoldUp), [ELBOW_STRIKE]) if t.skill == ELBOW && t.phase == ELBOW_HOLD => ELBOW,
+            (Some(LegSuplex), &[LEG_HOLD | LEG_FREE, n, u])
                 if t.skill == LEG
                     && matches!(
                         (u16::try_from(n), u16::try_from(u)),
@@ -415,15 +441,15 @@ impl Holds {
             {
                 LEG
             }
-            (Some(SuplexCyclone), &[0 | 2, v, 0 | 1]) if t.skill == CYCLONE && k(v) => CYCLONE,
-            (Some(SuplexCyclone), [1])
-                if t.skill == CYCLONE && (t.phase == 0 || t.phase == 1 && t.impact) =>
+            (Some(SuplexCyclone), &[CYCLONE_HOLD | CYCLONE_FINISH, v, 0 | 1]) if t.skill == CYCLONE && k(v) => CYCLONE,
+            (Some(SuplexCyclone), [CYCLONE_SPIN])
+                if t.skill == CYCLONE && (t.phase == CYCLONE_HOLD || t.phase == CYCLONE_SPIN && t.impact) =>
             {
                 CYCLONE
             }
-            (Some(SuplexCyclone), [2]) if t.skill == CYCLONE && t.phase == 1 => CYCLONE,
-            (Some(Typhoon), &[0 | 1, v]) if t.skill == TYPHOON && k(v) => TYPHOON,
-            (Some(TyphoonFinish), []) if t.skill == TYPHOON && t.phase >= 0 && t.phase < 2 => {
+            (Some(SuplexCyclone), [CYCLONE_FINISH]) if t.skill == CYCLONE && t.phase == CYCLONE_SPIN => CYCLONE,
+            (Some(Typhoon), &[TYPHOON_MOVE | TYPHOON_FIXED, v]) if t.skill == TYPHOON && k(v) => TYPHOON,
+            (Some(TyphoonFinish), []) if t.skill == TYPHOON && matches!(t.phase, TYPHOON_MOVE | TYPHOON_FIXED) => {
                 TYPHOON
             }
             (Some(JumpSuplex), &[v])
@@ -433,7 +459,7 @@ impl Holds {
             }
             (Some(JumpSuplexLariat), []) if t.skill == SPIRE && t.phase == TRY => SPIRE,
             (Some(WildCannonSpike), &[v])
-                if t.skill == SPIKE && matches!((t.phase, v), (TRY, 1) | (1, 2 | 3) | (2, 3)) =>
+                if t.skill == SPIKE && matches!((t.phase, v), (TRY, SPIKE_DIVE) | (SPIKE_DIVE, SPIKE_SLIDE | SPIKE_FINISH) | (SPIKE_SLIDE, SPIKE_FINISH)) =>
             {
                 SPIKE
             }
@@ -469,8 +495,8 @@ impl Holds {
                 LEG,
                 a[0],
                 21 + a[0] as usize,
-                Some(if a[0] == 0 { 4 } else { 18 }),
-                if a[0] == 0 { 5..7 } else { 5..6 },
+                Some(if a[0] == LEG_HOLD { 4 } else { 18 }),
+                if a[0] == LEG_HOLD { 5..7 } else { 5..6 },
                 [3, 3],
             ),
             ThrowEnemy => (THROW, a[0], 45 + a[0] as usize, None, 0..0, [3, 3]),
@@ -478,17 +504,17 @@ impl Holds {
                 let n = a[0] as usize;
                 (
                     ELBOW,
-                    if n == 0 { TRY } else { a[0] },
+                    if a[0] == ELBOW_START { TRY } else { a[0] },
                     67 + n,
                     [Some(34), None, Some(35)][n],
                     n + 1..n + 2,
                     [2; 2],
                 )
             }
-            JumpSuplex => (SPIRE, 0, 13, Some(8), 0..0, [1, 3]),
-            JumpSuplexLariat => (SPIRE, 1, 14, Some(9), 9..11, [3, 3]),
+            JumpSuplex => (SPIRE, SPIRE_JUMP, 13, Some(8), 0..0, [1, 3]),
+            JumpSuplexLariat => (SPIRE, SPIRE_LARIAT, 14, Some(9), 9..11, [3, 3]),
             Typhoon => (TYPHOON, a[0], 24, None, 0..0, [3; 2]),
-            TyphoonFinish => (TYPHOON, 2, 25, None, 12..13, [3; 2]),
+            TyphoonFinish => (TYPHOON, TYPHOON_FINISH, 25, None, 12..13, [3; 2]),
             SuplexCyclone => (
                 CYCLONE,
                 a[0],
@@ -499,15 +525,15 @@ impl Holds {
             ),
             WildCannonSpike => (
                 SPIKE,
-                if a[0] == 0 { TRY } else { a[0] },
+                if a[0] == SPIKE_START { TRY } else { a[0] },
                 70 + a[0] as usize,
                 match a[0] {
-                    0 => Some(36),
-                    2 => Some(37),
+                    SPIKE_START => Some(36),
+                    SPIKE_SLIDE => Some(37),
                     _ => None,
                 },
-                if a[0] == 0 { 14..15 } else { 0..0 },
-                if a[0] == 3 { [0; 2] } else { [3; 2] },
+                if a[0] == SPIKE_START { 14..15 } else { 0..0 },
+                if a[0] == SPIKE_FINISH { [0; 2] } else { [3; 2] },
             ),
             _ => anyhow::bail!("invalid fighter hold"),
         };
@@ -580,13 +606,13 @@ impl Holds {
             let s = &r.skills.skills[&id];
             let mut fixed = None;
             match (id, phase) {
-                (THROW, 0) => {
+                (THROW, THROW_HOLD) => {
                     t.target = t.selected;
                     self.thrown = None;
                     t.duration = grappler::level(r, m, id, 3).context("ThrowEnemy duration")?;
                     r.resources.play("FT_ROPLING");
                 }
-                (THROW, 1) => {
+                (THROW, THROW_RELEASE) => {
                     match a[1] {
                         0 => crate::global::motion::SetCurrentDirection(MovementDirection::Left, &r.movement, &mut r.resources.facing),
                         1 => crate::global::motion::SetCurrentDirection(MovementDirection::Right, &r.movement, &mut r.resources.facing),
@@ -604,12 +630,12 @@ impl Holds {
                         GetIntData(s, col + 1, Some(m)),
                     ]);
                 }
-                (ELBOW, 1) => {
+                (ELBOW, ELBOW_HOLD) => {
                     t.target = t.selected;
                     // 6DDC87..6DDCB3 释放的两个参数来自技能 87 的静态列，命中和中断都要使用。
                     self.release = Some([0, GetIntData(s, 0, Some(m)), GetIntData(s, 1, Some(m))]);
                 }
-                (ELBOW, 2) => {
+                (ELBOW, ELBOW_STRIKE) => {
                     let percent = GetAttackBonusRate(s, 0, Some(m));
                     let power = grappler::power(r, m, percent, false, true, false) - 100;
                     SetCurrentAttackBonusRate(&mut r.resources.motions.attack, power);
@@ -617,7 +643,7 @@ impl Holds {
                     r.resources.play("FT_BREAKING_ELBOW_FIN");
                 }
                 (LEG, _) => {
-                    if phase == 0 {
+                    if phase == LEG_HOLD {
                         t.target = t.selected;
                         // 6DE85E..6DE894 状态四使用阶段一、受击类型一、水平零和浮空一百。
                         self.release = Some([1, 0, 100]);
@@ -637,14 +663,14 @@ impl Holds {
                 (CYCLONE, _) => {
                     if a.len() == 3 {
                         t.back = a[2] == 1;
-                        t.category = u8::from(phase == 2);
-                        if phase == 0 {
+                        t.category = u8::from(phase == CYCLONE_FINISH);
+                        if phase == CYCLONE_HOLD {
                             t.target = t.selected;
                         }
                     }
                     match phase {
-                        0 => r.resources.play("HOLD"),
-                        1 => {
+                        CYCLONE_HOLD => r.resources.play("HOLD"),
+                        CYCLONE_SPIN => {
                             t.count += 1;
                             fixed = Some(0);
                             for axis in 0..2 {
@@ -683,10 +709,10 @@ impl Holds {
                         }
                     }
                 }
-                (TYPHOON, 0 | 1) => {
+                (TYPHOON, TYPHOON_MOVE | TYPHOON_FIXED) => {
                     t.duration = grappler::level(r, m, id, 7).context("Typhoon duration")?;
                     for axis in 0..2 {
-                        let speed = if phase == 0 {
+                        let speed = if phase == TYPHOON_MOVE {
                             grappler::level(r, m, id, 5 + axis as i32).unwrap_or_default()
                         } else {
                             0
@@ -699,33 +725,33 @@ impl Holds {
                                     diagonal_speed: speed,
                                     acceleration: 0,
                                 },
-                                accept_direction_input: phase == 0,
+                                accept_direction_input: phase == TYPHOON_MOVE,
                                 stop_at_zero_velocity: false,
                             },
                             &mut r.physics,
                         )?;
                     }
                 }
-                (TYPHOON, 2) => r.action.SetZAccel(
+                (TYPHOON, TYPHOON_FINISH) => r.action.SetZAccel(
                     GravityMode::Explicit,
                     0,
                     &mut r.physics,
                     &mut r.resources,
                 )?,
-                (SPIRE, 0) => {
+                (SPIRE, SPIRE_JUMP) => {
                     t.released = Some(a[0]);
                     fixed = Some(2);
                     r.resources.play("FT_SPIRE");
                     r.resources.play("HOLD");
                 }
-                (SPIRE, 1) => fixed = Some(0),
-                (SPIKE, 1) => r.action.SetZAccel(
+                (SPIRE, SPIRE_LARIAT) => fixed = Some(0),
+                (SPIKE, SPIKE_DIVE) => r.action.SetZAccel(
                     GravityMode::WeightAdjusted,
                     0,
                     &mut r.physics,
                     &mut r.resources,
                 )?,
-                (SPIKE, 2) => {
+                (SPIKE, SPIKE_SLIDE) => {
                     fixed = Some(2);
                     basic::decelerate(r, 0, GetIntData(s, 1, Some(m)), GetIntData(s, 2, Some(m)))?;
                     basic::directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
@@ -734,14 +760,14 @@ impl Holds {
             }
             if let Some(col) = fixed {
                 let base = GetPower(&r.skills.skills[&id], col, Some(m));
-                let power = grappler::power(r, m, base, id == SPIRE && phase == 0, true, t.back) as f32;
+                let power = grappler::power(r, m, base, id == SPIRE && phase == SPIRE_JUMP, true, t.back) as f32;
                 SetCurrentAttackPower(&mut r.resources.motions.attack, power);
             }
         }
         basic::finish_motion(r, e)?;
         match (id, phase) {
-            (SPIKE, 1) => t.trail.begin(&self.spike, r, w)?,
-            (SPIKE, 2) => t.trail.slide(r),
+            (SPIKE, SPIKE_DIVE) => t.trail.begin(&self.spike, r, w)?,
+            (SPIKE, SPIKE_SLIDE) => t.trail.slide(r),
             _ => (),
         }
         if !layer.is_empty() {
@@ -752,7 +778,7 @@ impl Holds {
                 self.layers + layer.start..self.layers + layer.end,
             )?;
         }
-        if id == ELBOW && phase == 2 {
+        if id == ELBOW && phase == ELBOW_STRIKE {
             t.duration += GetFrameStartTime(
                 GetCurrentAnimation(&r.resources.motions)
                     .context("HoldUpHit motion")?
@@ -785,18 +811,13 @@ impl Holds {
         next: CharacterState,
     ) -> Result<()> {
         if self.run.skill == THROW
-            && (self.run.phase == 0
+            && (self.run.phase == THROW_HOLD
                 || self.run.phase == TRY && next.job::<FighterState>() != Some(ThrowEnemy))
             && let Some(skill) = GetSkill(&r.skills, THROW).filter(|s| s.level > 0)
         {
             r.skills.start_cool_time(
                 THROW,
-                crate::skill::CoolTimeRequest {
-                    level: skill.level,
-                    multiplier: 1.,
-                    duration_override_ms: None,
-                    now_ms: r.resources.now_ms,
-                },
+                crate::skill::CoolTimeRequest::standard(skill.level, r.resources.now_ms),
                 Some(&mut env.owner()),
             )?;
         }
@@ -931,8 +952,8 @@ impl Holds {
     /// 5CE3D6、5CBCF8、5CE6F7 在身体动作的帧边界更新附着点。
     pub(super) fn offset(&self, frame: i32, height: i32) -> [i32; 3] {
         match (self.run.skill, self.run.phase, frame) {
-            (THROW, 0, _) => [60, -1, (65 - height).max(0)],
-            (THROW, 1, _) => {
+            (THROW, THROW_HOLD, _) => [60, -1, (65 - height).max(0)],
+            (THROW, THROW_RELEASE, _) => {
                 let z = (93 - height / 2).max(40);
                 if self.run.direction == 3 {
                     [90, 1, z - 40]
@@ -940,9 +961,9 @@ impl Holds {
                     [40, 1, z - 10]
                 }
             }
-            (ELBOW, 1, 0) => [0; 3],
-            (ELBOW, 1, _) => [60, 0, 25],
-            (ELBOW, 2, _) => [61, 0, 25],
+            (ELBOW, ELBOW_HOLD, 0) => [0; 3],
+            (ELBOW, ELBOW_HOLD, _) => [60, 0, 25],
+            (ELBOW, ELBOW_STRIKE, _) => [61, 0, 25],
             (LEG, _, 1) => [height + 10, -1, 0],
             (LEG, _, 2) => [0, -1, height + 50],
             (LEG, _, 3..) => [-20 - height, -1, 30],
@@ -983,7 +1004,7 @@ impl Holds {
     pub(super) fn strike(&mut self, k: u32, remote: bool) -> bool {
         let t = &mut self.run;
         if t.skill == SPIRE
-            && t.phase == 0
+            && t.phase == SPIRE_JUMP
             && (remote || t.impact)
             && t.victims.get(&k).is_some_and(|v| v.1 == 0)
         {
@@ -997,7 +1018,7 @@ impl Holds {
         if direct != Some(k)
             || t.struck
             || !t.impact && !remote
-            || !matches!((t.skill, t.phase), (ELBOW, 2) | (LEG, 0) | (CYCLONE, 1 | 2))
+            || !matches!((t.skill, t.phase), (ELBOW, ELBOW_STRIKE) | (LEG, LEG_HOLD) | (CYCLONE, CYCLONE_SPIN | CYCLONE_FINISH))
         {
             return false;
         }
@@ -1074,7 +1095,7 @@ impl Holds {
     ) -> Result<()> {
         if self.thrown == Some(GetObjectId(id))
             && self.run.skill == THROW
-            && self.run.phase == 1
+            && self.run.phase == THROW_RELEASE
             && !r.hp.dead
         {
             self.wave(r, m, w, 21003, Some(pos))?;
@@ -1101,11 +1122,11 @@ impl Holds {
         let mut shock = None;
         let frame = GetCurrentFrameIndex(&body);
         let grounded = GetZPos(r) <= 0;
-        if id == SPIKE && matches!(phase, 1 | 2) {
+        if id == SPIKE && matches!(phase, SPIKE_DIVE | SPIKE_SLIDE) {
             self.run.trail.advance(&self.spike, r, w)?;
         }
         // 6E4CC9、6E56BA 在直击后解绑。判交在当前更新之后消费，下一次更新前不能再拉动受体。
-        if matches!((id, phase), (ELBOW, 2) | (CYCLONE, 2)) && self.run.impact {
+        if matches!((id, phase), (ELBOW, ELBOW_STRIKE) | (CYCLONE, CYCLONE_FINISH)) && self.run.impact {
             self.run.target = None;
         }
         match (id, phase) {
@@ -1127,35 +1148,35 @@ impl Holds {
                     )?;
                 }
                 if grounded {
-                    next = Some((WildCannonSpike, vec![1], 1));
+                    next = Some((WildCannonSpike, vec![SPIKE_DIVE], 1));
                 }
             }
-            (SPIKE, 1) => {
+            (SPIKE, SPIKE_DIVE) => {
                 shock = Some(21034);
                 if done {
-                    next = Some((WildCannonSpike, vec![3], 1));
+                    next = Some((WildCannonSpike, vec![SPIKE_FINISH], 1));
                 } else if !self.run.victims.is_empty() {
-                    next = Some((WildCannonSpike, vec![2], 1));
+                    next = Some((WildCannonSpike, vec![SPIKE_SLIDE], 1));
                 }
             }
-            (SPIKE, 2) if done => next = Some((WildCannonSpike, vec![3], 1)),
-            (SPIKE, 3) => shock = Some(21038),
+            (SPIKE, SPIKE_SLIDE) if done => next = Some((WildCannonSpike, vec![SPIKE_FINISH], 1)),
+            (SPIKE, SPIKE_FINISH) => shock = Some(21038),
             (ELBOW, TRY) => (),
-            (ELBOW, 1) if done => next = Some((HoldUp, vec![2], 1)),
-            (ELBOW, 2) => {
+            (ELBOW, ELBOW_HOLD) if done => next = Some((HoldUp, vec![ELBOW_STRIKE], 1)),
+            (ELBOW, ELBOW_STRIKE) => {
                 done = elapsed >= self.run.duration;
                 if frame >= 2 && !self.run.impact {
                     shock = Some(21033);
                 }
             }
-            (THROW, 0) => {
+            (THROW, THROW_HOLD) => {
                 done = false;
                 if elapsed >= self.run.duration {
                     let [x, y] = r.resources.input_directions;
-                    next = Some((ThrowEnemy, vec![1, x as i32, y as i32], 0));
+                    next = Some((ThrowEnemy, vec![THROW_RELEASE, x as i32, y as i32], 0));
                 }
             }
-            (THROW, 1) if frame >= 1 && !self.run.impact => {
+            (THROW, THROW_RELEASE) if frame >= 1 && !self.run.impact => {
                 self.run.impact = true;
                 if self.run.target.is_some() && IsMyControlObject(r) {
                     let launch = self
@@ -1175,13 +1196,13 @@ impl Holds {
             (LEG, TRY) => {
                 done = false;
                 if grounded {
-                    jump = Some(vec![2, 0, 0]);
+                    jump = Some(JumpPhase::Landing.arguments(JumpMode::Normal, 0));
                 } else if elapsed >= self.run.duration {
-                    jump = Some(vec![1, 0, 0]);
+                    jump = Some(JumpPhase::Airborne.arguments(JumpMode::Normal, 0));
                 }
             }
-            (LEG, 0 | 1) => {
-                if phase == 0 && frame >= 1 && self.run.count == 0 {
+            (LEG, LEG_HOLD | LEG_FREE) => {
+                if phase == LEG_HOLD && frame >= 1 && self.run.count == 0 {
                     self.run.count = 1;
                     r.action.SetZAccel(
                         GravityMode::Explicit,
@@ -1191,37 +1212,37 @@ impl Holds {
                     )?;
                     r.resources.play("SWING_LONG");
                 }
-                if !self.run.impact && (phase == 0 && grounded || phase == 1 && frame >= 1) {
+                if !self.run.impact && (phase == LEG_HOLD && grounded || phase == LEG_FREE && frame >= 1) {
                     shock = Some(21016);
                     self.run.duration = elapsed + 50;
                     r.resources.play("SUPLEX_CRASH");
                     r.resources.play("FT_FIN_AIRSTEINER");
                 }
-                if phase == 0 && self.run.impact && elapsed >= self.run.duration {
-                    jump = Some(vec![1, 0, 250]);
+                if phase == LEG_HOLD && self.run.impact && elapsed >= self.run.duration {
+                    jump = Some(JumpPhase::Airborne.arguments(JumpMode::Normal, 250));
                 }
-                if phase == 1 && done {
-                    jump = Some(vec![1, 0, 0]);
+                if phase == LEG_FREE && done {
+                    jump = Some(JumpPhase::Airborne.arguments(JumpMode::Normal, 0));
                 }
                 done = false;
             }
-            (CYCLONE, 0) => {
+            (CYCLONE, CYCLONE_HOLD) => {
                 // 6E5109..6E5156 仅在第一次转到帧一时反转双方朝向。
                 if frame >= 1 && !self.run.impact {
                     self.run.impact = true;
                     crate::global::motion::SetCurrentDirection(GetOppositeDirection(GetDirection(&r.resources)), &r.movement, &mut r.resources.facing);
                 }
                 if done {
-                    next = Some((SuplexCyclone, vec![1], 4));
+                    next = Some((SuplexCyclone, vec![CYCLONE_SPIN], 4));
                 }
             }
-            (CYCLONE, 1 | 2) => {
+            (CYCLONE, CYCLONE_SPIN | CYCLONE_FINISH) => {
                 // 6E5432 在起跳前读取高度。末帧的长延时不阻塞落地退出。
-                if phase == 2 {
+                if phase == CYCLONE_FINISH {
                     done |= grounded;
                 }
                 if frame >= 2 && !self.run.impact {
-                    if phase == 2 {
+                    if phase == CYCLONE_FINISH {
                         let s = &r.skills.skills[&id];
                         let z = GetIntData(s, 3, Some(m));
                         let x = GetIntData(s, 4, Some(m));
@@ -1237,7 +1258,7 @@ impl Holds {
                         ) {
                             SetZVelocity(&mut r.physics, v)?;
                         }
-                        super::super::striker::shake(r, w, id);
+                        crate::jobs::basic::skill_shake(r, w, id);
                         SetVelocity(
                             &mut r.physics,
                             0,
@@ -1248,21 +1269,21 @@ impl Holds {
                             },
                         )?;
                     }
-                    shock = Some(if phase == 1 { 21039 } else { 21040 });
+                    shock = Some(if phase == CYCLONE_SPIN { 21039 } else { 21040 });
                 }
-                if done && phase == 1 {
+                if done && phase == CYCLONE_SPIN {
                     let end = self.run.count >= GetIntData(&r.skills.skills[&id], 2, Some(m));
-                    next = Some((SuplexCyclone, vec![if end { 2 } else { 1 }], 4));
+                    next = Some((SuplexCyclone, vec![if end { CYCLONE_FINISH } else { CYCLONE_SPIN }], 4));
                 }
             }
-            (TYPHOON, 0 | 1) => {
+            (TYPHOON, TYPHOON_MOVE | TYPHOON_FIXED) => {
                 self.wave(r, m, w, 21017, None)?;
                 done = false;
                 if elapsed >= self.run.duration {
                     next = Some((TyphoonFinish, vec![], 0));
                 }
             }
-            (TYPHOON, 2) => {
+            (TYPHOON, TYPHOON_FINISH) => {
                 if frame >= 7 && !self.run.impact {
                     self.run.impact = true;
                     if IsMyControlObject(r) {
@@ -1287,7 +1308,7 @@ impl Holds {
                 }
             }
             (_, TRY) => done = elapsed >= self.run.duration,
-            (SPIRE, 0) => {
+            (SPIRE, SPIRE_JUMP) => {
                 if frame >= 2 && self.run.count == 0 {
                     Self::launch(
                         r,

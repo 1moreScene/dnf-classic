@@ -1,6 +1,6 @@
 //! 真实技能表、角色输入、控制席物件创建与观察席回放。
 use super::*;
-use crate::jobs::basic::BasicJob;
+use crate::jobs::constants::job;
 use crate::{
     character::{StateRequest, skill_use::SkillShortcut},
     input::BindingInputContext,
@@ -11,18 +11,18 @@ use dnf_protocol::peer::{CREATE_PASSIVE_OBJECT, SET_STATE, SetStatePacket};
 
 /// 两端使用彼此独立的 CHR、技能表和物件表。
 fn actor(a: &Archive, skill: i32, level: u8, peer: bool) -> Result<PlayerCharacter> {
-    actor_for_job(a, BasicJob::Gunner, skill, level, peer)
+    actor_for_job(a, job::GUNNER, skill, level, peer)
 }
 
 /// 用相同房间和材料安装角色各自的 CHR 与 SKL。
 fn actor_for_job(
     a: &Archive,
-    job: BasicJob,
+    job: i32,
     skill: i32,
     level: u8,
     peer: bool,
 ) -> Result<PlayerCharacter> {
-    let mut p = PlayerCharacter::load_job(a, job.native_code(), [300., 300., 0.], 0, 0, 60, 4)?;
+    let mut p = PlayerCharacter::load_job(a, job.try_into()?, [300., 300., 0.], 0, 0, 60, 4)?;
     p.runtime.network_identity = Some([APC_NETWORK, 11]);
     p.objects.install_scene([APC_NETWORK, 11], peer, [].into());
     p.runtime.controlling = !peer;
@@ -164,13 +164,13 @@ fn flash_mine_packet_and_contact() -> Result<()> {
 /// 枪数、间隔、落点与每发固定攻击均出自原始角色入口；观察席被动接收同一路径。
 #[test]
 fn niel_scope_party_and_interrupt() -> Result<()> {
-    niel_party_for_job(BasicJob::Gunner)
+    niel_party_for_job(job::GUNNER)
 }
 
 /// 78 女枪与男枪共用准星，控制席显示与观察席清场也要分别经过女枪的真实入口。
 #[test]
 fn at_spitfire_catalog_niel_party() -> Result<()> {
-    niel_party_for_job(BasicJob::AtGunner)
+    niel_party_for_job(job::AT_GUNNER)
 }
 
 /// 准星可用首帧和第二发的间隔截止帧各按一次，不靠之后反复按键补发。
@@ -178,7 +178,7 @@ fn at_spitfire_catalog_niel_party() -> Result<()> {
 fn niel_first_ready_frame() -> Result<()> {
     use crate::character::input::LogicalKey;
     let a = crate::test_archive()?;
-    for job in [BasicJob::Gunner, BasicJob::AtGunner] {
+    for job in [job::GUNNER, job::AT_GUNNER] {
         let mut p = actor_for_job(&a, job, NIEL, 1, false)?;
         let interval = p.runtime.skills.skills[&NIEL].static_data(2, None);
         frame(&mut p, 1, true)?;
@@ -221,7 +221,7 @@ fn niel_first_ready_frame() -> Result<()> {
 }
 
 /// 经 05h、15h 流转，检查额外输入仍能开枪、只扣一次材料和本机装填显示。
-fn niel_party_for_job(job: BasicJob) -> Result<()> {
+fn niel_party_for_job(job: i32) -> Result<()> {
     let a = crate::test_archive()?;
     let mut host = actor_for_job(&a, job, NIEL, 1, false)?;
     let mut peer = actor_for_job(&a, job, NIEL, 1, true)?;
@@ -365,17 +365,17 @@ fn check_radio(p: &PlayerCharacter, name: &str) -> Result<()> {
 /// 77 通过真实输入、1A 空通知、身体接触、15 第二归属和带延迟的 05 走完一次主动引爆。
 #[test]
 fn c4_attach_hold_and_detonate() -> Result<()> {
-    c4_for_job(BasicJob::Gunner)
+    c4_for_job(job::GUNNER)
 }
 
 /// 女枪的投掷动作和攻击框单独加载，命中光、附着和引爆仍要在两席各走一次。
 #[test]
 fn at_spitfire_c4_attach_hold_and_detonate() -> Result<()> {
-    c4_for_job(BasicJob::AtGunner)
+    c4_for_job(job::AT_GUNNER)
 }
 
 /// 对照男、女弹药专家各自的角色和技能表，检查命中图形与炸弹的独立时钟。
-fn c4_for_job(job: BasicJob) -> Result<()> {
+fn c4_for_job(job: i32) -> Result<()> {
     use crate::{
         character::equipment_effects::{AuraActor, AuraChanges},
         collision::CollisionBox,

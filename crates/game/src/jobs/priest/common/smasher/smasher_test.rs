@@ -3,7 +3,7 @@ use super::*;
 use crate::{
     animation::{AnimationClip, CNRDAnimation},
     character::StateRequest,
-    jobs::{basic::BasicJob, player::PlayerCharacter},
+    jobs::{constants::job, player::PlayerCharacter},
 };
 
 /// 通过角色的原状态接收入口依次进入试探、确认和冲刺，使用原 SKL 的静态列。
@@ -11,7 +11,7 @@ fn dash_actor(controlling: bool) -> Result<PlayerCharacter> {
     let a = crate::test_archive()?;
     let mut p = PlayerCharacter::load_job(
         &a,
-        BasicJob::Priest.native_code(),
+        job::PRIEST as u8,
         [300., 300., 0.],
         0,
         0,

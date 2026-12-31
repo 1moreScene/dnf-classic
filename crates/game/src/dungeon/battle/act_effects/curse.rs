@@ -1,4 +1,5 @@
 //! 5EA150、5E8270。主光环拥有范围表，角色预警和怪物的属性附加分别计时。
+use dnf_pvf::equipment::change_status as stat;
 use super::*;
 use crate::action::Appendage;
 
@@ -206,7 +207,7 @@ impl Battle {
             else {
                 continue;
             };
-            let changes = vec![crate::global::status::CreateChangeStatus(10, true, 300.)];
+            let changes = vec![crate::global::status::CreateChangeStatus(stat::ATTACK_SPEED, true, 300.)];
             let effect = if enter {
                 m.assign_act_hp(super::super::act::restored(m.hp, m.max_hp(), 1, true), now)?;
                 Appendage::Change {

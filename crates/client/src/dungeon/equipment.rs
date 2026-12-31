@@ -149,13 +149,13 @@ impl Materials {
 }
 
 /// 首房中已安装的角色均为同队，来源和目标始终使用网络对象的两段标识。
-fn actor(active: &ActiveCharacter, team: u16) -> Result<AuraActor> {
+fn actor(active: &ActiveCharacter) -> Result<AuraActor> {
     let r = &active.player.runtime;
     Ok(AuraActor {
         identity: r.network_identity.context("missing equipment owner")?,
         position: r.position(),
-        team,
-        excluded: r.hp.dead,
+        team: r.pvp_group.unwrap_or_default(),
+        excluded: !r.live_on_field(),
     })
 }
 
@@ -265,6 +265,12 @@ impl DungeonScene {
         now: i32,
     ) -> Result<()> {
         use dnf_game::action::{Candidate, Key, Kind};
+        // 逐帧更新和消息交付都从房间重取这一刻的席位，不沿用上一次保护或轮换前的队伍。
+        if let Some(pvp) = &self.pvp {
+            for member in std::iter::once(&mut *local).chain(self.others.iter_mut().map(|m| &mut m.active)) {
+                pvp.install_participation(member, now)?;
+            }
+        }
         let timed = local.attack_instances.advance_status(now);
         if IsMyControlObject(&local.player.runtime) && !local.player.runtime.hp.dead {
             local.attack_instances.reserve_guard(|id,amount,duration|self.materials.reserve_status(id,amount,now,duration))?;
@@ -309,14 +315,7 @@ impl DungeonScene {
         // 4954EE 的地下城玩家队伍为 0，与召唤物沿用相同的队伍域。
         let mut actors = members
             .iter()
-            .map(|m| {
-                let mut a = actor(m, 0)?;
-                if let Some(p) = &self.pvp {
-                    a.team = p.team(m.actor_id)?;
-                    a.excluded |= !p.live(m.actor_id);
-                }
-                Ok(a)
-            })
+            .map(|m| actor(m))
             .collect::<Result<Vec<_>>>()?;
         let mut identities: Vec<_> = actors.iter().map(|a| a.identity).collect();
         self.summons.advance_on_map(now, &identities, Some(self.world.collision_map()))?;
@@ -515,7 +514,7 @@ impl DungeonScene {
                         let r = &m.player.runtime;
                         candidate.position = r.position();
                         candidate.hp = Some(r.hp.value);
-                        candidate.alive = !r.hp.dead;
+                        candidate.alive = r.live_on_field();
                     }
                 }
                 Key::Summon(id) => {
@@ -530,8 +529,8 @@ impl DungeonScene {
         let mut bodies = Vec::new();
         for (m, point) in members.iter().zip(&actors) {
             let r = &m.player.runtime;
-            if !r.hp.dead {
-                let damage = if r.hit_enabled && r.damage_box_enabled {
+            if r.live_on_field() {
+                let damage = if r.scene_allows_hit() && r.hit_enabled && r.damage_box_enabled {
                     r.resources
                         .motions
                         .current_frame()
@@ -627,9 +626,7 @@ impl DungeonScene {
             self.combat.battle.deliver_area_changes(members.iter_mut().map(|a| &mut a.player))?;
         }
         // 578320 只扫描活动对象。召唤槽、被动对象和场景触发器都不占玩家席位。
-        let fields = self.combat.battle.has_monster_auras()
-            || members.iter().any(|m| m.player.has_auras())
-            || self.combat.battle.apcs.iter().any(|a| a.player.has_auras());
+        let fields = self.combat.battle.needs_aura_targets(members.iter().map(|m| &m.player));
         if fields || members.iter().any(|m| !m.effects.auras.is_empty()) {
             self.combat.battle.append_aura_actors(&mut actors);
         }

@@ -9,11 +9,13 @@ use anyhow::Result;
 /// 75C370 刷新职业表，75C3BE、75C839 依持械状态分流。78D92A 检查死亡抗拒的 HP 门槛。
 #[test]
 fn skill_status_command_inventory() -> Result<()> {
-    use crate::jobs::basic::BasicJob;
-    const SWORDMAN: u8 = 0;
+    use crate::jobs::{basic::BasicJob, constants::job};
+    /// 角色装载使用的鬼剑士职业号。
+    const SWORDMAN: u8 = job::SWORDMAN as u8;
     const DIE_HARD: u8 = 34;
     const BOXER: u8 = 35;
-    const PRIEST: u8 = BasicJob::Priest.native_code();
+    /// 角色装载使用的圣职者职业号。
+    const PRIEST: u8 = job::PRIEST as u8;
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let a = crate::test_archive()?;
@@ -21,11 +23,11 @@ fn skill_status_command_inventory() -> Result<()> {
     let mut total = 0;
     for (job, label) in [
         (SWORDMAN, "鬼剑士"),
-        (BasicJob::Fighter.native_code(), "格斗家"),
-        (BasicJob::Gunner.native_code(), "男神枪手"),
-        (BasicJob::Mage.native_code(), "魔法师"),
+        (job::FIGHTER as u8, "格斗家"),
+        (job::GUNNER as u8, "男神枪手"),
+        (job::MAGE as u8, "魔法师"),
         (PRIEST, "圣职者"),
-        (BasicJob::AtGunner.native_code(), "女神枪手"),
+        (job::AT_GUNNER as u8, "女神枪手"),
     ] {
         let skills = list.lines().skip(1)
             .filter_map(|row| row.strip_prefix(label)?.strip_prefix('\t')?.split_once('\t'))

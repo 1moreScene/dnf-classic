@@ -1,5 +1,6 @@
 //! 4DEF10 的本机穿戴检查和 45C950 的逐部位抽样。33h 回执前不改动实例耐久。
 use crate::global::object::IsMyControlObject;
+use crate::jobs::constants::job;
 use super::EquipmentBonuses;
 use crate::{
     attack::AttackInfo, character::runtime::CharacterRuntime,
@@ -113,7 +114,7 @@ impl EquipmentBonuses {
             hit.float_parameters[1] as f32,
             hit.float_parameters[2] as f32,
         ];
-        wear.gunner = matches!(self.job, 2 | 5);
+        wear.gunner = job::is_gunner(i32::from(self.job));
         wear.slots = self.wear_slots;
         Ok(())
     }

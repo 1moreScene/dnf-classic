@@ -1,4 +1,6 @@
 //! 根据职业状态和阶段参数选择主体及攻击信息。
+use crate::character::active_status::ActiveStatus;
+use crate::jobs::constants::swordman as skill_id;
 use super::*;
 
 impl Techniques {
@@ -126,23 +128,23 @@ impl Techniques {
                     3
                 };
                 ensure!(phase < self.limit, "locked triple slash");
-                let attack = if self.limit == 3 && phase == 2 {
+                let attack = if self.limit == 3 && phase == TRIPLE_THIRD {
                     7
                 } else {
                     phase + 2
                 };
-                (8, phase as usize + 3, attack as usize)
+                (skill_id::TRIPLE_SLASH, phase as usize + 3, attack as usize)
             }
             State::MomentarySlash => {
                 ensure!(
-                    args.is_empty() || args == [1] && v.unlocked(kind, &[(Katana, 2), (LightSword, 3)]),
+                    args.is_empty() || args == [MOMENTARY_FOLLOW_UP] && v.unlocked(kind, &[(Katana, 2), (LightSword, 3)]),
                     "invalid momentary slash"
                 );
-                (9, 8, 8)
+                (skill_id::MOMENTARY_SLASH, 8, 8)
             }
             State::DashAttackMultiHit => {
                 ensure!(args.is_empty(), "invalid dash attack");
-                (11, 11, 14)
+                (skill_id::DASH_ATTACK_MULTI_HIT, 11, 14)
             }
             State::UpperSlashAfter => {
                 ensure!(
@@ -153,13 +155,13 @@ impl Techniques {
             }
             State::ChargeCrash => {
                 ensure!(
-                    matches!(args, [0 | 1, 0] | [2] | [3, 0..=i32::MAX]),
+                    matches!(args, [charge_crash::DASH | charge_crash::UPPER, 0] | [charge_crash::CHARGE] | [charge_crash::DOWN, 0..=i32::MAX]),
                     "invalid charge crash"
                 );
-                if phase >= 2 {
+                if phase >= charge_crash::CHARGE {
                     ensure!(v.unlocked(kind, &[(GreatSword, 2), (Blunt, 1)]), "locked charge crash");
                 }
-                (68, 43 + phase.min(2) as usize, 42 + phase.min(2) as usize)
+                (skill_id::CHARGE_CRASH, 43 + phase.min(charge_crash::CHARGE) as usize, 42 + phase.min(charge_crash::CHARGE) as usize)
             }
             _ => anyhow::bail!("unsupported swordman action"),
         };
@@ -185,15 +187,15 @@ impl Techniques {
         match state {
             // 794E05..794F4A 反击只取一个朝向参数，命中音沿用当前武器。
             State::HitBack => {
-                crate::global::motion::SetCurrentDirection(if phase == 0 { Direction::Left } else { Direction::Right }, &r.movement, &mut r.resources.facing);
+                crate::global::motion::SetCurrentDirection(if phase == Direction::Left as i32 { Direction::Left } else { Direction::Right }, &r.movement, &mut r.resources.facing);
                 SetCurrentAttackBonusRate(info, v.percent(HIT_BACK, 1) - 100);
                 r.resources.play("SM_HITBACK");
                 r.resources.weapon_attack(0, 2);
             }
             State::TripleSlash => {
                 match args[1] {
-                    0 => crate::global::motion::SetCurrentDirection(Direction::Left, &r.movement, &mut r.resources.facing),
-                    1 => crate::global::motion::SetCurrentDirection(Direction::Right, &r.movement, &mut r.resources.facing),
+                    v if v == Direction::Left as i32 => crate::global::motion::SetCurrentDirection(Direction::Left, &r.movement, &mut r.resources.facing),
+                    v if v == Direction::Right as i32 => crate::global::motion::SetCurrentDirection(Direction::Right, &r.movement, &mut r.resources.facing),
                     _ => {}
                 }
                 let column = if self.limit == 3 {
@@ -201,18 +203,18 @@ impl Techniques {
                 } else {
                     [0, 0, 0, 1, 2][phase as usize]
                 };
-                basic::set_skill_damage(info, v.percent(8, column), v.damage(8, column + 3))?;
-                if phase == 4 {
+                basic::set_skill_damage(info, v.percent(skill_id::TRIPLE_SLASH, column), v.damage(skill_id::TRIPLE_SLASH, column + 3))?;
+                if phase == TRIPLE_FIFTH {
                     SetCurrentAttacknUpForce(
                         info,
                         if kind == LightSword {
-                            v.level(4, 3)
+                            v.level(skill_id::LIGHT_SWORD_MASTERY, 3)
                         } else {
-                            v.level(13, 2)
+                            v.level(skill_id::BLADE_MASTERY, 2)
                         },
                     );
                 }
-                dash = Some([v.fixed(8, 0), v.fixed(8, 1)]);
+                dash = Some([v.fixed(skill_id::TRIPLE_SLASH, 0), v.fixed(skill_id::TRIPLE_SLASH, 1)]);
                 sounds.push(if phase + 1 == self.limit {
                     "SM_TRIPLE3"
                 } else if phase % 2 == 0 {
@@ -225,13 +227,17 @@ impl Techniques {
             State::MomentarySlash => {
                 speed = 0;
                 sounds.push("SM_BAL_READY");
-                SetCurrentAttackBonusRate(info, v.percent(9, 0) - 100);
-                if phase == 1 {
-                    let (skill, first, status) = if kind == Katana { (13, 4, 11) } else { (4, 8, 6) };
+                SetCurrentAttackBonusRate(info, v.percent(skill_id::MOMENTARY_SLASH, 0) - 100);
+                if phase == MOMENTARY_FOLLOW_UP {
+                    let (skill, first, status) = if kind == Katana {
+                        (skill_id::BLADE_MASTERY, 4, ActiveStatus::Bleeding)
+                    } else {
+                        (skill_id::LIGHT_SWORD_MASTERY, 8, ActiveStatus::Lightning)
+                    };
                     SetCurrentAttackBonusRate(info, v.percent(skill, first) - 100);
                     SetCurrentAttackeDamageAct(info, 2);
                     info.active_status[0] = crate::attack::AttackActiveStatus {
-                        status,
+                        status: status as i32,
                         probability: v.level(skill, first + 1) as f32 * 0.1,
                         level: v.level(skill, first + 2),
                         duration: v.level(skill, first + 3),
@@ -240,11 +246,11 @@ impl Techniques {
                 }
             }
             State::DashAttackMultiHit => {
-                basic::set_skill_damage(info, v.percent(11, 0), v.damage(11, 2))?;
-                info.stuck -= v.level(11, 1) as f32 * 0.1;
+                basic::set_skill_damage(info, v.percent(skill_id::DASH_ATTACK_MULTI_HIT, 0), v.damage(skill_id::DASH_ATTACK_MULTI_HIT, 2))?;
+                info.stuck -= v.level(skill_id::DASH_ATTACK_MULTI_HIT, 1) as f32 * 0.1;
                 dash = match r.resources.input_directions[0] {
-                    Direction::Stopped => Some([v.fixed(11, 0), v.fixed(11, 1)]),
-                    d if d == GetDirection(&r.resources) => Some([v.fixed(11, 2), v.fixed(11, 3)]),
+                    Direction::Stopped => Some([v.fixed(skill_id::DASH_ATTACK_MULTI_HIT, 0), v.fixed(skill_id::DASH_ATTACK_MULTI_HIT, 1)]),
+                    d if d == GetDirection(&r.resources) => Some([v.fixed(skill_id::DASH_ATTACK_MULTI_HIT, 2), v.fixed(skill_id::DASH_ATTACK_MULTI_HIT, 3)]),
                     _ => None,
                 };
                 r.resources.weapon_attack(1, 3);
@@ -252,8 +258,8 @@ impl Techniques {
             }
             State::UpperSlashAfter => {
                 sounds.extend(["UPPER_SLASH_02", "SM_UPPERSLASH_ADD"]);
-                SetCurrentAttackBonusRate(info, v.percent(12, 2) - 100);
-                SetCurrentAttacknUpForce(info, v.level(12, 3));
+                SetCurrentAttackBonusRate(info, v.percent(skill_id::SHORT_SWORD_MASTERY, 2) - 100);
+                SetCurrentAttacknUpForce(info, v.level(skill_id::SHORT_SWORD_MASTERY, 3));
                 // 79AE28..79AF09 仅控制端读取横向输入，按上挑静态表决定前移和减速。
                 dash = Some(if !IsMyControlObject(r) {
                     [0, 0]
@@ -269,24 +275,24 @@ impl Techniques {
                 });
             }
             State::ChargeCrash => match phase {
-                0 => {
+                charge_crash::DASH => {
                     sounds.extend(["SM_CHARGE_CRASH", "CCRASH_MOVING"]);
-                    SetCurrentAttackBonusRate(info, v.percent(68, 0) - 100);
-                    dash = Some([v.fixed(68, 0), v.fixed(68, 1)]);
+                    SetCurrentAttackBonusRate(info, v.percent(skill_id::CHARGE_CRASH, 0) - 100);
+                    dash = Some([v.fixed(skill_id::CHARGE_CRASH, 0), v.fixed(skill_id::CHARGE_CRASH, 1)]);
                 }
-                1 => {
+                charge_crash::UPPER => {
                     sounds.push("SM_CHARGE_CRASH_UP");
-                    SetCurrentAttackBonusRate(info, v.percent(68, 1) - 100);
+                    SetCurrentAttackBonusRate(info, v.percent(skill_id::CHARGE_CRASH, 1) - 100);
                 }
-                2 => {
+                charge_crash::CHARGE => {
                     sounds.push("CCRASH_GET");
                     let rate = r.resources.attributes.attack_speed;
-                    self.charge_time = ChargeTime::by_attack_speed(v.fixed(68, 3), rate)?;
+                    self.charge_time = ChargeTime::by_attack_speed(v.fixed(skill_id::CHARGE_CRASH, 3), rate)?;
                     SetCurrentAttackInfo(&mut r.resources, None);
                 }
                 _ => {
                     sounds.extend(["SM_CHARGE_CRASH_DOWN", "JAKYEOL_SWING"]);
-                    let (skill, col) = if kind == GreatSword { (14, 8) } else { (15, 5) };
+                    let (skill, col) = if kind == GreatSword { (skill_id::HEAVY_SWORD_MASTERY, 8) } else { (skill_id::BLUNT_MASTERY, 5) };
                     let lo = v.percent(skill, col);
                     let hi = v.percent(skill, col + 1);
                     let (damage, full) = self.charge_time.resolve(args[1], lo, hi)?;
@@ -357,25 +363,25 @@ impl Techniques {
                 )?;
             }
             State::MomentarySlash => {
-                if phase == 1 {
+                if phase == MOMENTARY_FOLLOW_UP {
                     res.motions.seek_frame(1, res.now_ms)?;
                 }
                 res.sound_at_frame(2, "SM_BAL_SHOT");
                 res.sound_at_frame(2, res.weapon_sound(1));
             }
             State::ChargeCrash => match phase {
-                0 => {
+                charge_crash::DASH => {
                     self.attach(res, fx, "chargecrash/dash", 1, [0; 2])?;
                     self.attach(res, fx, "chargecrash/dustdash", 2, [0; 2])?;
                 }
-                2 => {
+                charge_crash::CHARGE => {
                     res.motions.seek_frame(0, res.now_ms)?;
                     res.motions.set_paused(true, res.now_ms)?;
                     self.attach(res, fx, "chargecrash/charge", 1, [-55, -130])?;
                     let effect = &mut fx.animations[self.layers["chargecrash/charge"]];
                     self.charge_time.prepare_effect(&mut effect.animation, res.now_ms)?;
                 }
-                3 => {
+                charge_crash::DOWN => {
                     // 79A491 先定位下劈帧，79A49E 再解除暂停。
                     res.motions.seek_frame(3, res.now_ms)?;
                     res.motions.set_paused(false, res.now_ms)?;

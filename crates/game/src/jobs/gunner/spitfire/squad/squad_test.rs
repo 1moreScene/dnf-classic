@@ -110,8 +110,7 @@ fn spitfire_squad_cross_shoot() -> Result<()> {
         let mut count = 0;
         // 7116F9 在出手前依据 702FB0 和 S0 定下收招期限。测试角色的武器下标 0 为左轮枪。
         let rate = host
-            .gunner
-            .as_ref()
+            .profession.gunner()
             .unwrap()
             .reload_rate(&host.runtime, &mut host.skill_environment.modifier);
         let start = host

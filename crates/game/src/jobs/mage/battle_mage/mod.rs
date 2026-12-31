@@ -1,4 +1,6 @@
 //! CNMage 转职三。状态 24、25 与鞭挞、落花掌共用分派，按起手参数保留本次动作的所属技能。
+use super::melee::hand_strike;
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{
     CreateAnimation, GetCurrentFrameIndex, GetCustomAni, ProcAnimation, Rewind,
 };
@@ -37,7 +39,7 @@ use std::collections::BTreeSet;
 
 pub(crate) mod chaser;
 pub(super) mod impact;
-mod poke;
+pub(super) mod poke;
 mod spear;
 mod strength;
 pub(in crate::jobs) mod teana;
@@ -58,7 +60,7 @@ pub(in crate::jobs) struct BattleMage {
 }
 
 /// 73954A 使用的碎霸技能号，不能拿共用的 Swing 状态号代替。
-pub(crate) const SWING: i32 = 13;
+pub(crate) use crate::jobs::constants::mage::SWING;
 
 /// 按当前装备修正后的实际等级装入动作，装备切换后仍复查技能资格。
 fn learned(r: &CharacterRuntime, id: i32) -> bool {
@@ -88,17 +90,7 @@ fn layer(
     let index = effects.animations.len();
     let mut animation = CreateAnimation(clip.into(), now)?;
     animation.detach_on_finish = detach_on_finish;
-    effects.animations.push(EffectAnimation {
-        variation: None,
-        ground: false,
-        alpha: None,
-        layer: order,
-        animation,
-        path,
-        attached: false,
-        offset: [0; 2],
-        scale: 1.,
-    });
+    effects.animations.push(EffectAnimation::detached(path, order, animation));
     Ok(index)
 }
 
@@ -134,7 +126,7 @@ impl BattleMage {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if learned(r, 1) && self.attacks.is_none() {
+        if learned(r, skill_id::ENABLE_FINISH_ATTACK) && self.attacks.is_none() {
             let mut attacks = [0; 3];
             for (i, v) in attacks.iter_mut().enumerate() {
                 r.resources.motions.load_extra(a, 9 + i, now)?;
@@ -154,7 +146,7 @@ impl BattleMage {
     /// 只覆盖当前普通攻击入口；第二段的 SUPLEX_CRASH 保留 ATK 自身的命中资料。
     pub(in crate::jobs) fn select(&self, r: &mut CharacterRuntime, entry: &ActionEntryRequest) {
         if entry.state == CharacterState::NormalAttack
-            && learned(r, 1)
+            && learned(r, skill_id::ENABLE_FINISH_ATTACK)
             && !teana::active(r)
             && let Some(&i @ 0..=2) = entry.arguments.first()
             && let Some(a) = self.attacks
@@ -185,21 +177,21 @@ impl BattleMage {
             && basic::request_skill(
                 input,
                 queue,
-                65,
+                skill_id::POKE_THROW,
                 CharacterState::for_job(MageState::PokeThrow),
-                &[0],
+                &[poke::TRY_GRAB],
             )?
         {
             return Ok(true);
         }
         if matches!(c.state, CharacterState::Standing | CharacterState::Running)
-            && input.match_skill(69)?.is_some()
-            && input.use_skill(69, SkillUseOptions::STANDARD)?
+            && input.match_skill(skill_id::DRAGON_SPEAR)?.is_some()
+            && input.use_skill(skill_id::DRAGON_SPEAR, SkillUseOptions::STANDARD)?
         {
             return Ok(AddSetStatePacketActiveObject(
                 queue,
                 CharacterState::for_job(MageState::DragonSpear),
-                vec![0],
+                vec![spear::THRUST],
                 0,
                 true,
             ));
@@ -214,13 +206,13 @@ impl BattleMage {
             )? {
                 return Ok(true);
             }
-            if self.strength.keys.matched(input, 68)? {
+            if self.strength.keys.matched(input, skill_id::STRENGTH_HAND_STRIKE)? {
                 return basic::request_matched_skill(
                     input,
                     queue,
-                    68,
+                    skill_id::STRENGTH_HAND_STRIKE,
                     CharacterState::for_job(MageState::HandStrike),
-                    &[0, 68],
+                    &[hand_strike::PREPARE, skill_id::STRENGTH_HAND_STRIKE],
                 );
             }
         }
@@ -253,7 +245,7 @@ impl BattleMage {
                 self.swung = false;
             }
             Some(MageState::HandStrike)
-                if e.arguments == [0, 68] || self.strength.active() && e.arguments != [0, 14] =>
+                if e.arguments == [hand_strike::PREPARE, skill_id::STRENGTH_HAND_STRIKE] || self.strength.active() && e.arguments != [hand_strike::PREPARE, skill_id::HAND_STRIKE] =>
             {
                 self.strength.enter(r, e, m, fx, world)?
             }
@@ -306,7 +298,7 @@ impl BattleMage {
     }
     /// 技能 68 的准备、等待和松键计时由同一个阶段实例保存。
     pub(in crate::jobs) fn skill_hold(&self, r: &CharacterRuntime) -> Option<SkillHold> {
-        learned(r, 68).then(|| self.strength.hold(r))
+        learned(r, skill_id::STRENGTH_HAND_STRIKE).then(|| self.strength.hold(r))
     }
     /// 已选择的技能占用共享的状态号，禁止向鞭挞或普通落花掌重复分派。
     pub(super) fn exclusive(&self) -> bool {
@@ -352,7 +344,7 @@ impl BattleMage {
     ) -> Result<()> {
         match GetState(&r.action).job::<MageState>() {
             Some(MageState::Thrust) if IsMyControlObject(r) => {
-                for id in [12, 14, SWING] {
+                for id in [skill_id::UPPER_SWING, skill_id::HAND_STRIKE, SWING] {
                     if let Some(s) = r.skills.skills.get_mut(&id) {
                         s.setCommandEnable(true, &mut r.checker)?;
                     }
@@ -361,7 +353,7 @@ impl BattleMage {
             Some(MageState::DragonSpear) => self.spear.contact(target, position),
             Some(MageState::HandStrike) if self.strength.attacking() => {
                 r.resources.play("FLAMES_HIT");
-                if let Some(shake) = r.skills.skills[&68].shake_screen(-1) {
+                if let Some(shake) = r.skills.skills[&skill_id::STRENGTH_HAND_STRIKE].shake_screen(-1) {
                     world.outputs.push((
                         0,
                         r.position(),

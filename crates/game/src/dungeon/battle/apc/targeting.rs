@@ -1,4 +1,5 @@
 //! 547560 过滤候选后用 546650 计算权重，偏好相同时保留先登记的对象。
+use crate::jobs::constants::job;
 use crate::global::object::{getGrowType, getJob};
 use super::*;
 use crate::character::{attributes::CharacterAttributes, grab::Grab};
@@ -67,8 +68,8 @@ impl Target<'_> {
     fn kind(self) -> i32 {
         match self {
             Self::Actor(p) => match getJob(&p.skill_environment) {
-                2 | 5 => 1,
-                3 => i32::from(getGrowType(&p.runtime.attributes) != 3),
+                job::GUNNER | job::AT_GUNNER => 1,
+                job::MAGE => i32::from(getGrowType(&p.runtime.attributes) != job::mage::BATTLE_MAGE),
                 _ => 0,
             },
             Self::Monster(m) => {

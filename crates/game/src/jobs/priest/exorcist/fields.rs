@@ -1,4 +1,5 @@
 //! 76620C、778749 从当前职业技能和装备修正构造场地物件参数，15h 只消费一次施放许可。
+use crate::jobs::constants::priest as skill_id;
 use crate::{
     action::Key,
     character::{
@@ -54,7 +55,7 @@ impl PriestFields {
         let mut bytes = Vec::new();
         let word = |out: &mut Vec<u8>, v: i32| out.extend((v as u16).to_le_bytes());
         let (index, parameter, direction) = match skill {
-            39 => {
+            skill_id::OPPRESSION_TALISMAN => {
                 word(&mut bytes, GetIntData(s, 1, Some(m)));
                 bytes.extend(GetLevelData(s, 4, s.level, Some(m)).to_le_bytes());
                 for c in 1..=3 {
@@ -69,7 +70,7 @@ impl PriestFields {
                     ObjectDirection::Neutral,
                 )
             }
-            40 => {
+            skill_id::THUNDERBOLT_TALISMAN => {
                 word(&mut bytes, GetIntData(s, 1, Some(m)));
                 bytes.extend(GetLevelData(s, 3, s.level, Some(m)).to_le_bytes());
                 for c in 2..=3 {
@@ -82,7 +83,7 @@ impl PriestFields {
                 bytes.push(GetLevelData(s, 2, s.level, Some(m)) as u8);
                 (THUNDER, GetLevelData(s, 0, s.level, Some(m)), right.into())
             }
-            69 => {
+            skill_id::HYUNMOO => {
                 for c in 1..=5 {
                     word(&mut bytes, GetIntData(s, c, Some(m)));
                 }
@@ -106,7 +107,7 @@ impl PriestFields {
                     ObjectDirection::Neutral,
                 )
             }
-            70 => {
+            skill_id::BAEKHO_SKILL => {
                 for c in 2..=5 {
                     word(&mut bytes, GetIntData(s, c, Some(m)));
                 }
@@ -148,7 +149,8 @@ impl PriestFields {
 
     /// 771CDF 的第二段进入即允许接收 15h，动画第二帧晚到不能再授予第二次创建许可。
     pub(crate) fn expect_talisman(&mut self, r: &CharacterRuntime, skill: i32) {
-        self.expected = (!IsMyControlObject(r) && matches!(skill, 39 | 40)).then_some(skill);
+        self.expected = (!IsMyControlObject(r) && matches!(skill, skill_id::OPPRESSION_TALISMAN
+            | skill_id::THUNDERBOLT_TALISMAN)).then_some(skill);
     }
 
     /// 施放者在出手点请求创建，式神在双方同一个 [1] 施法状态提交。
@@ -160,7 +162,7 @@ impl PriestFields {
         skill: i32,
     ) -> Result<()> {
         if !IsMyControlObject(r) {
-            if matches!(skill, 69 | 70) {
+            if matches!(skill, skill_id::HYUNMOO | skill_id::BAEKHO_SKILL) {
                 self.expected = Some(skill);
             }
             return Ok(());

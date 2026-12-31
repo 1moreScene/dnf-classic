@@ -23,10 +23,10 @@ impl PassiveObject {
         let [x, y, z] = self.motion.spawn.position.map(round_coordinate);
         let (position, amount, data) = match (slot, self.received_state?) {
             // 6641EB 写了两倍持续时间，66421E…664224 传给 +2CC 的长度和指针却都是零。
-            (0, 2) => ([x, y, z], s.damage[1], Vec::new()),
+            (0, EMP_FALLING) => ([x, y, z], s.damage[1], Vec::new()),
             // 663910 本机先收到状态 3 才发 22280。665427 在请求状态 5 之前已发 22281。
-            (1, 3) => ([x, y, 0], s.damage[3], Vec::new()),
-            (2, 4 | 5) if self.remote || self.received_state == Some(5) => (
+            (1, EMP_FIELD) => ([x, y, 0], s.damage[3], Vec::new()),
+            (2, EMP_DISCHARGE | EMP_END) if self.remote || self.received_state == Some(EMP_END) => (
                 [x, y, 0],
                 s.damage[2],
                 [x as f32, y as f32, 104.]
@@ -151,9 +151,9 @@ impl ObjectWorld {
             head.owner = Some(parent_id);
         }
         if matches!(child.definition.class, Class::CNEmpBombSub(_)) {
-            parent.publish_action_requests(out, Some(3))?;
+            parent.publish_action_requests(out, Some(EMP_FIELD))?;
         } else if matches!(child.definition.class, Class::CNEmpBombExp(_)) {
-            parent.publish_action_requests(out, Some(4))?;
+            parent.publish_action_requests(out, Some(EMP_DISCHARGE))?;
         } else if matches!(child.definition.class, Class::CNEmpLightningHit(_)) {
             parent
                 .additional
@@ -232,8 +232,8 @@ impl ObjectWorld {
                 continue;
             }
             let slot = match o.received_state {
-                Some(3) => 1,
-                Some(5) => 2,
+                Some(EMP_FIELD) => 1,
+                Some(EMP_END) => 2,
                 _ => continue,
             };
             if let Some(child) = o.emp_child(slot) {

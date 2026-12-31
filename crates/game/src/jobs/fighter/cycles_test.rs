@@ -39,7 +39,7 @@ fn noirpera_fighter_whirl_native_cycles() -> Result<()> {
             let r = &mut p.runtime;
             r.resources.now_ms = base.wrapping_add(sample["now"].as_i64().unwrap() as i32);
             r.resources.motions.hit_history.objects.insert(99);
-            p.fighter.as_mut().unwrap().advance_periodic(
+            p.profession.fighter_mut().unwrap().advance_periodic(
                 r,
                 &mut p.effects,
                 crate::character::actions::CommonCommandMatches {

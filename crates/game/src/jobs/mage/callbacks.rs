@@ -1,4 +1,5 @@
 //! 魔法师读条和出手共用同一 Caster，药剂在普通法术分派之前接收。
+use crate::jobs::constants::mage as skill_id;
 use super::native::Mage;
 use crate::{
     character::{
@@ -58,16 +59,10 @@ impl Mage {
     }
 
     /// 职业施法先校验连续阶段和技能身份，物品投掷的首段及出手留给公共分派。
-    pub(in crate::jobs) fn validate_state(
-        &self,
-        r: &CharacterRuntime,
-        request: &StateRequest,
-        modifier: &SkillModifierChain,
-    ) -> Result<Option<Casting>> {
-        if request.state == crate::character::state::CharacterState::Casting {
-            return super::caster::Caster::validate_cast(r, &request.arguments, modifier).map(Some);
-        }
-        Ok(None)
+    pub(in crate::jobs) fn resolve_cast(
+        &self, r: &CharacterRuntime, args: &[i32], modifier: &SkillModifierChain,
+    ) -> Result<Casting> {
+        super::caster::Caster::validate_cast(r, args, modifier)
     }
 
     /// 先读取受击替身资格，再让扫把在公共按键匹配前检查飞行、空中连击与掉头。
@@ -116,14 +111,14 @@ impl Mage {
         let id = skill.index;
         if self.devices.accepts(id)
             || self.broom.accepts_press(id)
-            || id == 66 && self.pierce.accepting_presses()
+            || id == skill_id::RANDOM_PIERCE_STRIKE && self.pierce.accepting_presses()
         {
             return SkillShortcut::InputOnly;
         }
-        if id == 37 && r.common_skills.active(id) {
+        if id == skill_id::SHIELD && r.common_skills.active(id) {
             return SkillShortcut::Use(SkillUseOptions::NO_COST);
         }
-        if id == 10 && !self.chaser.can_press()
+        if id == skill_id::CHASERS_EXPLOSION_SKILL && !self.chaser.can_press()
             || id == teana::TEANA
                 && !matches!(
                     teana::missing_chasers(skill, &mut env.modifier, &self.chaser),
@@ -143,8 +138,8 @@ impl Mage {
         modifier: &mut SkillModifierChain,
     ) -> Option<SkillHold> {
         match id {
-            14 => self.melee.skill_hold(r),
-            68 => self.battle.skill_hold(r),
+            skill_id::HAND_STRIKE => self.melee.skill_hold(r),
+            skill_id::STRENGTH_HAND_STRIKE => self.battle.skill_hold(r),
             _ => self.caster.skill_hold(r, id, modifier),
         }
     }
@@ -161,15 +156,15 @@ impl Mage {
         world: &mut ObjectWorld,
     ) -> Result<()> {
         let (cast, fraction) = self.caster.enter(r, entry, resolved, modifier, fx)?;
-        if matches!(cast.skill, 43 | 99 | 101) {
+        if matches!(cast.skill, skill_id::PROVOCATION_DOLL | skill_id::ACID_CLOUD_SKILL | skill_id::LAVA_POTION) {
             self.spells.potions.enter(r, cast, arguments, fx)?;
         }
-        if matches!(cast.skill, 49 | 50 | 81) {
+        if matches!(cast.skill, skill_id::SACRIFICE_SPIRIT | skill_id::TARGET_IT | skill_id::SUMMON_MONSTER_RECKLESS) {
             self.support.cast(r, cast, modifier, fx, world)?;
-        } else if matches!(cast.skill, 26 | 31 | 58) {
+        } else if matches!(cast.skill, skill_id::VOID_SKILL | skill_id::SUN_BURST | skill_id::BLACK_HOLE) {
             self.dark
                 .cast(r, cast, fraction, arguments, modifier, fx, world)?;
-        } else if matches!(cast.skill, 55 | 56 | 59) {
+        } else if matches!(cast.skill, skill_id::THUNDER_STRIKE | skill_id::WALL_OF_ICE | skill_id::ICE_FIELD) {
             self.storm.cast(
                 r,
                 cast,
@@ -180,13 +175,13 @@ impl Mage {
                 world,
                 &self.spells,
             )?;
-        } else if cast.skill == 74 {
+        } else if cast.skill == skill_id::ELEMENTAL_SHOWER {
             self.awakening
                 .cast(r, cast, fraction, arguments, modifier, fx, world)?;
-        } else if cast.skill == 104 {
+        } else if cast.skill == skill_id::MEGA_DRILL {
             self.devices
                 .drill_cast(r, cast, arguments, modifier, world)?;
-        } else if matches!(cast.skill, 28 | 41 | 97) {
+        } else if matches!(cast.skill, skill_id::DISPEL | skill_id::MP_REGEN_RATE_UP | skill_id::CANDY_SKILL) {
             self.buffs.cast(r, modifier, cast, arguments, fx, world)?;
         } else if cast.skill == super::MAGIC_MISSILE {
             self.missile.entered(r, cast, modifier, fx, world, fraction)?;
@@ -273,7 +268,7 @@ impl Mage {
         world: &mut ObjectWorld,
         p: dnf_protocol::peer::SkillEffectPacket<2>,
     ) -> Result<bool> {
-        if matches!(i32::from(p.skill), super::witch::broom::BROOM_SKILL | 98) {
+        if matches!(i32::from(p.skill), super::witch::broom::BROOM_SKILL | skill_id::BROOM_SPIN) {
             return self.broom.receive(r, weapon, m, fx, world, p);
         }
         self.pierce.receive(r, p, m)

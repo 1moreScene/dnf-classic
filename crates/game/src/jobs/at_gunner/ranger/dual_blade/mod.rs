@@ -1,7 +1,9 @@
 //! 713C80…715DB5 的双枪极舞刃。角色附加对象、动作阶段、定点子弹分别拥有寿命与命中表。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::gunner as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
-    CreateAnimation, GetCurrentAnimation, GetDelaySum, ProcAnimation, Rewind,
+    GetCurrentAnimation, GetDelaySum, ProcAnimation, Rewind,
 };
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::effects::flashScreen;
@@ -11,7 +13,6 @@ use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::GunnerState as G;
 use crate::passive_object::{TWIN_BLADE, TWIN_TRACE, TWIN_GUN, TWIN_DASH_GUN, TWIN_JUMP_GUN};
 use crate::{
-    animation::AnimationClip,
     character::{
         StateRequest, StateRequestQueue,
         action_effects::{FlashScreen, FrameAfterimageParameters},
@@ -42,7 +43,7 @@ use G::{
 };
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::peer::{SkillEffectPacket, StationaryObjectPacket};
-use dnf_pvf::{Archive, ani::Animation, sd::Document};
+use dnf_pvf::{Archive, sd::Document};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
@@ -51,7 +52,17 @@ mod advance;
 mod control;
 mod objects;
 pub(in crate::jobs) use control::handles;
-pub(in crate::jobs) const ID: i32 = 100;
+pub(in crate::jobs) use crate::jobs::constants::at_gunner::TWIN_GUN_BLADE as ID;
+/// 状态 46、49、52、53 以首项选择动作，短刀最多四段；55 单独解释终结连射。
+const OPENING: i32 = 0;
+const FOLLOW_UP: i32 = 1;
+const KNIFE_MULTI_HIT: i32 = 2;
+const KNIFE_FINAL: i32 = 3;
+const FINISH_START: i32 = 0;
+const FINISH_RAPID: i32 = 1;
+const FINISH_RAPID_LAST: i32 = 2;
+const FINISH_FINAL: i32 = 3;
+
 const ROOT: &str = "character/gunner/effect/animation/attwingunblade/";
 const KNIFE_LAYERS: [usize; 4] = [5, 5, 3, 3]; // DD4D7C
 const GUN_POSES: [&str; 9] = [
@@ -111,9 +122,9 @@ pub(in crate::jobs) fn cooldown(r: &Runtime, m: &mut SkillModifierChain, id: i32
         return None;
     }
     let col = match id {
-        3 => 2,
-        6 => 3,
-        7 => 4,
+        skill_id::WINDMILL => 2,
+        skill_id::PUNISHER => 3,
+        skill_id::FAST_KNEE => 4,
         _ => return None,
     };
     Some(crate::global::skill::GetIntData(GetSkill(&r.skills, ID)?, col, Some(m)))
@@ -171,21 +182,9 @@ impl TwinGunblade {
         let mut slots = BTreeMap::new();
         for key in names {
             let path = format!("{ROOT}{key}.ani");
-            let clip = Arc::new(AnimationClip::from_animation(&Animation::parse(
-                &a.read(&path)?,
-            )?)?);
+            let effect = EffectAnimation::load(a, path, 1, now)?;
             slots.insert(key, e.animations.len());
-            e.animations.push(EffectAnimation {
-                path,
-                animation: CreateAnimation(clip, now)?,
-                attached: false,
-                offset: [0; 2],
-                layer: 1,
-                alpha: None,
-                variation: None,
-                scale: 1.,
-                ground: false,
-            });
+            e.animations.push(effect);
         }
         // 7157DD…7158DF 四组不同相位的时钟，1 与 2 共用位置，3 另行取样。只共享只读帧。
         let rapid_slots = std::array::from_fn(|group| {
@@ -235,7 +234,7 @@ impl TwinGunblade {
             rapid_slots,
             definitions,
             keys: Default::default(),
-            phase: 0,
+            phase: OPENING,
             event: 0,
             pose: 0,
             hand: false,
@@ -431,7 +430,7 @@ impl TwinGunblade {
             .SetStaticSpeedInfo([RateSource::JumpAttack as i32, RateSource::JumpAttack as i32], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         let value = |name: &str| self.sd.int(&format!("tb {name}"));
         match g {
-            TwinGun if self.phase == 0 => self.moving_gun(r, m)?,
+            TwinGun if self.phase == OPENING => self.moving_gun(r, m)?,
             TwinDashKnife | TwinDashGun => {
                 let name = if g == TwinDashKnife {
                     "dash attack knife"
@@ -494,7 +493,7 @@ impl TwinGunblade {
                 SetZVelocity(&mut r.physics, value("jump attack gun z velocity")? as f32)?;
             }
             TwinSomersault => {
-                let (v, gravity) = if self.phase == 0 {
+                let (v, gravity) = if self.phase == OPENING {
                     (0, 0)
                 } else {
                     (
@@ -531,22 +530,22 @@ impl TwinGunblade {
     ) -> Result<()> {
         let g = entry.state.job::<G>().context("invalid gunner state")?;
         let args = &entry.arguments;
-        self.phase = args.first().copied().unwrap_or(0);
+        self.phase = args.first().copied().unwrap_or(OPENING);
         let n = self.phase as usize;
         let (motion, attack) = match g {
             TwinStart => (66, None),
             TwinKnife => (68 + n, Some((10 + n, 8 + self.phase))),
             TwinDashKnife => (72, Some((15, 7))),
             TwinJumpKnife => (73, Some((16, 19))),
-            TwinGun => (if n == 0 { 74 } else { 83 }, None),
+            TwinGun => (if self.phase == OPENING { 74 } else { 83 }, None),
             TwinDashGun => (84, None),
             TwinJumpGun => (85, None),
-            TwinSomersault => (86 + n, (n == 1).then_some((17, 3))),
+            TwinSomersault => (86 + n, (self.phase == FOLLOW_UP).then_some((17, 3))),
             TwinThrow => (88 + n, Some((18 + n, 4 + self.phase))),
             TwinHawk => (90, None),
             TwinFinish => (
                 [91, 92, 92, 93][n],
-                Some(if n == 3 { (21, 18) } else { (20, 17) }),
+                Some(if self.phase == FINISH_FINAL { (21, 18) } else { (20, 17) }),
             ),
             _ => anyhow::bail!("unexpected TwinGunblade action"),
         };
@@ -560,7 +559,7 @@ impl TwinGunblade {
         let skill = GetSkill(&r.skills, ID).context("missing TwinGunblade")?;
         match g {
             TwinStart => {
-                let changes = [10, 11, 27]
+                let changes = [stat::ATTACK_SPEED, stat::MOVE_SPEED, stat::STUCK_RESISTANCE]
                     .into_iter()
                     .enumerate()
                     .map(|(i, kind)| crate::global::status::CreateChangeStatus(
@@ -586,7 +585,7 @@ impl TwinGunblade {
             )?,
             TwinDashKnife => self.layers(r, e, "dashattackknife", &[1, 2])?,
             TwinJumpKnife => self.layers(r, e, "jumpattackknife", &[1, -1, 2])?,
-            TwinGun if n == 0 => {
+            TwinGun if self.phase == OPENING => {
                 self.shots = 0;
                 self.fired = None;
                 self.notify = false;
@@ -610,9 +609,9 @@ impl TwinGunblade {
                     self.shot(r, w, m, TWIN_JUMP_GUN as u16, 16, p, false)?;
                 }
             }
-            TwinSomersault if n == 1 => self.layers(r, e, "sumersault", &[-1, 1, 2, 3])?,
+            TwinSomersault if self.phase == FOLLOW_UP => self.layers(r, e, "sumersault", &[-1, 1, 2, 3])?,
             TwinThrow => {
-                if n == 0 {
+                if self.phase == OPENING {
                     self.layers(r, e, "throwgun1-", &[1, -1, 2])?;
                     e.animations[self.slots["throwgun1-3"]].offset = [20, -104];
                 } else {
@@ -622,8 +621,8 @@ impl TwinGunblade {
                 }
             }
             TwinHawk => self.layers(r, e, "gunhawk", &[1, -1, 2])?,
-            TwinFinish => match n {
-                0 => {
+            TwinFinish => match self.phase {
+                FINISH_START => {
                     self.presses.reset(r.resources.now_ms);
                     self.rapid = 0;
                     e.frame_afterimages = Some(crate::global::animation::SetParameterOcularSpectrum(FrameAfterimageParameters {
@@ -634,7 +633,7 @@ impl TwinGunblade {
                     }));
                     self.layers(r, e, "finishstart", &[1, 2])?;
                 }
-                1 | 2 => {
+                FINISH_RAPID | FINISH_RAPID_LAST => {
                     self.rapid += 1;
                     let count = GetIntData(skill, 16, Some(m));
                     ensure!(count > 0, "invalid TwinGunblade hit count");
@@ -644,10 +643,10 @@ impl TwinGunblade {
                     self.timer
                         .setParameter(GetDelaySum(clock) / count, count - 1, true, false);
                     self.timer.resetInstant(0);
-                    if n == 1 {
+                    if self.phase == FINISH_RAPID {
                         self.start_rapid_layers(e, r.resources.now_ms)?;
                     }
-                    let slots: &[(usize, i32)] = if n == 1 {
+                    let slots: &[(usize, i32)] = if self.phase == FINISH_RAPID {
                         &[(1, 1), (2, 2), (3, 2)]
                     } else {
                         &[(5, -1), (4, 1), (2, 2), (3, 2)]

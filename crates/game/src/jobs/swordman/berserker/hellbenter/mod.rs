@@ -1,4 +1,6 @@
 //! 77CF60、5C6660、781F20、79B184、78BE6B。魔狱血刹从施法到血气之刃。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
 use crate::global::attack::SetCurrentAttackPower;
@@ -27,11 +29,11 @@ fn interpolate(a: i32, b: i32, m: &SkillMeter) -> i32 {
 /// 781F80 按整数蓄血量重算两项速度，不在上一次速度上累加。
 pub(super) fn speeds(m: &mut SkillMeter, v: &mut Values<'_>) {
     m.changes.clear();
-    for (kind, col) in [(10, 6), (11, 8)] {
+    for (kind, col) in [(stat::ATTACK_SPEED, 6), (stat::MOVE_SPEED, 8)] {
         m.changes.push(crate::global::status::CreateChangeStatus(
             kind,
             false,
-            interpolate(v.damage(85, col), v.damage(85, col + 1), m) as f32,
+            interpolate(v.damage(skill_id::HELLBENTER, col), v.damage(skill_id::HELLBENTER, col + 1), m) as f32,
         ));
     }
 }
@@ -45,10 +47,10 @@ impl Hellbenter {
         v: &mut Values<'_>,
     ) -> Result<()> {
         let mut m = SkillMeter {
-            skill: 85,
+            skill: skill_id::HELLBENTER,
             start: now,
-            duration: v.fixed(85, 2),
-            limit: v.fixed(85, 3),
+            duration: v.fixed(skill_id::HELLBENTER, 2),
+            limit: v.fixed(skill_id::HELLBENTER, 3),
             amount: 0,
             fraction: 0.,
             changes: Vec::new(),
@@ -82,7 +84,7 @@ impl Hellbenter {
             .common_skills
             .meter
             .as_mut()
-            .filter(|m| m.skill == 85 && m.amount < m.limit)
+            .filter(|m| m.skill == skill_id::HELLBENTER && m.amount < m.limit)
         else {
             return;
         };
@@ -90,7 +92,7 @@ impl Hellbenter {
             skills: &r.skills,
             modifier,
         };
-        if v.rank(85) <= 0 {
+        if v.rank(skill_id::HELLBENTER) <= 0 {
             return;
         }
         let col = match kind {
@@ -101,7 +103,7 @@ impl Hellbenter {
             TargetKind::Hell => 8,
             TargetKind::HumanArmor => 9,
         };
-        m.fraction += v.fixed(85, col) as f32 * 0.01;
+        m.fraction += v.fixed(skill_id::HELLBENTER, col) as f32 * 0.01;
         let whole = m.fraction as i32;
         m.fraction -= whole as f32;
         if whole < 1 {
@@ -115,7 +117,7 @@ impl Hellbenter {
             if let Some(identity) = r.network_identity {
                 balls.coordinates.push(SkillEffectPacket {
                     identity,
-                    skill: 85,
+                    skill: skill_id::HELLBENTER as u8,
                     data,
                 });
             }
@@ -134,7 +136,7 @@ impl Hellbenter {
         if IsMyControlObject(r)
             || r.hp.dead
             || r.network_identity != Some(p.identity)
-            || p.skill != 85
+            || p.skill != skill_id::HELLBENTER as u8
             || self.finish.is_some()
         {
             return false;
@@ -143,7 +145,7 @@ impl Hellbenter {
             .common_skills
             .meter
             .as_mut()
-            .filter(|m| m.skill == 85 && m.amount < m.limit)
+            .filter(|m| m.skill == skill_id::HELLBENTER && m.amount < m.limit)
         else {
             return false;
         };
@@ -151,7 +153,7 @@ impl Hellbenter {
             skills: &r.skills,
             modifier,
         };
-        if v.rank(85) <= 0 || m.amount + balls.pending() >= m.limit {
+        if v.rank(skill_id::HELLBENTER) <= 0 || m.amount + balls.pending() >= m.limit {
             return false;
         }
         balls.charge(r.resources.now_ms, blood_ball::position(&p.data));
@@ -169,7 +171,7 @@ impl Techniques {
         request: &StateRequest,
     ) -> Result<()> {
         ensure!(
-            self.loaded.contains(&85) && request.arguments.is_empty() && !r.hp.dead,
+            self.loaded.contains(&skill_id::HELLBENTER) && request.arguments.is_empty() && !r.hp.dead,
             "invalid hellbenter finish"
         );
         let mut v = Values {
@@ -180,23 +182,23 @@ impl Techniques {
             .common_skills
             .meter
             .as_ref()
-            .filter(|m| m.skill == 85 && v.rank(85) > 0)
+            .filter(|m| m.skill == skill_id::HELLBENTER && v.rank(skill_id::HELLBENTER) > 0)
             .context("missing hellbenter")?;
-        let mut power = |col| interpolate(v.damage(85, col), v.damage(85, col + 1), m);
+        let mut power = |col| interpolate(v.damage(skill_id::HELLBENTER, col), v.damage(skill_id::HELLBENTER, col + 1), m);
         let (blade, repeat, last) = (power(0), power(2), power(4));
-        let size = interpolate(v.fixed(85, 13), v.fixed(85, 14), m);
+        let size = interpolate(v.fixed(skill_id::HELLBENTER, 13), v.fixed(skill_id::HELLBENTER, 14), m);
         let mut data = [0; 12];
         data[..4].copy_from_slice(&last.to_le_bytes());
-        data[4..8].copy_from_slice(&v.fixed(85, 15).to_le_bytes());
-        data[8] = v.fixed(85, 16).try_into()?;
+        data[4..8].copy_from_slice(&v.fixed(skill_id::HELLBENTER, 15).to_le_bytes());
+        data[8] = v.fixed(skill_id::HELLBENTER, 16).try_into()?;
         data[9] = size.try_into()?;
-        data[10..].copy_from_slice(&u16::try_from(v.fixed(85, 17) / 2 * size / 100)?.to_le_bytes());
+        data[10..].copy_from_slice(&u16::try_from(v.fixed(skill_id::HELLBENTER, 17) / 2 * size / 100)?.to_le_bytes());
         basic::begin_motion(r, 74, self.attacks[&61])?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
             .SetStaticSpeedInfo([RateSource::JumpAttack as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [Direction::Stopped; 2])?;
-        r.action.current_attack_skill = 85;
+        r.action.current_attack_skill = skill_id::HELLBENTER;
         SetCurrentAttackPower(&mut r.resources.motions.attack, blade as f32);
         basic::finish_motion(
             r,
@@ -331,7 +333,7 @@ impl Hellbenter {
             .common_skills
             .meter
             .as_ref()
-            .filter(|m| m.skill == 85 && m.amount < m.limit)
+            .filter(|m| m.skill == skill_id::HELLBENTER && m.amount < m.limit)
         else {
             return;
         };
@@ -347,12 +349,12 @@ impl Hellbenter {
             skills: &r.skills,
             modifier,
         };
-        if v.rank(85) == 0 {
+        if v.rank(skill_id::HELLBENTER) == 0 {
             return;
         }
-        let interval = v.fixed(85, 10);
-        let radius = v.fixed(85, 11);
-        let maximum = v.fixed(85, 12);
+        let interval = v.fixed(skill_id::HELLBENTER, 10);
+        let radius = v.fixed(skill_id::HELLBENTER, 11);
+        let maximum = v.fixed(skill_id::HELLBENTER, 12);
         let mut seen = BTreeSet::new();
         for (id, pos) in targets {
             seen.insert(id);
@@ -389,7 +391,7 @@ impl Hellbenter {
             if let Some(identity) = r.network_identity {
                 balls.coordinates.push(SkillEffectPacket {
                     identity,
-                    skill: 85,
+                    skill: skill_id::HELLBENTER as u8,
                     data,
                 });
             }
@@ -412,7 +414,7 @@ fn pulse(a: i32, b: i32, t: i32, half: i32) -> i32 {
 impl Techniques {
     /// 5C73C0、5C6ED0 在角色身后绘制蓄血剑，状态 46 由终结动作自身接管。
     pub(crate) fn draw_hell(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
-        let Some(m) = r.common_skills.meter.as_ref().filter(|m| m.skill == 85) else {
+        let Some(m) = r.common_skills.meter.as_ref().filter(|m| m.skill == skill_id::HELLBENTER) else {
             return Ok(());
         };
         if self.hell.finish.is_some() || r.hp.dead {
@@ -528,7 +530,7 @@ impl Techniques {
 impl Hellbenter {
     /// 77EAF0 终结动作以及死亡期间不再计入吸收者。
     pub(in crate::jobs) fn absorbing_blood(r: &CharacterRuntime) -> bool {
-        !r.hp.dead && r.common_skills.meter.as_ref().is_some_and(|m| m.skill == 85)
+        !r.hp.dead && r.common_skills.meter.as_ref().is_some_and(|m| m.skill == skill_id::HELLBENTER)
             && GetState(&r.action).job::<State>() != Some(State::HellbenterFinish)
     }
 }
@@ -538,7 +540,7 @@ impl Techniques {
     pub(in crate::jobs) fn receive_absorption(
         &mut self,r:&mut CharacterRuntime,modifier:&mut SkillModifierChain,p:SkillEffectPacket<6>,
     ) -> bool {
-        if p.skill == 87 { return self.balls.receive_soul(r,p); }
+        if p.skill == skill_id::BLACHE as u8 { return self.balls.receive_soul(r,p); }
         self.hell.receive(r,modifier,p,&mut self.balls)
     }
 }

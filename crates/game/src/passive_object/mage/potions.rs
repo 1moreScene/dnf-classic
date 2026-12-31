@@ -1,4 +1,12 @@
 //! CNAcidCloud、CNAcidCloudThunder、CNLavaPotionPassive 和 CNLavaPotionThrowPassive。
+
+const LAVA_START: u8 = 0;
+const LAVA_APPEAR: u8 = 1;
+const LAVA_ACTIVE: u8 = 2;
+const LAVA_DISAPPEAR: u8 = 3;
+
+use crate::jobs::constants::mage as skill_id;
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::skill::{GetIntData, GetSkill, GetSkillLevel};
@@ -127,17 +135,17 @@ fn loss(kind: i32, value: i32) -> ChangeStatus {
 
 /// 69C108…69C3E4 落地回查技能和亲和。原生命中频率、伤害和三列范围附加不随投掷器档位重新抽签。
 fn lava_data(src: &mut SkillSource<'_>, grade: u8) -> Result<Vec<u8>> {
-    let s = GetSkill(src.skills, 101).context("missing lava source")?;
-    let extra = if GetSkillLevel(src.skills, 88) > 0 {
-        src.level(88, 6)
+    let s = GetSkill(src.skills, crate::jobs::constants::mage::LAVA_POTION).context("missing lava source")?;
+    let extra = if GetSkillLevel(src.skills, crate::jobs::constants::mage::FRIENDLY_JOL) > 0 {
+        src.level(skill_id::FRIENDLY_JOL, 6)
     } else {
         0
     };
     let mut bytes = Vec::new();
     for v in [
-        src.level(101, 0).wrapping_add(extra),
+        src.level(skill_id::LAVA_POTION, 0).wrapping_add(extra),
         GetIntData(s, 7, Some(src.modifier)),
-        src.level(101, 1),
+        src.level(skill_id::LAVA_POTION, 1),
     ] {
         bytes.extend((v as u16).to_le_bytes());
     }
@@ -145,18 +153,18 @@ fn lava_data(src: &mut SkillSource<'_>, grade: u8) -> Result<Vec<u8>> {
     let size = if grade == 1 {
         GetIntData(s, 8, Some(src.modifier))
     } else {
-        src.level(101, 3)
+        src.level(skill_id::LAVA_POTION, 3)
     };
     bytes.extend((size as u16).to_le_bytes());
     if grade == 2 {
-        bytes.extend((src.level(101, 4) as f32 * 0.1_f32).to_le_bytes());
-        bytes.extend((src.level(101, 5) as f32).to_le_bytes());
+        bytes.extend((src.level(skill_id::LAVA_POTION, 4) as f32 * 0.1_f32).to_le_bytes());
+        bytes.extend((src.level(skill_id::LAVA_POTION, 5) as f32).to_le_bytes());
         for n in 6..=10 {
-            bytes.extend((src.level(101, n) as u16).to_le_bytes());
+            bytes.extend((src.level(skill_id::LAVA_POTION, n) as u16).to_le_bytes());
         }
     }
     for n in 11..=13 {
-        bytes.extend((src.level(101, n) as u16).to_le_bytes());
+        bytes.extend((src.level(skill_id::LAVA_POTION, n) as u16).to_le_bytes());
     }
     Ok(bytes)
 }
@@ -252,9 +260,9 @@ impl PassiveObject {
                     }
                 }
                 let changes = [
-                    loss(11, r.u16()?.into()),
-                    loss(8, r.u16()?.into()),
-                    loss(20, r.u16()?.into()),
+                    loss(stat::MOVE_SPEED, r.u16()?.into()),
+                    loss(stat::JUMP_POWER, r.u16()?.into()),
+                    loss(stat::FIRE_RESISTANCE, r.u16()?.into()),
                 ];
                 let aura = CNRDAuraModule::new(
                     ItemAura {
@@ -270,7 +278,7 @@ impl PassiveObject {
                     layer.scale = scale;
                 }
                 Potion::Lava {
-                    phase: 0,
+                    phase: LAVA_START,
                     duration,
                     timer,
                     scale,
@@ -298,7 +306,11 @@ impl PassiveObject {
         // 68748C → 578FA4 查 FD63D8[A6]，同类别上限为三。
         Some((
             *duration,
-            vec![loss(4, *a), loss(5, *b), loss(21, *c)],
+            vec![
+                loss(stat::PHYSICAL_ATTACK, *a),
+                loss(stat::PHYSICAL_DEFENSE, *b),
+                loss(stat::WATER_RESISTANCE, *c),
+            ],
             (0xa6, 3),
         ))
     }
@@ -329,7 +341,7 @@ impl PassiveObject {
             excluded: false,
         };
         let Some(Potion::Lava {
-            phase: 2,
+            phase: LAVA_ACTIVE,
             aura,
             changes,
             ..
@@ -568,33 +580,33 @@ impl PassiveObject {
                 timer,
                 ..
             } => match *phase {
-                0 | 1 => {
-                    if *phase == 0
+                LAVA_START | LAVA_APPEAR => {
+                    if *phase == LAVA_START
                         && self
                             .animation
                             .as_ref()
                             .and_then(|a| GetAnimationFrameIndex(a))
                             .is_some_and(|i| i > 2)
                     {
-                        *phase = 1;
+                        *phase = LAVA_APPEAR;
                         self.class_sound("LAVA_MEDICINE_CREATE");
                         d.phase(self, None, &[(3, -2), (4, -1)], *scale, now)?;
                     }
                     if finished {
-                        *phase = 2;
+                        *phase = LAVA_ACTIVE;
                         let ground = std::mem::take(&mut self.attached);
                         d.phase(self, Some(1), &[(2, 1)], *scale, now)?;
                         self.attached
                             .extend(ground.into_iter().filter(|a| a.layer < 0));
                     }
                 }
-                2 if age >= *duration => {
-                    *phase = 3;
+                LAVA_ACTIVE if age >= *duration => {
+                    *phase = LAVA_DISAPPEAR;
                     self.class_sound("LAVA_MEDICINE_DISAPPEARANCE");
                     d.phase(self, Some(5), &[(6, 1), (7, -2), (8, -1)], *scale, now)?;
                 }
-                2 if timer.isOnEvent(age) => self.history.reset_for_attack(),
-                3 if controls && finished => self.destroy()?,
+                LAVA_ACTIVE if timer.isOnEvent(age) => self.history.reset_for_attack(),
+                LAVA_DISAPPEAR if controls && finished => self.destroy()?,
                 _ => {}
             },
             _ => {}

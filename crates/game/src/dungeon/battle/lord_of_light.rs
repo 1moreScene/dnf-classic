@@ -1,4 +1,5 @@
 //! E1CCFC，CNLordofLight 的状态、附层与两种创建入口。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::object::IsBoss;
 use super::*;
@@ -277,7 +278,7 @@ impl Monster {
             s.shield = true;
             self.native.sounds.push("SHIELD_FLASH");
         }
-        let mut speed = self.native_multipliers.get(&11).copied().unwrap_or(1.);
+        let mut speed = self.native_multipliers.get(&stat::MOVE_SPEED).copied().unwrap_or(1.);
         if old[0] == 0 {
             speed -= 0.3;
         }
@@ -287,7 +288,7 @@ impl Monster {
         if new[0] == 0 || new == [2, 0] {
             speed += 0.3;
         }
-        self.set_native_attribute_multiplier(11, speed);
+        self.set_native_attribute_multiplier(stat::MOVE_SPEED, speed);
     }
 
     /// 808480 用单精度常量乘伤害百分比，再向零截断。

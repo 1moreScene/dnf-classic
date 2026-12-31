@@ -1,4 +1,5 @@
 //! 原 4EE9E0 的公共技能使用入口；数据计算、库存事务、附加效果和传输各由公共消费者提供。
+use crate::jobs::constants::{common, fighter, job, swordman};
 use crate::character::state::PauseKind;
 use crate::{
     combat::mp::{MpEnvironment, MpState},
@@ -285,9 +286,9 @@ impl SkillUseState {
             let count = self.use_counts.entry(index).or_default();
             *count = count.wrapping_add(1);
         }
-        if (environment.job() != 0 || index != 67)
-            && (environment.job() != 1 || index != 77)
-            && index != 169
+        if (environment.job() != job::SWORDMAN || index != swordman::WEAPON_COMBO)
+            && (environment.job() != job::FIGHTER || index != fighter::JUNK)
+            && index != common::BACK_STEP
         {
             self.counted_skill_uses = self.counted_skill_uses.wrapping_add(1);
             self.skill_use_followup_count = 0;

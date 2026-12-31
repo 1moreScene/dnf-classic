@@ -192,7 +192,7 @@ fn mage_melee_charge_inputs() -> Result<()> {
                 if !early
                     && start.is_none()
                     && matches!(
-                        p.mage.as_ref().unwrap().melee.hand,
+                        p.profession.mage().unwrap().melee.hand,
                         Some(Hand::Charging { .. })
                     )
                 {

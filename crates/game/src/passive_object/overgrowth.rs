@@ -1,4 +1,5 @@
 //! CNOvergrowth 的植物原生类：实例阶段、直接召唤、拘束和 CNChangeStatus 使用同一对象生命周期。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::GetAnimationFrameIndex;
 use crate::global::object::GetZPos;
 use super::*;
@@ -260,12 +261,17 @@ impl PassiveObject {
                 let x=if self.random.next_value()%2==0 {x}else{-x};
                 let s=self.overgrowth.as_mut().unwrap();s.phase=1;s.target=Some(key);s.changed=now;s.offset=[x,1,z];
                 self.particle=None;self.motion.velocity=[0.;3];
-                self.native_target_commands.push(NativeTargetCommand {target:key,action:NativeTargetAction::NativeChange {
-                    source:self.candidate().key,category:0,changes:[31,4].into_iter().map(|kind|crate::global::status::CreateChangeStatus(
-                        kind,
-                        true,
-                        -100.,
-                    )).collect()}});
+                self.native_target_commands.push(NativeTargetCommand {
+                    target: key,
+                    action: NativeTargetAction::NativeChange {
+                        source: self.candidate().key,
+                        category: 0,
+                        changes: [stat::MAGICAL_ATTACK, stat::PHYSICAL_ATTACK]
+                            .into_iter()
+                            .map(|kind| crate::global::status::CreateChangeStatus(kind, true, -100.))
+                            .collect(),
+                    },
+                });
             }
             _=>{}
         }

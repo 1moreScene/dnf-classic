@@ -1,4 +1,12 @@
 //! 614C31、614CA5 的两类法师投射物。每个实例持有自己的命中、动作和运动时钟。
+
+const CAT_START: usize = 0;
+const CAT_OUTWARD: usize = 1;
+const CAT_TURN: usize = 2;
+const CAT_RETURN: usize = 3;
+const CAT_END: usize = 4;
+
+use crate::character::active_status::ActiveStatus;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::attack::{
     GetCurrentAttackBonusRate, SetCurrentAttackBonusRate, SetCurrentAttackPower,
@@ -100,8 +108,8 @@ pub(in crate::passive_object) struct FrostBlast {
 /// 699490 由 DC61D4 取固定阶段时长，去程与回程使用扣除 140 后的距离乘二。
 fn duration(phase: usize, distance: i32) -> i32 {
     match phase {
-        1 | 3 => distance * 2,
-        2 => 340,
+        CAT_OUTWARD | CAT_RETURN => distance * 2,
+        CAT_TURN => 340,
         _ => 80,
     }
 }
@@ -160,21 +168,21 @@ impl PassiveObject {
                 "invalid CNLaunchBlackCat travel"
             );
             self.mage_projectile = Some(Box::new(ProjectileState::Cat {
-                phase: 0,
-                end: duration(0, distance),
+                phase: CAT_START,
+                end: duration(CAT_START, distance),
                 speed,
                 distance,
                 reset: false,
             }));
             // 5F5104 在 +374 前启动第一对，第一段保持构造初值 100%。
-            self.cat_phase(0, 1., scale, self.last)?;
+            self.cat_phase(CAT_START, 1., scale, self.last)?;
             self.class_sound("LAUNCH_PLUTO");
         } else {
             // 69A3AB 只在满蓄时按顺序写两个空异常槽。未满蓄保留原 ATK。
             let charged = fraction == 1000;
             if charged {
-                if let Some(s) = attack.active_status.iter_mut().find(|s| s.status == 18) {
-                    s.status = 0;
+                if let Some(s) = attack.first_empty_status() {
+                    s.status = ActiveStatus::Slow as i32;
                     s.probability = 100.;
                     s.level = level(7);
                     s.duration = level(8);
@@ -182,8 +190,8 @@ impl PassiveObject {
                         .map(|i| truncate_i32(f64::from(level(i)) * f64::from(0.1_f32)))
                         .to_vec();
                 }
-                if let Some(s) = attack.active_status.iter_mut().find(|s| s.status == 18) {
-                    s.status = 1;
+                if let Some(s) = attack.first_empty_status() {
+                    s.status = ActiveStatus::Freeze as i32;
                     s.probability = (f64::from(level(11)) * f64::from(0.1_f32)) as f32;
                     s.level = level(12);
                     s.duration = level(13);
@@ -211,8 +219,8 @@ impl PassiveObject {
         let [body, layer] = &def.phases[phase];
         // 6995B2 和 6995D5 分别在落地转身和回程恢复时写 +1F0，与自身 Z 分开。
         match phase {
-            2 => self.floating_height = 0,
-            3 => self.floating_height = 1,
+            CAT_TURN => self.floating_height = 0,
+            CAT_RETURN => self.floating_height = 1,
             _ => {}
         }
         self.install_motion(body.path.clone(), Some(body.clip.clone()), now)?;
@@ -251,7 +259,7 @@ impl PassiveObject {
                 let age = truncate_i32(f64::from(self.motion.elapsed_ms(now)) * f64::from(*speed));
                 let change = age >= *end;
                 if change {
-                    if *phase == 4 {
+                    if *phase == CAT_END {
                         return self.destroy();
                     }
                     *phase += 1;
@@ -260,8 +268,8 @@ impl PassiveObject {
                 let (phase, speed, distance, end) = (*phase, *speed, *distance, *end);
                 // 699BDF 转向第 3 帧或已进入回程时重开一次，不能每次换 ANI 都清表。
                 if !*reset
-                    && (phase > 2
-                        || phase == 2
+                    && (phase > CAT_TURN
+                        || phase == CAT_TURN
                             && !change
                             && self
                                 .animation
@@ -274,22 +282,22 @@ impl PassiveObject {
                 }
                 let [x, _, z] = self.motion.spawn.position.map(round_coordinate);
                 let (dx, dz) = match phase {
-                    1 | 3 => {
+                    CAT_OUTWARD | CAT_RETURN => {
                         let span = duration(phase, distance);
                         let t = age - (end - span);
                         let lerp = |a: f32, b: f32| {
                             GetUniformVelocity(a, b, t, span)
                         };
-                        if phase == 1 {
+                        if phase == CAT_OUTWARD {
                             (40 + lerp(0., distance as f32), lerp(0., -10.))
                         } else {
                             (40 + lerp(distance as f32, 0.), lerp(-10., 0.))
                         }
                     }
-                    2 => (135 + distance, -z),
+                    CAT_TURN => (135 + distance, -z),
                     _ => (0, 0),
                 };
-                let y = if phase == 2 && !change {
+                let y = if phase == CAT_TURN && !change {
                     point[1]
                 } else {
                     parent[1]
@@ -488,7 +496,7 @@ impl PassiveObject {
             let mut data = [0_u8; 22];
             data[..2].copy_from_slice(&100_u16.to_le_bytes());
             data[2..4].copy_from_slice(&(GetCurrentAttackBonusRate(attack) as u16).to_le_bytes());
-            data[4] = 18;
+            data[4] = dnf_pvf::active_status::NONE as u8;
             let [a, b] = identity.unwrap_or([u16::MAX, 0]);
             data[18..20].copy_from_slice(&a.to_le_bytes());
             data[20..22].copy_from_slice(&b.to_le_bytes());

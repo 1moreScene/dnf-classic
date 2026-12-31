@@ -1,16 +1,17 @@
 //! 76704A、76756B → 775568。通用施法状态使用 CHR 投掷动作及本次选定的个人受体。
-use crate::global::animation::CreateAnimation;
+use crate::character::casting::args::{CAST, CASTING, NORMAL, PREPARING, RECOVERY};
+use crate::jobs::constants::priest as skill_id;
+use crate::jobs::constants::priest::CHANGE_HP_TO_MP;
+
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::blessing;
 use crate::{
-    animation::AnimationClip,
     character::{
         StateRequestQueue,
-        action_entry::ActionEntryRequest,
         actions::CommonActionControl,
-        casting::Casting,
+        casting::{Casting, PreparedCast},
         equipment_effects::Restore,
         player_skill_environment::{PlayerSkillEnvironment, PlayerSkillOutput},
         runtime::CharacterRuntime,
@@ -30,16 +31,41 @@ use crate::{
     skill::{CNRDSkill, CoolTimeRequest, SkillModifierChain},
 };
 use anyhow::{Context, Result, ensure};
-use dnf_pvf::{Archive, ani::Animation};
-use std::sync::Arc;
+use dnf_pvf::Archive;
 
-// 76704A…767305 按这张表匹配。70 的落点、10 的生命检查有单独的输入入口。
+/// 76704A…767305 的施法指令匹配顺序。白虎的落点和化魔的生命检查另有输入入口。
 const CASTS: [i32; 18] = [
-    7, 20, 21, 19, 22, 81, 35, 99, 101, 28, 51, 52, 53, 55, 64, 23, 45, 69,
+    skill_id::STRIKING,
+    skill_id::EMBLEM,
+    skill_id::FOUNTAIN,
+    skill_id::HEAVENLY_MELODY,
+    skill_id::LIGHT,
+    skill_id::JUDGEMENT_SKILL,
+    skill_id::BOXER,
+    skill_id::AREA,
+    skill_id::BIRDS,
+    skill_id::FLASH_GLOBE,
+    skill_id::SLOW_HEAL,
+    skill_id::CURE,
+    skill_id::BLESS,
+    skill_id::FAST_HEAL,
+    skill_id::HAND,
+    skill_id::REVENGE,
+    skill_id::GLORY_BLESSING,
+    skill_id::HYUNMOO,
 ];
 
-// 775568 中共用动作区段由本模块持有，转职专属附层留在其对应状态入口。
-pub(in crate::jobs) const SPELLS: [i32; 8] = [7, 99, 51, 52, 53, 55, 64, 10];
+/// 775568 中使用圣职者共用施法动作的技能。转职专属附层由各自的状态入口管理。
+pub(in crate::jobs) const SPELLS: [i32; 8] = [
+    skill_id::STRIKING,
+    skill_id::AREA,
+    skill_id::SLOW_HEAL,
+    skill_id::CURE,
+    skill_id::BLESS,
+    skill_id::FAST_HEAL,
+    skill_id::HAND,
+    skill_id::CHANGE_HP_TO_MP,
+];
 
 /// 75C53B、75C5EF、75C7F7。普攻取消不再被站立状态的允许表覆盖。
 pub(super) fn availability(
@@ -68,19 +94,23 @@ pub(in crate::jobs) fn hp_cost(
 
 /// 76717F 的 S0 表示直径，不能按半径直接交给个人选择器。
 fn personal(id: i32) -> bool {
-    matches!(id, 7 | 19..=23 | 51 | 53 | 55)
+    matches!(id, skill_id::STRIKING
+        | skill_id::HEAVENLY_MELODY..=skill_id::REVENGE
+        | skill_id::SLOW_HEAL
+        | skill_id::BLESS
+        | skill_id::FAST_HEAL)
 }
 
 /// 7671BC 的攻击出手为 S0，7671A9、7671DF 及个人技能为 S1。
 fn release_column(id: i32) -> i32 {
-    i32::from(personal(id) || matches!(id, 35 | 45 | 52))
+    i32::from(personal(id) || matches!(id, skill_id::BOXER | skill_id::GLORY_BLESSING | skill_id::CURE))
 }
 
 /// 76B624 的动作下标对应 CHR 各自的一对准备与出手。
 fn motion(id: i32) -> i32 {
     match id {
-        69 | 70 => 1,
-        10 | 24 | 35 | 45 => 3,
+        skill_id::HYUNMOO | skill_id::BAEKHO_SKILL => 1,
+        skill_id::CHANGE_HP_TO_MP | skill_id::HEAVENLY_HARMONY | skill_id::BOXER | skill_id::GLORY_BLESSING => 3,
         _ => 2,
     }
 }
@@ -99,17 +129,17 @@ pub(in crate::jobs) fn process(
         return Ok(false);
     }
     let mut requested = false;
-    for mut id in CASTS.into_iter().chain([70, 10]) {
+    for mut id in CASTS.into_iter().chain([skill_id::BAEKHO_SKILL, skill_id::CHANGE_HP_TO_MP]) {
         // 56B360 会消费待发输入，不能先按转职模块顺序抢读同一组按键。
-        if (control.state == CharacterState::NormalAttack && id != 99)
-            || (id == 70 && queue.pending.is_some())
+        if (control.state == CharacterState::NormalAttack && id != skill_id::AREA)
+            || (id == skill_id::BAEKHO_SKILL && queue.pending.is_some())
             || !GetSkill(input.skills, id).is_some_and(|s| s.level > 0 && s.IsCommandEnable())
             || input.match_skill(id)?.is_none()
         {
             continue;
         }
         // 76732C、7673FE 和 767427。只有白虎须无待发动作，按下时落点被占用走原提示。
-        if id == 70
+        if id == skill_id::BAEKHO_SKILL
             && !baekho.as_ref().is_some_and(|point| {
                 point.available(
                     world,
@@ -124,7 +154,7 @@ pub(in crate::jobs) fn process(
                 .push(PlayerSkillOutput::SummonNotice(0xdf0));
             continue;
         }
-        if id == 10
+        if id == skill_id::CHANGE_HP_TO_MP
             && hp
                 <= hp_cost(
                     &input.skills.skills[&id],
@@ -143,14 +173,14 @@ pub(in crate::jobs) fn process(
         }
         let mut prepare = input.casting_time(id)?;
         // 7670EE…767177 单体技能已成功才检查光环。第二次使用不成功时仍保留单体。
-        if id == 19
-            && GetSkill(input.skills, 24).is_some_and(|s| s.level > 0 && !s.sealed)
-            && input.use_skill(24, SkillUseOptions::STANDARD)?
+        if id == skill_id::HEAVENLY_MELODY
+            && GetSkill(input.skills, crate::jobs::priest::crusader::HEAVENLY_HARMONY).is_some_and(|s| s.level > 0 && !s.sealed)
+            && input.use_skill(skill_id::HEAVENLY_HARMONY, SkillUseOptions::STANDARD)?
         {
-            id = 24;
+            id = skill_id::HEAVENLY_HARMONY;
             prepare = input.casting_time(id)?;
         }
-        let release = if matches!(id, 81 | 101) {
+        let release = if channelled(id) {
             // 7671CF 由持续技能的结束事件控制，不能用 SKL 中其他列作为计时。
             -1
         } else {
@@ -175,12 +205,7 @@ pub(super) fn start_release_cool_time(
     if s.data.auto_cooltime_apply == 0 {
         r.skills.start_cool_time(
             id,
-            CoolTimeRequest {
-                level: s.level,
-                multiplier: 1.,
-                duration_override_ms: None,
-                now_ms: r.resources.now_ms,
-            },
+            CoolTimeRequest::standard(s.level, r.resources.now_ms),
             Some(&mut env.owner()),
         )?;
     }
@@ -201,13 +226,7 @@ pub(super) fn count_release(
     Ok(())
 }
 
-/// 4E8EBC 和 4E8EC7 区分查找结果为空与省略编号的本人释放。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum PersonalTarget {
-    SelfCast,
-    Member([u16; 2]),
-    Departed,
-}
+pub(super) use crate::character::casting::PersonalTarget;
 
 /// 4E8F24 固定方向对应的身份。4ED814 在选择帧按当前坐标复查距离。
 pub(super) fn personal_target(
@@ -215,7 +234,7 @@ pub(super) fn personal_target(
     args: &[i32],
     range: i32,
 ) -> Result<PersonalTarget> {
-    let [1, seat] = args else {
+    let [CASTING, seat] = args else {
         return Ok(PersonalTarget::SelfCast);
     };
     let snapshot = r.personal_cast().context("missing personal selection")?;
@@ -243,16 +262,42 @@ pub(super) fn personal_target(
     })
 }
 
-/// 05 的下一阶段不传技能编号，只能从此前已验证的施法记录恢复。
-pub(in crate::jobs) fn handles(r: &CharacterRuntime, entry: &ActionEntryRequest) -> bool {
-    entry.state == CharacterState::Casting
-        && match entry.arguments.as_slice() {
-            [0, 0, id, ..] => SPELLS.contains(id),
-            [1] | [1, _] | [2] => r
-                .casting
-                .is_some_and(|c| c.item_style == 0 && SPELLS.contains(&c.skill)),
-            _ => false,
-        }
+/// 76717F、7671CF 普通祝福与个人施法共用同一距离列，先查个人身份，再提交角色动作。
+pub(super) fn resolve_cast(
+    r: &CharacterRuntime, args: &[i32], id: i32, env: &mut PlayerSkillEnvironment,
+) -> Result<PreparedCast> {
+    let skill = GetSkill(&r.skills, id)
+        .filter(|s| s.level > 0)
+        .context("unlearned priest skill")?;
+    let target = if personal(id) {
+        let range = match args {
+            [PREPARING, NORMAL, _, _, _, 2, CAST, CAST, 1000, 1000, received] => {
+                let range = GetIntData(skill, 0, Some(&mut env.modifier)) / 2;
+                ensure!(*received == range, "invalid priest cast range");
+                range
+            }
+            [CASTING] | [CASTING, _] | [RECOVERY] => r.casting.and_then(|c| c.target_range).context("missing priest range")?,
+            _ => anyhow::bail!("invalid priest personal cast"),
+        };
+        personal_target(r, args, range)?
+    } else {
+        ensure!(
+            args == [CASTING] || matches!(args, [PREPARING, NORMAL, _, _, _, index, CAST, CAST] if *index == motion(id)),
+            "invalid priest cast parameters"
+        );
+        PersonalTarget::SelfCast
+    };
+    let cast = if channelled(id) {
+        Casting::resolve_channel(r, args)?
+    } else {
+        Casting::resolve_job(r, args)?
+    };
+    Ok(PreparedCast { cast, target })
+}
+
+/// 7671CF 引导期间由正义审判和式神各自的物件通知收尾。
+fn channelled(id: i32) -> bool {
+    matches!(id, super::crusader::attacks::JUDGEMENT_SKILL | super::exorcist_magic::BIRDS)
 }
 
 /// 原 +3910、+3934…+3960 缓存。两种愈合准备均使用 +3934，出手才区分 +3938、+393C。
@@ -292,20 +337,9 @@ impl PriestCast {
         let first = layers.len();
         for (name, layer, detach) in LAYERS {
             let path = format!("character/priest/effect/animation/{name}.ani");
-            let clip = AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
-            let mut animation = CreateAnimation(Arc::new(clip), r.resources.now_ms)?;
-            animation.detach_on_finish = detach;
-            layers.push(EffectAnimation {
-                variation: None,
-                ground: false,
-                alpha: None,
-                layer,
-                path,
-                animation,
-                attached: false,
-                offset: [0; 2],
-                scale: 1.,
-            });
+            let mut effect = EffectAnimation::load(a, path, layer, r.resources.now_ms)?;
+            effect.animation.detach_on_finish = detach;
+            layers.push(effect);
         }
         Ok(Self { first })
     }
@@ -331,18 +365,18 @@ impl PriestCast {
         }
         let release = phase == CastingPhase::Casting;
         let (range, sound) = match (id, release) {
-            (7, false) => (0..1, "PR_STRIKING"),
-            (7, true) => (1..2, "STRIKING_SEND"),
-            (51, false) => (2..3, "PR_HEAL_SLOW"),
-            (51, true) => (3..4, "SLOWHEAL_SEND"),
-            (55, false) => (2..3, "PR_HEAL_FAST"),
-            (55, true) => (4..5, "FASTHEAL_SEND"),
-            (52, false) => (5..6, "R_PR_CURE"),
-            (52, true) => (6..7, "CURE_SEND"),
-            (53, false) => (7..8, "R_PR_BLESS"),
-            (53, true) => (8..9, "BLESS_SEND"),
-            (10, false) => (9..11, "PR_PAIN"),
-            (10, true) => (11..14, "POPAIN"),
+            (skill_id::STRIKING, false) => (0..1, "PR_STRIKING"),
+            (skill_id::STRIKING, true) => (1..2, "STRIKING_SEND"),
+            (skill_id::SLOW_HEAL, false) => (2..3, "PR_HEAL_SLOW"),
+            (skill_id::SLOW_HEAL, true) => (3..4, "SLOWHEAL_SEND"),
+            (skill_id::FAST_HEAL, false) => (2..3, "PR_HEAL_FAST"),
+            (skill_id::FAST_HEAL, true) => (4..5, "FASTHEAL_SEND"),
+            (skill_id::CURE, false) => (5..6, "R_PR_CURE"),
+            (skill_id::CURE, true) => (6..7, "CURE_SEND"),
+            (skill_id::BLESS, false) => (7..8, "R_PR_BLESS"),
+            (skill_id::BLESS, true) => (8..9, "BLESS_SEND"),
+            (skill_id::CHANGE_HP_TO_MP, false) => (9..11, "PR_PAIN"),
+            (skill_id::CHANGE_HP_TO_MP, true) => (11..14, "POPAIN"),
             _ => anyhow::bail!("invalid priest casting effect"),
         };
         self.clear(effects);
@@ -356,7 +390,7 @@ impl PriestCast {
         r.resources.play(sound);
         if !release {
             r.resources
-                .play(if id == 10 { "POPAIN_GET" } else { "GET_01" });
+                .play(if id == skill_id::CHANGE_HP_TO_MP { "POPAIN_GET" } else { "GET_01" });
         }
         Ok(())
     }
@@ -365,53 +399,24 @@ impl PriestCast {
     pub(in crate::jobs) fn enter(
         &self,
         r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
+        prepared: PreparedCast,
         env: &mut PlayerSkillEnvironment,
         usage: &mut SkillUseState,
         effects: &mut PlayerEffects,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        let args = entry.arguments.as_slice();
-        let id = match args {
-            [0, 0, id, ..] => *id,
-            _ => r.casting.context("missing priest preparation")?.skill,
-        };
-        let skill = GetSkill(&r.skills, id)
-            .filter(|s| s.level > 0)
-            .context("unlearned priest skill")?;
-        let target = if personal(id) {
-            let range = if let [0, 0, _, _, _, 2, 4, 4, 1000, 1000, received] = args {
-                let range = GetIntData(skill, 0, Some(&mut env.modifier)) / 2;
-                ensure!(*received == range, "invalid priest cast range");
-                range
-            } else {
-                ensure!(
-                    matches!(args, [1] | [1, _] | [2]),
-                    "invalid priest personal cast"
-                );
-                r.casting
-                    .and_then(|c| c.target_range)
-                    .context("missing priest range")?
-            };
-            personal_target(r, args, range)?
-        } else {
-            ensure!(
-                matches!(args, [0, 0, _, _, _, _, 4, 4] | [1]),
-                "unexpected priest target"
-            );
-            PersonalTarget::SelfCast
-        };
-        let cast = Casting::enter_with_rate(r, entry, 4, motion(id))?;
+        let PreparedCast { cast, target } = prepared;
+        let id = cast.skill;
         let release = cast.phase == CastingPhase::Casting;
-        if matches!(id, 64 | 99) {
+        if matches!(id, skill_id::HAND | skill_id::AREA) {
             return super::evil::enter(r, id, release, &mut env.modifier, effects, world);
         }
         if release {
-            if id == 10 {
+            if id == skill_id::CHANGE_HP_TO_MP {
                 convert(r, env)?;
             } else {
                 let value = blessing::prepare(r, &mut env.modifier, id)?;
-                if id == 52 {
+                if id == skill_id::CURE {
                     let radius = GetIntData(&r.skills.skills[&id], 0, Some(&mut env.modifier)) / 2;
                     let position = r.position();
                     // 75D182 检查 111h，友方 APC 也属于角色。使用出手帧的活动表，不占个人选人席位。
@@ -441,7 +446,7 @@ impl PriestCast {
                 } else if target == PersonalTarget::SelfCast {
                     value.apply(r, r.resources.now_ms)?;
                 }
-                if matches!(id, 51 | 55) {
+                if matches!(id, skill_id::SLOW_HEAL | skill_id::FAST_HEAL) {
                     // 延续两种愈合的本机及队员副本时钟，准备中断不进入这里。
                     start_release_cool_time(r, env, id)?;
                     count_release(r, usage, id)?;
@@ -470,7 +475,7 @@ fn delivery(target: [u16; 2], skill: i32, value: blessing::Blessing) -> PartyEff
 
 /// 7776AD 再读生命，收到攻击后不够时终止；7777AF 的 MP 通过 472880 按 S1 分期恢复。
 fn convert(r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment) -> Result<()> {
-    let skill = &r.skills.skills[&10];
+    let skill = &r.skills.skills[&CHANGE_HP_TO_MP];
     let cost = hp_cost(skill, &mut env.modifier, r.regeneration_scene.hp_scale);
     if r.hp.value <= cost {
         if IsMyControlObject(r) {

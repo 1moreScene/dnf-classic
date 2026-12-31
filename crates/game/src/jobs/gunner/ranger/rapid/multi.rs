@@ -10,8 +10,14 @@ use crate::passive_object::{
     ContactHistory, GraphicObject, GraphicReference, NativeHit, projectile_direction,
 };
 
+crate::character::state::numeric_substate!(ShotPhase, Start, {
+    Start = 0,
+    Shoot = 1,
+    End = 2
+});
+
 pub(super) struct Multi {
-    phase: i32,
+    phase: ShotPhase,
     dir: usize,
     count: i32,
     maximum: i32,
@@ -34,14 +40,17 @@ pub(super) fn enter(
     let s = GetSkill(&r.skills, MULTI)
         .filter(|s| s.level > 0)
         .context("multi head shot unlearned")?;
-    let slot = match e.arguments.as_slice() {
-        [0] => {
+    let Some((&raw, args)) = e.arguments.split_first() else {
+        anyhow::bail!("invalid multi head shot phase");
+    };
+    let slot = match (ShotPhase::from_native(raw), args) {
+        (ShotPhase::Start, []) => {
             ensure!(
                 crate::global::skill::GetIntData(s, super::multi_column(gun.ammo.kind), Some(m)) > 0,
                 "multi head shot weapon"
             );
             *current = Some(Multi {
-                phase: 0,
+                phase: ShotPhase::Start,
                 dir: 1,
                 count: 0,
                 maximum: 0,
@@ -53,12 +62,12 @@ pub(super) fn enter(
             });
             40
         }
-        [1, dir @ 0..=3] => {
+        (ShotPhase::Shoot, [dir @ 0..=3]) => {
             let h = current
                 .as_mut()
-                .filter(|h| h.phase < 2)
+                .filter(|h| matches!(h.phase, ShotPhase::Start | ShotPhase::Shoot))
                 .context("multi head shot sequence")?;
-            if h.phase == 0 {
+            if h.phase == ShotPhase::Start {
                 // 712872…7128B4 首方向已经成立，按此时枪型保存上限。724B42 仅用它限制续发。
                 h.maximum = GetIntData(s, super::multi_column(gun.ammo.kind), Some(m));
                 h.radius = GetIntData(s, 1, Some(m)) / 2;
@@ -66,7 +75,7 @@ pub(super) fn enter(
                 ensure!(h.count < h.maximum, "multi head shot exhausted");
             }
             h.count += 1;
-            h.phase = 1;
+            h.phase = ShotPhase::Shoot;
             h.dir = *dir as usize;
             h.fired = false;
             h.received = false;
@@ -83,12 +92,12 @@ pub(super) fn enter(
             }
             41 + h.dir
         }
-        [2] => {
+        (ShotPhase::End, []) => {
             let h = current
                 .as_mut()
-                .filter(|h| h.phase == 1)
+                .filter(|h| h.phase == ShotPhase::Shoot)
                 .context("multi head shot end")?;
-            h.phase = 2;
+            h.phase = ShotPhase::End;
             45
         }
         _ => anyhow::bail!("invalid multi head shot parameters"),
@@ -117,16 +126,17 @@ pub(super) fn enter(
 impl Multi {
     /// 远端动画可能晚一帧，05 的合法性只校验阶段、方向和静态弹数上限。
     pub(super) fn accepts(&self, args: &[i32]) -> bool {
-        match args {
-            [1, 0..=3] => self.phase == 0 || self.phase == 1 && self.count < self.maximum,
-            [2] => self.phase == 1,
+        let Some((&raw, rest)) = args.split_first() else { return false };
+        match (ShotPhase::from_native(raw), rest) {
+            (ShotPhase::Shoot, [0..=3]) => self.phase == ShotPhase::Start || self.phase == ShotPhase::Shoot && self.count < self.maximum,
+            (ShotPhase::End, []) => self.phase == ShotPhase::Shoot,
             _ => false,
         }
     }
 
     /// 每个射击动作只有一份 15 发射事件。接收者不重新选择目标。
     pub(super) fn can_receive(&self) -> bool {
-        self.phase == 1 && !self.received
+        self.phase == ShotPhase::Shoot && !self.received
     }
 
     /// 6FDE90 和 724A2E…724CB4。左右优先并按面向换算；未按方向只在起手结束时默认朝前。
@@ -149,7 +159,7 @@ impl Multi {
                 _ => k + 2,
             });
         match self.phase {
-            0 if motion.finished
+            ShotPhase::Start if motion.finished
                 || (direction.is_some()
                     && res.attributes.attack_speed > 0
                     && ChargeTime::elapsed(res)
@@ -158,25 +168,25 @@ impl Multi {
                 Ok(AddSetStatePacketActiveObject(
                     queue,
                     state,
-                    vec![1, direction.unwrap_or(1)],
+                    vec![ShotPhase::Shoot.native_code(), direction.unwrap_or(1)],
                     1,
                     true,
                 ))
             }
-            1 if self.count < self.maximum
+            ShotPhase::Shoot if self.count < self.maximum
                 && GetCurrentFrameIndex(&motion) >= 3
                 && direction.is_some() =>
             {
                 Ok(AddSetStatePacketActiveObject(
                     queue,
                     state,
-                    vec![1, direction.unwrap()],
+                    vec![ShotPhase::Shoot.native_code(), direction.unwrap()],
                     1,
                     true,
                 ))
             }
-            1 if motion.finished => Ok(AddSetStatePacketActiveObject(queue, state, vec![2], 0, true)),
-            2 if motion.finished => {
+            ShotPhase::Shoot if motion.finished => Ok(AddSetStatePacketActiveObject(queue, state, vec![ShotPhase::End.native_code()], 0, true)),
+            ShotPhase::End if motion.finished => {
                 Ok(AddSetStatePacketActiveObject(queue, CharacterState::Standing, vec![], 0, true))
             }
             _ => Ok(false),
@@ -252,7 +262,7 @@ impl Multi {
         gun: &Gunner,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        if self.phase != 1
+        if self.phase != ShotPhase::Shoot
             || self.fired
             || !r
                 .resources

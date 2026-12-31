@@ -1,5 +1,7 @@
 //! 51E202 → 51CF90。条件随怪物实例保留，时钟由本房对象管理器共用。
+use dnf_pvf::equipment::change_status as stat;
 use super::*;
+use crate::character::active_status::ActiveStatus;
 use dnf_protocol::{nudp::PeerMessage, peer::MonsterAICondition};
 
 mod callbacks;
@@ -15,7 +17,7 @@ enum Change {
     Appendage(bool),
     Extreme(usize, i32),
     Primary(usize, i32),
-    Status(usize, bool),
+    Status(ActiveStatus, bool),
     Element(usize, bool),
     Enable(usize, bool),
     Add(usize, f32),
@@ -130,7 +132,7 @@ impl Monster {
                 Appendage(v) => self.targeting.appendage = v,
                 Extreme(i, v) => self.targeting.extrema[i] = v,
                 Primary(i, v) => self.targeting.primary[i] = v,
-                Status(i, v) => self.targeting.statuses[i] = v,
+                Status(kind, v) => self.targeting.statuses[kind as usize] = v,
                 Element(i, v) => self.targeting.elements[i] = v,
                 Enable(slot, value) => self.set_attack_enabled(slot, value),
                 Multiply(slot, factor) | Divide(slot, factor) | Add(slot,factor) => {
@@ -181,11 +183,11 @@ impl Monster {
         self.zealot_condition(new);
         // 81A719、81A606 在树精的低生命回调读写 +230。树魔的 81AD72、81AC8A 只改原槽一概率。
         if mob == 500 {
-            self.condition_multiplier(11, 1., old[0], new[0]);
+            self.condition_multiplier(stat::MOVE_SPEED, 1., old[0], new[0]);
         }
         // 84FA37 和 84FB8D 撤销和进入同伴列零时分别减、加 +240，不改变移动倍率。
         if native_rtti::sharedo(mob) {
-            self.condition_multiplier(10, 0.2, old[1], new[1]);
+            self.condition_multiplier(stat::ATTACK_SPEED, 0.2, old[1], new[1]);
         }
         self.condition = Some(value);
         true

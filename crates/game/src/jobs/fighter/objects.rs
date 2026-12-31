@@ -88,15 +88,15 @@ impl Fighter {
         if h.moving || h.secondary != [u16::MAX, 0] || !accepts(r, world, owner, h.identity, seat) {
             return Ok(false);
         }
-        let (packet, data) = match h.index {
-            ROAR => stationary_data::<0>(body)?,
-            FIELD | BODY | TAIL => stationary_data::<10>(body)?,
-            HEAD => stationary_data::<9>(body)?,
+        let width = match h.index {
+            ROAR => 0,
+            FIELD | BODY | TAIL => 10,
+            HEAD => 9,
             _ => return Ok(false),
         };
-        self.projectiles
-            .nen
-            .spawn(r, world, m, packet, Some(&data), quality)
+        let (packet, data) = StationaryObjectPacket::decode_fixed_data(body, h.secondary)?;
+        anyhow::ensure!(data.len() == width, "invalid object data length");
+        self.projectiles.nen.spawn(r, world, m, packet, Some(data), quality)
     }
 
     /// 93B820 先复核全批的网络号及归属，再检查粒子数据和受击者。
@@ -133,13 +133,15 @@ impl Fighter {
         {
             return Ok(false);
         }
-        let (packet, data) = match h.index {
-            AREA => stationary_data::<18>(body)?,
-            BLAST => stationary_data::<2>(body)?,
-            VENOM => stationary_data::<0>(body)?,
+        let width = match h.index {
+            AREA => 18,
+            BLAST => 2,
+            VENOM => 0,
             _ => return Ok(false),
         };
-        self.venom.receive(r, world, m, packet, &data)
+        let (packet, data) = StationaryObjectPacket::decode_fixed_data(body, h.secondary)?;
+        anyhow::ensure!(data.len() == width, "invalid object data length");
+        self.venom.receive(r, world, m, packet, data)
     }
 
     /// 94500B 按当前来源消费运动块，不重新模拟出手。单独的猛毒之血仍复用批量检查。
@@ -221,31 +223,4 @@ impl Fighter {
             _ => self.suplex.receive(r, m, world, p),
         }
     }
-}
-
-/// 4FA3A0 将固定头部与对象特有数据分别交给注册器和角色回调。
-pub(in crate::jobs) fn stationary_data<const N: usize>(
-    body: &[u8],
-) -> Result<(StationaryObjectPacket<0>, Vec<u8>)> {
-    let StationaryObjectPacket {
-        owner,
-        identity,
-        index,
-        parameter,
-        direction,
-        position,
-        data,
-    } = StationaryObjectPacket::<N>::decode_body(body)?;
-    Ok((
-        StationaryObjectPacket {
-            owner,
-            identity,
-            index,
-            parameter,
-            direction,
-            position,
-            data: [],
-        },
-        data.to_vec(),
-    ))
 }

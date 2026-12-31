@@ -44,10 +44,40 @@ pub(crate) enum DefenseEvent {
     SuperArmor = 2,
 }
 
+/// 观察与复活保护都限制受击。只有前者从场上活动对象名单移除。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub enum PvpParticipation {
+    #[default]
+    Active,
+    OffField,
+    Protected,
+}
+
 impl CharacterRuntime {
     /// 43E3F0 读取当前战斗队伍，决斗场分组和地下城临时分组各自维护。
     pub fn combat_team(&self)->u16 {
         self.pvp_group.unwrap_or_else(||self.dungeon_team.get())
+    }
+
+    /// 4DF210 的场上登记与 +400 死亡分开。普通地下城不受决斗场席位限制。
+    pub fn on_field(&self) -> bool {
+        self.pvp_participation != PvpParticipation::OffField
+    }
+
+    /// 普通范围名单和受体交付均检查在场与存活。+308 受击检查由需要命中的技能另行添加。
+    pub fn live_on_field(&self) -> bool {
+        self.on_field() && !self.hp.dead
+    }
+
+    /// 434EC6 的保护限制命中与召唤物索敌，范围技能仍能通过 +1D0 读取队号。
+    pub fn pvp_hit_group(&self) -> Option<u16> {
+        self.pvp_group.filter(|_| self.pvp_participation == PvpParticipation::Active)
+    }
+
+    /// 当前帧的参战及保护门，受击框、死亡和技能自身的无敌仍由命中入口检查。
+    pub fn scene_allows_hit(&self) -> bool {
+        self.pvp_participation == PvpParticipation::Active
+            && (self.regeneration_scene.pvp_elapsed_ms.is_none() || self.pvp_group.is_some())
     }
 
     /// 4776F0 的属性附加只由受体控制席建立；5E6900结束首个同类后立即刷新原属性读取。
@@ -123,8 +153,9 @@ pub struct CharacterRuntime {
     pub regeneration_scene: super::runtime_regeneration::RegenerationScene,
     /// 对象标识由场景注册，尚未入场时不得发送伪造的 HP 通知。
     pub network_identity: Option<[u16; 2]>,
-    /// 56C5AA 场内角色的 +1D0。未上场、已离场和保护中的角色不参与召唤物索敌。
+    /// 56C5AA 的实际分组，观察席和保护期内也保留座位的队伍。
     pub pvp_group: Option<u16>,
+    pub pvp_participation: PvpParticipation,
     /// 43E3E0 的地下城队伍。远端角色也随房间内同一次状态 05 更新，保留独立的决斗场席位。
     pub(crate) dungeon_team: std::cell::Cell<u16>,
     /// 4EF703…4EF87B 生命首次归零时保存角色坐标，场景按在场同组角色决定是否播放。
@@ -440,6 +471,8 @@ impl CharacterRuntime {
     /// 角色仍存活时不重置武器附魔、技能和附加属性的期限。
     pub fn leave_room_objects(&mut self, now: i32) -> Result<()> {
         self.dungeon_team.set(0);
+        self.pvp_group = None;
+        self.pvp_participation = PvpParticipation::default();
         self.desperado_cast = None;
         self.end_desperado_actor();
         self.drop_target_cursor();
@@ -531,6 +564,7 @@ impl CharacterRuntime {
             regeneration_scene: super::runtime_regeneration::RegenerationScene::without_scene(),
             network_identity: None,
             pvp_group: None,
+            pvp_participation: PvpParticipation::default(),
             dungeon_team: Default::default(),
             pvp_death_position: None,
             attack_damage_rate: 1.,
@@ -558,7 +592,7 @@ impl CharacterRuntime {
                 air_turn_lock: 0,
                 jump_base_speeds: [[0; 2]; 2],
                 attack_index: 0,
-                current_attack_skill: -1,
+                current_attack_skill: crate::skill::NO_ATTACK_SKILL,
                 attack_sound: String::new(),
                 gravity_mode: GravityMode::Explicit,
                 gravity_damage_tracking: false,
@@ -980,7 +1014,7 @@ impl CharacterRuntime {
             casting_phase: self
                 .casting
                 .map_or(CastingPhase::Preparing, |cast| cast.getThrowState()),
-            casting_style: self.casting.map_or(CastingStyle::Normal, |c| CastingStyle::from_native(c.item_style)),
+            casting_style: self.casting.map_or(CastingStyle::Normal, |c| c.item_style),
             casting_skill: self.casting.map_or(-1, |cast| cast.getThrowIndex()),
             cancel_requested: false,
         }

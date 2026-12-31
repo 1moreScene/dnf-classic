@@ -9,7 +9,6 @@ use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkil
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::{FighterState as State, strikes::layers};
 use crate::{
-    action::Command,
     character::{
         StateRequestQueue,
         action_entry::{ActionEntryRequest, CommonActionState},
@@ -36,20 +35,8 @@ use dnf_pvf::Archive;
 use std::sync::Arc;
 
 pub(in crate::jobs) const SUB: u16 = 21009;
-const SHOULDER: i32 = 1;
-pub(super) const CLOSE: i32 = 19;
-
-/// 5609F0 → 548E20，读取发动技能的震屏声明，不由动作名指定强度。
-pub(super) fn shake(r: &CharacterRuntime, w: &mut ObjectWorld, id: i32) {
-    if let Some(s) = GetSkill(&r.skills, id).and_then(|s| s.shake_screen(-1)) {
-        w.outputs.push((
-            0,
-            r.position(),
-            GetDirection(&r.resources) == Direction::Right,
-            Command::Shake(s),
-        ));
-    }
-}
+use crate::jobs::constants::fighter::SHOULDER;
+pub(super) use crate::jobs::constants::fighter::CLOSE;
 
 #[derive(Default)]
 struct Punch {
@@ -266,7 +253,7 @@ impl Striker {
             if !self.swung && GetCurrentFrameIndex(&body) >= 1 {
                 self.swung = true;
                 r.resources.play("G_SHOULDER");
-                shake(r, w, SHOULDER);
+                basic::skill_shake(r, w, SHOULDER);
             }
         } else if matches!(GetCurrentFrameIndex(&body), 1 | 2) {
             let elapsed = r.resources.GetStateTimer();
@@ -369,7 +356,7 @@ impl Striker {
         } else if let Some(registration) = &mut self.punch.registration {
             w.extend_body_contact(registration, &self.punch.targets);
         }
-        shake(r, w, CLOSE);
+        basic::skill_shake(r, w, CLOSE);
         Ok(())
     }
     /// 6ED580 清除角色命中表，已生成的独立物件继续按自身动画推进。
@@ -390,7 +377,7 @@ impl PlayerCharacter {
     /// 绘制只借当前职业与场景时钟，未命中目标不产生新事件。
     pub fn body_contact_overlays(&self) -> impl Iterator<Item = ([u16; 2], [u8; 4])> + '_ {
         let now = self.runtime.resources.now_ms;
-        self.fighter.as_ref().into_iter().flat_map(move |f| f.striker.overlays(now))
+        self.profession.fighter().into_iter().flat_map(move |f| f.striker.overlays(now))
     }
 }
 

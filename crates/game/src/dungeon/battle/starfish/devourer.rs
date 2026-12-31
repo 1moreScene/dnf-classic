@@ -1,4 +1,5 @@
 //! 8303B0 → 830BF0 的追击对象与 82F44E 的吞噬结算。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::IsEnd;
 use super::*;
 use crate::action::Key;
@@ -246,7 +247,7 @@ impl Battle {
             500,
             now,
         )?;
-        *m.native_multipliers.entry(11).or_insert(1.) += 0.5;
+        *m.native_multipliers.entry(stat::MOVE_SPEED).or_insert(1.) += 0.5;
         m.starfish.devourer.as_mut().unwrap().completed = true;
         m.set_prey(None, now, false)?;
         Ok(())

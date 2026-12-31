@@ -23,7 +23,7 @@ impl PassiveObject {
         use StateReceiver::*;
         let (state, args) = (p.state, p.arguments.as_slice());
         let select = |valid: bool, receiver| {
-            (!from_peer || valid).then_some(if state == 1 { Damage } else { receiver })
+            (!from_peer || valid).then_some(if state == crate::passive_object::state::DAMAGE { Damage } else { receiver })
         };
         if let Some(valid) = self.accepts_g0_state(state, args) {
             return select(valid, Native(Self::g0_state));
@@ -61,7 +61,7 @@ impl PassiveObject {
         if self.mage_chaser.is_some() {
             return select(self.accepts_chaser_state(state, args), Native(Self::chaser_state));
         }
-        if state == 1 {
+        if state == crate::passive_object::state::DAMAGE {
             return select(args.len() == 7, Damage);
         }
         if self.mage_enhanced.is_some() {
@@ -71,11 +71,23 @@ impl PassiveObject {
             // 由战斗实例先匹配空战机械的所属控制席和导弹，不在普通角色入口放宽授权。
             return select(false, Native(Self::air_missile_state));
         }
-        if self.accepts_typhoon_finish(state, args) {
-            return Some(Typhoon(args.try_into().ok()?));
+        // 6576DB、64F88D 的专用动作缺字段时在队友入口拒收，不能当成无参 ACT。
+        // 4AA9E0 仍可写入通用状态，其他来源也保留原有动作校验。
+        if let Some(valid) = self.accepts_typhoon_finish(state, args) {
+            if valid {
+                return Some(Typhoon(args.try_into().ok()?));
+            }
+            if from_peer {
+                return None;
+            }
         }
-        if self.accepts_dragon_turn(state, args) {
-            return Some(Native(|o, _, args, _| o.dragon_turn(args[0] as u8)));
+        if let Some(valid) = self.accepts_dragon_turn(state, args) {
+            if valid {
+                return Some(Native(|o, _, args, _| o.dragon_turn(args[0] as u8)));
+            }
+            if from_peer {
+                return None;
+            }
         }
         // 64EA63、64EAFC 只由飞行中的普通念气波发出带坐标的爆炸。
         // 队友入口按物件认领后校验，防止空参数回落到通用站立。地图仍按原动作入口处理。
@@ -84,7 +96,12 @@ impl PassiveObject {
             return select(burst, Native(|o, _, args, now| o.energy_burst(args.try_into()?, now)));
         }
         if self.rasa.is_some() && state == 2 {
-            let valid = args.is_empty() || (matches!(args, [2 | 5 | 11]) && self.rasa_binding().is_some());
+            let valid = match args {
+                [] => true,
+                [id] => super::super::epidemic_rasa::status_columns(*id).is_some()
+                    && self.rasa_binding().is_some(),
+                _ => false,
+            };
             return select(valid, Rasa);
         }
         select(args.is_empty(), Action)

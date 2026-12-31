@@ -1,4 +1,5 @@
 //! 702420、7214DC 和 7271D8 的输入仲裁。绑定键和快捷键共用 56B360。
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::animation::{GetCurrentAnimation, GetDelaySum};
 use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetSkillLevel};
@@ -27,12 +28,13 @@ pub(in crate::jobs) fn handles(state: C) -> bool {
 
 /// 7271D8、7214DC、721916 用同一套状态允许表检查原技能。
 fn allowed(state: C, phase: i32, id: i32) -> bool {
+    let available = matches!(id, skill_id::WINDMILL | skill_id::PUNISHER | skill_id::FAST_KNEE | ID);
     match state.job::<G>() {
-        Some(TwinKnife | TwinGun) => matches!(id, 3 | 6 | 7 | 100),
-        Some(TwinDashKnife | TwinHawk) => id == 3,
-        Some(TwinThrow) => id == 3 || id == 6 && phase == 0,
-        Some(TwinFinish) => id == 100 && phase <= 1,
-        _ => matches!(state, C::Standing | C::Running) && matches!(id, 3 | 6 | 7 | 100),
+        Some(TwinKnife | TwinGun) => available,
+        Some(TwinDashKnife | TwinHawk) => id == skill_id::WINDMILL,
+        Some(TwinThrow) => id == skill_id::WINDMILL || id == skill_id::PUNISHER && phase == OPENING,
+        Some(TwinFinish) => id == ID && phase <= FINISH_RAPID,
+        _ => matches!(state, C::Standing | C::Running) && available,
     }
 }
 
@@ -43,15 +45,15 @@ impl TwinGunblade {
             return Ok(());
         }
         let state = GetState(&r.action);
-        for (&id, s) in r.skills.skills.range_mut(1..=100) {
+        for (&id, s) in r.skills.skills.range_mut(1..=ID) {
             s.setCommandEnable(allowed(state, self.phase, id), &mut r.checker)?;
         }
         let air = state == C::Jump && r.action.jump_phase == JumpPhase::Airborne;
         let ground = matches!(state, C::Standing | C::Running);
         let (x, z) = match state.job::<G>() {
-            Some(TwinKnife) => (false, self.phase < 3),
-            Some(TwinGun | TwinThrow) => (self.phase == 0, false),
-            Some(TwinFinish) => (self.phase <= 1, false),
+            Some(TwinKnife) => (false, self.phase < KNIFE_FINAL),
+            Some(TwinGun | TwinThrow) => (self.phase == OPENING, false),
+            Some(TwinFinish) => (self.phase <= FINISH_RAPID, false),
             Some(TwinJumpGun) => (true, true),
             _ => (ground || air, ground || air),
         };
@@ -66,16 +68,16 @@ impl TwinGunblade {
             return None;
         }
         match id {
-            100 => Some(SkillShortcut::InputOnly),
-            6 if GetState(&r.action).job::<G>() == Some(TwinThrow) => Some(SkillShortcut::InputOnly),
-            3 | 6 | 7 => Some(SkillShortcut::Use(SkillUseOptions::NO_COST)),
+            ID => Some(SkillShortcut::InputOnly),
+            skill_id::PUNISHER if GetState(&r.action).job::<G>() == Some(TwinThrow) => Some(SkillShortcut::InputOnly),
+            skill_id::WINDMILL | skill_id::PUNISHER | skill_id::FAST_KNEE => Some(SkillShortcut::Use(SkillUseOptions::NO_COST)),
             _ => None,
         }
     }
 
     /// 727EAE 检查整组按键，充满取决于准备动作结束，不另设计时常数。
     pub(in crate::jobs) fn hold(&self, r: &Runtime) -> SkillHold {
-        if GetState(&r.action).job::<G>() != Some(TwinSomersault) || self.phase != 0 {
+        if GetState(&r.action).job::<G>() != Some(TwinSomersault) || self.phase != OPENING {
             return SkillHold::default();
         }
         let length = GetCurrentAnimation(&r.resources.motions).map_or(0, |(_, a)| GetDelaySum(a));
@@ -97,26 +99,32 @@ impl TwinGunblade {
         }
         match (g, q.arguments.as_slice()) {
             (TwinStart, []) => !active && ground,
-            (TwinKnife, [0]) | (TwinGun, [0]) => active && current == C::Standing,
-            (TwinKnife, [n @ 1..=3]) => old == Some(g) && *n == self.phase + 1,
-            (TwinGun, [1]) => old == Some(g) && self.phase == 0,
+            (TwinKnife, [OPENING]) | (TwinGun, [OPENING]) => active && current == C::Standing,
+            (TwinKnife, [n @ FOLLOW_UP..=KNIFE_FINAL]) => old == Some(g) && *n == self.phase + 1,
+            (TwinGun, [FOLLOW_UP]) => old == Some(g) && self.phase == OPENING,
             (TwinDashKnife | TwinDashGun, []) => active && current == C::Running,
             (TwinJumpKnife, []) => active && (air || old == Some(TwinJumpGun)),
             (TwinJumpGun, []) => active && (air || old == Some(TwinJumpGun)),
-            (TwinSomersault, [1, 0 | 1]) | (TwinThrow, [1]) => old == Some(g) && self.phase == 0,
-            (TwinSomersault, [0]) | (TwinThrow, [0]) | (TwinHawk, []) => {
+            (TwinSomersault, [FOLLOW_UP, 0 | 1]) | (TwinThrow, [FOLLOW_UP]) => old == Some(g) && self.phase == OPENING,
+            (TwinSomersault, [OPENING]) | (TwinThrow, [OPENING]) | (TwinHawk, []) => {
                 let id = if g == TwinSomersault {
-                    3
+                    skill_id::WINDMILL
                 } else if g == TwinThrow {
-                    6
+                    skill_id::PUNISHER
                 } else {
-                    7
+                    skill_id::FAST_KNEE
                 };
                 active && allowed(current, self.phase, id) && GetSkillLevel(&r.skills, id) > 0
             }
-            (TwinFinish, [0]) => active && (ground || matches!(old, Some(TwinKnife | TwinGun))),
+            (TwinFinish, [FINISH_START]) => active && (ground || matches!(old, Some(TwinKnife | TwinGun))),
             (TwinFinish, [n]) => {
-                old == Some(g) && matches!((self.phase, *n), (0, 1) | (1, 1 | 2) | (2, 3))
+                old == Some(g)
+                    && matches!(
+                        (self.phase, *n),
+                        (FINISH_START, FINISH_RAPID)
+                            | (FINISH_RAPID, FINISH_RAPID | FINISH_RAPID_LAST)
+                            | (FINISH_RAPID_LAST, FINISH_FINAL)
+                    )
             }
             _ => false,
         }
@@ -147,18 +155,22 @@ impl TwinGunblade {
                 && basic::request_skill(input, queue, ID, C::for_job(TwinStart), &[])?);
         }
         if active {
-            for (id, g) in [(3, TwinSomersault), (7, TwinHawk), (6, TwinThrow)] {
-                if !allowed(c.state, self.phase, id) || id == 6 && state == Some(TwinThrow) {
+            for (id, g) in [
+                (skill_id::WINDMILL, TwinSomersault),
+                (skill_id::FAST_KNEE, TwinHawk),
+                (skill_id::PUNISHER, TwinThrow),
+            ] {
+                if !allowed(c.state, self.phase, id) || id == skill_id::PUNISHER && state == Some(TwinThrow) {
                     continue;
                 }
-                let matched = if id == 3 {
+                let matched = if id == skill_id::WINDMILL {
                     self.keys.matched(input, id)?
                 } else {
                     input.match_skill(id)?.is_some()
                 };
                 if matched {
                     if input.use_skill(id, SkillUseOptions::NO_COST)? {
-                        ask(queue, g, if id == 7 { vec![] } else { vec![0] });
+                        ask(queue, g, if id == skill_id::FAST_KNEE { vec![] } else { vec![OPENING] });
                     }
                     return Ok(true);
                 }
@@ -167,35 +179,35 @@ impl TwinGunblade {
                 && allowed(c.state, self.phase, ID)
                 && input.match_skill(ID)?.is_some()
             {
-                return Ok(ask(queue, TwinFinish, vec![0]));
+                return Ok(ask(queue, TwinFinish, vec![FINISH_START]));
             }
         }
         match state {
-            Some(TwinFinish) if self.phase <= 1 => {
+            Some(TwinFinish) if self.phase <= FINISH_RAPID => {
                 if keys.attack || input.match_skill(ID)?.is_some() {
                     self.presses.press(res.now_ms);
                 }
             }
-            Some(TwinSomersault) if self.phase == 0 => {
+            Some(TwinSomersault) if self.phase == OPENING => {
                 let done = res.motions.motion_snapshot().is_some_and(|s| s.finished);
                 if done || frame >= 1 && !self.keys.held(input, held, res) {
-                    ask(queue, TwinSomersault, vec![1, done as i32]);
+                    ask(queue, TwinSomersault, vec![FOLLOW_UP, done as i32]);
                 }
             }
-            Some(TwinThrow) if self.phase == 0 && frame >= 4 => {
-                if keys.attack || input.match_skill(6)?.is_some() {
-                    ask(queue, TwinThrow, vec![1]);
+            Some(TwinThrow) if self.phase == OPENING && frame >= 4 => {
+                if keys.attack || input.match_skill(skill_id::PUNISHER)?.is_some() {
+                    ask(queue, TwinThrow, vec![FOLLOW_UP]);
                 }
             }
             Some(TwinKnife)
-                if self.phase < 3 && keys.skill && frame >= [3, 3, 6][self.phase as usize] =>
+                if self.phase < KNIFE_FINAL && keys.skill && frame >= [3, 3, 6][self.phase as usize] =>
             {
                 ask(queue, TwinKnife, vec![self.phase + 1]);
             }
-            Some(TwinGun) if self.phase == 0 && active && keys.attack && elapsed >= self.next => {
+            Some(TwinGun) if self.phase == OPENING && active && keys.attack && elapsed >= self.next => {
                 if self.shots >= GetIntData(&input.skills.skills[&ID], 11, Some(input.environment))
                 {
-                    ask(queue, TwinGun, vec![1]);
+                    ask(queue, TwinGun, vec![FOLLOW_UP]);
                 } else {
                     self.arm(res, elapsed)?;
                     self.notify = true;
@@ -217,7 +229,7 @@ impl TwinGunblade {
             {
                 if keys.skill || keys.attack && !c.pick_up_instead_of_attack {
                     let (g, args) = match c.state {
-                        C::Standing => (if keys.skill { TwinKnife } else { TwinGun }, vec![0]),
+                        C::Standing => (if keys.skill { TwinKnife } else { TwinGun }, vec![OPENING]),
                         C::Running => (
                             if keys.skill {
                                 TwinDashKnife

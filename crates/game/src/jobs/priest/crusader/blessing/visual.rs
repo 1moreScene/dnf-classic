@@ -1,4 +1,5 @@
 //! DE4B24、D1FE4C、D20634 由受体持有时钟，独立于施法者的动作和房间资源。
+use crate::jobs::constants::priest as skill_id;
 use crate::global::animation::{AnimationProc, GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::GetZPos;
@@ -97,7 +98,7 @@ pub(super) fn striking(
         triangle: true,
     };
     let color = CNChangeWeaponColor {
-        skill: 7,
+        skill: skill_id::STRIKING,
         start: now,
         duration,
         weapon_types: Vec::new(),

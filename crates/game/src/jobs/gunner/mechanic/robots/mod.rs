@@ -1,4 +1,6 @@
 //! 7113B7 机器人设置动作、70979E 受击时的追击者、708C36 充能通知。
+use crate::jobs::constants::job;
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::animation::{GetCurrentAnimation, GetDelaySum};
 use crate::global::object::{GetDirection, GetState, IsMyControlObject, getJob};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
@@ -28,11 +30,12 @@ use dnf_pvf::Archive;
 use std::cell::Cell;
 
 /// 7113B7 设置动作与 70979E 受击设置共用追击者的 SKL 号。
-pub(in crate::jobs::gunner) const RX78: i32 = 27;
+pub(in crate::jobs::gunner) use crate::jobs::constants::gunner::RX78;
 
 /// 722D1B 从 DDACBC 依次查询。男枪的最后一项指向 60018。
-pub(in crate::jobs) const EZ8: i32 = 28;
-pub(crate) const SET_SKILLS: [i32; 4] = [RX78, EZ8, 29, 63];
+pub(in crate::jobs) use crate::jobs::constants::gunner::EZ8;
+/// 按 DDACBC 的查询顺序排列四种机器人设置技能。
+pub(crate) const SET_SKILLS: [i32; 4] = [RX78, EZ8, skill_id::ROBOT_EXS, skill_id::ROBOT_TEMPESTER];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Model {
@@ -209,7 +212,7 @@ impl Robot {
                     GetAttackBonusRate(s, 1, Some(m)) - 100,
                 )
             }
-            29 => {
+            skill_id::ROBOT_EXS => {
                 // 7C9F9C 取实际武器槽。7C9FD1 对两种武器的爆炸和子弹分别折算百分比。
                 let special = matches!(m.slots[9].item_index, Some(0x7df1 | 0x7e0b));
                 let adjust = |percent: i32| {
@@ -233,7 +236,7 @@ impl Robot {
                     adjust(GetAttackBonusRate(s, 2, Some(m))),
                 )
             }
-            63 => (Model::Tempester(air::tempester(r, m)?), 0, 0, 0),
+            skill_id::ROBOT_TEMPESTER => (Model::Tempester(air::tempester(r, m)?), 0, 0, 0),
             _ => anyhow::bail!("unknown robot skill"),
         };
         let [a, b] = (scale as u16).to_le_bytes();
@@ -280,7 +283,7 @@ impl Ordnance {
             .context("unlearned robot")?;
         let level = GetLevelData(s, 0, s.level, Some(&mut env.modifier)).try_into()?;
         Self::begin(r, env, entry, id, 34)?;
-        let female = getJob(env) == 5;
+        let female = getJob(env) == job::AT_GUNNER;
         let (set, voice) = match id {
             RX78 => (
                 Some("ROBOT_SET_01"),
@@ -298,11 +301,11 @@ impl Ordnance {
                     "R_GN_COUNTDOWN"
                 },
             ),
-            29 => (
+            skill_id::ROBOT_EXS => (
                 Some("ROBOT_SET_03"),
                 if female { "FG_VIPER" } else { "GN_VIPER" },
             ),
-            63 => (None, if female { "FG_GFORCE" } else { "GN_TRMPESTER" }),
+            skill_id::ROBOT_TEMPESTER => (None, if female { "FG_GFORCE" } else { "GN_TRMPESTER" }),
             _ => unreachable!(),
         };
         if let Some(tag) = set {
@@ -329,7 +332,7 @@ impl Ordnance {
         };
         let mut robot = Robot::snapshot(r, m, id, level, origin, charge)?;
         if id == RX78
-            && let Some(s) = GetSkill(&r.skills, 42).filter(|s| s.level > 0)
+            && let Some(s) = GetSkill(&r.skills, skill_id::RX78_OF_CRISIS).filter(|s| s.level > 0)
         {
             let rate = GetLevelData(s, 1, s.level, Some(m));
             robot.double = if IsMyControlObject(r) {
@@ -410,11 +413,10 @@ impl PlayerCharacter {
     }
 }
 
-const CRISIS: i32 = 42;
 impl crate::jobs::gunner::Actions {
     /// 946D55 未学习反击或没有控制权时跳过受击附加。
     pub(in crate::jobs) fn has_hit_appendages(&self, r: &CharacterRuntime) -> bool {
-        self.ordnance.is_some() && IsMyControlObject(r) && GetSkillLevel(&r.skills, CRISIS) > 0
+        self.ordnance.is_some() && IsMyControlObject(r) && GetSkillLevel(&r.skills, skill_id::RX78_OF_CRISIS) > 0
     }
     /// 先登记觉醒被动的技能观察，再处理 19h 本次召唤。
     pub(in crate::jobs) fn observe_skill(
@@ -426,7 +428,7 @@ impl crate::jobs::gunner::Actions {
         if let Some(a) = &self.awakening {
             a.observe_skill(index, r, m)?;
         }
-        if index == CRISIS
+        if index == skill_id::RX78_OF_CRISIS
             && let Some(o) = &self.ordnance
         {
             o.crisis_used(r, m)?;
@@ -470,7 +472,7 @@ impl Ordnance {
         if !IsMyControlObject(r) || !attack.has_damage() || self.mechanic.crisis.get().is_some() {
             return Ok(());
         }
-        let Some(s) = GetSkill(&r.skills, CRISIS).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, skill_id::RX78_OF_CRISIS).filter(|s| s.level > 0) else {
             return Ok(());
         };
         let Some(rx) = GetSkill(&r.skills, RX78).filter(|s| s.level > 0) else {
@@ -479,7 +481,7 @@ impl Ordnance {
         let rate = GetLevelData(s, 0, s.level, Some(&mut env.modifier));
         if (r.damage.random_value() % 100) as i32 >= rate
             || !usage.try_use_skill(
-                CRISIS,
+                skill_id::RX78_OF_CRISIS,
                 Some(s),
                 SkillUseOptions {
                     show_alerts: false,
@@ -508,7 +510,7 @@ impl Ordnance {
         let Some(rx) = GetSkill(&r.skills, RX78).filter(|s| s.level > 0) else {
             return Ok(());
         };
-        let Some(s) = GetSkill(&r.skills, CRISIS).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, skill_id::RX78_OF_CRISIS).filter(|s| s.level > 0) else {
             return Ok(());
         };
         if GetLevelData(s, 0, s.level, Some(m)) <= 0 {

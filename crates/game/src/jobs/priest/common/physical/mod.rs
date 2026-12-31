@@ -43,10 +43,10 @@ use dnf_protocol::peer::StationaryObjectPacket;
 use dnf_pvf::{Archive, ani::Animation};
 use std::sync::Arc;
 
-const QUAKE: i32 = 11;
-const PUNCH: i32 = 29;
-const STRAIGHT: i32 = 61;
-const UPPER: i32 = 63;
+use crate::jobs::constants::priest::QUAKE;
+use crate::jobs::constants::priest::EXTENDED_PUNCH as PUNCH;
+use crate::jobs::constants::priest::STRAIGHT;
+use crate::jobs::constants::priest::UPPER;
 pub(in crate::jobs) const WAVE: u16 = 24001;
 
 const FX: [&str; 4] = [
@@ -72,7 +72,7 @@ pub(in crate::jobs) fn process(
     }
     if !ground
         && awakening::can_cancel(c, input, SMASHER)
-        && basic::request_skill(input, queue, SMASHER, smasher::state(), &[0])?
+        && basic::request_skill(input, queue, SMASHER, smasher::state(), &[smasher::TRY])?
     {
         return Ok(true);
     }

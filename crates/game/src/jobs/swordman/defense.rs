@@ -1,4 +1,6 @@
 //! CNSwordman 77D060 的防御覆盖；防御百分比及霸体仍消费公共附加效果查询结果。
+use super::state::SwordmanState;
+use crate::character::state::JobState;
 use crate::combat::defense_response::DefenseResponse;
 use serde::{Deserialize, Serialize};
 
@@ -17,7 +19,7 @@ impl SwordmanDefense {
         }
         if let Some(percent) = self.guard_damage_percent {
             base = base.with_guard(percent);
-        } else if self.super_armor.into_iter().any(|v| v) || native_state == 0x15 {
+        } else if self.super_armor.into_iter().any(|v| v) || SwordmanState::from_native(native_state) == Some(SwordmanState::HitBack) {
             base.kind = 1;
         }
         base

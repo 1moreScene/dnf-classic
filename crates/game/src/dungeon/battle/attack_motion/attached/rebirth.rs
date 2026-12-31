@@ -1,4 +1,5 @@
 //! 822120 的命中回调和 8211C0 的状态十七，复用抓取关系、13、21h 和受体控制者。
+use crate::character::damage::FallKind;
 use crate::global::animation::{IsEnd, ProcAnimation, SetAnimationCurrentTimeByFrame};
 use crate::global::object::{GetDirection, GetState, GetZPos};
 use super::*;
@@ -55,7 +56,7 @@ impl Monster {
     ) -> Result<()> {
         if self.attack_motion.releasing {
             if party.controller {
-                self.enter_reaction(State::Damage, vec![4, 0, 1, 200, 200], now)?;
+                self.enter_reaction(State::Damage, FallKind::Power.impact(200, 200), now)?;
             }
             return Ok(());
         }

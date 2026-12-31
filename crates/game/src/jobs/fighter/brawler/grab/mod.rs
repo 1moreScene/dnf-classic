@@ -8,7 +8,6 @@ use crate::global::skill::{GetAttackBonusRate, GetIntData, GetSkill, GetSkillLev
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
-    action::Command,
     character::{
         action_entry::ActionEntryEnvironment,
         active_status::ActiveStatuses,
@@ -19,14 +18,22 @@ use crate::{
 };
 use FighterState::{GrabExplosion, Mount, MountTry};
 mod mount;
+
+/// 6F8890 的状态 31、27 各自解释 05 首项及后续目标参数。
+const GRIP_TRY: i32 = 0;
+pub(super) const GRIP_HOLD: i32 = 1;
+pub(super) const MOUNT_START: i32 = 0;
+const MOUNT_PUNCH: i32 = 1;
+const MOUNT_NO_TARGET: i32 = u16::MAX as i32;
+
 mod objects;
 #[cfg(test)]
 #[path = "grab_test.rs"]
 mod tests;
 
-const GRIP: i32 = 3;
-const RIDE: i32 = 14;
-const CRAZY: i32 = 74;
+use crate::jobs::constants::fighter::GRIP;
+use crate::jobs::constants::fighter::RIDE;
+use crate::jobs::constants::fighter::CRAZY;
 const LAYERS: [&str; 6] = [
     "character/fighter/effect/animation/grabexplosion1.ani",
     "character/fighter/effect/animation/grabexplosion2.ani",
@@ -155,7 +162,7 @@ impl BrawlerGrab {
             queue,
             GRIP,
             CharacterState::for_job(GrabExplosion),
-            &[0],
+            &[GRIP_TRY],
         )
     }
 
@@ -217,7 +224,7 @@ impl BrawlerGrab {
         }
         let key = crate::global::network::GetObjectId(id);
         let (state, args) = if self.run.stage == Stage::TryGrip {
-            (GrabExplosion, vec![1, id[0].into(), id[1].into()])
+            (GrabExplosion, vec![GRIP_HOLD, id[0].into(), id[1].into()])
         } else {
             let skill = GetSkill(&r.skills, CRAZY).filter(|s| s.level > 0);
             let candidate = count > 0 && skill.is_some();
@@ -249,7 +256,7 @@ impl BrawlerGrab {
                 None
             };
             self.run.initial = offset.map(|dx| (position, facing, dx));
-            (Mount, vec![0, key as i32, i32::from(crazy)])
+            (Mount, vec![MOUNT_START, key as i32, i32::from(crazy)])
         };
         if !IsMyControlObject(r)
             || AddSetStatePacketActiveObject(
@@ -317,8 +324,8 @@ impl BrawlerGrab {
         let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         let run = &self.run;
         match (req.state.job::<FighterState>(), req.arguments.as_slice()) {
-            (Some(GrabExplosion), [0]) => learned(GRIP),
-            (Some(GrabExplosion), &[1, net, id]) => {
+            (Some(GrabExplosion), [GRIP_TRY]) => learned(GRIP),
+            (Some(GrabExplosion), &[GRIP_HOLD, net, id]) => {
                 run.stage == Stage::TryGrip
                     && run.selected.is_some_and(|key| {
                         // 6F05E1 使用两个 WORD，6EF9E6 使用同一身份的 DWORD。
@@ -327,13 +334,13 @@ impl BrawlerGrab {
                     })
             }
             (Some(MountTry), []) => learned(RIDE),
-            (Some(Mount), &[0, key, crazy @ (0 | 1)]) => {
+            (Some(Mount), &[MOUNT_START, key, crazy @ (0 | 1)]) => {
                 run.stage == Stage::TryMount
                     && run.selected == Some(key as u32)
                     && run.crazy.is_none_or(|v| v == (crazy == 1))
                     && (crazy == 0 || learned(CRAZY))
             }
-            (Some(Mount), [1, 65535, 0]) => {
+            (Some(Mount), [MOUNT_PUNCH, MOUNT_NO_TARGET, 0]) => {
                 matches!(run.stage, Stage::Ride | Stage::Punch)
                     && run.selected.is_some()
                     && run.punches < run.limit
@@ -357,7 +364,7 @@ impl BrawlerGrab {
         if state == Mount {
             return self.enter_mount(r, req, m, fx);
         }
-        let confirm = state == GrabExplosion && req.arguments[0] == 1;
+        let confirm = state == GrabExplosion && req.arguments[0] == GRIP_HOLD;
         if confirm {
             r.character
                 .begin_common_entry(GetState(&r.action), &mut r.resources);
@@ -637,7 +644,7 @@ impl BrawlerGrab {
                         self.create(r, m, w, 21014)?;
                     }
                     r.resources.play("FT_BAST");
-                    self.shake(r, w, GRIP);
+                    basic::queue_shake(r, w, r.skills.skills[&GRIP].shake_screen(-1));
                     fx.clear_phase();
                     self.released_skill = Some(GRIP);
                     self.run.stage = Stage::Exploded;
@@ -659,15 +666,4 @@ impl BrawlerGrab {
         }
     }
 
-    /// 5609F0 的负一参数沿用 SKL 震屏时长。
-    fn shake(&self, r: &CharacterRuntime, w: &mut ObjectWorld, id: i32) {
-        if let Some(shake) = r.skills.skills[&id].shake_screen(-1) {
-            w.outputs.push((
-                0,
-                r.position(),
-                GetDirection(&r.resources) == MovementDirection::Right,
-                Command::Shake(shake),
-            ));
-        }
-    }
 }

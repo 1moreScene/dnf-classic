@@ -49,7 +49,7 @@ impl TwinGunblade {
             || Some(p.identity) != r.network_identity
             || p.data != [0]
             || GetState(&r.action).job::<G>() != Some(TwinGun)
-            || self.phase != 0
+            || self.phase != OPENING
         {
             return Ok(false);
         }
@@ -181,11 +181,11 @@ impl TwinGunblade {
         }
         let (column, count) = match (GetState(&r.action).job::<G>(), self.phase, u32::from(p.index), N) {
             // 71475D 已安排首发。7278C4 的上限约束其余普通射击，不以本端 1A/15 到达间距计算。
-            (Some(TwinGun), 0, TWIN_GUN, 0) => (
+            (Some(TwinGun), OPENING, TWIN_GUN, 0) => (
                 13,
                 GetIntData(&r.skills.skills[&ID], 11, Some(m)).max(1) as usize,
             ),
-            (Some(TwinGun), 1, TWIN_GUN, 0) => (14, 2),
+            (Some(TwinGun), FOLLOW_UP, TWIN_GUN, 0) => (14, 2),
             (Some(TwinDashGun), _, TWIN_DASH_GUN, 0) => (15, 4),
             (Some(TwinJumpGun), _, TWIN_JUMP_GUN, 0) => (16, 2),
             (Some(TwinHawk), _, TWIN_BLADE, 6) | (Some(TwinHawk), _, TWIN_TRACE, 7) => {
@@ -348,7 +348,7 @@ impl TwinGunblade {
         let now = r.resources.now_ms;
         let point = bounds.center();
         let g = GetState(&r.action).job::<G>();
-        let last = g == Some(TwinFinish) && self.phase == 3;
+        let last = g == Some(TwinFinish) && self.phase == FINISH_FINAL;
         let chance = match g {
             Some(TwinKnife) => 50,
             Some(TwinJumpKnife | TwinDashKnife | TwinSomersault) => 100,

@@ -1,4 +1,6 @@
 //! 7179DA、717F13 按一次出手生成范围表。指令与引爆后创建攻击物件分属两次通知。
+use crate::jobs::constants::job;
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::object::{GetDirection, IsMyControlObject, getJob};
 use crate::global::skill::{GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::global::state::AddSetStatePacketActiveObject;
@@ -6,7 +8,6 @@ use crate::{
     action::Kind,
     character::{
         StateRequestQueue,
-        action_entry::ActionEntryRequest,
         casting::Casting,
         charge::{ChargeInput, ChargeTime, SkillHold},
         movement::MovementDirection,
@@ -20,16 +21,18 @@ use crate::{
     passive_object::{EffectClip, ObjectWorld},
     skill::{CNRDSkill, SkillModifierChain},
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::Result;
 use dnf_protocol::peer::SkillTargetPacket;
 use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
+pub(in crate::jobs) use crate::jobs::constants::gunner::DETONATION;
 /// 技能查询、施法接收和换图共用原机械指令顺序。
-pub(in crate::jobs) const DETONATION: i32 = 50;
-const ROBOTICS: i32 = 43;
-pub(in crate::jobs) const SKILLS: [i32; 2] = [ROBOTICS, DETONATION];
-const UNSET: [i32; 2] = [0xffff; 2];
+pub(in crate::jobs) const SKILLS: [i32; 2] = [skill_id::CAMOUFLAGE, DETONATION];
+/// 机械引爆未指定目标时，单个坐标轴使用的无效值。
+const UNSET_AXIS: i32 = u16::MAX as i32;
+/// 机械引爆未指定位置时的坐标对。只有一轴未指定的报文无效。
+const UNSET: [i32; 2] = [UNSET_AXIS; 2];
 
 /// 每个出手状态只能接收一次同施法者的目标列表。
 pub(crate) struct Commands {
@@ -45,8 +48,15 @@ pub(crate) struct Detonation {
     pub speed: i32,
 }
 
+impl Detonation {
+    /// 717FCF 未给出落点时两个坐标均为哨兵，空中机体只接受完整的实际坐标。
+    pub(crate) fn has_point(&self) -> bool {
+        !self.point.contains(&UNSET_AXIS)
+    }
+}
+
 /// 7232AF 和 723F04 共用普通施法的第一套动作，准备取 casting time，出手取 S0。
-fn arguments(s: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
+pub(in crate::jobs::gunner) fn arguments(s: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> [i32; 8] {
     Casting::arguments(s.index, GetCastTime(s, env), GetIntData(s, 0, Some(env)), 1)
 }
 
@@ -160,33 +170,20 @@ impl Commands {
     pub(in crate::jobs) fn enter(
         &mut self,
         r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
+        cast: Casting,
         env: &mut PlayerSkillEnvironment,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        let id = match entry.arguments.as_slice() {
-            [0, 0, skill, ..] => *skill,
-            [1] => r.casting.context("missing command cast")?.skill,
-            _ => anyhow::bail!("invalid command phase"),
-        };
-        let s = GetSkill(&r.skills, id)
-            .filter(|s| s.level > 0 && !r.hp.dead)
-            .context("unlearned command")?;
-        ensure!(
-            SKILLS.contains(&id)
-                && (entry.arguments == [1] || entry.arguments == arguments(s, env)),
-            "invalid command cast"
-        );
+        let id = cast.skill;
         let point = if id == DETONATION {
             r.cursor_position().unwrap_or(UNSET)
         } else {
             UNSET
         };
-        let cast = Casting::enter_with_rate(r, entry, 4, 1)?;
         if cast.phase == CastingPhase::Preparing {
             self.awaiting = None;
-            if id == ROBOTICS {
-                r.resources.play(if getJob(env) == 5 {
+            if id == skill_id::CAMOUFLAGE {
+                r.resources.play(if getJob(env) == job::AT_GUNNER {
                     "FG_KAMO"
                 } else {
                     "GN_LAUGH"
@@ -195,7 +192,7 @@ impl Commands {
             return Ok(());
         }
         let s = &r.skills.skills[&id];
-        let diameter = if id == ROBOTICS {
+        let diameter = if id == skill_id::CAMOUFLAGE {
             GetIntData(s, 1, Some(env))
         } else {
             GetLevelData(s, 0, s.level, Some(env))
@@ -227,7 +224,7 @@ impl Commands {
                 None
             }
         });
-        if id == ROBOTICS && !targets.contains(&identity) {
+        if id == skill_id::CAMOUFLAGE && !targets.contains(&identity) {
             targets.push(identity);
         }
         apply(
@@ -248,7 +245,7 @@ impl Commands {
 fn accepts(id: i32, kind: Kind) -> bool {
     matches!(
         (id, kind),
-        (ROBOTICS, Kind::Character(_) | Kind::Apc) | (DETONATION, Kind::Monster(_))
+        (skill_id::CAMOUFLAGE, Kind::Character(_) | Kind::Apc) | (DETONATION, Kind::Monster(_))
     )
 }
 
@@ -260,8 +257,8 @@ fn apply(
     point: [i32; 2],
 ) {
     let c = &mut r.common_skills;
-    if i32::from(list.skill) == ROBOTICS {
-        let s = &r.skills.skills[&ROBOTICS];
+    if i32::from(list.skill) == skill_id::CAMOUFLAGE {
+        let s = &r.skills.skills[&skill_id::CAMOUFLAGE];
         let end = r
             .resources
             .now_ms
@@ -282,9 +279,9 @@ fn apply(
                 .filter(|s| s.level > 0)
                 .map_or(0, |s| GetIntData(s, col, Some(m)))
         };
-        let sparrows = parameter(83, 8);
-        let speed = parameter(27, 0);
-        r.resources.play(match (m.job == 5, point == UNSET) {
+        let sparrows = parameter(super::air::SPARROW, 8);
+        let speed = parameter(super::robots::RX78, 0);
+        r.resources.play(match (m.job == job::AT_GUNNER, point == UNSET) {
             (true, true) => "FG_ROBOTFIRE",
             (true, false) => "FG_AIMBOMB",
             (false, true) => "GN_FIRE",
@@ -331,31 +328,26 @@ impl Commands {
         let id = i32::from(p.skill);
         if IsMyControlObject(r)
             || r.hp.dead
-            || !matches!(getJob(env), 2 | 5)
+            || !job::is_gunner(getJob(env))
             || Some(p.identity) != r.network_identity
             || self.awaiting != Some(id)
             || (id == DETONATION) != point.is_some()
-            || (id == ROBOTICS && !p.targets.contains(&p.identity))
-            || point.is_some_and(|v| v != UNSET && v.contains(&0xffff))
+            || (id == skill_id::CAMOUFLAGE && !p.targets.contains(&p.identity))
+            || point.is_some_and(|v| v != UNSET && v.contains(&UNSET_AXIS))
             || GetSkillLevel(&r.skills, id) <= 0
         {
             return false;
         }
-        let scene = w.action_scene();
-        let owner = scene.iter().find(|c| c.network == Some(p.identity));
-        let mut seen = BTreeSet::new();
+        let Some(recipients) = w.area_recipients(&p) else {
+            return false;
+        };
+        // 机械指令与普通范围祝福不同，任一指定机体已离场或死亡都拒收整份指令。
         for &target in &p.targets {
-            if !seen.insert(target) {
-                return false;
-            }
-            if target == p.identity && id == ROBOTICS {
+            if target == p.identity && id == skill_id::CAMOUFLAGE {
                 continue;
             }
-            if !scene.iter().any(|c| {
-                c.network == Some(target)
-                    && accepts(id, c.kind)
-                    && c.alive
-                    && owner.is_some_and(|a| a.team.is_some() && a.team == c.team)
+            if !recipients.get(target).is_some_and(|c| {
+                accepts(id, c.kind) && c.alive && recipients.team.is_some() && recipients.team == c.team
             }) {
                 return false;
             }

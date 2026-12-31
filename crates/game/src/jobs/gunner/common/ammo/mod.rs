@@ -1,4 +1,9 @@
 //! CNGunner 的限时附加对象和 BulletBuff。按次消耗的弹药独立于枪械和已发射对象。
+use crate::character::casting::args as cast_arg;
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::job;
+use crate::jobs::constants::gunner as skill_id;
+
 use crate::global::animation::{ProcAnimation, Rewind};
 use crate::global::object::{IsMyControlObject, getJob};
 use crate::global::skill::{GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetSkill};
@@ -6,9 +11,9 @@ use crate::global::state::AddSetStatePacketActiveObject;
 use crate::{
     character::{
         StateRequestQueue,
-        action_entry::{ActionEntryRequest, CommonActionState},
+        action_entry::CommonActionState,
         actions::CommonActionControl,
-        casting::Casting,
+        casting::{Casting, PersonalTarget, PreparedCast},
         movement::MovementDirection,
         player_skill_environment::PlayerSkillEnvironment,
         runtime::CharacterRuntime,
@@ -32,16 +37,28 @@ use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-const FLAME: i32 = 1;
-const FREEZE: i32 = 2;
-const PIERCING: i32 = 31;
-const DELAY: i32 = 38;
-const ELEMENTS: [i32;3] = [FLAME, FREEZE, SILVER];
-pub(in crate::jobs::gunner) const AMMUNITION: [i32;5] = [DELAY, PIERCING, FLAME, FREEZE, SILVER];
-const SILVER: i32 = 30;
-const AIR: i32 = 33;
+use skill_id::{SILVER_BULLET as SILVER, STAY_ON_JUMP_SHOOT as AIR};
 use super::{launcher::MIRACLE_VISION, mechanic::ROBOTICS, ranger::DEATH_BY_REVOLVER};
-pub(super) const SLIDE: i32 = 37;
+pub(super) use crate::jobs::constants::gunner::HIGH_ANGLE_SLIDING as SLIDE;
+
+/// 爆炎弹、冰冻弹和银弹共用的属性弹选择顺序。
+const ELEMENTS: [i32; 3] = [skill_id::FLAME_BULLET, skill_id::FREEZE_BULLET, SILVER];
+/// 装填时依次检查硬直弹、穿甲弹和三种属性弹。
+pub(in crate::jobs::gunner) const AMMUNITION: [i32; 5] = [
+    skill_id::IMPROVE_HIT_DELAY,
+    skill_id::IMPROVE_PIERCING,
+    skill_id::FLAME_BULLET,
+    skill_id::FREEZE_BULLET,
+    SILVER,
+];
+
+/// 67994F → 676170…6761BC。这四种射击在结算末尾固定贯穿力，弹药附层复用同一判定。
+pub(super) fn has_fixed_piercing(skill: Option<i32>) -> bool {
+    matches!(
+        skill,
+        Some(skill_id::PUNISHER | skill_id::RANDOM_SHOOT | skill_id::DESPERADO | skill_id::MULTI_HEAD_SHOT)
+    )
+}
 
 /// 726B11 的第二对投掷动作与两种增益的附层各加载一次，重发技能表不追加重复的绘制槽。
 pub(in crate::jobs) fn load(
@@ -123,14 +140,14 @@ pub(in crate::jobs) fn enable(
 /// 726A19…726BC1，静态第零列是出手时间，第 1 列的一半只在开启弹药支援时传入。
 fn arguments(skill: &CNRDSkill, env: &mut PlayerSkillEnvironment, supply: bool) -> Vec<i32> {
     let mut v = vec![
-        0,
-        0,
+        cast_arg::PREPARING,
+        cast_arg::NORMAL,
         skill.index,
         GetCastTime(skill, env),
         GetIntData(skill, 0, Some(env)),
         1,
-        4,
-        4,
+        cast_arg::CAST,
+        cast_arg::CAST,
         1000,
         1000,
     ];
@@ -156,7 +173,7 @@ pub(in crate::jobs) fn process(
     }
     for id in AMMUNITION {
         if input.match_skill(id)?.is_some() && input.use_skill(id, SkillUseOptions::STANDARD)? {
-            let supply = GetSkill(input.skills, 82).is_some_and(|s| s.level > 0 && !s.sealed);
+            let supply = GetSkill(input.skills, crate::jobs::gunner::ordnance::CHARGING_SUPPLY).is_some_and(|s| s.level > 0 && !s.sealed);
             let args = arguments(&input.skills.skills[&id], input.environment, supply);
             return Ok(AddSetStatePacketActiveObject(
                 queue,
@@ -236,32 +253,17 @@ pub(in crate::jobs) fn finish(
     Ok(())
 }
 
-/// 718FB8 根据首段技能识别本次施法，后续只接受同一次弹药施放的阶段切换。
-pub(in crate::jobs) fn handles(r: &CharacterRuntime, entry: &ActionEntryRequest) -> bool {
-    entry.state == CharacterState::Casting
-        && (matches!(entry.arguments.as_slice(), [0, 0, id, ..] if AMMUNITION.contains(id))
-            || entry.arguments.first() != Some(&0)
-                && r.casting
-                    .is_some_and(|c| AMMUNITION.contains(&c.skill) && c.item_style == 0))
-}
-
 /// 70C60D…70C636 只在控制端实际离开施法阶段才重设冷却，包含被打断的路径。
 pub(in crate::jobs) fn leave(
     r: &mut CharacterRuntime,
     env: &mut PlayerSkillEnvironment,
 ) -> Result<()> {
-    if matches!(getJob(env), 2 | 5)
-        && IsMyControlObject(r)
-        && let Some(c) = r.casting.filter(|c| c.item_style == 0 && ELEMENTS.contains(&c.skill))
+    if IsMyControlObject(r)
+        && let Some(c) = r.casting.filter(|c| c.item_style == CastingStyle::Normal && ELEMENTS.contains(&c.skill))
     {
         r.skills.start_cool_time(
             c.skill,
-            crate::skill::CoolTimeRequest {
-                level: -1,
-                multiplier: 1.,
-                duration_override_ms: None,
-                now_ms: r.resources.now_ms,
-            },
+            crate::skill::CoolTimeRequest::standard(-1, r.resources.now_ms),
             Some(&mut env.owner()),
         )?;
     }
@@ -278,7 +280,7 @@ impl CharacterRuntime {
         c.party_targets.retain(|_| {
             let job = jobs[i];
             i += 1;
-            if matches!(job, None | Some(2 | 5)) {
+            if job.is_none_or(job::is_gunner) {
                 c.party_jobs[n] = job;
                 n += 1;
                 true
@@ -305,7 +307,7 @@ impl PlayerCharacter {
 
     /// 6FD910 从受援者现有的附加取弹种、余量，不再向施放者或初始 SKL 查满仓值。
     pub fn loaded_bullets(&self) -> Option<[i32; 2]> {
-        if !matches!(getJob(&self.skill_environment), 2 | 5) {
+        if !job::is_gunner(getJob(&self.skill_environment)) {
             return None;
         }
         let r = &self.runtime;
@@ -315,12 +317,64 @@ impl PlayerCharacter {
 
     /// 4E7D64、6FDFE0 对弹药支援排除非神枪手队员，原顺序分配剩余目标。
     pub fn casting_bullets(&self) -> bool {
-        matches!(getJob(&self.skill_environment), 2 | 5)
+        job::is_gunner(getJob(&self.skill_environment))
             && self
                 .runtime
                 .casting
-                .is_some_and(|c| AMMUNITION.contains(&c.skill) && c.item_style == 0)
+                .is_some_and(|c| AMMUNITION.contains(&c.skill) && c.item_style == CastingStyle::Normal)
     }
+}
+
+/// 718FB8、4ED814 先核实装填和选人快照。观察席沿用发出席已确认的距离资格。
+pub(super) fn resolve_cast(
+    r: &CharacterRuntime, args: &[i32], id: i32, env: &mut PlayerSkillEnvironment,
+) -> Result<PreparedCast> {
+    let s = GetSkill(&r.skills, id)
+        .filter(|s| s.level > 0 && !r.hp.dead)
+        .context("ammunition unavailable")?;
+    let target = match args {
+        [cast_arg::PREPARING, ..] => {
+            // 726B69 仅组包时查询本地 +338。4E8BD4 从状态十第十一项读取距离；
+            // 观察席没有对方的封印设置，仍须核对已学等级、参数总长和本技能的 S1。
+            let supply = GetSkill(&r.skills, crate::jobs::gunner::ordnance::CHARGING_SUPPLY).is_some_and(|support| {
+                support.level > 0
+                    && if IsMyControlObject(r) {
+                        !support.sealed
+                    } else {
+                        args.len() == 11
+                    }
+            });
+            ensure!(
+                args == arguments(s, env, supply),
+                "invalid ammunition parameters"
+            );
+            None
+        }
+        [cast_arg::CASTING] => None,
+        // 4E8E77 以后沿用准备段的目标距离。公共施法入口校验阶段和选人资格。
+        [cast_arg::RECOVERY] => None,
+        [cast_arg::CASTING, id] => {
+            let cast = r.personal_cast().context("missing bullet selection")?;
+            let (target, distance) = cast
+                .targets
+                .into_iter()
+                .flatten()
+                .find(|(k, _)| i32::from(k[1]) == *id)
+                .context("missing bullet recipient")?;
+            // 4ED814 在控制席确认方向时检查距离。4E8E93…4E8EBC 由 51CCE0 查身份，
+            // 接收席不能用稍后的位置重判这次命令。在场、职业和本次选择席位仍按上述快照检查。
+            ensure!(
+                !r.controlling || distance < cast.range,
+                "bullet recipient out of range"
+            );
+            Some(target)
+        }
+        _ => anyhow::bail!("invalid ammunition phase"),
+    };
+    Ok(PreparedCast {
+        cast: Casting::resolve_job(r, args)?,
+        target: target.map_or(PersonalTarget::SelfCast, PersonalTarget::Member),
+    })
 }
 
 /// 719BBA 共用同一个按次附加对象。独立的限时附加不占用弹匣。
@@ -344,24 +398,24 @@ impl BulletBuff {
     fn from_skill(r: &CharacterRuntime, env: &mut PlayerSkillEnvironment, skill: i32) -> Self {
         let s = &r.skills.skills[&skill];
         let level = s.level;
-        if matches!(skill, PIERCING | DELAY) {
+        if matches!(skill, skill_id::IMPROVE_PIERCING | skill_id::IMPROVE_HIT_DELAY) {
             return Self::Timed {
                 skill,
                 duration: GetLevelData(s, 1, level, Some(env)),
                 value: GetLevelData(s, 0, level, Some(env)),
             };
         }
-        let extra = GetSkill(&r.skills, 49)
+        let extra = GetSkill(&r.skills, skill_id::INCREASE_BULLET_BUFF_COUNT)
             .filter(|s| s.level > 0)
             .map_or(0, |s| GetLevelData(s, 0, s.level, Some(env)));
         let count = GetLevelData(s, 0, level, Some(env)).wrapping_add(extra);
-        let columns = if skill == FREEZE { [3, 5] } else { [1, 2] };
+        let columns = if skill == skill_id::FREEZE_BULLET { [3, 5] } else { [1, 2] };
         let bonus = [
             GetAttackBonusRate(s, columns[0], Some(env)).wrapping_sub(100),
             GetAttackBonusRate(s, columns[1], Some(env)),
         ];
         let data = match skill {
-            FREEZE => [1, 2, 4].map(|c| GetLevelData(s, c, level, Some(env))),
+            skill_id::FREEZE_BULLET => [1, 2, 4].map(|c| GetLevelData(s, c, level, Some(env))),
             _ => [0; 3],
         };
         Self::Loaded {
@@ -384,8 +438,8 @@ impl BulletBuff {
             } => {
                 ensure!(count > 0, "invalid bullet count");
                 let icon = match skill {
-                    FLAME => 13,
-                    FREEZE => 14,
+                    skill_id::FLAME_BULLET => 13,
+                    skill_id::FREEZE_BULLET => 14,
                     SILVER => 15,
                     _ => anyhow::bail!("invalid ammunition"),
                 };
@@ -401,8 +455,8 @@ impl BulletBuff {
                 duration,
             } => {
                 let (category, icon) = match skill {
-                    DELAY => (170, 50),
-                    PIERCING => (171, 51),
+                    skill_id::IMPROVE_HIT_DELAY => (170, 50),
+                    skill_id::IMPROVE_PIERCING => (171, 51),
                     _ => anyhow::bail!("invalid bullet buff"),
                 };
                 let e = c.timed_projection(skill, now, duration, vec![]);
@@ -420,10 +474,10 @@ impl BulletBuff {
 /// 718D6A、718EAE 和 719BDF 分别按职业的 +2414 选择语音。
 fn preparation_voice(id: i32, female: bool) -> &'static str {
     let pair = match id {
-        FLAME => ["GN_FLAMESHOT", "FG_FSHOT"],
-        FREEZE => ["GN_ICESHOT", "FG_ISHOT"],
-        DELAY => ["GN_METALJACKET", "FG_METALJACKET"],
-        PIERCING => ["GN_NSHOT", "FG_NSHOT"],
+        skill_id::FLAME_BULLET => ["GN_FLAMESHOT", "FG_FSHOT"],
+        skill_id::FREEZE_BULLET => ["GN_ICESHOT", "FG_ISHOT"],
+        skill_id::IMPROVE_HIT_DELAY => ["GN_METALJACKET", "FG_METALJACKET"],
+        skill_id::IMPROVE_PIERCING => ["GN_NSHOT", "FG_NSHOT"],
         SILVER => ["GN_SILVERSHOT", "FG_SSHOT"],
         _ => unreachable!(),
     };
@@ -433,66 +487,20 @@ fn preparation_voice(id: i32, female: bool) -> &'static str {
 /// 719BBA…719E36 预备只播放语音。确认出手才在施放者或已选择的队友身上装填。
 pub(in crate::jobs) fn cast(
     r: &mut CharacterRuntime,
-    entry: ActionEntryRequest,
+    cast: Casting,
+    target: PersonalTarget,
     env: &mut PlayerSkillEnvironment,
 ) -> Result<()> {
-    let id = match entry.arguments.as_slice() {
-        [0, 0, id, ..] => *id,
-        _ => r.casting.context("missing ammunition preparation")?.skill,
-    };
-    ensure!(AMMUNITION.contains(&id), "invalid ammunition");
-    let s = GetSkill(&r.skills, id)
-        .filter(|s| s.level > 0 && !r.hp.dead)
-        .context("ammunition unavailable")?;
-    let target = match entry.arguments.as_slice() {
-        [0, ..] => {
-            // 726B69 仅组包时查询本地 +338。4E8BD4 从状态十第十一项读取距离；
-            // 观察席没有对方的封印设置，仍须核对已学等级、参数总长和本技能的 S1。
-            let supply = GetSkill(&r.skills, 82).is_some_and(|support| {
-                support.level > 0
-                    && if IsMyControlObject(r) {
-                        !support.sealed
-                    } else {
-                        entry.arguments.len() == 11
-                    }
-            });
-            ensure!(
-                entry.arguments == arguments(s, env, supply),
-                "invalid ammunition parameters"
-            );
-            None
-        }
-        [1] => None,
-        // 4E8E77 以后沿用准备段的目标距离。公共施法入口校验阶段和选人资格。
-        [2] => None,
-        [1, id] => {
-            let cast = r.personal_cast().context("missing bullet selection")?;
-            let (target, distance) = cast
-                .targets
-                .into_iter()
-                .flatten()
-                .find(|(k, _)| i32::from(k[1]) == *id)
-                .context("missing bullet recipient")?;
-            // 4ED814 在控制席确认方向时检查距离。4E8E93…4E8EBC 由 51CCE0 查身份，
-            // 接收席不能用稍后的位置重判这次命令。在场、职业和本次选择席位仍按上述快照检查。
-            ensure!(
-                !r.controlling || distance < cast.range,
-                "bullet recipient out of range"
-            );
-            Some(target)
-        }
-        _ => anyhow::bail!("invalid ammunition phase"),
-    };
-    let cast = Casting::enter_with_rate(r, entry, 4, 1)?;
+    let id = cast.skill;
     match cast.phase {
         CastingPhase::Preparing => {
             r.select_bullet_recipients();
-            r.resources.play(preparation_voice(id, getJob(env) == 5));
+            r.resources.play(preparation_voice(id, getJob(env) == job::AT_GUNNER));
         }
         CastingPhase::Casting => {
             let sound = match id {
-                FLAME => "BUFF_FLAMESHOT",
-                FREEZE => "BUFF_ICESHOT",
+                skill_id::FLAME_BULLET => "BUFF_FLAMESHOT",
+                skill_id::FREEZE_BULLET => "BUFF_ICESHOT",
                 SILVER => "BUFF_SILVERSHOT",
                 _ => "",
             };
@@ -500,7 +508,7 @@ pub(in crate::jobs) fn cast(
                 r.resources.play(sound);
             }
             let ammo = BulletBuff::from_skill(r, env, id);
-            if let Some(target) = target.filter(|k| Some(*k) != r.network_identity) {
+            if let PersonalTarget::Member(target) = target && Some(target) != r.network_identity {
                 r.common_skills.party_effect = Some(PartyEffect {
                     priest: None,
                     nen: None,
@@ -560,8 +568,8 @@ pub(super) fn hover(r: &mut CharacterRuntime, fx: &mut PlayerEffects, firing: bo
 /// 728EE0 返回枪口的 variation 下标，最后一发先创建枪口再扣次数。
 pub(super) fn variation(r: &CharacterRuntime) -> u32 {
     match loaded(r) {
-        Some(FLAME) => 0,
-        Some(FREEZE) => 1,
+        Some(skill_id::FLAME_BULLET) => 0,
+        Some(skill_id::FREEZE_BULLET) => 1,
         Some(SILVER) => 3,
         _ => 4,
     }

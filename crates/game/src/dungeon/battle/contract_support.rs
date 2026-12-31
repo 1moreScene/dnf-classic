@@ -1,4 +1,5 @@
 //! 811330、83BD40、7F4620。召唤模板只保存原字段，个人计时与成员保留在各自的附加对象中。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, ProcAnimation};
 use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
@@ -98,7 +99,7 @@ impl Monster {
             }
             (904, 3) if !received => {
                 let s = self.contract_support.get_or_insert_with(Default::default);
-                let values = [0, 3, 10, 11]
+                let values = [stat::STRENGTH, stat::VITALITY, stat::ATTACK_SPEED, stat::MOVE_SPEED]
                     .into_iter()
                     .enumerate()
                     .map(|(i, k)| change(k, true, p.ints[4 + i]))
@@ -162,7 +163,7 @@ impl Monster {
                     s.armed = true;
                     return;
                 };
-                let Some(sandor) = GetSkill(&master.runtime.skills, 44) else {
+                let Some(sandor) = GetSkill(&master.runtime.skills, crate::jobs::constants::mage::SUMMON_SANDOR) else {
                     return;
                 };
                 let percent = GetLevelData(
@@ -181,12 +182,12 @@ impl Monster {
                     amount: Arc::default(),
                 });
             }
-            (901, 4) => self.attach_stat(&change(26, true, m[2]), m[3], now, true),
+            (901, 4) => self.attach_stat(&change(stat::ALL_ACTIVE_STATUS_RESISTANCE, true, m[2]), m[3], now, true),
             (_, slot) => {
                 let (radius, duration, c) = match (id, slot) {
-                    (901, 6) => (m[7], m[8], change(5, true, m[6])),
-                    (902, 4) => (m[1], m[2], change(1, false, m[3])),
-                    (902, 5) => (m[4], m[5], change(29, false, m[6])),
+                    (901, 6) => (m[7], m[8], change(stat::PHYSICAL_DEFENSE, true, m[6])),
+                    (902, 4) => (m[1], m[2], change(stat::INTELLIGENCE, false, m[3])),
+                    (902, 5) => (m[4], m[5], change(stat::MP_REGEN, false, m[6])),
                     _ => return,
                 };
                 s.aura = Some(Aura {

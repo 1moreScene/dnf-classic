@@ -46,9 +46,9 @@ impl Flight {
         let damage = i32::from_le_bytes(b[1..5].try_into()?);
         o.attack.as_mut().context("missing G0 ATK")?.damage = o.level as f32;
         o.attack_enabled = false;
-        o.received_state = Some(2);
+        o.received_state = Some(SHOT_FLYING);
         o.last_class_reset = now;
-        if d.index == 22271 {
+        if d.index == factory::G0_MISSILE {
             let mut a = res.clips[0].start(now, 0.)?;
             a.layer = 1;
             o.attached.push(a);
@@ -87,7 +87,7 @@ impl Flight {
         let mut sample = |a: i32, b: i32| {
             GetUniformVelocity(a as f32, b as f32, (random.next_value() % 100) as i32, 99)
         };
-        let laser = o.definition.index == 22272;
+        let laser = o.definition.index == factory::G0_LASER;
         let sign = if o.motion.right { 1 } else { -1 };
         let [x, y, z] = self.origin;
         let (end, offset) = if let Some((pos, height)) = self.target.and_then(|id| receiver(o, id))
@@ -171,7 +171,7 @@ impl Flight {
     }
     /// 66A711、669913 每轴先减速再加速。没有转折时间的轴只线性插值一次。
     pub(super) fn advance(&mut self, o: &mut PassiveObject, now: i32) -> Result<Option<u8>> {
-        if o.received_state == Some(3) {
+        if o.received_state == Some(SHOT_EXPLODE) {
             if o.native_controls() && o.animation.as_ref().is_some_and(|c| IsEnd(c)) {
                 o.destroy()?;
             }
@@ -239,7 +239,7 @@ impl Flight {
             );
             return Ok(None);
         }
-        Ok(Some(3))
+        Ok(Some(SHOT_EXPLODE))
     }
     /// 669B81 和 66C121 分别安装导弹、激光的周边攻击。05 清除直击绑定，不把接触转给下一枚弹。
     pub(super) fn explode(
@@ -250,8 +250,8 @@ impl Flight {
         now: i32,
     ) -> Result<()> {
         let ground = match (o.definition.index, args) {
-            (22271, [g @ (0 | 1)]) => *g == 1,
-            (22272, []) => false,
+            (factory::G0_MISSILE, [g @ (0 | 1)]) => *g == 1,
+            (factory::G0_LASER, []) => false,
             _ => anyhow::bail!("invalid G0 explosion"),
         };
         o.pending_contact = false;

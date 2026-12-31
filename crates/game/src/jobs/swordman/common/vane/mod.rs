@@ -1,4 +1,8 @@
 //! 78572B、79740A、7890B6。裂波斩的试探、上挑、下劈和独立剑气。
+
+pub(super) const TRY_GRAB: i32 = 0;
+pub(super) const CAUGHT: i32 = 1;
+
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetCustomAni, IsEnd};
 use crate::global::attack::SetCurrentAttackBonusRate;
@@ -16,7 +20,7 @@ use crate::{
     world::CNRDMap,
 };
 
-const ID: i32 = 58;
+use crate::jobs::constants::swordman::VANE_SLASH as ID;
 const SUB: u16 = 20022;
 pub(super) const LAYERS: [&str; 3] = ["vaneslash/upper", "vaneslash/dust", "vaneslash/smash"];
 
@@ -43,7 +47,7 @@ impl SwordmanGrab {
     /// 78572B、785647 在绑定前只读确认段的原始参数，实际接触和当前状态另行验证。
     pub(in crate::jobs) fn peer_grab_request(&self, action: Action, args: &[i32]) -> Option<[u16;2]> {
         let key = match (action.job::<State>()?, args) {
-            (State::VaneSlash, &[1,key,_,_,_]) | (State::BloodLust, &[1,blood::ID,key]) => key,
+            (State::VaneSlash, &[CAUGHT,key,_,_,_]) | (State::BloodLust, &[CAUGHT,blood::ID,key]) => key,
             _ => return None,
         };
         Some(Grab::target_identity(key))
@@ -70,8 +74,8 @@ impl SwordmanGrab {
     pub(crate) fn accepts(&self, r: &CharacterRuntime, request: &StateRequest) -> bool {
         if request.state.job::<State>() == Some(State::BloodLust) {
             return match request.arguments.as_slice() {
-                [0, 31] => true,
-                &[1, 31, key] => {
+                [TRY_GRAB, blood::ID] => true,
+                &[CAUGHT, blood::ID, key] => {
                     self.blood
                         && GetState(&r.action) == request.state
                         && self.previous.is_none()
@@ -81,8 +85,8 @@ impl SwordmanGrab {
             };
         }
         match request.arguments.as_slice() {
-            [0] => true,
-            &[1, key, ms, _, _] => {
+            [TRY_GRAB] => true,
+            &[CAUGHT, key, ms, _, _] => {
                 GetState(&r.action) == request.state
                     && self.selected == Some(key as u32)
                     && self.previous.is_none()
@@ -128,9 +132,9 @@ impl SwordmanGrab {
                 &mut r.queue,
                 GetState(&r.action),
                 if self.blood {
-                    vec![1, 31, key as i32]
+                    vec![CAUGHT, blood::ID, key as i32]
                 } else {
-                    vec![1, key as i32, elapsed, x, z]
+                    vec![CAUGHT, key as i32, elapsed, x, z]
                 },
                 4,
                 true,
@@ -331,10 +335,10 @@ impl Techniques {
         );
         let mut elapsed = 0;
         match request.arguments.as_slice() {
-            [0] => {
+            [TRY_GRAB] => {
                 self.grab.reset();
             }
-            &[1, _, ms, x, z] => {
+            &[CAUGHT, _, ms, x, z] => {
                 ensure!(self.grab.accepts(r, request), "invalid vane target");
                 elapsed = ms;
                 self.grab.elapsed = ms;

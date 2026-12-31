@@ -197,7 +197,7 @@ impl Battle {
 
     /// 6B62F0、6B6462 直接复制当前主体受击框。角色和 APC 由各自的同步循环更新。
     pub(super) fn follow_smasher_body(&self, player: &mut PlayerCharacter) -> Result<()> {
-        if getJob(&player.skill_environment) != 4 {
+        if getJob(&player.skill_environment) != crate::jobs::constants::job::PRIEST {
             return Ok(());
         }
         for o in player

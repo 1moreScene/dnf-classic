@@ -17,7 +17,7 @@ use dnf_pvf::Archive;
 use std::sync::Arc;
 mod windows;
 
-pub(super) const ID: i32 = 3;
+pub(super) use crate::jobs::constants::gunner::WINDMILL as ID;
 
 pub(in crate::jobs) struct Windmill {
     attack:u32,
@@ -97,7 +97,7 @@ impl Windmill {
             &mut r.resources,
         )?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        if let Some(move_skill) = GetSkill(&r.skills, 35).filter(|s| s.level > 0) {
+        if let Some(move_skill) = GetSkill(&r.skills, super::at_ranger_sonic::ID).filter(|s| s.level > 0) {
             for axis in 0..2 {
                 let speed = GetLevelData(move_skill, axis as i32, move_skill.level, Some(modifier));
                 let diagonal = crate::numeric::truncate_i32(f64::from(speed) * f64::from(0.83_f32));

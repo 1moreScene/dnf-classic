@@ -56,7 +56,7 @@ impl BrawlerGrab {
             let mut bytes = Vec::with_capacity(37);
             bytes.extend((scale as u16).to_le_bytes());
             bytes.extend((bonus as i16).to_le_bytes());
-            bytes.push(18);
+            bytes.push(dnf_pvf::active_status::NONE as u8);
             bytes.extend([0; 12]);
             bytes.push(u8::from(key.is_some()));
             if let Some(target) = key {

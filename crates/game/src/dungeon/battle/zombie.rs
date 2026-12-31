@@ -1,4 +1,5 @@
 //! CNZombieZombie 的选敌反应与 CNZombieHollowEye 的投眼通知。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{ProcAnimation, Rewind};
 use super::*;
 use crate::{combat::character_hit::HitCharacter, passive_object::PassiveObject};
@@ -58,8 +59,8 @@ impl Monster {
         if bleeding != zombie.bleeding {
             zombie.bleeding = bleeding;
             zombie.command = bleeding;
-            let speed = self.native_multipliers.get(&11).copied().unwrap_or(1.);
-            self.set_native_attribute_multiplier(11, speed + if bleeding { 0.3 } else { -0.3 });
+            let speed = self.native_multipliers.get(&stat::MOVE_SPEED).copied().unwrap_or(1.);
+            self.set_native_attribute_multiplier(stat::MOVE_SPEED, speed + if bleeding { 0.3 } else { -0.3 });
             if self.state == State::Moving
                 && let Some(speed) = self.motion_speed(self.state)
             {

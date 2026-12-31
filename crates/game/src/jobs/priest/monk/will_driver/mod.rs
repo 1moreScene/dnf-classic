@@ -1,4 +1,9 @@
 //! 767B50 → 76E4AB → 7627EB。技能输入、主体动作和 15 的创建资料。
+use dnf_pvf::equipment::change_status as stat;
+crate::character::state::numeric_substate!(DriverPhase, Plant, {
+    Plant = 0,
+    Replant = 1,
+});
 use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -30,7 +35,7 @@ use dnf_protocol::peer::{ObjectDirection, SkillEffectPacket, StationaryObjectPac
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-pub(crate) const SKILL: i32 = 13;
+pub(crate) use crate::jobs::constants::priest::WILL_DRIVER as SKILL;
 pub(crate) const INDEX: u16 = 24002;
 
 /// 只有圣职者将职业状态 27 解释为意念驱动。
@@ -52,7 +57,7 @@ pub(crate) fn availability(
 pub(crate) struct WillDriver {
     definition: Arc<ObjectDefinition>,
     pub(in crate::jobs) attacks: BasicAttack,
-    phase: u8,
+    phase: DriverPhase,
     emitted: bool,
     bindings: ChargeInput,
     decided: bool,
@@ -67,7 +72,7 @@ impl WillDriver {
             return Ok(());
         }
         let skill = GetSkill(&r.skills, SKILL).context("missing WillDriver")?;
-        let changes = [(10, false), (11, false), (8, true)].into_iter().enumerate()
+        let changes = [(stat::ATTACK_SPEED, false), (stat::MOVE_SPEED, false), (stat::JUMP_POWER, true)].into_iter().enumerate()
             .map(|(column, (kind, percent))| {
                 let raw = GetIntData(skill, column as i32, Some(m)) as f32;
                 crate::global::status::CreateChangeStatus(
@@ -114,7 +119,7 @@ impl WillDriver {
         if !self.bindings.matched(input, SKILL)? {
             return Ok(false);
         }
-        basic::request_matched_skill(input, queue, SKILL, state(), &[i32::from(placed)])
+        basic::request_matched_skill(input, queue, SKILL, state(), &[if placed { DriverPhase::Replant } else { DriverPhase::Plant }.native_code()])
     }
 
     /// 只给持有技能的角色加载两段主体和共用的物件模板。
@@ -127,7 +132,7 @@ impl WillDriver {
         Ok(Self {
             definition: Arc::new(ObjectDefinition::load(a, INDEX.into())?),
             attacks: BasicAttack::load(a, r, fx)?,
-            phase: 0,
+            phase: DriverPhase::Plant,
             emitted: false,
             bindings: ChargeInput::default(),
             decided: false,
@@ -142,19 +147,20 @@ impl WillDriver {
         r: &mut CharacterRuntime,
         entry: ActionEntryRequest,
     ) -> Result<()> {
-        ensure!(
-            matches!(entry.arguments.as_slice(), [0 | 1]),
-            "invalid WillDriver phase"
-        );
-        self.phase = entry.arguments[0] as u8;
+        let &[value] = entry.arguments.as_slice() else {
+            anyhow::bail!("invalid WillDriver phase");
+        };
+        let phase = DriverPhase::from_native(value);
+        ensure!(!matches!(phase, DriverPhase::Unrecognized(_)), "invalid WillDriver phase");
+        self.phase = phase;
         self.emitted = false;
         self.decided = false;
-        basic::begin_extra(r, 12 + usize::from(self.phase), None)?;
+        basic::begin_extra(r, 12 + self.phase.native_code() as usize, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
             .SetStaticSpeedInfo([RateSource::Attack as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
-        if self.phase == 0 {
+        if self.phase == DriverPhase::Plant {
             r.resources.play("PR_DRIVER");
         }
         basic::finish_motion(r, entry)
@@ -166,7 +172,7 @@ impl WillDriver {
         r: &CharacterRuntime,
         world: &mut ObjectWorld,
     ) -> Result<bool> {
-        if GetState(&r.action) != state() || self.phase != 0 {
+        if GetState(&r.action) != state() || self.phase != DriverPhase::Plant {
             return Ok(false);
         }
         let Some(o) = world.instances.iter_mut().find(|o| o.driver_present()) else {
@@ -187,7 +193,7 @@ impl WillDriver {
         ensure!(skill.level > 0, "invalid WillDriver source");
         let value = GetLevelData(skill, i32::from(kind), skill.level, Some(modifier)) as u16;
         let diameter = GetIntData(skill, 4, Some(modifier)) as u16;
-        let mut data = [self.phase, kind as u8, 0, 0, 0, 0];
+        let mut data = [self.phase.native_code() as u8, kind as u8, 0, 0, 0, 0];
         data[2..4].copy_from_slice(&value.to_le_bytes());
         data[4..].copy_from_slice(&diameter.to_le_bytes());
         Ok((GetIntData(skill, 3, Some(modifier)), data))
@@ -211,7 +217,7 @@ impl WillDriver {
         // 767D1B 的短按分支跳过本次 +168 结束检查。重插刚定位第 4 帧，
         // 不能用定位前的结束位提前提交站立，否则远端会先收到 05 再收到 15。
         let already_decided = self.decided;
-        if IsMyControlObject(r) && self.phase == 1 && !self.decided {
+        if IsMyControlObject(r) && self.phase == DriverPhase::Replant && !self.decided {
             let remove = self.bindings.isDownSkillLastKey(&env.bindings, held, &r.resources);
             if GetCurrentFrameIndex(&motion) >= if remove { 3 } else { 1 } {
                 if !self.effect(r, world, env, remove)? {
@@ -236,12 +242,12 @@ impl WillDriver {
         }
         if IsMyControlObject(r)
             && !self.emitted
-            && ((self.phase == 0 && GetCurrentFrameIndex(&motion) >= 3)
-                || (self.phase == 1 && self.decided))
+            && ((self.phase == DriverPhase::Plant && GetCurrentFrameIndex(&motion) >= 3)
+                || (self.phase == DriverPhase::Replant && self.decided))
         {
             let right = GetDirection(&r.resources) == MovementDirection::Right;
             let mut position = r.position();
-            let (x, y) = if self.phase == 0 { (37, 7) } else { (70, 0) };
+            let (x, y) = if self.phase == DriverPhase::Plant { (37, 7) } else { (70, 0) };
             position[0] += if right { x } else { -x };
             position[1] += y;
             let (parameter, data) = self.parameters(r, &mut env.modifier, kind)?;
@@ -263,8 +269,8 @@ impl WillDriver {
         }
         // 767C49 不等第一段 ANI 的两个 10000 毫秒占位帧结束。
         if IsMyControlObject(r)
-            && ((self.phase == 0 && GetCurrentFrameIndex(&motion) >= 5)
-                || (self.phase == 1 && already_decided && motion.finished))
+            && ((self.phase == DriverPhase::Plant && GetCurrentFrameIndex(&motion) >= 5)
+                || (self.phase == DriverPhase::Replant && already_decided && motion.finished))
         {
             AddSetStatePacketActiveObject(
                 &mut r.queue,
@@ -286,7 +292,7 @@ impl WillDriver {
         remove: bool,
     ) -> Result<bool> {
         if GetState(&r.action) != state()
-            || self.phase != 1
+            || self.phase != DriverPhase::Replant
             || self.decided
             || r.resources.motions.isCarryWeapon()
         {
@@ -295,7 +301,7 @@ impl WillDriver {
         self.decided = true;
         let now = r.resources.now_ms;
         if let Some(o) = world.instances.iter_mut().find(|o| o.driver_present()) {
-            o.receive_action_state(4, now)?;
+            o.receive_action_state(crate::passive_object::PassiveObject::WILL_DRIVER_REMOVED, now)?;
         }
         if remove {
             self.emitted = true;
@@ -311,12 +317,7 @@ impl WillDriver {
             let level = r.skills.skills[&SKILL].level;
             r.skills.start_cool_time(
                 SKILL,
-                crate::skill::CoolTimeRequest {
-                    level,
-                    multiplier: 1.,
-                    duration_override_ms: None,
-                    now_ms: now,
-                },
+                crate::skill::CoolTimeRequest::standard(level, now),
                 Some(&mut env.owner()),
             )?;
         }
@@ -336,7 +337,7 @@ impl WillDriver {
         if IsMyControlObject(r)
             || r.hp.dead
             || GetState(&r.action) != state()
-            || (self.phase == 1 && !self.decided)
+            || (self.phase == DriverPhase::Replant && !self.decided)
             || self.emitted
             || p.index != INDEX
             || !p.direction.horizontal()
@@ -371,7 +372,7 @@ impl WillDriver {
             .find(|o| o.id == id)
             .context("missing WillDriver object")?;
         o.install_driver(p.data)?;
-        if self.phase == 1 {
+        if self.phase == DriverPhase::Replant {
             o.place_weapon(&self.layers, now)?;
         }
         if remote {

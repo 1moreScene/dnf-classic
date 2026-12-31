@@ -1,4 +1,5 @@
 //! CNTemporaryHit 的 6BE920/6BE9D0：十八字节指定目标接触与原可选尾部，普通命中仍由 4FAF50 公共链结算。
+use crate::character::active_status::ActiveStatus;
 use crate::global::attack::{SetAddWeaponDamage, SetCurrentAttackBonusRate};
 use super::*;
 
@@ -61,9 +62,9 @@ impl Parameters {
             let duration=r.u32()? as i32;
             tail.status=Some(crate::attack::AttackActiveStatus {status,probability,
                 level:crate::numeric::truncate_i32(f64::from(level)),duration,parameters:Vec::new()});
-            tail.parameters=match status {
-                6=>Some(vec![r.u32()? as i32]),
-                9=>Some(vec![r.u32()? as i32,r.u32()? as i32,i32::from(r.u8()?),r.u32()? as i32]),
+            tail.parameters=match ActiveStatus::from_id(status) {
+                Ok(ActiveStatus::Lightning)=>Some(vec![r.u32()? as i32]),
+                Ok(ActiveStatus::Burn)=>Some(vec![r.u32()? as i32,r.u32()? as i32,i32::from(r.u8()?),r.u32()? as i32]),
                 _=>None,
             };
         }

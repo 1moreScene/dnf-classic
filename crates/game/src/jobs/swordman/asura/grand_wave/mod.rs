@@ -1,4 +1,7 @@
 //! 799B0D、790996 邪光斩使用与鬼斩相同的主体，出手才生成独立的波。
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::GRAND_WAVE;
+
 use crate::global::effects::StartDrawCastGauge;
 use crate::character::movement_control::RateSource;
 use crate::global::motion::GetUniformVelocity;
@@ -14,7 +17,7 @@ use dnf_pvf::particle::ParticleDocument;
 pub(crate) struct GrandWave {
     pub(super) doc: Option<Arc<ParticleDocument>>,
     pub(super) full_fx: Vec<crate::passive_object::EffectClip>,
-    pub(crate) phase: i32,
+    pub(crate) phase: GrandWavePhase,
     full_shown: bool,
     delay: i32,
     charge: i32,
@@ -38,25 +41,26 @@ impl Techniques {
             modifier,
         };
         let same = GetState(&r.action) == request.state;
+        let phase = GrandWavePhase::from_native(phase);
         let prev = self.grand.phase;
         ensure!(
-            v.rank(50) > 0
+            v.rank(skill_id::GRAND_WAVE) > 0
                 && self.grand.doc.is_some()
                 && match phase {
-                    0 => !same && charge == 0,
-                    1 => same && prev == 0 && charge == 0 && v.rank(51) > 0,
-                    2 => same && (prev == 0 && charge == 0 || prev == 1 && charge >= 0),
+                    GrandWavePhase::Preparing => !same && charge == 0,
+                    GrandWavePhase::Charging => same && prev == GrandWavePhase::Preparing && charge == 0 && v.rank(skill_id::GRAND_WAVE_CHARGE) > 0,
+                    GrandWavePhase::Release => same && (prev == GrandWavePhase::Preparing && charge == 0 || prev == GrandWavePhase::Charging && charge >= 0),
                     _ => false,
                 },
             "invalid grand wave phase"
         );
-        let ms = GetCastTime(&v.skills.skills[&50], v.modifier);
-        let full = v.rank(51) > 0 && charge >= v.fixed(51, 0);
-        if phase == 2 && full {
+        let ms = GetCastTime(&v.skills.skills[&GRAND_WAVE], v.modifier);
+        let full = v.rank(skill_id::GRAND_WAVE_CHARGE) > 0 && charge >= v.fixed(skill_id::GRAND_WAVE_CHARGE, 0);
+        if phase == GrandWavePhase::Release && full {
             super::asura::grant_mark(r, modifier, r.resources.now_ms)?;
         }
         basic::begin_extra(r, 1, None)?;
-        r.action.current_attack_skill = 50;
+        r.action.current_attack_skill = skill_id::GRAND_WAVE;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
             .SetStaticSpeedInfo([RateSource::Fixed as i32, RateSource::Cast as i32], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
@@ -70,14 +74,14 @@ impl Techniques {
         self.grand.full_shown = false;
         self.grand.charge = charge;
         self.grand.emitted = false;
-        res.motions.seek_frame(i32::from(phase == 2), res.now_ms)?;
-        res.motions.set_paused(phase != 2, res.now_ms)?;
+        res.motions.seek_frame(i32::from(phase == GrandWavePhase::Release), res.now_ms)?;
+        res.motions.set_paused(phase != GrandWavePhase::Release, res.now_ms)?;
         match phase {
-            0 => {
+            GrandWavePhase::Preparing => {
                 self.grand.delay = ms * 1000 / r.movement.animation_rate;
                 StartDrawCastGauge(r, ms, true);
             }
-            1 => {
+            GrandWavePhase::Charging => {
                 self.attach(res, fx, "grandwaveoncharge1", 1, [0; 2])?;
                 self.attach(res, fx, "grandwaveoncharge2", 2, [0; 2])?;
                 res.play("SM_GUE_CHARGE");
@@ -103,11 +107,11 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        if GetState(&r.action).job::<State>() != Some(State::GrandWave) || self.grand.phase != 1 {
+        if GetState(&r.action).job::<State>() != Some(State::GrandWave) || self.grand.phase != GrandWavePhase::Charging {
             return Ok(());
         }
         let now = r.resources.now_ms;
-        let full = GetIntData(&r.skills.skills[&51], 0, Some(modifier));
+        let full = GetIntData(&r.skills.skills[&skill_id::GRAND_WAVE_CHARGE], 0, Some(modifier));
         let elapsed = ChargeTime::elapsed(&r.resources) - full;
         if elapsed < 0 {
             return Ok(());
@@ -141,19 +145,19 @@ impl Techniques {
     ) -> Result<bool> {
         let elapsed = ChargeTime::elapsed(res);
         match self.grand.phase {
-            0 if elapsed >= self.grand.delay => {
+            GrandWavePhase::Preparing if elapsed >= self.grand.delay => {
                 AddSetStatePacketActiveObject(
                     queue,
                     c.state,
-                    vec![if learned && down { 1 } else { 2 }, 0],
+                    vec![if learned && down { GrandWavePhase::Charging } else { GrandWavePhase::Release }.native_code(), 0],
                     0,
                     true,
                 );
             }
-            1 if !down => {
-                AddSetStatePacketActiveObject(queue, c.state, vec![2, elapsed], 0, true);
+            GrandWavePhase::Charging if !down => {
+                AddSetStatePacketActiveObject(queue, c.state, vec![GrandWavePhase::Release.native_code(), elapsed], 0, true);
             }
-            2 => {
+            GrandWavePhase::Release => {
                 if c.animation_frame >= 4 && !self.grand.emitted {
                     self.pending = Some(20019);
                     self.grand.emitted = true;
@@ -184,8 +188,8 @@ impl GrandWave {
             modifier,
         };
         if GetState(&r.action).job::<State>() != Some(State::GrandWave)
-            || self.phase != 2
-            || v.rank(50) <= 0
+            || self.phase != GrandWavePhase::Release
+            || v.rank(skill_id::GRAND_WAVE) <= 0
         {
             return Ok(false);
         }
@@ -195,21 +199,21 @@ impl GrandWave {
             .context("missing grand wave PTL")?
             .as_ref()
             .clone();
-        let life = v.level(50, 0);
-        let mut damage = v.damage(50, 1);
+        let life = v.level(skill_id::GRAND_WAVE, 0);
+        let mut damage = v.damage(skill_id::GRAND_WAVE, 1);
         let mut size = 100;
-        let mut interval = v.fixed(50, 0);
+        let mut interval = v.fixed(skill_id::GRAND_WAVE, 0);
         let mut index = 20019;
-        if self.charge > 0 && v.rank(51) > 0 {
-            let max = v.fixed(51, 0);
+        if self.charge > 0 && v.rank(skill_id::GRAND_WAVE_CHARGE) > 0 {
+            let max = v.fixed(skill_id::GRAND_WAVE_CHARGE, 0);
             let lerp = |a, b| GetUniformVelocity(a as f32, b as f32, self.charge, max);
-            let scale = interpolate_range(1., v.fixed(51, 2) as f32 * 0.01, self.charge, max);
+            let scale = interpolate_range(1., v.fixed(skill_id::GRAND_WAVE_CHARGE, 2) as f32 * 0.01, self.charge, max);
             doc.axes[0].first = doc.axes[0]
                 .first
                 .map(|n| truncate_i32(f64::from(n) * scale));
-            damage += damage * lerp(0, v.level(51, 0)) / 100;
-            size = lerp(size, v.fixed(51, 1));
-            interval = lerp(interval, v.fixed(51, 3));
+            damage += damage * lerp(0, v.level(skill_id::GRAND_WAVE_CHARGE, 0)) / 100;
+            size = lerp(size, v.fixed(skill_id::GRAND_WAVE_CHARGE, 1));
+            interval = lerp(interval, v.fixed(skill_id::GRAND_WAVE_CHARGE, 3));
             if self.charge >= max {
                 index = 20008;
             }

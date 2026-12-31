@@ -1,4 +1,5 @@
 //! 781ED0、78E647、796E08。无双波的吸附由范围模块驱动，出手段只消费参数里的权重。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{
     GetCurrentFrameIndex, IsEnd, ProcAnimation, SetAnimationCurrentTimeByFrame,
 };
@@ -19,7 +20,7 @@ use crate::{
     passive_object::StationaryCreation,
 };
 
-const SKILL: i32 = 62;
+use crate::jobs::constants::swordman::STAND_ALONE_WAVE as SKILL;
 const FLOOR: &str = "standalonewave/floor";
 const CHARGE: &str = "standalonewave/charge1";
 const EYE: &str = "standalonewave/charge2";
@@ -44,7 +45,7 @@ pub(super) fn ready(
 ) -> bool {
     common.active(DOT_AREA)
         // 7819CA 先用 +670 取 53 的当前等级，再遍历已持有的附加对象。
-        && GetSkillLevel(skills, 53) > 0
+        && GetSkillLevel(skills, super::asura::MIND_FLASH) > 0
         && GetSkill(skills, SKILL).is_some_and(|s| {
             s.level > 0 && common.mind_flash_count() >= GetIntData(s, 14, Some(modifier))
         })
@@ -143,7 +144,7 @@ impl Techniques {
         context.skill_62_ready = open;
         let available = match GetState(&r.action) {
             Action::Standing | Action::Running | Action::Knockback => open,
-            state => state.job::<State>() == Some(State::StandAloneWave) && self.phase == 0,
+            state => state.job::<State>() == Some(State::StandAloneWave) && self.phase == STAND_ALONE_INPUT,
         };
         if let Some(skill) = r.skills.skills.get_mut(&SKILL) {
             skill.setCommandEnable(available, &mut r.checker)?;
@@ -168,12 +169,12 @@ impl Techniques {
             "unavailable stand alone wave"
         );
         let (phase, weight) = match request.arguments.as_slice() {
-            [0] if !same
+            [STAND_ALONE_INPUT] if !same
                 && (!IsMyControlObject(r) || ready(&r.common_skills, &r.skills, modifier)) =>
             {
-                (0, 0)
+                (STAND_ALONE_INPUT, 0)
             }
-            &[1, weight] if same && self.phase == 0 && weight >= 0 => (1, weight),
+            &[STAND_ALONE_SLASH, weight] if same && self.phase == STAND_ALONE_INPUT && weight >= 0 => (STAND_ALONE_SLASH, weight),
             _ => anyhow::bail!("invalid stand alone wave phase"),
         };
         let mut v = Values {
@@ -184,7 +185,7 @@ impl Techniques {
             weight == 0 || shock(weight, &mut v).is_some(),
             "invalid stand alone wave weight"
         );
-        let (motion, attack, rates) = if phase == 0 {
+        let (motion, attack, rates) = if phase == STAND_ALONE_INPUT {
             self.stand_alone = StandAloneWave {
                 sizes: self.stand_alone.sizes,
                 minimum: v.fixed(SKILL, 0),
@@ -201,7 +202,7 @@ impl Techniques {
                 SKILL,
                 r.resources.now_ms,
                 i32::MAX,
-                vec![crate::global::status::CreateChangeStatus(5, false, v.level(SKILL, 3) as f32)],
+                vec![crate::global::status::CreateChangeStatus(stat::PHYSICAL_DEFENSE, false, v.level(SKILL, 3) as f32)],
             );
             (20, None, [0; 2])
         } else {
@@ -212,7 +213,7 @@ impl Techniques {
                 [2; 2],
             )
         };
-        let bonus = (phase == 1).then(|| v.percent(SKILL, 0) - 100);
+        let bonus = (phase == STAND_ALONE_SLASH).then(|| v.percent(SKILL, 0) - 100);
         let diameter = v.fixed(SKILL, 10);
         self.phase = phase;
         basic::begin_extra(r, motion, attack)?;
@@ -229,7 +230,7 @@ impl Techniques {
             ActionEntryRequest::from(request),
         )?;
         let res = &mut r.resources;
-        if phase == 0 {
+        if phase == STAND_ALONE_INPUT {
             res.play("SM_MUSSANG_START");
             self.attach(res, fx, FLOOR, 1, [0; 2])?;
             let width = f64::from(diameter) * f64::from(f32::from_bits(0x3b340b41));
@@ -267,7 +268,7 @@ impl Techniques {
     pub(crate) fn charging_stand_alone(&self, r: &CharacterRuntime) -> bool {
         !r.hp.dead
             && GetState(&r.action).job::<State>() == Some(State::StandAloneWave)
-            && self.phase == 0
+            && self.phase == STAND_ALONE_INPUT
     }
 
     /// 788DD0 显示采样与 78E7E0 出手采样共用本次房间中的存活敌对角色。
@@ -311,7 +312,7 @@ impl Techniques {
         let res = &mut r.resources;
         let now = res.now_ms;
         let weight = self.stand_alone.weight;
-        if self.phase == 0 {
+        if self.phase == STAND_ALONE_INPUT {
             if scan_due(&mut self.stand_alone.last, now, 250) {
                 let count = weight.min(v.fixed(SKILL, 4));
                 if self.stand_alone.eye_count == 0 && count > 0 {
@@ -400,7 +401,7 @@ impl Techniques {
         let p = StationaryObjectPacket::<2>::decode_body(body)?;
         if IsMyControlObject(r)
             || self.stand_alone.emitted
-            || self.phase != 1
+            || self.phase != STAND_ALONE_SLASH
             || GetState(&r.action).job::<State>() != Some(State::StandAloneWave)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)

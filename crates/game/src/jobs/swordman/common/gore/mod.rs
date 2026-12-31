@@ -1,4 +1,14 @@
 //! 78E99C、7978FD、7893EE 和 5FC2B0。两次本体挥砍后另行创建十字剑气。
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum GoreStage {
+    #[default]
+    FirstSlash,
+    SecondSlash,
+    Emitted,
+}
+
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::attack::SetCurrentAttackBonusRate;
@@ -12,7 +22,7 @@ use crate::{
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket};
 use dnf_pvf::particle::ParticleDocument;
 
-const SKILL: i32 = 64;
+use crate::jobs::constants::swordman::GORE_CROSS as SKILL;
 const INDEX: u16 = 20028;
 pub(super) const LAYERS: [&str; 2] = ["gorecross/slash1", "gorecross/slash2"];
 type Packet = PassiveObjectPacket<ParticleMovement>;
@@ -20,14 +30,14 @@ type Packet = PassiveObjectPacket<ParticleMovement>;
 #[derive(Default)]
 pub(super) struct GoreCross {
     pub(super) particle: Option<Arc<ParticleDocument>>,
-    stage: u8,
+    stage: GoreStage,
     cost: i32,
     received: bool,
 }
 impl GoreCross {
     /// 只有学过 63 才消耗 HP。78EA2A 在模式 4 取 44AB70 的类别 2，其他场景走 44ABC0。
     pub(super) fn cost(v: &mut Values<'_>, scale: f64) -> i32 {
-        if v.rank(63) > 0 {
+        if v.rank(skill_id::BLOODY_VIGOROUS) > 0 {
             truncate_i32(f64::from(v.level(SKILL, 6)) * scale)
         } else {
             0
@@ -35,8 +45,8 @@ impl GoreCross {
     }
     /// 79FD10 只读取正在生效的血之狂暴，77DA20 另读技能 90 的等级修正。
     fn bonus(v: &mut Values<'_>, col: i32, active: bool) -> i32 {
-        let rate = if active && v.rank(76) > 0 {
-            100 + v.level(76, 13)
+        let rate = if active && v.rank(skill_id::FRENZY) > 0 {
+            100 + v.level(skill_id::FRENZY, 13)
         } else {
             100
         };
@@ -49,12 +59,12 @@ impl GoreCross {
             .context("invalid gore cross damage")?;
         let bonus = Self::bonus(v, 1, active);
         let mut chance = v.level(SKILL, 2) as f32 * 0.1;
-        if v.rank(63) > 0 {
-            chance += v.fixed(63, 0) as f32 * 0.1;
+        if v.rank(skill_id::BLOODY_VIGOROUS) > 0 {
+            chance += v.fixed(skill_id::BLOODY_VIGOROUS, 0) as f32 * 0.1;
         }
         let mut level = v.level(SKILL, 3);
-        if v.rank(90) > 0 {
-            level += v.level(90, 0);
+        if v.rank(skill_id::BLEEDING_MASTERY) > 0 {
+            level += v.level(skill_id::BLEEDING_MASTERY, 0);
         }
         let mut data = Vec::with_capacity(18);
         data.extend(damage.to_le_bytes());
@@ -117,8 +127,8 @@ impl Techniques {
             self.loaded.contains(&SKILL) && v.rank(SKILL) > 0 && request.arguments.is_empty(),
             "invalid gore cross"
         );
-        let bonus = GoreCross::bonus(&mut v, 0, r.common_skills.active(76));
-        self.gore.stage = 0;
+        let bonus = GoreCross::bonus(&mut v, 0, r.common_skills.active(skill_id::FRENZY));
+        self.gore.stage = GoreStage::FirstSlash;
         self.gore.received = false;
         basic::begin_motion(r, 25, self.attacks[&24])?;
         r.action.current_attack_skill = SKILL;
@@ -173,8 +183,8 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let active = r.common_skills.active(76);
-        if self.gore.stage == 0
+        let active = r.common_skills.active(skill_id::FRENZY);
+        if self.gore.stage == GoreStage::FirstSlash
             && r.resources
                 .current_motion()
                 .and_then(|(_, m)| GetAnimationFrameIndex(m))
@@ -186,9 +196,9 @@ impl Techniques {
                 GoreCross::bonus(&mut v, 0, active),
             );
             r.resources.play("R_TSLASH");
-            self.gore.stage = 1;
-        } else if self.gore.stage == 1 && IsEnd(&fx.animations[self.layers[LAYERS[1]]].animation) {
-            self.gore.stage = 2;
+            self.gore.stage = GoreStage::SecondSlash;
+        } else if self.gore.stage == GoreStage::SecondSlash && IsEnd(&fx.animations[self.layers[LAYERS[1]]].animation) {
+            self.gore.stage = GoreStage::Emitted;
             if IsMyControlObject(r) {
                 let (parameter, data) = GoreCross::values(&mut v, active)?;
                 let right = GetDirection(&r.resources) == Direction::Right;
@@ -255,7 +265,7 @@ impl Techniques {
         {
             return Ok(false);
         }
-        let (damage, data) = GoreCross::values(&mut v, r.common_skills.active(76))?;
+        let (damage, data) = GoreCross::values(&mut v, r.common_skills.active(skill_id::FRENZY))?;
         if damage != p.parameter || data != p.data {
             return Ok(false);
         }

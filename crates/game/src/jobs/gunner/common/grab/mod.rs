@@ -47,7 +47,7 @@ impl Actions {
         args: &[i32],
     ) -> Option<[u16; 2]> {
         match (action.job::<GunnerState>()?, args) {
-            (GunnerState::TreadShoot, &[0, key]) => Some(Grab::target_identity(key)),
+            (GunnerState::TreadShoot, &[super::punisher::CAPTURE, key]) => Some(Grab::target_identity(key)),
             (GunnerState::AerialKnee, &[BBQ, network, uid]) => {
                 Some([network.try_into().ok()?, uid.try_into().ok()?])
             }

@@ -1,4 +1,5 @@
 //! 712DF9、725192、708BBB。C4 首次装配、再次投掷、长按引爆和 1A 投掷通知。
+use crate::character::casting::args as cast_arg;
 use super::*;
 use crate::global::animation::{GetCurrentAnimation, IsEnd};
 use crate::global::object::{GetState, IsMyControlObject};
@@ -24,13 +25,12 @@ use crate::character::state::CastingStyle;
 use crate::global::network::SendChangeSkillEffectPacket;
 use inventory::Inventory;
 
-pub(in crate::jobs) const C4: i32 = 77;
+pub(in crate::jobs) use crate::jobs::constants::gunner::C4;
 const OBJECT: u16 = SpitfireObject::C4Remote as u16;
 const READY_MOTION: usize = 47;
 const THROW_MOTION: usize = 48;
 const ATTACK: AttackSelection = AttackSelection::Extra(6);
 // 725202 的两段均用速度类别三。原 CHR 投掷动作索引一。
-const CAST_RATE: i32 = RateSource::JumpAttack as i32;
 const THROW_LAYER: i32 = 1;
 const CAST_MOTION: i32 = 1;
 
@@ -183,14 +183,14 @@ impl Remote {
     /// 725202 与 725451 的请求与接收共用同一参数向量，读取顺序保留 S7、S0。
     fn trigger_arguments(s: &CNRDSkill, m: &mut SkillModifierChain) -> [i32; 8] {
         [
-            CastingPhase::Preparing.native_code(),
-            CastingStyle::Normal.native_code(),
+            cast_arg::PREPARING,
+            cast_arg::NORMAL,
             C4,
             GetIntData(s, StaticColumn::PrepareMs as i32, Some(m)),
             GetIntData(s, StaticColumn::ReleaseMs as i32, Some(m)),
             CAST_MOTION,
-            CAST_RATE,
-            CAST_RATE,
+            cast_arg::JUMP_ATTACK,
+            cast_arg::JUMP_ATTACK,
         ]
     }
     /// 长按和空仓都交给公共施法仲裁。
@@ -248,25 +248,30 @@ impl Remote {
         fx.AddStateLayerAnimation(r, THROW_LAYER, &self.motion, self.presentation.offset)
     }
 
-    /// 7184A5…71855D 在出手时按当前存活列表顺序写入每枚延迟。
-    pub(super) fn cast(
-        &mut self,
-        r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
-        m: &mut SkillModifierChain,
-        w: &mut ObjectWorld,
+    /// 引爆前须持有库存记录且收到原 725202 的投掷参数。
+    pub(super) fn validate_cast(
+        &self, r: &CharacterRuntime, args: &[i32], m: &mut SkillModifierChain,
     ) -> Result<()> {
         let s = GetSkill(&r.skills, C4)
             .filter(|s| s.level > 0)
             .context("unlearned C4")?;
         ensure!(self.inventory.is_some(), "C4 no longer active");
-        if entry.arguments.first() == Some(&CastingPhase::Preparing.native_code()) {
+        if args != [cast_arg::CASTING] {
             ensure!(
-                entry.arguments == Self::trigger_arguments(s, m),
+                args == Self::trigger_arguments(s, m),
                 "invalid C4 trigger"
             );
         }
-        let c = Casting::enter_with_rate(r, entry, CAST_RATE, CAST_MOTION)?;
+        Ok(())
+    }
+
+    /// 7184A5…71855D 在出手时按当前存活列表顺序写入每枚延迟。
+    pub(super) fn cast(
+        &mut self,
+        r: &mut CharacterRuntime,
+        c: Casting,
+        w: &mut ObjectWorld,
+    ) -> Result<()> {
         if c.phase == CastingPhase::Preparing {
             r.resources.play(self.presentation.sound);
         } else if IsMyControlObject(r) {
@@ -299,7 +304,7 @@ impl Remote {
         let installed = w.has_attached_slow();
         let casting = r
             .casting
-            .is_some_and(|c| c.item_style == CastingStyle::Normal.native_code() && c.skill == C4);
+            .is_some_and(|c| c.item_style == CastingStyle::Normal && c.skill == C4);
         if r.hp.dead
             || !casting
                 && (inventory.expired(now)
@@ -374,12 +379,7 @@ impl Remote {
         }
         r.skills.start_cool_time(
             C4,
-            CoolTimeRequest {
-                level: -1,
-                multiplier: 1.,
-                duration_override_ms: None,
-                now_ms: r.resources.now_ms,
-            },
+            CoolTimeRequest::standard(-1, r.resources.now_ms),
             Some(&mut env.owner()),
         )?;
         Ok(())
@@ -404,7 +404,7 @@ impl Remote {
         }
         if next != CharacterState::Casting
             && r.casting.is_some_and(|c| {
-                c.item_style == CastingStyle::Normal.native_code()
+                c.item_style == CastingStyle::Normal
                     && c.skill == C4
                     && c.phase == CastingPhase::Casting
             })

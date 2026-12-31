@@ -1,4 +1,5 @@
 //! 767D50、768770、769D90、76A004。按下、连按及状态派生都由控制端提交。
+use crate::jobs::constants::priest as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetState, IsMyControlObject};
@@ -85,7 +86,7 @@ impl Monk {
             || r.hp.dead
             || r.network_identity != Some(p.identity)
             || GetState(&r.action).job::<State>() != Some(State::MachineGunJab)
-            || self.phase != 0
+            || self.phase != START
             || !rate.is_finite()
             || rate < 0.
         {
@@ -102,7 +103,9 @@ impl Monk {
         self.skill == id
             && action(id, self.phase)
                 .is_some_and(|a| GetState(&r.action).job::<State>() == Some(a.0))
-            && matches!((id, self.phase), (4 | 30 | 77, 0) | (MACHINE_GUN_JAB, 0 | 1))
+            && matches!((id, self.phase), (skill_id::HURRICANE_ROLL
+                | skill_id::HOLY_COUNTER
+                | skill_id::SIDEWIND, START) | (MACHINE_GUN_JAB, START | SECOND))
     }
     /// 768831 按真实技能顺序检查派生；本帧有优先级 1 的命中时覆盖取消站立。
     pub(in crate::jobs) fn process(
@@ -123,12 +126,24 @@ impl Monk {
         let now = input.environment.now_ms;
         if matches!(state, Some(State::Ducking | State::Sway)) {
             let ids = if state == Some(State::Ducking) {
-                [56, 57, 58, 3, 33]
+                [
+                    skill_id::DUCKING_STRAIGHT,
+                    skill_id::DUCKING_BODY_BLOW,
+                    skill_id::DUCKING_UPPER,
+                    skill_id::SWAY,
+                    skill_id::CHOPPING_HAMMER,
+                ]
             } else {
-                [2, 56, 57, 58, 33]
+                [
+                    skill_id::DUCKING,
+                    skill_id::DUCKING_STRAIGHT,
+                    skill_id::DUCKING_BODY_BLOW,
+                    skill_id::DUCKING_UPPER,
+                    skill_id::CHOPPING_HAMMER,
+                ]
             };
             for id in ids {
-                let args = if (56..=58).contains(&id) {
+                let args = if (skill_id::DUCKING_STRAIGHT..=skill_id::DUCKING_UPPER).contains(&id) {
                     vec![id]
                 } else {
                     vec![]
@@ -137,7 +152,7 @@ impl Monk {
                     input,
                     q,
                     id,
-                    CharacterState::for_job(action(id, 0).unwrap().0),
+                    CharacterState::for_job(action(id, START).unwrap().0),
                     &args,
                 )? {
                     return Ok(true);
@@ -148,37 +163,37 @@ impl Monk {
             }
             return Ok(false);
         }
-        if self.skill != 0 && action(self.skill, self.phase).is_some_and(|a| state == Some(a.0)) {
+        if self.skill != crate::skill::NO_SKILL && action(self.skill, self.phase).is_some_and(|a| state == Some(a.0)) {
             let enabled = GetSkill(input.skills, self.skill).is_some_and(|s| s.IsCommandEnable());
             let pressed = enabled
-                && self.phase == 0
-                && matches!(self.skill, 4 | 30 | 77 | MACHINE_GUN_JAB)
+                && self.phase == START
+                && matches!(self.skill, skill_id::HURRICANE_ROLL | skill_id::HOLY_COUNTER | skill_id::SIDEWIND | MACHINE_GUN_JAB)
                 && (commands.attack || input.match_skill(self.skill)?.is_some());
             match (self.skill, self.phase) {
-                (30, 0) if pressed => {
+                (skill_id::HOLY_COUNTER, START) if pressed => {
                     let mut v = Values {
                         skills: input.skills,
                         modifier: &mut input.environment.modifier,
                     };
-                    if v.learned(14, 1) && elapsed >= v.value(30, 1) * 1000 / attack_speed.max(1) {
+                    if v.learned(skill_id::TECHNICAL_MASTERY, 1) && elapsed >= v.value(skill_id::HOLY_COUNTER, 1) * 1000 / attack_speed.max(1) {
                         return Ok(AddSetStatePacketActiveObject(
                             q,
                             c.state,
-                            vec![1, 1],
+                            vec![SECOND, COUNTER_MANUAL],
                             1,
                             true,
                         ));
                     }
                 }
-                (77, 0) => {
+                (skill_id::SIDEWIND, START) => {
                     if pressed && (c.animation_frame <= 2 || commands.attack) {
                         self.buffered = true;
                     }
                     if self.buffered && c.animation_frame >= 2 {
-                        return Ok(AddSetStatePacketActiveObject(q, c.state, vec![1], 1, true));
+                        return Ok(AddSetStatePacketActiveObject(q, c.state, vec![SECOND], 1, true));
                     }
                 }
-                (MACHINE_GUN_JAB, 0) => {
+                (MACHINE_GUN_JAB, START) => {
                     if pressed {
                         self.repeat.press(now);
                     }
@@ -193,34 +208,50 @@ impl Monk {
                         && self.jab.attacks.count() >= self.jab.attacks.getEventMaxCount()
                         || commands.skill
                     {
-                        return Ok(AddSetStatePacketActiveObject(q, c.state, vec![1], 1, true));
+                        return Ok(AddSetStatePacketActiveObject(q, c.state, vec![SECOND], 1, true));
                     }
                 }
-                (MACHINE_GUN_JAB, 1)
+                (MACHINE_GUN_JAB, SECOND)
                     if enabled
                         && c.animation_frame >= 2
                         && (commands.attack || input.match_skill(MACHINE_GUN_JAB)?.is_some()) =>
                 {
-                    return Ok(AddSetStatePacketActiveObject(q, c.state, vec![2], 1, true));
+                    return Ok(AddSetStatePacketActiveObject(q, c.state, vec![JAB_UPPER], 1, true));
                 }
-                (4, 0) if pressed => self.repeat.press(now),
+                (skill_id::HURRICANE_ROLL, START) if pressed => self.repeat.press(now),
                 _ => {}
             }
         }
-        for id in [30, 31, 2, 3, 4, 75, 76, 77, MACHINE_GUN_JAB] {
-            if !placed && id != 30 {
+        for id in [
+            skill_id::HOLY_COUNTER,
+            skill_id::GORGEOUS_COMBINATION,
+            skill_id::DUCKING,
+            skill_id::SWAY,
+            skill_id::HURRICANE_ROLL,
+            skill_id::HEAVENLY_COMBINATION,
+            skill_id::DIVINE_CRUSH,
+            skill_id::SIDEWIND,
+            MACHINE_GUN_JAB,
+        ] {
+            if !placed && id != skill_id::HOLY_COUNTER {
                 continue;
             }
             let combo =
-                state == Some(State::GorgeousCombination) && self.hit == 2 && matches!(id, 2 | 3);
+                state == Some(State::GorgeousCombination) && self.hit == 2 && matches!(id, skill_id::DUCKING | skill_id::SWAY);
             if !(basic::ground_skill_allowed(c) || combo || awakening::can_cancel(c, input, id)) {
                 continue;
             }
-            if c.state == CharacterState::NormalAttack && !matches!(id, 31 | 2 | 3 | 4 | 77 | MACHINE_GUN_JAB) {
+            if c.state == CharacterState::NormalAttack && !matches!(id, skill_id::GORGEOUS_COMBINATION
+                | skill_id::DUCKING
+                | skill_id::SWAY
+                | skill_id::HURRICANE_ROLL
+                | skill_id::SIDEWIND | MACHINE_GUN_JAB) {
                 continue;
             }
-            let args: &[i32] = if matches!(id, 30 | 4 | 77 | MACHINE_GUN_JAB) {
-                &[0]
+            let args: &[i32] = if matches!(id, skill_id::HOLY_COUNTER
+                | skill_id::HURRICANE_ROLL
+                | skill_id::SIDEWIND | MACHINE_GUN_JAB) {
+                &[START]
             } else {
                 &[]
             };
@@ -228,7 +259,7 @@ impl Monk {
                 input,
                 q,
                 id,
-                CharacterState::for_job(action(id, 0).unwrap().0),
+                CharacterState::for_job(action(id, START).unwrap().0),
                 args,
             )? {
                 return Ok(true);

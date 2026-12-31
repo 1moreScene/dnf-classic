@@ -23,7 +23,7 @@ use dnf_protocol::peer::StationaryObjectPacket;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-pub(crate) const PUNCH: i32 = 67;
+pub(crate) use crate::jobs::constants::gunner::GAEBOLG_PUNCH as PUNCH;
 use dnf_protocol::peer::GAEBOLG_DATA_SIZE;
 pub(super) use dnf_protocol::peer::GAEBOLG_PUNCH as OBJECT;
 const MOTION: usize = 59;

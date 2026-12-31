@@ -21,11 +21,11 @@ pub struct HoldTarget {
 impl HoldTarget {
     /// 7A6FB0 → 4F91C0 以当前帧检查受击资格，+F0 始终读主体保存的高度。
     pub fn character(r: &crate::character::runtime::CharacterRuntime) -> Option<Self> {
-        if r.hp.dead {
+        if !r.live_on_field() {
             return None;
         }
-        let hittable = r.can_receive_checked_hit();
-        let grabbable = crate::character::grab::Grab::eligible(r);
+        let hittable = r.scene_allows_hit() && r.can_receive_checked_hit();
+        let grabbable = r.scene_allows_hit() && crate::character::grab::Grab::eligible(r);
         Some(Self {
             key: Key::Character(r.network_identity?),
             height: crate::global::object::GetObjectHeight(r),
@@ -135,7 +135,82 @@ impl EffectClip {
     }
 }
 
+/// 4EA520 只恢复报文指向的对象。按原名单取用，禁止按当前距离或场景次序重新选人。
+pub(crate) struct AreaRecipients<'a> {
+    pub(crate) team: Option<i32>,
+    single: Option<&'a Candidate>,
+    multiple: BTreeMap<Identity, Option<&'a Candidate>>,
+}
+
+impl<'a> AreaRecipients<'a> {
+    /// 已离场的双标识找不到对象。是否跳过缺项由对应的技能决定。
+    pub(crate) fn get(&self, id: Identity) -> Option<&'a Candidate> {
+        self.single.filter(|c| c.network == Some(id)).or_else(|| self.multiple.get(&id).copied().flatten())
+    }
+}
+
 impl ObjectWorld {
+    /// 整表校验重复身份和物件，场景最多遍历一次。单目标无需分配索引，空名单不查场景。
+    pub(crate) fn area_recipients(
+        &self,
+        packet: &dnf_protocol::peer::SkillTargetPacket,
+    ) -> Option<AreaRecipients<'_>> {
+        let mut result = AreaRecipients { team: None, single: None, multiple: BTreeMap::new() };
+        let single = match packet.targets.as_slice() {
+            [] => return Some(result),
+            [target] => Some(*target),
+            targets => {
+                for &id in targets {
+                    if result.multiple.insert(id, None).is_some() {
+                        return None;
+                    }
+                }
+                None
+            }
+        };
+        for candidate in self.action_scene() {
+            let Some(id) = candidate.network else { continue };
+            if id == packet.identity {
+                result.team = candidate.team;
+            }
+            let slot = if Some(id) == single {
+                &mut result.single
+            } else if let Some(slot) = result.multiple.get_mut(&id) {
+                slot
+            } else {
+                continue;
+            };
+            if matches!(candidate.kind, Kind::Passive(_)) {
+                return None;
+            }
+            *slot = Some(candidate);
+        }
+        Some(result)
+    }
+
+    /// 6E2976、7866C4、7609E1 先检查技能允许的阵营和类型，失效受体跳过。自身是否应列入由技能检查。
+    pub(crate) fn live_area_targets(
+        &self,
+        packet: &dnf_protocol::peer::SkillTargetPacket,
+        accept: impl Fn(&Candidate, Option<i32>) -> bool,
+    ) -> Option<Vec<Identity>> {
+        let recipients = self.area_recipients(packet)?;
+        let mut live = Vec::with_capacity(packet.targets.len());
+        for &id in &packet.targets {
+            if id != packet.identity {
+                let Some(c) = recipients.get(id) else { continue };
+                if !accept(c, recipients.team) {
+                    return None;
+                }
+                if !c.alive {
+                    continue;
+                }
+            }
+            live.push(id);
+        }
+        Some(live)
+    }
+
     /// 4086E0 返回本帧的主体高度。即使受击框暂时消失，仍能取得瞄准点。
     pub(crate) fn target_body_height(&self, key: Key) -> Option<i32> {
         self.hold_targets

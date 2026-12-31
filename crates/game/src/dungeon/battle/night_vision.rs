@@ -1,4 +1,5 @@
 //! CNNightVisionKagel。场景给出开关快照，只有怪物控制席能提交坐标和攻击状态。
+use dnf_pvf::equipment::change_status as stat;
 use super::*;
 
 impl Monster {
@@ -28,8 +29,8 @@ impl Monster {
             }
             self.request_speech(24, Some(usize::from(!lit)), false);
             // 46F2F0 / 46F410 只加减 +230 的本次贡献，保留其他属性来源。
-            let speed = self.native_multipliers.get(&11).copied().unwrap_or(1.);
-            self.set_native_attribute_multiplier(11, speed + if lit { 0.5 } else { -0.5 });
+            let speed = self.native_multipliers.get(&stat::MOVE_SPEED).copied().unwrap_or(1.);
+            self.set_native_attribute_multiplier(stat::MOVE_SPEED, speed + if lit { 0.5 } else { -0.5 });
             if self.state == State::Moving
                 && let Some(speed) = self.motion_speed(self.state)
             {

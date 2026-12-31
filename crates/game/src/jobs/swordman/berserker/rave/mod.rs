@@ -1,4 +1,10 @@
 //! 78F246、798F84、785A38、783221。嗜魂封魔斩的吸附列表由实际命中维护。
+
+pub(super) const INHALE: i32 = 0;
+pub(super) const SLASH: i32 = 1;
+
+use crate::character::active_status::ActiveStatus;
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
     GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation,
@@ -99,6 +105,18 @@ impl Typhoon {
     }
 }
 
+/// 起手三对附层按帧依次挂接，旋风消失和终结斩分别只触发一次。
+#[derive(Default, PartialEq, Eq, Clone, Copy)]
+enum VisualStage {
+    #[default]
+    WaitingStart,
+    WaitingLoop,
+    WaitingLines,
+    Wind,
+    WindEnded,
+    FinishingSlash,
+}
+
 #[derive(Default)]
 pub(crate) struct BloodyRave {
     pub(super) minimum: i32,
@@ -109,7 +127,7 @@ pub(crate) struct BloodyRave {
     last: i32,
     fraction: f32,
     targets: BTreeMap<[u16; 2], (TargetKind, i32, u32)>,
-    stage: usize,
+    stage: VisualStage,
     wind_start: i32,
     emitted: bool,
 }
@@ -122,18 +140,18 @@ impl BloodyRave {
             .values()
             .map(|&(kind, _, _)| match kind {
                 TargetKind::Normal => 1,
-                TargetKind::Champion => v.fixed(79, 6),
-                TargetKind::Special => v.fixed(79, 7),
-                TargetKind::Boss => v.fixed(79, 8),
-                TargetKind::Hell => v.fixed(79, 9),
-                TargetKind::HumanArmor => v.fixed(79, 10),
+                TargetKind::Champion => v.fixed(skill_id::BLOODY_RAVE, 6),
+                TargetKind::Special => v.fixed(skill_id::BLOODY_RAVE, 7),
+                TargetKind::Boss => v.fixed(skill_id::BLOODY_RAVE, 8),
+                TargetKind::Hell => v.fixed(skill_id::BLOODY_RAVE, 9),
+                TargetKind::HumanArmor => v.fixed(skill_id::BLOODY_RAVE, 10),
             })
             .sum();
         GetUniformVelocity(
-            v.percent(79, 0) as f32,
-            v.percent(79, 1) as f32,
+            v.percent(skill_id::BLOODY_RAVE, 0) as f32,
+            v.percent(skill_id::BLOODY_RAVE, 1) as f32,
             count,
-            v.fixed(79, 4)) - 100
+            v.fixed(skill_id::BLOODY_RAVE, 4)) - 100
     }
 }
 
@@ -146,7 +164,7 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         req: &StateRequest,
     ) -> Result<()> {
-        let &[phase @ 0..=1] = req.arguments.as_slice() else {
+        let &[phase @ (INHALE | SLASH)] = req.arguments.as_slice() else {
             anyhow::bail!("invalid rave phase")
         };
         let mut v = Values {
@@ -154,32 +172,32 @@ impl Techniques {
             modifier,
         };
         ensure!(
-            self.loaded.contains(&79) && v.rank(79) > 0 && !r.hp.dead,
+            self.loaded.contains(&skill_id::BLOODY_RAVE) && v.rank(skill_id::BLOODY_RAVE) > 0 && !r.hp.dead,
             "missing rave"
         );
-        let bleed = if phase == 0 {
+        let bleed = if phase == INHALE {
             ensure!(
-                r.common_skills.active(76) && (!r.controlling || r.hp.value > 1),
+                r.common_skills.active(skill_id::FRENZY) && (!r.controlling || r.hp.value > 1),
                 "inactive frenzy"
             );
             self.rave = BloodyRave {
-                minimum: v.fixed(79, 0),
-                maximum: v.fixed(79, 1),
-                speed: [v.fixed(79, 2), v.fixed(79, 3)],
-                interval: v.fixed(79, 5),
-                drain: v.level(79, 6) as f32 * 0.1,
+                minimum: v.fixed(skill_id::BLOODY_RAVE, 0),
+                maximum: v.fixed(skill_id::BLOODY_RAVE, 1),
+                speed: [v.fixed(skill_id::BLOODY_RAVE, 2), v.fixed(skill_id::BLOODY_RAVE, 3)],
+                interval: v.fixed(skill_id::BLOODY_RAVE, 5),
+                drain: v.level(skill_id::BLOODY_RAVE, 6) as f32 * 0.1,
                 ..Default::default()
             };
             Some(AttackActiveStatus {
-                status: 11,
-                probability: v.level(79, 2) as f32 * 0.1,
-                level: v.level(79, 3) + if v.rank(90) > 0 { v.level(90, 0) } else { 0 },
-                duration: v.level(79, 4),
-                parameters: vec![v.level(79, 5)],
+                status: ActiveStatus::Bleeding as i32,
+                probability: v.level(skill_id::BLOODY_RAVE, 2) as f32 * 0.1,
+                level: v.level(skill_id::BLOODY_RAVE, 3) + if v.rank(skill_id::BLEEDING_MASTERY) > 0 { v.level(skill_id::BLEEDING_MASTERY, 0) } else { 0 },
+                duration: v.level(skill_id::BLOODY_RAVE, 4),
+                parameters: vec![v.level(skill_id::BLOODY_RAVE, 5)],
             })
         } else {
             ensure!(
-                r.action.state == req.state && self.phase == 0,
+                r.action.state == req.state && self.phase == INHALE,
                 "missing inhale"
             );
             None
@@ -188,30 +206,24 @@ impl Techniques {
         basic::begin_extra(
             r,
             63 + phase as usize,
-            (phase == 0).then_some(self.attacks[&53]),
+            (phase == INHALE).then_some(self.attacks[&53]),
         )?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         r.movement
             .SetStaticSpeedInfo([RateSource::Attack as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-        r.action.current_attack_skill = 79;
+        r.action.current_attack_skill = skill_id::BLOODY_RAVE;
         if let Some(status) = bleed
-            && let Some(slot) = r
-                .resources
-                .motions
-                .attack
-                .active_status
-                .iter_mut()
-                .find(|a| a.status == 18)
+            && let Some(slot) = r.resources.motions.attack.first_empty_status()
         {
             *slot = status;
         }
         basic::finish_motion(r, ActionEntryRequest::from(req))?;
-        if phase == 0 {
+        if phase == INHALE {
             r.resources.play("SM_BLOOD_RAVE_STORM");
         } else {
             // 7831C8 斩击第一帧前保留两组循环，淡出后再换 End。
-            if self.rave.stage == 3 {
+            if self.rave.stage == VisualStage::Wind {
                 for base in ["loop", "line"] {
                     for n in 1..=2 {
                         let e = &mut fx.animations[self.layers[&format!("bloodyrave/{base}{n}")]];
@@ -240,7 +252,7 @@ impl Techniques {
         kind: TargetKind,
         key: u32,
     ) {
-        if GetState(&r.action).job::<State>() == Some(State::BloodyRave) && self.phase == 0 {
+        if GetState(&r.action).job::<State>() == Some(State::BloodyRave) && self.phase == INHALE {
             self.rave
                 .targets
                 .insert(id, (kind, r.resources.now_ms, key));
@@ -255,7 +267,7 @@ impl Techniques {
         bounds: crate::collision::CollisionBox,
         y: i32,
     ) -> Result<()> {
-        if self.phase != 0 || GetState(&r.action).job::<State>() != Some(State::BloodyRave) {
+        if self.phase != INHALE || GetState(&r.action).job::<State>() != Some(State::BloodyRave) {
             return Ok(());
         }
         let Some(hit) = &self.rave_hit else {
@@ -291,7 +303,7 @@ impl Techniques {
     ) -> Option<crate::jobs::player::SuctionTarget> {
         if r.hp.dead
             || GetState(&r.action).job::<State>() != Some(State::BloodyRave)
-            || self.rave.stage == 5
+            || self.rave.stage == VisualStage::FinishingSlash
             || !self.rave.targets.contains_key(&id)
         {
             return None;
@@ -302,7 +314,7 @@ impl Techniques {
         Some(crate::jobs::player::SuctionTarget {
             owner:r.network_identity?,
             face_right:!right,
-            movement:(self.phase==0).then_some(([x+if right {55} else {-55},y-1],self.rave.speed)),
+            movement:(self.phase==INHALE).then_some(([x+if right {55} else {-55},y-1],self.rave.speed)),
         })
     }
 
@@ -322,15 +334,15 @@ impl Techniques {
         let age = truncate_i32(
             f64::from(ChargeTime::elapsed(&r.resources)) * f64::from(m.speed_percent) / 100.,
         );
-        let alpha = if self.phase == 0 {
+        let alpha = if self.phase == INHALE {
             (age - GetFrameStartTime(m, 8)).clamp(0, 300) * 255 / 300
         } else {
             let duration = GetFrameStartTime(m, 1).max(1);
             255 - age.clamp(0, duration) * 255 / duration
         };
         fx.repeated.clear();
-        if self.rave.stage == 3 {
-            if self.phase == 1 && alpha == 0 {
+        if self.rave.stage == VisualStage::Wind {
+            if self.phase == SLASH && alpha == 0 {
                 for base in ["loop", "line"] {
                     for n in 1..=2 {
                         fx.animations[self.layers[&format!("bloodyrave/{base}{n}")]].attached =
@@ -338,7 +350,7 @@ impl Techniques {
                     }
                 }
                 self.attach(&r.resources, fx, "bloodyrave/end", 1, [55, -96])?;
-                self.rave.stage = 4;
+                self.rave.stage = VisualStage::WindEnded;
             } else {
                 self.typhoon.sample(
                     fx,
@@ -349,13 +361,15 @@ impl Techniques {
                 )?;
             }
         }
-        if self.phase == 0 {
+        if self.phase == INHALE {
             let age = inhale_time(&r.resources);
-            for (i, (base, at, layer)) in [("start", 3, 1), ("loop", 6, 3), ("line", 8, 6)]
-                .into_iter()
-                .enumerate()
-            {
-                if self.rave.stage == i && frame >= at {
+            use VisualStage::{WaitingStart, WaitingLoop, WaitingLines, Wind};
+            for (current, next, base, at, layer) in [
+                (WaitingStart, WaitingLoop, "start", 3, 1),
+                (WaitingLoop, WaitingLines, "loop", 6, 3),
+                (WaitingLines, Wind, "line", 8, 6),
+            ] {
+                if self.rave.stage == current && frame >= at {
                     for n in 1..=2 {
                         self.attach(
                             &r.resources,
@@ -365,8 +379,8 @@ impl Techniques {
                             [55, -96],
                         )?;
                     }
-                    self.rave.stage += 1;
-                    if i == 2 {
+                    self.rave.stage = next;
+                    if next == Wind {
                         self.rave.wind_start = r.resources.now_ms;
                         Rewind(
                             &mut fx.animations[self.layers["bloodyrave/typhoon"]].animation,
@@ -397,8 +411,8 @@ impl Techniques {
                     }
                 }
             }
-        } else if frame >= 3 && self.rave.stage != 5 {
-            self.rave.stage = 5;
+        } else if frame >= 3 && self.rave.stage != VisualStage::FinishingSlash {
+            self.rave.stage = VisualStage::FinishingSlash;
             r.resources.play("DRAWING_SWORD");
             r.resources.play("SM_BLOOD_RAVE_ATK");
             if IsMyControlObject(r) {
@@ -452,7 +466,7 @@ impl Techniques {
         let p = StationaryObjectPacket::<0>::decode_with_secondary(body, [u16::MAX, 0])?;
         if IsMyControlObject(r)
             || self.rave.emitted
-            || self.phase != 1
+            || self.phase != SLASH
             || GetState(&r.action).job::<State>() != Some(State::BloodyRave)
             || p.owner != r.network_identity
             || p.identity[0] != passive_network(seat)

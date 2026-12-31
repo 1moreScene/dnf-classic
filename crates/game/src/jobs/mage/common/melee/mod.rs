@@ -1,4 +1,7 @@
 //! 741CFF..7420FE 的鞭挞和落花掌。攻击表、蓄力附层和独立命中特效分别管理。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::mage::{self as skill_id, HAND_STRIKE, WHIP_SKILL};
+
 use crate::global::animation::{
     AnimationSetPause, CurrentAnimationProc, GetCurrentFrameIndex, ProcAnimation, Rewind,
     SetAnimationCurrentTimeByFrame,
@@ -14,7 +17,14 @@ use crate::global::skill::{
     GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel,
 };
 use crate::global::state::AddSetStatePacketActiveObject;
-use super::{MageState, caster::Caster};
+/// 741E05、747D98 共用状态 25 的首参数，回身只由强袭流星打使用。
+pub(super) mod hand_strike {
+    pub(in crate::jobs::mage) const PREPARE: i32 = 0;
+    pub(in crate::jobs::mage) const RELEASE: i32 = 1;
+    pub(in crate::jobs::mage) const RETURN: i32 = 2;
+}
+
+use super::{MageState, caster::{Caster, ChargeVisual}};
 use crate::{
     attack::AttackInfo,
     character::{
@@ -161,7 +171,7 @@ impl Melee {
         caster: &mut Caster,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        if self.palm.is_none() && GetSkillLevel(&r.skills, 14) > 0 {
+        if self.palm.is_none() && GetSkillLevel(&r.skills, HAND_STRIKE) > 0 {
             r.resources.motions.load_extra(a, 4, now)?;
             caster.load_group(a, r, effects, 4)?;
             let body = crate::passive_object::ObjectDefinition::load(a, PALM_BODY.into())?;
@@ -182,7 +192,7 @@ impl Melee {
                 body: body.into(),
             });
         }
-        if self.whip.is_none() && GetSkillLevel(&r.skills, 20) > 0 {
+        if self.whip.is_none() && GetSkillLevel(&r.skills, WHIP_SKILL) > 0 {
             r.resources.motions.load_extra(a, 5, now)?;
             self.whip = Some(Whip {
                 enemy: r
@@ -219,7 +229,7 @@ impl Melee {
 
     /// 按住的显示时间从主体到达第七帧算起，已松键的出手段不再接受蓄力。
     pub(in crate::jobs) fn skill_hold(&self, r: &CharacterRuntime) -> Option<SkillHold> {
-        GetSkill(&r.skills, 14).filter(|s| s.level > 0)?;
+        GetSkill(&r.skills, HAND_STRIKE).filter(|s| s.level > 0)?;
         Some(match self.hand {
             Some(Hand::Start) => SkillHold::active(0, self.limit),
             Some(Hand::Charging { start, .. }) => SkillHold::active(
@@ -251,7 +261,7 @@ impl Melee {
                 return Ok(AddSetStatePacketActiveObject(
                     queue,
                     state,
-                    vec![1, elapsed],
+                    vec![hand_strike::RELEASE, elapsed],
                     0,
                     true,
                 ));
@@ -262,17 +272,17 @@ impl Melee {
             && basic::request_skill(
                 input,
                 queue,
-                20,
+                skill_id::WHIP_SKILL,
                 CharacterState::for_job(MageState::Swing),
-                &[20],
+                &[skill_id::WHIP_SKILL],
             )?
         {
             return Ok(true);
         }
         if (basic::ground_skill_allowed(c) || c.state.job::<MageState>() == Some(MageState::Thrust))
-            && self.keys.matched(input, 14)?
+            && self.keys.matched(input, HAND_STRIKE)?
         {
-            return basic::request_matched_skill(input, queue, 14, state, &[0, 14]);
+            return basic::request_matched_skill(input, queue, skill_id::HAND_STRIKE, state, &[hand_strike::PREPARE, HAND_STRIKE]);
         }
         Ok(false)
     }
@@ -302,10 +312,10 @@ impl Melee {
         let now = r.resources.now_ms;
         match entry.state.job::<MageState>() {
             Some(MageState::Swing) => {
-                ensure!(entry.arguments == [20], "invalid Whip arguments");
+                ensure!(entry.arguments == [skill_id::WHIP_SKILL], "invalid Whip arguments");
                 let w = self.whip.as_ref().context("Whip not loaded")?;
                 basic::begin_motion(r, 5, w.enemy)?;
-                let s = GetSkill(&r.skills, 20)
+                let s = GetSkill(&r.skills, WHIP_SKILL)
                     .filter(|s| s.level > 0)
                     .context("Whip not learned")?;
                 let a = &mut r.resources.motions.attack;
@@ -327,13 +337,13 @@ impl Melee {
             Some(MageState::HandStrike) => {
                 let p = self.palm.as_ref().context("HandStrike not loaded")?;
                 ensure!(
-                    GetSkillLevel(&r.skills, 14) > 0,
+                    GetSkillLevel(&r.skills, HAND_STRIKE) > 0,
                     "HandStrike not learned"
                 );
                 match entry.arguments.as_slice() {
-                    [0, 14] => {
+                    [hand_strike::PREPARE, HAND_STRIKE] => {
                         basic::begin_extra(r, 4, None)?;
-                        let s = &r.skills.skills[&14];
+                        let s = &r.skills.skills[&HAND_STRIKE];
                         let bonus = GetLevelData(s, 4, s.level, Some(m));
                         self.limit = GetIntData(s, 2, Some(m));
                         ensure!(self.limit > 0, "invalid HandStrike duration");
@@ -342,7 +352,7 @@ impl Melee {
                         start(r, &mut effects.animations[p.layer])?;
                         self.hand = Some(Hand::Start);
                     }
-                    [1, elapsed] if *elapsed >= 0 => {
+                    [hand_strike::RELEASE, elapsed] if *elapsed >= 0 => {
                         let held = *elapsed;
                         ensure!(
                             r.action.state == entry.state
@@ -355,7 +365,7 @@ impl Melee {
                             && r.resources.input_directions[0]
                                 == GetOppositeDirection(GetDirection(&r.resources));
                         basic::begin_motion(r, 4, p.attack)?;
-                        let s = &r.skills.skills[&14];
+                        let s = &r.skills.skills[&HAND_STRIKE];
                         palm_attack(&mut r.resources.motions.attack, s, m, held, self.limit)?;
                         let full = held >= self.limit;
                         let mut speed = GetIntData(s, 0, Some(m));
@@ -458,7 +468,7 @@ impl Melee {
                     let fx = &mut effects.animations[p.layer];
                     SetAnimationCurrentTimeByFrame(&mut fx.animation, 7, now)?;
                     AnimationSetPause(&mut fx.animation, true, now)?;
-                    caster.show_group(r, effects, 4, 0, [0, -106])?;
+                    caster.show_group(r, effects, 4, ChargeVisual::Charging, [0, -106])?;
                     self.hand = Some(Hand::Charging {
                         start: elapsed,
                         full: false,
@@ -466,7 +476,7 @@ impl Melee {
                 }
                 if let Some(Hand::Charging { start, full }) = self.hand {
                     if !full && elapsed.wrapping_sub(start) >= self.limit {
-                        caster.show_group(r, effects, 4, 1, [0, -106])?;
+                        caster.show_group(r, effects, 4, ChargeVisual::Full, [0, -106])?;
                         self.hand = Some(Hand::Charging { start, full: true });
                     }
                     let phase = crate::animation::triangle_phase(elapsed as u64, 150)?;
@@ -487,27 +497,24 @@ impl Melee {
 impl PlayerCharacter {
     /// 只为已加载 23029 资源的角色同步飞行，收招后仍要等被击飞者恢复。
     pub(crate) fn palm_loaded(&self) -> bool {
-        self.mage.as_ref().is_some_and(|m| m.melee.palm.is_some())
+        self.profession.mage().is_some_and(|m| m.melee.palm.is_some())
     }
     /// 交由本次释放的落花掌读取实际蓄力和等级修正。
     pub(crate) fn palm_hit(&mut self) -> Option<PalmHit> {
-        self.mage
-            .as_ref()?
+        self.profession.mage()?
             .melee
             .palm_hit(&self.runtime, &mut self.skill_environment.modifier)
     }
     /// 友军效果和对友攻击采用同一挥鞭实例。
     pub(crate) fn whip_effect(&self, monster: bool) -> Option<WhipEffect> {
-        self.mage
-            .as_ref()?
+        self.profession.mage()?
             .current_whip(&self.runtime)?
             .effect(&self.runtime, monster)
     }
     /// 只返回当前挥鞭的相应受体攻击副本。
     pub(crate) fn whip_friend_attack(&self, monster: bool) -> Option<&AttackInfo> {
         Some(
-            self.mage
-                .as_ref()?
+            self.profession.mage()?
                 .current_whip(&self.runtime)?
                 .attack(monster),
         )
@@ -519,7 +526,7 @@ impl PlayerCharacter {
         position: [i32; 3],
         target: Option<[u16; 2]>,
     ) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         mage.onAttack_Mage(
@@ -540,7 +547,7 @@ impl Melee {
             return None;
         };
         let p = self.palm.as_ref()?;
-        let s = GetSkill(&r.skills, 14)?;
+        let s = GetSkill(&r.skills, HAND_STRIKE)?;
         let mut data = vec![0; 23];
         let full = held >= self.limit;
         let rebound = if full {
@@ -604,7 +611,7 @@ impl super::native::Mage {
             Some(MageState::HandStrike)
                 if IsMyControlObject(r)
                     && !ai
-                    && let Some(shake) = r.skills.skills[&14].shake_screen(-1) =>
+                    && let Some(shake) = r.skills.skills[&HAND_STRIKE].shake_screen(-1) =>
             {
                 world.outputs.push((
                     0,
@@ -631,15 +638,15 @@ impl super::native::Mage {
 impl Whip {
     /// 5DA560 通过 5658E0 按施放等级读基础列，友方属性不套用伤害换算。
     fn effect(&self, r: &CharacterRuntime, monster: bool) -> Option<WhipEffect> {
-        let s = GetSkill(&r.skills, 20)?;
+        let s = GetSkill(&r.skills, WHIP_SKILL)?;
         let value = |i| GetLevelData(s, i, s.level, None);
         let col = if monster { 1 } else { 6 };
         let mut changes = vec![
-            crate::global::status::CreateChangeStatus(11, false, value(col) as f32),
-            crate::global::status::CreateChangeStatus(10, false, value(col + 1) as f32),
+            crate::global::status::CreateChangeStatus(stat::MOVE_SPEED, false, value(col) as f32),
+            crate::global::status::CreateChangeStatus(stat::ATTACK_SPEED, false, value(col + 1) as f32),
         ];
         if monster {
-            changes.extend([0, 1].map(|kind| {
+            changes.extend([stat::STRENGTH, stat::INTELLIGENCE].map(|kind| {
                 crate::global::status::CreateChangeStatus(kind, false, value(10 + kind) as f32)
             }));
         }

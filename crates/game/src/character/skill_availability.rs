@@ -1,4 +1,5 @@
 //! 原 4DC850/4DAB60 的状态允许与取消门控；职业只补充自己的技能表和状态条件。
+use crate::jobs::constants::common as skill_id;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::input::SetKeyxEnable;
 use crate::global::object::IsMyControlObject;
@@ -113,12 +114,17 @@ impl SkillAvailabilityState {
                 }
                 access.set_basic_enabled(BasicCommand::Attack, true)?;
                 access.set_basic_enabled(BasicCommand::Jump, true)?;
-                for index in [169, 175, 176, 180] {
+                for index in [
+                    skill_id::BACK_STEP,
+                    skill_id::JUMP_POWER_UP,
+                    skill_id::MAGICAL_ATTACK_UP,
+                    skill_id::SUPER_ARMOR_ON_CAST,
+                ] {
                     access.set_skill_enabled(index, true)?;
                 }
             }
             CharacterState::Damage if self.damage_phase == DamagePhase::Recovery => {
-                access.set_skill_enabled(190, true)?
+                access.set_skill_enabled(skill_id::QUICK_STANDING, true)?
             }
             CharacterState::Jump
                 if self.jump_phase == JumpPhase::Airborne
@@ -154,8 +160,8 @@ impl SkillAvailabilityState {
             return Ok(());
         }
         let requested = requested && self.skill_input_allowed;
-        let enabled = requested && access.skill_level(170)? > 0;
-        access.set_skill_enabled(169, enabled)?;
+        let enabled = requested && access.skill_level(skill_id::CANCEL_BACK_STEP)? > 0;
+        access.set_skill_enabled(skill_id::BACK_STEP, enabled)?;
         self.cancel_requested = requested;
         Ok(())
     }

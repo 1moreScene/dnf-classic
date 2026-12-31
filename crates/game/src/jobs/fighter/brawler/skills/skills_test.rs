@@ -2,7 +2,7 @@
 use super::*;
 use crate::jobs::player::PlayerCharacter;
 use crate::{
-    action::{Candidate, Key},
+    action::{Candidate, Key, Kind},
     attack::AttackInfo,
     character::{StateRequest, equipment::EquipmentRules, state::CharacterState},
     combat::character_hit::HitCharacter,
@@ -849,9 +849,13 @@ fn fighter_brawler_provocation_targets() -> Result<()> {
         bad.targets.push([ME[0], id]);
         assert!(!q.receive_skill_targets(bad)?);
     }
-    assert!(q.receive_skill_targets(packet.clone())?);
+    // 9 已在接收席半径外，11 已离场。先后顺序来自报文，不能重新按场景排序。
+    let mut received = packet.clone();
+    received.targets = vec![[ME[0], 9], [ME[0], 11], [ME[0], 8]];
+    assert!(q.receive_skill_targets(received)?);
     assert!(!q.receive_skill_targets(packet)?);
     let t = q.runtime.common_skills.taunt.as_ref().unwrap();
+    assert_eq!(t.targets, [[ME[0], 9], [ME[0], 8]]);
     assert_eq!(
         (
             t.penalty.kind,

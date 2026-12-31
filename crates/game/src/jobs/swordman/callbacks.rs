@@ -1,5 +1,8 @@
 //! 鬼剑士的状态校验、旧段退出和过房。请求确认留在角色层。
-use super::{Swordman, state::SwordmanState};
+use crate::character::casting::args::{CASTING};
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::swordman as skill_id;
+use super::{Swordman, state::{GrandWavePhase, SwordmanState}};
 use crate::{
     character::{
         StateRequest, player_skill_environment::PlayerSkillEnvironment, runtime::CharacterRuntime,
@@ -11,7 +14,7 @@ use crate::{
 use crate::{global::skill::{GetSkill,GetSkillLevel}, skill::CoolTimeRequest};
 use crate::character::equipment_effects::{AuraActor,AuraChanges};
 
-const DARK_AURA: i32=89;
+use crate::jobs::constants::swordman::DARK_AURA;
 
 impl Swordman {
     /// 空中连斩是已有跳攻的追加段，独立技能可用时让出快捷入口。
@@ -66,12 +69,7 @@ impl Swordman {
         }) {
             r.skills.start_cool_time(
                 super::techniques::asura::WAVE_MARK,
-                CoolTimeRequest {
-                    level: -1,
-                    multiplier: 1.,
-                    duration_override_ms: None,
-                    now_ms: r.resources.now_ms,
-                },
+                CoolTimeRequest::standard(-1, r.resources.now_ms),
                 Some(&mut env.owner()),
             )?;
         }
@@ -91,23 +89,23 @@ impl Swordman {
         let previous = GetState(&r.action);
         // 首次因受击进入格挡不沿用被覆盖的手动格挡请求，手动格挡内部受击换段则保留。
         let automatic = state.job::<SwordmanState>() == Some(SwordmanState::Guard)
-            && state != previous && request.arguments.first() == Some(&1);
+            && state != previous && request.arguments.first() == Some(&super::techniques::guard::BLOCKED);
         self.techniques.retain_charge((!automatic).then_some(state));
         // 7930A0、792EE0 在离开整套动作时结算。799C19、793B1B 区分松手与出手前中断。
         let ending = match previous.job::<SwordmanState>() {
             Some(SwordmanState::GrandWave)
-                if self.techniques.grand.phase != 2
-                    && (state != previous || request.arguments.first() == Some(&2)) =>
+                if self.techniques.grand.phase != GrandWavePhase::Release
+                    && (state != previous || request.arguments.first() == Some(&GrandWavePhase::Release.native_code())) =>
             {
-                Some(50)
+                Some(skill_id::GRAND_WAVE)
             }
-            Some(SwordmanState::TripleSlash) if state != previous => Some(8),
-            Some(SwordmanState::RapidMoveSlash) if state != previous => Some(72),
+            Some(SwordmanState::TripleSlash) if state != previous => Some(skill_id::TRIPLE_SLASH),
+            Some(SwordmanState::RapidMoveSlash) if state != previous => Some(skill_id::RAPID_MOVE_SLASH),
             _ if previous == CharacterState::NormalAttack
                 && state != previous
                 && self.techniques.finish_combo(r) =>
             {
-                Some(67)
+                Some(skill_id::WEAPON_COMBO)
             }
             _ => None,
         };
@@ -116,12 +114,7 @@ impl Swordman {
             if level > 0 {
                 r.skills.start_cool_time(
                     index,
-                    CoolTimeRequest {
-                        level,
-                        multiplier: 1.,
-                        duration_override_ms: None,
-                        now_ms: r.resources.now_ms,
-                    },
+                    CoolTimeRequest::standard(level, r.resources.now_ms),
                     Some(&mut env.owner()),
                 )?;
             }
@@ -129,9 +122,9 @@ impl Swordman {
         // 793BAD 连段不摘除上一段的月光斩，离开状态 42 才同时摘除三层。
         // 793196 波动爆发转入出手段时保留两层动画和霸体，离开状态 10 才清除。
         let release_wave = state == CharacterState::Casting
-            && request.arguments.as_slice() == [1]
+            && request.arguments.as_slice() == [CASTING]
             && r.casting
-                .is_some_and(|c| c.item_style == 0 && c.skill == 32);
+                .is_some_and(|c| c.item_style == CastingStyle::Normal && c.skill == skill_id::RELEASE_WAVE);
         if state != GetState(&r.action)
             || (state.job::<SwordmanState>() != Some(SwordmanState::MoonlightSlash)
                 && !release_wave)
@@ -163,7 +156,7 @@ impl Swordman {
             )
         ) || r
             .casting
-            .is_some_and(|c| c.skill == 74 && c.item_style == 0)
+            .is_some_and(|c| c.skill == skill_id::WAVE_SPIN_AREA && c.item_style == CastingStyle::Normal)
     }
 
     /// B51 此处只解除旧房间的关联，不重置角色常驻技能。
@@ -224,7 +217,7 @@ impl Swordman {
         r: &CharacterRuntime,
     ) -> Option<crate::character::equipment_effects::attack::Combo> {
         (GetState(&r.action).job::<SwordmanState>() == Some(SwordmanState::TripleSlash)
-            && self.techniques.phase == 2)
+            && self.techniques.phase == super::techniques::TRIPLE_THIRD)
             .then_some(crate::character::equipment_effects::attack::Combo::TripleSlash)
     }
 
@@ -238,7 +231,7 @@ impl Swordman {
         modifier: &mut crate::skill::SkillModifierChain,
     ) {
         if request.state.job::<SwordmanState>() == Some(SwordmanState::GhostStepSlash)
-            && request.arguments == [1]
+            && request.arguments == [super::techniques::ghost::GHOST_RELEASE]
             && GetState(&r.action) == request.state
         {
             self.techniques

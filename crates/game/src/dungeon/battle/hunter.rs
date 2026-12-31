@@ -1,4 +1,5 @@
 //! CNHunter 的选敌、声波、吐毒与 CNRollingHunter 的投射物反击。保留原 MOB 空槽。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use crate::{
@@ -81,7 +82,7 @@ impl Monster {
             return;
         }
         let speed = self.data.hunter.as_ref().unwrap().speed;
-        self.condition_multiplier(11, speed, old[0], new[0]);
+        self.condition_multiplier(stat::MOVE_SPEED, speed, old[0], new[0]);
         if new[0] == 0 {
             let row = usize::from(!get_up::hunter_master(self.info.monster_index));
             self.request_speech(24, Some(row), false);

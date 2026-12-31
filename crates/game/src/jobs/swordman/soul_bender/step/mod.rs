@@ -1,4 +1,7 @@
 //! 5C44A0 的两次绘制分开处理。鬼神在角色身后，Ghost3 和 GhostEnd 在外观重绘之后。
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::GHOST_STEP_SLASH;
+
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind};
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, GetState};
@@ -154,11 +157,11 @@ impl Techniques {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         r.common_skills.held_effect = None;
-        if self.ghost.attached.contains_key(&18) {
-            self.set_ghost_stage(fx, 18, STAY, r.resources.now_ms)?;
+        if self.ghost.attached.contains_key(&skill_id::GHOST_STEP) {
+            self.set_ghost_stage(fx, skill_id::GHOST_STEP, STAY, r.resources.now_ms)?;
             self.ghost
                 .step
-                .draw_back(fx, &self.ghost.stages[&18][STAY], STAY, 300);
+                .draw_back(fx, &self.ghost.stages[&skill_id::GHOST_STEP][STAY], STAY, 300);
         }
         Ok(())
     }
@@ -171,12 +174,12 @@ impl Techniques {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         // 5C4C40 属于附加注销 +20，死亡仍可在原期限内恢复使用同一份鬼影步。
-        if r.common_skills.active(18) {
+        if r.common_skills.active(skill_id::GHOST_STEP) {
             return Ok(());
         }
-        if let Some((_, stage)) = self.ghost.attached.remove(&18) {
+        if let Some((_, stage)) = self.ghost.attached.remove(&skill_id::GHOST_STEP) {
             self.ghost.step.stop_front(fx);
-            for &i in &self.ghost.stages[&18][stage] {
+            for &i in &self.ghost.stages[&skill_id::GHOST_STEP][stage] {
                 fx.animations[i].attached = false;
             }
             let idle = matches!(stage, APPEAR | STAY);
@@ -207,25 +210,25 @@ impl Techniques {
         fx: &mut PlayerEffects,
     ) -> Result<()> {
         let now = r.resources.now_ms;
-        let active = r.common_skills.active(18) && !r.hp.dead;
+        let active = r.common_skills.active(skill_id::GHOST_STEP) && !r.hp.dead;
         let ready =
             self.ghost
                 .step
                 .ready(fx, now, active && GetState(&r.action) == Action::Running);
         r.common_skills.phased = ready;
-        if let Some(s) = r.skills.skills.get_mut(&60) {
+        if let Some(s) = r.skills.skills.get_mut(&GHOST_STEP_SLASH) {
             s.setCommandEnable(ready && r.controlling, &mut r.checker)?;
         }
-        let Some((mut since, stage)) = self.ghost.attached.get(&18).copied() else {
+        let Some((mut since, stage)) = self.ghost.attached.get(&skill_id::GHOST_STEP).copied() else {
             return Ok(());
         };
-        let layers = &self.ghost.stages[&18];
+        let layers = &self.ghost.stages[&skill_id::GHOST_STEP];
         let appear = &fx.animations[layers[APPEAR][0]].animation;
         let idle_elapsed = now
             .wrapping_sub(self.ghost.step.start)
             .wrapping_sub(appear.clip.duration_ms());
         let next = if GetState(&r.action).job::<State>() == Some(State::GhostStepSlash) {
-            if self.ghost.phase == 0 {
+            if self.ghost.phase == GHOST_PREPARE {
                 SLASH_READY
             } else {
                 SLASH_MOVE
@@ -241,7 +244,7 @@ impl Techniques {
             self.ghost
                 .step
                 .transition(fx, &mut r.resources, stage, next)?;
-            self.set_ghost_stage(fx, 18, next, now)?;
+            self.set_ghost_stage(fx, skill_id::GHOST_STEP, next, now)?;
             since = now;
         }
         let elapsed = if next == STAY && !self.ghost.step.resolving {
@@ -251,7 +254,7 @@ impl Techniques {
         };
         self.ghost
             .step
-            .draw_back(fx, &self.ghost.stages[&18][next], next, elapsed);
+            .draw_back(fx, &self.ghost.stages[&skill_id::GHOST_STEP][next], next, elapsed);
         self.ghost.step.draw_front(fx, next, elapsed, now)
     }
 }

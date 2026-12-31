@@ -1,4 +1,12 @@
 //! 749788 暗影斗篷、74ADFC 变异苍蝇拍。捕获列表只认一轮动作内的网络对象号。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MantleStage {
+    Preparing,
+    Thrown,
+    Tightening,
+    Exploded,
+}
+use crate::jobs::constants::mage as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation, GetFrameStartTime, IsEnd};
 use crate::global::attack::SetCustomDamageType;
@@ -68,7 +76,7 @@ pub(super) enum Action {
     },
 }
 pub(super) struct Mantle {
-    stage: i32,
+    stage: MantleStage,
     protection_frame: i32,
     invincible: bool,
     targets: Vec<([u16; 2], Caught)>,
@@ -146,8 +154,8 @@ fn attack(r: &mut CharacterRuntime, m: &mut SkillModifierChain, id: i32) -> Resu
     let fixed = GetPower(s, 0, Some(m));
     let [chance, lv, time, v] = [1, 2, 3, 4].map(|i| level(r, m, id, i));
     let (probability, rank) = if mantle { (5, 6) } else { (8, 9) };
-    let total = chance.wrapping_add(level(r, m, 85, probability));
-    let rank = lv.wrapping_add(level(r, m, 85, rank));
+    let total = chance.wrapping_add(level(r, m, skill_id::FRIENDLY_BLACK_CAT, probability));
+    let rank = lv.wrapping_add(level(r, m, skill_id::FRIENDLY_BLACK_CAT, rank));
     let params = if mantle {
         vec![v, level(r, m, id, 5)]
     } else {
@@ -179,7 +187,7 @@ impl Broom {
                 self.layer(a, r, fx, p)?;
             }
         }
-        if learned(r, 95) && !self.clips.contains_key(BOTTOM[0]) {
+        if learned(r, skill_id::TRANSFORM_FLAPPER) && !self.clips.contains_key(BOTTOM[0]) {
             for p in BOTTOM {
                 self.clips.insert(p, EffectClip::load(a, p)?);
             }
@@ -225,7 +233,7 @@ impl Broom {
             if mantle {
                 learned(r, BLACK_MANTLE) && entry.arguments.is_empty()
             } else {
-                learned(r, 95) && matches!(entry.arguments.as_slice(), [0..=2])
+                learned(r, skill_id::TRANSFORM_FLAPPER) && matches!(entry.arguments.as_slice(), [0..=2])
             },
             "invalid CNMage dark action"
         );
@@ -249,7 +257,7 @@ impl Broom {
             r.resources.play("WZ_BLACK_MANTEAU");
             r.common_skills.delayed_hits = Default::default();
             self.dark = Some(Action::Mantle(Mantle {
-                stage: 0,
+                stage: MantleStage::Preparing,
                 protection_frame: value(r, m, BLACK_MANTLE, 4),
                 invincible: value(r, m, BLACK_MANTLE, 5) == 1,
                 targets: Vec::new(),
@@ -261,7 +269,7 @@ impl Broom {
                 self.familiar(r, fx, grade as usize)?;
             }
             r.resources.play("WZ_FLAPPER");
-            attack(r, m, 95)?;
+            attack(r, m, skill_id::TRANSFORM_FLAPPER)?;
             r.movement
                 .SetStaticSpeedInfo([RateSource::JumpAttack as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
             r.action.SetZAccel(
@@ -289,7 +297,7 @@ impl Broom {
 
     /// 7371DF 只在放出后至切攻击前接纳 13h 已确认的目标。
     pub(in crate::jobs) fn collecting(&self) -> bool {
-        matches!(self.dark, Some(Action::Mantle(Mantle { stage: 1, .. })))
+        matches!(self.dark, Some(Action::Mantle(Mantle { stage: MantleStage::Thrown, .. })))
     }
     /// 735940 使用网络身份去重；重复接触不替换拘束附加对象，也不再发通知。
     fn register(
@@ -302,7 +310,7 @@ impl Broom {
         let Some(Action::Mantle(action)) = &mut self.dark else {
             return false;
         };
-        if action.stage != 1
+        if action.stage != MantleStage::Thrown
             || r.hp.dead
             || Some(id) == r.network_identity
             || id[1] == u16::MAX
@@ -359,7 +367,7 @@ impl Broom {
         let Some(Action::Mantle(action)) = &self.dark else {
             return None;
         };
-        if r.hp.dead || action.stage >= 3 {
+        if r.hp.dead || action.stage == MantleStage::Exploded {
             return None;
         }
         action.targets.iter().find(|t| t.0 == id).map(|t| t.1.hold)
@@ -391,8 +399,8 @@ impl Broom {
                     target.advance(frame, elapsed, end, &r.resources.motions.attack);
                 }
                 match a.stage {
-                    0 if frame >= 7 => {
-                        a.stage = 1;
+                    MantleStage::Preparing if frame >= 7 => {
+                        a.stage = MantleStage::Thrown;
                         r.resources.play("MANTLE_THROW");
                         for (index, p) in MANTLE.into_iter().enumerate() {
                             let mut effect = self.clips[p].CreateDrawOnlyObject(now, pos, right)?;
@@ -405,16 +413,16 @@ impl Broom {
                             w.effects.push(effect);
                         }
                     }
-                    1 if frame >= 15 => {
-                        a.stage = 2;
+                    MantleStage::Thrown if frame >= 15 => {
+                        a.stage = MantleStage::Tightening;
                         r.resources.play("MANTLE_TIGHTEN");
                         r.resources.install_attack_info(Some(self.attacks[&25]))?;
                         attack(r, m, BLACK_MANTLE)?;
                         r.resources.motions.hit_history.reset_for_attack();
                         r.common_skills.delayed_hits.started = true;
                     }
-                    2 if frame >= 20 => {
-                        a.stage = 3;
+                    MantleStage::Tightening if frame >= 20 => {
+                        a.stage = MantleStage::Exploded;
                         r.resources.play("ASTORM_EXP_DARK");
                         if let Some((_, t)) = a.targets.first() {
                             let [x, y, _] = t.hold.position;
@@ -462,7 +470,7 @@ impl Broom {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     CharacterState::Jump,
-                    vec![1, 0, 0],
+                    JumpPhase::Airborne.arguments(JumpMode::Normal, 0),
                     0,
                     r.controlling,
                 );

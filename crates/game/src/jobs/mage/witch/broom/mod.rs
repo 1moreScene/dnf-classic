@@ -1,4 +1,5 @@
 //! CNMage 的扫把飞行、粉末动作、暗影斗篷、变异苍蝇拍与旋转扫把。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::animation::{ProcAnimation, Rewind};
 use crate::global::attack::SetCustomDamageType;
 use crate::global::object::{GetState, IsMyControlObject};
@@ -48,8 +49,7 @@ use std::{
     sync::Arc,
 };
 /// 738A70 掌握扫把和 749788 暗影斗篷分用模式字节与目标双标识。
-pub(in crate::jobs) const BROOM_SKILL: i32 = 91;
-pub(in crate::jobs) const BLACK_MANTLE: i32 = 92;
+pub(in crate::jobs) use crate::jobs::constants::mage::{BROOM_SKILL, BLACK_MANTLE};
 mod air;
 mod dark;
 pub(in crate::jobs::mage) const BROOM_SPIN_CRASH: u16 = 23040;
@@ -68,7 +68,7 @@ pub(crate) fn prepare(r: &mut CharacterRuntime, m: &mut SkillModifierChain) -> R
                 && q.arguments.is_empty()
         })
     {
-        let grade = super::experiment(r, 95, m)?;
+        let grade = super::experiment(r, skill_id::TRANSFORM_FLAPPER, m)?;
         r.queue.pending.as_mut().unwrap().arguments.push(grade);
     }
     Ok(())
@@ -83,12 +83,12 @@ pub(in crate::jobs::mage) fn availability(
         && s.jump_phase == JumpPhase::Airborne
         && s.jump_mode == JumpMode::Normal
     {
-        access.set_optional_skill_enabled(95, true)?;
+        access.set_optional_skill_enabled(skill_id::TRANSFORM_FLAPPER, true)?;
     } else if s.state == CharacterState::JumpAttack {
-        let allowed = access.skill_level(96)? > 0;
-        access.set_optional_skill_enabled(95, allowed)?;
+        let allowed = access.skill_level(skill_id::CANCEL_TRANSFORM_FLAPPER)? > 0;
+        access.set_optional_skill_enabled(skill_id::TRANSFORM_FLAPPER, allowed)?;
     } else if s.state.job::<MageState>() == Some(MageState::BroomSpin) {
-        access.set_optional_skill_enabled(98, true)?;
+        access.set_optional_skill_enabled(skill_id::BROOM_SPIN, true)?;
         access.set_basic_enabled(BasicCommand::Attack, true)?;
     }
     Ok(())
@@ -190,7 +190,7 @@ impl Broom {
         if air {
             access.set_basic_enabled(BasicCommand::DashRight, flying)?;
             access.set_basic_enabled(BasicCommand::DashLeft, flying)?;
-            access.set_optional_skill_enabled(98, self.equipped)?;
+            access.set_optional_skill_enabled(skill_id::BROOM_SPIN, self.equipped)?;
         } else {
             access.set_basic_enabled(
                 BasicCommand::Attack,
@@ -209,11 +209,11 @@ impl Broom {
     ) -> Result<()> {
         for (id, motions, attacks) in [
             (BROOM_SKILL, &[21, 30, 31, 32][..], &[23][..]),
-            (89, &[22, 23, 24, 25, 26, 27, 28][..], &[][..]),
-            (90, &[22, 23, 24, 25, 26, 27, 28][..], &[][..]),
+            (skill_id::CHILLING_POWDER, &[22, 23, 24, 25, 26, 27, 28][..], &[][..]),
+            (skill_id::DEATH_POWDER, &[22, 23, 24, 25, 26, 27, 28][..], &[][..]),
             (BLACK_MANTLE, &[33][..], &[24, 25][..]),
-            (95, &[38, 39][..], &[27][..]),
-            (98, &[34, 35, 36, 37][..], &[26][..]),
+            (skill_id::TRANSFORM_FLAPPER, &[38, 39][..], &[27][..]),
+            (skill_id::BROOM_SPIN, &[34, 35, 36, 37][..], &[26][..]),
         ] {
             if !learned(r, id) {
                 continue;
@@ -250,19 +250,9 @@ impl Broom {
         if self.layers.contains_key(path) {
             return Ok(());
         }
-        let animation = EffectClip::load(a, path)?.start(r.resources.now_ms)?;
+        let effect = EffectAnimation::cached(a, path, 1, r.resources.now_ms)?;
         self.layers.insert(path, fx.animations.len());
-        fx.animations.push(EffectAnimation {
-            path: path.into(),
-            animation,
-            variation: None,
-            ground: false,
-            alpha: None,
-            attached: false,
-            scale: 1.,
-            offset: [0; 2],
-            layer: 1,
-        });
+        fx.animations.push(effect);
         Ok(())
     }
 
@@ -301,7 +291,7 @@ impl Broom {
 
     /// 742130 只在旋转攻击期间允许技能键连按。前摇、停转与落地不能绕过首发条件。
     pub(in crate::jobs::mage) fn accepts_press(&self, id: i32) -> bool {
-        id == 98 && self.spin.as_ref().is_some_and(spin::Spin::attacking)
+        id == skill_id::BROOM_SPIN && self.spin.as_ref().is_some_and(spin::Spin::attacking)
     }
 
     /// 73F2B1、742130、7421F0 经统一技能输入、费用和仲裁入口，只在阶段一接受连按。
@@ -317,7 +307,7 @@ impl Broom {
             return Ok(false);
         }
         if let Some(spin) = &mut self.spin {
-            if spin.attacking() && (keys.attack || input.match_skill(98)?.is_some()) {
+            if spin.attacking() && (keys.attack || input.match_skill(skill_id::BROOM_SPIN)?.is_some()) {
                 spin.press(elapsed);
             }
             return Ok(true);
@@ -328,9 +318,9 @@ impl Broom {
             && basic::request_skill(
                 input,
                 q,
-                98,
+                skill_id::BROOM_SPIN,
                 CharacterState::for_job(MageState::BroomSpin),
-                &[i32::from(self.air.dashing())],
+                &[if self.air.dashing() { spin::SPINNING } else { spin::WINDUP }],
             )?
         {
             return Ok(true);
@@ -351,7 +341,7 @@ impl Broom {
             return basic::request_skill(
                 input,
                 q,
-                95,
+                skill_id::TRANSFORM_FLAPPER,
                 CharacterState::for_job(MageState::TransformFlapper),
                 &[],
             );
@@ -459,7 +449,7 @@ impl Broom {
                 self.mode(r, m, fx, w, p.data[0], p.data.get(1) == Some(&1))?;
                 Ok(true)
             }
-            (98, [lo, hi]) => self.interval(r, m, i32::from(u16::from_le_bytes([*lo, *hi]))),
+            (skill_id::BROOM_SPIN, [lo, hi]) => self.interval(r, m, i32::from(u16::from_le_bytes([*lo, *hi]))),
             (BLACK_MANTLE, [a, b, c, d]) => Ok(self.catch(
                 r,
                 w,
@@ -500,8 +490,7 @@ impl Broom {
 impl PlayerCharacter {
     /// 由共用角色发布器取走已写好的不同长度的 1A，不吞掉 66 的 WORD。
     pub(crate) fn take_broom_effects(&mut self) -> Vec<PeerMessage> {
-        self.mage
-            .as_mut()
+        self.profession.mage_mut()
             .map_or_else(Vec::new, |m| std::mem::take(&mut m.broom.notifications))
     }
 }

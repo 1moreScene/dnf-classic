@@ -1,4 +1,5 @@
 //! 枪神的技能。发射时记录致死两列，命中后使用本次 13 的种子，只有受体控制席请求 HP。
+use crate::jobs::constants::gunner as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
     GetAnimationFrameIndex, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
@@ -23,8 +24,7 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-pub(in crate::jobs) const DESPERADO: i32 = 64;
-const SUDDEN_DEATH: i32 = 66;
+pub(in crate::jobs) use crate::jobs::constants::gunner::DESPERADO;
 
 /// 679A2D 把等级列 0 和当前攻击对应的列存入弹体。飞行中换武器或改变技能等级不影响旧弹。
 pub(crate) struct SuddenDeath {
@@ -41,7 +41,7 @@ impl SuddenDeath {
         column: i32,
         effect: &Arc<EffectClip>,
     ) -> Option<Self> {
-        let s = GetSkill(&r.skills, SUDDEN_DEATH).filter(|s| s.level > 0)?;
+        let s = GetSkill(&r.skills, skill_id::SUDDEN_DEATH).filter(|s| s.level > 0)?;
         Some(Self {
             base_hp: GetLevelData(s, 0, s.level, Some(modifier)),
             probability: GetLevelData(s, column, s.level, Some(modifier)) as f32 * 0.001,
@@ -75,12 +75,12 @@ pub(super) fn install_sudden_death(
         return Ok(());
     }
     let column = match skill {
-        Some(47) => 2,
-        Some(6) => 3,
-        Some(5) => 5,
-        Some(9) => 6,
+        Some(skill_id::LIFT_SHOT) => 2,
+        Some(skill_id::PUNISHER) => 3,
+        Some(skill_id::HEAD_SHOT) => 5,
+        Some(skill_id::RANDOM_SHOOT) => 6,
         Some(DESPERADO) => 7,
-        Some(72) => 8,
+        Some(skill_id::MULTI_HEAD_SHOT) => 8,
         _ if last => 1,
         _ => return Ok(()),
     };
@@ -182,11 +182,19 @@ mod guns;
 mod projectile;
 pub(super) use projectile::DesperadoBullet;
 
+/// 710876 切换状态 33 的准备、空射、落地和收招，前两次准备分别转入 27。
+const FIRST_WALK_READY: i32 = 0;
+const SECOND_WALK_READY: i32 = 1;
+const JUMP_READY: i32 = 2;
+const AERIAL: i32 = 3;
+const LAND: i32 = 4;
+const FINISH: i32 = 5;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
     Idle,
-    Ready(usize),
-    Walk(usize),
+    Ready(i32),
+    Walk(i32),
     Aerial,
     Land,
     Finish,
@@ -304,7 +312,7 @@ pub(super) fn enable(
 ) -> Result<()> {
     let active = matches!(
         (s.state.job::<GunnerState>(), s.first_state_argument),
-        (Some(GunnerState::Desperado), Some(3)) | (Some(GunnerState::WalkShoot), Some(DESPERADO))
+        (Some(GunnerState::Desperado), Some(AERIAL)) | (Some(GunnerState::WalkShoot), Some(DESPERADO))
     );
     if active && s.state.job::<GunnerState>() == Some(GunnerState::WalkShoot) {
         a.set_basic_enabled(
@@ -345,7 +353,7 @@ pub(in crate::jobs) fn process(
             queue,
             DESPERADO,
             CharacterState::for_job(GunnerState::Desperado),
-            &[0],
+            &[FIRST_WALK_READY],
         );
     }
     Ok(false)
@@ -437,16 +445,16 @@ impl Desperado {
             req.arguments.as_slice(),
             req.state.job::<GunnerState>(),
         ) {
-            (Stage::Ready(0 | 1), [DESPERADO], Some(GunnerState::WalkShoot)) => true,
-            (Stage::Idle, [0], Some(GunnerState::Desperado)) => matches!(
+            (Stage::Ready(FIRST_WALK_READY | SECOND_WALK_READY), [DESPERADO], Some(GunnerState::WalkShoot)) => true,
+            (Stage::Idle, [FIRST_WALK_READY], Some(GunnerState::Desperado)) => matches!(
                 GetState(&r.action),
                 CharacterState::Standing | CharacterState::Running
             ),
-            (Stage::Walk(0), [1], Some(GunnerState::Desperado))
-            | (Stage::Walk(1), [2], Some(GunnerState::Desperado))
-            | (Stage::Ready(2), [3], Some(GunnerState::Desperado))
-            | (Stage::Aerial, [4], Some(GunnerState::Desperado))
-            | (Stage::Land, [5], Some(GunnerState::Desperado)) => true,
+            (Stage::Walk(FIRST_WALK_READY), [SECOND_WALK_READY], Some(GunnerState::Desperado))
+            | (Stage::Walk(SECOND_WALK_READY), [JUMP_READY], Some(GunnerState::Desperado))
+            | (Stage::Ready(JUMP_READY), [AERIAL], Some(GunnerState::Desperado))
+            | (Stage::Aerial, [LAND], Some(GunnerState::Desperado))
+            | (Stage::Land, [FINISH], Some(GunnerState::Desperado)) => true,
             _ => false,
         }
     }
@@ -542,17 +550,17 @@ impl Desperado {
             self.begin_shooting(r, gun, m, false);
             return Ok(());
         }
-        let part = req.arguments[0] as usize;
+        let part = req.arguments[0];
         self.stage = match part {
-            0..=2 => Stage::Ready(part),
-            3 => Stage::Aerial,
-            4 => Stage::Land,
-            5 => Stage::Finish,
+            FIRST_WALK_READY | SECOND_WALK_READY | JUMP_READY => Stage::Ready(part),
+            AERIAL => Stage::Aerial,
+            LAND => Stage::Land,
+            FINISH => Stage::Finish,
             _ => anyhow::bail!("invalid Desperado state"),
         };
-        let motion = [53, 54, 55, 56, 58, 57][part];
-        basic::begin_extra(r, motion, (part <= 2).then_some(self.attack))?;
-        if part == 3 {
+        let motion = [53, 54, 55, 56, 58, 57][part as usize];
+        basic::begin_extra(r, motion, (part <= JUMP_READY).then_some(self.attack))?;
+        if part == AERIAL {
             let s = &r.skills.skills[&DESPERADO];
             let factor = 1. + GetLevelData(s, 5, s.level, Some(m)) as f32 * 0.001;
             r.movement.set_walking_axes([1.; 2], &mut r.physics)?;
@@ -573,7 +581,7 @@ impl Desperado {
         } else {
             CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
             basic::directions(r, [MovementDirection::Stopped; 2])?;
-            if part <= 2 {
+            if part <= JUMP_READY {
                 let speed = r.resources.attributes.jump_attack_speed;
                 r.movement.SetStaticSpeedInfo([RateSource::Fixed as i32, RateSource::Fixed as i32],
                     [speed; 2],
@@ -587,7 +595,7 @@ impl Desperado {
                 );
                 self.origin = r.position();
                 self.distance = None;
-                if part == 0 {
+                if part == FIRST_WALK_READY {
                     r.resources.play("GN_SJ_START");
                     Targets::replace(&mut self.victims);
                     r.desperado_cast = Some(Arc::downgrade(&self.victims));
@@ -599,17 +607,17 @@ impl Desperado {
                     &mut r.physics,
                     &mut r.resources,
                 )?;
-                if part == 5 {
+                if part == FINISH {
                     r.resources.play("GN_PUNISHER_END_02");
                 }
             }
         }
-        if part >= 2 {
+        if part >= JUMP_READY {
             SetZVelocity(&mut r.physics, 0.)?;
         }
         let (gravity, acceleration) = match part {
-            0 | 1 => (GravityMode::Fixed, 0),
-            4 => (GravityMode::Explicit, -1500),
+            FIRST_WALK_READY | SECOND_WALK_READY => (GravityMode::Fixed, 0),
+            LAND => (GravityMode::Explicit, -1500),
             _ => (GravityMode::Explicit, 0),
         };
         r.action
@@ -618,9 +626,9 @@ impl Desperado {
         self.guns.start(part, r)?;
         // 711289 清除 +214 的部分暂停门。70C2BC 在退出 33 时恢复，27 的走射保留原值。
         r.hit_pause_enabled = false;
-        if part <= 2 {
+        if part <= JUMP_READY {
             r.resources
-                .sound_at_frame(if part == 1 { 2 } else { 1 }, "SG_GUN_SPIN");
+                .sound_at_frame(if part == SECOND_WALK_READY { 2 } else { 1 }, "SG_GUN_SPIN");
         }
         Ok(())
     }
@@ -802,9 +810,9 @@ impl Desperado {
         }
         if IsMyControlObject(r) && self.timer.isEnd() {
             let phase = if let Stage::Walk(n) = self.stage {
-                n as i32 + 1
+                n + 1
             } else {
-                4
+                LAND
             };
             AddSetStatePacketActiveObject(
                 &mut r.queue,
@@ -920,18 +928,18 @@ impl Desperado {
             .context("missing Desperado body")?;
         match self.stage {
             Stage::Ready(n) => {
-                if !self.fired && GetCurrentFrameIndex(&body) >= if n == 0 { 6 } else { 3 } {
+                if !self.fired && GetCurrentFrameIndex(&body) >= if n == FIRST_WALK_READY { 6 } else { 3 } {
                     self.fired = true;
                     let (range, offset, tags) = match n {
-                        0 => (0..1, [63, 0], &["SG_CRASH", "SG_GUN_OVER_01"][..]),
-                        1 => (1..3, [0; 2], &["SG_GNSPIN_01", "GN_SJ_SPIN"][..]),
+                        FIRST_WALK_READY => (0..1, [63, 0], &["SG_CRASH", "SG_GUN_OVER_01"][..]),
+                        SECOND_WALK_READY => (1..3, [0; 2], &["SG_GNSPIN_01", "GN_SJ_SPIN"][..]),
                         _ => (
                             3..4,
                             [0; 2],
                             &["GN_SJ_SPIN", "SG_GNSPIN_02", "SG_GUN_SPIN"][..],
                         ),
                     };
-                    if n == 0
+                    if n == FIRST_WALK_READY
                         && let Some(shake) = r.skills.skills[&DESPERADO].shake_screen(-1)
                     {
                         world.outputs.push((
@@ -952,7 +960,7 @@ impl Desperado {
                         offset,
                     )?;
                 }
-                if n == 2
+                if n == JUMP_READY
                     && (self.distance.is_none()
                         || GetCurrentFrameIndex(&body) >= 10
                         || body.finished)
@@ -965,10 +973,10 @@ impl Desperado {
                     self.jump(r, world, map, body.finished)?;
                 }
                 if body.finished && IsMyControlObject(r) {
-                    let (state, arg) = if n < 2 {
+                    let (state, arg) = if n < JUMP_READY {
                         (GunnerState::WalkShoot, DESPERADO)
                     } else {
-                        (GunnerState::Desperado, 3)
+                        (GunnerState::Desperado, AERIAL)
                     };
                     AddSetStatePacketActiveObject(
                         &mut r.queue,
@@ -1000,7 +1008,7 @@ impl Desperado {
                         AddSetStatePacketActiveObject(
                             &mut r.queue,
                             CharacterState::for_job(GunnerState::Desperado),
-                            vec![5],
+                            vec![FINISH],
                             0,
                             true,
                         );
@@ -1095,7 +1103,7 @@ impl PlayerCharacter {
     }
     /// 708955 验证技能、角色身份和当前阶段。接收席不采集本地键盘或再次发送。
     pub fn receive_desperado_speed(&mut self, p: SkillEffectPacket<4>) -> Result<bool> {
-        let (Some(state), Some(gun)) = (&mut self.gunner_actions.desperado, &self.gunner) else {
+        let (Some(state), Some(gun)) = (&mut self.gunner_actions.desperado, self.profession.gunner()) else {
             return Ok(false);
         };
         state.receive_desperado_speed(

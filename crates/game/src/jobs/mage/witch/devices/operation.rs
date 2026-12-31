@@ -1,4 +1,6 @@
 //! 73E260、73E7DB、73EA30、73F59C、74105D、742520…7430BF。每帧只由控制席提交下一状态。
+use crate::character::damage::FallKind;
+use crate::jobs::constants::mage as skill_id;
 use crate::global::motion::{GetOppositeDirection, GetVelocity};
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::GetIntData;
@@ -49,18 +51,18 @@ impl Devices {
         if self.templates.is_empty() || w.instances.is_empty() {
             return Ok(());
         }
-        if self.active == Some(109) && self.stage == 1 {
+        if self.active == Some(skill_id::FUSION_CRAFT) && self.stage == DEVICE_OPERATE {
             self.fusion_children(r, m, w)?;
         }
         if !IsMyControlObject(r) {
             return Ok(());
         }
-        if self.active == Some(105)
+        if self.active == Some(skill_id::FLUORE_COLLIDER)
             && let Some(owner) = r.network_identity
         {
             w.collider_targets(owner, r.resources.now_ms, &mut self.notifications)?;
         }
-        if self.active == Some(109)
+        if self.active == Some(skill_id::FUSION_CRAFT)
             && let Some(owner) = r.network_identity
         {
             w.fluore_targets(owner, r.resources.now_ms, &mut self.notifications)?;
@@ -85,7 +87,7 @@ impl Devices {
                             .iter()
                             .find(|o| o.id == id)
                             .and_then(|o| o.network_identity()),
-                        0,
+                        crate::passive_object::device::GRAVITY_END,
                         [],
                     );
                     at[2] += 60;
@@ -143,7 +145,7 @@ impl Devices {
             }
             return Ok(());
         }
-        let s = &r.skills.skills[&104];
+        let s = &r.skills.skills[&skill_id::MEGA_DRILL];
         let mut dir = r.resources.input_directions[0];
         if dir == GetOppositeDirection(GetDirection(&r.resources)) {
             dir = MovementDirection::Stopped;
@@ -209,7 +211,7 @@ impl Devices {
             AddSetStatePacketActiveObject(
                 &mut r.queue,
                 CharacterState::Damage,
-                vec![4, 0, 0, 0, 20],
+                FallKind::Distance.impact(0, 20),
                 0,
                 true,
             );
@@ -309,10 +311,10 @@ impl Devices {
             return Ok(());
         }
         let elapsed = ChargeTime::elapsed(&r.resources);
-        if id == 104 && GetState(&r.action) == CharacterState::Casting {
+        if id == skill_id::MEGA_DRILL && GetState(&r.action) == CharacterState::Casting {
             if IsMyControlObject(r)
                 && r.casting
-                    .is_some_and(|c| c.skill == 104 && c.phase == CastingPhase::Casting)
+                    .is_some_and(|c| c.skill == skill_id::MEGA_DRILL && c.phase == CastingPhase::Casting)
             {
                 self.ready(r, w, device::MEGA_DRILL, MegaDrill, elapsed);
             }
@@ -324,7 +326,7 @@ impl Devices {
         if state == MegaDrill {
             return self.drive(r, m, e, w, elapsed);
         }
-        if state == FusionCraft && self.stage == 1 {
+        if state == FusionCraft && self.stage == DEVICE_OPERATE {
             return self.craft(r, m, e, w, elapsed);
         }
         if !IsMyControlObject(r) {
@@ -333,9 +335,9 @@ impl Devices {
         let mut args = None;
         match state {
             AntiGravityStarter => match self.stage {
-                0 | 1 if elapsed >= self.duration => args = Some(vec![self.stage + 1]),
-                2 => args = Some(vec![3, GetIntData(&r.skills.skills[&103], 6, Some(m))]),
-                3 if elapsed >= self.duration => {
+                DEVICE_PREPARE | DEVICE_OPERATE if elapsed >= self.duration => args = Some(vec![self.stage + 1]),
+                DEVICE_CREATE => args = Some(vec![DEVICE_RELEASE, GetIntData(&r.skills.skills[&skill_id::ANTI_GRAVITY_STARTER], 6, Some(m))]),
+                DEVICE_RELEASE if elapsed >= self.duration => {
                     AddSetStatePacketActiveObject(
                         &mut r.queue,
                         CharacterState::Standing,
@@ -346,10 +348,10 @@ impl Devices {
                 }
                 _ => {}
             },
-            FluoreColliderCast if self.stage == 1 => {
+            FluoreColliderCast if self.stage == DEVICE_OPERATE => {
                 self.ready(r, w, device::FLUORE_COLLIDER, FluoreCollider, elapsed)
             }
-            HeatingFurnaceCast if self.stage == 2 => {
+            HeatingFurnaceCast if self.stage == DEVICE_CREATE => {
                 self.ready(r, w, device::HEATING_FURNACE, HeatingFurnace, elapsed)
             }
             HeatingFurnaceCast | FluoreColliderCast if elapsed >= self.duration => {
@@ -367,7 +369,7 @@ impl Devices {
                     .rev()
                     .find(|o| !o.dead && o.definition.index == index)
                 {
-                    if id == 105 {
+                    if id == skill_id::FLUORE_COLLIDER {
                         self.collider_work(r, m, w)?;
                     } else {
                         let slot = o.id;
@@ -400,7 +402,7 @@ impl Devices {
                     AddSetStatePacketActiveObject(
                         &mut r.queue,
                         CharacterState::Damage,
-                        vec![4, 0, 0, 0, 20],
+                        FallKind::Distance.impact(0, 20),
                         0,
                         true,
                     );
@@ -412,7 +414,7 @@ impl Devices {
                     .motion_snapshot()
                     .is_some_and(|a| a.finished) =>
             {
-                args = Some(vec![1])
+                args = Some(vec![DEVICE_OPERATE])
             }
             _ => {}
         }

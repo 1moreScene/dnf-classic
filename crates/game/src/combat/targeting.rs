@@ -1,4 +1,5 @@
 //! 502080 的旧式怪物选敌计分。实际属性、极值候选和附加容器由对象消费者提供。
+use crate::character::state::CharacterState;
 use crate::global::motion::GetUniformVelocity;
 
 #[derive(Clone, Default)]
@@ -10,7 +11,7 @@ pub struct Targeting {
     pub speed: bool,
     pub downed: bool,
     pub elements: [bool; 4],
-    pub statuses: [bool; 18],
+    pub statuses: [bool; dnf_pvf::active_status::COUNT],
     /// +258D；579A00 查询受体 +3E8 内父对象为受体且 +74（基类 +52）非零的附加对象。
     pub appendage: bool,
 }
@@ -161,7 +162,7 @@ impl Targeting {
             score = score.wrapping_add(primary_bonus(input.speed, input.target_speed, 1));
         }
         if self.downed {
-            score = score.wrapping_add(if input.state == 4 { 100 } else { 1 });
+            score = score.wrapping_add(if input.state == CharacterState::Damage.native_code() { 100 } else { 1 });
         }
         for i in 0..4 {
             if self.elements[i] {
@@ -172,7 +173,7 @@ impl Targeting {
                     100));
             }
         }
-        for i in 0..18 {
+        for i in 0..self.statuses.len() {
             if self.statuses[i] && input.statuses & (1 << i) != 0 {
                 score = score.wrapping_add(100);
             }

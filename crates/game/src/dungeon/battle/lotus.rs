@@ -1,4 +1,5 @@
 //! 81F94D 落石与增援独立抽取，16h 的落地、控制权和对象号复用公共召唤流程。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, IsEnd};
 use crate::global::object::IsBoss;
 use super::*;
@@ -244,8 +245,8 @@ impl Monster {
         }
         let active = s.sequence.is_some();
         if was_active != active {
-            let base = self.native_multipliers.get(&10).copied().unwrap_or(1.);
-            self.set_native_attribute_multiplier(10, base + if active { 2. } else { -2. });
+            let base = self.native_multipliers.get(&stat::ATTACK_SPEED).copied().unwrap_or(1.);
+            self.set_native_attribute_multiplier(stat::ATTACK_SPEED, base + if active { 2. } else { -2. });
         }
     }
 

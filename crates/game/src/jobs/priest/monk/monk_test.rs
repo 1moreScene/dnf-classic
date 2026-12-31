@@ -723,6 +723,7 @@ fn contact_and_field_pulls() -> Result<()> {
                 unit([0x211, 4], 1, above, false),
             ];
             let mut out = vec![];
+            assert!(p.needs_pull_targets());
             p.collect_pulls(0, &units, &mut out);
             p.collect_pulls(100, &units, &mut out);
             assert_eq!(out.len(), 1);

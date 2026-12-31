@@ -10,7 +10,7 @@ use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
 use anyhow::{Context, Result};
 use dnf_game::{
     character::player_skill_environment::PlayerSkillEnvironment,
-    skill::{CNRDSkill, SkillDataTables, SkillDocuments, SkillModifierChain, SkillOwner, SkillType},
+    skill::{CNRDSkill, SkillCollection, SkillDataTables, SkillDocuments, SkillModifierChain, SkillMpRates, SkillOwner, SkillType},
 };
 use dnf_pvf::{
     skill::{MODE_TAGS, SkillDocument, SkillProperty},
@@ -79,6 +79,7 @@ impl SkillInfoReport {
         let data = SkillDataTables::from_document(doc, owner.modifier.job as usize, self.mode)?;
         let mut skill = CNRDSkill::new(self.skill, data);
         skill.level = self.levels.level;
+        owner.rates.apply(&mut skill);
         let maximum = skill.data.maximum_level;
         let description = &skill.data.description;
         let text = |value: &Option<dnf_pvf::character::TextValue>| -> Result<String> {
@@ -384,6 +385,7 @@ fn property_text(
 /// 已学习技能的预览仅需所有者修正和倍率，不持有施放、输入、时钟或网络引用。
 #[derive(Debug)]
 struct PreviewOwner {
+    rates: SkillMpRates,
     modifier: SkillModifierChain,
     weapon: [f32; 4],
     mp: f32,
@@ -439,9 +441,10 @@ impl CNRDSkillInfoWindow {
     pub(super) fn bind(
         &mut self,
         player: &PlayerSkillEnvironment,
+        skills: &SkillCollection,
         counts: &std::collections::BTreeMap<i32, i32>,
     ) {
-        if let Some(old) = &self.owner {
+        if let Some(old) = &mut self.owner {
             if old.modifier.job != getJob(player) {
                 let materials = std::mem::take(&mut self.materials);
                 *self = Self {
@@ -454,13 +457,19 @@ impl CNRDSkillInfoWindow {
                 && self.counts == *counts
                 && old.modifier == player.modifier
             {
+                if old.rates.sync(skills) {
+                    self.current = None;
+                }
                 return;
             }
         }
         self.current = None;
         self.counts.clone_from(counts);
         self.mode.get_or_insert(player.modifier.mode as usize);
+        let mut rates = self.owner.take().map_or_else(SkillMpRates::default, |o| o.rates);
+        rates.sync(skills);
         self.owner = Some(PreviewOwner {
+            rates,
             modifier: player.modifier.clone(),
             weapon: player.weapon_multipliers,
             mp: player.skill_mp_multiplier,

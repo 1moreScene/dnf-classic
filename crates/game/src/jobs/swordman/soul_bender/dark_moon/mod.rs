@@ -3,6 +3,7 @@ use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::jobs::common::AreaChange;
 use dnf_protocol::peer::SkillTargetPacket;
+use dnf_pvf::equipment::change_status as stat;
 
 const SKILL: i32 = crate::jobs::player::PlayerCharacter::DARK_MOON_EFFECT as i32;
 
@@ -33,7 +34,7 @@ impl Moon {
             target,
             skill: SKILL,
             kind: 6,
-            change: ChangeStatus::from_parts("dark resistance", false, false, amount as f32),
+            change: crate::global::status::CreateChangeStatus(stat::DARK_RESISTANCE, false, amount as f32),
             start: r.resources.now_ms,
             duration,
             // 7867F8 的 6 留在栈上作 +5C 分类。7867FA 的 1 才是 BAC6E0 的图像索引。
@@ -130,33 +131,16 @@ impl Techniques {
         {
             return Ok(false);
         }
-        let mut recipients = BTreeMap::new();
-        for &id in &packet.targets {
-            if recipients.insert(id, None).is_some() {
-                return Ok(false);
-            }
-        }
-        // 4EA614..4EA661 逐个跳过已离开房间的身份。一次遍历只取这份通知中的对象。
-        let mut team = None;
-        for target in world.action_scene() {
-            let Some(id) = target.network else { continue };
-            if let Some(entry) = recipients.get_mut(&id) {
-                if matches!(target.kind, crate::action::Kind::Passive(_)) {
-                    return Ok(false);
-                }
-                *entry = Some(target.team);
-                if id == packet.identity {
-                    team = target.team;
-                }
-            }
-        }
+        let Some(recipients) = world.area_recipients(&packet) else {
+            return Ok(false);
+        };
         let mut v = Values { skills: &r.skills, modifier };
         moon.values = [0, 1, 2].map(|column| v.level(SKILL, column));
         for id in packet.targets {
             if id == packet.identity {
                 moon.apply(r, id, true)?;
-            } else if let Some(other) = recipients[&id] {
-                moon.apply(r, id, team == other)?;
+            } else if let Some(other) = recipients.get(id) {
+                moon.apply(r, id, recipients.team == other.team)?;
             }
         }
         moon.awaiting_targets = false;

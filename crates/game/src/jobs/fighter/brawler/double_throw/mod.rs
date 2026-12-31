@@ -1,7 +1,7 @@
 //! 双重投掷保存本次首投的物品与复投冷却。库存、频道和出手时刻仍共用投掷入口。
 use super::{CharacterRuntime, DOUBLE_THROW, IsMyControlObject, ThrowItem};
 use crate::{
-    character::state::{CastingPhase, CharacterState, PauseKind},
+    character::state::{CastingPhase, CastingStyle, CharacterState, PauseKind},
     global::{object::GetState, state::GetPauseType},
 };
 
@@ -13,13 +13,13 @@ pub(in crate::jobs) struct DoubleThrow {
 
 impl DoubleThrow {
     /// 6F65F1 仅样式一的投掷物具备复投资格。
-    pub(in crate::jobs) fn active(&self, r: &CharacterRuntime, style: i32) -> bool {
-        style == 1 && r.common_skills.active(DOUBLE_THROW)
+    pub(in crate::jobs) fn active(&self, r: &CharacterRuntime, style: CastingStyle) -> bool {
+        style == CastingStyle::Throw && r.common_skills.active(DOUBLE_THROW)
     }
 
     /// 首次请求成功后留存物品。复投的请求直接交给公共入口，不再登记第三次。
     pub(in crate::jobs) fn prepare(&mut self, r: &CharacterRuntime, id: u32, item: &ThrowItem) {
-        self.pending = self.active(r, item.style).then(|| (id, item.clone()));
+        self.pending = self.active(r, CastingStyle::from_native(item.style)).then(|| (id, item.clone()));
     }
 
     /// 首投被拒绝时只撤销同一件物品的复投。

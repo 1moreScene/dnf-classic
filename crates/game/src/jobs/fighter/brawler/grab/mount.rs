@@ -80,7 +80,7 @@ impl BrawlerGrab {
         m: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
     ) -> Result<()> {
-        let start = req.arguments[0] == 0;
+        let start = req.arguments[0] == MOUNT_START;
         let crazy = req.arguments[2] == 1;
         let skill = if crazy { CRAZY } else { RIDE };
         let motion = if start {
@@ -153,12 +153,7 @@ impl BrawlerGrab {
             [10, 300]
         };
         r.resources.play(if last { "CV_GET" } else { "CV_HIT" });
-        w.outputs.push((
-            0,
-            r.position(),
-            GetDirection(&r.resources) == MovementDirection::Right,
-            Command::Shake(shake),
-        ));
+        basic::queue_shake(r, w, Some(shake));
         r.resources.play("R_FT_MOUNTAIN_ATK");
         r.resources.install_attack_info(Some(self.crazy))?;
         if last {
@@ -201,13 +196,13 @@ impl BrawlerGrab {
         match self.run.stage {
             Stage::Ride | Stage::Punch => {
                 if std::mem::take(&mut self.run.next_punch) {
-                    self.shake(r, w, RIDE);
+                    basic::queue_shake(r, w, r.skills.skills[&RIDE].shake_screen(-1));
                 }
                 if finished && IsMyControlObject(r) {
                     AddSetStatePacketActiveObject(
                         &mut r.queue,
                         CharacterState::for_job(Mount),
-                        vec![1, 65535, 0],
+                        vec![MOUNT_PUNCH, MOUNT_NO_TARGET, 0],
                         0,
                         true,
                     );
@@ -223,7 +218,7 @@ impl BrawlerGrab {
                     )?);
                 }
                 if !finished && frame >= 3 && std::mem::take(&mut self.run.next_punch) {
-                    self.shake(r, w, RIDE);
+                    basic::queue_shake(r, w, r.skills.skills[&RIDE].shake_screen(-1));
                     if IsMyControlObject(r) {
                         self.create(r, m, w, 21024)?;
                         self.run.pending = true;

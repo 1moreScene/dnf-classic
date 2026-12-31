@@ -1,4 +1,5 @@
 //! 鬼影闪。物件负责第一次判交，收招时从同一批命中目标发出本体攻击。
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::motion::FindLastMovablePos;
 use crate::global::object::{GetDirection, GetState, GetXPos, GetZPos, IsMyControlObject};
 use super::*;
@@ -34,7 +35,7 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let distance = v.fixed(60, 0);
+        let distance = v.fixed(skill_id::GHOST_STEP_SLASH, 0);
         let target = Slash::target(r, distance);
         let bodies = w
             .instances
@@ -57,7 +58,7 @@ impl Techniques {
     ) -> Result<()> {
         let slash = &mut self.ghost.slash;
         match self.ghost.phase {
-            1 => {
+            GHOST_RELEASE => {
                 let now = r.resources.now_ms;
                 let right = GetDirection(&r.resources) == Direction::Right;
                 let origin = r.position();
@@ -76,7 +77,7 @@ impl Techniques {
                     .map_or(x, |(_, _, actual)| actual);
                 r.physics.axes[0].position = destination as f32;
             }
-            2 => slash.advance(r, fx, w)?,
+            GHOST_CUT => slash.advance(r, fx, w)?,
             _ => {}
         }
         Ok(())
@@ -143,7 +144,7 @@ impl Slash {
         self.clear();
         r.common_skills.delayed_hits = Default::default();
         // 5C4A3D..5C4A53 令 +84 为 2、3 时的附加对象保持有效，退出后按原时钟结束。
-        r.common_skills.held_effect = Some(18);
+        r.common_skills.held_effect = Some(skill_id::GHOST_STEP);
         fx.mono_layer = Some(MonoLayer::new(r.position(), Layer::Bottom, 0, 128));
     }
 

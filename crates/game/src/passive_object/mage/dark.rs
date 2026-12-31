@@ -1,4 +1,9 @@
 //! 5F5900、6899B0 读取 15h 附加区。所有 ANI 都是实例，只有主体参与碰撞。
+
+const BLACK_HOLE_START: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const BLACK_HOLE_PULL: u8 = 3;
+const BLACK_HOLE_END: u8 = 4;
+
 use crate::global::animation::{
     CreateAnimation, GetAnimationFrameIndex, GetFrameStartTime, IsEnd, ProcAnimation, Rewind,
 };
@@ -120,7 +125,7 @@ impl PassiveObject {
     ) -> Result<()> {
         let fraction = i32::from(u16::from_le_bytes(data.try_into()?));
         ensure!(fraction <= 1000, "invalid SunBurst charge");
-        let skill = GetSkill(&r.skills, 31).context("missing SunBurst skill")?;
+        let skill = GetSkill(&r.skills, crate::jobs::constants::mage::SUN_BURST).context("missing SunBurst skill")?;
         let level = self.level;
         let percent = GetUniformVelocity(
             skill.damage_data(0, level, false, Some(m)) as f32,
@@ -192,7 +197,7 @@ impl PassiveObject {
         self.animation = None;
         self.pending_frames.clear();
         self.attack_enabled = false;
-        self.received_state = Some(2);
+        self.received_state = Some(BLACK_HOLE_START);
         self.attached.push(def.layer(0, 4, now)?);
         self.attached.push(def.layer(1, 5, now)?);
         self.class_sound("NIGHTH_IN");
@@ -260,10 +265,10 @@ impl PassiveObject {
             unreachable!()
         };
         ensure!(
-            matches!((self.received_state, state), (Some(2), 3) | (Some(3), 4)),
+            matches!((self.received_state, state), (Some(BLACK_HOLE_START), BLACK_HOLE_PULL) | (Some(BLACK_HOLE_PULL), BLACK_HOLE_END)),
             "invalid BlackHole transition"
         );
-        if state == 3 {
+        if state == BLACK_HOLE_PULL {
             if self.animation.is_none() {
                 self.install_stay(def, now)?;
             }
@@ -360,7 +365,7 @@ impl PassiveObject {
             unreachable!()
         };
         match self.received_state {
-            Some(2) => {
+            Some(BLACK_HOLE_START) => {
                 let appear = AttachedAnimation::getLayerAnimation(&self.attached, 4);
                 let (frame, finished, first, last) = appear.map_or((None, true, 0, 0), |v| {
                     (
@@ -377,10 +382,10 @@ impl PassiveObject {
                     self.black_hole_fade(def, true, elapsed - first, last - first);
                 }
                 if finished && !self.remote {
-                    self.request_action(ActionTarget::Custom(1), now)?;
+                    self.request_action(ActionTarget::Custom(usize::from(BLACK_HOLE_PULL - BLACK_HOLE_START)), now)?;
                 }
             }
-            Some(3) => {
+            Some(BLACK_HOLE_PULL) => {
                 let hole = self.black_hole.as_mut().unwrap();
                 if hole.interval.isOnEvent(elapsed) {
                     self.history.reset_for_attack();
@@ -390,10 +395,10 @@ impl PassiveObject {
                     self.attached.push(def.layer(5, 4, now)?);
                 }
                 if elapsed >= hole.duration && !self.remote {
-                    self.request_action(ActionTarget::Custom(2), now)?;
+                    self.request_action(ActionTarget::Custom(usize::from(BLACK_HOLE_END - BLACK_HOLE_START)), now)?;
                 }
             }
-            Some(4) => {
+            Some(BLACK_HOLE_END) => {
                 let end = AttachedAnimation::getLayerAnimation(&self.attached, -1)
                     .map_or(0, |v| GetFrameStartTime(v, 3));
                 if elapsed >= end {
@@ -432,7 +437,7 @@ impl ObjectWorld {
     pub fn has_black_hole_pull(&self) -> bool {
         self.instances
             .iter()
-            .any(|o| !o.dead && (o.extruder_pull() || o.black_hole.is_some() && o.received_state == Some(3)))
+            .any(|o| !o.dead && (o.extruder_pull() || o.black_hole.is_some() && o.received_state == Some(BLACK_HOLE_PULL)))
     }
 
     /// 689940、689BE0 与 5AC550 使用同一成员表、逐轴余数和地图通行检查。牵引中心是物件脚点。
@@ -444,7 +449,7 @@ impl ObjectWorld {
     ) {
         for o in &mut self.instances {
             if !o.dead && o.extruder_pull(){ o.collect_extruder_pulls(now,actors,out); continue; }
-            if o.dead || o.received_state != Some(3) || o.black_hole.is_none() {
+            if o.dead || o.received_state != Some(BLACK_HOLE_PULL) || o.black_hole.is_none() {
                 continue;
             }
             let identity = match o.master {

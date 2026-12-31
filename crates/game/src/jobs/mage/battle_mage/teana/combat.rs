@@ -1,4 +1,5 @@
 //! 73714D 标记实际命中的受体，743C77 在横扫动作离开时逐一提交爆炸。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetPower};
 use super::*;
@@ -46,7 +47,7 @@ pub(super) struct Swing {
 fn payload(target: Target, [x, y, z]: [i32; 3]) -> [u8; 37] {
     let mut data = [0; 37];
     data[..2].copy_from_slice(&200u16.to_le_bytes());
-    data[4] = 18;
+    data[4] = dnf_pvf::active_status::NONE as u8;
     data[17] = 1;
     let hit = CNTemporaryHitData {
         target,
@@ -210,10 +211,10 @@ impl Teana {
         }
         self.groove = stage;
         r.common_skills.linked_changes.remove(&GROOVE);
-        if stage > 0 {
+        if stage > GROOVE_INACTIVE {
             let skill = &r.skills.skills[&GROOVE];
             let column = i32::from(stage - 1) * 2;
-            let changes = [(0, column), (27, column + 1)].map(|(kind, col)| crate::global::status::CreateChangeStatus(
+            let changes = [(stat::STRENGTH, column), (stat::STUCK_RESISTANCE, column + 1)].map(|(kind, col)| crate::global::status::CreateChangeStatus(
                 kind,
                 false,
                 GetLevelData(skill, col, skill.level, Some(m)) as f32,
@@ -231,24 +232,24 @@ impl Teana {
         m: &mut SkillModifierChain,
         count: i32,
     ) -> Result<()> {
-        let mut stage = 0;
+        let mut reached = GROOVE_INACTIVE;
         if learned(r, GROOVE) {
             let skill = &r.skills.skills[&GROOVE];
-            for col in 0..6 {
+            for col in 0..i32::from(GROOVE_THRESHOLDS) {
                 if count < GetIntData(skill, col, Some(m)) {
                     break;
                 }
-                stage += 1;
+                reached += 1;
             }
         }
-        if stage != self.groove {
-            self.combo(r, m, stage);
+        if reached != self.groove {
+            self.combo(r, m, reached);
             if let Some(identity) = r.network_identity {
                 self.messages.push(
                     SkillEffectPacket {
                         identity,
                         skill: GROOVE as u8,
-                        data: [stage],
+                        data: [reached],
                     }
                     .message(),
                 );
@@ -271,7 +272,7 @@ impl PlayerCharacter {
         {
             return Ok(());
         }
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         let b = &mut mage.teana;
@@ -308,7 +309,7 @@ impl PlayerCharacter {
         {
             return Ok(false);
         }
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(false);
         };
         let t = &mut mage.teana;
@@ -333,8 +334,7 @@ impl PlayerCharacter {
 
     /// 统一交由角色可靠流发送，副本不会回传同一事件。
     pub(crate) fn take_teana_effects(&mut self) -> Vec<dnf_protocol::nudp::PeerMessage> {
-        self.mage
-            .as_mut()
+        self.profession.mage_mut()
             .map_or_else(Vec::new, |m| std::mem::take(&mut m.teana.messages))
     }
 }
@@ -352,7 +352,7 @@ impl Teana {
             || Some(p.identity) != r.network_identity
             || p.skill != GROOVE as u8
             || !learned(r, GROOVE)
-            || p.data[0] > 6
+            || p.data[0] > GROOVE_THRESHOLDS
             || self.groove == p.data[0]
         {
             return Ok(false);

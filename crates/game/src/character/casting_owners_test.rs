@@ -7,7 +7,7 @@ use crate::{character::damage::DamageFrames, global::object::ObjectPosition};
 fn phase_and_charge_time() {
     let mut cast = Casting {
         skill: 42,
-        item_style: 2,
+        item_style: CastingStyle::Set,
         phase: CastingPhase::Preparing,
         times: [10, 30],
         completion: None,

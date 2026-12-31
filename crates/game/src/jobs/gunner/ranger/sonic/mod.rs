@@ -27,7 +27,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
-pub(in crate::jobs) const ID: i32 = 35;
+pub(in crate::jobs) use crate::jobs::constants::gunner::AIR_RAID as ID;
 const MOTION: usize = 46;
 const ATTACK: usize = 5;
 const LAYER: usize = 4;

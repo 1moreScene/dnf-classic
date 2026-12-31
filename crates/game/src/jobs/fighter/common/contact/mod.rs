@@ -6,7 +6,7 @@ use dnf_protocol::peer::StationaryObjectPacket;
 impl PlayerCharacter {
     /// 收到并校验施放者的位置后，仅同步仍在地面准备阶段的起点。
     pub(crate) fn sync_strike_origin(&mut self) {
-        if let Some(fighter) = &mut self.fighter {
+        if let Some(fighter) = self.profession.fighter_mut() {
             fighter.strikes.sync_earth_origin(&self.runtime);
         }
     }
@@ -17,7 +17,7 @@ impl PlayerCharacter {
         packet: StationaryObjectPacket<9>,
         seat: u8,
     ) -> Result<bool> {
-        let Some(fighter) = &mut self.fighter else {
+        let Some(fighter) = self.profession.fighter_mut() else {
             return Ok(false);
         };
         fighter.strikes.receive(

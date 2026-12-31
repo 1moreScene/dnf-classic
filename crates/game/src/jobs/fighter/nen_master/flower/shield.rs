@@ -1,16 +1,26 @@
 //! 乱舞千叶花 6D9320、6E1BF0、6E1FD0。护盾计时和本击减伤相互独立。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::character::runtime_resources::ActionOutput;
 
-pub(in crate::jobs) const ID: i32 = 72;
+pub(in crate::jobs) use crate::jobs::constants::fighter::NEN_SHIELD as ID;
+
+/// 6D93D4 在失去附层后强制刷新一次；仅生效时循环播放。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Visual {
+    Detached,
+    Hidden,
+    Restoring,
+    Active,
+}
 
 pub(in crate::jobs) struct Shield {
     layer: usize,
     bombs: [EffectClip; 2],
     start: Option<i32>,
-    visual: i32,
+    visual: Visual,
     blocked: bool,
     shorten: bool,
 }
@@ -62,7 +72,7 @@ impl Shield {
                 )?,
             ],
             start: None,
-            visual: 0,
+            visual: Visual::Hidden,
             blocked: false,
             shorten: false,
         })
@@ -71,11 +81,11 @@ impl Shield {
     pub(super) fn reset(&mut self) {
         self.blocked = false;
         self.shorten = false;
-        self.visual = -1;
+        self.visual = Visual::Detached;
     }
 
     /// 6D93D4 只有阶段改变才重建前后层和 23 号声道，独立动画速度固定为 100。
-    fn draw(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects, stage: i32) -> Result<()> {
+    fn draw(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects, stage: Visual) -> Result<()> {
         if stage == self.visual {
             return Ok(());
         }
@@ -84,12 +94,12 @@ impl Shield {
                 layer.attached = false;
             }
         }
-        if self.visual == 2 {
+        if self.visual == Visual::Active {
             r.resources.outputs.push(ActionOutput::StopSoundGroup(23));
         }
         self.visual = stage;
-        if stage > 0 {
-            let first = self.layer + 2 * (stage as usize - 1);
+        if matches!(stage, Visual::Restoring | Visual::Active) {
+            let first = self.layer + 2 * usize::from(stage == Visual::Active);
             for i in first..first + 2 {
                 fx.attach_persistent_melee(r, i)?;
                 fx.melee_layer_mut(i)
@@ -97,7 +107,7 @@ impl Shield {
                     .animation
                     .setSpeedRate(100., r.resources.now_ms)?;
             }
-            if stage == 2 {
+            if stage == Visual::Active {
                 r.resources
                     .outputs
                     .push(ActionOutput::StatusLoop("NEN_SHIELD_LOOP".into(), 23));
@@ -116,7 +126,7 @@ impl Shield {
     ) -> Result<()> {
         let cd = interval(r, m);
         if cd <= 0 || r.hp.dead {
-            return self.draw(r, fx, 0);
+            return self.draw(r, fx, Visual::Hidden);
         }
         let now = r.resources.now_ms;
         if IsMyControlObject(r) && self.start.is_some_and(|t| now.wrapping_sub(t) >= cd) {
@@ -133,9 +143,9 @@ impl Shield {
             }
         }
         let stage = match self.start {
-            None => 2,
-            Some(t) if now.wrapping_sub(t) >= cd - 100 => 1,
-            _ => 0,
+            None => Visual::Active,
+            Some(t) if now.wrapping_sub(t) >= cd - 100 => Visual::Restoring,
+            _ => Visual::Hidden,
         };
         self.draw(r, fx, stage)
     }
@@ -148,7 +158,7 @@ impl Shield {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         self.start = Some(r.resources.now_ms);
-        self.draw(r, fx, 0)?;
+        self.draw(r, fx, Visual::Hidden)?;
         for clip in &self.bombs {
             w.effects.push(clip.CreateDrawOnlyObject(
                 r.resources.now_ms,
@@ -228,7 +238,7 @@ impl NenFlower {
         }
         let s = GetSkill(&r.skills, ID).context("missing Nen shield")?;
         let duration = GetLevelData(s, 2, s.level, Some(m));
-        let changes = [(3, 1, false), (4, 12, true), (5, 11, true)]
+        let changes = [(3, stat::INTELLIGENCE, false), (4, stat::CAST_SPEED, true), (5, stat::MOVE_SPEED, true)]
             .into_iter()
             .map(|(column, kind, percent)| crate::global::status::CreateChangeStatus(
                 kind,
@@ -263,7 +273,7 @@ impl NenFlower {
         }
         if p.data[0] == 1 {
             if shield.start.take().is_some() {
-                shield.draw(r, effects, 2)?;
+                shield.draw(r, effects, Visual::Active)?;
             }
         } else if shield.start.is_none() {
             shield.break_shield(r, effects, world)?;

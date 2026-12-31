@@ -83,6 +83,7 @@ fn prerequisite_and_cost() -> Result<()> {
         p.apply_local_notifications()?;
         let allowed = area && stacks >= 3 && cube;
         assert_eq!(p.charging_stand_alone(), allowed, "{area} {stacks} {cube}");
+        assert_eq!(p.needs_pull_targets(), allowed);
         assert_eq!(
             p.skill_environment.inventory.take_request().is_some(),
             allowed
@@ -103,6 +104,7 @@ fn prerequisite_and_cost() -> Result<()> {
             assert_eq!(p.runtime.resources.current_motion().unwrap().0.index, 20);
             enter(&mut p, Action::Standing, &[])?;
             assert!(!p.charging_stand_alone());
+            assert!(!p.needs_pull_targets());
             assert!(
                 !p.runtime
                     .common_skills

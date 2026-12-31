@@ -9,12 +9,17 @@ use crate::global::status::IsValidActiveStatus;
 use super::*;
 use crate::character::state::CharacterState;
 use crate::{
-    jobs::fighter::nen_flower::{Cast, MONSTER},
+    jobs::fighter::nen_flower::{Cast, MONSTER, SEED, FIRST_BLOOM, FULL_BLOOM},
     numeric::truncate_i32,
     passive_object::EffectClip,
     random::{interpolate_curve, interpolate_range},
 };
 use dnf_protocol::peer::{MotionPacket, SetStatePacket};
+
+/// CNNenFlower 的 05 状态。花的成长阶段是吸收状态的参数。
+pub(super) const FLYING: u8 = 17;
+const ABSORBING: u8 = 18;
+pub(super) const DETONATING: u8 = 19;
 
 pub(super) struct Parameters {
     disappear: [EffectClip; 2],
@@ -52,7 +57,7 @@ impl Parameters {
                 load("[etc motion]", i, None)?.context("missing NenFlower motion")?,
             );
         }
-        for stage in 1..=3 {
+        for stage in FIRST_BLOOM as usize..=FULL_BLOOM as usize {
             for layer in 1..=3 {
                 let slot = 11 + (stage - 1) * 3 + layer;
                 let path = format!("monster/fighter/animation/nenflower/{stage}-blast{layer}.ani");
@@ -118,8 +123,8 @@ impl Battle {
         m.nen_flower = Some(Box::new(Instance {
             cast,
             index,
-            phase: 17,
-            stage: 0,
+            phase: FLYING,
+            stage: SEED,
             start: now,
             charge: 0,
             hit: None,
@@ -169,13 +174,13 @@ impl Battle {
                 continue;
             }
             let Some(f) = &m.nen_flower else { continue };
-            if f.phase == 19 {
+            if f.phase == DETONATING {
                 continue;
             }
             live = true;
-            if f.phase == 18 {
+            if f.phase == ABSORBING {
                 expired |= now.wrapping_sub(f.start) >= f.cast.duration;
-                if f.stage >= 1 {
+                if f.stage >= FIRST_BLOOM {
                     groups[f.order()] = true;
                 }
             }
@@ -193,16 +198,16 @@ impl Battle {
                 continue;
             }
             let Some(f) = &mut m.nen_flower else { continue };
-            if f.phase == 19 {
+            if f.phase == DETONATING {
                 continue;
             }
             // 6DECEF、6DED4E、6DEE49 的 +2A0 均传强制位 1。控制席相同时沿用普通 05 发布。
-            let (state, argument) = if f.stage == 0 {
+            let (state, argument) = if f.stage == SEED {
                 (CharacterState::Dead.native_code() as u8, 0)
             } else {
                 f.last = count - 1;
                 (
-                    19,
+                    DETONATING,
                     groups[..f.order()].iter().filter(|&&g| g).count() as i32,
                 )
             };
@@ -232,8 +237,8 @@ impl Monster {
             object_id,
             state: f.phase,
             arguments: match f.phase {
-                17 => vec![],
-                18 => vec![f.stage],
+                FLYING => vec![],
+                ABSORBING => vec![f.stage],
                 _ => vec![f.group],
             },
         })
@@ -247,7 +252,7 @@ impl Monster {
         if p.direction > 1 || (p.direction != 0) != self.right {
             return false;
         }
-        let valid = if f.phase == 17 {
+        let valid = if f.phase == FLYING {
             (0..=500).any(|t| f.position(t).map(|v| v as f32) == p.position)
         } else {
             f.cast.point(f.index, true).map(|v| v as f32) == p.position
@@ -267,16 +272,16 @@ impl Monster {
             return Ok(false);
         }
         match (state, args) {
-            (17, []) if f.phase == 17 => {}
-            (18, &[stage]) if f.phase != 19 && (0..=3).contains(&stage) && stage >= f.stage => {
-                if f.phase == 17 || stage > f.stage {
+            (FLYING, []) if f.phase == FLYING => {}
+            (ABSORBING, &[stage]) if f.phase != DETONATING && (SEED..=FULL_BLOOM).contains(&stage) && stage >= f.stage => {
+                if f.phase == FLYING || stage > f.stage {
                     self.open_nen_flower(stage, now)?;
                 }
             }
-            (19, &[group]) if f.phase == 18 && f.stage > 0 && (0..=2).contains(&group) => {
+            (DETONATING, &[group]) if f.phase == ABSORBING && f.stage > SEED && (0..=2).contains(&group) => {
                 self.order_nen_blast(group, now)?
             }
-            (19, &[group]) if f.phase == 19 && group == f.group => {}
+            (DETONATING, &[group]) if f.phase == DETONATING && group == f.group => {}
             _ => return Ok(false),
         }
         Ok(true)
@@ -286,7 +291,7 @@ impl Monster {
     pub(super) fn absorbs_light(&self, a: &AttackInfo) -> bool {
         self.nen_flower
             .as_ref()
-            .is_some_and(|f| f.phase == 18 && f.stage < 3)
+            .is_some_and(|f| f.phase == ABSORBING && f.stage < FULL_BLOOM)
             && a.elemental_properties
                 .contains(&dnf_pvf::attack::elemental_property("[light element]"))
     }
@@ -299,7 +304,7 @@ impl Monster {
         if a.elemental_properties
             .contains(&dnf_pvf::attack::elemental_property("[light element]"))
         {
-            f.phase == 18 && f.stage < 3
+            f.phase == ABSORBING && f.stage < FULL_BLOOM
         } else {
             !allied_flower
         }
@@ -368,7 +373,7 @@ impl Monster {
         let Some(f) = &mut self.nen_flower else {
             return Ok(());
         };
-        if f.phase != 18 || f.stage == 3 {
+        if f.phase != ABSORBING || f.stage == FULL_BLOOM {
             return Ok(());
         }
         f.charge = f.charge.saturating_add(damage);
@@ -407,7 +412,7 @@ impl Monster {
     fn open_nen_flower(&mut self, stage: i32, now: i32) -> Result<()> {
         let f = self.nen_flower.as_mut().context("missing NenFlower")?;
         f.stage = stage;
-        f.phase = 18;
+        f.phase = ABSORBING;
         f.start = now;
         f.spark = false;
         let quality = f.cast.quality;
@@ -415,7 +420,7 @@ impl Monster {
         self.set_attack_position(point);
         self.set_extra(stage as usize, now, &mut Vec::new())?;
         self.animation.set_flip_type(1);
-        if stage == 0 {
+        if stage == SEED {
             self.native.sounds.push("NEN_FLOWER_BLOW");
             self.native.sounds.push("NENWHA_FLOWER");
             if quality > 0 {
@@ -455,7 +460,7 @@ impl Monster {
 
     /// 6DEB00 的施放者和接收者共用退场与引爆入口。HP 和 17h 仍由花的控制席发布。
     fn apply_nen_order(&mut self, state: u8, argument: i32, now: i32) -> Result<()> {
-        if state == 19 {
+        if state == DETONATING {
             return self.order_nen_blast(argument, now);
         }
         self.switch(State::Down, now)?;
@@ -471,13 +476,13 @@ impl Monster {
         let [arg] = p.arguments[..] else {
             return Ok(false);
         };
-        if self.hp <= 0 || self.acknowledged || f.phase != 18 {
+        if self.hp <= 0 || self.acknowledged || f.phase != ABSORBING {
             return Ok(false);
         }
-        let valid = if f.stage == 0 {
+        let valid = if f.stage == SEED {
             p.state == CharacterState::Dead.native_code() as u8 && arg == 0
         } else {
-            p.state == 19 && (0..=f.order() as i32).contains(&arg)
+            p.state == DETONATING && (0..=f.order() as i32).contains(&arg)
         };
         if !valid {
             return Ok(false);
@@ -489,7 +494,7 @@ impl Monster {
     /// 7D6986 登记组号；到达起爆间隔前仍保留当前花，不提前创建攻击对象。
     fn order_nen_blast(&mut self, group: i32, now: i32) -> Result<()> {
         let f = self.nen_flower.as_mut().context("missing NenFlower")?;
-        f.phase = 19;
+        f.phase = DETONATING;
         f.group = group;
         f.start = now;
         // 7D67B7 撤销该档的 Floor，火花保留至 Blast1 的第二帧。
@@ -510,18 +515,18 @@ impl Monster {
         };
         let t = now.wrapping_sub(f.start);
         match f.phase {
-            17 => {
+            FLYING => {
                 if t >= 500 && controller {
-                    self.open_nen_flower(0, now)?;
+                    self.open_nen_flower(SEED, now)?;
                 } else {
                     self.set_attack_position(f.position(t));
                 }
             }
-            18 => {
+            ABSORBING => {
                 // 7D64A9 在读下一道门槛前先检查当前 Flower.ani 的结束位。
                 if controller
                     && IsEnd(&self.animation)
-                    && f.stage < 3
+                    && f.stage < FULL_BLOOM
                     && f.charge >= f.cast.thresholds[f.stage as usize]
                 {
                     self.open_nen_flower(f.stage + 1, now)?;
@@ -530,7 +535,7 @@ impl Monster {
                     self.spark_nen_flower(now)?;
                 }
             }
-            19 if !f.blasting && t >= f.cast.term() * f.group => {
+            DETONATING if !f.blasting && t >= f.cast.term() * f.group => {
                 let age = t - f.cast.term() * f.group;
                 let quality = f.cast.quality;
                 let slot = 12 + (f.stage - 1) as usize * 3;
@@ -557,7 +562,7 @@ impl Monster {
                 }
                 self.native.sounds.push("NENWHA_EXPLOSION_READY");
             }
-            19 if f.blasting && IsEnd(&self.animation) && !f.emitted => {
+            DETONATING if f.blasting && IsEnd(&self.animation) && !f.emitted => {
                 let event = (f.stage, f.group, f.last);
                 self.nen_flower.as_mut().unwrap().emitted = true;
                 if player.runtime.network_identity == self.source() {
@@ -568,7 +573,7 @@ impl Monster {
                     self.hp = 0;
                 }
             }
-            19 if f.blasting
+            DETONATING if f.blasting
                 && f.spark
                 && GetAnimationFrameIndex(&self.animation).is_some_and(|frame| frame >= 1) =>
             {
@@ -611,7 +616,7 @@ impl Monster {
             });
         self.objects.effects.push(effect);
         // 7D6CA9…7D6DA2 只发一次，先逐粒改倍率再把已发射实例交给公共场景。
-        if f.stage > 0 {
+        if f.stage > SEED {
             let scene = self.object_particles.get_or_insert_with(Box::default);
             scene.quality = f.cast.quality;
             scene.emit_nen_petals(&data.petals, point, self.right, now)?;

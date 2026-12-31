@@ -49,7 +49,7 @@ fn fighter_projectiles_original_parameters() -> Result<()> {
         let id = row["skill"].as_u64().unwrap();
         let rank = row["rank"].as_u64().unwrap() as u8;
         p.install_skills(&a, &[[id as u8, rank]])?;
-        let projectiles = &p.fighter.as_ref().unwrap().projectiles;
+        let projectiles = &p.profession.fighter().unwrap().projectiles;
         let modifier = &mut p.skill_environment.modifier;
         if id == 12 {
             let (_, packet) = projectiles.energy_packet(&p.runtime, modifier, [93, 0, 63], true)?;
@@ -545,6 +545,32 @@ fn fighter_projectiles_equipment() -> Result<()> {
             )?;
             assert_eq!(after.weapon_attack, saved.weapon_attack);
         }
+    }
+    Ok(())
+}
+
+/// 念气波准备中的非法蓄力值和另一技能的错误速度都不能撤销命中停顿、附层或准备时钟。
+#[test]
+fn casting_fighter_rejected_charge_keeps_pause() -> Result<()> {
+    let a = crate::test_archive()?;
+    for remote in [false, true] {
+        let mut p = actor(&a, remote)?;
+        cast(&mut p, &[0, 0, 12, 250, 500, 1, 4, 0])?;
+        p.runtime.resources.now_ms += 20;
+        p.runtime.pause_for_hit(100)?;
+        let before = p.effects.snapshot_layers();
+        let timer = p.runtime.resources.GetStateTimer();
+        let pause = p.runtime.hit_pause.unwrap().until_ms;
+        for bad in [&[1, -1][..], &[0, 0, 13, 250, 500, 0, 4, 4], &[2]] {
+            assert!(cast(&mut p, bad).is_err());
+            assert_eq!(p.runtime.casting.unwrap().skill, 12);
+            assert_eq!(p.effects.snapshot_layers(), before);
+            assert_eq!(p.runtime.resources.GetStateTimer(), timer);
+            assert_eq!(p.runtime.hit_pause.unwrap().until_ms, pause);
+            assert!(p.objects.instances.is_empty());
+        }
+        cast(&mut p, &[1])?;
+        assert_eq!(p.runtime.casting.unwrap().phase, crate::character::state::CastingPhase::Casting);
     }
     Ok(())
 }

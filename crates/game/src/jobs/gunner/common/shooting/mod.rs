@@ -1,4 +1,6 @@
 //! CNGunner 的普通、向下及跳跃射击使用相同的对象发射器。
+use crate::jobs::constants::gunner as skill_id;
+
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
     CreateAnimation, GetAniFrameNumber, GetAnimationFrameIndex, GetCurrentAnimation, IsEnd,
@@ -64,6 +66,10 @@ mod spitfire_napalm;
 use spitfire_napalm::Napalm;
 pub(in crate::jobs) use launcher_cannon::ID as LAUNCHER_CANNON;
 pub(in crate::jobs) use spitfire_napalm::NAPALM;
+
+/// 70CE6D 将射击技能转入普通攻击，首参数写入攻击段号。快速拔枪从普攻开始，其余取末发。
+pub(super) const NORMAL_SHOT: i32 = 0;
+pub(super) const FINAL_SHOT: i32 = 1;
 
 struct Shot {
     mode: usize,
@@ -324,7 +330,7 @@ impl Gunner {
     }
     /// 71BCBC、71C383 地面看动作序号，跳射看本次已发射的次数。收发与地图边缘检查使用同一规则。
     fn last_shot(count: i32, r: &CharacterRuntime, mode: usize) -> bool {
-        if mode == 2 { count % 2 == 1 } else { r.action.getAttackIndex() == 1 }
+        if mode == 2 { count % 2 == 1 } else { r.action.getAttackIndex() == FINAL_SHOT }
     }
 
     /// 944F1F 接收的是实际枪弹原点。项目边界检查只反推可行的施放中心，不要求与观察席的 04 坐标相等。
@@ -390,7 +396,7 @@ impl Gunner {
     pub(super) fn delay(&self,r:&CharacterRuntime,modifier:&mut SkillModifierChain,index:usize)->i32 {
         let mut factor=(1000. / f64::from(r.resources.attributes.attack_speed)) as f32;
         if index==1 {
-            let bonus=ranger::revolver_column(self.ammo.kind,r,modifier,22,0);
+            let bonus=ranger::revolver_column(self.ammo.kind, r, modifier, skill_id::REDUCE_REVOLVER_DELAY, 0);
             factor=(f64::from(factor)-f64::from(bonus)*f64::from(0.01_f32)) as f32;
         }
         crate::numeric::truncate_i32(f64::from(self.info.integers[3+index])*f64::from(factor*self.delay_rate))
@@ -398,7 +404,7 @@ impl Gunner {
     /// 702FB0 在角色攻速上叠加快速填装第零列，然后乘枪械收招列。末发换弹时重新查询。
     pub(super) fn reload_rate(&self,r:&CharacterRuntime,modifier:&mut SkillModifierChain)->i32 {
         let base=(f64::from(r.resources.attributes.attack_speed)*f64::from(0.001_f32)) as f32;
-        let bonus=ranger::revolver_column(self.ammo.kind,r,modifier,23,0);
+        let bonus=ranger::revolver_column(self.ammo.kind, r, modifier, skill_id::REDUCE_REVOLVER_RELOAD, 0);
         crate::numeric::truncate_i32(f64::from(self.info.integers[5])*
             (f64::from(base)+f64::from(bonus)*f64::from(0.01_f32))).max(1)
     }
@@ -410,7 +416,7 @@ impl Gunner {
         mode: usize,
         offset: [i32; 3],
     ) -> Result<()> {
-        if self.ammo.kind != GunnerWeapon::Revolver || GetSkillLevel(&r.skills, 22) <= 0 {
+        if self.ammo.kind != GunnerWeapon::Revolver || GetSkillLevel(&r.skills, skill_id::REDUCE_REVOLVER_DELAY) <= 0 {
             return Ok(());
         }
         let flash=&self.revolver_flashes[mode];
@@ -541,7 +547,7 @@ impl Gunner {
             }
             return Ok(());
         }
-        let last = !jump && r.action.getAttackIndex() == 1;
+        let last = !jump && r.action.getAttackIndex() == FINAL_SHOT;
         if jump {
             r.action.jump_attack_limit = super::ammo::jump_limit(r,self.ammo.kind,self.info.integers[1],modifier);
             // 原跳射次数只统计实际射击，准备和收招再次收到同一状态号都不算一发。
@@ -553,7 +559,7 @@ impl Gunner {
         if draw {
             if !self.female && (matches!(old,Stage::Idle) || start_skill.is_some()) {
                 let limit=if jump {r.action.jump_attack_limit} else {self.info.integers[0].wrapping_add(1)};
-                if matches!(start_skill,None|Some(11)) {
+                if matches!(start_skill, None | Some(FAST_SHOOT)) {
                     self.volley.begin(r,modifier,limit)?;
                 } else {
                     self.volley=advanced::Volley::default();
@@ -939,7 +945,11 @@ impl Gunner {
                 );
             }
         } else if !last && elapsed >= s.next && attack {
-            let final_index = i32::from(self.count >= self.info.integers[0] - 1);
+            let final_index = if self.count >= self.info.integers[0] - 1 {
+                FINAL_SHOT
+            } else {
+                NORMAL_SHOT
+            };
             AddSetStatePacketActiveObject(
                 &mut r.queue,
                 CharacterState::NormalAttack,
@@ -996,9 +1006,9 @@ impl Gunner {
                 attack.critical_hit +=
                     GetLevelData(skill, 2, skill.level, Some(modifier)) as f32 * 0.1;
                 object.add_piercing_power(GetLevelData(skill, 3, skill.level, Some(modifier)));
-            } else if skill == Some(9) {
+            } else if skill == Some(skill_id::RANDOM_SHOOT) {
                 super::at_ranger_dance::install_bullet(attack, r, modifier, self.female)?;
-            } else if skill==Some(6) {
+            } else if skill==Some(skill_id::PUNISHER) {
                 super::punisher::install_bullet(attack,r,modifier)?;
             } else if skill==Some(LIFT_SHOT) {
                 // 677794..677898、677A8E。技能弹覆盖四项，跳过普通末发加成。
@@ -1026,11 +1036,11 @@ impl Gunner {
             }
         }
         if !self.female {
-            if skill == Some(64) { self.desperado.install(object, r, modifier)?; }
+            if skill == Some(skill_id::DESPERADO) { self.desperado.install(object, r, modifier)?; }
             super::ranger_awakening::install_sudden_death(object, r, modifier, skill, last && !jump, self.ammo.kind, &self.sudden_death)?;
         }
         // 67790B…677A15 先安装技能倍率，677C81 再叠加硬直弹，不能覆盖已生效的附加。
-        if let Some(id @ (15|72))=skill {
+        if let Some(id @ (skill_id::WALK_SHOOT | skill_id::MULTI_HEAD_SHOT)) = skill {
             super::ranger_rapid::install(self, object,r,modifier,id)?;
         }
         // 677AD0..677B03 在所属角色的附加对象之前，对每颗本地或接收的枪弹安装装备能力。
@@ -1044,9 +1054,9 @@ impl Gunner {
             self.ammo.advanced(object, r, modifier, skill, mode)?;
         }
         // 679915 → 678F30 在本次枪械贯穿上叠加穿甲与左轮精通，之后换装不重算。
-        object.add_piercing_power(ranger::revolver_column(self.ammo.kind,r,modifier,22,1));
+        object.add_piercing_power(ranger::revolver_column(self.ammo.kind, r, modifier, skill_id::REDUCE_REVOLVER_DELAY, 1));
         // 67994F → 676170…6761BC 最后用实际射击技能覆盖 +530。两种范围弹与两种定向接触共用。
-        if matches!(skill, Some(6 | 9 | 64 | 72)) {
+        if super::ammo::has_fixed_piercing(skill) {
             object.piercing_power = Some(1000);
         }
         if skill==Some(LIFT_SHOT) && self.ammo.kind != GunnerWeapon::HandCannon {
@@ -1081,7 +1091,7 @@ impl Gunner {
             object.success_sound = Some("SG_GUN_HIT".into());
             object.collision = None;
         }
-        if let Some(id @ (15|72))=skill {
+        if let Some(id @ (skill_id::WALK_SHOOT | skill_id::MULTI_HEAD_SHOT)) = skill {
             super::ranger_rapid::attach(self,object,r,id)?;
         }
 
@@ -1091,7 +1101,7 @@ impl Gunner {
 impl crate::passive_object::ObjectFactory for Gunner {
     /// 同时覆盖当前武器的地面、向下和跳跃发射模板。
     fn supports(&self, index: u16) -> bool {
-        index==22238 || self.emitters.iter().any(|e| e.template(index).is_some())
+        index==launcher_cannon::BALL || self.emitters.iter().any(|e| e.template(index).is_some())
     }
     /// 71BBD3 只有控制端主动抽样。远端从发射动作恢复类型，按 15 所带的实际轨迹生成一次。
     fn receive(
@@ -1109,7 +1119,7 @@ impl crate::passive_object::ObjectFactory for Gunner {
         let (Stage::Firing(shot) | Stage::Reload(shot)) = &self.current else {
             anyhow::bail!("no active firing state")
         };
-        if p.index==22238 {
+        if p.index==launcher_cannon::BALL {
             ensure!(shot.skill==Some(launcher_cannon::ID),"unexpected CannonBall");
             return self.cannon.create(r,modifier,world,shot.mode,self.female,Some(p));
         }

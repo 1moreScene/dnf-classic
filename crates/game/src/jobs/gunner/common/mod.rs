@@ -1,4 +1,5 @@
 //! 男女枪手共用的地面输入、回旋踢与后续动作。各自使用当前职业的 CHR 和技能表。
+use crate::jobs::constants::gunner as skill_id;
 use super::{Gunner, GunnerState, LIFT_SHOT, at_ranger_sonic, ranger, windmill::Windmill};
 use crate::{
     attack::AttackInfo,
@@ -30,7 +31,6 @@ use fast_knee::{FastKnee, checkExecutableSkill_FastKnee};
 
 pub(super) mod fast_knee;
 
-const TRIPLE_CLUTCH: i32 = 32;
 
 /// 70E911、677890 分别在瞬踢和浮空弹的伤害换算后追加列 0、1，不重算已安装的固伤。
 pub(super) fn apply_triple_clutch(
@@ -39,7 +39,7 @@ pub(super) fn apply_triple_clutch(
     attack: &mut AttackInfo,
     column: i32,
 ) {
-    if let Some(triple) = GetSkill(skills, TRIPLE_CLUTCH).filter(|s| s.level > 0) {
+    if let Some(triple) = GetSkill(skills, skill_id::TRIPLE_CLUTCH).filter(|s| s.level > 0) {
         multiply_skill_damage(
             attack,
             GetLevelData(triple, column, triple.level, Some(modifier)),
@@ -80,7 +80,7 @@ pub(in crate::jobs) fn process_ground(
                 queue,
                 LIFT_SHOT,
                 CharacterState::for_job(GunnerState::NormalAttackSkill),
-                &[1, LIFT_SHOT],
+                &[super::shooting::FINAL_SHOT, LIFT_SHOT],
             );
         }
         _ => {}
@@ -91,9 +91,9 @@ pub(in crate::jobs) fn process_ground(
     if request_skill(
         input,
         queue,
-        3,
+        skill_id::WINDMILL,
         CharacterState::for_job(GunnerState::Windmill),
-        &[3],
+        &[skill_id::WINDMILL],
     )? {
         return Ok(true);
     }
@@ -111,7 +111,7 @@ pub(in crate::jobs) fn process_ground(
         || request_skill(
             input,
             queue,
-            6,
+            skill_id::PUNISHER,
             CharacterState::for_job(GunnerState::TryTread),
             &[],
         )?

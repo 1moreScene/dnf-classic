@@ -1,4 +1,5 @@
 //! 723B2C、719360、6FD440。首次发动沿用角色施法，集中火力另走职业状态 35。
+use crate::character::casting::args as cast_arg;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
     CreateAnimation, GetCurrentAnimation, GetCurrentFrameIndex, GetDelaySum,
@@ -15,7 +16,7 @@ use crate::character::{
     skill_use::SkillUseOptions,
     state::{CastingPhase, GravityMode},
 };
-pub(super) const MANAGER: u16 = 22229;
+use crate::passive_object::ROSE_MANAGER as MANAGER;
 
 /// 72AB70 接受起点、终点、顶点增量和两段时长。技能发动和集中命令共用。
 #[derive(Clone, Copy)]
@@ -81,16 +82,16 @@ impl Rose {
     }
 
     /// 723C17 原始毫秒值留给 4E8AED 两次按来源三换算。
-    fn arguments(r: &crate::skill::CNRDSkill, m: &mut SkillModifierChain) -> Vec<i32> {
+    pub(super) fn arguments(r: &crate::skill::CNRDSkill, m: &mut SkillModifierChain) -> Vec<i32> {
         vec![
-            0,
-            0,
+            cast_arg::PREPARING,
+            cast_arg::NORMAL,
             ROSE,
             GetIntData(r, 0, Some(m)),
             GetIntData(r, 1, Some(m)),
             1,
-            3,
-            3,
+            cast_arg::JUMP_ATTACK,
+            cast_arg::JUMP_ATTACK,
         ]
     }
 
@@ -181,8 +182,6 @@ impl Rose {
         &mut self,
         r: &mut CharacterRuntime,
         e: &ActionEntryRequest,
-        m: &mut SkillModifierChain,
-        fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
     ) -> Result<bool> {
         let now = r.resources.now_ms;
@@ -221,22 +220,15 @@ impl Rose {
             self.voiced = false;
             return Ok(true);
         }
-        if e.state != CharacterState::Casting
-            || !(matches!(e.arguments.as_slice(), [0, 0, ROSE, ..])
-                || e.arguments == [1] && r.casting.is_some_and(|s| s.skill == ROSE))
-        {
-            return Ok(false);
-        }
-        if e.arguments[0] == 0 {
-            let skill = GetSkill(&r.skills, ROSE)
-                .filter(|s| s.level > 0)
-                .context("missing BlackRose")?;
-            ensure!(
-                e.arguments == Self::arguments(skill, m),
-                "invalid BlackRose preparation"
-            );
-        }
-        let cast = Casting::enter_with_rate(r, e.clone(), 3, 1)?;
+        Ok(false)
+    }
+
+    /// 719360 黑玫瑰首次投掷与状态 35 的集中命令使用不同入口。
+    pub(super) fn enter_cast(
+        &mut self, r: &mut CharacterRuntime, cast: Casting, m: &mut SkillModifierChain,
+        fx: &mut PlayerEffects, world: &mut ObjectWorld,
+    ) -> Result<()> {
+        let now = r.resources.now_ms;
         let start = self.first;
         match cast.phase {
             CastingPhase::Preparing => {
@@ -256,7 +248,7 @@ impl Rose {
             }
             _ => anyhow::bail!("invalid BlackRose phase"),
         }
-        Ok(true)
+        Ok(())
     }
 
     /// 719512、719654 在独立绘制节点上登记飞行的玫瑰和起手效果。首帧延迟来自 Blast1 的 AD8720。

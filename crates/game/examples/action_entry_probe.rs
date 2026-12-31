@@ -2,6 +2,7 @@
 use anyhow::Result;
 use dnf_game::{
     character::{
+        active_status::ActiveStatus,
         action_entry::{
             ActionEntryEnvironment, ActionEntryRequest, ActionMotion, ActionSound,
             CommonActionState,
@@ -76,8 +77,8 @@ impl MovementEnvironment for Environment {
 }
 impl ActionEntryEnvironment for Environment {
     /// 状态查询返回实际用例条件，方向设置门使用同一输入。
-    fn has_status(&mut self, status: i32) -> bool {
-        status == 16 && self.data["status_16"].as_bool().unwrap_or(false)
+    fn has_status(&mut self, status: ActiveStatus) -> bool {
+        status == ActiveStatus::Hold && self.data["status_16"].as_bool().unwrap_or(false)
     }
     /// 原声音组停止事件。
     fn stop_sound_group(&mut self, group: i32) {

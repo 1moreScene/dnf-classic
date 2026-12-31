@@ -1,4 +1,6 @@
 //! 选择角色与创建角色页面；业务只由服务端响应推进，绘制和输入复用公共 Scene。
+use dnf_game::jobs::constants::job;
+use dnf_game::character::state::CastingStyle;
 use crate::global::window::{GetStateCashShop, SetEnableControl};
 use dnf_game::global::motion::IsMovablePosCollisionObject;
 use dnf_game::global::object::getGrowType;
@@ -1063,7 +1065,7 @@ impl CharacterFlow {
 
         let tables = dnf_pvf::appearance::numbered_paths(&assets.pvf.read("string.lst")?)?;
         let mut descriptions = Vec::new();
-        for job in 0..=5 {
+        for job in 0..job::JOBS.len() as u32 {
             let reference = jobs.get(&job).context("job description missing")?;
             ensure!(
                 tables
@@ -1099,7 +1101,7 @@ impl CharacterFlow {
                 character_session: None,
                 scroll: 0,
                 description_scroll: 0,
-                creation_job: 0,
+                creation_job: job::SWORDMAN as u8,
                 close_requested: false,
             },
             network: None,
@@ -1473,7 +1475,10 @@ impl CharacterFlow {
         )?;
         let back = layout::numbered_button(scene, assets, font, "back", 21286, [447, 332], 66)?;
         scene.set_button_audio(back, "CLICK_BUTTON3", None)?;
-        for (column, (job, first)) in [(0, 13), (1, 17), (2, 21), (5, 33), (3, 25), (4, 29)]
+        for (column, (job, first)) in [
+            (job::SWORDMAN, 13), (job::FIGHTER, 17), (job::GUNNER, 21),
+            (job::AT_GUNNER, 33), (job::MAGE, 25), (job::PRIEST, 29),
+        ]
             .into_iter()
             .enumerate()
         {
@@ -2514,7 +2519,7 @@ impl CharacterFlow {
     fn use_dungeon_item(&mut self, assets: &Assets, cell: dnf_protocol::avatar::Cell, now: i32) -> Result<()> {
         let Some(active) = &mut self.active else { return Ok(()) };
         let stk = &active.catalog.1.stackables[&cell.id];
-        if let Some(item) = stk.projectile.as_deref().filter(|p| p.style != 0) {
+        if let Some(item) = stk.projectile.as_deref().filter(|p| CastingStyle::from_native(p.style) != CastingStyle::Normal) {
             if active.player.prepare_throw(&assets.pvf, cell, item)? {
                 self.game_ui.stackable_cool_times.start(cell.id, stk.cool_time, now, true, false);
             }
@@ -3099,13 +3104,13 @@ impl CharacterFlow {
                 "back-login" => self.switch_form(scene, Page::Login)?,
                 "create-character" => {
                     self.state.page = Page::Create;
-                    self.state.creation_job = 0;
+                    self.state.creation_job = job::SWORDMAN as u8;
                     self.state.description_scroll = 0;
                     self.dirty = true;
                 }
                 name if name.starts_with("job-") && self.state.page == Page::Create => {
                     let job = name[4..].parse::<u8>()?;
-                    ensure!(job <= 5, "invalid job button");
+                    ensure!(job::playable(job), "invalid job button");
                     self.state.creation_job = job;
                     self.state.description_scroll = 0;
                     self.dirty = true;

@@ -1,4 +1,5 @@
 //! 79031D、79AFC1、78B6F4 鬼印珠从已有印取得数量，出手后独立飞行。
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::effects::StartDrawCastGauge;
 use crate::global::effects::EndDrawCastGauge;
 use crate::global::skill::GetSkillLevel;
@@ -51,17 +52,17 @@ impl Techniques {
         let count = r.common_skills.wave_mark_count();
         ensure!(
             request.arguments.is_empty()
-                && self.loaded.contains(&2)
+                && self.loaded.contains(&skill_id::REFLECT_GUARD)
                 // 79031D 是本地发动门。79AFC1 接收动作不重查未广播的装备刻印数。
                 && (count > 0 || !r.controlling)
-                && GetSkillLevel(&r.skills, 47) > 0
-                && r.skills.skills[&2].level > 0
+                && GetSkillLevel(&r.skills, super::asura::WAVE_MARK) > 0
+                && r.skills.skills[&skill_id::REFLECT_GUARD].level > 0
                 && !r.hp.dead
                 && request.state != r.action.state,
             "invalid reflect guard"
         );
         let now = r.resources.now_ms;
-        let ms = GetCastTime(&r.skills.skills[&2], modifier);
+        let ms = GetCastTime(&r.skills.skills[&skill_id::REFLECT_GUARD], modifier);
         basic::begin_extra(r, 46, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
@@ -76,7 +77,7 @@ impl Techniques {
                 reset_state_timer: true,
             },
         )?;
-        r.action.current_attack_skill = 2;
+        r.action.current_attack_skill = skill_id::REFLECT_GUARD;
         r.resources.motions.seek_frame(0, now)?;
         r.resources.motions.set_paused(true, now)?;
         self.bead.count = count;
@@ -164,12 +165,12 @@ impl ReflectGuard {
             modifier,
         };
         let doc = self.source.as_ref().context("missing reflect guard PTL")?;
-        let base_life = v.level(2, 0) + 300;
-        let extra_life = v.level(2, 4);
+        let base_life = v.level(skill_id::REFLECT_GUARD, 0) + 300;
+        let extra_life = v.level(skill_id::REFLECT_GUARD, 4);
         // 4E9D00 的装备回调仅发生在控制方。944CEE 按 15h 的运动块加载寿命，
         // 从本技能允许的刻印数还原参数，不用接收者看到的印数否决正确的报文。
         let n = if let Some((packet, _)) = &peer {
-            let max = v.fixed(47, 2);
+            let max = v.fixed(skill_id::WAVE_MARK, 2);
             let Some(extra) = (0..max).find(|&n| base_life + n * extra_life == packet.motion.life) else {
                 return Ok(false);
             };
@@ -177,15 +178,15 @@ impl ReflectGuard {
         } else {
             self.count - 1
         };
-        let damage = v.percent(2, 1) - 100 + n * v.percent(2, 3);
+        let damage = v.percent(skill_id::REFLECT_GUARD, 1) - 100 + n * v.percent(skill_id::REFLECT_GUARD, 3);
         let life = base_life + n * extra_life;
-        let scale = v.level(2, 2) + n * v.level(2, 6);
+        let scale = v.level(skill_id::REFLECT_GUARD, 2) + n * v.level(skill_id::REFLECT_GUARD, 6);
         let values = [
-            v.fixed(2, 1),
+            v.fixed(skill_id::REFLECT_GUARD, 1),
             scale,
-            v.fixed(2, 2) + n * v.level(2, 5),
-            v.percent(2, 7) - 100 + n * v.percent(2, 8),
-            v.fixed(2, 3) * scale / 1000,
+            v.fixed(skill_id::REFLECT_GUARD, 2) + n * v.level(skill_id::REFLECT_GUARD, 5),
+            v.percent(skill_id::REFLECT_GUARD, 7) - 100 + n * v.percent(skill_id::REFLECT_GUARD, 8),
+            v.fixed(skill_id::REFLECT_GUARD, 3) * scale / 1000,
         ];
         let data = values.map(|x| (x as u16).to_le_bytes()).concat();
         let right = GetDirection(&r.resources) == Direction::Right;

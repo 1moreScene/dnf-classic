@@ -1,4 +1,5 @@
 //! 70FC46、72266C 的蓄电、CNGunnerLaser 的生命期及 7066B0 的重火器后坐。
+use crate::jobs::constants::gunner as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, IsEnd};
 use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackBonusRate};
@@ -36,9 +37,9 @@ use dnf_pvf::Archive;
 use std::{collections::BTreeSet, ops::Range, sync::Arc};
 
 mod extruder;
-const LASER: i32 = 39;
-const CHARGE: i32 = 41;
-const ANTI_TANK: i32 = 40;
+use super::heavy::{STEYR as ANTI_TANK, ADVANCE_WEAPON, DRAW_WEAPON};
+pub(super) use extruder::EXTRUDER_READY;
+pub(crate) use crate::jobs::constants::gunner::EXTRUDER;
 pub(super) const BEAM: u16 = 22017;
 #[cfg(test)]
 #[path = "laser_test.rs"]
@@ -98,17 +99,7 @@ impl Layers {
         if self.slots.is_none() {
             let first = e.animations.len();
             for clip in &self.clips {
-                e.animations.push(EffectAnimation {
-                    variation: None,
-                    ground: false,
-                    alpha: None,
-                    layer: 0,
-                    path: clip.path.into(),
-                    animation: clip.start(now)?,
-                    attached: false,
-                    offset: [0; 2],
-                    scale: 1.,
-                });
+                e.animations.push(EffectAnimation::detached(clip.path.into(), 0, clip.start(now)?));
             }
             self.slots = Some(first..e.animations.len());
         }
@@ -181,9 +172,9 @@ pub(super) struct Laser {
 pub(super) fn handles(entry: &ActionEntryRequest) -> bool {
     match entry.state.job::<GunnerState>() {
         Some(GunnerState::Extruder) => true,
-        Some(GunnerState::SubWeapon) => entry.arguments.first() == Some(&LASER),
+        Some(GunnerState::SubWeapon) => entry.arguments.first() == Some(&skill_id::LASER_RIFLE),
         Some(GunnerState::SubWeaponRecoil) => {
-            matches!(entry.arguments.first(), Some(&LASER | &ANTI_TANK))
+            matches!(entry.arguments.first(), Some(&skill_id::LASER_RIFLE | &ANTI_TANK))
         }
         _ => false,
     }
@@ -296,8 +287,8 @@ impl Laser {
     }
     /// 只有学习了蓄电激光炮才开放长按进度。
     pub(super) fn hold(&self, r: &CharacterRuntime, id: i32) -> Option<SkillHold> {
-        if id == 71 { return Some(self.extruder.hold(r)); }
-        (id == LASER && GetSkillLevel(&r.skills, CHARGE) > 0).then(|| {
+        if id == EXTRUDER { return Some(self.extruder.hold(r)); }
+        (id == skill_id::LASER_RIFLE && GetSkillLevel(&r.skills, skill_id::LASER_RIFLE_CHARGE) > 0).then(|| {
             if self.stage == Stage::Draw {
                 SkillHold::active(self.elapsed(&r.resources), self.limit)
             } else {
@@ -321,7 +312,7 @@ impl Laser {
         {
             return Ok(false);
         }
-        let mut args = vec![LASER, 1];
+        let mut args = vec![skill_id::LASER_RIFLE, ADVANCE_WEAPON];
         if self.limit > 0 {
             args.push(self.elapsed(res));
         }
@@ -356,7 +347,7 @@ impl Laser {
         // 70BFF6…70C01D 从拔枪转入发射时仍保留 +37B4，不重启动画或重放声音。
         let charging = self.stage == Stage::Draw
             && next.state.job::<GunnerState>() == Some(GunnerState::SubWeapon)
-            && next.arguments.starts_with(&[LASER, 1]);
+            && next.arguments.starts_with(&[skill_id::LASER_RIFLE, ADVANCE_WEAPON]);
         let keep = self.layers.slots.as_ref().map(|s| s.start + 11)
             .filter(|&slot| charging && e.animations[slot].attached);
         self.layers.clear(e);
@@ -377,7 +368,7 @@ impl Laser {
         if !matches!(
             next.state.job::<GunnerState>(),
             Some(GunnerState::SubWeapon | GunnerState::SubWeaponRecoil)
-        ) || next.arguments.first() != Some(&LASER)
+        ) || next.arguments.first() != Some(&skill_id::LASER_RIFLE)
         {
             self.stage = Stage::Idle;
         }
@@ -403,8 +394,8 @@ impl Laser {
             return self.recoil(r, entry, e, w);
         }
         match entry.arguments.as_slice() {
-            [LASER, 0] => {
-                self.limit = if let Some(c) = GetSkill(&r.skills, CHARGE).filter(|s| s.level > 0) {
+            [skill_id::LASER_RIFLE, DRAW_WEAPON] => {
+                self.limit = if let Some(c) = GetSkill(&r.skills, skill_id::LASER_RIFLE_CHARGE).filter(|s| s.level > 0) {
                     let limit = GetLevelData(c, 0, c.level, Some(m));
                     ChargeTime::fixed(limit)?;
                     limit
@@ -441,7 +432,7 @@ impl Laser {
                 r.resources.play("SUBWEAPON_DRAW");
                 r.resources.sound_at_frame(3, "SUBWEAPON_GRAB");
             }
-            [LASER, 1, tail @ ..] if self.stage == Stage::Draw => {
+            [skill_id::LASER_RIFLE, ADVANCE_WEAPON, tail @ ..] if self.stage == Stage::Draw => {
                 self.released = match tail {
                     [] if self.limit == 0 => 0,
                     &[v] if self.limit > 0 && (0..=self.limit).contains(&v) => v,
@@ -478,7 +469,7 @@ impl Laser {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         let laser = match entry.arguments.as_slice() {
-            [LASER, 1, t] if self.stage == Stage::Firing && *t == self.released => true,
+            [skill_id::LASER_RIFLE, ADVANCE_WEAPON, t] if self.stage == Stage::Firing && *t == self.released => true,
             [ANTI_TANK, 0, 0] => false,
             _ => anyhow::bail!("invalid subweapon recoil"),
         };
@@ -528,8 +519,8 @@ impl Laser {
         let (origin, right) = muzzle(r, dx, dz);
         let pos = peer.map_or(origin, |p| p.position.map(i32::from));
         let now = r.resources.now_ms;
-        let s = &r.skills.skills[&LASER];
-        let c = GetSkill(&r.skills, CHARGE).filter(|s| s.level > 0);
+        let s = &r.skills.skills[&skill_id::LASER_RIFLE];
+        let c = GetSkill(&r.skills, skill_id::LASER_RIFLE_CHARGE).filter(|s| s.level > 0);
         let limit = c
             .map(|s| GetLevelData(s, 0, s.level, Some(m)))
             .unwrap_or_default();
@@ -563,7 +554,7 @@ impl Laser {
         let atk = o.attack.as_mut().context("missing LaserRifle ATK")?;
         let percent = GetAttackBonusRate(s, 1, Some(m));
         basic::set_skill_damage(atk, percent, GetPower(s, 0, Some(m)))?;
-        let rate = launcher::attack_rate(r, m, LASER);
+        let rate = launcher::attack_rate(r, m, skill_id::LASER_RIFLE);
         SetCurrentAttackBonusRate(atk, launcher::bonus(rate, percent));
         // 67A9C2…67A9EF 归一化固定攻击先乘完整的浮点返回值，最后存单精度。
         atk.damage = (f64::from(atk.damage) * rate) as f32;
@@ -707,7 +698,7 @@ impl Laser {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     CharacterState::for_job(GunnerState::SubWeaponRecoil),
-                    vec![LASER, 1, self.released],
+                    vec![skill_id::LASER_RIFLE, ADVANCE_WEAPON, self.released],
                     0,
                     true,
                 );

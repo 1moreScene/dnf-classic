@@ -1,4 +1,5 @@
 //! 被动对象的共享定义和独立实例。发射器、角色与每个对象各自拥有时间轴。
+use crate::character::active_status::ActiveStatus;
 use crate::global::animation::{
     AniLayerListSize, AnimationProc, CreateAnimation, GetAnifRotateAngle,
     GetAnimationFrameIndex, IsEnd, ProcAnimation, Rewind, SetAnimationCurrentTimeByFrame,
@@ -7,6 +8,15 @@ use crate::global::animation::{
 use crate::global::attack::{GetCustomAttackInfo, SetCurrentAttackPower};
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetXPos, GetZPos, IsBoss};
+/// 4AAABA…4AAB61 的公共动作编号。派生物件同号仍由各自的状态接收函数解释。
+pub(crate) mod state {
+    pub(crate) const STAND: u8 = 0;
+    pub(crate) const DAMAGE: u8 = 1;
+    /// 4AC22D 的普通物件与 49C213 的地图物件从不同位置开始读取自定义动作。
+    pub(crate) const FIRST_CUSTOM: u8 = 2;
+    pub(crate) const MAP_FIRST_CUSTOM: u8 = 3;
+}
+
 mod additional;
 mod at_mechanic_feedback;
 mod ranger_hawk;
@@ -103,6 +113,7 @@ mod mechanic_gaebolg;
 mod room_follow;
 mod spitfire_squad;
 mod spitfire_squad_rose;
+pub(crate) use spitfire_squad_rose::{ROSE_MANAGER, ROSE_LAST};
 mod spitfire_tactical;
 pub use spitfire_tactical::niel::SnipingHud;
 pub(crate) mod reflection;
@@ -178,6 +189,7 @@ mod map_child;
 mod dropping_rock;
 mod mantis;
 mod nen_guard;
+pub(crate) use nen_guard::{NEN_GUARD, SPIRAL_NEN};
 pub use map_native::native_map_object;
 pub use warning::MAGIC_TARGET_WARNING;
 pub(crate) use warning::{MonsterWarning, Warning, WarningMarker};
@@ -1579,7 +1591,7 @@ impl PassiveObject {
             let attack = self.attack.get_or_insert_with(AttackInfo::default);
             SetCurrentAttackPower(attack, (crate::global::skill::GetLevelData(skill, 2, level, None) / 3) as f32);
             attack.active_status[0] = crate::attack::AttackActiveStatus {
-                status: 13,
+                status: ActiveStatus::Bless as i32,
                 probability: crate::global::skill::GetIntData(skill, 0, None) as f32 * 0.5,
                 level: crate::global::skill::GetIntData(skill, 1, None),
                 duration: 4000,
@@ -1595,7 +1607,7 @@ impl PassiveObject {
         // 只修正来自基础表的非空项，重复登记不累加，也不覆盖派生类已替换的异常。
         if let (Some(base),Some(current))=(self.definition.getDefaultAttackInfo(),&mut self.attack) {
             for (raw,slot) in base.active_status.iter().zip(&mut current.active_status) {
-                if raw.status!=18 && raw.status==slot.status && raw.level==slot.level {
+                if !raw.is_empty() && raw.status==slot.status && raw.level==slot.level {
                     slot.level=raw.level.wrapping_add(self.source_level);
                 }
             }
@@ -2298,7 +2310,7 @@ impl PassiveObject {
     /// AEDA81..AEDB07 和 AE7A27..AE7A6F 都提交状态号，本地也走相同的接收入口。
     fn request_action(&mut self, target: ActionTarget, now: i32) -> Result<()> {
         let state = match target {
-            ActionTarget::Stand => 0,
+            ActionTarget::Stand => state::STAND,
             // 4FD0C5 只写入 +484 的低字节。下标仍是 ACT 表下标，不是状态号。
             ActionTarget::Custom(index) => (index as u8).wrapping_add(self.definition.first_custom_state()),
         };
@@ -2346,8 +2358,8 @@ impl PassiveObject {
             return self.driver_state(state, now);
         }
         let target = match state {
-            0 => ActionTarget::Stand,
-            1 => anyhow::bail!("damage state requires damage arguments"),
+            state::STAND => ActionTarget::Stand,
+            state::DAMAGE => anyhow::bail!("damage state requires damage arguments"),
             _ => ActionTarget::Custom(usize::from(
                 state.checked_sub(self.definition.first_custom_state()).context("reserved object state")?,
             )),

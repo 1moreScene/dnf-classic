@@ -1,13 +1,15 @@
 //! 气功师的常驻抗性、投掷选人和念兽范围附加。沿用公共的等级修正、附加时钟和目标身份。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::casting::args as cast_arg;
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use crate::{
     character::{
-        action_entry::ActionEntryRequest,
-        casting::Casting,
+        casting::{Casting, PersonalTarget, PreparedCast},
         mastery::PassiveDefense,
         runtime::CharacterRuntime,
-        state::{CastingPhase, CharacterState},
+        state::CastingPhase,
     },
     jobs::common::{AreaChange, ICON_SOUND, PartyEffect},
     numeric::truncate_i32,
@@ -17,7 +19,6 @@ use anyhow::{Context, Result, ensure};
 use super::{Fighter, nen_aura::WHITE_TIGER};
 use crate::passive_object::ObjectWorld;
 use dnf_protocol::peer::SkillTargetPacket;
-use std::collections::BTreeSet;
 
 /// 6DD2FA、6DD4C2 分别经 5AE5B0 和 5AD390 写入元素、异常抗性，技能消失时一同重算。
 pub(crate) fn passive_defense(
@@ -26,9 +27,9 @@ pub(crate) fn passive_defense(
 ) -> PassiveDefense {
     let mut result = PassiveDefense::default();
     for (skill, col, tag) in [
-        (29, 0, "[light resistance]"),
-        (29, 1, "[dark resistance]"),
-        (35, 0, "[blind resistance]"),
+        (skill_id::LIGHT_FRIENDSHIP, 0, "[light resistance]"),
+        (skill_id::LIGHT_FRIENDSHIP, 1, "[dark resistance]"),
+        (skill_id::BLIND_TOLERANCE_UP, 0, "[blind resistance]"),
     ] {
         if let Some(s) = GetSkill(skills, skill).filter(|s| s.level > 0) {
             result
@@ -39,27 +40,12 @@ pub(crate) fn passive_defense(
     result
 }
 
-/// 准备段按技能，方向选择与出手按已建立的施法实例识别。
-pub(in crate::jobs) fn handles(r: &CharacterRuntime, entry: &ActionEntryRequest) -> bool {
-    entry.state == CharacterState::Casting
-        && (matches!(entry.arguments.as_slice(), [0, 0, 30 | 31 | 36, ..])
-            || matches!(entry.arguments.as_slice(), [1] | [1, _] | [2])
-                && r.casting
-                    .is_some_and(|c| c.item_style == 0 && matches!(c.skill, 30 | 31 | 36)))
-}
-
-/// 6F7410..6F783C，目标的附加状态保存施放者本次等级列，后续换装不会令已交付的效果重新取值。
-pub(in crate::jobs) fn enter(
-    r: &mut CharacterRuntime,
-    entry: ActionEntryRequest,
-    m: &mut SkillModifierChain,
-) -> Result<()> {
-    let args = entry.arguments.as_slice();
-    let id = match args {
-        [0, 0, id, _, _, 2, 4, 4, 1000, 1000, _] => *id,
-        [1] | [1, _] | [2] => r.casting.context("missing personal casting")?.skill,
-        _ => anyhow::bail!("invalid personal casting"),
-    };
+/// 6F7410 选人时在旧状态核对距离，提交时只使用已确认的受体。
+pub(super) fn resolve_cast(
+    r: &CharacterRuntime, args: &[i32], id: i32, m: &mut SkillModifierChain,
+) -> Result<PreparedCast> {
+    ensure!(matches!(args, [cast_arg::PREPARING, cast_arg::NORMAL, _, _, _, 2, cast_arg::CAST, cast_arg::CAST, 1000, 1000, _] | [cast_arg::CASTING] | [cast_arg::CASTING, _] | [cast_arg::RECOVERY]),
+        "invalid personal casting");
     let s = GetSkill(&r.skills, id)
         .filter(|s| s.level > 0)
         .context("unlearned personal skill")?;
@@ -67,7 +53,7 @@ pub(in crate::jobs) fn enter(
     if args.len() == 11 {
         ensure!(args[10] == range, "invalid personal range");
     }
-    let target = if let [1, seat] = args {
+    let target = if let [cast_arg::CASTING, seat] = args {
         let &(key, pos) = r
             .common_skills
             .party_targets
@@ -82,11 +68,21 @@ pub(in crate::jobs) fn enter(
     } else {
         None
     };
-    let cast = Casting::enter_with_rate(r, entry, 4, 2)?;
+    Ok(PreparedCast {
+        cast: Casting::resolve_job(r, args)?,
+        target: target.map_or(PersonalTarget::SelfCast, PersonalTarget::Member),
+    })
+}
+
+/// 6F7410..6F783C 出手按施放者本次等级读取各列，后续换装不改变已交付的效果。
+pub(super) fn enter(
+    r: &mut CharacterRuntime, cast: Casting, target: PersonalTarget, m: &mut SkillModifierChain,
+) -> Result<()> {
+    let id = cast.skill;
     if cast.phase == CastingPhase::Preparing {
         match id {
-            36 => r.resources.play("FT_SUN_CURTAIN"),
-            31 => r.resources.play("FT_FAST_FIST_BUFF"),
+            skill_id::LIGHT_TOLERANCE_UP => r.resources.play("FT_SUN_CURTAIN"),
+            skill_id::ATTACK_SPEED_UP => r.resources.play("FT_FAST_FIST_BUFF"),
             _ => {}
         }
     } else if cast.phase == CastingPhase::Casting {
@@ -94,23 +90,23 @@ pub(in crate::jobs) fn enter(
         let mut col = |c| GetLevelData(skill, c, skill.level, Some(m));
         let buff = match id {
             // 5B7C64 原调用者只传等级，5658E0 从本职业技能表重新查值，没有第二次角色修正。
-            30 => Personal::Light {
+            skill_id::LIGHT_ENCHANT_WEAPON => Personal::Light {
                 power: GetLevelData(skill, 0, skill.level, None) - 100,
                 duration: GetLevelData(skill, 1, skill.level, None),
             },
-            31 => Personal::Breath {
+            skill_id::ATTACK_SPEED_UP => Personal::Breath {
                 attack: col(0),
                 duration: col(1),
                 cast: col(2),
             },
-            36 => Personal::Sun {
+            skill_id::LIGHT_TOLERANCE_UP => Personal::Sun {
                 duration: col(0),
                 resistance: col(1),
                 defense: col(2),
             },
             _ => anyhow::bail!("invalid personal skill"),
         };
-        if let Some(target) = target.filter(|k| Some(*k) != r.network_identity) {
+        if let PersonalTarget::Member(target) = target && Some(target) != r.network_identity {
             r.common_skills.party_effect = Some(PartyEffect {
                 priest: None,
                 target,
@@ -156,7 +152,11 @@ impl Personal {
                 1,
                 30,
                 duration,
-                vec![crate::global::status::CreateChangeStatus(4, true, power as f32)],
+                vec![crate::global::status::CreateChangeStatus(
+                    stat::PHYSICAL_ATTACK,
+                    true,
+                    power as f32,
+                )],
                 2,
                 None,
             ),
@@ -169,9 +169,9 @@ impl Personal {
                 31,
                 duration,
                 vec![
-                    flat(10, attack as f32),
-                    flat(30, attack as f32 * 0.001),
-                    flat(12, cast as f32),
+                    flat(stat::ATTACK_SPEED, attack as f32),
+                    flat(stat::EXTRA_SPEED_RATE, attack as f32 * 0.001),
+                    flat(stat::CAST_SPEED, cast as f32),
                 ],
                 3,
                 Some("BUFF_FASTFIST"),
@@ -184,7 +184,10 @@ impl Personal {
                 4,
                 36,
                 duration,
-                vec![flat(23, resistance as f32), flat(32, defense as f32)],
+                vec![
+                    flat(stat::LIGHT_RESISTANCE, resistance as f32),
+                    flat(stat::MAGICAL_DEFENSE, defense as f32),
+                ],
                 11,
                 Some("BUFF_SUNCURTAIN"),
             ),
@@ -223,7 +226,7 @@ fn tiger_effect(r: &mut CharacterRuntime, m: &mut SkillModifierChain, target: [u
         target,
         skill: WHITE_TIGER,
         kind: 0xa1,
-        change: crate::global::status::CreateChangeStatus(11, true, col(12) as f32 * 0.1),
+        change: crate::global::status::CreateChangeStatus(stat::MOVE_SPEED, true, col(12) as f32 * 0.1),
         reduction: Some(truncate_i32(f64::from(col(13)) * f64::from(0.1_f32))),
         start: r.resources.now_ms,
         duration: col(7),
@@ -292,31 +295,11 @@ impl Fighter {
         {
             return Ok(false);
         }
-        let scene = world.action_scene();
-        let team = scene
-            .iter()
-            .find(|c| c.network == Some(packet.identity))
-            .and_then(|c| c.team);
-        let mut seen = BTreeSet::new();
-        let mut targets = vec![];
-        for id in packet.targets {
-            if !seen.insert(id) {
-                return Ok(false);
-            }
-            if id != packet.identity {
-                let Some(c) = scene.iter().find(|c| c.network == Some(id)) else {
-                    continue;
-                };
-                if team.is_none() || c.team != team || matches!(c.kind, crate::action::Kind::Passive(_))
-                {
-                    return Ok(false);
-                }
-                if !c.alive {
-                    continue;
-                }
-            }
-            targets.push(id);
-        }
+        let Some(targets) = world.live_area_targets(&packet, |other, team| {
+            team.is_some() && other.team == team
+        }) else {
+            return Ok(false);
+        };
         self.awaiting_tiger = false;
         for id in targets {
             tiger_effect(r, m, id)?;

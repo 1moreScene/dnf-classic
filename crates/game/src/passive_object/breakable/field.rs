@@ -1,4 +1,5 @@
 //! 610710 登记的场地机关。生成者保留 MAP 行号，子物件使用控制席位的实例号。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::motion::IsMovablePosCollisionObject;
 use crate::global::object::{GetXPos, GetZPos, IsMyControlObject};
 use crate::global::status::{IsSetActiveStatus, IsValidActiveStatus};
@@ -592,8 +593,8 @@ impl FieldContact {
             return &[];
         }
         const { &[
-            crate::global::status::CreateChangeStatus(11, true, -40.),
-            crate::global::status::CreateChangeStatus(8, true, -40.),
+            crate::global::status::CreateChangeStatus(stat::MOVE_SPEED, true, -40.),
+            crate::global::status::CreateChangeStatus(stat::JUMP_POWER, true, -40.),
         ] }
     }
 

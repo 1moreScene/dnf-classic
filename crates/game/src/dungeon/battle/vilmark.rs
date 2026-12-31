@@ -1,4 +1,6 @@
 //! 7C22C0 派生类的怪物参数和实例状态。模板只持有资源，换装、计时和目标均属于实例。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::job;
 use crate::global::animation::{GetAnimationFrameIndex, ProcAnimation};
 use crate::global::object::{GetYPos, IsBoss};
 use crate::global::status::IsValidActiveStatus;
@@ -184,7 +186,7 @@ impl Monster {
         if self.info.monster_index == 5005 && !self.vilmark.as_ref().unwrap().equipped {
             self.temporary_equipment.activate(TEETH, true)?;
             let rate = self.data.vilmark.as_ref().unwrap().ints[6] as f32 * 0.01;
-            for kind in [2, 3, 10, 11] {
+            for kind in [stat::SPIRIT, stat::VITALITY, stat::ATTACK_SPEED, stat::MOVE_SPEED] {
                 *self.native_multipliers.entry(kind).or_insert(1.) += rate;
             }
             self.native.sounds.push("BLOODGARU_SLAYER");
@@ -320,7 +322,7 @@ impl Monster {
         if !captain
             && ((self.position()[0] - x).abs() < p[3]
                 || projectile.is_none()
-                || job == 1 && projectile != Some(21002))
+                || job == job::FIGHTER && projectile != Some(21002))
         {
             return Ok(());
         }
@@ -597,7 +599,7 @@ impl Monster {
         let v = self.vilmark.as_mut().unwrap();
         if self.state == State::Damage && v.stage != 0 {
             if v.stage == 1 {
-                *self.native_multipliers.entry(11).or_insert(1.) -= 0.5;
+                *self.native_multipliers.entry(stat::MOVE_SPEED).or_insert(1.) -= 0.5;
             }
             v.stage = 2;
             v.since = now;
@@ -606,7 +608,7 @@ impl Monster {
                 self.native.sounds.push("AURA_FURY");
             }
             v.stage = 1;
-            *self.native_multipliers.entry(11).or_insert(1.) += 0.5;
+            *self.native_multipliers.entry(stat::MOVE_SPEED).or_insert(1.) += 0.5;
         }
     }
 

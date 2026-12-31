@@ -1,7 +1,9 @@
 //! CNMage 的独立动作与原施放辅助对象；职业编号只在各自状态边界解释。
+use crate::jobs::constants::mage::{self as skill_id, THRUST_SKILL};
+
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{
-    CreateAnimation, GetCurrentFrameIndex, GetCustomAni, ProcAnimation, Rewind,
+    GetCurrentFrameIndex, GetCustomAni, ProcAnimation, Rewind,
 };
 use crate::global::attack::GetCurrentAttackBonusRate;
 use crate::global::object::{GetState, IsMyControlObject};
@@ -18,7 +20,7 @@ use crate::{
 };
 use anyhow::{Context,Result,ensure};
 use dnf_pvf::Archive;
-use std::{collections::BTreeSet,ops::Range,sync::Arc};
+use std::{collections::BTreeSet,ops::Range};
 
 /// 72CFC0 的站立、奔跑与跳跃入口；取消及逐帧窗口由其所属动作另外登记。
 pub(super) fn availability(s:&SkillAvailabilityState,access:&mut impl SkillAvailabilityAccess)->Result<()> {
@@ -30,7 +32,7 @@ pub(super) fn availability(s:&SkillAvailabilityState,access:&mut impl SkillAvail
         }
         return Ok(());
     }
-    if s.state==CharacterState::Casting && matches!(s.casting_skill,55|59) {
+    if s.state==CharacterState::Casting && matches!(s.casting_skill, skill_id::THUNDER_STRIKE | skill_id::ICE_FIELD) {
         access.set_basic_enabled(BasicCommand::Jump,true)?;
         access.set_basic_enabled(BasicCommand::Attack,true)?;
         access.set_optional_skill_enabled(s.casting_skill,true)?;
@@ -39,36 +41,86 @@ pub(super) fn availability(s:&SkillAvailabilityState,access:&mut impl SkillAvail
     if s.state.job::<MageState>() == Some(MageState::RandomPierceStrike) {
         access.set_basic_enabled(BasicCommand::Jump, true)?;
         access.set_basic_enabled(BasicCommand::Attack, true)?;
-        access.set_optional_skill_enabled(66, true)?;
+        access.set_optional_skill_enabled(skill_id::RANDOM_PIERCE_STRIKE, true)?;
     }
     // 72D699…72D744 操纵中的连续攻击仅开放当前技能。
     if let Some(state)=s.state.job::<MageState>() {
         let id=match state {
-            MageState::MegaDrill=>104,MageState::FluoreCollider=>105,
-            MageState::HeatingFurnace=>106,MageState::FusionCraft=>109,_=>0
+            MageState::MegaDrill=>skill_id::MEGA_DRILL,MageState::FluoreCollider=>skill_id::FLUORE_COLLIDER,
+            MageState::HeatingFurnace=>skill_id::HEATING_FURNACE,MageState::FusionCraft=>skill_id::FUSION_CRAFT,_=>0
         };
         if id!=0 {
             access.set_basic_enabled(BasicCommand::Attack,true)?;
-            if id==106 {access.set_basic_enabled(BasicCommand::Jump,true)?;access.set_basic_enabled(BasicCommand::Skill,true)?;}
+            if id==skill_id::HEATING_FURNACE {access.set_basic_enabled(BasicCommand::Jump,true)?;access.set_basic_enabled(BasicCommand::Skill,true)?;}
             access.set_optional_skill_enabled(id,true)?;
         }
     }
     super::witch::broom::availability(s,access)?;
-    if matches!(s.state,CharacterState::Damage|CharacterState::Knockback) {access.set_optional_skill_enabled(3,true)?;}
+    if matches!(s.state,CharacterState::Damage|CharacterState::Knockback) {access.set_optional_skill_enabled(skill_id::WARP_ON_DAMAGE,true)?;}
     // 72CFC0 状态 6：普通法师学会 42 后开放 15，空中准备时间和蓄力分支仍由 Caster 读取。
     if s.state == CharacterState::Jump
-        && access.skill_level(42)? > 0
+        && access.skill_level(skill_id::LAUNCH_JOL_ON_JUMP)? > 0
     {
-        access.set_optional_skill_enabled(15, true)?;
+        access.set_optional_skill_enabled(skill_id::LAUNCH_JOL, true)?;
     }
     if matches!(s.state,CharacterState::Standing|CharacterState::Running) {
         for skill in super::summoner::SKILLS {access.set_optional_skill_enabled(skill,true)?;}
-        access.set_optional_skill_enabled(97,true)?;
-        for skill in [103,104,105,106,109] {access.set_optional_skill_enabled(skill,true)?;}
-        access.set_optional_skill_enabled(99,true)?;
-        access.set_optional_skill_enabled(101,true)?;
-        for skill in [10,40,65,68,69,83] {access.set_optional_skill_enabled(skill,true)?;}
-        for skill in [2,4,14,15,16,17,18,20,26,27,28,29,30,31,37,41,43,49,50,55,56,57,58,59,66,74,81,89,90,100] {access.set_optional_skill_enabled(skill,true)?;}
+        access.set_optional_skill_enabled(skill_id::CANDY_SKILL,true)?;
+        for skill in [
+            skill_id::ANTI_GRAVITY_STARTER,
+            skill_id::MEGA_DRILL,
+            skill_id::FLUORE_COLLIDER,
+            skill_id::HEATING_FURNACE,
+            skill_id::FUSION_CRAFT,
+        ] {
+            access.set_optional_skill_enabled(skill, true)?;
+        }
+        access.set_optional_skill_enabled(skill_id::ACID_CLOUD_SKILL,true)?;
+        access.set_optional_skill_enabled(skill_id::LAVA_POTION,true)?;
+        for skill in [
+            skill_id::CHASERS_EXPLOSION_SKILL,
+            skill_id::CHASER_AUTO_CREATE,
+            skill_id::POKE_THROW,
+            skill_id::STRENGTH_HAND_STRIKE,
+            skill_id::DRAGON_SPEAR,
+            skill_id::TEANA,
+        ] {
+            access.set_optional_skill_enabled(skill, true)?;
+        }
+        for skill in [
+            skill_id::MAGICAL_TEMPO_UP,
+            skill_id::THRUST_SKILL,
+            skill_id::HAND_STRIKE,
+            skill_id::LAUNCH_JOL,
+            skill_id::LAUNCH_FROST_HEAD_SKILL,
+            skill_id::LAUNCH_FLUORESCENT,
+            skill_id::LAUNCH_BLACK_CAT_SKILL,
+            skill_id::WHIP_SKILL,
+            skill_id::VOID_SKILL,
+            skill_id::HALLOWEEN_BUSTER,
+            skill_id::DISPEL,
+            skill_id::ELEMENTAL_BURN,
+            skill_id::FOLLOW,
+            skill_id::SUN_BURST,
+            skill_id::SHIELD,
+            skill_id::MP_REGEN_RATE_UP,
+            skill_id::PROVOCATION_DOLL,
+            skill_id::SACRIFICE_SPIRIT,
+            skill_id::TARGET_IT,
+            skill_id::THUNDER_STRIKE,
+            skill_id::WALL_OF_ICE,
+            skill_id::FLAME_STRIKE,
+            skill_id::BLACK_HOLE,
+            skill_id::ICE_FIELD,
+            skill_id::RANDOM_PIERCE_STRIKE,
+            skill_id::ELEMENTAL_SHOWER,
+            skill_id::SUMMON_MONSTER_RECKLESS,
+            skill_id::CHILLING_POWDER,
+            skill_id::DEATH_POWDER,
+            skill_id::ENHANCED_MAGIC_MISSILE,
+        ] {
+            access.set_optional_skill_enabled(skill, true)?;
+        }
     }
     Ok(())
 }
@@ -141,14 +193,13 @@ impl Mage {
                 crate::character::casting::Casting::load_pair(a,r,motion)?;
             }
         }
-        if GetSkillLevel(&r.skills, 4) > 0 && self.thrust.is_none() {
+        if GetSkillLevel(&r.skills, THRUST_SKILL) > 0 && self.thrust.is_none() {
             for motion in [1,29] {r.resources.motions.load_extra(a,motion,r.resources.now_ms)?;}
             let attack=r.resources.load_attack(a,AttackSelection::Extra(0))?.context("missing Thrust attack")?;
             let start=effects.animations.len();
             for (path,layer) in [("character/mage/effect/animation/thrustunder.ani",-1),("character/mage/effect/animation/thrustover.ani",1)] {
-                let clip=crate::animation::AnimationClip::from_animation(&dnf_pvf::ani::Animation::parse(&a.read(path)?)?)?;
-                effects.animations.push(EffectAnimation {variation:None,ground:false,alpha:None,layer,path:path.into(),
-                    animation:CreateAnimation(Arc::new(clip),r.resources.now_ms)?,attached:false,offset:[0;2],scale:1.});
+                let effect = EffectAnimation::load(a, path.into(), layer, r.resources.now_ms)?;
+                effects.animations.push(effect);
             }
             self.thrust=Some((attack,start..effects.animations.len()));
         }
@@ -175,7 +226,7 @@ impl Mage {
                 if self.chaser.process(input,queue)? {return Ok(true);}
                 if super::buffs::request(input,queue,shield,follow)? {return Ok(true);}
             }
-            if basic::request_skill(input,queue,4,CharacterState::for_job(MageState::Thrust),&[4])? {return Ok(true);}
+            if basic::request_skill(input,queue, skill_id::THRUST_SKILL,CharacterState::for_job(MageState::Thrust),&[skill_id::THRUST_SKILL])? {return Ok(true);}
         }
         if self.melee.process(control,input,queue,held,res)? {return Ok(true);}
         self.caster.process(control,input,queue,held,res)
@@ -210,11 +261,11 @@ impl Mage {
             return Ok(true);
         }
         if entry.state.job::<MageState>()!=Some(MageState::Thrust) {return Ok(false);}
-        ensure!(entry.arguments==[4],"invalid Thrust arguments");
+        ensure!(entry.arguments == [skill_id::THRUST_SKILL],"invalid Thrust arguments");
         let (attack,layers)=self.thrust.as_ref().context("Thrust not loaded")?;
         let motion=if super::powder::kind(r,weapon).is_some(){29}else{1};
         basic::begin_motion(r,motion,*attack)?;
-        let skill=GetSkill(&r.skills, 4).context("Thrust skill missing")?;
+        let skill=GetSkill(&r.skills, THRUST_SKILL).context("Thrust skill missing")?;
         let speed=thrust_parameters(&mut r.resources.motions.attack,skill,modifier)?;
         CommonActionState::zero_axes(&mut r.movement,&mut r.physics)?;
         r.movement.SetStaticSpeedInfo([RateSource::Attack as i32; 2],[1000;2],[speed;2],&mut r.physics,&mut r.resources)?;
@@ -257,7 +308,7 @@ impl Mage {
             if let Some(skill) = r
                 .common_skills
                 .preparing_skill()
-                .filter(|s| matches!(s, 89 | 90))
+                .filter(|&s| matches!(s, skill_id::CHILLING_POWDER | skill_id::DEATH_POWDER))
             {
                 self.powder.begin(r, skill);
             }

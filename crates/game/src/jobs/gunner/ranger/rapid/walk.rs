@@ -126,25 +126,30 @@ pub(in crate::jobs) fn change_pose(
     let [x, y] = crate::character::ground_motion::ground_directions(&r.physics);
     let now = r.resources.now_ms;
     let (key, a) = GetCurrentAnimation(&r.resources.motions).context("walk motion")?;
-    let prev = (key.index - base) % 3;
+    // CHR 每组三个动作，左右手沿用同样的站立、前进、后退顺序。
+    const STAND: usize = 0;
+    const FORWARD: usize = 1;
+    const BACKWARD: usize = 2;
+    const POSES: usize = BACKWARD + 1;
+    let prev = (key.index - base) % POSES;
     let phase = if x == GetDirection(&r.resources) {
-        1
+        FORWARD
     } else if x == GetOppositeDirection(GetDirection(&r.resources)) {
-        2
+        BACKWARD
     } else if y == Direction::Stopped {
-        0
+        STAND
     } else {
-        prev.max(1)
+        prev.max(FORWARD)
     };
-    let pose = phase + hand.map_or(0, |v| 3 + usize::from(v) * 3);
+    let pose = phase + hand.map_or(0, |v| POSES + usize::from(v) * POSES);
     if key.index == base + pose {
         return Ok(None);
     }
     let frame = GetAnimationFrameIndex(a).unwrap_or_default() as i32;
     let time = if prev == phase {
         WalkTime::Elapsed(GetFrameStartTime(a, frame) + a.frame_elapsed_ms())
-    } else if phase != 0 && prev != 0 {
-        WalkTime::Frame((7 - frame + if prev == 1 { 1 } else { 7 }) & 7)
+    } else if phase != STAND && prev != STAND {
+        WalkTime::Frame((7 - frame + if prev == FORWARD { 1 } else { 7 }) & 7)
     } else {
         WalkTime::Elapsed(0)
     };

@@ -3,13 +3,13 @@ use super::{
     CORONA, CharacterRuntime, Form, ObjectWorld, PlayerSkillEnvironment, object, object_mut,
 };
 use crate::global::object::GetPassiveObject;
-use crate::passive_object::mechanic_gseries::{CORONA_MANAGER, THUNDER_MANAGER, RAPTOR_MANAGER};
+use crate::passive_object::mechanic_gseries::{CORONA_MANAGER, THUNDER_MANAGER, RAPTOR_MANAGER, CORONA_TO_G0, TO_G0};
 
 /// G-0 合体目标按主件选择，发出切换和检查切换结果使用同一状态。
 fn assembly_state(manager:u32)->Option<u8> {
     match manager {
-        CORONA_MANAGER=>Some(9),
-        THUNDER_MANAGER | RAPTOR_MANAGER=>Some(8),
+        CORONA_MANAGER => Some(CORONA_TO_G0),
+        THUNDER_MANAGER | RAPTOR_MANAGER => Some(TO_G0),
         _=>None,
     }
 }

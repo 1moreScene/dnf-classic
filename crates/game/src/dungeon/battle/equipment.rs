@@ -1,4 +1,5 @@
 //! 46C270 的目标集合及怪物状态。目标控制者负责原 0E 和 HP，其他端只回放。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::IsInCategory;
 use super::*;
 use crate::attack::AttackActiveStatus;
@@ -52,11 +53,21 @@ impl Battle {
                 value,
             )));
             if undead && IsInCategory(&m.display().categories, 7) && object_in_range(owner.position,m.position(),500) {
-                for kind in [0,3,1,2,10,11,30] {push(kind,10.);}
+                for kind in [
+                    stat::STRENGTH,
+                    stat::VITALITY,
+                    stat::INTELLIGENCE,
+                    stat::SPIRIT,
+                    stat::ATTACK_SPEED,
+                    stat::MOVE_SPEED,
+                    stat::EXTRA_SPEED_RATE,
+                ] {
+                    push(kind, 10.);
+                }
             }
             if m.info.monster_index==60030 && object_in_range(owner.position,m.position(),300) {
-                if movement {push(11,20.);}
-                if frequency {push(30,20.);}
+                if movement {push(stat::MOVE_SPEED,20.);}
+                if frequency {push(stat::EXTRA_SPEED_RATE,20.);}
             }
         }
     }
@@ -66,10 +77,14 @@ impl Battle {
         let mut updates = Vec::new();
         let apcs=self.apcs.iter_mut().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a|&mut a.player);
         let mut characters=players.chain(apcs).collect::<Vec<_>>();
-        // APC 也会施放 52。场景已剔除召回及离场角色，按出手时确定的完整身份交付一次。
+        // 调用时重查在场受体。仍要取走离场者身上的待发队列，避免轮换回场以后重放。
+        let recipients: BTreeMap<_, _> = characters.iter().enumerate()
+            .filter(|(_, p)| p.runtime.on_field())
+            .filter_map(|(i, p)| Some((p.runtime.network_identity?, i)))
+            .collect();
         for i in 0..characters.len() {
             while let Some(effect) = characters[i].runtime.common_skills.party_deliveries.pop_front() {
-                if let Some(p) = characters.iter_mut().find(|p| p.runtime.network_identity == Some(effect.target)) {
+                if let Some(p) = recipients.get(&effect.target).map(|&i| &mut characters[i]) {
                     let now = p.runtime.resources.now_ms;
                     p.runtime.apply_party_effect(effect, now);
                 }
@@ -82,7 +97,7 @@ impl Battle {
         for i in 0..characters.len(){
             let targets=std::mem::take(&mut characters[i].runtime.common_skills.camouflage_targets);
             for (id,end) in targets{
-                if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
+                if let Some(p)=recipients.get(&id).map(|&i| &mut characters[i]).filter(|p| !p.runtime.hp.dead) {
                     p.runtime.common_skills.camouflage_until=Some(end);
                 }
             }
@@ -98,7 +113,7 @@ impl Battle {
                         m.command_ground_robot(order.point,order.speed,now,controls_robot)?;
                     }else if (60013..=60017).contains(&m.info.monster_index){
                         m.command_drop(order.point,order.speed,now,controls_robot)?;
-                    }else if !order.point.contains(&65535) {
+                    }else if order.has_point() {
                         m.command_air_unit(order.point,&mut order.sparrows,now,||r.damage.random_value(),controls_robot)?;
                     }
                 }
@@ -124,7 +139,7 @@ impl Battle {
                         m.changes.last_mut().context("missing resistance")?.order=order;
                     }
                     m.native.sounds.push(ICON_SOUND);
-                } else if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
+                } else if let Some(p)=recipients.get(&id).map(|&i| &mut characters[i]).filter(|p| !p.runtime.hp.dead) {
                     effect.apply_character(&mut p.runtime, &mut p.objects)?;
                 }
             }
@@ -141,9 +156,9 @@ impl Battle {
                         if !m.remove_one_dispellable(){break}
                         count+=1;
                     }
-                } else if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
+                } else if let Some(p)=recipients.get(&id).map(|&i| &mut characters[i]).filter(|p| !p.runtime.hp.dead) {
                     let r=&mut p.runtime;
-                    r.common_skills.foreign_changes(0xd,28,now,dispel.duration,dispel.slow.clone());
+                    dispel.slow_character(r, now);
                     for _ in 0..dispel.limit {
                         if !r.common_skills.remove_one_dispellable(&mut r.resources.enchantments){break}
                         count+=1;
@@ -164,7 +179,7 @@ impl Battle {
             }
         }
         for change in updates {
-            if let Some(receiver)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(change.target)) {
+            if let Some(receiver)=recipients.get(&change.target).map(|&i| &mut characters[i]) {
                 change.apply(&mut receiver.runtime)?;
             }
         }
@@ -204,7 +219,7 @@ impl Battle {
     pub fn needs_pull_targets<'a>(&'a self, players: impl Iterator<Item = &'a PlayerCharacter>) -> bool {
         players
             .chain(self.apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &a.player))
-            .any(PlayerCharacter::needs_pull_targets)
+            .any(|p| p.runtime.on_field() && p.needs_pull_targets())
     }
 
     /// 5AC550 按房间活动角色集合安装牵引。保留怪物自主动作，不执行抓取用的受控状态和转向。
@@ -219,6 +234,7 @@ impl Battle {
                     .filter(|a| !a.acknowledged && !a.unsummoning())
                     .map(|a| &mut a.player),
             )
+            .filter(|p| p.runtime.on_field())
             .collect();
         let indexes: BTreeMap<_, _> = self
             .monsters
@@ -262,6 +278,15 @@ impl Battle {
         }
     }
 
+    /// 578320 只为实际参与推进的来源请求活动对象。角色即使刚死亡也要清理先前的受体。
+    pub fn needs_aura_targets<'a>(&'a self, players: impl Iterator<Item = &'a PlayerCharacter>) -> bool {
+        self.has_monster_auras()
+            || players.filter(|p| p.runtime.on_field()).any(PlayerCharacter::has_auras)
+            || self.apcs.iter().any(|a| {
+                !a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead && a.player.has_auras()
+            })
+    }
+
     /// 怪物附加同样需要 578320 成员表，不能依赖房间内是否有角色正在使用光环。
     pub fn has_monster_auras(&self) -> bool {
         self.monsters.iter().any(|m| !m.acknowledged && m.hp > 0
@@ -280,10 +305,10 @@ impl Battle {
         let skills = &mut self.aura_changes;
         skills.begin(actors);
         let mut collected_types=false;
-        let mut participants=players.map(|p|(p,0)).collect::<Vec<_>>();
+        let mut participants=players.filter(|p| p.runtime.on_field()).map(|p|(p,0)).collect::<Vec<_>>();
         // 6A2800 限 211h 的 1、2、3，6AA850 对无模板号的 APC 仍按 6、7、8 分档。
         if participants.iter().any(|(p,_)| p.needs_field_target_kinds())
-            || self.apcs.iter().any(|a| a.player.needs_field_target_kinds()) {
+            || self.apcs.iter().any(|a| !a.acknowledged && !a.unsummoning() && !a.player.runtime.hp.dead && a.player.needs_field_target_kinds()) {
             skills.monster_types.extend(self.monsters.iter().filter(|m|m.active()&&!m.acknowledged)
                 .map(|m|(m.identity(),(Some(m.info.monster_index.into()),m.info.monster_type))));
             skills.monster_types.extend(self.apcs.iter().filter(|a|!a.acknowledged&&!a.unsummoning())
@@ -350,10 +375,10 @@ impl Battle {
                     }) {
                 monster.set_robotics(*source,*values,power,now);
                 // 729040 的移动以千分比计，最大生命以百分比计，力量和智力为加算。
-                for (kind,value) in [(13,hp),(0,strength),(1,intelligence),(11,speed)] {
+                for (kind,value) in [(stat::HP_MAX,hp),(stat::STRENGTH,strength),(stat::INTELLIGENCE,intelligence),(stat::MOVE_SPEED,speed)] {
                     result.push((monster.identity(),crate::global::status::CreateChangeStatus(
                         kind,
-                        kind==13,
+                        kind==stat::HP_MAX,
                         *value as f32,
                     )));
                 }
@@ -408,7 +433,7 @@ impl Battle {
                 // DD671C +8 的 5D43FB 只截断超出上限的生命。+4 的 5D44CA 读取撤旧后的上限，
                 // 5D45B7…5D4612 只补本次机械改良的增量，不把其他光环变更当成治疗或伤害。
                 if m.hp>0 && let Some(hp)=added
-                    && let Some(i)=m.aura_changes.iter().position(|v|v.kind==13 && v.percent && v.value==hp as f32) {
+                    && let Some(i)=m.aura_changes.iter().position(|v|v.kind==stat::HP_MAX && v.percent && v.value==hp as f32) {
                     m.aura_changes[i].value=0.;
                     let before=m.max_hp();
                     m.aura_changes[i].value=hp as f32;
@@ -661,7 +686,7 @@ impl Monster {
 
     /// 477160 为一组多项能力保留同一个顺序与时限，主动撤下和计时结束各自独立。
     fn install_stat_group(&mut self,changes:&mut Vec<ChangeStatus>,duration:i32,now:i32,dispellable:bool,category:Option<(i32,usize)>) {
-        changes.retain(|c|c.kind!=50);
+        changes.retain(|c|c.kind!=stat::INVALID);
         if self.hp > 0 && !changes.is_empty() {
             if let Some((kind,limit))=category {
                 let mut same=self.changes.iter().filter(|v|v.appendage_kind==Some(kind));
@@ -754,7 +779,7 @@ impl Monster {
     /// 5AD4F0 的物理、魔法攻击加成共享附加对象，5AD580 的发射器随附加一起卸下。
     pub(super) fn attach_attack_power(&mut self,value:i32,duration:i32,now:i32,graphic:Arc<crate::particle_scene::GraphicSource>) {
         if self.hp<=0 || duration<=0 {return}
-        let changes=[6,7].map(|kind|crate::global::status::CreateChangeStatus(
+        let changes=[stat::PHYSICAL_ATTACK_BONUS,stat::MAGICAL_ATTACK_BONUS].map(|kind|crate::global::status::CreateChangeStatus(
             kind,
             true,
             value as f32,
@@ -813,7 +838,7 @@ impl Monster {
     /// 5B0470 的 33 号固定变化使用浮点命中惩罚，保留小数直到攻击方判定。
     pub(super) fn attack_stuck_penalty(&self) -> f32 {
         self.changes.iter().flat_map(TimedChange::values).chain(&self.aura_changes)
-            .filter(|c| c.kind == 33 && !c.percent).map(|c| c.value).sum()
+            .filter(|c| c.kind == stat::STUCK && !c.percent).map(|c| c.value).sum()
     }
 
     /// 不含附加能力的实例沿用模板属性，避免每次攻击复制整份资料。
@@ -824,15 +849,19 @@ impl Monster {
     /// 5B0470 按能力编号合并装备、范围和当前实例的 ACT 附加，保留公共取整顺序。
     pub(super) fn equipment_value(&self, kind: i32, base: i32) -> i32 {
         // 867831 给 +230 临时加 +3074；86761B 在退出六时撤回。
-        let movement_bonus = if kind == 11 { self.native_ai_mode.movement_bonus + self.thief_chase_bonus()
+        let movement_bonus = if kind == stat::MOVE_SPEED { self.native_ai_mode.movement_bonus + self.thief_chase_bonus()
             + if matches!(self.state,State::Jump(_)){self.warrior_jump().map_or(0.,|j|j.1)}else{0.}
         } else { 0. };
-        let recovery_bonus=if kind==34 {self.reaction.runtime.brawler.recovery_bonus()} else {0.};
+        let recovery_bonus=if kind==stat::HIT_RECOVERY {self.reaction.runtime.brawler.recovery_bonus()} else {0.};
         if movement_bonus == 0. && recovery_bonus==0. && !self.has_attribute_changes() {
             return base;
         }
-        let mut value = AttributeValue { base, multiplier:self.native_multipliers.get(&kind).copied().unwrap_or(1.) };
-        let scaled_hp = kind == 13 && (self.data.apc_hp_rate.is_some() || self.data.tower_hp.is_some());
+        let mut value = AttributeValue {
+            base,
+            multiplier: self.native_multipliers.get(&kind).copied().unwrap_or(1.),
+        };
+        let scaled_hp = kind == stat::HP_MAX
+            && (self.data.apc_hp_rate.is_some() || self.data.tower_hp.is_some());
         if scaled_hp {
             value.base = self.data.hp_attribute.base;
             value.multiplier *= self.data.hp_attribute.multiplier;
@@ -841,9 +870,11 @@ impl Monster {
         value.multiplier += movement_bonus;
         value.multiplier += recovery_bonus;
         // 826BB0 同时调整两项攻击与移动倍率，倍率存在于 native_multipliers。
-        if matches!(kind,0|1) {value.add_base(self.spirit_bonus(lower_spirit::Class::Wisp));}
+        if matches!(kind, stat::STRENGTH | stat::INTELLIGENCE) {
+            value.add_base(self.spirit_bonus(lower_spirit::Class::Wisp));
+        }
         // 804840、8047F0 对 +40 分别调用 46F410、46F2F0。5B1668 第三号分支为物防。
-        if kind==3 && self.golem.is_some() && self.native_ai_mode.mode==9
+        if kind==stat::VITALITY && self.golem.is_some() && self.native_ai_mode.mode==9
             && !matches!(self.info.monster_index,75|76|78) {value.multiplier-=0.2;}
         // 806929…806B8A 以四项百分比安装到同一属性变化，重复通知替换旧值。
         if let Some(rate)=self.platany_change(kind) {value.multiplier+=rate as f32 * 0.01;}
@@ -851,12 +882,15 @@ impl Monster {
             .chain(self.act_attributes.iter().flat_map(|v| v.changes()))
             .chain(self.act_attributes.iter().flat_map(|v|v.element_tolerances())) {
             // 5B0A80 的三十四号写 +258/+260；三十号仅写独立的 +358，不能混入恢复。
-            if c.kind != kind && !(c.kind == 24 && (20..=23).contains(&kind)) {
+            if c.kind != kind
+                && !(c.kind == stat::ALL_ELEMENT_RESISTANCE
+                    && (stat::FIRE_RESISTANCE..=stat::LIGHT_RESISTANCE).contains(&kind))
+            {
                 continue;
             }
-            if matches!(kind, 6 | 7) {
+            if matches!(kind, stat::PHYSICAL_ATTACK_BONUS | stat::MAGICAL_ATTACK_BONUS) {
                 if c.percent { value.add_base(crate::numeric::truncate_i32(f64::from(c.value))); }
-            } else if c.percent || (10..=12).contains(&kind) {
+            } else if c.percent || (stat::ATTACK_SPEED..=stat::CAST_SPEED).contains(&kind) {
                 let unit = if c.percent { 0.01_f32 } else { 0.001_f32 };
                 // 5B0A9E/5B0AAE 先把单项乘积写为 f32，再交给 46F2F0 相加。
                 let added = (f64::from(c.value) * f64::from(unit)) as f32;
@@ -865,8 +899,12 @@ impl Monster {
                 value.add_base(crate::numeric::truncate_i32(f64::from(c.value)));
             }
         }
-        if (20..=23).contains(&kind) && let Some(appendages)=&self.act_attributes {
-            appendages.elemental_weak.apply((kind-20) as usize,&mut value);
+        if (stat::FIRE_RESISTANCE..=stat::LIGHT_RESISTANCE).contains(&kind)
+            && let Some(appendages) = &self.act_attributes
+        {
+            appendages
+                .elemental_weak
+                .apply((kind - stat::FIRE_RESISTANCE) as usize, &mut value);
         }
         if scaled_hp { self.data.summon_hp(value) } else { value.integer() }
     }
@@ -874,19 +912,23 @@ impl Monster {
     /// 全异常抗性影响具备抗性字段的槽，不修改固定免疫标志。
     pub(super) fn resistance(&self, kind: ActiveStatus) -> i32 {
         let base = self.data.resistances[kind as usize];
-        if kind.resistance_tag().is_some() { self.equipment_value(26, base) } else { base }
+        if kind.resistance_tag().is_some() {
+            self.equipment_value(stat::ALL_ACTIVE_STATUS_RESISTANCE, base)
+        } else {
+            base
+        }
     }
     /// 525F40 装备、异常与动作分别从同一原值取值，解除时无需从已截断的结果反推。
     pub(super) fn modified(&self, tag: &str, base: i32) -> i32 {
         let base = match tag {
-            "[physical attack]" => self.equipment_value(0, base),
-            "[magical attack]" => self.equipment_value(1, base),
-            "[magical defense]" => self.equipment_value(2, base),
-            "[physical defense]" => self.equipment_value(3, base),
-            "[attack speed]" => self.equipment_value(10, base),
-            "[move speed]" => self.equipment_value(11, base),
+            "[physical attack]" => self.equipment_value(stat::STRENGTH, base),
+            "[magical attack]" => self.equipment_value(stat::INTELLIGENCE, base),
+            "[magical defense]" => self.equipment_value(stat::SPIRIT, base),
+            "[physical defense]" => self.equipment_value(stat::VITALITY, base),
+            "[attack speed]" => self.equipment_value(stat::ATTACK_SPEED, base),
+            "[move speed]" => self.equipment_value(stat::MOVE_SPEED, base),
             // 5B0932…5B097D 的第 27 项写入 +150/+1D8，4BD0F4 在每次命中重新读取。
-            "[stuck resistance]" => self.equipment_value(27, base),
+            "[stuck resistance]" => self.equipment_value(stat::STUCK_RESISTANCE, base),
             _ => base,
         };
         let v = AttributeValue {
@@ -909,10 +951,10 @@ impl Monster {
         values.spirit*=scale;
         values.elemental_resistance[0] =
             self.modified("[fire resistance]", values.elemental_resistance[0]);
-        values.defense[0] = self.equipment_value(5, values.defense[0]);
-        values.defense[1] = self.equipment_value(32, values.defense[1]);
+        values.defense[0] = self.equipment_value(stat::PHYSICAL_DEFENSE, values.defense[0]);
+        values.defense[1] = self.equipment_value(stat::MAGICAL_DEFENSE, values.defense[1]);
         for (i, v) in values.elemental_resistance.iter_mut().enumerate() {
-            *v = self.equipment_value(20 + i as i32, *v);
+            *v = self.equipment_value(stat::FIRE_RESISTANCE + i as i32, *v);
         }
         values
     }
@@ -923,10 +965,18 @@ impl Monster {
             values.strength = self.modified("[physical attack]", values.strength as i32) as f32;
             values.intelligence =
                 self.modified("[magical attack]", values.intelligence as i32) as f32;
-            for (v, kind) in values.weapon_attack.iter_mut().zip([4, 31]) {
+            for (v, kind) in values
+                .weapon_attack
+                .iter_mut()
+                .zip([stat::PHYSICAL_ATTACK, stat::MAGICAL_ATTACK])
+            {
                 *v += (self.equipment_value(kind, *v as i32) as f32) - (*v as i32 as f32);
             }
-            for (v, kind) in values.attack_bonus_percent.iter_mut().zip([6, 7]) {
+            for (v, kind) in values
+                .attack_bonus_percent
+                .iter_mut()
+                .zip([stat::PHYSICAL_ATTACK_BONUS, stat::MAGICAL_ATTACK_BONUS])
+            {
                 *v += self.equipment_value(kind, 0) as f32;
             }
         }
@@ -1005,8 +1055,9 @@ impl Battle {
     /// 5AEE75 → 5AEF57 只投递累计差额。角色和怪物各自按控制权结算，沿用 HP 和死亡同步。
     pub fn advance_damage_auras<'a>(&mut self,now:i32,actors:&[AuraActor],
         players:impl Iterator<Item=&'a mut PlayerCharacter>)->Result<()> {
-        let mut players=players.collect::<Vec<_>>();
-        if !players.iter().any(|p|p.has_damage_aura()) && !self.apcs.iter().any(|a|a.player.has_damage_aura()) {
+        let mut players=players.filter(|p| p.runtime.on_field()).collect::<Vec<_>>();
+        if !players.iter().any(|p|p.has_damage_aura()) && !self.apcs.iter().any(|a|
+            !a.acknowledged && !a.unsummoning() && a.player.has_damage_aura()) {
             return Ok(());
         }
         players.extend(self.apcs.iter_mut().filter(|a|!a.acknowledged && !a.unsummoning()).map(|a|&mut a.player));
@@ -1014,7 +1065,7 @@ impl Battle {
         let mut sizes = std::collections::BTreeMap::new();
         for p in &players {
             let r=&p.runtime;
-            if r.hit_enabled && r.damage_box_active() && !r.hp.dead && let Some(id)=r.network_identity {
+            if r.scene_allows_hit() && r.hit_enabled && r.damage_box_active() && !r.hp.dead && let Some(id)=r.network_identity {
                 sizes.insert(id, BodySize {
                     height: r.height,
                     idle_half_width: r.idle_half_width,

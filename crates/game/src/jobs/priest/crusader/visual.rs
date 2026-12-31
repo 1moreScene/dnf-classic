@@ -1,4 +1,5 @@
 //! 775568、77150E 的角色附层，以及 757A40、76083A 创建的独立场景动画。
+use crate::jobs::constants::priest as skill_id;
 use crate::global::animation::{CreateAnimation, GetFrameStartTime};
 use crate::global::effects::flashScreen;
 use crate::global::motion::GetUniformVelocity;
@@ -44,22 +45,22 @@ impl Visuals {
     ) -> Result<()> {
         let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         for (id, folder, names) in [
-            (19, "hpmaxup", "personalcast1 personalcast2"),
+            (skill_id::HEAVENLY_MELODY, "hpmaxup", "personalcast1 personalcast2"),
             (
-                20,
+                skill_id::EMBLEM,
                 "emblemofsafeguard",
                 "emblemofsafeguardcast1 emblemofsafeguardcast2",
             ),
-            (21, "fountainoflife", "h_send1 h_send2"),
-            (23, "revengeoflight", "cast1 cast2 cast3"),
-            (24, "hpmaxup", "light_bg"),
+            (skill_id::FOUNTAIN, "fountainoflife", "h_send1 h_send2"),
+            (skill_id::REVENGE, "revengeoflight", "cast1 cast2 cast3"),
+            (skill_id::HEAVENLY_HARMONY, "hpmaxup", "light_bg"),
             (
-                45,
+                skill_id::GLORY_BLESSING,
                 "gloriousbless",
                 "cast1 cast2 appear_stick appear_sword appear_floor",
             ),
             (
-                26,
+                skill_id::HEAL_WIND,
                 "healwind",
                 "healcast1 healcast2 healcast3 healblast1 healblast2 healblast3 healfloor1 healfloor2 guardcast guardloop1 guardloop2 guardloop3 guardloop4 guardloop5 guardlight guardfloor1 guardfloor2 guardfloor3 guardfloor4 guardfloor5 guardfloor6 guardfloor7",
             ),
@@ -72,18 +73,18 @@ impl Visuals {
                 let (path, clip) = read(a, &format!("{folder}/{name}"))?;
                 let mut animation = CreateAnimation(clip, r.resources.now_ms)?;
                 // 7719C8…771A0E 三张准备层保留至换段，771AAF…771B64 出手层各自结束。
-                animation.detach_on_finish = !matches!((id, i), (26, 0..=2));
+                animation.detach_on_finish = !matches!((id, i), (skill_id::HEAL_WIND, 0..=2));
                 match (id, i) {
-                    (24, 0) | (26, 15) => animation.set_flip_type(1),
+                    (skill_id::HEAVENLY_HARMONY, 0) | (skill_id::HEAL_WIND, 15) => animation.set_flip_type(1),
                     // 771611…771732 的 HealCast 仅前两层展开，HealBlast、HealFloor 全部展开。
-                    (23, 2) | (26, 0 | 1 | 3..=7 | 11 | 16..=21) => animation.set_flip_type(3),
+                    (skill_id::REVENGE, 2) | (skill_id::HEAL_WIND, 0 | 1 | 3..=7 | 11 | 16..=21) => animation.set_flip_type(3),
                     _ => {}
                 }
-                let ground = matches!((id, i), (45, 4) | (26, 6 | 7 | 15..=21));
+                let ground = matches!((id, i), (skill_id::GLORY_BLESSING, 4) | (skill_id::HEAL_WIND, 6 | 7 | 15..=21));
                 let layer = match (id, i) {
-                    (19, _) | (23, 2) => 2,
-                    (26, 0..=8) => 1 + (i % 3) as i32,
-                    (26, 10..=13) => i as i32 - 4,
+                    (skill_id::HEAVENLY_MELODY, _) | (skill_id::REVENGE, 2) => 2,
+                    (skill_id::HEAL_WIND, 0..=8) => 1 + (i % 3) as i32,
+                    (skill_id::HEAL_WIND, 10..=13) => i as i32 - 4,
                     _ => 1,
                 };
                 fx.animations.push(EffectAnimation {
@@ -100,18 +101,18 @@ impl Visuals {
             }
             self.slots.insert(id, first..fx.animations.len());
         }
-        if learned(24) && self.party_blast.is_none() {
+        if learned(skill_id::HEAVENLY_HARMONY) && self.party_blast.is_none() {
             self.party_blast = Some(EffectClip::load(
                 a,
                 "character/priest/effect/animation/hpmaxup/partyblast.ani",
             )?);
         }
-        if learned(26) && self.disappear.is_empty() {
+        if learned(skill_id::HEAL_WIND) && self.disappear.is_empty() {
             self.disappear = (1..=6)
                 .map(|i| read(a, &format!("healwind/guardfloordisappear{i}")))
                 .collect::<Result<_>>()?;
         }
-        if learned(25) && self.soul.is_empty() {
+        if learned(skill_id::SOUL_SACRIFICE) && self.soul.is_empty() {
             self.soul_buff = Some(Arc::new(EffectClip::load(
                 a,
                 "character/priest/effect/animation/sacrificeofsoulbuff.ani",
@@ -152,18 +153,18 @@ impl Visuals {
     ) -> Result<()> {
         self.clear(fx);
         let (range, voice, sound) = match (id, release) {
-            (19, false) => (0..1, "PR_MELODY", "HW_GET"),
-            (19, true) => (1..2, "", "MOH_OUT"),
-            (20, false) => (0..1, "R_PR_GUARD", "ROL_GET"),
-            (20, true) => (1..2, "", "EOS_OUT"),
-            (21, false) => (0..1, "R_PR_HEART", "FOL_GET"),
-            (21, true) => (1..2, "", "FOL_OUT_01"),
-            (22, false) => (0..0, "PR_LIGHT", "ROL_GET"),
-            (22, true) => (0..0, "", "DL_OUT"),
-            (23, false) => (0..1, "PR_REVENGE", "GET_01"),
-            (23, true) => (1..3, "", ""),
-            (24, false) => (0..0, "PR_HARMONY", "ROL_GET"),
-            (24, true) => {
+            (skill_id::HEAVENLY_MELODY, false) => (0..1, "PR_MELODY", "HW_GET"),
+            (skill_id::HEAVENLY_MELODY, true) => (1..2, "", "MOH_OUT"),
+            (skill_id::EMBLEM, false) => (0..1, "R_PR_GUARD", "ROL_GET"),
+            (skill_id::EMBLEM, true) => (1..2, "", "EOS_OUT"),
+            (skill_id::FOUNTAIN, false) => (0..1, "R_PR_HEART", "FOL_GET"),
+            (skill_id::FOUNTAIN, true) => (1..2, "", "FOL_OUT_01"),
+            (skill_id::LIGHT, false) => (0..0, "PR_LIGHT", "ROL_GET"),
+            (skill_id::LIGHT, true) => (0..0, "", "DL_OUT"),
+            (skill_id::REVENGE, false) => (0..1, "PR_REVENGE", "GET_01"),
+            (skill_id::REVENGE, true) => (1..3, "", ""),
+            (skill_id::HEAVENLY_HARMONY, false) => (0..0, "PR_HARMONY", "ROL_GET"),
+            (skill_id::HEAVENLY_HARMONY, true) => {
                 self.party_blast
                     .as_ref()
                     .context("missing party blast")?
@@ -176,8 +177,8 @@ impl Visuals {
                     )?;
                 (0..1, "", "HOH_OUT")
             }
-            (45, false) => (0..1, "", "POPAIN_GET"),
-            (45, true) => (1..5, "PR_MOONLIGHT", "BOG_OUT"),
+            (skill_id::GLORY_BLESSING, false) => (0..1, "", "POPAIN_GET"),
+            (skill_id::GLORY_BLESSING, true) => (1..5, "PR_MOONLIGHT", "BOG_OUT"),
             _ => anyhow::bail!("invalid priest cast layers"),
         };
         if !range.is_empty() {
@@ -201,7 +202,7 @@ impl Visuals {
         diameter: i32,
     ) -> Result<()> {
         self.clear(fx);
-        let slots = &mut fx.animations[self.slots[&26].clone()];
+        let slots = &mut fx.animations[self.slots[&skill_id::HEAL_WIND].clone()];
         if release {
             let base = slots[6]
                 .animation
@@ -236,7 +237,7 @@ impl Visuals {
         fx: &mut PlayerEffects,
         diameter: i32,
     ) -> Result<()> {
-        let slots = &mut fx.animations[self.slots[&26].clone()];
+        let slots = &mut fx.animations[self.slots[&skill_id::HEAL_WIND].clone()];
         slots[8].attached = false;
         PlayerEffects::start(&mut slots[9..14], r, 1., 0, [-20, -134])?;
         PlayerEffects::start(&mut slots[14..15], r, 1., 0, [0; 2])?;

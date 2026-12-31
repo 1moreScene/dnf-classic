@@ -1,4 +1,13 @@
 //! 78EF8F、798D2D 和 78688B。状态 40 只在起手与收尾切换，连斩使用角色 1A。
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum FinishStage {
+    #[default]
+    Waiting,
+    Upper,
+    Smash,
+}
+
 use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCustomAni;
 use crate::global::attack::SetCurrentAttackBonusRate;
@@ -13,7 +22,7 @@ use dnf_pvf::particle::ParticleDocument;
 pub(super) const LAYERS: [&str; 2] = ["illusionslash/upper", "illusionslash/smash"];
 // DEA100 的八项与 77E5A9 取模同序。77E6D4 把当前额外动作下标加 4E0E。
 const MOTIONS: [usize; 8] = [51, 53, 52, 54, 53, 51, 54, 52];
-const SKILL: i32 = 73;
+use crate::jobs::constants::swordman::ILLUSION_SLASH as SKILL;
 
 #[derive(Default)]
 pub(crate) struct Illusion {
@@ -22,7 +31,7 @@ pub(crate) struct Illusion {
     step: usize,
     count: i32,
     finish: Option<i32>,
-    stage: u8,
+    stage: FinishStage,
     received: bool,
     scale: f32,
     pub(super) pending: Option<u16>,
@@ -51,7 +60,7 @@ impl Techniques {
         illusion.received = false;
         illusion.notification = None;
         match request.arguments.as_slice() {
-            [0] => {
+            [ILLUSION_INPUT] => {
                 basic::begin_extra(r, MOTIONS[0], None)?;
                 illusion.presses.reset(GetObjectTime(r));
                 illusion.count = 0;
@@ -62,11 +71,11 @@ impl Techniques {
                 let sound = r.resources.weapon_sound(0);
                 r.resources.play(&sound);
             }
-            [1, power @ 0..=100] => {
+            [ILLUSION_FINISH, power @ 0..=100] => {
                 basic::begin_motion(r, 55, self.attacks[&47])?;
                 illusion.finish = Some(*power);
                 illusion.pending = None;
-                illusion.stage = 0;
+                illusion.stage = FinishStage::Waiting;
                 illusion.scale = match kind.index() {
                     3 => 1.,
                     0 => 0.85,
@@ -99,12 +108,12 @@ impl Techniques {
         attack: bool,
     ) -> Result<bool> {
         if !self.illusion.accepting_presses() {
-            if self.illusion.stage == 0 && c.animation_frame >= 2 {
+            if self.illusion.stage == FinishStage::Waiting && c.animation_frame >= 2 {
                 self.attach(res, fx, LAYERS[0], 1, [0; 2])?;
                 fx.animations[self.layers[LAYERS[0]]].scale = self.illusion.scale;
-                self.illusion.stage = 1;
+                self.illusion.stage = FinishStage::Upper;
             }
-            if self.illusion.stage == 1 && c.animation_frame >= 6 {
+            if self.illusion.stage == FinishStage::Upper && c.animation_frame >= 6 {
                 self.attach(res, fx, LAYERS[1], 2, [0; 2])?;
                 res.install_attack_info(Some(self.attacks[&48]))?;
                 let mut v = Values {
@@ -114,7 +123,7 @@ impl Techniques {
                 SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(SKILL, 0) - 100);
                 self.illusion.pending = c.controlling.then_some(20037);
                 res.play("SM_HOANYOUNG_FIN");
-                self.illusion.stage = 2;
+                self.illusion.stage = FinishStage::Smash;
             }
             if c.controlling
                 && c.pause_kind != PauseKind::Full
@@ -141,7 +150,7 @@ impl Techniques {
         };
         let (limit, power) = self.illusion.combo(now, kind, &mut v)?;
         if self.illusion.count >= limit - 1 {
-            AddSetStatePacketActiveObject(queue, c.state, vec![1, power], 0, true);
+            AddSetStatePacketActiveObject(queue, c.state, vec![ILLUSION_FINISH, power], 0, true);
         } else {
             let next = (self.illusion.step + 1) % MOTIONS.len();
             self.illusion.change(res, next, true)?;

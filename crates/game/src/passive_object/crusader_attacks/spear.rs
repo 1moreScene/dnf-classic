@@ -123,6 +123,11 @@ impl PassiveObject {
                 })
             )
     }
+    /// 6B2317 在胜利之矛物件的 1A 消息中以此编号绑定目标。
+    pub(crate) const SPEAR_TARGET: u8 = 0;
+    /// 胜利之矛绑定通知的附加区字节数，包括目标身份和有符号的 X、Z 偏移。
+    pub(crate) const SPEAR_TARGET_SIZE: usize = size_of::<[u16; 4]>();
+
     /// 6B2317、6B2339 按身份、X 和 Z 两个有符号 WORD 组装 1A；未绑定时不送出空通知。
     pub(crate) fn pin_spear_target(&mut self, id: Identity) {
         let Some((_, height)) = self.spear_target(id) else {
@@ -132,7 +137,7 @@ impl PassiveObject {
         if self.bind_spear(id, offset)
             && let Some(identity) = self.network_identity()
         {
-            let mut data = [0; 8];
+            let mut data = [0; Self::SPEAR_TARGET_SIZE];
             for (dst, v) in
                 data.chunks_exact_mut(2)
                     .zip([id[0], id[1], offset[0] as u16, offset[1] as u16])
@@ -142,7 +147,7 @@ impl PassiveObject {
             self.messages.push(
                 SkillEffectPacket {
                     identity,
-                    skill: 0,
+                    skill: Self::SPEAR_TARGET,
                     data,
                 }
                 .message(),
@@ -150,8 +155,8 @@ impl PassiveObject {
         }
     }
     /// 接收端不重抽样或回发。拒绝不属于当前物件的身份和已绑定目标。
-    pub fn receive_spear_target(&mut self, p: SkillEffectPacket<8>) -> bool {
-        if !self.remote || p.skill != 0 || self.network_identity() != Some(p.identity) {
+    pub fn receive_spear_target(&mut self, p: SkillEffectPacket<{ Self::SPEAR_TARGET_SIZE }>) -> bool {
+        if !self.remote || p.skill != Self::SPEAR_TARGET || self.network_identity() != Some(p.identity) {
             return false;
         }
         let [a, b, x, z]: [u16; 4] =

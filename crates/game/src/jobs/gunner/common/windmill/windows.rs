@@ -1,4 +1,6 @@
 //! 技能八仅开放两个原技能三窗口：滑铲命中后的限时窗口，以及倒地恢复末段。
+use crate::jobs::constants::gunner as skill_id;
+
 use crate::global::animation::{
     GetAniFrameNumber, GetAnimationFrameIndex, GetCurrentAnimation, GetFrameStartTime,
 };
@@ -35,7 +37,7 @@ impl Windows {
     /// 5619D0 和 +2304 同时作用于实际技能命令与普攻命令，保留原命令的锁存历史。
     fn enable(r:&mut CharacterRuntime,enabled:bool)->Result<()> {
         let mut access = r.availability_access(None);
-        access.set_optional_skill_enabled(3,enabled)?;
+        access.set_optional_skill_enabled(skill_id::WINDMILL,enabled)?;
         access.set_basic_enabled(BasicCommand::Attack,enabled)
     }
 
@@ -47,7 +49,7 @@ impl Windows {
     ) -> Result<()> {
         if IsMyControlObject(r)
             && GetState(&r.action) == CharacterState::DashAttack
-            && let Some(skill) = GetSkill(&r.skills, 8).filter(|s| s.level > 0)
+            && let Some(skill) = GetSkill(&r.skills, skill_id::RISING_WINDMILL).filter(|s| s.level > 0)
         {
             self.dash = Some(
                 r.resources
@@ -67,7 +69,7 @@ impl Windows {
         self.recovery = None;
         if GetState(&r.action) == CharacterState::Damage
             && crate::global::state::GetDownState(&r.action) == DamagePhase::Recovery
-            && let Some(skill) = GetSkill(&r.skills, 8).filter(|s| s.level > 0)
+            && let Some(skill) = GetSkill(&r.skills, skill_id::RISING_WINDMILL).filter(|s| s.level > 0)
             && let Some((_, clock)) = GetCurrentAnimation(&r.resources.motions)
         {
             let frame = GetAnimationFrameIndex(clock).map_or(0, |n| n as i32);
@@ -92,7 +94,7 @@ impl Windows {
         let can_recover = !r.hp.dead
             && !IsValidActiveStatus(r, ActiveStatus::Sleep)
             && !IsValidActiveStatus(r, ActiveStatus::Stun);
-        let enabled = GetSkill(&r.skills, 3).is_some_and(|s| s.IsCommandEnable());
+        let enabled = GetSkill(&r.skills, super::ID).is_some_and(|s| s.IsCommandEnable());
         if let Some(enabled) = self.update(
             GetState(&r.action),
             crate::global::state::GetDownState(&r.action),

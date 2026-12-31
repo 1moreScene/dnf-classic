@@ -88,8 +88,8 @@ fn width_and_recipient() -> Result<()> {
                         .iter()
                         .enumerate()
                     {
-                        let (h, data) = SkillEffectPacket::decode_data(body)?;
-                        let result = p.receive_object_effect(body, h, data, 1, now, apc)?;
+                        let effect = dnf_protocol::peer::ReadSkillEffect::read_skill_effect(body)?;
+                        let result = p.receive_object_effect(effect, 1, now, apc)?;
                         assert_eq!(result, selected[i].then_some(false), "{index} {i} {apc}");
                         println!("P7 claim {index} {apc} {i} {result:?}");
                     }

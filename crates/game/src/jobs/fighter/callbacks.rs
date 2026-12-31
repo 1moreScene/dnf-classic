@@ -1,7 +1,10 @@
 //! 格斗家的动作分派。组合动作可以在进入前拒绝，普通动作返回公共入口。
-use super::{Fighter, FighterState};
+use crate::character::casting::args as cast_arg;
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::fighter as skill_id;
+use super::{Fighter, FighterState, GRAB_CANNON};
 use crate::{
-    character::action_entry::ActionEntryRequest,
+    character::{action_entry::ActionEntryRequest, casting::{Casting, PreparedCast}},
     combat::mp::MpState,
     passive_object::ObjectWorld,
     skill::SkillModifierChain,
@@ -166,9 +169,9 @@ impl Fighter {
         }
     }
 
-    /// 650CD7 在销毁龙头前保存最后位置。缺少职业实例时仍拒绝无法交还所有者的雷龙状态。
+    /// 650CD7 在销毁龙头前保存最后位置。由格斗家实例直接退出，确保雷龙始终交还原所有者。
     pub(in crate::jobs) fn onEndState_Fighter(
-        fighter: Option<&mut Self>,
+        &mut self,
         r: &mut CharacterRuntime,
         next: CharacterState,
         env: &mut PlayerSkillEnvironment,
@@ -178,21 +181,17 @@ impl Fighter {
     ) -> Result<()> {
         let current = GetState(&r.action);
         let leave_dragon = current != next && current.job::<FighterState>() == Some(FighterState::LightningDragon);
-        let Some(fighter) = fighter else {
-            ensure!(!leave_dragon, "missing dragon owner");
-            return Ok(());
-        };
         if current != next && crate::global::object::IsMyControlObject(r)
-            && let Some((origin, duration)) = fighter.camera(r, world)
+            && let Some((origin, duration)) = self.camera(r, world)
         {
             *camera = Some(crate::jobs::camera::Return::new(origin, r.resources.now_ms, duration));
         }
         if leave_dragon {
-            fighter.projectiles.leave_dragon(world)?;
+            self.projectiles.leave_dragon(world)?;
             r.resources.outputs.push(crate::character::runtime_resources::ActionOutput::StopSoundGroup(25));
             effects.clear_phase();
         }
-        fighter.leave(r, effects, next, env)
+        self.leave(r, effects, next, env)
     }
 
     /// 完整离场同时解除抓取、投种、分身、蓄念与毒雾。换房不得在这里提前消耗投掷冷却。
@@ -287,6 +286,37 @@ impl Fighter {
         Ok(())
     }
 
+    /// 格斗家状态十按技能检查参数，抓轰炮和蓄念炮只把公共部分交给投掷状态。
+    pub(in crate::jobs) fn resolve_cast(
+        &self, r: &CharacterRuntime, args: &[i32], m: &mut SkillModifierChain,
+    ) -> Result<PreparedCast> {
+        use super::{illusion, nen_aura};
+        let id = Casting::skill_id(r, args)?;
+        if id == GRAB_CANNON {
+            return Ok(self.suplex.holds.resolve_cannon(r, args, m)?.into());
+        }
+        ensure!(crate::global::skill::GetSkillLevel(&r.skills, id) > 0, "unlearned Fighter cast");
+        match id {
+            skill_id::LIGHT_ENCHANT_WEAPON | skill_id::ATTACK_SPEED_UP | skill_id::LIGHT_TOLERANCE_UP => super::nen_buff::resolve_cast(r,
+            args,
+            id,
+            m),
+            illusion::SKILL | illusion::EXPLOSION | nen_aura::SPIRAL | nen_aura::GUARD => {
+                if id == illusion::EXPLOSION {
+                    ensure!(crate::global::skill::GetSkillLevel(&r.skills, illusion::SKILL) > 0, "unlearned Kensin");
+                }
+                ensure!(matches!(args, [cast_arg::PREPARING, cast_arg::NORMAL, _, _, _, 2, cast_arg::CAST, cast_arg::CAST] | [cast_arg::CASTING]), "invalid Nen cast");
+                Ok(Casting::resolve_job(r, args)?.into())
+            }
+            _ => Ok(self.projectiles.resolve_cast(r, args, id)?.into()),
+        }
+    }
+
+    /// 只有实际离开施法状态才清除念气波的待发记录。
+    pub(in crate::jobs) fn leave_cast(&mut self, world: &mut ObjectWorld) -> Result<()> {
+        self.projectiles.nen.leave_cast(world)
+    }
+
     /// B134 先认领施法与雷龙，再按已装载的动作表进入。未认领时保留原请求。
     pub(in crate::jobs) fn onSetState_Fighter(
         &mut self,
@@ -296,23 +326,29 @@ impl Fighter {
         fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
         quality: usize,
+        prepared: Option<PreparedCast>,
     ) -> Result<bool> {
-        if request.state == CharacterState::Casting
-            || request.state.job::<FighterState>() == Some(FighterState::LightningDragon)
-        {
+        use super::{illusion, nen_aura};
+        if let Some(PreparedCast { cast, target }) = prepared {
             let entry = request.clone();
-            if self.suplex.holds.cannon_cast(r, &entry) {
-                self.suplex.holds.enter_cannon(r, entry, modifier, world)?;
-            } else if super::illusion::handles(r, &entry) {
-                self.illusions.enter(r, entry, modifier)?;
-            } else if super::nen_buff::handles(r, &entry) {
-                super::nen_buff::enter(r, entry, modifier)?;
-            } else if self.aura.handles(r, &entry) {
-                self.aura.enter(r, entry, modifier, world, quality)?;
-            } else {
-                self.projectiles
-                    .enter(r, entry, fx, modifier, world, quality)?;
+            match cast.skill {
+                GRAB_CANNON => self.suplex.holds.enter_cannon(r, entry, cast, modifier, world)?,
+                illusion::SKILL | illusion::EXPLOSION => {
+                    let cast = cast.apply(r, entry)?;
+                    self.illusions.enter(r, cast, modifier)?;
+                }
+                skill_id::LIGHT_ENCHANT_WEAPON | skill_id::ATTACK_SPEED_UP | skill_id::LIGHT_TOLERANCE_UP => {
+                    let cast = cast.apply(r, entry)?;
+                    super::nen_buff::enter(r, cast, target, modifier)?;
+                }
+                nen_aura::SPIRAL | nen_aura::GUARD => {
+                    let cast = cast.apply(r, entry)?;
+                    self.aura.enter(r, cast, modifier, world, quality)?;
+                }
+                _ => self.projectiles.enter(r, entry, Some(cast), fx, modifier, world, quality)?,
             }
+        } else if request.state.job::<FighterState>() == Some(FighterState::LightningDragon) {
+            self.projectiles.enter(r, request.clone(), None, fx, modifier, world, quality)?;
         } else if self.handles(request.state) {
             self.combo.bind_target(request, world);
             self.enter(r, request.clone(), modifier, fx, world, quality)?;
@@ -388,10 +424,20 @@ impl Fighter {
 
         Ok(GetState(&r.action).job::<FighterState>().is_some()
             || r.casting.is_some_and(|c| {
-                c.item_style == 0
+                c.item_style == CastingStyle::Normal
                     && matches!(
                         c.skill,
-                        8 | 12 | 13 | 15 | 16 | 30 | 31 | 36 | 40 | 42 | 55 | 69
+                        skill_id::KENSIN
+                            | skill_id::ENERGY_BALL_SKILL
+                            | skill_id::THROW_SAND_SKILL
+                            | skill_id::SAJAHU
+                            | skill_id::KIKOUKEN
+                            | skill_id::LIGHT_ENCHANT_WEAPON
+                            | skill_id::ATTACK_SPEED_UP
+                            | skill_id::LIGHT_TOLERANCE_UP
+                            | skill_id::SPIRAL
+                            | skill_id::GUARD | GRAB_CANNON
+                            | skill_id::EXPLOSION
                     )
             }))
     }

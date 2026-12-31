@@ -1,4 +1,10 @@
 //! 77977F、7798D3、756F20 与 75DA40。区分属性附加、单次攻击副本和临时保护。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::priest as skill_id;
+use crate::jobs::constants::priest::TECHNICAL_MASTERY;
+use crate::jobs::constants::priest::HOLY_COUNTER;
+use crate::jobs::constants::priest::DIVINE_CRUSH;
+
 use crate::global::animation::{GetCurrentAnimation, GetCustomAni, GetFrameStartTime};
 use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
 use crate::global::motion::GetOppositeDirection;
@@ -10,19 +16,19 @@ use crate::combat::{character_hit::DefenseHit, defense_response::DefenseResponse
 
 /// 7798D3 以 11 类追加移动速度，重算时替换而非累计。
 pub(in crate::jobs) fn technical(r: &mut CharacterRuntime, m: &mut SkillModifierChain) {
-    let Some(skill) = GetSkill(&r.skills, 14).filter(|s| s.level > 0) else {
-        r.common_skills.linked_changes.remove(&14);
+    let Some(skill) = GetSkill(&r.skills, TECHNICAL_MASTERY).filter(|s| s.level > 0) else {
+        r.common_skills.linked_changes.remove(&TECHNICAL_MASTERY);
         return;
     };
     let value = GetLevelData(skill, 0, skill.level, Some(m)) as f32;
-    let row = crate::global::status::CreateChangeStatus(11, false, value);
+    let row = crate::global::status::CreateChangeStatus(stat::MOVE_SPEED, false, value);
     // 779995 的 +50 是重新挂接，已有缓存也要从旧位置移到末尾。
-    r.common_skills.linked_changes.insert(14, vec![row]);
+    r.common_skills.linked_changes.insert(TECHNICAL_MASTERY, vec![row]);
 }
 
 /// 75BC00 先按实际动作槽匹配 DE3D04，再读主体已经过的动画时间。11 项包含祈祷和反击两项。
 fn quick_parry(r: &CharacterRuntime, v: &mut Values<'_>) -> Option<(i32, i32)> {
-    if v.level(42) <= 0 {
+    if v.level(skill_id::QUICK_PARRY) <= 0 {
         return None;
     }
     let current = GetCurrentAnimation(&r.resources.motions)?.0;
@@ -32,7 +38,7 @@ fn quick_parry(r: &CharacterRuntime, v: &mut Values<'_>) -> Option<(i32, i32)> {
             GetCustomAni(&r.resources.motions, slot)
                 == Some(current)
         })?;
-    Some((v.value(42, 0), v.value(42, index as i32 + 1)))
+    Some((v.value(skill_id::QUICK_PARRY, 0), v.value(skill_id::QUICK_PARRY, index as i32 + 1)))
 }
 
 impl Monk {
@@ -51,28 +57,28 @@ impl Monk {
             modifier: m,
         };
         let lucky = GetState(&r.action).job::<State>() == Some(State::LuckyStraight);
-        if !lucky && (install || self.skill == 30) {
+        if !lucky && (install || self.skill == skill_id::HOLY_COUNTER) {
             r.skill_effects.quick_parry = quick_parry(r, &mut v);
         }
         let slot = match (lucky, self.skill) {
             (true, _) => Some((0, 4, 0)),
-            (_, 57) => Some((1, 5, 1)),
-            (_, 33) => Some((2, 6, 2)),
-            (_, 75) => Some((3, 7 + self.hit as i32, 3 + self.hit as i32)),
+            (_, skill_id::DUCKING_BODY_BLOW) => Some((1, 5, 1)),
+            (_, skill_id::CHOPPING_HAMMER) => Some((2, 6, 2)),
+            (_, skill_id::HEAVENLY_COMBINATION) => Some((3, 7 + self.hit as i32, 3 + self.hit as i32)),
             _ => None,
         };
         let mut protect = false;
         let mut critical = None;
         if let Some((mastery, column, level)) = slot
-            && v.level(18) > 0
+            && v.level(skill_id::HARD_PUNCH_MASTERY) > 0
         {
             if install {
-                critical = Some(v.value(18, 6 + mastery) as f32 * 0.1);
+                critical = Some(v.value(skill_id::HARD_PUNCH_MASTERY, 6 + mastery) as f32 * 0.1);
             }
-            if v.learned(18, mastery) {
-                let start = GetFrameStartTime(body, v.data(18, column));
+            if v.learned(skill_id::HARD_PUNCH_MASTERY, mastery) {
+                let start = GetFrameStartTime(body, v.data(skill_id::HARD_PUNCH_MASTERY, column));
                 let duration = crate::numeric::truncate_i32(
-                    f64::from(v.value(18, level)) * 100. / f64::from(body.speed_percent),
+                    f64::from(v.value(skill_id::HARD_PUNCH_MASTERY, level)) * 100. / f64::from(body.speed_percent),
                 );
                 let elapsed = body.frame_start_ms.wrapping_add(body.frame_elapsed_ms());
                 protect = elapsed >= start && elapsed < start + duration;
@@ -81,11 +87,11 @@ impl Monk {
         if let Some(value) = critical {
             r.resources.motions.attack.critical_hit += value;
         }
-        if self.skill == 30 && self.phase == 1 {
-            protect = !self.manual || v.data(30, 3) == 1;
+        if self.skill == skill_id::HOLY_COUNTER && self.phase == SECOND {
+            protect = !self.manual || v.data(skill_id::HOLY_COUNTER, 3) == 1;
         }
-        if self.skill == 78 && self.phase == 0 {
-            protect = v.data(78, 10) == 1;
+        if self.skill == skill_id::MACHINE_GUN_JAB && self.phase == START {
+            protect = v.data(skill_id::MACHINE_GUN_JAB, 10) == 1;
         }
         if protect != self.armor {
             SetCustomDamageType(
@@ -101,8 +107,8 @@ impl Monk {
     /// 75DA40、757410 用同一击的方向与伤害资格启动反击。状态请求只由受击者控制端生成。
     pub(in crate::jobs) fn before_hit(&mut self, r: &mut CharacterRuntime, hit: DefenseHit<'_>) {
         self.counter = false;
-        if self.skill != 30
-            || self.phase != 0
+        if self.skill != skill_id::HOLY_COUNTER
+            || self.phase != START
             || hit.stuck
             || hit.direction != GetOppositeDirection(GetDirection(&r.resources))
             || !hit.attack.has_damage() && hit.attack.damage_reaction == 0
@@ -113,7 +119,7 @@ impl Monk {
         AddSetStatePacketActiveObject(
             &mut r.queue,
             GetState(&r.action),
-            vec![1, 0],
+            vec![SECOND, COUNTER_AUTO],
             1,
             r.controlling,
         );
@@ -125,8 +131,8 @@ impl Monk {
         m: &mut SkillModifierChain,
         base: &mut DefenseResponse,
     ) {
-        if self.counter && self.skill == 30 && self.phase == 0 && base.kind != 3 {
-            let s = &r.skills.skills[&30];
+        if self.counter && self.skill == skill_id::HOLY_COUNTER && self.phase == START && base.kind != 3 {
+            let s = &r.skills.skills[&HOLY_COUNTER];
             base.damage_percent =
                 base.damage_percent * (100 - GetLevelData(s, 1, s.level, Some(m))) / 100;
             base.kind = 2;
@@ -147,9 +153,9 @@ impl Monk {
         attack: &mut crate::attack::AttackInfo,
         z: i32,
     ) {
-        if self.skill == 76
+        if self.skill == skill_id::DIVINE_CRUSH
             && GetState(&r.action).job::<State>() == Some(State::DivineCrush)
-            && z <= GetIntData(&r.skills.skills[&76], 1, Some(&mut chain))
+            && z <= GetIntData(&r.skills.skills[&DIVINE_CRUSH], 1, Some(&mut chain))
         {
             SetCurrentAttackBonusRate(attack, self.crush_bonus);
         }

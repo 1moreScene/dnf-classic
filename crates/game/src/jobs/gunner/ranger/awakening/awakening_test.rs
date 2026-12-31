@@ -94,7 +94,7 @@ fn gunner_ranger_awakening_peer() -> Result<()> {
                         let id = packet.identity;
                         q.receive_passive(packet)?;
                         let n = match q.gunner_actions.desperado.as_ref().unwrap().stage {
-                            Stage::Walk(n) => n,
+                            Stage::Walk(n) => n as usize,
                             Stage::Aerial => 2,
                             s => panic!("unexpected 15 in {s:?}"),
                         };
@@ -191,7 +191,7 @@ fn gunner_ranger_awakening_columns() -> Result<()> {
         true,
         0,
     )?;
-    let gun = p.gunner.as_ref().unwrap();
+    let gun = p.profession.gunner().unwrap();
     let o = &mut p.objects.instances[0];
     for (skill, col) in [
         (None, 1),
@@ -262,6 +262,8 @@ fn gunner_ranger_awakening_columns() -> Result<()> {
         .data
         .level_info[7][0] = 0;
     let contact = CollisionBox::from_bounds([1, 2, 3, 4, 5, 6]);
+    // 已发射的致死弹不依赖主动觉醒的动作实例。
+    p.gunner_actions.desperado = None;
     let count = p.objects.effects.len();
     assert!(p.sudden_death_contact(Some(0), [2, 3], [200, 100, 0], 1, false, 42, contact)?);
     assert_eq!(p.objects.effects.len(), count + 1);
@@ -356,7 +358,7 @@ fn gunner_ranger_awakening_learning_and_pvp() -> Result<()> {
                     true,
                     0,
                 )?;
-                let gun = p.gunner.as_ref().unwrap();
+                let gun = p.profession.gunner().unwrap();
                 let o = &mut p.objects.instances[0];
                 let before = o.attack.as_ref().unwrap().damage_bonus;
                 gun.install_shot(

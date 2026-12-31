@@ -1,4 +1,5 @@
 //! 空斩打。潜龙先在驱魔输入处采样，普通分支沿用本职业末端的虎袭顺序。
+use crate::jobs::constants::priest as skill_id;
 use super::{PriestState, SMASHER, smasher};
 use crate::{
     character::{
@@ -22,8 +23,8 @@ pub(in crate::jobs) fn launch() -> Launch {
     Launch {
         preload: 0..0,
         state: CharacterState::for_job(PriestState::AntiairUpper),
-        skill: 1,
-        passive: 6,
+        skill: skill_id::ANTIAIR_UPPER,
+        passive: skill_id::CANCEL_ANTIAIR_UPPER,
         arguments: &[],
         motion: 1,
         attack: 2,

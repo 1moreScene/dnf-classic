@@ -1,4 +1,5 @@
 //! CNRebirthBase 的召唤表、计时、离场和派生技能。原下标和网络身份均保留至对象注销。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{IsEnd, ProcAnimation};
 use super::*;
 use crate::{
@@ -202,8 +203,8 @@ impl Monster {
             CNAuraChangeStatusMaster::owner(
                 p.values[i + 6],
                 vec![
-                    crate::global::status::CreateChangeStatus(3, true, p.values[i + 5] as f32),
-                    crate::global::status::CreateChangeStatus(2, true, p.values[i + 4] as f32),
+                    crate::global::status::CreateChangeStatus(stat::VITALITY, true, p.values[i + 5] as f32),
+                    crate::global::status::CreateChangeStatus(stat::SPIRIT, true, p.values[i + 4] as f32),
                 ],
             )
         });
@@ -354,8 +355,8 @@ impl Monster {
     /// 821C36、821F1E 加减同一移速倍率，保留装备和异常的独立贡献。
     fn rebirth_boost(&mut self, start: bool, now: i32) -> Result<()> {
         let amount = self.data.rebirth.as_ref().unwrap().values[2] as f32 * 0.001;
-        let rate = self.native_multipliers.get(&11).copied().unwrap_or(1.);
-        self.set_native_attribute_multiplier(11, rate + if start { amount } else { -amount });
+        let rate = self.native_multipliers.get(&stat::MOVE_SPEED).copied().unwrap_or(1.);
+        self.set_native_attribute_multiplier(stat::MOVE_SPEED, rate + if start { amount } else { -amount });
         self.rebirth.as_mut().unwrap().boost = start;
         if self.state == State::Moving
             && let Some(speed) = self.motion_speed(self.state)

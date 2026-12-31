@@ -45,7 +45,7 @@ impl Monster {
             && !attack
                 .active_status
                 .iter()
-                .any(|s| s.status != 18 && s.level > 0)
+                .any(|s| !s.is_empty() && s.level > 0)
         {
             return Ok(());
         }
@@ -122,7 +122,7 @@ impl Monster {
             install(ActiveStatus::Sleep, &Default::default())?;
         }
         for slot in slots {
-            if slot.status == 18 || slot.level <= 0 {
+            if slot.is_empty() || slot.level <= 0 {
                 continue;
             }
             let kind = ActiveStatus::from_id(slot.status)?;

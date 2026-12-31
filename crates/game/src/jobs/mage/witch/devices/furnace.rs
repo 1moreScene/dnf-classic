@@ -1,4 +1,5 @@
 //! 73E7DB → 696510 → 695890 → 697560 → 696FD0。石块和爆炸的直接创建者分别是炉体和石块。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetIntData, GetPower, GetSkill};
 use super::*;
@@ -118,12 +119,12 @@ impl Devices {
                 .find(|o| o.id == id)
                 .context("furnace missing")?
                 .network_identity();
-            self.notify(r.network_identity, 106, data);
-            self.notify(identity, 106, data);
+            self.notify(r.network_identity, skill_id::HEATING_FURNACE as u8, data);
+            self.notify(identity, skill_id::HEATING_FURNACE as u8, data);
             self.furnace_speed(r, w, &data, None)?;
             self.furnace_speed(r, w, &data, Some(id))?;
         }
-        let skill = &r.skills.skills[&106];
+        let skill = &r.skills.skills[&skill_id::HEATING_FURNACE];
         if !self.furnace.volley.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             return Ok(());
         }
@@ -163,7 +164,7 @@ impl Devices {
         seq: u8,
         jump: bool,
     ) -> Result<(i32, Vec<u8>)> {
-        let s = GetSkill(&r.skills, 106)
+        let s = GetSkill(&r.skills, skill_id::HEATING_FURNACE)
             .filter(|s| s.level > 0)
             .context("missing furnace")?;
         let (damage, size) = match index {
@@ -204,7 +205,7 @@ impl Devices {
                 .find(|o| o.id == id)
                 .context("missing furnace")?;
             let [lo, hi] = (level as u16).to_le_bytes();
-            self.notify(o.network_identity(), 106, [0, lo, hi, data[0], data[1]]);
+            self.notify(o.network_identity(), skill_id::HEATING_FURNACE as u8, [0, lo, hi, data[0], data[1]]);
             level = i32::from(level as u16);
             o.furnace_finish(r.resources.now_ms);
         }
@@ -333,7 +334,7 @@ impl Devices {
             }
             if grade == 0
                 && p.data[1..3]
-                    != (GetPower(&r.skills.skills[&106], 4, Some(m)) as u16).to_le_bytes()
+                    != (GetPower(&r.skills.skills[&skill_id::HEATING_FURNACE], 4, Some(m)) as u16).to_le_bytes()
             {
                 return Ok(false);
             }

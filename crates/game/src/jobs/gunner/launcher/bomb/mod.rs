@@ -1,4 +1,6 @@
 //! 723556 量子爆弹和 72260D FM-92 刺弹炮。预警、弹体和子弹各自保存网络身份。
+use crate::character::casting::args as cast_arg;
+use crate::character::state::CastingStyle;
 use crate::global::skill::GetSkillLevel;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCurrentAnimation;
@@ -19,8 +21,8 @@ use crate::{
 use dnf_protocol::peer::{ParticleMovement, WarningData};
 use dnf_pvf::particle::ParticleDocument;
 use std::ops::Range;
-pub(super) const STINGER: i32 = 75;
-const URANIUM: i32 = 45;
+pub(super) use crate::jobs::constants::gunner::STINGER;
+pub(crate) use crate::jobs::constants::gunner::URANIUM;
 type Packet = PassiveObjectPacket<ParticleMovement>;
 
 /// 683DAB…683F94 的分离参数由创建瞬间快照保存。接收席逐枚核对编号，不按本机按键产生子弹。
@@ -313,56 +315,48 @@ impl Heavy {
         Ok(AddSetStatePacketActiveObject(
             queue,
             CharacterState::Casting,
-            vec![0, 0, URANIUM, prepare, release, 1, 3, 3],
+            vec![cast_arg::PREPARING, cast_arg::NORMAL, URANIUM, prepare, release, 1, cast_arg::JUMP_ATTACK, cast_arg::JUMP_ATTACK],
             1,
             true,
         ))
     }
 
-    /// 4E8AED 首段含技能号，后续单参数必须与当前施法匹配。
-    pub(in crate::jobs) fn casts_uranium(
-        &self,
-        r: &CharacterRuntime,
-        e: &ActionEntryRequest,
-    ) -> bool {
-        self.bombs.is_some()
-            && e.state == CharacterState::Casting
-            && match e.arguments.as_slice() {
-                [0, 0, URANIUM, ..] => true,
-                [1] => r.casting.is_some_and(|c| c.skill == URANIUM),
-                _ => false,
-            }
+    /// 723556 量子爆弹只有已装入主体和炸弹资源时才能建立准星。
+    pub(in crate::jobs::gunner) fn validate_uranium(
+        &self, r: &CharacterRuntime, args: &[i32], m: &mut SkillModifierChain,
+    ) -> Result<()> {
+        ensure!(self.bombs.is_some(), "missing UraniumBomb");
+        let s = GetSkill(&r.skills, URANIUM)
+            .filter(|s| s.level > 0)
+            .context("unlearned UraniumBomb")?;
+        if args != [cast_arg::CASTING] {
+            ensure!(
+                args
+                    == [
+                        cast_arg::PREPARING,
+                        cast_arg::NORMAL,
+                        URANIUM,
+                        crate::global::skill::GetIntData(s, 2, Some(m)),
+                        crate::global::skill::GetIntData(s, 0, Some(m)),
+                        1,
+                        cast_arg::JUMP_ATTACK,
+                        cast_arg::JUMP_ATTACK
+                    ],
+                "invalid UraniumBomb preparation"
+            );
+        }
+        Ok(())
     }
 
     /// 717C2A…717EEF 本机建立准星，出手时取 APC 实际目标或准星当前坐标。
     pub(in crate::jobs) fn cast_uranium(
         &mut self,
         r: &mut CharacterRuntime,
-        e: ActionEntryRequest,
+        cast: Casting,
         m: &mut SkillModifierChain,
         w: &mut ObjectWorld,
     ) -> Result<()> {
         let bombs = self.bombs.as_mut().context("missing UraniumBomb")?;
-        let s = GetSkill(&r.skills, URANIUM)
-            .filter(|s| s.level > 0)
-            .context("unlearned UraniumBomb")?;
-        if e.arguments.first() == Some(&0) {
-            ensure!(
-                e.arguments
-                    == [
-                        0,
-                        0,
-                        URANIUM,
-                        crate::global::skill::GetIntData(s, 2, Some(m)),
-                        crate::global::skill::GetIntData(s, 0, Some(m)),
-                        1,
-                        3,
-                        3
-                    ],
-                "invalid UraniumBomb preparation"
-            );
-        }
-        let cast = Casting::enter_with_rate(r, e, 3, 1)?;
         let s = &r.skills.skills[&URANIUM];
         let [x, y, _] = r.position();
         let dx = GetIntData(s, 3, Some(m));
@@ -414,8 +408,8 @@ impl Heavy {
     ) -> Result<()> {
         let b = self.bombs.as_mut().context("missing Stinger")?;
         let draw = match entry.arguments.as_slice() {
-            [STINGER, 0] => true,
-            [STINGER, 1] if self.skill == STINGER && self.stage == Stage::Draw => false,
+            [STINGER, DRAW_WEAPON] => true,
+            [STINGER, ADVANCE_WEAPON] if self.skill == STINGER && self.stage == Stage::Draw => false,
             _ => anyhow::bail!("invalid Stinger phase"),
         };
         ensure!(
@@ -498,7 +492,7 @@ impl Heavy {
         }
         if IsMyControlObject(r) && t >= self.max_time {
             if self.stage == Stage::Draw {
-                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![STINGER, 1], 0, true);
+                AddSetStatePacketActiveObject(&mut r.queue, state(), vec![STINGER, ADVANCE_WEAPON], 0, true);
             } else {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
@@ -630,10 +624,10 @@ impl Heavy {
     pub(in crate::jobs) fn leave_uranium(
         &self,
         r: &mut CharacterRuntime,
-        request: &crate::character::StateRequest,
+        next: Option<&Casting>,
     ) {
-        if r.casting.is_some_and(|c| c.skill == URANIUM)
-            && (request.state != CharacterState::Casting || request.arguments.first() == Some(&0))
+        if r.casting.is_some_and(|c| c.item_style == CastingStyle::Normal && c.skill == URANIUM)
+            && next.is_none_or(|c| c.phase == CastingPhase::Preparing)
         {
             r.RemoveAimPointMark();
         }

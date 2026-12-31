@@ -1,4 +1,7 @@
 //! CNSpirit 829110…82A1D3：具体属性对应的四种创建载荷。接收者用技能表复算。
+use crate::character::active_status::ActiveStatus;
+use crate::jobs::constants::mage::{self as skill_id, SACRIFICE_SPIRIT};
+
 use crate::global::attack::{SetAddWeaponDamage, SetCurrentAttackBonusRate};
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetAttackBonusRate, GetLevelData, GetPower, GetSkill, GetSkillLevel};
@@ -22,37 +25,43 @@ fn payload(r: &CharacterRuntime, id: i32, m: &mut SkillModifierChain) -> Option<
     let s = GetSkill(&r.skills, id).filter(|s| s.level > 0)?;
     // 829F23 保存直接来源转成的角色。雷沃斯的 L1 和 L2…L5 共用它，
     // 829EE4 的 L0 索敌距离在构造预警前单独读取，仍不带所有者。
-    let use_caster = id == 54;
+    let use_caster = id == skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT;
     let bonus = GetAttackBonusRate(s, 1, if use_caster { Some(m) } else { None }) - 100;
     let mut level = |col| GetLevelData(s, col, s.level, if use_caster { Some(m) } else { None });
     let mut b = Vec::new();
     match id {
-        51 | 53 => {
+        skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE | skill_id::SACRIFICE_SPIRIT_ATTACK_DARK => {
             b.extend((level(0) as u16).to_le_bytes());
             b.extend((bonus as i16).to_le_bytes());
-            b.push(if id == 51 { 9 } else { 4 });
+            let kind = if id == skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE {
+                ActiveStatus::Burn
+            } else {
+                ActiveStatus::Curse
+            };
+            b.push(kind as u8);
         }
-        52 => b.extend(100u16.to_le_bytes()),
-        54 => b.push(0),
+        skill_id::SACRIFICE_SPIRIT_ATTACK_WATER => b.extend(100u16.to_le_bytes()),
+        skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT => b.push(0),
         _ => return None,
     }
     b.extend((level(2) as f32 * 0.1).to_le_bytes());
     b.extend((level(3) as f32).to_le_bytes());
-    if id == 54 {
+    if id == skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT {
         b.extend((level(4) as f32).to_le_bytes());
         b.extend((level(5) as f32).to_le_bytes());
     } else {
         b.extend(level(4).to_le_bytes());
-        if id != 52 {
+        if id != skill_id::SACRIFICE_SPIRIT_ATTACK_WATER {
             b.extend(level(5).to_le_bytes());
         }
-        if id == 51 {
+        if id == skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE {
             b.extend(level(6).to_le_bytes());
             b.push(level(7) as u8);
             b.push(level(8) as u8);
         }
     }
-    Some((if matches!(id, 51 | 53) { 0 } else { bonus }, b))
+    Some((if matches!(id, skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE
+        | skill_id::SACRIFICE_SPIRIT_ATTACK_DARK) { 0 } else { bonus }, b))
 }
 
 /// 5D9CA7、5D98F9：持续与宠物命中各用一对百分比和固定伤害列。
@@ -61,7 +70,7 @@ fn mark_attack(
     on_hit: bool,
     m: &mut SkillModifierChain,
 ) -> Option<(i32, i16)> {
-    let skill = GetSkill(&r.skills, 50).filter(|s| s.level > 0)?;
+    let skill = GetSkill(&r.skills, skill_id::TARGET_IT).filter(|s| s.level > 0)?;
     let col = i32::from(on_hit);
     let percent = GetAttackBonusRate(skill, 2 + col, Some(m));
     let (bonus, fixed) = crate::jobs::basic::skill_damage_parts(percent, GetPower(skill, 6 + col, Some(m))).ok()?;
@@ -76,7 +85,7 @@ impl PlayerCharacter {
         seat: u8,
         index: u16,
     ) -> Result<bool> {
-        let Some(mage) = &self.mage else {
+        let Some(mage) = self.profession.mage() else {
             return Ok(false);
         };
         mage.support.receive_sacrifice(
@@ -97,7 +106,7 @@ impl PlayerCharacter {
         right: bool,
         targets: &[[i32; 3]],
     ) -> Result<()> {
-        let Some(mage) = &self.mage else {
+        let Some(mage) = self.profession.mage() else {
             return Ok(());
         };
         mage.support.create_sacrifice(
@@ -183,7 +192,7 @@ impl Support {
         };
         let owner = r.network_identity;
         match id {
-            51 | 53 => Spells::stationary(
+            skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE | skill_id::SACRIFICE_SPIRIT_ATTACK_DARK => Spells::stationary(
                 t,
                 r,
                 world,
@@ -194,7 +203,7 @@ impl Support {
                 m,
                 None,
             )?,
-            52 => {
+            skill_id::SACRIFICE_SPIRIT_ATTACK_WATER => {
                 let s = &r.skills.skills[&id];
                 pos[2] = 0;
                 for rotation in (0..360).step_by(45) {
@@ -217,7 +226,7 @@ impl Support {
                     Spells::moving(t, r, world, doc.into(), p, m, false)?;
                 }
             }
-            54 => {
+            skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT => {
                 let w = self
                     .warning
                     .as_ref()
@@ -261,8 +270,7 @@ impl PlayerCharacter {
             return Ok(());
         };
         let Some(t) = self
-            .mage
-            .as_ref()
+            .profession.mage()
             .and_then(|m| m.support.templates.get(&i32::from(MARK_CONTACT)))
         else {
             return Ok(());
@@ -283,7 +291,7 @@ impl PlayerCharacter {
 
     /// 5D9BC6 先检查时钟，5D9BDB 再过滤受体控制权。旁观端也必须推进，以便下一帧接管。
     pub fn advance_mark_timer(&mut self, now: i32) {
-        if let Some(mark) = self.mage.as_mut().and_then(|m| m.support.mark.as_mut()) {
+        if let Some(mark) = self.profession.mage_mut().and_then(|m| m.support.mark.as_mut()) {
             mark.timer.isOnEvent(now);
         }
     }
@@ -296,7 +304,7 @@ impl PlayerCharacter {
         contact: Option<crate::collision::CollisionBox>,
         now: i32,
     ) -> Option<MarkContact> {
-        let Some(support) = self.mage.as_mut().map(|m| &mut m.support) else {
+        let Some(support) = self.profession.mage_mut().map(|m| &mut m.support) else {
             return None;
         };
         let Some(mark) = &mut support.mark else {
@@ -360,7 +368,7 @@ impl PlayerCharacter {
         &mut self,
         p: StationaryObjectPacket<25>,
     ) -> Result<Option<MarkContact>> {
-        let Some(mark) = self.mage.as_ref().and_then(|m| m.support.mark.as_ref()) else {
+        let Some(mark) = self.profession.mage().and_then(|m| m.support.mark.as_ref()) else {
             return Ok(None);
         };
         let data = crate::passive_object::CNTemporaryHitData::decode(&p.data[..18])?;
@@ -480,8 +488,8 @@ impl Support {
             return Ok(false);
         }
         let id = match p.index {
-            TARGET_IT_BALL => 50,
-            NAIAS_WAVE => 52,
+            TARGET_IT_BALL => skill_id::TARGET_IT,
+            NAIAS_WAVE => skill_id::SACRIFICE_SPIRIT_ATTACK_WATER,
             _ => return Ok(false),
         };
         let Some(t) = self.templates.get(&id) else {
@@ -491,7 +499,7 @@ impl Support {
             return Ok(false);
         };
         let mut doc = t.particle.as_deref().context("missing summon PTL")?.clone();
-        if id == 50 {
+        if id == skill_id::TARGET_IT {
             if p.parameter != 0 || !p.data.is_empty() {
                 return Ok(false);
             }
@@ -532,9 +540,9 @@ impl Support {
             return Ok(false);
         }
         let id = match (p.index, N) {
-            (FIRE_SACRIFICE, 27) => 51,
-            (DARK_SACRIFICE, 21) => 53,
-            (crate::jobs::mage::spells::WARNING, 41) => 54,
+            (FIRE_SACRIFICE, 27) => skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE,
+            (DARK_SACRIFICE, 21) => skill_id::SACRIFICE_SPIRIT_ATTACK_DARK,
+            (crate::jobs::mage::spells::WARNING, 41) => skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT,
             (MARK_CONTACT, 25) => i32::from(MARK_CONTACT),
             _ => return Ok(false),
         };
@@ -561,13 +569,13 @@ impl Support {
                 return Ok(false);
             }
         } else {
-            if GetSkillLevel(&r.skills, 49) <= 0 {
+            if GetSkillLevel(&r.skills, SACRIFICE_SPIRIT) <= 0 {
                 return Ok(false);
             }
             let Some((value, bytes)) = payload(r, id, m) else {
                 return Ok(false);
             };
-            if id == 54 {
+            if id == skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT {
                 let Some(w) = self.warning.as_ref() else {
                     return Ok(false);
                 };

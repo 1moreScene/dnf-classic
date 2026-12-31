@@ -21,7 +21,7 @@ use crate::{
 use anyhow::{Result, ensure};
 use dnf_pvf::Archive;
 
-pub(in crate::jobs::fighter) const SKILL: i32 = 46;
+pub(in crate::jobs::fighter) use crate::jobs::constants::fighter::SINGLE_KICK as SKILL;
 pub(in crate::jobs::fighter) const EFFECTS: &[&str] =
     &["character/fighter/effect/animation/singlekick.ani"];
 

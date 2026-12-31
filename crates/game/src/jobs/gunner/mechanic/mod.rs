@@ -17,7 +17,7 @@ pub(crate) fn is_robot(index: i32) -> bool {
     matches!(index,60002..=60004|60013..=60018|60025|60041)
 }
 
-pub(super) const ROBOTICS: i32 = 46;
+pub(super) use crate::jobs::constants::gunner::ROBOTICS;
 
 impl PlayerCharacter {
     /// 6736E0 只读取仍在持续的机械改良，返回力量、智力以便同队比较。

@@ -1,4 +1,5 @@
 //! 龙人之塔。原生行动与 MOB 攻击槽分开，状态及物件由控制端发布。
+use crate::character::damage::FallKind;
 use crate::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd, ProcAnimation};
 use crate::global::attack::GetAttackType;
 use crate::global::object::{GetZPos, IsBoss, IsMyControlObject};
@@ -832,7 +833,7 @@ impl Monster {
         {
             return Ok(false);
         }
-        self.enter_reaction(State::Damage, vec![4, 0, 1, 200, 200], now)?;
+        self.enter_reaction(State::Damage, FallKind::Power.impact(200, 200), now)?;
         Ok(true)
     }
     /// 8017D0 直接安装 ETC 0 和第二份攻击资料，不改变状态八的攻击下标。

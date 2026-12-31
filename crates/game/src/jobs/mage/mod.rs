@@ -1,4 +1,6 @@
 //! 魔法师的构造参数、职业状态与初始技能。
+use crate::jobs::constants::mage::{self as skill_id, ENABLE_FINISH_ATTACK};
+
 use crate::global::object::GetState;
 use crate::character::runtime::CharacterRuntime;
 use crate::global::skill::GetSkillLevel;
@@ -8,62 +10,38 @@ use super::{
 };
 use crate::character::state::{CharacterState, JobState};
 use anyhow::Result;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MageState {
-    UpperSwing,
-    Tumble,
-    Thrust,
-    Swing,
-    HandStrike,
-    PokeThrow,
-    RandomPierceStrike,
-    ChasersExplosion,
-    DragonSpear,
-    CasillasSword,
-    ChangeBellatrix,
-    ReturnBellatrix,
-    BellatrixUpper,
-    BellatrixSwing,
-    BlackMantle,
-    TransformFlapper,
-    BroomSpin,
-    WarpOnDamage,
-    AntiGravityStarter,
-    MegaDrill,
-    FluoreColliderCast,
-    FluoreCollider,
-    HeatingFurnaceCast,
-    HeatingFurnace,
-    FusionCraft,
-}
+
 // 743170 仅给已确认的动作分配原始状态号，38 仍为空位。
-super::basic::job_state!(MageState,
-    Tumble, 20,
-    WarpOnDamage, 21,
-    Thrust, 22,
-    UpperSwing, 23,
-    Swing, 24,
-    HandStrike, 25,
-    PokeThrow, 26,
-    RandomPierceStrike, 27,
-    ChasersExplosion, 28,
-    DragonSpear, 29,
-    CasillasSword, 30,
-    ChangeBellatrix, 31,
-    ReturnBellatrix, 32,
-    BellatrixUpper, 33,
-    BellatrixSwing, 34,
-    BlackMantle, 35,
-    TransformFlapper, 36,
-    BroomSpin, 37,
-    AntiGravityStarter, 39,
-    MegaDrill, 40,
-    FluoreColliderCast, 41,
-    FluoreCollider, 42,
-    HeatingFurnaceCast, 43,
-    HeatingFurnace, 44,
-    FusionCraft, 45
-);
+super::basic::job_state! {
+    pub enum MageState {
+        Tumble = 20,
+        WarpOnDamage = 21,
+        Thrust = 22,
+        UpperSwing = 23,
+        Swing = 24,
+        HandStrike = 25,
+        PokeThrow = 26,
+        RandomPierceStrike = 27,
+        ChasersExplosion = 28,
+        DragonSpear = 29,
+        CasillasSword = 30,
+        ChangeBellatrix = 31,
+        ReturnBellatrix = 32,
+        BellatrixUpper = 33,
+        BellatrixSwing = 34,
+        BlackMantle = 35,
+        TransformFlapper = 36,
+        BroomSpin = 37,
+        AntiGravityStarter = 39,
+        MegaDrill = 40,
+        FluoreColliderCast = 41,
+        FluoreCollider = 42,
+        HeatingFurnaceCast = 43,
+        HeatingFurnace = 44,
+        FusionCraft = 45,
+    }
+}
+
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -136,15 +114,57 @@ pub(super) mod warp;
 #[cfg(test)]
 #[path = "mage_test.rs"]
 mod tests;
-pub(super) const MAGIC_MISSILE: i32 = 11;
+pub(super) use crate::jobs::constants::mage::MAGIC_MISSILE;
 
 /// DDBDB8 以技能号索引，元素点燃和蓄力动画读取同一张表。原组 4 不点亮标记。
 fn element_group(skill: i32) -> Option<usize> {
     match skill {
-        6 | 15 | 21 | 27 | 42 | 43 | 51 | 57 | 61 | 93 | 101 | 106 => Some(0),
-        7 | 16 | 22 | 28 | 52 | 56 | 59 | 62 | 89 | 99 | 104 => Some(1),
-        8 | 18 | 23 | 26 | 53 | 58 | 63 | 90 | 92 | 95 | 103 => Some(2),
-        9 | 11 | 17 | 24 | 31 | 41 | 54 | 55 | 64 | 98 | 100 | 105 => Some(3),
+        skill_id::CHASER_FIRE
+        | skill_id::LAUNCH_JOL
+        | skill_id::SUMMON_SPIRIT_FIRE
+        | skill_id::HALLOWEEN_BUSTER
+        | skill_id::LAUNCH_JOL_ON_JUMP
+        | skill_id::PROVOCATION_DOLL
+        | skill_id::SACRIFICE_SPIRIT_ATTACK_FIRE
+        | skill_id::FLAME_STRIKE
+        | skill_id::FIRE_MASTERY
+        | skill_id::IMPROVED_SHURURU
+        | skill_id::LAVA_POTION
+        | skill_id::HEATING_FURNACE => Some(0),
+        skill_id::CHASER_WATER
+        | skill_id::LAUNCH_FROST_HEAD_SKILL
+        | skill_id::SUMMON_SPIRIT_WATER
+        | skill_id::DISPEL
+        | skill_id::SACRIFICE_SPIRIT_ATTACK_WATER
+        | skill_id::WALL_OF_ICE
+        | skill_id::ICE_FIELD
+        | skill_id::WATER_MASTERY
+        | skill_id::CHILLING_POWDER
+        | skill_id::ACID_CLOUD_SKILL
+        | skill_id::MEGA_DRILL => Some(1),
+        skill_id::CHASER_DARK
+        | skill_id::LAUNCH_BLACK_CAT_SKILL
+        | skill_id::SUMMON_SPIRIT_DARK
+        | skill_id::VOID_SKILL
+        | skill_id::SACRIFICE_SPIRIT_ATTACK_DARK
+        | skill_id::BLACK_HOLE
+        | skill_id::DARK_MASTERY
+        | skill_id::DEATH_POWDER
+        | skill_id::BLACK_MANTLE
+        | skill_id::TRANSFORM_FLAPPER
+        | skill_id::ANTI_GRAVITY_STARTER => Some(2),
+        skill_id::CHASER_LIGHT
+        | skill_id::MAGIC_MISSILE
+        | skill_id::LAUNCH_FLUORESCENT
+        | skill_id::SUMMON_SPIRIT_LIGHT
+        | skill_id::SUN_BURST
+        | skill_id::MP_REGEN_RATE_UP
+        | skill_id::SACRIFICE_SPIRIT_ATTACK_LIGHT
+        | skill_id::THUNDER_STRIKE
+        | skill_id::LIGHT_MASTERY
+        | skill_id::BROOM_SPIN
+        | skill_id::ENHANCED_MAGIC_MISSILE
+        | skill_id::FLUORE_COLLIDER => Some(3),
         _ => None,
     }
 }
@@ -165,7 +185,16 @@ pub fn moving_spell_object(index: u16) -> bool {
     ) || awakening::ELEMENTAL_SHOWER.contains(&index)
 }
 // 72CDA0 按技能逐项查询取消被动，龙牙命中后另有独立的三项开放。
-initial_job!(CNMage, MageState, [MAGIC_MISSILE, 32], [14, 33], [65, 70], [4, 71], [13, 72], [92, 94], [95, 96], native::availability);
+initial_job!(CNMage, MageState,
+    [MAGIC_MISSILE, skill_id::CANCEL_MAGIC_MISSILE],
+    [skill_id::HAND_STRIKE, skill_id::CANCEL_HAND_STRIKE],
+    [skill_id::POKE_THROW, skill_id::CANCEL_POKE_THROW],
+    [skill_id::THRUST_SKILL, skill_id::CANCEL_THRUST],
+    [skill_id::SWING, skill_id::CANCEL_SWING],
+    [skill_id::BLACK_MANTLE, skill_id::CANCEL_BLACK_MANTLE],
+    [skill_id::TRANSFORM_FLAPPER, skill_id::CANCEL_TRANSFORM_FLAPPER],
+    native::availability
+);
 #[path = "common/upper_swing/mod.rs"]
 mod upper_swing;
 pub(super) use upper_swing::{UpperSwing, launch, onSetState_UpperSwing, process_ground};
@@ -174,7 +203,7 @@ mod tumble;
 
 /// 原 +670 查询技能 1 的已学等级，普攻和冲刺攻击共用。初始 CHR 未学习。
 pub(super) fn finish_attack_enabled(r: &CharacterRuntime) -> bool {
-    GetSkillLevel(&r.skills, 1) > 0
+    GetSkillLevel(&r.skills, ENABLE_FINISH_ATTACK) > 0
 }
 
 /// 7495A8..749622、731547..731585，普通形态按本次状态参数重选位移，避免沿用第二击的参数。
@@ -235,7 +264,7 @@ pub(crate) use objects::apc_parent_only;
 /// 圆舞棍只有已确认的第二段携带被抓取者组合身份，不借用其它职业同号状态的参数。
 pub(super) fn peer_grab_request(action: CharacterState, args: &[i32]) -> Option<[u16; 2]> {
     match (action.job::<MageState>(), args) {
-        (Some(MageState::PokeThrow), &[1, key]) => {
+        (Some(MageState::PokeThrow), &[battle_mage::poke::CONFIRM_GRAB, key]) => {
             Some(crate::character::grab::Grab::target_identity(key))
         }
         _ => None,

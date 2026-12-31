@@ -1,4 +1,6 @@
 //! 740822、74E681 的魔法星弹。施法状态和被动对象各有自己的时钟。
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::mage as skill_id;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
@@ -47,7 +49,7 @@ impl MissileColumns {
             percent: [0, 1].map(|i| GetAttackBonusRate(skill, i, Some(modifier))),
             fixed: [4, 5].map(|i| GetPower(skill, i, Some(modifier))),
             piercing: [4, 5].map(|i| GetIntData(skill, i, Some(modifier))),
-            size: GetSkill(&r.skills, 86)
+            size: GetSkill(&r.skills, skill_id::FRIENDLY_FLUORESCENT)
                 .filter(|s| s.level > 0)
                 .map(|s| GetLevelData(s, 8, s.level, Some(modifier)) as u16),
         }
@@ -152,7 +154,7 @@ impl MagicMissile {
     /// 只有准备中的星弹或在场投射物需要敌方快照，快照仍在公共战斗时点读取。
     pub(in crate::jobs) fn needs_targets(r: &CharacterRuntime, world: &ObjectWorld) -> bool {
         r.casting.is_some_and(|c| {
-            c.item_style == 0 && c.skill == MAGIC_MISSILE && c.phase == CastingPhase::Preparing
+            c.item_style == CastingStyle::Normal && c.skill == MAGIC_MISSILE && c.phase == CastingPhase::Preparing
         }) || world.has_mage_projectile()
     }
     /// 物件推进后、来源参数安装前，只有控制席初始化尚未瞄准的投射物。

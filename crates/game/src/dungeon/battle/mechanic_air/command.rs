@@ -2,6 +2,11 @@
 use super::*;
 use dnf_protocol::peer::SetStatePacket;
 
+// 05 的同号状态按机械类别分派，风暴的警告与僚机登场独立。
+const TEMPESTER_WARNING: u8 = FIRST_CUSTOM_STATE;
+const TEMPESTER_DASH: u8 = 18;
+const DROP_HEAL: u8 = 19;
+
 pub(super) struct Strike {
     origin: [i32; 3],
     target: [i32; 3],
@@ -29,7 +34,7 @@ impl Strike {
             start: now,
             travel,
             delay: 0,
-            state: 18,
+            state: TEMPESTER_DASH,
         })
     }
     /// 7CEE24 取 4A6CE0 平面距离，读取 gunner.sd 后再除移动能力值。第四项只加到到达时刻。
@@ -51,7 +56,7 @@ impl Strike {
             start: now,
             travel,
             delay,
-            state: 20,
+            state: sparrow::STRIKE,
         })
     }
     /// 7D1BA5 和 7CF43D 只在飞行时间结束后交给 15h 发布者。
@@ -150,7 +155,7 @@ impl Monster {
 
     /// 7D1C41、7CF10D 的状态由对象自身发送，拦截机只在控制端抽取散布。
     fn start_air_strike(&mut self, strike: Strike, now: i32) -> Result<()> {
-        if strike.state == 18 {
+        if strike.state == TEMPESTER_DASH {
             self.tempester_rush(now)?;
             if let Body::Tempester { rush, .. } = &mut self.air_machine.as_mut().unwrap().body {
                 rush.phase = Phase::Dash;
@@ -173,7 +178,7 @@ impl Monster {
             return Some(SetStatePacket {
                 network_id,
                 object_id,
-                state: 17,
+                state: TEMPESTER_WARNING,
                 arguments: vec![],
             });
         }
@@ -188,7 +193,7 @@ impl Monster {
             return Some(SetStatePacket {
                 network_id,
                 object_id,
-                state: 19,
+                state: DROP_HEAL,
                 arguments: vec![],
             });
         }
@@ -199,7 +204,7 @@ impl Monster {
         }
         let s = m.strike.as_ref()?;
         let [network_id, object_id] = self.identity();
-        let arguments = if s.state == 20 {
+        let arguments = if s.state == sparrow::STRIKE {
             vec![s.target[0], s.target[1], s.target[2], s.delay]
         } else {
             vec![]
@@ -221,7 +226,7 @@ impl Monster {
         let Some(machine) = self.air_machine.as_deref() else {
             return Ok(None);
         };
-        if matches!(&machine.body, Body::Sparrow { .. }) && (17..=19).contains(&p.state) {
+        if matches!(&machine.body, Body::Sparrow { .. }) && (sparrow::APPEAR..=sparrow::CIRCLE).contains(&p.state) {
             if self.hp <= 0 || machine.strike.is_some() || machine.child.is_some() {
                 return Ok(Some(false));
             }
@@ -237,7 +242,7 @@ impl Monster {
                     extra: super::drop::Extra::Heal { casting: false, .. },
                     ..
                 },
-                19,
+                DROP_HEAL,
                 [],
             ) if self.hp > 0 => {
                 self.set_extra(4, now, &mut vec![])?;
@@ -250,8 +255,8 @@ impl Monster {
                 }
                 return Ok(Some(true));
             }
-            (Body::Dropped { .. }, 19, _) => return Ok(Some(false)),
-            (Body::Sparrow { speed, .. }, 20, &[x, y, z, delay])
+            (Body::Dropped { .. }, DROP_HEAL, _) => return Ok(Some(false)),
+            (Body::Sparrow { speed, .. }, sparrow::STRIKE, &[x, y, z, delay])
                 if (-15..map.columns() as i32 * 16 + 15).contains(&x)
                     && (-10..map.rows() as i32 * 12 + 10).contains(&y)
                     && (0..=i32::from(i16::MAX)).contains(&z)
@@ -268,16 +273,16 @@ impl Monster {
                     delay,
                 )?
             }
-            (Body::Sparrow { .. }, 20, _) => return Ok(Some(false)),
-            (Body::Tempester { rush, .. }, 17 | 18, [])
+            (Body::Sparrow { .. }, sparrow::STRIKE, _) => return Ok(Some(false)),
+            (Body::Tempester { rush, .. }, TEMPESTER_WARNING | TEMPESTER_DASH, [])
                 if self.hp > 0 && machine.child.is_none() =>
             {
                 let next = match (rush.phase, p.state) {
-                    (Phase::Active, 17) => {
+                    (Phase::Active, TEMPESTER_WARNING) => {
                         self.tempester_warning(now)?;
                         Phase::Warning(now)
                     }
-                    (Phase::Active | Phase::Warning(_), 18) => {
+                    (Phase::Active | Phase::Warning(_), TEMPESTER_DASH) => {
                         self.tempester_rush(now)?;
                         Phase::Dash
                     }
@@ -288,7 +293,7 @@ impl Monster {
                 }
                 return Ok(Some(true));
             }
-            (Body::Tempester { .. }, 17 | 18, _) => return Ok(Some(false)),
+            (Body::Tempester { .. }, TEMPESTER_WARNING | TEMPESTER_DASH, _) => return Ok(Some(false)),
             _ => return Ok(None),
         };
         self.start_air_strike(strike, now)?;

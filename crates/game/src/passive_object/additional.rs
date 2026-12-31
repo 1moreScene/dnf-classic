@@ -1,4 +1,5 @@
 //! 94500B 将 15 的附加字节交给构造类。宽度、符号和可选尾部由各类读取函数决定。
+use crate::character::active_status::ActiveStatus;
 use crate::global::attack::{GetCurrentAttackBonusRate, SetCurrentAttackPower};
 use super::*;
 use crate::attack::AttackActiveStatus;
@@ -99,7 +100,7 @@ impl Parameters {
                 let probability=f32::from_bits(r.u32()?);
                 ensure!(probability.is_finite(),"invalid BlockBusterSub probability");
                 p.status=Some(AttackActiveStatus{
-                    status:crate::character::active_status::ActiveStatus::Stun as i32,
+                    status:ActiveStatus::Stun as i32,
                     probability,level:r.u32()? as i32,duration:r.u32()? as i32,parameters:vec![],
                 });
             }
@@ -183,7 +184,7 @@ impl Parameters {
                 let probability=f32::from_bits(r.u32()?);
                 ensure!(probability.is_finite(), "invalid bleeding probability");
                 p.status=Some(AttackActiveStatus{
-                    status:crate::character::active_status::ActiveStatus::Bleeding as i32,
+                    status:ActiveStatus::Bleeding as i32,
                     probability,level:i32::from(r.u16()?),duration:r.u32()? as i32,
                     parameters:vec![r.u32()? as i32],
                 });
@@ -195,7 +196,7 @@ impl Parameters {
                 let probability = f32::from_bits(r.u32()?);
                 ensure!(probability.is_finite(), "invalid guard wave probability");
                 p.status = Some(AttackActiveStatus {
-                    status: 3,
+                    status: ActiveStatus::Stun as i32,
                     probability,
                     level: i32::from(r.u16()?),
                     duration: r.u32()? as i32,
@@ -228,7 +229,7 @@ impl Parameters {
     /// 6B8C7C…6B9004 直接覆盖第一个状态槽。18 保留原值并跳过八字节。
     fn explosion_tail(&mut self, r: &mut dnf_protocol::Reader<'_>,short:bool) -> Result<()> {
         let status = i32::from(r.u8()?);
-        if status == 18 {
+        if status == dnf_pvf::active_status::NONE {
             r.take(8)?;
         } else {
             let probability = f32::from_bits(r.u32()?);
@@ -238,7 +239,7 @@ impl Parameters {
                 "invalid explosion status"
             );
             let duration = r.u32()? as i32;
-            let parameters = if status == 9 {
+            let parameters = if status == ActiveStatus::Burn as i32 {
                 vec![
                     r.u32()? as i32,
                     r.u32()? as i32,
@@ -248,7 +249,7 @@ impl Parameters {
                 ]
             } else {
                 // 6B8EA8 的四次写入后继续落入 6B8F8B，43A310 清空向量再写下一项。
-                if status == 4 && !short {
+                if status == ActiveStatus::Curse as i32 && !short {
                     r.u32()?;
                 }
                 vec![r.u32()? as i32]
@@ -465,14 +466,14 @@ impl PassiveObject {
                 .damage_bonus = bonus;
         }
         if let Some(status) = p.status.take() {
-            let slots = &mut self.attack.get_or_insert_with(Default::default).active_status;
+            let attack = self.attack.get_or_insert_with(Default::default);
             // 603BE0、67D2C0 在三个槽里取首个空位，已满时不覆盖前面的异常。
             if matches!(self.definition.class, Class::CNVeiledCut | Class::CNNapalmBomb(_)) {
-                if let Some(slot) = slots.iter_mut().find(|s| s.status == 18) {
+                if let Some(slot) = attack.first_empty_status() {
                     *slot = status;
                 }
             } else {
-                slots[0] = status;
+                attack.active_status[0] = status;
             }
         }
         if let Some(delta) = p.stuck {

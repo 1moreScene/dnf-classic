@@ -24,6 +24,6 @@ fn noirpera_fighter_empty_items_common_projection()->Result<()> {
 impl QuickItems {
     /// 核对 APC 表中确实含有投掷动作。
     pub(super) fn throws(&self) -> bool {
-        self.slots.iter().flatten().any(|s| s.projectile.as_ref().is_some_and(|o| o.style != 0))
+        self.slots.iter().flatten().any(|s| s.projectile.as_ref().is_some_and(|o| CastingStyle::from_native(o.style) != CastingStyle::Normal))
     }
 }

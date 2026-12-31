@@ -1,4 +1,5 @@
 //! CNThiefHakudo 的反击、变身及受击恢复。保留各自时钟，换动作不撤回已经发出的召唤。
+use dnf_pvf::equipment::change_status as stat;
 use super::*;
 use crate::{
     attack::AttackActiveStatus,
@@ -116,7 +117,7 @@ impl Monster {
                 // 879895 与 82382B 的虚表一致，3000 在这里是光环半径。
                 s.aura = Some(CNAuraChangeStatusMaster::owner(
                     3000,
-                    [11, 10]
+                    [stat::MOVE_SPEED, stat::ATTACK_SPEED]
                         .into_iter()
                         .zip(p.speed)
                         .map(|(kind, value)| crate::global::status::CreateChangeStatus(

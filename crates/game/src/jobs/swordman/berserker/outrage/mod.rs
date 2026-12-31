@@ -1,4 +1,9 @@
 //! 7906A2、797AF0、78969A。崩山裂地斩准备、跳斩与落地物件。
+
+pub(super) const LEAP: i32 = 0;
+pub(super) const SMASH: i32 = 1;
+
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::GetFrameStartTime;
 use crate::global::attack::SetCurrentAttackBonusRate;
@@ -46,7 +51,7 @@ impl OutRage {
 
 /// 790711 崩山裂地斩的起手与快捷栏使用同一份修正后等级列。
 pub(super) fn cost(v: &mut Values<'_>) -> i32 {
-    v.level(81, 3)
+    v.level(skill_id::OUTRAGE_BREAK, 3)
 }
 
 impl Techniques {
@@ -58,7 +63,7 @@ impl Techniques {
         modifier: &mut SkillModifierChain,
         req: &StateRequest,
     ) -> Result<()> {
-        let &[phase @ 0..=1] = req.arguments.as_slice() else {
+        let &[phase @ (LEAP | SMASH)] = req.arguments.as_slice() else {
             anyhow::bail!("invalid outrage phase")
         };
         let mut v = Values {
@@ -66,13 +71,13 @@ impl Techniques {
             modifier,
         };
         ensure!(
-            self.loaded.contains(&81) && v.rank(81) > 0 && !r.hp.dead,
+            self.loaded.contains(&skill_id::OUTRAGE_BREAK) && v.rank(skill_id::OUTRAGE_BREAK) > 0 && !r.hp.dead,
             "unavailable outrage"
         );
         let cost = cost(&mut v);
-        let bonus = v.percent(81, 0) - 100;
-        if phase == 0 {
-            ensure!(r.common_skills.active(76), "outrage requires frenzy");
+        let bonus = v.percent(skill_id::OUTRAGE_BREAK, 0) - 100;
+        if phase == LEAP {
+            ensure!(r.common_skills.active(skill_id::FRENZY), "outrage requires frenzy");
             if IsMyControlObject(r) {
                 ensure!(r.hp.value > cost, "insufficient outrage hp");
                 r.request_hp(r.hp.value - cost, true)?;
@@ -81,16 +86,16 @@ impl Techniques {
             r.resources.play("OUTRAGE_READY");
         } else {
             ensure!(
-                r.action.state == req.state && self.phase == 0,
+                r.action.state == req.state && self.phase == LEAP,
                 "outrage without preparation"
             );
             self.outrage = OutRage {
                 start: GetXPos(r),
-                distance: v.fixed(81, 0),
-                height: v.fixed(81, 1),
-                floor: v.damage(81, 1),
-                lava: v.damage(81, 2),
-                count: v.fixed(81, 3).try_into()?,
+                distance: v.fixed(skill_id::OUTRAGE_BREAK, 0),
+                height: v.fixed(skill_id::OUTRAGE_BREAK, 1),
+                floor: v.damage(skill_id::OUTRAGE_BREAK, 1),
+                lava: v.damage(skill_id::OUTRAGE_BREAK, 2),
+                count: v.fixed(skill_id::OUTRAGE_BREAK, 3).try_into()?,
                 ..Default::default()
             };
         }
@@ -98,14 +103,14 @@ impl Techniques {
         basic::begin_extra(
             r,
             66 + phase as usize,
-            (phase == 1).then_some(self.attacks[&57]),
+            (phase == SMASH).then_some(self.attacks[&57]),
         )?;
-        r.action.current_attack_skill = 81;
+        r.action.current_attack_skill = skill_id::OUTRAGE_BREAK;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         basic::directions(r, [Direction::Stopped; 2])?;
         r.movement
             .SetStaticSpeedInfo([RateSource::Attack as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-        if phase == 1 {
+        if phase == SMASH {
             SetCurrentAttackBonusRate(&mut r.resources.motions.attack, bonus);
         }
         basic::finish_motion(r, ActionEntryRequest::from(req))?;
@@ -131,7 +136,7 @@ impl Techniques {
         objects: &[PassiveObjectCollision],
     ) -> Result<()> {
         if GetState(&r.action).job::<State>() == Some(State::OutRageBreak)
-            && self.phase == 1
+            && self.phase == SMASH
             && !self.outrage.landed
         {
             let m = r
@@ -290,7 +295,7 @@ impl Techniques {
             let p = StationaryObjectPacket::<5>::decode_body(body)?;
             if h.parent.is_some()
                 || GetState(&r.action).job::<State>() != Some(State::OutRageBreak)
-                || self.phase != 1
+                || self.phase != SMASH
                 || p.parameter != h.floor
                 || p.data != h.data()
             {

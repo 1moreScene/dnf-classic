@@ -1,4 +1,5 @@
 //! 655A60、64F290、6555A0 和 655710 的创建参数。直击目标不再参加周围判交。
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
@@ -73,7 +74,7 @@ impl Holds {
                 excluded: vec![Grab::target_identity(c.target as i32)],
             });
         }
-        if index == BODY_OBJECT && t.skill == THROW && t.phase == 1 {
+        if index == BODY_OBJECT && t.skill == THROW && t.phase == THROW_RELEASE {
             // 6DE1AB…6DE668 的字段依次为身体、反弹、墙、地、重量修正、百分比与衰减。
             let target = t.selected?;
             let s = GetSkill(&r.skills, THROW)?;
@@ -118,27 +119,27 @@ impl Holds {
             });
         }
         let (id, col, range, offset, target) = match (index, t.skill, t.phase) {
-            (21017, TYPHOON, 0 | 1) => return self.storm_packet(r, m, t.selected?, t.category),
-            (21003, THROW, 1) => (THROW, 2, None, [0; 3], Some(self.thrown?)),
-            (21008, SPIRE, 0) => (SPIRE, 1, None, [0; 3], t.target),
-            (21016, LEG, 0 | 1) => (
+            (21017, TYPHOON, TYPHOON_MOVE | TYPHOON_FIXED) => return self.storm_packet(r, m, t.selected?, t.category),
+            (21003, THROW, THROW_RELEASE) => (THROW, 2, None, [0; 3], Some(self.thrown?)),
+            (21008, SPIRE, SPIRE_JUMP) => (SPIRE, 1, None, [0; 3], t.target),
+            (21016, LEG, LEG_HOLD | LEG_FREE) => (
                 LEG,
                 1,
                 None,
-                [if t.phase == 0 { -28 } else { 34 }, 0, 0],
+                [if t.phase == LEG_HOLD { -28 } else { 34 }, 0, 0],
                 t.selected,
             ),
-            (21033, ELBOW, 2) => (ELBOW, 1, Some(2), [92, 1, 60], t.selected),
-            (21039, CYCLONE, 1) => (CYCLONE, 1, Some(6), [0; 3], t.target),
-            (21040, CYCLONE, 2) => (
+            (21033, ELBOW, ELBOW_STRIKE) => (ELBOW, 1, Some(2), [92, 1, 60], t.selected),
+            (21039, CYCLONE, CYCLONE_SPIN) => (CYCLONE, 1, Some(6), [0; 3], t.target),
+            (21040, CYCLONE, CYCLONE_FINISH) => (
                 CYCLONE,
                 if t.category == 0 { 3 } else { 5 },
                 Some(7),
                 [0; 3],
                 t.selected,
             ),
-            (21034, SPIKE, 1) => (SPIKE, 1, Some(8), [0; 3], None),
-            (21038, SPIKE, 3) => (SPIKE, 5, Some(9), [55, -1, 0], None),
+            (21034, SPIKE, SPIKE_DIVE) => (SPIKE, 1, Some(8), [0; 3], None),
+            (21038, SPIKE, SPIKE_FINISH) => (SPIKE, 5, Some(9), [55, -1, 0], None),
             _ => return None,
         };
         let skill = GetSkill(&r.skills, id)?;
@@ -150,7 +151,7 @@ impl Holds {
             base = crate::numeric::truncate_i32(f64::from(base) * f64::from(1.15_f32));
         }
         let damage = grappler::power(r, m, base, true, true, t.back);
-        let bonus = grappler::level(r, m, 22, 0);
+        let bonus = grappler::level(r, m, skill_id::SUPLEX_SUB_POWER_UP, 0);
         let raw = range.map_or(100, |v| GetLevelData(skill, v, skill.level, Some(m)));
         let ratio = if index == 21038 {
             raw
@@ -419,12 +420,12 @@ impl Holds {
         let value = if p.index == 21017
             && data.len() == 21
             && self.run.skill == TYPHOON
-            && matches!(self.run.phase, 0 | 1)
+            && matches!(self.run.phase, TYPHOON_MOVE | TYPHOON_FIXED)
         {
             let Some(k) = self.run.selected else {
                 return Ok(false);
             };
-            if data[4] > 2 || (data[4] == 2) != (self.run.phase == 1) {
+            if data[4] > 2 || (data[4] == 2) != (self.run.phase == TYPHOON_FIXED) {
                 return Ok(false);
             }
             self.storm_packet(r, m, k, data[4])
@@ -558,7 +559,7 @@ impl Holds {
             grappler::power(r, m, value, i == 3, true, false)
         });
         let size = GetLevelData(skill, 4, skill.level, Some(m))
-            * grappler::level(r, m, 22, 0).unwrap_or(100)
+            * grappler::level(r, m, skill_id::SUPLEX_SUB_POWER_UP, 0).unwrap_or(100)
             / 100;
         if let Some(floor) = o.end_typhoon(r.resources.now_ms, damage, size)? {
             w.effects.push(floor);
@@ -575,7 +576,7 @@ impl PlayerCharacter {
         data: &[u8],
         seat: u8,
     ) -> Result<bool> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(false);
         };
         f.suplex.holds.receive_spire(&self.runtime, &mut self.skill_environment.modifier,

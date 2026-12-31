@@ -42,12 +42,19 @@ pub(crate) fn state() -> CharacterState {
     CharacterState::for_job(PriestState::Smasher)
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(i32)]
 enum Phase {
-    Try,
-    Catch,
-    Dash,
-    Throw,
+    Try = 0,
+    Catch = 1,
+    Dash = 2,
+    Throw = 3,
 }
+
+// 05h 参数切片与本地的阶段枚举共用同一批原编号。
+pub(super) const TRY: i32 = Phase::Try as i32;
+const CATCH: i32 = Phase::Catch as i32;
+const DASH: i32 = Phase::Dash as i32;
+const THROW: i32 = Phase::Throw as i32;
 
 /// 76DD81、76DD91 缺少受体或动作时直接跳过赋值，不能在后续轮次补取另一帧。
 #[derive(Default)]
@@ -121,7 +128,7 @@ impl Smasher {
             && AddSetStatePacketActiveObject(
                 &mut r.queue,
                 state(),
-                vec![1, id as i32],
+                vec![CATCH, id as i32],
                 4,
                 r.controlling,
             )
@@ -281,14 +288,14 @@ impl Smasher {
         }
         let active = GetState(&r.action) == state();
         match args {
-            [0] => !active,
-            [1, id] => {
+            [TRY] => !active,
+            [CATCH, id] => {
                 active
                     && self.phase == Phase::Try
                     && self.target.is_none_or(|key| key == *id as u32)
             }
-            [2] => active && self.phase == Phase::Catch,
-            [3, 0 | 1] => active && self.phase == Phase::Dash,
+            [DASH] => active && self.phase == Phase::Catch,
+            [THROW, 0 | 1] => active && self.phase == Phase::Dash,
             _ => false,
         }
     }
@@ -304,13 +311,13 @@ impl Smasher {
     ) -> Result<()> {
         let active = GetState(&r.action) == state();
         let phase = match entry.arguments.as_slice() {
-            [0] if !active => Phase::Try,
-            [1, id] if active && self.phase == Phase::Try => {
+            [TRY] if !active => Phase::Try,
+            [CATCH, id] if active && self.phase == Phase::Try => {
                 self.target = Some(*id as u32);
                 Phase::Catch
             }
-            [2] if active && self.phase == Phase::Catch => Phase::Dash,
-            [3, 0 | 1] if active && self.phase == Phase::Dash => Phase::Throw,
+            [DASH] if active && self.phase == Phase::Catch => Phase::Dash,
+            [THROW, 0 | 1] if active && self.phase == Phase::Dash => Phase::Throw,
             _ => anyhow::bail!("invalid smasher transition"),
         };
         let bonus = entry.arguments.get(1) == Some(&1);
@@ -471,12 +478,12 @@ impl Smasher {
                 (
                     state(),
                     vec![
-                        3,
+                        THROW,
                         i32::from(pressed && elapsed >= self.data[DASH_DURATION] - self.data[7]),
                     ],
                 )
             }
-            Phase::Catch if finished => (state(), vec![2]),
+            Phase::Catch if finished => (state(), vec![DASH]),
             Phase::Try | Phase::Throw if finished => (CharacterState::Standing, vec![]),
             _ => return Ok(()),
         };

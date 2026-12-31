@@ -297,6 +297,7 @@ fn mage_elementalist_dark_black_hole_lifetime() -> Result<()> {
             }
             if now == 900 {
                 assert!(p.objects.has_black_hole_pull());
+                assert!(p.needs_pull_targets());
                 assert!(o.attack_enabled && !o.attack_boxes().is_empty());
                 assert_eq!(
                     o.attached
@@ -315,6 +316,7 @@ fn mage_elementalist_dark_black_hole_lifetime() -> Result<()> {
             }
             if now == 5100 {
                 assert!(!p.objects.has_black_hole_pull());
+                assert!(!p.needs_pull_targets());
                 assert_eq!(o.attack.as_ref().unwrap().damage_bonus, 300);
                 assert!(o.animation_path().ends_with("explosion2.ani"));
                 assert!(!o.attack_boxes().is_empty());

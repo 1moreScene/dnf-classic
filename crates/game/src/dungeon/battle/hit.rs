@@ -1,4 +1,5 @@
 //! 944433 对本机和队友使用同一 0x13 接收路径。碰撞源、角色属性所有者与目标控制者分开处理。
+use crate::character::damage::FallKind;
 use crate::global::animation::GetAnimationFrameIndex;
 use crate::global::attack::{
     AddHitObject, GetAttackType, GetCurrentAttackBonusRate, GetCurrentAttackeDamageAct,
@@ -598,7 +599,9 @@ impl HitReceiveEnvironment for Collision<'_> {
                 self.player.gunner_body_contact(|| self.monster.body_target(), *contact, stuck)?;
                 if !stuck && self.player.has_crusader_attack() && self.monster.hp>0 {
                     let m=&mut *self.monster;
-                    let grounded=m.state!=State::Damage && (m.data.floating_height>0 || m.position()[2]<=0);
+                    let grounded = !crate::combat::body_contact::BodyContact::hurt_at(
+                        m.state == State::Damage, m.data.floating_height, m.position()[2],
+                    );
                     self.player.crusader_impact(m.identity(),m.position(),m.hit_height(),m.target_kind(),
                         grounded.then_some(m.reaction.runtime.recovery),&mut m.reaction.runtime)?;
                 }
@@ -607,7 +610,6 @@ impl HitReceiveEnvironment for Collision<'_> {
         }
         // 679D96 → 6795E0。13 双方使用同一种子，4A8E70 只允许受体控制席提交零 HP。
         if callback == HitCallback::Attacker && !stuck && self.immediate.is_none()
-            && self.player.gunner_actions.desperado.is_some()
             && self.player.sudden_death_contact(
                 self.object,
                 self.monster.identity(),
@@ -959,7 +961,7 @@ impl HitReceiveEnvironment for Collision<'_> {
                     if self.controller && let Some(lift) = s.crash_lift(&self.player.runtime,
                         &mut self.player.skill_environment.modifier, self.monster.position()[2])
                         && self.monster.eligible_for_grab_with(crate::character::grab::GrabCheck::IgnoreGrabFlag) {
-                        self.monster.enter_reaction(State::Damage, vec![4, 0, 0, 0, lift], now)?;
+                        self.monster.enter_reaction(State::Damage, FallKind::Distance.impact(0, lift), now)?;
                     }
                 }
                 // 944751 → 848B48 位于基类结算之后，双方在非 STUCK 的 13 上各查当时的 HP。

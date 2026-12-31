@@ -1,4 +1,5 @@
 //! 649000 读取鬼剑士技能 44 的地下城等级列。怪物创建时没有玩家装备修正。
+use crate::jobs::constants::{job, swordman};
 use crate::global::motion::IsMovablePosCollisionObject;
 use crate::global::skill::GetLevelData;
 use super::*;
@@ -6,7 +7,7 @@ use crate::skill::{CNRDSkill, learning};
 
 /// 5658E0 通过职业和技能编号读取原脚本，不要求玩家学习技能。
 pub(crate) fn skill(pvf: &Archive) -> Result<CNRDSkill> {
-    Ok(CNRDSkill::new(44, learning::load(pvf, 0, 44)?))
+    learning::load_skill(pvf, job::SWORDMAN, swordman::TOMBSTONE_RAIN)
 }
 
 pub(crate) struct Rain {

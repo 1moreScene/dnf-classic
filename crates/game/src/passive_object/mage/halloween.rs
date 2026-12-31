@@ -49,7 +49,7 @@ impl PassiveObject {
     pub(in crate::passive_object) fn install_halloween(&mut self,source:&CharacterRuntime,modifier:&mut SkillModifierChain,data:&[u8])->Result<()> {
         let mut r=dnf_protocol::Reader::new(data);let fraction=r.u16()?;r.finish()?;
         ensure!(fraction<=1000,"invalid Halloween charge");
-        let skill=GetSkill(&source.skills, 27).context("missing Halloween skill")?;let rank=self.level;
+        let skill=GetSkill(&source.skills, crate::jobs::constants::mage::HALLOWEEN_BUSTER).context("missing Halloween skill")?;let rank=self.level;
         let sub=matches!(self.definition.class,factory::Class::HalloweenBusterSub(_));
         let column=if sub {2}else{0};
         let percent=GetUniformVelocity(skill.damage_data(column,rank,false,Some(modifier)) as f32,

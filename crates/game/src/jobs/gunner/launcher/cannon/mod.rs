@@ -30,7 +30,18 @@ use std::{
     collections::BTreeSet,
     sync::atomic::{AtomicBool, Ordering},
 };
-pub(in crate::jobs) const ID: i32 = 73;
+pub(in crate::jobs) use crate::jobs::constants::gunner::LAUNCHER_CANNON as ID;
+
+pub(super) const BALL: u16 = crate::passive_object::PassiveObject::CANNON_BALL;
+
+/// 充能球缩放、闪光、满蓄与维持附层。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ChargeEffect {
+    Charging,
+    Flash,
+    Full,
+    Holding,
+}
 
 pub(in crate::jobs) struct Cannon {
     input: ChargeInput,
@@ -46,7 +57,7 @@ pub(in crate::jobs) struct Cannon {
     auto_ms: i32,
     pub(super) armor: bool,
     ready: bool,
-    phase: u8,
+    phase: ChargeEffect,
     release: Option<i32>,
     notice: Option<SkillEffectPacket<4>>,
     pending: AtomicBool,
@@ -88,8 +99,8 @@ impl Cannon {
                     path!("shoot3"),
                 ],
             )?,
-            ball: Projectile::load(a, 22238, path)?,
-            full: Projectile::load_with_attack(a, 22238, path, Some(0))?,
+            ball: Projectile::load(a, BALL.into(), path)?,
+            full: Projectile::load_with_attack(a, BALL.into(), path, Some(0))?,
             charged: EffectClip::load(
                 a,
                 "passiveobject/character/gunner/animation/cannonball/fullcharge.ani",
@@ -102,7 +113,7 @@ impl Cannon {
             auto_ms: 0,
             armor: false,
             ready: false,
-            phase: 0,
+            phase: ChargeEffect::Charging,
             release: None,
             notice: None,
             pending: Default::default(),
@@ -135,7 +146,7 @@ impl Cannon {
         self.clock = ChargeTime::fixed(self.full_ms)?;
         self.auto_ms = draw + self.full_ms + GetIntData(s, 1, Some(m));
         self.ready = false;
-        self.phase = 0;
+        self.phase = ChargeEffect::Charging;
         self.release = None;
         self.pending.store(false, Ordering::Relaxed);
         let [x, z] = Self::muzzle(female, mode == 1);
@@ -167,24 +178,24 @@ impl Cannon {
         let base = self.layers.slots.as_ref().unwrap().start;
         let offset = fx.animations[base].offset;
         let full = self.draw + self.full_ms;
-        if self.phase <= 1 {
+        if matches!(self.phase, ChargeEffect::Charging | ChargeEffect::Flash) {
             fx.animations[base].scale =
                 crate::random::interpolate_range(0.1, 1., elapsed, full) as f32;
         }
         match self.phase {
-            0 if elapsed >= full - fx.animations[base + 4].animation.clip.duration_ms() => {
+            ChargeEffect::Charging if elapsed >= full - fx.animations[base + 4].animation.clip.duration_ms() => {
                 self.layers.attach(r, fx, 4, 3, offset, false)?;
-                self.phase = 1;
+                self.phase = ChargeEffect::Flash;
             }
-            1 if elapsed >= full => {
+            ChargeEffect::Flash if elapsed >= full => {
                 fx.animations[base].attached = false;
                 self.layers.attach(r, fx, 1, 2, offset, false)?;
-                self.phase = 2;
+                self.phase = ChargeEffect::Full;
             }
-            2 if IsEnd(&fx.animations[base + 1].animation) => {
+            ChargeEffect::Full if IsEnd(&fx.animations[base + 1].animation) => {
                 fx.animations[base + 1].attached = false;
                 self.layers.attach_effect(r, fx, 2, 2, offset, false)?;
-                self.phase = 3;
+                self.phase = ChargeEffect::Holding;
             }
             _ => {}
         }
@@ -227,7 +238,7 @@ impl Cannon {
                 w.outputs
                     .push((0, r.position(), right, crate::action::Command::Shake(shake)));
             }
-            if w.permits_creation(r.network_identity.map(crate::action::Key::Character), 22238) {
+            if w.permits_creation(r.network_identity.map(crate::action::Key::Character), BALL.into()) {
                 self.create(r, m, w, mode, female, None)?;
             }
         }
@@ -410,7 +421,7 @@ impl Gunner {
                 queue,
                 ID,
                 CharacterState::for_job(GunnerState::NormalAttackSkill),
-                &[1, ID],
+                &[FINAL_SHOT, ID],
             )?)
     }
     /// 708E9F 的 1A 时间是绝对状态毫秒，后摇由当前武器重新求值。
@@ -469,11 +480,11 @@ impl Gunner {
 impl PlayerCharacter {
     /// 724ED7 发送松键时间。先于同帧的 15 排入队列。
     pub(crate) fn take_cannon_release(&mut self) -> Option<SkillEffectPacket<4>> {
-        self.gunner.as_mut()?.cannon.notice.take()
+        self.profession.gunner_mut()?.cannon.notice.take()
     }
     /// 708E9F 只接纳本轮第一次释放，接收席不读本机按键。
     pub fn receive_cannon_release(&mut self, p: SkillEffectPacket<4>) -> bool {
-        let Some(g) = &mut self.gunner else {
+        let Some(g) = self.profession.gunner_mut() else {
             return false;
         };
         g.receive_cannon_release(&self.runtime, p)

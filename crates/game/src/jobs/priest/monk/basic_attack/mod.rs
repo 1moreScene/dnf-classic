@@ -19,8 +19,8 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
-const AURA: i32 = 15;
-const COMBINATION: i32 = 17;
+use crate::jobs::constants::priest::BATTLE_AURA_MASTERY as AURA;
+use crate::jobs::constants::priest::COMBINATION;
 const COMBO: &[i32] = &[2, 2, 4, 3];
 const LAYERS: [&str; 4] = [
     "character/priest/effect/animation/battleauramastery/attack12.ani",
@@ -140,7 +140,7 @@ impl BasicAttack {
         }
         match e.state {
             CharacterState::NormalAttack => {
-                if e.arguments.get(1).is_some_and(|&skill| skill != -1) {
+                if e.arguments.get(1).is_some_and(|&skill| skill != crate::skill::NO_ATTACK_SKILL) {
                     return Ok(());
                 }
                 let index = usize::try_from(*e.arguments.first().context("缺少普攻段号")?)?;

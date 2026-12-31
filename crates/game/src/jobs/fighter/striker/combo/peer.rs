@@ -23,7 +23,7 @@ impl StrikerCombo {
             || packet.skill != BEAT as u8
             || r.network_identity != Some(packet.identity)
             || GetState(&r.action).job::<State>() != Some(State::RandomKick)
-            || self.beat.phase != 1
+            || self.beat.phase != beat::KickPhase::Kick
         {
             return Ok(false);
         }
@@ -84,12 +84,12 @@ impl StrikerCombo {
 impl PlayerCharacter {
     /// 6E41AE 仅控制端产生四字节数据，纳入现有可靠队列。
     pub(crate) fn take_random_kick(&mut self) -> Option<SkillEffectPacket<4>> {
-        self.fighter.as_mut()?.combo.beat.packet.take()
+        self.profession.fighter_mut()?.combo.beat.packet.take()
     }
 
     /// 6E23B1..6E241C 同时改变主体与缓存动画，不重新选 ATK 或重新启动时钟。
     pub fn receive_random_kick(&mut self, packet: SkillEffectPacket<4>) -> Result<bool> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(false);
         };
         f.combo.onChangeSkillEffect_RandomKick(
@@ -99,7 +99,7 @@ impl PlayerCharacter {
 
     /// 6E0D7D 的反馈由本体命中回调唯一触发，无独立攻击对象。
     pub(crate) fn dance_contact(&mut self, id: [u16; 2], pos: [i32; 3]) -> Result<()> {
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.combo
                 .dance
                 .contact(&mut self.runtime, &mut self.objects, id, pos)?;
@@ -109,13 +109,13 @@ impl PlayerCharacter {
 
     /// 6F21F5 以目标身份消费一次指定接触，怪物与角色走同一方法。
     pub(crate) fn dance_direct(&mut self, id: [u16; 2]) -> Option<CollisionBox> {
-        self.fighter.as_mut()?.combo.dance.direct(&self.runtime, id)
+        self.profession.fighter_mut()?.combo.dance.direct(&self.runtime, id)
     }
 
     /// 6F21E8..6F21EB 两个检查开关均为真。空跳也关闭普通碰撞，接收端必须拒绝无目标直击。
     pub fn dance_striking(&self) -> bool {
         GetState(&self.runtime.action).job::<State>() == Some(State::LightningDance)
-            && self.fighter.is_some()
+            && self.profession.fighter().is_some()
             && !self.runtime.attack_enabled
     }
 }

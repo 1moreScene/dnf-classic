@@ -1,4 +1,5 @@
 //! 844EA0 的投掷附加效果。状态 17 的主体先结束，受体仍须独立推进到落地。
+use crate::character::damage::FallKind;
 use crate::global::motion::{GetVelocity, IsMovablePosCollisionObject};
 use crate::global::object::{GetObjectWeight, GetState, GetZPos, IsMyControlObject};
 use crate::global::state::AddSetStatePacketActiveObject;
@@ -151,7 +152,7 @@ impl Battle {
                 if AddSetStatePacketActiveObject(
                     &mut r.queue,
                     CharacterState::Damage,
-                    vec![4, 0, 1, 0, 0],
+                    FallKind::Power.impact(0, 0),
                     3,
                     true,
                 ) {

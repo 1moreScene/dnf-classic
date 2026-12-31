@@ -1,4 +1,5 @@
 //! CNDendroidBasic。+3008 为扎根种类，+3064 在树魔读条完成后才接管防御。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
 use crate::global::object::IsBoss;
 use super::*;
@@ -111,22 +112,31 @@ impl Gardener {
     }
 }
 
+/// 81B540、81B750 中树精的扎根和拔根使用怪物自定义动作槽。
+pub(super) const ROOT_SLOT: usize = 2;
+const UPROOT_SLOT: usize = 3;
+pub(super) const ROOT: u8 = super::FIRST_CUSTOM_STATE + ROOT_SLOT as u8;
+pub(super) const UPROOT: u8 = super::FIRST_CUSTOM_STATE + UPROOT_SLOT as u8;
+const FREE: i32 = 0;
+const ATTACK_ROOT: i32 = 1;
+const HEAL_ROOT: i32 = 2;
+
 impl Monster {
     /// 818BB0、818C00。原地扎根时不重选移动方向或主动转身。
     pub(super) fn rooted(&self) -> bool {
-        self.root_kind() != 0
+        self.root_kind() != FREE
     }
     /// 81B7FD 取 05 的首个参数。
     pub(super) fn root_kind(&self) -> i32 {
-        self.tree.as_ref().map_or(0, |t| t.root)
+        self.tree.as_ref().map_or(FREE, |t| t.root)
     }
 
     /// 81A167…81A195 覆盖两个受击主体和待机主体。退出时原模板无需反向修改。
     pub(super) fn tree_body(&self, state: State) -> Option<usize> {
         let t = self.tree.as_ref()?;
         match state {
-            State::Custom(2) => Some(0),
-            State::Custom(3) => Some(1),
+            State::Custom(ROOT_SLOT) => Some(0),
+            State::Custom(UPROOT_SLOT) => Some(1),
             State::Waiting if t.cast_done => Some(7),
             State::Knockback(i) if t.cast_done => Some(2 + i),
             _ => None,
@@ -145,12 +155,12 @@ impl Monster {
             rooted,
         );
         // 81A338、81A919 与 81A568 在 7A6880(3)+40 上加减 1.0，保留其它倍率。
-        let current = self.native_multipliers.get(&3).copied().unwrap_or(1.);
-        self.set_native_attribute_multiplier(3, current + if rooted { 1. } else { -1. });
+        let current = self.native_multipliers.get(&stat::VITALITY).copied().unwrap_or(1.);
+        self.set_native_attribute_multiplier(stat::VITALITY, current + if rooted { 1. } else { -1. });
         if rooted {
             self.walking_velocity = [0.; 2];
         }
-        let attack = self.root_kind() == 1;
+        let attack = self.root_kind() == ATTACK_ROOT;
         for (i, s) in self.data.skills.iter().enumerate() {
             self.attack_timers[i].set_enabled(if rooted {
                 s.index >= 3 && attack
@@ -165,25 +175,25 @@ impl Monster {
         if self.hp <= 0 || self.acknowledged || self.tree.is_none() {
             return Ok(false);
         }
-        let kind = if self.info.monster_index == 501 { 2 } else { 1 };
+        let kind = if self.info.monster_index == 501 { HEAL_ROOT } else { ATTACK_ROOT };
         match (state, args) {
-            (19, [v])
+            (ROOT, [v])
                 if *v == kind
                     && !self.rooted()
                     && matches!(self.state, State::Waiting | State::Moving)
                     && self.tree.as_ref().unwrap().charges > 0 =>
             {
                 let t = self.tree.as_mut().unwrap();
-                t.gauge_start = (kind == 2).then_some(now);
+                t.gauge_start = (kind == HEAL_ROOT).then_some(now);
                 t.root = kind;
-                t.cast_done = kind == 1;
+                t.cast_done = kind == ATTACK_ROOT;
                 if t.cast_done {
                     t.charges -= 1;
                     self.tree_slots(true);
                 }
-                self.switch(State::Custom(2), now)?;
+                self.switch(State::Custom(ROOT_SLOT), now)?;
             }
-            (20, []) if self.rooted() => self.switch(State::Custom(3), now)?,
+            (UPROOT, []) if self.rooted() => self.switch(State::Custom(UPROOT_SLOT), now)?,
             _ => return Ok(false),
         }
         Ok(true)
@@ -193,7 +203,7 @@ impl Monster {
     pub(super) fn enter_tree(&mut self, previous: State, _now: i32) -> Result<()> {
         let state = self.state;
         let t = self.tree.as_mut().unwrap();
-        if previous == State::Custom(2) && state != previous {
+        if previous == State::Custom(ROOT_SLOT) && state != previous {
             t.gauge_start = None;
         }
         t.sound = false;
@@ -221,15 +231,15 @@ impl Monster {
         {
             self.native.sounds.push("DENDROID_ATK");
         }
-        if t.root != 0
-            && (matches!(state, State::Custom(3) | State::Down)
-                || t.root == 2
+        if t.root != FREE
+            && (matches!(state, State::Custom(UPROOT_SLOT) | State::Down)
+                || t.root == HEAL_ROOT
                     && matches!(previous, State::Waiting | State::Moving)
-                    && state != State::Custom(2)
+                    && state != State::Custom(ROOT_SLOT)
                     && !matches!(state, State::Waiting | State::Moving))
         {
             let installed = t.cast_done;
-            t.root = 0;
+            t.root = FREE;
             t.cast_done = false;
             t.gauge_start = None;
             t.healing = false;
@@ -262,7 +272,7 @@ impl Monster {
             )?,
             (4, false) => self.change_native_ai_mode(13, now)?,
             (13..=15, true) => self.change_native_ai_mode(4, now)?,
-            (12, _) if self.root_kind() == 1 => return self.receive_root(20, &[], now),
+            (12, _) if self.root_kind() == ATTACK_ROOT => return self.receive_root(UPROOT, &[], now),
             _ => {}
         }
         let Some(pos) = target else { return Ok(false) };
@@ -276,7 +286,7 @@ impl Monster {
                 },
                 roll,
             ) {
-                return self.receive_root(20, &[], now);
+                return self.receive_root(UPROOT, &[], now);
             }
             return Ok(false);
         }
@@ -290,20 +300,20 @@ impl Monster {
             return Ok(false);
         }
         let (kind, chance) = match self.info.monster_index {
-            500 => (1, 30),
-            501 if self.hp * 2 < self.max_hp() => (2, 300),
-            502 => (1, 300),
+            500 => (ATTACK_ROOT, 30),
+            501 if self.hp * 2 < self.max_hp() => (HEAL_ROOT, 300),
+            502 => (ATTACK_ROOT, 300),
             _ => return Ok(false),
         };
         if roll() % 300 < chance && crate::global::motion::GetDistanceObject(self.position(), pos, false) < 200 {
-            return self.receive_root(19, &[kind], now);
+            return self.receive_root(ROOT, &[kind], now);
         }
         Ok(false)
     }
 
     /// 818EA2…818F08 的左右分支不对称。朝左时目标在右直接拔根，朝右时目标在左或同 X 才抽取。
     fn tree_should_release(&self, x: i32, threshold: u32, mut draw: impl FnMut() -> u32) -> bool {
-        if self.root_kind() != 1 || self.state != State::Waiting {
+        if self.root_kind() != ATTACK_ROOT || self.state != State::Waiting {
             return false;
         }
         if !self.right {
@@ -314,25 +324,25 @@ impl Monster {
 
     /// 819A80、819AD5、81A75E 控制专用状态结束。树魔治疗期间仍保持 19。
     pub(super) fn tree_busy(&mut self, now: i32) -> Result<bool> {
-        if self.tree.is_none() || !matches!(self.state, State::Custom(2 | 3)) {
+        if self.tree.is_none() || !matches!(self.state, State::Custom(ROOT_SLOT | UPROOT_SLOT)) {
             return Ok(false);
         }
         // 81A75E 由控制端在本轮结束时申请 20。下一轮再归零，保留 05 的拔根通知。
-        if self.root_kind() == 2
-            && self.state == State::Custom(2)
+        if self.root_kind() == HEAL_ROOT
+            && self.state == State::Custom(ROOT_SLOT)
             && self.tree.as_ref().is_some_and(|t| t.healing)
             && !self.attached.iter().any(|(a, _)| {
                 Arc::ptr_eq(&a.clock.clip, &self.data.attack_motion.extra[&8].clip)
                     && GetAnimationFrameIndex(&a.clock) == Some(0)
             })
         {
-            self.receive_root(20, &[], now)?;
+            self.receive_root(UPROOT, &[], now)?;
             return Ok(true);
         }
         if IsEnd(&self.animation)
-            || self.info.monster_index == 501 && self.state == State::Custom(3)
+            || self.info.monster_index == 501 && self.state == State::Custom(UPROOT_SLOT)
         {
-            if self.root_kind() != 2 {
+            if self.root_kind() != HEAL_ROOT {
                 self.switch(State::Waiting, now)?;
             }
         }
@@ -372,7 +382,7 @@ impl Monster {
         if self
             .tree
             .as_ref()
-            .is_some_and(|t| t.root == 2 && t.cast_done)
+            .is_some_and(|t| t.root == HEAL_ROOT && t.cast_done)
             && !attack.elemental_properties.contains(&0)
         {
             *response = DefenseResponse {
@@ -413,7 +423,7 @@ impl Monster {
         if HitDirectionContext::back_attack(attack, direction, facing(self.right))
             && target_x.is_some_and(|x| self.tree_should_release(x, 50, &mut draw))
         {
-            self.receive_root(20, &[], now)?;
+            self.receive_root(UPROOT, &[], now)?;
         }
         let t = self.tree.as_mut().unwrap();
         if self.info.monster_index == 502
@@ -500,14 +510,14 @@ impl Monster {
         if self.hp <= 0 || self.acknowledged || self.bite_packet().is_some() {
             return Ok(());
         }
-        if self.root_kind() == 2 && self.state == State::Custom(2) {
+        if self.root_kind() == HEAL_ROOT && self.state == State::Custom(ROOT_SLOT) {
             self.advance_root(now, party.controller)?;
         }
         let Some(frame) = GetAnimationFrameIndex(&self.animation) else {
             return Ok(());
         };
         let t = self.tree.as_mut().unwrap();
-        if !t.sound && matches!(self.state, State::Custom(2)) && frame >= 3 {
+        if !t.sound && matches!(self.state, State::Custom(ROOT_SLOT)) && frame >= 3 {
             self.native.sounds.push("DENDROID_DRIVE_01");
             t.sound = true;
         }

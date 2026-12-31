@@ -1,4 +1,7 @@
 //! 远程格挡、复仇反击及双鹰回旋。入口与阶段由角色状态驱动，受击响应仅存活一击。
+use crate::character::active_status::ActiveStatus;
+use crate::jobs::constants::job;
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::animation::{GetCurrentFrameIndex, SetfRotateAngle};
 use crate::global::attack::{GetAttackType, SetCurrentAttackBonusRate};
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -30,11 +33,14 @@ use anyhow::{Context, Result};
 use dnf_pvf::Archive;
 
 pub(in crate::jobs) mod double;
+
+/// 712FCD 反击状态的 05 参数。挡枪动作不带这个参数。
+const COUNTER_READY: i32 = 0;
+const COUNTER_FIRE: i32 = 1;
+
 #[cfg(test)]
 #[path = "hawk_test.rs"]
 mod tests;
-const GUARD: i32 = 10;
-const COUNTER: i32 = 26;
 
 /// 702BB1、722443、7255C7、72630A 男女两套角色均由本职业的已学技能打开窗口。
 pub(in crate::jobs) fn enable(
@@ -43,10 +49,10 @@ pub(in crate::jobs) fn enable(
 ) -> Result<()> {
     double::enable(s, a)?;
     a.set_optional_skill_enabled(
-        GUARD,
+        skill_id::BULLET_GUARD,
         matches!(s.state, CharacterState::Standing | CharacterState::Running),
     )?;
-    a.set_optional_skill_enabled(COUNTER, s.state == CharacterState::Knockback)
+    a.set_optional_skill_enabled(skill_id::COUNTER_SHOOT, s.state == CharacterState::Knockback)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,16 +155,16 @@ impl RangerHawk {
             CharacterState::Standing | CharacterState::Running => basic::request_skill(
                 input,
                 q,
-                GUARD,
+                skill_id::BULLET_GUARD,
                 CharacterState::for_job(GunnerState::BulletGuard),
                 &[],
             ),
             CharacterState::Knockback => basic::request_skill(
                 input,
                 q,
-                COUNTER,
+                skill_id::COUNTER_SHOOT,
                 CharacterState::for_job(GunnerState::CounterShoot),
-                &[0],
+                &[COUNTER_READY],
             ),
             _ => Ok(false),
         }
@@ -177,16 +183,16 @@ impl RangerHawk {
         let learned = |id| GetSkillLevel(&r.skills, id) > 0;
         match (req.state.job::<GunnerState>(), req.arguments.as_slice()) {
             (Some(GunnerState::BulletGuard), []) => {
-                learned(GUARD)
+                learned(skill_id::BULLET_GUARD)
                     && matches!(
                         GetState(&r.action),
                         CharacterState::Standing | CharacterState::Running
                     )
             }
-            (Some(GunnerState::CounterShoot), [0]) => {
-                learned(COUNTER) && GetState(&r.action) == CharacterState::Knockback
+            (Some(GunnerState::CounterShoot), [COUNTER_READY]) => {
+                learned(skill_id::COUNTER_SHOOT) && GetState(&r.action) == CharacterState::Knockback
             }
-            (Some(GunnerState::CounterShoot), [1]) => {
+            (Some(GunnerState::CounterShoot), [COUNTER_FIRE]) => {
                 self.phase == Phase::Ready && GetState(&r.action) == req.state
             }
             _ => false,
@@ -203,7 +209,7 @@ impl RangerHawk {
     ) -> Result<()> {
         self.phase = match entry.arguments.as_slice() {
             [] => Phase::Guard,
-            [0] => Phase::Ready,
+            [COUNTER_READY] => Phase::Ready,
             _ => Phase::Fire,
         };
         self.event = 0;
@@ -218,7 +224,7 @@ impl RangerHawk {
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         let mut speed = 1.;
         if self.phase != Phase::Guard {
-            let s = GetSkill(&r.skills, COUNTER).context("missing CounterShoot")?;
+            let s = GetSkill(&r.skills, skill_id::COUNTER_SHOOT).context("missing CounterShoot")?;
             if self.phase == Phase::Ready {
                 speed = GetLevelData(s, 1, s.level, Some(m)) as f32 * 0.01;
             } else {
@@ -227,8 +233,8 @@ impl RangerHawk {
                     attack,
                     GetAttackBonusRate(s, 0, Some(m)).wrapping_sub(100),
                 );
-                if let Some(stun) = attack.active_status.iter_mut().find(|v| v.status == 18) {
-                    stun.status = 3;
+                if let Some(stun) = attack.first_empty_status() {
+                    stun.status = ActiveStatus::Stun as i32;
                     stun.probability = GetLevelData(s, 2, s.level, Some(m)) as f32 * 0.1;
                     stun.level = GetLevelData(s, 3, s.level, Some(m));
                     stun.duration = GetLevelData(s, 4, s.level, Some(m));
@@ -265,7 +271,7 @@ impl RangerHawk {
             && let Some(s) = r
                 .skills
                 .skills
-                .get_mut(&COUNTER)
+                .get_mut(&skill_id::COUNTER_SHOOT)
                 .filter(|s| s.level > 0 && s.IsCommandEnable())
             && ChargeTime::elapsed(&r.resources) >= GetIntData(s, 0, Some(m))
         {
@@ -280,7 +286,7 @@ impl RangerHawk {
         if self.phase == Phase::Fire {
             if GetCurrentFrameIndex(&body) >= 1 && self.event == 0 {
                 // 71FA50 以性别在 DD4A74、DD476C 两张手部坐标表之间选择。
-                let hands = if m.job == 5 { [[52, -87], [-38, -84]] } else { [[74, -105], [-60, -93]] };
+                let hands = if m.job == job::AT_GUNNER { [[52, -87], [-38, -84]] } else { [[74, -105], [-60, -93]] };
                 for (i, offset) in hands.into_iter().enumerate() {
                     let slot = self.first + 1 + i;
                     PlayerEffects::start(&mut e.animations[slot..=slot], r, 1., 0, offset)?;
@@ -294,7 +300,7 @@ impl RangerHawk {
                 let [x, y, z] = r.position();
                 let left = GetDirection(&r.resources) == MovementDirection::Left;
                 // 71FAC2、71FB21 分别读 DD4A84/94 或 DD477C/8C 的两对偏移与浮点角度。
-                let shots = if m.job == 5 {
+                let shots = if m.job == job::AT_GUNNER {
                     [(78, 87, false, 0.), (-57, 87, true, 0.)]
                 } else {
                     [(100, 105, false, 0.), (-89, 107, true, f32::from_bits(0x3e322d0e))]
@@ -315,7 +321,7 @@ impl RangerHawk {
         }
         if IsMyControlObject(r) && body.finished {
             let (next, args) = if self.phase == Phase::Ready {
-                (CharacterState::for_job(GunnerState::CounterShoot), vec![1])
+                (CharacterState::for_job(GunnerState::CounterShoot), vec![COUNTER_FIRE])
             } else {
                 (CharacterState::Standing, vec![])
             };
@@ -340,7 +346,7 @@ impl RangerHawk {
         {
             return Ok(());
         }
-        let Some(s) = GetSkill(&r.skills, GUARD).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, skill_id::BULLET_GUARD).filter(|s| s.level > 0) else {
             return Ok(());
         };
         let kind = GetAttackType(hit.attack);

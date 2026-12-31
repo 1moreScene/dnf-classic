@@ -165,9 +165,9 @@ fn phase10_common_entry_preserves_preparation() -> Result<()> {
         assert_eq!(p.runtime.casting.unwrap().skill, 11);
         for style in [1, 2] {
             p.receive_state(&req(cast, vec![0, style, 4, 100, 100, 0, 0, 0, 1000, 1000]))?;
-            assert_eq!(p.runtime.casting.unwrap().item_style, style);
+            assert_eq!(p.runtime.casting.unwrap().item_style.native_code(), style);
             p.receive_state(&req(cast, vec![1]))?;
-            assert_eq!(p.runtime.casting.unwrap().item_style, style);
+            assert_eq!(p.runtime.casting.unwrap().item_style.native_code(), style);
             let released = observe(&p);
             assert!(p.receive_state(&req(cast, vec![1])).is_err());
             assert_eq!(observe(&p), released);

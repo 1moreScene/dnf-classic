@@ -405,7 +405,7 @@ fn gunner_ranger_rapid_support_order() -> Result<()> {
                 .data
                 .level_info[2][0] = 837;
         }
-        let gun = p.gunner.as_ref().unwrap();
+        let gun = p.profession.gunner().unwrap();
         let m = &mut p.skill_environment.modifier;
         emit(&mut p.runtime, &mut p.objects, m, gun, [320, 300, 100], id)?;
         let first = p.objects.instances.last().context("first shot")?;
@@ -448,7 +448,7 @@ fn gunner_ranger_rapid_piercing_order() -> Result<()> {
             p.runtime.skills.skills.get_mut(&22).unwrap().data.level_info[1][0] = 23;
             BulletBuff::Timed { skill: 31, value: 17, duration: 800 }.apply(&mut p.runtime, 0)?;
             let base = p.gun_parameters().unwrap()[8];
-            let gun = p.gunner.as_ref().unwrap();
+            let gun = p.profession.gunner().unwrap();
             let modifier = &mut p.skill_environment.modifier;
             for id in [6, 9, WALK, DESPERADO, MULTI] {
                 if id == DESPERADO && job != 2 || kind == 3 && matches!(id, DESPERADO | MULTI) {
@@ -485,7 +485,7 @@ fn gunner_ranger_rapid_pvp_shots() -> Result<()> {
             &mut p.runtime,
             &mut p.objects,
             m,
-            p.gunner.as_ref().unwrap(),
+            p.profession.gunner().unwrap(),
             [320, 300, 100],
             id,
         )?;
@@ -618,7 +618,7 @@ fn gunner_ranger_rapid_walk_coordinates() -> Result<()> {
     for job in [2, 5] {
         for kind in 0..5 {
             let p = actor(&a, job, kind, 15, 1, false)?;
-            let gun = p.gunner.as_ref().unwrap();
+            let gun = p.profession.gunner().unwrap();
             for [female, weapon, right, hand, pose, frame, x, y, z, bx, by, bz] in &rows {
                 if (*female == 1) != (job == 5) || *weapon != kind as i32 {
                     continue;

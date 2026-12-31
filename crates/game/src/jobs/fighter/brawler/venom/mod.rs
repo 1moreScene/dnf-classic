@@ -1,4 +1,5 @@
 //! CNFighter 40、41、45、46。技能输入、主体动作与 OBJ 的独立时钟分开推进。
+use crate::jobs::constants::job;
 use crate::global::attack::SetCustomDamageType;
 use crate::global::motion::SetZVelocity;
 use crate::global::object::{GetState, IsMyControlObject, getGrowType};
@@ -43,9 +44,9 @@ pub(crate) use mist::Field;
 #[path = "venom_test.rs"]
 mod tests;
 
-pub(super) const MIST: i32 = 64;
-pub(super) const MINE: i32 = 76;
-pub(super) const JUNK: i32 = 77;
+pub(super) use crate::jobs::constants::fighter::MIST;
+pub(super) use crate::jobs::constants::fighter::MINE;
+pub(super) use crate::jobs::constants::fighter::JUNK;
 pub(crate) const VENOM: u16 = 21028;
 pub(crate) const JUNK_OBJECT: u16 = 21029;
 pub(crate) const AREA: u16 = 21018;
@@ -223,7 +224,7 @@ impl Venom {
             let s = &input.skills.skills[&id];
             let m = &mut input.environment.modifier;
             let args = if id == MINE {
-                vec![0, GetLevelData(s, 1, s.level, Some(m))]
+                vec![mine::THROW_MINES, GetLevelData(s, 1, s.level, Some(m))]
             } else {
                 vec![GetAttackBonusRate(s, 0, Some(m))]
             };
@@ -438,7 +439,7 @@ impl Venom {
 impl PlayerCharacter {
     /// 1A 在本地已执行，通知发布器只取走一次。
     pub(crate) fn take_venom_effects(&mut self) -> Vec<dnf_protocol::nudp::PeerMessage> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Vec::new();
         };
         let mut out = vec![];
@@ -453,7 +454,7 @@ impl PlayerCharacter {
 
     /// 945D8B 命中角色双标识和技能号才进入 6E2717。
     pub fn receive_poison_mist(&mut self, p: SkillEffectPacket<0>) -> Result<bool> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(false);
         };
         f.venom.receive_mist(&mut self.runtime, &mut self.objects, p)
@@ -461,7 +462,7 @@ impl PlayerCharacter {
 
     /// 6E231C 从同席 1A 读取连打速度，观察者不重新采集按键。
     pub fn receive_junk_speed(&mut self, p: SkillEffectPacket<2>) -> Result<bool> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(false);
         };
         f.venom.receive_speed(&mut self.runtime, &mut self.effects,
@@ -470,8 +471,7 @@ impl PlayerCharacter {
 
     /// 653410 只有当前有效范围才能向公共队伍表报告。
     pub(crate) fn mist_field(&self) -> Option<&Field> {
-        self.fighter
-            .as_ref()?
+        self.profession.fighter()?
             .venom
             .mist
             .field(self.runtime.resources.now_ms)
@@ -479,27 +479,26 @@ impl PlayerCharacter {
 
     /// 6D8D50 对同队职业为街霸的目标设置或移除伪装。
     pub(crate) fn set_mist_hidden(&self, on: bool) {
-        if let Some(f) = &self.fighter {
+        if let Some(f) = self.profession.fighter() {
             f.venom
                 .hidden
-                .set(on && getGrowType(&self.runtime.attributes) == 3);
+                .set(on && getGrowType(&self.runtime.attributes) == job::fighter::BRAWLER);
         }
     }
 
     /// 公共伪装消费者按同样的三个有效角色状态决定透明度与装备层。
     pub(crate) fn mist_hidden(&self) -> bool {
-        self.fighter.as_ref().is_some_and(|f| f.venom.hidden.get())
+        self.profession.fighter().is_some_and(|f| f.venom.hidden.get())
     }
 
     /// 由本席控制的目标消费本帧范围请求，远程玩家引用只读，不能复用上一帧的目标。
     pub(crate) fn take_mist_pulse(&self) -> Option<Field> {
-        self.fighter.as_ref()?.venom.mist.pulse.take()
+        self.profession.fighter()?.venom.mist.pulse.take()
     }
 
     /// 6ECD9C 一次性提取已经锁定物件种类的目标与收招状态。
     pub(crate) fn take_spin_targets(&self) -> Vec<([u16; 2], [AttackActiveStatus; 2])> {
-        self.fighter
-            .as_ref()
+        self.profession.fighter()
             .map(|f| f.venom.finished.take())
             .unwrap_or_default()
     }

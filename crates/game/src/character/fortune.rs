@@ -1,4 +1,5 @@
 //! 5924D0、593650：世界坐标上的硬币先独立播放，角色的定时附着在结束时间之后结算一次。
+use crate::character::damage::FallKind;
 use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::{equipment_effects::EquipmentEffects, grab::Grab, state::CharacterState};
@@ -101,7 +102,7 @@ impl EquipmentEffects {
         if IsMyControlObject(r) && Grab::eligible(r) {
             let (state, args) =
                 if r.airborne_for_hit() || GetState(&r.action) == CharacterState::Damage {
-                    (CharacterState::Damage, vec![4, 0, 1, 200, 200])
+                    (CharacterState::Damage, FallKind::Power.impact(200, 200))
                 } else {
                     (
                         CharacterState::Knockback,

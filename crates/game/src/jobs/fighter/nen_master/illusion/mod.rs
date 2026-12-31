@@ -3,34 +3,22 @@ use crate::global::object::GetDirection;
 use crate::global::skill::{GetLevelData, GetSkill};
 use crate::{
     character::{
-        action_entry::ActionEntryRequest,
         casting::Casting,
         movement::MovementDirection,
         runtime::CharacterRuntime,
-        state::{CastingPhase, CharacterState},
+        state::CastingPhase,
     },
     numeric::truncate_i32,
     skill::SkillModifierChain,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use dnf_protocol::peer::{SummonMonster, SummonPacket};
 use std::cell::Cell;
 
-pub(super) const SKILL: i32 = 8;
+pub(super) use crate::jobs::constants::fighter::KENSIN as SKILL;
 pub(crate) const MONSTER: u16 = 60001;
 pub(crate) const BOMB: u16 = 60040;
-const EXPLOSION: i32 = 69;
-
-/// 出手包只有阶段号，必须读当前施法记录，不能抢占抛沙和念气波。
-pub(in crate::jobs) fn handles(r: &CharacterRuntime, request: &ActionEntryRequest) -> bool {
-    request.state == CharacterState::Casting
-        && (matches!(
-            request.arguments.as_slice(),
-            [0, 0, SKILL | EXPLOSION, _, _, 2, 4, 4]
-        ) || request.arguments == [1]
-            && r.casting
-                .is_some_and(|c| c.item_style == 0 && matches!(c.skill, SKILL | EXPLOSION)))
-}
+pub(crate) use crate::jobs::constants::fighter::EXPLOSION;
 
 #[derive(Default)]
 pub(crate) struct Pending {
@@ -52,7 +40,7 @@ pub(crate) struct Cast {
 impl crate::jobs::player::PlayerCharacter {
     /// 房间确认 16h 时借用施放者的唯一出手记录，无此职业则无创建资格。
     pub(crate) fn illusion_cast(&self) -> Option<&Cell<Option<Cast>>> {
-        Some(&self.fighter.as_ref()?.illusions.cast)
+        Some(&self.profession.fighter()?.illusions.cast)
     }
 }
 
@@ -66,29 +54,14 @@ impl Pending {
     pub(in crate::jobs) fn enter(
         &self,
         r: &mut CharacterRuntime,
-        request: ActionEntryRequest,
+        cast: Casting,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        ensure!(
-            GetSkill(&r.skills, SKILL).is_some_and(|s| s.level > 0),
-            "unlearned Kensin"
-        );
-        let id = request
-            .arguments
-            .get(2)
-            .copied()
-            .or_else(|| r.casting.map(|v| v.skill))
-            .context("missing illusion cast")?;
-        let bomb_level = if id == EXPLOSION {
-            GetSkill(&r.skills, id)
-                .filter(|s| s.level > 0)
-                .context("unlearned IllusionBomb")?
-                .level
-                .try_into()?
+        let bomb_level = if cast.skill == EXPLOSION {
+            r.skills.skills[&EXPLOSION].level.try_into()?
         } else {
             0
         };
-        let cast = Casting::enter_with_rate(r, request, 4, 2)?;
         self.clear();
         if cast.phase == CastingPhase::Casting {
             let s = GetSkill(&r.skills, SKILL).context("missing Kensin")?;

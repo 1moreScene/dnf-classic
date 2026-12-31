@@ -1,4 +1,5 @@
 //! 613DA6、613DE4、6145D9、614615。CNNapalmBomb 落地后保留其 15h 身份，独立爆炸使用 22210 或 22259。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::IsEnd;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::GetZPos;
@@ -96,7 +97,7 @@ impl Bomb {
         let mut change = |kind| -> Result<ChangeStatus> {
             Ok(crate::global::status::CreateChangeStatus(kind, true, -(f32::from(r.u16()?) * 0.1)))
         };
-        let changes = [change(11)?, change(8)?];
+        let changes = [change(stat::MOVE_SPEED)?, change(stat::JUMP_POWER)?];
         let damage = r.u32()? as f32;
         let interval = i32::from(r.u16()?);
         let base = r.u16()?;

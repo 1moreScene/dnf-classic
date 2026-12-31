@@ -1,4 +1,6 @@
 //! 圣职者实际装载的各转职动作。受术者持有的天启之珠另随其自身清理。
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::priest as skill_id;
 use super::{
     cast, crusader, evil, exorcist, exorcist_mastery, monk, physical, smasher, will_driver,
 };
@@ -6,6 +8,7 @@ use crate::{
     character::{
         StateRequest, StateRequestQueue,
         actions::{CommonActionControl, CommonCommandMatches},
+        casting::{Casting, PreparedCast},
         charge::SkillHold,
         player_skill_environment::PlayerSkillEnvironment,
         regeneration::RegenerationClock,
@@ -19,7 +22,7 @@ use crate::{
     passive_object::ObjectWorld,
     skill::{CNRDSkill, SkillModifierChain},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
 /// 当前输入帧的只读资源、命令和独立时钟。技能环境与队列仍沿用公共入口的唯一可写借用。
@@ -54,48 +57,37 @@ pub(crate) struct Actions {
 }
 
 impl Actions {
-    /// 依原附层、武器、主体索引顺序增量装载，技能环境和职业动作的职业判断各沿用原来源。
+    /// 角色装配已确认圣职者身份，依原附层、武器和主体索引顺序增量装载。
     pub(in crate::jobs) fn load_skills(
         &mut self,
         archive: &Archive,
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
-        priest_environment: bool,
-        priest_profession: bool,
     ) -> Result<()> {
         if let Some(physical) = &mut self.physical {
             physical.learn(archive, r)?;
         }
-        if priest_environment {
-            crusader::Blessings::load(&mut self.blessings, archive, r, fx)?;
-            if self.cast.is_none() && r.skills.skills.keys().any(|id| cast::SPELLS.contains(id)) {
-                self.cast = Some(cast::PriestCast::load(archive, r, &mut fx.animations)?);
-            }
-            if self.exorcist.is_none() && exorcist::needed(r) {
-                self.exorcist = Some(Box::new(exorcist::Exorcist::load(archive, r, fx)?));
-            }
+        crusader::Blessings::load(&mut self.blessings, archive, r, fx)?;
+        if self.cast.is_none() && r.skills.skills.keys().any(|id| cast::SPELLS.contains(id)) {
+            self.cast = Some(cast::PriestCast::load(archive, r, &mut fx.animations)?);
         }
-        if priest_profession {
-            if self.monk.is_none() && monk::needed(r) {
-                self.monk = Some(Box::new(monk::Monk::load(archive, r, fx)?));
-            }
-            monk::awakening::Awakening::load(&mut self.monk_awakening, archive, r, fx)?;
-            crusader::awakening::Awakening::load(&mut self.crusader_awakening, archive, r)?;
+        if self.exorcist.is_none() && exorcist::needed(r) {
+            self.exorcist = Some(Box::new(exorcist::Exorcist::load(archive, r, fx)?));
         }
-        if priest_environment {
-            self.exorcist_mastery.load(archive, r)?;
-            evil::load(archive, r, fx)?;
+        if self.monk.is_none() && monk::needed(r) {
+            self.monk = Some(Box::new(monk::Monk::load(archive, r, fx)?));
         }
-        if priest_profession && crusader::attacks::available(r) {
+        monk::awakening::Awakening::load(&mut self.monk_awakening, archive, r, fx)?;
+        crusader::awakening::Awakening::load(&mut self.crusader_awakening, archive, r)?;
+        self.exorcist_mastery.load(archive, r)?;
+        evil::load(archive, r, fx)?;
+        if crusader::attacks::available(r) {
             self.crusader_attacks
                 .get_or_insert_with(Default::default)
                 .load(archive, r, fx)?;
         }
-        if priest_environment {
-            monk::apparition::Apparition::load(&mut self.apparition, archive, r, fx)?;
-        }
-        if priest_profession
-            && self.will_driver.is_none()
+        monk::apparition::Apparition::load(&mut self.apparition, archive, r, fx)?;
+        if self.will_driver.is_none()
             && r.skills.skills.contains_key(&will_driver::SKILL)
         {
             self.will_driver = Some(will_driver::WillDriver::load(archive, r, fx)?);
@@ -118,7 +110,7 @@ impl Actions {
         skill: &CNRDSkill,
         modifier: &mut SkillModifierChain,
     ) -> Option<SkillShortcut> {
-        if skill.index == 10
+        if skill.index == skill_id::CHANGE_HP_TO_MP
             && self.cast.is_some()
             && r.hp.value <= cast::hp_cost(skill, modifier, r.regeneration_scene.hp_scale)
         {
@@ -132,7 +124,7 @@ impl Actions {
 
     /// 驱魔分支在角色入口先查。这里查询胜利之矛和意念驱动的当前持续键。
     pub(in crate::jobs) fn skill_hold(&self, r: &CharacterRuntime, id: i32) -> Option<SkillHold> {
-        if id == 73
+        if id == skill_id::SPEAR_OF_VICTORY
             && let Some(s) = &self.crusader_attacks
         {
             return Some(s.hold(r));
@@ -204,6 +196,25 @@ impl Actions {
         }
     }
 
+    /// 774D12→775568 先确认本次投掷的职业资源，个人受体和距离交给同一个准备入口。
+    pub(in crate::jobs) fn resolve_cast(
+        &self, r: &CharacterRuntime, args: &[i32], env: &mut PlayerSkillEnvironment,
+    ) -> Result<PreparedCast> {
+        let id = Casting::skill_id(r, args)?;
+        if id == monk::apparition::BOXER {
+            self.apparition.as_ref().context("missing shadow resources")?.validate_cast(r, args, env)?;
+        } else {
+            ensure!(
+                self.exorcist.is_some() && exorcist::Exorcist::casts(id)
+                    || self.crusader_attacks.as_ref().is_some_and(|s| s.casts(id))
+                    || self.blessings.is_some() && crusader::Blessings::casts(id)
+                    || self.cast.is_some() && cast::SPELLS.contains(&id),
+                "unknown or unloaded priest cast"
+            );
+        }
+        cast::resolve_cast(r, args, id, env)
+    }
+
     /// 收到 05 后先验证参数、旧阶段和接触资格。拒绝时不得清附层、暂停或取消已登记创建。
     pub(in crate::jobs) fn validate_state(
         &self,
@@ -254,7 +265,7 @@ impl Actions {
 use crate::{
     character::{
         equipment_effects::{AuraActor, AuraChanges},
-        state::CharacterState,
+        state::{CastingPhase, CharacterState},
     },
     skill::CoolTimeRequest,
 };
@@ -271,14 +282,32 @@ impl Actions {
         self.blessings.is_some() && next == CharacterState::Dead && GetState(&r.action) != next
     }
 
+    /// 在重置公共读条与当前帧声音前处理驱魔师精通及祝福附层。
+    pub(in crate::jobs) fn before_entry(
+        &mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects, request: &StateRequest,
+        next: Option<&Casting>,
+    ) -> Result<()> {
+        self.exorcist_mastery.before_entry(r, request)?;
+        if let Some(b) = &mut self.blessings {
+            b.leave(r, fx, request.state, next.is_some_and(|c| c.phase == CastingPhase::Preparing));
+        }
+        Ok(())
+    }
+
     /// 圣骑士攻击在原施法释放段保留待发物件，其他退出立即撤掉当前动作。
     pub(in crate::jobs) fn leave_attack(
         &mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects, w: &mut ObjectWorld,
-        request: &StateRequest,
+        next: Option<&Casting>, clear_cast: bool,
     ) -> Result<()> {
         if let Some(attack) = &mut self.crusader_attacks {
-            let release = request.state == CharacterState::Casting && request.arguments == [1];
+            let release = next.is_some_and(|c| {
+                c.item_style == CastingStyle::Normal && c.skill == crusader::attacks::JUDGEMENT_SKILL
+                    && c.phase == CastingPhase::Casting
+            });
             attack.leave(r, fx, w, release)?;
+        }
+        if clear_cast && let Some(cast) = &self.cast {
+            cast.clear(fx);
         }
         Ok(())
     }
@@ -367,12 +396,7 @@ impl Actions {
             will_driver::WillDriver::place(r, &mut env.modifier)?;
             r.skills.start_cool_time(
                 index,
-                CoolTimeRequest {
-                    level,
-                    multiplier: 1.,
-                    duration_override_ms: None,
-                    now_ms: r.resources.now_ms,
-                },
+                CoolTimeRequest::standard(level, r.resources.now_ms),
                 Some(&mut env.owner()),
             )?;
         }
@@ -519,11 +543,17 @@ enum Entry {
 
 impl crate::jobs::player::PlayerCharacter {
     /// 只拆借圣职者动作所需资源，祝福的目标交付与普通动作确认仍在角色原入口完成。
-    pub(in crate::jobs) fn enter_priest(&mut self, entry: &ActionEntryRequest) -> Result<bool> {
+    pub(in crate::jobs) fn enter_priest(
+        &mut self, entry: &ActionEntryRequest, mut prepared: Option<PreparedCast>,
+    ) -> Result<bool> {
+        if let Some(p) = &mut prepared {
+            p.cast = p.cast.apply(&mut self.runtime, entry.clone())?;
+        }
         let weapon = self.weapon();
         let outcome = self.priest_actions.onSetState_Priest(
             &mut self.runtime,
             entry,
+            prepared,
             weapon,
             &mut self.skill_environment,
             &mut self.usage,
@@ -534,7 +564,7 @@ impl crate::jobs::player::PlayerCharacter {
             Entry::Common => Ok(false),
             Entry::Accepted => Ok(true),
             Entry::Blessing => {
-                self.enter_blessing(entry.clone())?;
+                self.enter_blessing(entry.clone(), prepared)?;
                 Ok(true)
             }
         }
@@ -548,6 +578,7 @@ impl Actions {
         &mut self,
         r: &mut CharacterRuntime,
         entry: &ActionEntryRequest,
+        prepared: Option<PreparedCast>,
         weapon: WeaponSubType,
         env: &mut PlayerSkillEnvironment,
         usage: &mut SkillUseState,
@@ -555,25 +586,27 @@ impl Actions {
         world: &mut ObjectWorld,
     ) -> Result<Entry> {
         let state = entry.state;
+        let resolved = prepared.map(|p| p.cast);
         if let (Some(x), WeaponSubType::Priest(kind)) = (&mut self.exorcist, weapon)
-            && x.enter(r, entry.clone(), env, fx, world, kind)?
+            && x.enter(r, entry.clone(), resolved, env, fx, world, kind)?
         {
         } else if state == monk::awakening::state()
             && let Some(a) = &mut self.monk_awakening
         {
             a.enter(r, entry.clone(), &mut env.modifier, fx, world)?;
         } else if let Some(s) = &mut self.crusader_attacks
-            && s.handles(r, entry)
+            && (s.handles(entry) || resolved.is_some_and(|c| s.casts(c.skill)))
         {
-            s.enter(r, entry.clone(), &mut env.modifier, fx, world)?;
+            s.enter(r, entry.clone(), resolved, &mut env.modifier, fx, world)?;
         } else if self.blessings.is_some()
-            && crusader::Blessings::accepts(r, state, &entry.arguments)
+            && (state == CharacterState::for_job(super::PriestState::HealWind)
+                || resolved.is_some_and(|c| crusader::Blessings::casts(c.skill)))
         {
             return Ok(Entry::Blessing);
         } else if let Some(cast) = &self.cast
-            && cast::handles(r, entry)
+            && let Some(p) = prepared.filter(|p| cast::SPELLS.contains(&p.cast.skill))
         {
-            cast.enter(r, entry.clone(), env, usage, fx, world)?;
+            cast.enter(r, p, env, usage, fx, world)?;
         } else if physical::handles(state)
             && let Some(physical) = &mut self.physical
         {
@@ -590,9 +623,10 @@ impl Actions {
         {
             s.enter(r, entry.clone(), &mut env.modifier, fx)?;
         } else if let Some(s) = &mut self.apparition
-            && monk::apparition::handles(r, entry)
+            && (state == monk::apparition::state()
+                || resolved.is_some_and(|c| c.skill == monk::apparition::BOXER))
         {
-            s.enter(r, entry.clone(), env, fx, world)?;
+            s.enter(r, entry.clone(), resolved, env, fx, world)?;
         } else if state == will_driver::state()
             && let Some(s) = &mut self.will_driver
         {
@@ -703,13 +737,14 @@ impl Actions {
         b.leave_room(fx);
         GetState(&r.action) == CharacterState::for_job(super::PriestState::HealWind)
             || r.casting
-                .is_some_and(|cast| cast.item_style == 0 && matches!(cast.skill, 19..=24 | 45))
+                .is_some_and(|cast| cast.item_style == CastingStyle::Normal && matches!(cast.skill, skill_id::HEAVENLY_MELODY..=skill_id::HEAVENLY_HARMONY
+                    | skill_id::GLORY_BLESSING))
     }
     /// 普通换房仅撤销圣职者的非道具读条。
     pub(in crate::jobs) fn casting(&self, r: &CharacterRuntime) -> bool {
         self.cast.is_some()
             && r.casting
-                .is_some_and(|c| c.item_style == 0 && cast::SPELLS.contains(&c.skill))
+                .is_some_and(|c| c.item_style == CastingStyle::Normal && cast::SPELLS.contains(&c.skill))
     }
 }
 

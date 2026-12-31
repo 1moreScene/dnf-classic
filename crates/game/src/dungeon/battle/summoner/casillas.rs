@@ -1,4 +1,22 @@
 //! CNCasillas 的入场、追加操作及 MoveSlash。动画阶段由怪物控制席发 05h。
+
+use crate::jobs::mage::summoner::casillas_phase;
+
+// 7D20C0 同一网络阶段可包含多个本地自定义动作。
+const ENTER: usize = 0;
+const START: usize = 1;
+const START_BACK: usize = 2;
+const AIM: usize = 3;
+const AIM_BACK: usize = 4;
+const READY: usize = 5;
+const DASH: usize = 6;
+const SLASH: usize = 7;
+const HIDE: usize = 8;
+const HIDE_BACK: usize = 9;
+const RETURN: usize = 10;
+const RETURN_BACK: usize = 11;
+const MOVE_SLASH_STATE: u8 = FIRST_CUSTOM_STATE + START as u8;
+
 use crate::global::animation::{GetFrameStartTime, IsEnd};
 use super::super::*;
 use dnf_protocol::peer::{SetStatePacket, StationaryObjectPacket};
@@ -33,10 +51,10 @@ impl Casillas {
         if id != 60024 {
             return Ok(None);
         }
-        for i in 0..8 {
+        for i in ENTER..=SLASH {
             let mut body = motion("[etc motion]", i)?.context("missing Casillas motion")?;
             match i {
-                5 => attach(
+                READY => attach(
                     pvf,
                     path,
                     &mut body,
@@ -44,7 +62,7 @@ impl Casillas {
                     1,
                     [0; 2],
                 )?,
-                7 => attach(
+                SLASH => attach(
                     pvf,
                     path,
                     &mut body,
@@ -76,9 +94,9 @@ impl Casillas {
     /// 7D2ADD、7D2414、7D2715 只给入场、穿越和连斩装入 ATK。
     pub(in crate::dungeon::battle) fn attack(&self, i: usize) -> Option<&AttackInfo> {
         match i {
-            0 => Some(&self.attacks[0]),
-            6 => Some(&self.attacks[1]),
-            7 => Some(&self.attacks[2]),
+            ENTER => Some(&self.attacks[0]),
+            DASH => Some(&self.attacks[1]),
+            SLASH => Some(&self.attacks[2]),
             _ => None,
         }
     }
@@ -129,13 +147,12 @@ pub(in crate::dungeon::battle) fn attack_layers(
 /// 7D20C0 的 05 参数，准备和收刀两次本地换 ANI 不另发状态。
 fn phase(state: State) -> i32 {
     match state {
-        State::Custom(1 | 2) => 0,
-        State::Custom(3..=5) => 1,
-        State::Custom(6) => 2,
-        State::Custom(7) => 3,
-        State::Custom(8 | 9) => 3,
-        State::Custom(10 | 11) => 4,
-        _ => -1,
+        State::Custom(START | START_BACK) => casillas_phase::START,
+        State::Custom(AIM..=READY) => casillas_phase::AIM,
+        State::Custom(DASH) => casillas_phase::DASH,
+        State::Custom(SLASH | HIDE | HIDE_BACK) => casillas_phase::SLASH,
+        State::Custom(RETURN | RETURN_BACK) => casillas_phase::RETURN,
+        _ => casillas_phase::IDLE,
     }
 }
 
@@ -174,7 +191,7 @@ impl Battle {
             let slash = m.casillas.as_ref()?;
             let stage = phase(m.state);
             (m.source() == Some(owner) && m.hp > 0 && !m.acknowledged)
-                .then_some((!slash.used && stage < 0, stage))
+                .then_some((!slash.used && stage < casillas_phase::START, stage))
         })
     }
 
@@ -229,7 +246,7 @@ impl Monster {
     /// 7D2FD5 只进入一次状态 17，不因移动、换控制席或换房重新播放。
     pub(in crate::dungeon::battle) fn enter_casillas(&mut self, now: i32) -> Result<()> {
         self.casillas = Some(Box::default());
-        self.switch(State::Custom(0), now)
+        self.switch(State::Custom(ENTER), now)
     }
 
     /// 408680 为严格背面，408620 为严格正面，目标和自身重叠时两者均为假。
@@ -251,7 +268,7 @@ impl Monster {
             return Ok(false);
         };
         let slot = match *args {
-            [0, x, y, d] if matches!(d, 0 | 1) && !s.used && stage < 0 => {
+            [casillas_phase::START, x, y, d] if matches!(d, 0 | 1) && !s.used && stage < casillas_phase::START => {
                 let origin = self.position();
                 let s = self.casillas.as_mut().unwrap();
                 s.origin = origin;
@@ -259,30 +276,30 @@ impl Monster {
                 if self.back(x) {
                     self.right = d != 0;
                 }
-                1 + usize::from(self.back(x))
+                START + usize::from(self.back(x))
             }
-            [1] if stage == 0 => {
+            [casillas_phase::AIM] if stage == casillas_phase::START => {
                 let [x, y, d] = s.target;
                 let origin = s.origin[0];
                 self.set_attack_position([x, y, 0]);
                 self.right = d != 0;
-                3 + usize::from(if self.right { origin > x } else { origin < x })
+                AIM + usize::from(if self.right { origin > x } else { origin < x })
             }
-            [2] if stage == 1 => {
+            [casillas_phase::DASH] if stage == casillas_phase::AIM => {
                 self.casillas.as_mut().unwrap().used = true;
-                6
+                DASH
             }
-            [3] if stage == 2 => {
+            [casillas_phase::SLASH] if stage == casillas_phase::DASH => {
                 let [x, y, _] = s.target;
                 let distance = self.data.casillas.as_ref().unwrap().distance;
                 self.set_attack_position([x + if self.right { distance } else { -distance }, y, 0]);
-                7
+                SLASH
             }
-            [4] if stage == 3 => {
+            [casillas_phase::RETURN] if stage == casillas_phase::SLASH => {
                 let origin = s.origin;
                 let x = self.position()[0];
                 self.set_attack_position(origin);
-                10 + usize::from(if self.right {
+                RETURN + usize::from(if self.right {
                     x > origin[0]
                 } else {
                     x < origin[0]
@@ -298,18 +315,18 @@ impl Monster {
     pub(in crate::dungeon::battle) fn casillas_packet(&self) -> Option<SetStatePacket> {
         let s = self.casillas.as_ref()?;
         let stage = phase(self.state);
-        if stage < 0 {
+        if stage < casillas_phase::START {
             return None;
         }
         let [network_id, object_id] = self.identity();
         let mut arguments = vec![stage];
-        if stage == 0 {
+        if stage == casillas_phase::START {
             arguments.extend(s.target)
         }
         Some(SetStatePacket {
             network_id,
             object_id,
-            state: 18,
+            state: MOVE_SLASH_STATE,
             arguments,
         })
     }
@@ -321,13 +338,13 @@ impl Monster {
         p: &SetStatePacket,
         now: i32,
     ) -> Result<bool> {
-        if p.state == 17 {
-            return Ok(p.arguments.is_empty() && self.state == State::Custom(0));
+        if p.state == FIRST_CUSTOM_STATE {
+            return Ok(p.arguments.is_empty() && self.state == State::Custom(ENTER));
         }
-        if p.state != 18 {
+        if p.state != MOVE_SLASH_STATE {
             return Ok(false);
         }
-        if let [0, x, y, _] = p.arguments[..]
+        if let [casillas_phase::START, x, y, _] = p.arguments[..]
             && (!(0..map.columns() as i32 * 16).contains(&x)
                 || !(0..map.rows() as i32 * 12).contains(&y))
         {
@@ -353,13 +370,13 @@ impl Monster {
         let data = self.data.casillas.as_ref().unwrap();
         let elapsed = self.animation.frame_start_ms + self.animation.frame_elapsed_ms();
         match slot {
-            6 => {
+            DASH => {
                 let duration = GetFrameStartTime(&self.animation, 3).max(1);
                 let length = data.distance * elapsed.clamp(0, duration) / duration;
                 let [x, y, _] = s.target;
                 self.set_attack_position([x + if self.right { length } else { -length }, y, 0]);
             }
-            7 => {
+            SLASH => {
                 let interval = (GetFrameStartTime(&self.animation, 1) / data.strikes).max(1);
                 let due = (elapsed / interval).min(data.strikes - 1);
                 if s.fired < due {
@@ -372,11 +389,11 @@ impl Monster {
             _ => {}
         }
         // 7D315A、7D340C 不请求新的状态，收发两端在自己的 ANI 完成时切到准备或消失。
-        if IsEnd(&self.animation) && matches!(slot, 3 | 4 | 7) {
-            let dest = if slot == 7 {
-                8 + usize::from(self.back(self.casillas.as_ref().unwrap().origin[0]))
+        if IsEnd(&self.animation) && matches!(slot, AIM | AIM_BACK | SLASH) {
+            let dest = if slot == SLASH {
+                HIDE + usize::from(self.back(self.casillas.as_ref().unwrap().origin[0]))
             } else {
-                5
+                READY
             };
             let changed = self.state_changed;
             self.switch(State::Custom(dest), now)?;
@@ -392,7 +409,7 @@ impl Monster {
         }
         if IsEnd(&self.animation) {
             let stage = phase(self.state);
-            if matches!(stage, -1 | 4) {
+            if matches!(stage, casillas_phase::IDLE | casillas_phase::RETURN) {
                 self.switch(State::Waiting, now)?;
             } else {
                 self.slash_state(&[stage + 1], now)?;

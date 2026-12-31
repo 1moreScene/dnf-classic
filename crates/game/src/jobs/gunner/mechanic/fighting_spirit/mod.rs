@@ -13,7 +13,7 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use std::cell::Cell;
-pub(crate) const SPIRIT: i32 = 68;
+pub(crate) use crate::jobs::constants::gunner::FIGHTING_SPIRIT as SPIRIT;
 pub(crate) const ROBOT: u16 = 60019;
 const CHECK_MS: i32 = 50;
 const HP_THRESHOLD_PERCENT: i32 = 0;

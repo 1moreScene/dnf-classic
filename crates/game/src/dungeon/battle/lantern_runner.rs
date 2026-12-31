@@ -34,7 +34,7 @@ fn packet(
     let Some(source) = player.runtime.network_identity else {
         return Ok(None);
     };
-    let Some(skill) = GetSkill(&player.runtime.skills, 109).filter(|s| s.level > 0) else {
+    let Some(skill) = GetSkill(&player.runtime.skills, crate::jobs::constants::mage::FUSION_CRAFT).filter(|s| s.level > 0) else {
         return Ok(None);
     };
     if !player.has_lantern_factory(pos, right) {
@@ -72,7 +72,7 @@ impl Battle {
                 }))
                 .clone()
         };
-        let skill = &player.runtime.skills.skills[&109];
+        let skill = &player.runtime.skills.skills[&crate::jobs::constants::mage::FUSION_CRAFT];
         let m = &mut player.skill_environment.modifier.clone();
         Ok(Instance {
             art,

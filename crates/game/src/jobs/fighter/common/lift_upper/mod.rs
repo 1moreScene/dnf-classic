@@ -1,4 +1,5 @@
 //! 上勾拳沿用职业初始攻击表。前冲由本次动作等待，重入不会复用旧状态的计时。
+use crate::jobs::constants::fighter as skill_id;
 use crate::{
     character::{
         StateRequestQueue, action_entry::ActionEntryRequest, movement::MovementDirection,
@@ -15,7 +16,7 @@ use crate::{
 };
 use anyhow::Result;
 
-pub(in crate::jobs::fighter) const SKILL: i32 = 5;
+pub(in crate::jobs::fighter) use crate::jobs::constants::fighter::LIFT_UPPER as SKILL;
 
 /// 6D8B80 的强制配对和 6F02CB 的 CHR 动作、ATK 与缓存层共同使用这份定义。
 pub(in crate::jobs) fn launch() -> Launch {
@@ -23,7 +24,7 @@ pub(in crate::jobs) fn launch() -> Launch {
         preload: 0..0,
         state: CharacterState::for_job(FighterState::LiftUpper),
         skill: SKILL,
-        passive: 23,
+        passive: skill_id::CANCEL_LIFT_UPPER,
         arguments: &[],
         motion: 2,
         attack: 1,

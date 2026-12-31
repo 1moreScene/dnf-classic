@@ -1,4 +1,6 @@
 //! 6E9489、6E9676 的施法与 6F9D5F 的变身。环绕与念气罩由原 15h 对象持有自己的期限。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::object::{GetDirection, GetPassiveObject, GetState, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill, GetSkillLevel};
@@ -29,11 +31,10 @@ use std::sync::Arc;
 #[path = "aura_test.rs"]
 mod tests;
 
-pub(in crate::jobs) const WHITE_TIGER: i32 = 79;
-const SPIRAL: i32 = 40;
-const GUARD: i32 = 42;
-pub(in crate::jobs) const SPIRAL_NEN: u16 = 21007;
-pub(in crate::jobs) const NEN_GUARD: u16 = 21010;
+pub(in crate::jobs) use crate::jobs::constants::fighter::WHITE_TIGER;
+pub(super) use crate::jobs::constants::fighter::SPIRAL;
+pub(super) use crate::jobs::constants::fighter::GUARD;
+pub(in crate::jobs) use crate::passive_object::{NEN_GUARD, SPIRAL_NEN};
 const TIGER_LAYERS: [&str; 7] = [
     "character/fighter/effect/animation/nenmonster/whitetiger/rn1.ani",
     "character/fighter/effect/animation/nenmonster/whitetiger/rn2.ani",
@@ -65,8 +66,8 @@ pub(crate) fn spiral_bonus(
     value: i32,
 ) -> i32 {
     let column = match id {
-        11 => 4,
-        16 => 5,
+        skill_id::THUNDER_SUPLEX => 4,
+        skill_id::KIKOUKEN => 5,
         _ => return value,
     };
     let Some(skill) = GetSkill(&r.skills, SPIRAL).filter(|s| s.level > 0) else {
@@ -77,7 +78,7 @@ pub(crate) fn spiral_bonus(
         return value;
     }
     let gain = GetLevelData(skill, column, skill.level, Some(m)).wrapping_mul(n);
-    if id == 11 {
+    if id == skill_id::THUNDER_SUPLEX {
         value.wrapping_add(gain.wrapping_mul(value) / 100)
     } else {
         value.wrapping_mul(gain.wrapping_add(100)) / 100
@@ -140,40 +141,17 @@ impl NenAura {
         self.count >= limit
     }
 
-    /// 准备阶段校验完整向量，出手只沿用已经安装的原状态。
-    pub(in crate::jobs) fn handles(
-        &self,
-        r: &CharacterRuntime,
-        entry: &ActionEntryRequest,
-    ) -> bool {
-        matches!(
-            entry.arguments.as_slice(),
-            [0, 0, SPIRAL | GUARD, _, _, 2, 4, 4]
-        ) || entry.arguments == [1]
-            && r.casting
-                .is_some_and(|c| c.item_style == 0 && matches!(c.skill, SPIRAL | GUARD))
-    }
-
     /// 6F7244、6F73AA 在阶段一创建。接收席只登记本次创建资格，不重复发射。
     pub(in crate::jobs) fn enter(
         &mut self,
         r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
+        cast: Casting,
         m: &mut SkillModifierChain,
         world: &mut ObjectWorld,
         quality: usize,
     ) -> Result<()> {
-        let id = entry
-            .arguments
-            .get(2)
-            .copied()
-            .or_else(|| r.casting.map(|c| c.skill))
-            .context("missing Nen cast")?;
-        let level = GetSkill(&r.skills, id)
-            .filter(|s| s.level > 0)
-            .context("unlearned Nen skill")?
-            .level;
-        let cast = Casting::enter_with_rate(r, entry, 4, 2)?;
+        let id = cast.skill;
+        let level = r.skills.skills[&id].level;
         self.pending = None;
         if cast.phase != CastingPhase::Casting {
             return Ok(());
@@ -349,7 +327,7 @@ impl NenAura {
         let current = &mut r.common_skills.object_defense;
         if current.as_ref().map(|c| c.value as i32).unwrap_or(0) != defense {
             *current = (n > 0).then_some(crate::global::status::CreateChangeStatus(
-                5,
+                stat::PHYSICAL_DEFENSE,
                 false,
                 defense as f32,
             ));

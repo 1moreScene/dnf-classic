@@ -1,5 +1,6 @@
 //! 49561E 与 42CA64 用 211 和房间 UID 索引怪物。控制角色身份单独写在运动包里。
 use crate::global::object::GetDirection;
+use super::attack_motion::{BANTU_RELEASE, BANTU_THROW, BITE_RELEASE, BITE_START};
 mod skill_effect;
 use super::*;
 use crate::character::state::CharacterState;
@@ -53,7 +54,7 @@ fn passive_attack_position(
         }
         let state = SetStatePacket::decode_body(&msg.body)?;
         if [state.network_id, state.object_id] == command.target {
-            if state.state == 8
+            if state.state == CharacterState::NormalAttack.native_code() as u8
                 && let [slot] = state.arguments[..]
                 && command.command == SummonCommand::Attack(slot)
             {
@@ -155,14 +156,14 @@ impl Monster {
     pub(super) fn state_packet(&self) -> SetStatePacket {
         if let Some(super::mechanic::GroundOrder::Leap{point,..})=self.rx78.as_ref().and_then(|r|r.order) {
             let [network_id,object_id]=self.identity();
-            return SetStatePacket{network_id,object_id,state:18,arguments:point.to_vec()};
+            return SetStatePacket{network_id,object_id,state: mechanic::COUNTDOWN_JUMP, arguments: point.to_vec()};
         }
         if let Some(packet)=self.air_state(){return packet}
         if let Some(packet)=self.casillas_packet(){return packet}
         if let Some(packet)=self.nen_flower_packet(){return packet}
         if self.eye_dying() {
             let [network_id, object_id] = self.identity();
-            return SetStatePacket { network_id, object_id, state: 9, arguments: vec![] };
+            return SetStatePacket { network_id, object_id, state: CharacterState::Down.native_code() as u8, arguments: vec![] };
         }
         // 811753 的初始状态 22 供本地查询，客户端各自推进 +6F8，不提交普通 05。
         if self.soldier_sleeping() {
@@ -203,7 +204,10 @@ impl Monster {
                     self.ador.decoy.packet_target.into_iter().flatten().map(i32::from).collect()
                 }else{vec![]}};
             }
-            State::Custom(2) if self.tree.is_some() => (CharacterState::JobSpecific(19),vec![self.root_kind()]),
+            State::Custom(dendroid::ROOT_SLOT) if self.tree.is_some() => (
+                CharacterState::JobSpecific(i32::from(dendroid::ROOT)),
+                vec![self.root_kind()],
+            ),
             State::Custom(slot)=>{
                 let [network_id,object_id]=self.identity();
                 if self.bones.is_some() && matches!(slot,4|5) {
@@ -222,7 +226,7 @@ impl Monster {
                 if let Some(d) = &self.doll_master {
                     return SetStatePacket{network_id,object_id,state:17,arguments:vec![d.cast]};
                 }
-                return SetStatePacket{network_id,object_id,state:17+slot as u8,arguments:vec![]};
+                return SetStatePacket{network_id,object_id,state:FIRST_CUSTOM_STATE + slot as u8,arguments:vec![]};
             }
             State::Ritual(r) => {
                 let [network_id, object_id] = self.identity();
@@ -392,7 +396,7 @@ impl Monster {
             let mut packet=self.state_packet();
             // 4FD040 先将原 8 和槽号送至两端的 81FFF0。重建基准时只发当前实际状态。
             if let Some(slot)=self.lotus.as_mut().and_then(|s|s.closing_request.take()) && last.is_some() {
-                packet.state=8;
+                packet.state = CharacterState::NormalAttack.native_code() as u8;
                 packet.arguments=vec![slot as i32];
             }
             out.push(ObjectMessage::State(packet).message()?);
@@ -541,7 +545,7 @@ impl Monster {
                 }
             }
             ObjectMessage::State(p) => {
-                if self.huntress.is_some() && p.state>=17 {
+                if self.huntress.is_some() && p.state >= FIRST_CUSTOM_STATE {
                     return match (p.state,p.arguments.as_slice()) {
                         (17,[0x111,id,job]) if u16::try_from(*id).is_ok() =>
                             self.begin_huntress([0x111,*id as u16],*job,now,true),
@@ -552,19 +556,19 @@ impl Monster {
                         _=>Ok(false)
                     }
                 }
-                if p.state==18 && self.info.monster_index==60003 {
+                if p.state == mechanic::COUNTDOWN_JUMP && self.info.monster_index==60003 {
                     let &[x,y]=p.arguments.as_slice() else{return Ok(false)};
                     if !(0..map.columns() as i32*16).contains(&x) || !(0..map.rows() as i32*12).contains(&y){return Ok(false)}
                     return self.begin_countdown_jump([x,y],now,false)
                 }
                 if let Some(accepted)=self.receive_desperado(p.state,&p.arguments,now)? {return Ok(accepted);}
-                if p.state>=17 && let Some(accepted)=self.receive_air_state(&p,map,now)? {return Ok(accepted);}
-                if p.state==21 && let Some(accepted)=self.receive_sacrifice_state(p.clone()){return Ok(accepted);}
-                if self.casillas.is_some() && p.state>=17 {return self.receive_casillas(map,&p,now)}
-                if self.tree.is_some() && matches!(p.state,19|20) {
+                if p.state >= FIRST_CUSTOM_STATE && let Some(accepted)=self.receive_air_state(&p,map,now)? {return Ok(accepted);}
+                if p.state == summoner_support::SACRIFICE_STATE && let Some(accepted)=self.receive_sacrifice_state(p.clone()){return Ok(accepted);}
+                if self.casillas.is_some() && p.state >= FIRST_CUSTOM_STATE {return self.receive_casillas(map,&p,now)}
+                if self.tree.is_some() && matches!(p.state, dendroid::ROOT | dendroid::UPROOT) {
                     return self.receive_root(p.state,&p.arguments,now);
                 }
-                if self.white.is_some() && p.state == 8 && p.arguments.first() == Some(&5) {
+                if self.white.is_some() && p.state == CharacterState::NormalAttack.native_code() as u8 && p.arguments.first() == Some(&5) {
                     let [5, a, b] = p.arguments[..] else {return Ok(false)};
                     let (Ok(a), Ok(b)) = (u16::try_from(a), u16::try_from(b)) else {return Ok(false)};
                     return self.cast_white_healing([a,b],now);
@@ -585,7 +589,11 @@ impl Monster {
                 if matches!(p.state, 14 | 15) && self.hold_warp.is_some() {
                     return self.receive_hold(p.state, &p.arguments, now);
                 }
-                if self.nen_flower.is_some() && (17..=19).contains(&p.state){return self.receive_nen_phase(p.state,&p.arguments,now)}
+                if self.nen_flower.is_some()
+                    && (nen_flower::FLYING..=nen_flower::DETONATING).contains(&p.state)
+                {
+                    return self.receive_nen_phase(p.state, &p.arguments, now);
+                }
                 if let Some(result)=self.receive_ador_decoy_state(p.state,&p.arguments,now)? {return Ok(result)}
                 if self.object_goal_state()==Some(p.state) {
                     let [x,y]=p.arguments.as_slice() else{return Ok(false)};
@@ -650,11 +658,14 @@ impl Monster {
                     self.sync.resuming=false;
                     return Ok(true);
                 }
-                if (matches!(p.state,17|18) || self.data.attack_motion.bantu.is_some() && matches!(p.state,19|20)) && self.hp>0 && self.receive_bite(p.state,&p.arguments,now)? {
+                if (matches!(p.state, BITE_START | BITE_RELEASE)
+                    || self.data.attack_motion.bantu.is_some() && matches!(p.state, BANTU_THROW | BANTU_RELEASE))
+                    && self.hp > 0 && self.receive_bite(p.state, &p.arguments, now)?
+                {
                     return Ok(true);
                 }
                 if self.data.escape_time.is_some() && p.state==18 && self.state!=State::Custom(0) {return Ok(false);}
-                if self.lord.is_some() && p.state>=17 {
+                if self.lord.is_some() && p.state >= FIRST_CUSTOM_STATE {
                     if self.hp<=0 {return Ok(false)}
                     match (p.state,p.arguments.as_slice()) {
                         (17,[lord_of_light::ALTITUDE]) if self.state!=State::Custom(0)=>self.switch(State::Custom(0),now)?,
@@ -663,7 +674,7 @@ impl Monster {
                     }
                     return Ok(true);
                 }
-                if self.dragon.is_some() && p.state>=17 && p.state<=19 {
+                if self.dragon.is_some() && p.state >= FIRST_CUSTOM_STATE && p.state<=19 {
                     return self.receive_dragon_state(&p, map, now);
                 }
                 if self.doll_master.is_some() && p.state==17 {
@@ -672,8 +683,8 @@ impl Monster {
                     self.start_doll_cast(cast,now)?;
                     return Ok(true);
                 }
-                let next = if p.state>=17 && p.arguments.is_empty() && self.hp>0 && self.data.custom.contains_key(&usize::from(p.state-17)) {
-                    State::Custom(usize::from(p.state-17))
+                let next = if p.state >= FIRST_CUSTOM_STATE && p.arguments.is_empty() && self.hp>0 && self.data.custom.contains_key(&usize::from(p.state - FIRST_CUSTOM_STATE)) {
+                    State::Custom(usize::from(p.state - FIRST_CUSTOM_STATE))
                 } else if let Some(r) = self.ritual(p.state, &p.arguments) {
                     State::Ritual(r)
                 } else if p.state == summon::EXIT_STATE && !self.is_map_monster() {
@@ -1218,6 +1229,13 @@ impl Battle {
                 if self.receive_native_interception(*id,target)? {return Ok(true);}
             }
         }
+        self.receive_scene_object(sender, message, map, received_at)
+    }
+
+    /// 完整房间已先检查 APC 对象池及格挡者拦截。普通 17h 仍逐项核对实际控制席、物件及退场资格。
+    pub fn receive_scene_object(
+        &mut self, sender: u16, message: ObjectMessage, map: &CNRDMap, received_at: Option<i32>,
+    ) -> Result<bool> {
         // 4FD040 → 942550。按发射席和被动对象双标识分流，状态号和参数仍由实例校验。
         if let ObjectMessage::State(packet)=&message
             && sender!=self.roster.local
@@ -1343,7 +1361,7 @@ impl Battle {
             return Ok(self.receive_timed_fire(sender,i,&p.arguments));
         }
         if let ObjectMessage::State(p) = &message
-            && p.state == 8 && p.arguments.first() == Some(&5)
+            && p.state == CharacterState::NormalAttack.native_code() as u8 && p.arguments.first() == Some(&5)
             && let Some(caster) = self.monsters.iter().find(|m|m.identity()==message.identity() && m.white.is_some())
             && !self.monsters.iter().any(|m| {
                 let [a,b]=m.identity();

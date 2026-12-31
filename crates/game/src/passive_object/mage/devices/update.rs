@@ -12,18 +12,18 @@ impl PassiveObject {
             .as_ref()
             .and_then(|a| GetAnimationFrameIndex(a))
             .unwrap_or_default();
-        if frame >= 6 && s.phase == 2 {
-            s.phase = 3;
+        if frame >= 6 && s.phase == DEVICE_START {
+            s.phase = DEVICE_ASSEMBLY;
             for i in [10, 11 + s.grade as usize, 14] {
                 self.machine_layer(d, i, 4, now)?;
             }
         }
         // 6883D1、688678 的 +888 完成位使控制席只遍历一次。观察席仍可消费在途的 13。
-        if s.phase == 4 && !self.remote {
+        if s.phase == DEVICE_OPERATING && !self.remote {
             self.attack_enabled = false;
         }
-        if frame >= 12 && s.phase == 3 {
-            s.phase = 4;
+        if frame >= 12 && s.phase == DEVICE_ASSEMBLY {
+            s.phase = DEVICE_OPERATING;
             self.attack_enabled = true;
             self.history.reset_for_attack();
             self.native_hit_pause = Some(false);
@@ -126,14 +126,14 @@ impl PassiveObject {
     ) -> Result<()> {
         let dir = if self.motion.right { 1 } else { -1 };
         match s.phase {
-            2 if done => {
-                s.phase = 3;
+            DEVICE_START if done => {
+                s.phase = DEVICE_ASSEMBLY;
                 let i = if s.grade == 2 { 13 } else { 11 };
                 self.machine_motion(d, Some(0), &[(i, 1), (i + 1, 2)], now)?;
                 self.class_sound("SUMMON_EQUIPMENT");
             }
-            3 if done => {
-                s.phase = 4;
+            DEVICE_ASSEMBLY if done => {
+                s.phase = DRILL_FALL;
                 s.start = now;
                 let base = &self.definition.basic;
                 self.install_motion(base.path.clone(), base.clip.clone(), now)?;
@@ -146,9 +146,9 @@ impl PassiveObject {
                 s.x_acceleration = dir * d.sd["md object x accel"];
                 self.z_acceleration = Some(d.sd["md object z accel"]);
             }
-            4 if GetZPos(self) <= if s.grade == 0 { 30 } else { 0 } => {
+            DRILL_FALL if GetZPos(self) <= if s.grade == 0 { 30 } else { 0 } => {
                 s.start = now;
-                s.phase = 5;
+                s.phase = DRILL_BOUNCE;
                 s.event = Some(23053);
                 s.x_acceleration = 0;
                 if s.grade != 0 {
@@ -163,10 +163,10 @@ impl PassiveObject {
                     self.z_acceleration = None;
                 }
             }
-            5 if s.grade != 0 && elapsed >= d.sd["md ride delay"] => {
+            DRILL_BOUNCE if s.grade != 0 && elapsed >= d.sd["md ride delay"] => {
                 self.motion.velocity = [0.; 3];
                 self.z_acceleration = None;
-                s.phase = 6;
+                s.phase = DRILL_READY;
             }
             _ => {}
         }
@@ -183,7 +183,7 @@ impl PassiveObject {
         done: bool,
         fx: &mut Vec<WorldAnimation>,
     ) -> Result<()> {
-        if s.phase == 2
+        if s.phase == DEVICE_START
             && s.grade == 2
             && !s.warning
             && let Some(clip) = &d.great
@@ -197,14 +197,14 @@ impl PassiveObject {
             s.warning = true;
         }
         match s.phase {
-            2 if done => {
-                s.phase = 3;
+            DEVICE_START if done => {
+                s.phase = DEVICE_ASSEMBLY;
                 self.machine_motion(d, Some(0), &[(1, 1), (2, -1), (3, -2)], now)?;
                 self.attached[2].ground = true;
                 self.attached[2].clock.set_flip_type(3);
             }
-            3 if done => {
-                s.phase = 4;
+            DEVICE_ASSEMBLY if done => {
+                s.phase = DEVICE_OPERATING;
                 s.start = now;
                 s.next = s.interval[0];
                 self.machine_motion(
@@ -238,7 +238,7 @@ impl PassiveObject {
                     (10001, "THUNDERC_ELEC_LOOP"),
                 );
             }
-            4 => {
+            DEVICE_OPERATING => {
                 if self.hp.is_some_and(|hp| hp <= 0) {
                     s.duration = s
                         .duration
@@ -272,8 +272,8 @@ impl PassiveObject {
         elapsed: i32,
         done: bool,
     ) -> Result<()> {
-        if s.phase == 2 && done {
-            s.phase = 4;
+        if s.phase == DEVICE_START && done {
+            s.phase = DEVICE_OPERATING;
             s.start = now;
             self.machine_motion(d, Some(1), &[(2, 1), (3, -1), (8, 2)], now)?;
             if s.grade != 0 {
@@ -287,7 +287,7 @@ impl PassiveObject {
             if s.grade == 0 {
                 self.machine_layer(d, 9, 3, now)?;
             }
-        } else if s.phase == 4
+        } else if s.phase == DEVICE_OPERATING
             && !s.signalled
             && (elapsed >= s.duration || self.hp.is_some_and(|hp| hp <= 0))
         {
@@ -307,8 +307,8 @@ impl PassiveObject {
         elapsed: i32,
     ) -> Result<()> {
         let i = self.definition.index;
-        if s.phase == 2 && self.attached.first().is_some_and(|a| IsEnd(&a.clock)) {
-            s.phase = 3;
+        if s.phase == DEVICE_START && self.attached.first().is_some_and(|a| IsEnd(&a.clock)) {
+            s.phase = FUSION_OPERATING;
             s.start = now;
             match i {
                 FLUORE_RASA => {
@@ -334,7 +334,7 @@ impl PassiveObject {
             }
         } else if i == FUSION_END {
             self.advance_pluto(s, d, now, elapsed)?;
-        } else if s.phase == 3 && matches!(i, LANTERN_FACTORY | FROST_SPIN_MACHINE) {
+        } else if s.phase == FUSION_OPERATING && matches!(i, LANTERN_FACTORY | FROST_SPIN_MACHINE) {
             // 694436 先走完十次加速。最后一次加速的同一帧也检查发射时钟。
             if let Some(t) = s.scan.as_mut() {
                 if t.isOnEvent(now) {

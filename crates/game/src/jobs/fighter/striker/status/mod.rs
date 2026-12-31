@@ -1,4 +1,6 @@
 //! CNFighter 的弱点感知、柔化肌肉与武神步。职业只维护自身的阶段，属性、取消帧和冷却沿公共入口。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::animation::{
     GetAniFrameNumber, GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime,
 };
@@ -20,23 +22,23 @@ use crate::{
 use anyhow::{Context, Result};
 use dnf_pvf::Archive;
 
-pub(super) const AIM: i32 = 39;
-pub(super) const SHIFT: i32 = 91;
-pub(super) const POWER: i32 = 70;
+pub(super) use crate::jobs::constants::fighter::AIM;
+pub(super) use crate::jobs::constants::fighter::SHIFT;
+pub(super) use crate::jobs::constants::fighter::POWER;
 
-// 6DEED0 用 DCEDB0 建立 10DD4C0，第二列为地面、空中或两者都可。
+/// 6DEED0 用 DCEDB0 建立柔化肌肉的技能表 10DD4C0。第二列区分地面、空中或两者皆可。
 const TARGETS: [(i32, i32); 11] = [
-    (1, 0),
-    (4, 0),
+    (skill_id::SHOULDER, 0),
+    (skill_id::CRASH, 0),
     (super::common::lift_upper::SKILL, 0),
-    (6, 0),
-    (17, 1),
+    (skill_id::LOW, 0),
+    (skill_id::STOMP, 1),
     (super::striker::CLOSE, 0),
     (super::common::single_kick::SKILL, 0),
-    (58, 2),
-    (68, 0),
+    (skill_id::WHIRLWIND_KICK, 2),
+    (skill_id::DANCE, 0),
     (super::dash_punch::SKILL, 0),
-    (83, 0),
+    (skill_id::RISING, 0),
 ];
 
 /// 6DEF3A 用 DCEE08 建立 10DD4E8。状态 21 同时涵盖下段踢和碎骨。
@@ -121,17 +123,7 @@ impl StrikerStatus {
             if let Some(mode) = flip {
                 animation.set_flip_type(mode);
             }
-            effects.push(EffectAnimation {
-                layer,
-                path: path.into(),
-                animation,
-                attached: false,
-                ground: false,
-                scale: 1.,
-                variation: None,
-                offset: [0; 2],
-                alpha: None,
-            });
+            effects.push(EffectAnimation::detached(path.into(), layer, animation));
         }
         Ok(Self {
             layers,
@@ -254,12 +246,7 @@ impl StrikerStatus {
         if let Some(skill) = GetSkill(&r.skills, SHIFT).filter(|s| s.level > 0) {
             r.skills.start_cool_time(
                 SHIFT,
-                CoolTimeRequest {
-                    level: skill.level,
-                    multiplier: 1.,
-                    duration_override_ms: None,
-                    now_ms: r.resources.now_ms,
-                },
+                CoolTimeRequest::standard(skill.level, r.resources.now_ms),
                 Some(&mut env.owner()),
             )?;
         }
@@ -370,7 +357,7 @@ impl StrikerStatus {
             (Some(_), true) => {
                 let value = per.wrapping_mul(distance) / 100;
                 *bonus = (value > 0).then_some(crate::global::status::CreateChangeStatus(
-                    0,
+                    stat::STRENGTH,
                     false,
                     value as f32,
                 ));
@@ -433,7 +420,7 @@ impl StrikerStatus {
 impl crate::jobs::player::PlayerCharacter {
     /// 6D9FF0 先执行公共施法界面，附加有效且 +70 大于零才向 +6AC 传槽位零及图标十四。
     pub fn muscle_shift_gauge(&self) -> Option<crate::jobs::common::CountedGauge> {
-        self.fighter.as_ref()?;
+        self.profession.fighter()?;
         let r = &self.runtime;
         if !IsMyControlObject(r) {
             return None;

@@ -1,4 +1,5 @@
 //! 73FC70→734690 与74485B的替身草人：两次公共费用、逐点落点、保护事件及原生诱饵。
+use crate::jobs::constants::mage as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::motion::{
     GetOppositeDirection, GetUniformVelocity, IsMovablePosCollisionObject, SetZVelocity,
@@ -74,7 +75,7 @@ impl Warp {
     }
     /// 原常量只由技能三装入，独立云与Decoy各自走公共对象/图形生命周期。
     pub fn load(&mut self,a:&Archive,r:&CharacterRuntime)->Result<()> {
-        if GetSkillLevel(&r.skills, 3) > 0 {
+        if GetSkillLevel(&r.skills, skill_id::WARP_ON_DAMAGE) > 0 {
             self.resources=Some(Resources{cloud:EffectClip::load(a,"character/mage/effect/animation/warpcloud.ani")?,decoy:ObjectDefinition::load(a,u32::from(DECOY))?.into()});
         }Ok(())
     }
@@ -106,13 +107,13 @@ impl Warp {
                 && r.has_weapon_effect(33636)
                 && r.damage.random_value() % 100 < 3;
         }
-        let distance=GetSkill(&r.skills, 3).filter(|s|s.level>0).map(|s|GetIntData(s, 1,Some(modifier)));
+        let distance=GetSkill(&r.skills, skill_id::WARP_ON_DAMAGE).filter(|s|s.level>0).map(|s|GetIntData(s, 1,Some(modifier)));
         self.target=distance.filter(|_|allowed).map(|distance| {
             let from=r.position();let foot=r.collision_footprint();
             destination([from[0],from[1]],r.resources.input_directions,GetDirection(&r.resources),distance,|[x,y]|
                 map.is_none_or(|map|IsMovablePosCollisionObject(map, &crate::world::CollisionFootprint{position:[x,y,0],..foot},r.floating_height,objects)))
         });
-        if let Some(s)=r.skills.skills.get_mut(&3) {s.setCommandEnable(allowed,&mut r.checker)?;}
+        if let Some(s)=r.skills.skills.get_mut(&skill_id::WARP_ON_DAMAGE) {s.setCommandEnable(allowed,&mut r.checker)?;}
         Ok(())
     }
     /// 原外层与734690各调用一次+78C；两次真实4EE9E0在19本机队列回放前完成，第二次失败保留首次费用。
@@ -120,10 +121,10 @@ impl Warp {
         let Some([x,y])=self.target else{return Ok(false)};
         if !c.controlling || c.pause_kind==PauseKind::Full {return Ok(false)}
         let auto=std::mem::take(&mut self.automatic);
-        if !auto && input.match_skill(3)?.is_none() {return Ok(false)}
+        if !auto && input.match_skill(skill_id::WARP_ON_DAMAGE)?.is_none() {return Ok(false)}
         let options=SkillUseOptions{show_alerts:!auto,consume_mp:true,consume_items:true};
-        if (!auto && !input.use_skill(3,options)?) || !input.use_skill(3,options)? {return Ok(false)}
-        let s=GetSkill(input.skills, 3).context("missing WarpOnDamage skill")?;
+        if (!auto && !input.use_skill(skill_id::WARP_ON_DAMAGE,options)?) || !input.use_skill(skill_id::WARP_ON_DAMAGE,options)? {return Ok(false)}
+        let s=GetSkill(input.skills, skill_id::WARP_ON_DAMAGE).context("missing WarpOnDamage skill")?;
         let modifier=&mut input.environment.modifier;
         let args=vec![3,x,y,GetIntData(s, 0,Some(modifier)),GetLevelData(s, 0,s.level,Some(modifier)),s.level];
         Ok(AddSetStatePacketActiveObject(queue, CharacterState::for_job(super::MageState::WarpOnDamage),args,3,true))

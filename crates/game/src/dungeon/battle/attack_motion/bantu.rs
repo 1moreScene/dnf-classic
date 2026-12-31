@@ -297,7 +297,7 @@ impl Monster {
 
     /// 同一受体的 05 重发不能复位次数，也不能将扼喉切换为抛摔。
     pub(super) fn receive_bantu(&mut self, state: u8, args: &[i32]) -> Result<bool> {
-        let start = if self.bantu_throw() { 19 } else { 17 };
+        let (start, end) = if self.bantu_throw() { (BANTU_THROW, BANTU_RELEASE) } else { (BITE_START, BITE_RELEASE) };
         match args {
             &[0x111, b] if state == start && self.bantu_grab_slot().is_some() => {
                 let Ok(b) = u16::try_from(b) else {
@@ -308,7 +308,7 @@ impl Monster {
                 }
                 self.enter_bantu([0x111, b]);
             }
-            [] if state == start + 1 && self.bantu_bound() => self.leave_bantu(),
+            [] if state == end && self.bantu_bound() => self.leave_bantu(),
             _ => return Ok(false),
         }
         Ok(true)

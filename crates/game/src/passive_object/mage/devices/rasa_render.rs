@@ -99,7 +99,7 @@ impl PassiveObject {
         let elapsed = now.wrapping_sub(s.start);
         let bindings = &mut s.rasa_layers.0;
         let fx = &mut self.scene_effects;
-        if self.dead || !matches!(s.phase, 3 | 4) || (s.phase == 4 && elapsed >= 100) {
+        if self.dead || !matches!(s.phase, FUSION_OPERATING | FUSION_ENDING) || (s.phase == FUSION_ENDING && elapsed >= 100) {
             bindings.clear();
             fx.clear();
             return Ok(());
@@ -120,18 +120,18 @@ impl PassiveObject {
         };
         // 5D778B 记下退场时刻后仍查本次重播。后续 5D78A0 只检查期限，接触表已清空也继续绘制。
         let alpha =
-            (s.phase == 4 && elapsed > 0).then(|| GetUniformVelocity(255., 0., elapsed, 100) as u8);
+            (s.phase == FUSION_ENDING && elapsed > 0).then(|| GetUniformVelocity(255., 0., elapsed, 100) as u8);
         for i in (0..bindings.len()).rev() {
             let (id, start) = bindings[i];
             let point = location(id).filter(|_| {
-                s.phase == 4 || s.rasa_bound.get(&id) == Some(&start) && s.rasa.contains_key(&id)
+                s.phase == FUSION_ENDING || s.rasa_bound.get(&id) == Some(&start) && s.rasa.contains_key(&id)
             });
             let Some((at, _)) = point else {
                 bindings.remove(i);
                 fx.drain(2 * i..2 * i + 2);
                 continue;
             };
-            let replay = if s.phase == 3 || elapsed == 0 {
+            let replay = if s.phase == FUSION_OPERATING || elapsed == 0 {
                 s.rasa
                     .get(&id)
                     .and_then(|timer| timer.getLastEventTime())
@@ -144,7 +144,7 @@ impl PassiveObject {
             };
             update(&mut fx[2 * i..2 * i + 2], at, now, replay, alpha)?;
         }
-        if s.phase == 3 {
+        if s.phase == FUSION_OPERATING {
             for (&id, &start) in &s.rasa_bound {
                 if !s.rasa.contains_key(&id) || bindings.contains(&(id, start)) {
                     continue;

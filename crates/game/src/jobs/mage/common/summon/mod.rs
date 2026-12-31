@@ -1,4 +1,5 @@
 //! 玩家施法声明和 15h/16h 的绑定。召唤物自身沿用 Battle 的装备召唤交付机制。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::summoner::{costs, count, spirit_effects};
@@ -52,7 +53,7 @@ impl PlayerCharacter {
         };
         for s in &mut summons.0 {
             // 72C7DA 的变异法阵不携带召唤师 L4…L20，仅在交付时重读力量和智力。
-            if s.skill_id == Some(95)
+            if s.skill_id == Some(skill_id::TRANSFORM_FLAPPER)
                 && s.summoner() == owner
                 && s.network.is_none()
                 && (!IsMyControlObject(&self.runtime) || s.waiting.is_some())
@@ -171,7 +172,7 @@ impl PlayerCharacter {
                     s.bind_equipment(passive_network(seat), false, options, [stats[0], stats[1]])?;
                 }
             }
-            if (1..=4).contains(&effect) || skill == 47 {
+            if (1..=4).contains(&effect) || skill == skill_id::SUMMON_ECHEVERRA {
                 let span = GetIntData(
                     &self.runtime.skills.skills[&skill],
                     5,
@@ -179,8 +180,7 @@ impl PlayerCharacter {
                 );
                 spirit_effects(
                     &self
-                        .mage
-                        .as_ref()
+                        .profession.mage()
                         .context("missing mage summoning")?
                         .summoning,
                     &mut self.objects,

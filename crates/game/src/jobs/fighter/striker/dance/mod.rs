@@ -17,6 +17,9 @@ use crate::{
 type Id = [u16; 2];
 const KICK: &str = "character/fighter/effect/animation/lightningdancekick1.ani";
 
+/// 起脚后 05 的首项按追击次数递增，最大值来自技能数据。
+pub(super) const INITIAL_KICK: i32 = 0;
+
 pub(super) struct Dance {
     attack: u32,
     layer: usize,
@@ -87,7 +90,7 @@ impl Dance {
             last: None,
             release: None,
             deadline: 0,
-            phase: 0,
+            phase: INITIAL_KICK,
             limit: 0,
             radius: 0,
             current: None,
@@ -150,7 +153,7 @@ impl Dance {
         world: &mut Vec<WorldAnimation>,
     ) -> Result<()> {
         let phase = match req.arguments.as_slice() {
-            [0] => 0,
+            [INITIAL_KICK] => INITIAL_KICK,
             [n, _, _] | [n, _, _, _, _]
                 if GetState(&r.action) == req.state && *n == self.phase + 1 && *n <= self.limit =>
             {
@@ -166,7 +169,7 @@ impl Dance {
         let mut index = 3;
         let old = r.position();
         let from_empty = self.current.is_none();
-        if phase != 0 {
+        if phase != INITIAL_KICK {
             for v in &req.arguments[3..] {
                 u16::try_from(*v)?;
             }
@@ -203,7 +206,7 @@ impl Dance {
         r.resources.motions.setCurrentAnimation(Some(body))?;
         self.phase = phase;
         self.accepted = false;
-        let duration = if phase == 0 {
+        let duration = if phase == INITIAL_KICK {
             let s = GetSkill(&r.skills, DANCE)
                 .filter(|s| s.level > 0)
                 .context("missing LightningDance")?;
@@ -240,7 +243,7 @@ impl Dance {
         };
         self.deadline = duration * 1000 / r.resources.attributes.attack_speed.max(1);
         basic::finish_motion(r, req)?;
-        if phase == 0 {
+        if phase == INITIAL_KICK {
             fx.attach_melee_range(r, 1., [0; 2], self.layer..self.layer + 1)?;
         } else if self.current.is_some() {
             r.resources.motions.seek_frame(2, r.resources.now_ms)?;
@@ -258,12 +261,12 @@ impl Dance {
         pos: [i32; 3],
     ) -> Result<()> {
         if GetState(&r.action).job::<State>() != Some(State::LightningDance)
-            || (self.phase > 0 && self.current != Some(id))
+            || (self.phase > INITIAL_KICK && self.current != Some(id))
         {
             return Ok(());
         }
-        let show = self.phase != 0 || self.current.is_none();
-        if self.phase == 0 {
+        let show = self.phase != INITIAL_KICK || self.current.is_none();
+        if self.phase == INITIAL_KICK {
             self.current = Some(id);
             self.deadline = elapsed(r) + r.resources.motions.attack.hit_integer + 30;
         }
@@ -293,7 +296,7 @@ impl Dance {
     /// 6F21F5 用两个开启的检查标志交由 4FAF50。05 只绑定目标，13 只允许对应目标一次。
     pub(super) fn pending(&self, r: &CharacterRuntime, id: Id) -> bool {
         GetState(&r.action).job::<State>() == Some(State::LightningDance)
-            && self.phase > 0
+            && self.phase > INITIAL_KICK
             && self.current == Some(id)
             && !self.accepted
     }
@@ -340,7 +343,7 @@ impl Dance {
         if !self.recent.is_empty() {
             r.setEnableDamageBox(false);
         }
-        if self.phase > 0 {
+        if self.phase > INITIAL_KICK {
             r.setEnableAttackBox(false);
         }
         if let Some(map) = map
@@ -355,7 +358,7 @@ impl Dance {
         if !IsMyControlObject(r) || elapsed(r) < self.deadline {
             return;
         }
-        if self.phase >= self.limit || self.phase == 0 && self.recent.is_empty() {
+        if self.phase >= self.limit || self.phase == INITIAL_KICK && self.recent.is_empty() {
             finish(r);
             return;
         }
@@ -413,7 +416,7 @@ impl Dance {
         self.destination = None;
         self.recent.clear();
         self.accepted = false;
-        self.phase = 0;
+        self.phase = INITIAL_KICK;
         if state == CharacterState::Standing && !r.hp.dead {
             let duration = crate::global::skill::GetIntData(GetSkill(&r.skills, DANCE).context("missing LightningDance")?, 2, Some(modifier));
             r.start_defense_event(DefenseEvent::DisableDamageBox, duration)?;

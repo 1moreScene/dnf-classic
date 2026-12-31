@@ -2,19 +2,23 @@
 use crate::{
     character::character_entry::SkillLevelAdjustment,
     global::skill::{GetCustomIntDataSize, GetIntData, GetSkillLevel},
-    jobs::{BasicJob, basic, player::PlayerCharacter},
+    jobs::{basic, player::PlayerCharacter},
     skill::{CNRDSkill, SkillCollection, SkillModifierChain, learning},
 };
 use anyhow::Result;
 use std::collections::BTreeMap;
+
+/// 两版共用的男神枪手职业号，取自 skill/skilllist.lst。
+const GUNNER: u8 = 2;
+/// 两版共用的女神枪手职业号，取自 skill/skilllist.lst。
+const AT_GUNNER: u8 = 5;
 
 /// 读取重火器精通的目标列，按真实职业表装载。穿戴和临时等级要分开保存。
 #[test]
 fn gunner_temporary_and_mastery_reentry() -> Result<()> {
     const MASTERY: u8 = 21;
     let a = crate::test_archive()?;
-    for job in [BasicJob::Gunner, BasicJob::AtGunner] {
-        let job = job.native_code();
+    for job in [GUNNER, AT_GUNNER] {
         let master = i32::from(MASTERY);
         let mut passive = CNRDSkill::new(master, learning::load(&a, job, MASTERY)?);
         passive.set_learned_level(1);
@@ -88,7 +92,7 @@ fn initial_and_returning_skill_commands() -> Result<()> {
     let a = crate::test_archive()?;
     const C4: u8 = 77;
     let mut p =
-        PlayerCharacter::load_job(&a, BasicJob::Gunner.native_code(), [0.; 3], 0, 0, 60, 4)?;
+        PlayerCharacter::load_job(&a, GUNNER, [0.; 3], 0, 0, 60, 4)?;
     let id = i32::from(C4);
     let before = p.runtime.skills.skills.contains_key(&id);
     assert!(p.install_skills(&a, &[[C4, 1], [C4, 2]]).is_err());

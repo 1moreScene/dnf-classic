@@ -32,7 +32,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::Archive;
 
-pub(super) const SKILL: i32 = 80;
+pub(super) use crate::jobs::constants::fighter::DASH_PUNCH as SKILL;
 const MOTION: usize = 54;
 const ATTACK: usize = 24;
 

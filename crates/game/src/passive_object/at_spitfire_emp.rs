@@ -1,4 +1,10 @@
 //! CNEmp、CNEmpLightningHit、CNEmpBombSub 与 CNEmpBombExp 共用 610710 工厂和 15h 的直接父物件。
+/// 663910、665427 的电磁场、放电及终结由同一母体通知。
+const EMP_FALLING: u8 = crate::passive_object::state::FIRST_CUSTOM;
+pub(super) const EMP_FIELD: u8 = 3;
+const EMP_DISCHARGE: u8 = 4;
+pub(super) const EMP_END: u8 = 5;
+
 use crate::global::animation::{AnimationSetPause, GetFrameStartTime, IsEnd};
 use crate::global::object::GetZPos;
 use super::*;
@@ -157,7 +163,7 @@ impl PassiveObject {
         let now = self.last;
         match &def.class {
             Class::CNEmp(res) => {
-                self.received_state = Some(2);
+                self.received_state = Some(EMP_FALLING);
                 self.vanish_on_collision = false;
                 self.animation
                     .as_mut()
@@ -211,7 +217,7 @@ impl PassiveObject {
         self.additional.emp.is_some()
             && matches!(
                 (self.received_state, state),
-                (Some(2), 3) | (Some(3), 4) | (Some(4), 5)
+                (Some(EMP_FALLING), EMP_FIELD) | (Some(EMP_FIELD), EMP_DISCHARGE) | (Some(EMP_DISCHARGE), EMP_END)
             )
     }
 
@@ -224,7 +230,7 @@ impl PassiveObject {
         ensure!(self.accepts_emp_state(state), "invalid CNEmp state");
         self.received_state = Some(state);
         match state {
-            3 => {
+            EMP_FIELD => {
                 self.emp_ground();
                 self.class_sound("WC_SPIKE_CRASH");
                 self.play_motion_sound(10000, "EMPSTORM_LOOP");
@@ -252,13 +258,13 @@ impl PassiveObject {
                 }
                 self.emp_layer(&res.clips[29], 25, -80, None, true, now)?;
             }
-            4 => {
+            EMP_DISCHARGE => {
                 self.additional.emp.as_mut().unwrap().release = Some(now);
                 for (i, layer) in [(31, 1), (32, 3), (33, 2)] {
                     self.emp_layer(&res.clips[i], layer, -103, None, false, now)?;
                 }
             }
-            5 => self.stop_motion_sound(),
+            EMP_END => self.stop_motion_sound(),
             _ => unreachable!(),
         }
         Ok(true)
@@ -281,24 +287,24 @@ impl PassiveObject {
         let controls = self.native_controls();
         match &def.class {
             Class::CNEmp(res) if self.additional.emp.is_some() => match self.received_state {
-                Some(2) if GetZPos(self) <= 30 => {
+                Some(EMP_FALLING) if GetZPos(self) <= 30 => {
                     self.emp_ground();
                     if controls {
                         self.request_action(ActionTarget::Custom(1), now)?;
                     }
                 }
-                Some(3) => {
+                Some(EMP_FIELD) => {
                     self.emp_field(res, now, effects)?;
                     if self.additional.emp.as_mut().unwrap().field.isOnEvent(now) && controls {
                         self.request_action(ActionTarget::Custom(2), now)?;
                     }
                 }
-                Some(4) => {
+                Some(EMP_DISCHARGE) => {
                     if self.emp_discharge(res, now, effects)? && controls {
                         self.request_action(ActionTarget::Custom(3), now)?;
                     }
                 }
-                Some(5) => {
+                Some(EMP_END) => {
                     if !self.class_emitted {
                         self.class_emitted = true;
                         self.motion_path = None;

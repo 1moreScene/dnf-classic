@@ -534,7 +534,7 @@ fn napalm_peer_state_interval() -> Result<()> {
                         // 15h 迟到时观察席已播枪口光，必须保留当次属性快照，仍然只能建一枚。
                         if gap < 0 {
                             peer.update(now + shift, &Default::default(), None)?;
-                            let launch = peer.gunner.as_ref().unwrap().napalm.as_ref().unwrap()
+                            let launch = peer.profession.gunner().unwrap().napalm.as_ref().unwrap()
                                 .expected.as_ref().unwrap();
                             let mut mixed = p.clone();
                             let low = launch.columns.words(*launch.possible.start())?;

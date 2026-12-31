@@ -318,7 +318,7 @@ fn fighter_brawler_grab_native() -> Result<()> {
     }
     for [ride, crazy, kinds, last, direct, parameter, scale] in samples.punches {
         p.install_skills(&a, &[[14, ride as u8], [74, crazy as u8]])?;
-        let b = &mut p.fighter.as_mut().unwrap().suplex.brawler;
+        let b = &mut p.profession.fighter_mut().unwrap().suplex.brawler;
         b.run.count = kinds;
         b.run.selected = Some(KEY);
         b.run.stage = if last == 1 {

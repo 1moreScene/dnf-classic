@@ -1,4 +1,8 @@
 //! 5C37C0 → 4F8E50 → 945CFC。同一次操纵可以分别通知施术者与装置。
+use crate::jobs::constants::mage::{
+    FUSION_CRAFT, HEATING_FURNACE as FURNACE_SKILL, MEGA_DRILL as DRILL_SKILL, FLUORE_COLLIDER,
+};
+
 use crate::character::movement_control::RateSource;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -24,7 +28,7 @@ pub(super) fn furnace_data(
     rate: f32,
     dirs: [u8; 2],
 ) -> [u8; 19] {
-    let s = &r.skills.skills[&106];
+    let s = &r.skills.skills[&FURNACE_SKILL];
     let mut data = [0; 19];
     data[0] = 1;
     data[1..5].copy_from_slice(&rate.to_le_bytes());
@@ -64,7 +68,7 @@ impl Devices {
         e: &mut PlayerEffects,
         rate: f32,
     ) -> Result<()> {
-        let s = &r.skills.skills[&104];
+        let s = &r.skills.skills[&DRILL_SKILL];
         let mut col = |i| GetIntData(s, i, Some(m));
         let base = col(6);
         let limit = col(8);
@@ -117,7 +121,7 @@ impl Devices {
             let rate = self.repeat.rate(now) as f32;
             let mut data = [0; 5];
             data[1..].copy_from_slice(&rate.to_le_bytes());
-            self.notify(r.network_identity, 104, data);
+            self.notify(r.network_identity, DRILL_SKILL as u8, data);
             self.drill_speed(r, m, e, rate)?;
         }
         Ok(())
@@ -163,7 +167,7 @@ impl Devices {
         w: &mut ObjectWorld,
         rate: f32,
     ) -> Result<()> {
-        let skill = &r.skills.skills[&105];
+        let skill = &r.skills.skills[&FLUORE_COLLIDER];
         let limit = GetIntData(skill, 14, Some(m)) as f32;
         let n = blend(
             GetIntData(skill, 15, Some(m)),
@@ -198,7 +202,7 @@ impl Devices {
         let now = r.resources.now_ms;
         if self.grade != 0 && self.refresh.as_mut().is_some_and(|t| t.isOnEvent(now)) {
             let rate = self.repeat.rate(now) as f32;
-            self.notify(r.network_identity, 105, rate.to_le_bytes());
+            self.notify(r.network_identity, FLUORE_COLLIDER as u8, rate.to_le_bytes());
             self.collider_speed(r, m, w, rate)?;
         }
         Ok(())
@@ -266,7 +270,7 @@ impl Devices {
         for (part, value) in data[1..].chunks_exact_mut(2).zip(at) {
             part.copy_from_slice(&(value as i16).to_le_bytes());
         }
-        self.notify(r.network_identity, 104, data);
+        self.notify(r.network_identity, DRILL_SKILL as u8, data);
         if let Some(o) = w
             .instances
             .iter_mut()
@@ -282,21 +286,23 @@ impl Devices {
 impl PlayerCharacter {
     /// 客户端按当前装置的实际牵引状态决定是否构造全场候选表。
     pub fn has_device_pull(&self) -> bool {
-        self.mage
-            .as_ref()
-            .is_some_and(|m| m.devices.pull.is_some() || m.devices.active == Some(105))
+        self.profession.mage()
+            .is_some_and(|m| m.devices.pull.is_some() || m.devices.active == Some(FLUORE_COLLIDER))
     }
 
     /// 05h 状态请求与 1Ah 变更共用角色发布器。
     pub(crate) fn take_device_effects(&mut self) -> Vec<PeerMessage> {
-        self.mage.as_mut().map_or_else(Vec::new, |mage| {
+        self.profession.mage_mut().map_or_else(Vec::new, |mage| {
             std::mem::take(&mut mage.devices.notifications)
         })
     }
 
+    /// 钻孔车、电鳗碰撞机、加热炉既可通知角色也可通知设备，其他同号效果仍按受体类型判定。
+    pub(crate) const DEVICE_EFFECTS: std::ops::RangeInclusive<u8> = DRILL_SKILL as u8..=FURNACE_SKILL as u8;
+
     /// 同一席位先核对对象来源，再检查技能和动作，观察席不会在此入口重发 15h。
-    pub fn receive_device_effect(&mut self, body: &[u8]) -> Result<bool> {
-        let Some(mage) = self.mage.as_mut() else {
+    pub fn receive_device_effect<'a>(&mut self, body: impl dnf_protocol::peer::ReadSkillEffect<'a>) -> Result<bool> {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(false);
         };
         let d = &mut mage.devices;
@@ -306,45 +312,41 @@ impl PlayerCharacter {
             return Ok(false);
         }
         let w = &mut self.objects;
-        match body.get(4) {
-            Some(0) if body.len() == 9 => {
-                let Ok(p) = SkillEffectPacket::<0>::decode_body(body) else {
-                    return Ok(false);
-                };
+        let Ok(body) = body.read_skill_effect() else { return Ok(false) };
+        let (header, data) = body.parts();
+        match header.skill {
+            device::GRAVITY_END if data.is_empty() => {
                 return Ok(w
                     .instances
                     .iter_mut()
-                    .find(|o| o.network_identity() == Some(p.identity))
+                    .find(|o| o.network_identity() == Some(header.identity))
                     .is_some_and(|o| o.receive_gravity_end()));
             }
-            Some(0) if d.active == Some(109) && body.len() == 10 => {
-                let Ok(p) = SkillEffectPacket::<1>::decode_body(body) else {
-                    return Ok(false);
-                };
+            device::FACTORY_RATE if d.active == Some(FUSION_CRAFT) && data.len() == 1 => {
                 let Some(o) = w.instances.iter_mut().find(|o| {
                     !o.dead
                         && !o.isMyControlObject()
                         && o.fusion_rate_source()
-                        && o.network_identity() == Some(p.identity)
+                        && o.network_identity() == Some(header.identity)
                 }) else {
                     return Ok(false);
                 };
-                return o.device_rate(p.data[0], r.resources.now_ms);
+                return o.device_rate(data[0], r.resources.now_ms);
             }
-            Some(0) if d.active == Some(109) => {
+            device::FLUORE_TARGETS if d.active == Some(FUSION_CRAFT) => {
                 let Ok(p) = dnf_protocol::peer::SkillTargetPacket::decode_body(body) else {
                     return Ok(false);
                 };
                 return Ok(w.receive_fluore_targets(p, r.resources.now_ms));
             }
-            Some(0 | 1) if d.active == Some(105) => {
+            device::ADD_TARGETS | device::REMOVE_TARGETS if d.active == Some(FLUORE_COLLIDER) => {
                 let Ok(p) = dnf_protocol::peer::SkillTargetPacket::decode_byte_count(body) else {
                     return Ok(false);
                 };
                 return Ok(w.receive_collider_targets(p));
             }
-            Some(104) if d.active == Some(104) && !d.ended => {
-                if let Ok(p) = SkillEffectPacket::<5>::decode_body(body) {
+            id if i32::from(id) == DRILL_SKILL && d.active == Some(DRILL_SKILL) && !d.ended => {
+                if let Some(p) = body.fixed::<5>() {
                     let rate = f32::from_le_bytes(p.data[1..].try_into()?);
                     if p.data[0] != 0
                         || GetState(&r.action).job::<MageState>() != Some(MegaDrill)
@@ -357,7 +359,7 @@ impl PlayerCharacter {
                     d.drill_speed(r, m, &mut self.effects, rate)?;
                     return Ok(true);
                 }
-                let Ok(p) = SkillEffectPacket::<7>::decode_body(body) else {
+                let Some(p) = body.fixed::<7>() else {
                     return Ok(false);
                 };
                 if p.data[0] != 1 || Some(p.identity) != r.network_identity {
@@ -377,11 +379,11 @@ impl PlayerCharacter {
                 o.device_pieces(at, r.resources.now_ms);
                 d.ended = true;
             }
-            Some(105)
-                if d.grade != 0
+            id if i32::from(id) == FLUORE_COLLIDER
+                && d.grade != 0
                     && GetState(&r.action).job::<MageState>() == Some(FluoreCollider) =>
             {
-                let Ok(p) = SkillEffectPacket::<4>::decode_body(body) else {
+                let Some(p) = body.fixed::<4>() else {
                     return Ok(false);
                 };
                 let rate = f32::from_le_bytes(p.data);
@@ -390,11 +392,11 @@ impl PlayerCharacter {
                 }
                 d.collider_speed(r, m, w, rate)?;
             }
-            Some(106)
-                if d.active == Some(106)
+            id if i32::from(id) == FURNACE_SKILL
+                && d.active == Some(FURNACE_SKILL)
                     && GetState(&r.action).job::<MageState>() == Some(HeatingFurnace) =>
             {
-                if let Ok(p) = SkillEffectPacket::<5>::decode_body(body) {
+                if let Some(p) = body.fixed::<5>() {
                     let Some(o) = w.instances.iter_mut().find(|o| {
                         o.network_identity() == Some(p.identity)
                             && !o.dead
@@ -415,7 +417,7 @@ impl PlayerCharacter {
                     }
                     return Ok(valid && o.furnace_finish(r.resources.now_ms));
                 }
-                let Ok(p) = SkillEffectPacket::<19>::decode_body(body) else {
+                let Some(p) = body.fixed::<19>() else {
                     return Ok(false);
                 };
                 let rate = f32::from_le_bytes(p.data[1..5].try_into()?);

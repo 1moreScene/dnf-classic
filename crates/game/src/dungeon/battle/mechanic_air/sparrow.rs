@@ -2,6 +2,12 @@
 use crate::global::animation::IsEnd;
 use crate::global::motion::GetUniformVelocity;
 use super::*;
+
+// 7CE4D0、7CF1D0，巡航和引爆分别由僚机和命令分派读取。
+pub(super) const APPEAR: u8 = FIRST_CUSTOM_STATE;
+pub(super) const APPROACH: u8 = 18;
+pub(super) const CIRCLE: u8 = 19;
+pub(super) const STRIKE: u8 = 20;
 use crate::{
     numeric::{degree_sin_cos, truncate_i32},
     random::interpolate_curve,
@@ -131,13 +137,13 @@ impl Patrol {
     /// 408890 的组合标识高位是网络号。7CEEF0 的空参数表示返回工厂，7CEFA0 的第二项为有符号转角。
     pub(super) fn packet(&self, [network_id, object_id]: [u16; 2]) -> SetStatePacket {
         let (state, arguments) = match self.phase {
-            FlightPhase::Appear => (17, vec![]),
+            FlightPhase::Appear => (APPEAR, vec![]),
             FlightPhase::Approach { near, .. } => (
-                18,
+                APPROACH,
                 self.target
                     .map_or_else(Vec::new, |target| vec![target, i32::from(near)]),
             ),
-            FlightPhase::Circle { base, turn, .. } => (19, vec![base, turn]),
+            FlightPhase::Circle { base, turn, .. } => (CIRCLE, vec![base, turn]),
         };
         SetStatePacket {
             network_id,
@@ -150,12 +156,12 @@ impl Patrol {
     /// 7CEB87、7CECC2。进入 18 后由两席同一更新入口采样目标位置和高度，不发送本地对象地址。
     pub(super) fn receive(&mut self, p: &SetStatePacket, pos: [i32; 3], now: i32) -> bool {
         match (p.state, p.arguments.as_slice()) {
-            (17, []) => return matches!(self.phase, FlightPhase::Appear),
-            (18, &[id, n]) if matches!(n, 0 | 1) => {
+            (APPEAR, []) => return matches!(self.phase, FlightPhase::Appear),
+            (APPROACH, &[id, n]) if matches!(n, 0 | 1) => {
                 self.approach(Some(id), n == 1, pos, now);
             }
-            (18, []) => self.approach(None, false, pos, now),
-            (19, &[a, t]) if (0..360).contains(&a) && (20..30).contains(&t.saturating_abs()) => {
+            (APPROACH, []) => self.approach(None, false, pos, now),
+            (CIRCLE, &[a, t]) if (0..360).contains(&a) && (20..30).contains(&t.saturating_abs()) => {
                 if matches!(self.phase,FlightPhase::Circle{base,turn,..} if base==a && turn==t)
                     && self.since == now
                 {

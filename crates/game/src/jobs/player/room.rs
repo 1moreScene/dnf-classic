@@ -26,20 +26,20 @@ impl PlayerCharacter {
         self.leave_priest_actions(true)?;
         self.objects.cancel_room_followers();
         self.gunner_actions.leave_scene(&mut self.runtime, &mut self.effects, &mut self.objects);
-        if let Some(mage)=&mut self.mage {
+        if let Some(mage)=self.profession.mage_mut() {
             mage.clear_transformation(&mut self.runtime, &mut self.effects)?;
         }
         self.effects.camera_zoom = None;
         self.camera_return=None;
         self.effects.screen_animations.clear();
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.clear_object_effects(&mut self.runtime, &mut self.effects)?;
         }
         self.gunner_actions.reset_ordnance(&mut self.runtime, &mut self.effects, true);
         self.effects.recovery.clear();
         self.runtime.clear_object_effects()?;
         // 原 CommonSkills::clear 同时撤销未决的名单和复投，不将它们带进下次副本。
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.cancel_pending_buffs();
         }
         // 首房和决斗场将在此后重建实际属性，须先补回被清空的常驻行。
@@ -81,7 +81,7 @@ impl PlayerCharacter {
         self.leave_driver_scene(false)?;
         for exit in crate::jobs::gunner::Actions::ROOM_EXITS {
             if exit(
-                &mut self.gunner_actions, self.gunner.as_mut(), &mut self.runtime,
+                &mut self.gunner_actions, self.profession.gunner_mut(), &mut self.runtime,
                 &mut self.skill_environment, &mut self.objects, &mut self.effects,
             )? {
                 self.stand_on_room_exit()?;
@@ -89,27 +89,27 @@ impl PlayerCharacter {
         }
         self.gunner_actions.leave_room_effects(&mut self.runtime, &mut self.effects);
         self.runtime.damage.brawler=Default::default();
-        if let Some(f)=&mut self.fighter{f.leave_room_targets();}
+        if let Some(f)=self.profession.fighter_mut(){f.leave_room_targets();}
         self.effects.camera_zoom=None;
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.leave_room_effects(&mut self.runtime, &mut self.skill_environment, &mut self.effects)?;
         }
         if self.priest_actions.casting(&self.runtime) {
             self.stand_on_room_exit()?;
         }
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.cancel_pending_buffs();
         }
         self.runtime.common_skills.leave_room();
-        if let Some(mage) = &mut self.mage
+        if let Some(mage) = self.profession.mage_mut()
             && mage.onEndMap_Mage(&mut self.runtime, &mut self.skill_environment, &mut self.effects, &mut self.objects)? {
             self.stand_on_room_exit()?;
         }
-        if let Some(f) = &mut self.fighter
+        if let Some(f) = self.profession.fighter_mut()
             && f.onEndMap_Fighter(&mut self.runtime, &mut self.skill_environment, &mut self.effects)? {
             self.stand_on_room_exit()?;
         }
-        if let Some(f)=&mut self.fighter { f.finish_room_exit(&mut self.runtime); }
+        if let Some(f)=self.profession.fighter_mut() { f.finish_room_exit(&mut self.runtime); }
         if self.gunner_actions.onEndMap_Gunner(&mut self.runtime, &mut self.effects) {
             self.stand_on_room_exit()?;
         }
@@ -126,7 +126,7 @@ impl PlayerCharacter {
             s.onEndMap_Swordman(&mut self.runtime, &mut self.effects);
         }
         self.camera_return=None;
-        if let Some(f)=&mut self.fighter { f.clear_room_projectiles(); }
+        if let Some(f)=self.profession.fighter_mut() { f.clear_room_projectiles(); }
         self.runtime.leave_room_objects(now)
     }
 }

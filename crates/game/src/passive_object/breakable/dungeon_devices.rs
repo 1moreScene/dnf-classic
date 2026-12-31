@@ -700,7 +700,7 @@ impl ObjectWorld {
             {
                 continue;
             }
-            let mut slot = ActiveStatus::from_id(5)?.parameters(
+            let mut slot = ActiveStatus::Blind.parameters(
                 &actor.resources.statuses.table,
                 o.definition.document.int_data[4],
                 actor.queue.object_flags,

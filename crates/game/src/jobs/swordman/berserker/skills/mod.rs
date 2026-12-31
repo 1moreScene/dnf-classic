@@ -1,4 +1,10 @@
 //! 791A07、5C84E0、783D30。按当前生命和周围异常状态重建被动能力。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::casting::args::{CASTING, JUMP_ATTACK, NORMAL, PREPARING};
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::BLOOD_BLAST;
+use crate::jobs::constants::swordman::BLEEDING_MASTERY;
+
 use crate::global::animation::Rewind;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetCastTime, GetSkillLevel};
@@ -30,7 +36,7 @@ pub(crate) struct BleedingMastery(Option<(i32,usize)>);
 impl BleedingMastery {
     /// 78449E 初始化 200 毫秒计时器。仅到期的持有者需要调用方提供本帧的异常对象。
     pub(in crate::jobs) fn status_scan_due(&self, r:&CharacterRuntime, now: i32) -> Option<ActiveStatus> {
-        (!r.hp.dead && GetSkillLevel(&r.skills, 90) > 0
+        (!r.hp.dead && GetSkillLevel(&r.skills, BLEEDING_MASTERY) > 0
             && self.0
                 .is_none_or(|(at, _)| now.wrapping_sub(at) >= 200))
         .then_some(ActiveStatus::Bleeding)
@@ -48,11 +54,11 @@ impl BleedingMastery {
             skills: &r.skills,
             modifier,
         };
-        if r.hp.dead || v.rank(90) <= 0 {
+        if r.hp.dead || v.rank(skill_id::BLEEDING_MASTERY) <= 0 {
             c.bleeding_mastery.0 = None;
         } else if due {
-            let radius = v.fixed(90, 0) / 2;
-            let limit = v.fixed(90, 1).max(0) as usize;
+            let radius = v.fixed(skill_id::BLEEDING_MASTERY, 0) / 2;
+            let limit = v.fixed(skill_id::BLEEDING_MASTERY, 1).max(0) as usize;
             let count = affected
                 .iter()
                 .filter(|&&point| crate::global::motion::GetDistanceObject(position, point, false) <= radius)
@@ -64,21 +70,21 @@ impl BleedingMastery {
             c.passive.push(crate::global::status::CreateChangeStatus(kind, false, value))
         };
         if let Some((_, n)) = c.bleeding_mastery.0.filter(|(_, n)| *n > 0) {
-            add(0, (n as i32 * v.level(90, 1)) as f32);
-            add(33, (n as i32 * v.level(90, 2)) as f32 * -0.1);
+            add(stat::STRENGTH, (n as i32 * v.level(skill_id::BLEEDING_MASTERY, 1)) as f32);
+            add(stat::STUCK, (n as i32 * v.level(skill_id::BLEEDING_MASTERY, 2)) as f32 * -0.1);
         }
         if !r.hp.dead
-            && v.rank(19) > 0
+            && v.rank(skill_id::PINCH_POWER_UP) > 0
             && let Some((step, total)) = low_health(
                 r.hp.value,
                 r.attributes.integer("[hp max]")?,
-                v.fixed(19, 0),
+                v.fixed(skill_id::PINCH_POWER_UP, 0),
             )
         {
-            for (kind, col) in [(0, 0), (27, 2)] {
+            for (kind, col) in [(stat::STRENGTH, 0), (stat::STUCK_RESISTANCE, 2)] {
                 let num = interpolate_range(
-                    v.level(19, col) as f32,
-                    v.level(19, col + 1) as f32,
+                    v.level(skill_id::PINCH_POWER_UP, col) as f32,
+                    v.level(skill_id::PINCH_POWER_UP, col + 1) as f32,
                     step,
                     total,
                 );
@@ -95,12 +101,12 @@ pub(super) fn can_recover(r: &CharacterRuntime, modifier: &mut SkillModifierChai
         skills: &r.skills,
         modifier,
     };
-    Ok(v.rank(34) > 0
+    Ok(v.rank(skill_id::DIE_HARD) > 0
         && !r.hp.dead
         && low_health(
             r.hp.value,
             r.attributes.integer("[hp max]")?,
-            v.fixed(34, 0),
+            v.fixed(skill_id::DIE_HARD, 0),
         )
         .is_some())
 }
@@ -108,27 +114,27 @@ pub(super) fn can_recover(r: &CharacterRuntime, modifier: &mut SkillModifierChai
 /// 79167F 开启血之狂暴后必须剩余多于一点生命，关闭时只检查已持续时间。
 pub(super) fn frenzy_allowed(v: &mut Values<'_>, hp: i32, age: Option<i32>) -> bool {
     match age {
-        Some(ms) => ms >= v.fixed(76, 1),
-        None => hp > v.level(76, 0) + 1,
+        Some(ms) => ms >= v.fixed(skill_id::FRENZY, 1),
+        None => hp > v.level(skill_id::FRENZY, 0) + 1,
     }
 }
 
 /// 78F370 吸附阶段持续扣血。快捷键和实际起手都要求血之狂暴生效且生命多于一点。
 pub(super) fn rave_allowed(common: &crate::jobs::common::CommonSkills, hp: i32) -> bool {
-    common.active(76) && hp > 1
+    common.active(skill_id::FRENZY) && hp > 1
 }
 
 /// 78DA10 和 791711 用不同的动作对，均使用原施法速度类别四。
 fn blood_args(id: i32, v: &mut Values<'_>) -> [i32; 8] {
-    if id == 85 {
-        return [0, 0, id, v.fixed(id, 0), v.fixed(id, 1), 1, 3, 3];
+    if id == skill_id::HELLBENTER {
+        return [PREPARING, NORMAL, id, v.fixed(id, 0), v.fixed(id, 1), 1, JUMP_ATTACK, JUMP_ATTACK];
     }
-    if id == 24 {
-        return [0, 0, id, v.level(id, 1), v.fixed(id, 3), 1, 3, 3];
+    if id == skill_id::BLOOD_BLAST {
+        return [PREPARING, NORMAL, id, v.level(id, 1), v.fixed(id, 3), 1, JUMP_ATTACK, JUMP_ATTACK];
     }
     let prepare = GetCastTime(&v.skills.skills[&id], v.modifier);
-    let motion = i32::from(id == 34);
-    [0, 0, id, prepare, v.fixed(id, motion), motion, 4, 4]
+    let motion = i32::from(id == skill_id::DIE_HARD);
+    crate::character::casting::Casting::arguments(id, prepare, v.fixed(id, motion), motion)
 }
 
 /// 77E7CB 只修正这三项的本次最终冷却，不能修改原始等级表。
@@ -138,23 +144,23 @@ pub(crate) fn cool_time(
     id: i32,
     level: i32,
 ) -> Result<Option<i32>> {
-    if !r.common_skills.active(76) {
+    if !r.common_skills.active(skill_id::FRENZY) {
         return Ok(None);
     }
     let column = match id {
-        31 => 10,
-        24 => 12,
-        64 => 14,
+        skill_id::GRAB_BLAST_BLOOD => 10,
+        skill_id::BLOOD_BLAST => 12,
+        skill_id::GORE_CROSS => 14,
         _ => return Ok(None),
     };
     let mut v = Values {
         skills: &r.skills,
         modifier: &mut env.modifier,
     };
-    if v.rank(76) == 0 {
+    if v.rank(skill_id::FRENZY) == 0 {
         return Ok(None);
     }
-    let reduction = v.level(76, column);
+    let reduction = v.level(skill_id::FRENZY, column);
     Ok(Some(
         (r.skills.skills[&id].cool_time(level, Some(&mut env.owner()))? - reduction).max(0),
     ))
@@ -178,7 +184,7 @@ impl Techniques {
             skills: input.skills,
             modifier: &mut input.environment.modifier,
         };
-        if id == 76 {
+        if id == skill_id::FRENZY {
             let age = common.sustained_for(id, now);
             if !frenzy_allowed(&mut v, hp, age) {
                 return Ok(false);
@@ -191,6 +197,42 @@ impl Techniques {
         basic::request_matched_skill(input, queue, id, Action::Casting, &args)
     }
 
+    /// 狂战士的生命门槛在旧动作仍有效时检查，实际扣血留到提交阶段。
+    pub(super) fn validate_blood_cast(
+        &self, r: &CharacterRuntime, arguments: &[i32], modifier: &mut SkillModifierChain, id: i32,
+    ) -> Result<()> {
+        let mut v = Values {
+            skills: &r.skills,
+            modifier,
+        };
+        ensure!(
+            !r.hp.dead,
+            "unavailable blood skill"
+        );
+        let args = blood_args(id, &mut v);
+        let start = arguments == args;
+        ensure!(
+            start || arguments == [CASTING],
+            "invalid blood cast arguments"
+        );
+        ensure!(
+            id != skill_id::HELLBENTER || r.common_skills.meter.is_none(),
+            "active hellbenter"
+        );
+        if id == skill_id::FRENZY {
+            ensure!(!r.common_skills.active(id), "duplicate frenzy");
+        }
+        if start && IsMyControlObject(r) {
+            if id == skill_id::DIE_HARD {
+                ensure!(can_recover(r, modifier)?, "invalid hp threshold");
+            } else if id == skill_id::FRENZY {
+                let cost = v.level(id, 0);
+                ensure!(r.hp.value > cost + 1, "insufficient hp");
+            }
+        }
+        Ok(())
+    }
+
     /// 79E11C、79F31A。准备阶段死亡或受击不会挂接释放阶段的附加对象。
     pub(super) fn enter_blood_cast(
         &mut self,
@@ -198,45 +240,15 @@ impl Techniques {
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
         request: &StateRequest,
-        id: i32,
+        resolved: crate::character::casting::Casting,
     ) -> Result<()> {
-        use crate::character::{casting::Casting, equipment_effects::Restore, state::CastingPhase};
-        let mut v = Values {
-            skills: &r.skills,
-            modifier,
-        };
-        ensure!(
-            self.loaded.contains(&id) && v.rank(id) > 0 && !r.hp.dead,
-            "unavailable blood skill"
-        );
-        let args = blood_args(id, &mut v);
-        let start = request.arguments.as_slice() == args;
-        ensure!(
-            start || request.arguments == [1],
-            "invalid blood cast arguments"
-        );
-        ensure!(
-            id != 85 || r.common_skills.meter.is_none(),
-            "active hellbenter"
-        );
-        if id == 76 {
-            ensure!(!r.common_skills.active(id), "duplicate frenzy");
+        use crate::character::{equipment_effects::Restore, state::CastingPhase};
+        let id = resolved.skill;
+        if id == skill_id::FRENZY && resolved.phase == CastingPhase::Preparing && IsMyControlObject(r) {
+            let cost = Values { skills: &r.skills, modifier }.level(id, 0);
+            r.request_hp(r.hp.value - cost, true)?;
         }
-        if start && IsMyControlObject(r) {
-            if id == 34 {
-                ensure!(can_recover(r, modifier)?, "invalid hp threshold");
-            } else if id == 76 {
-                let cost = v.level(id, 0);
-                ensure!(r.hp.value > cost + 1, "insufficient hp");
-                r.request_hp(r.hp.value - cost, true)?;
-            }
-        }
-        let cast = Casting::enter_with_rate(
-            r,
-            ActionEntryRequest::from(request),
-            args[7],
-            args[5],
-        )?;
+        let cast = resolved.apply(r, ActionEntryRequest::from(request))?;
         let now = r.resources.now_ms;
         let mut v = Values {
             skills: &r.skills,
@@ -244,7 +256,7 @@ impl Techniques {
         };
         let change = |kind, value| crate::global::status::CreateChangeStatus(kind, false, value);
         if cast.phase == CastingPhase::Preparing {
-            if id == 24 {
+            if id == skill_id::BLOOD_BLAST {
                 r.resources.play("SM_BLOOD_CAST");
                 self.blast = BloodBlast {
                     pending: IsMyControlObject(r),
@@ -252,20 +264,20 @@ impl Techniques {
                     origin: r.position(),
                 };
             }
-            if id == 76 {
+            if id == skill_id::FRENZY {
                 self.attach(&r.resources, fx, "frenzy/cast", 1, [0; 2])?;
                 r.resources.play("SM_FLENSE");
                 r.resources.play("FLENSE_GET");
             }
-        } else if id == 24 {
+        } else if id == skill_id::BLOOD_BLAST {
             self.blast.pending = false;
-        } else if id == 85 {
+        } else if id == skill_id::HELLBENTER {
             self.hell.start(&mut r.common_skills, now, &mut v)?;
             // 5C64CA..5C64E2 在蓄血状态建立时重置两个施法实例，时钟不依赖首次绘制。
             for name in ["hellbenter/cast1", "hellbenter/cast2"] {
                 Rewind(&mut fx.animations[self.layers[name]].animation, now)?;
             }
-        } else if id == 34 {
+        } else if id == skill_id::DIE_HARD {
             for name in ["pinchhpregen1", "pinchhpregen2"] {
                 self.attach(&r.resources, fx, name, 1, [0; 2])?;
             }
@@ -282,8 +294,8 @@ impl Techniques {
                 now,
                 v.level(id, 4),
                 vec![
-                    change(5, v.level(id, 2) as f32),
-                    change(34, v.level(id, 3) as f32),
+                    change(stat::PHYSICAL_DEFENSE, v.level(id, 2) as f32),
+                    change(stat::HIT_RECOVERY, v.level(id, 3) as f32),
                 ],
             );
         } else {
@@ -297,8 +309,8 @@ impl Techniques {
                 now,
                 drain,
                 vec![
-                    change(33, v.level(id, 3) as f32 * -0.1),
-                    change(34, v.level(id, 4) as f32),
+                    change(stat::STUCK, v.level(id, 3) as f32 * -0.1),
+                    change(stat::HIT_RECOVERY, v.level(id, 4) as f32),
                 ],
             );
         }
@@ -321,7 +333,7 @@ impl Techniques {
         let now = r.resources.now_ms;
         let Some(t) = r
             .common_skills
-            .sustained_for(76, now)
+            .sustained_for(skill_id::FRENZY, now)
             .map(|t| t - 250)
             .filter(|t| *t >= 0 && !r.hp.dead)
         else {
@@ -360,16 +372,16 @@ fn blast_specs(r: &CharacterRuntime, modifier: &mut SkillModifierChain) -> [(u16
         skills: &r.skills,
         modifier,
     };
-    let rate = if r.common_skills.active(76) && v.rank(76) > 0 {
-        100 + v.level(76, 11)
+    let rate = if r.common_skills.active(skill_id::FRENZY) && v.rank(skill_id::FRENZY) > 0 {
+        100 + v.level(skill_id::FRENZY, 11)
     } else {
         100
     };
-    let damage = v.damage(24, 0) * rate / 100;
+    let damage = v.damage(skill_id::BLOOD_BLAST, 0) * rate / 100;
     [
         (20010, damage, 0),
         (20009, damage, 50),
-        (20031, v.damage(24, 2) * rate / 100, 0),
+        (20031, v.damage(skill_id::BLOOD_BLAST, 2) * rate / 100, 0),
     ]
 }
 
@@ -399,7 +411,7 @@ impl Techniques {
                 .iter_mut()
                 .find(|o| o.id == id)
                 .context("missing blood blast")?;
-            obj.install_blood_blast(&r.skills.skills[&24], modifier)?;
+            obj.install_blood_blast(&r.skills.skills[&BLOOD_BLAST], modifier)?;
             if let Some(owner) = r.network_identity {
                 let packet = StationaryObjectPacket {
                     owner: Some(owner),
@@ -439,9 +451,9 @@ impl Techniques {
             || p.identity[1] == u16::MAX
             || !p.direction.horizontal()
             || GetState(&r.action) != Action::Casting
-            || !self.loaded.contains(&24)
+            || !self.loaded.contains(&skill_id::BLOOD_BLAST)
             || !r.casting.is_some_and(|c| {
-                c.skill == 24 && c.phase == crate::character::state::CastingPhase::Preparing
+                c.skill == skill_id::BLOOD_BLAST && c.phase == crate::character::state::CastingPhase::Preparing
             })
             || world
                 .instances
@@ -476,7 +488,7 @@ impl Techniques {
             .iter_mut()
             .find(|o| o.id == id)
             .context("missing blood replica")?
-            .install_blood_blast(&r.skills.skills[&24], modifier)?;
+            .install_blood_blast(&r.skills.skills[&BLOOD_BLAST], modifier)?;
         self.blast.received |= 1 << i;
         Ok(true)
     }

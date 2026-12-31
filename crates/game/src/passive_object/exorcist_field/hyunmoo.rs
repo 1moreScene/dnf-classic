@@ -1,4 +1,13 @@
 //! 6AAD10 选敌、6AB910 命中后抓取，5E3540 将属性投影给本次被抓对象。
+
+const HYUNMOO_APPEAR: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const HYUNMOO_IDLE: u8 = 3;
+pub(super) const HYUNMOO_POUNCE: u8 = 4;
+pub(super) const HYUNMOO_HOLD: u8 = 5;
+const HYUNMOO_RELEASE: u8 = 6;
+pub(super) const HYUNMOO_LEAVE: u8 = 7;
+
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{
     AnimationProc, GetAnimationFrameIndex, GetFrameStartTime, SetAnimationCurrentTimeByFrame,
 };
@@ -73,7 +82,7 @@ impl HyunMoo {
         let escape = [r.u8()?, r.u8()?].map(i32::from);
         let duration = r.u32()? as i32;
         let hold_ms = i32::from(r.u16()?);
-        let regen = change(29, false, f32::from(r.u16()?));
+        let regen = change(stat::MP_REGEN, false, f32::from(r.u16()?));
         let amounts = [r.u32()? as i32, r.u32()? as i32];
         Ok((
             hp,
@@ -165,15 +174,15 @@ impl HyunMoo {
 
     /// 6AA3D3 只接受场景当前存在的受体，连续 05h 不可抢占已建立的抓取。
     pub(super) fn accepts(&self, o: &PassiveObject, state: u8, args: &[i32]) -> bool {
-        if state == 5 {
-            return o.received_state == Some(4)
+        if state == HYUNMOO_HOLD {
+            return o.received_state == Some(HYUNMOO_POUNCE)
                 && args.len() == 1
                 && self.receiver(o, args[0]).is_some();
         }
         args.is_empty()
             && matches!(
                 (o.received_state, state),
-                (Some(2 | 4 | 6), 3) | (Some(3), 4) | (Some(5), 6) | (Some(2..=6), 7)
+                (Some(HYUNMOO_APPEAR | HYUNMOO_POUNCE | HYUNMOO_RELEASE), HYUNMOO_IDLE) | (Some(HYUNMOO_IDLE), HYUNMOO_POUNCE) | (Some(HYUNMOO_HOLD), HYUNMOO_RELEASE) | (Some(HYUNMOO_APPEAR..=HYUNMOO_RELEASE), HYUNMOO_LEAVE)
             )
     }
 
@@ -194,20 +203,20 @@ impl HyunMoo {
             "invalid HyunMoo state"
         );
         self.radius = radius;
-        let binding = if state == 5 {
+        let binding = if state == HYUNMOO_HOLD {
             self.receiver(o, args[0])
         } else {
             None
         };
         // 6AA19F…6AA1B5 离开追踪时停两条水平轴，空中换动作仍由原垂直轴落地。
-        if state != 5 {
+        if state != HYUNMOO_HOLD {
             o.motion.velocity[..2].fill(0.);
         }
-        o.attack_enabled = state == 4;
+        o.attack_enabled = state == HYUNMOO_POUNCE;
         self.jumped = false;
         self.moving = false;
         match state {
-            2 => {
+            HYUNMOO_APPEAR => {
                 o.enable_native_physics();
                 // 6ABB76…6ABB96 在物件实例上装入重力并清 +538。落地仍通知移动碰撞，
                 // 4AB36D 跳过销毁，扑空、咬住和松口由各自的动作决定下一状态。
@@ -217,11 +226,11 @@ impl HyunMoo {
                 // 6ABBAC…6ABBC5 初始化时登记一次进场音，不随待机动画循环。
                 o.class_sound("HYUN_IN");
             }
-            3 => {
-                if old == Some(4) {
+            HYUNMOO_IDLE => {
+                if old == Some(HYUNMOO_POUNCE) {
                     self.failed = self.target;
                 }
-                if old != Some(2) {
+                if old != Some(HYUNMOO_APPEAR) {
                     self.next = Some(now.wrapping_add(self.cooldown));
                 }
                 self.target = None;
@@ -237,12 +246,12 @@ impl HyunMoo {
                 res.motion(o, 1, now)?;
                 res.attach(o, 2, 1, 0, false, 1., now)?;
             }
-            4 => {
+            HYUNMOO_POUNCE => {
                 res.motion(o, 5, now)?;
                 res.attach(o, 6, 1, 0, false, 1., now)?;
                 o.history.reset_for_attack();
             }
-            5 => {
+            HYUNMOO_HOLD => {
                 // 6AA41F、4D9A80 从扑咬动作已播放的位置续播，保持尚未落地的运动轴。
                 let elapsed = o
                     .animation
@@ -264,7 +273,7 @@ impl HyunMoo {
                     layer.clock.sample_elapsed(elapsed, now)?;
                 }
             }
-            6 => {
+            HYUNMOO_RELEASE => {
                 // 6AB780 到松口第五帧才停止这组声音，不能随状态五的本体提前退出。
                 let group = o.motion_sound_group.take();
                 let motion = res.motion(o, 13, now);
@@ -272,7 +281,7 @@ impl HyunMoo {
                 motion?;
                 res.attach(o, 14, 1, 0, false, 1., now)?;
             }
-            7 => {
+            HYUNMOO_LEAVE => {
                 self.held = None;
                 self.target = None;
                 o.damage_box_enabled = false;
@@ -282,10 +291,10 @@ impl HyunMoo {
             }
             _ => unreachable!(),
         }
-        if state == 2 {
+        if state == HYUNMOO_APPEAR {
             self.floor(o, res, now)?;
         }
-        if state == 7 {
+        if state == HYUNMOO_LEAVE {
             res.cycle_ground(o, now, true)?;
         }
         Ok(())
@@ -465,7 +474,7 @@ impl HyunMoo {
         state: u8,
         now: i32,
     ) -> Result<()> {
-        let index = if state == 6 { 15 } else { 11 };
+        let index = if state == HYUNMOO_RELEASE { 15 } else { 11 };
         let clip = res.clip(index)?;
         let Some(id) = self.held.filter(|_| self.holding.is_some()) else {
             o.attached.retain(|a| a.path != clip.path);
@@ -514,10 +523,10 @@ impl HyunMoo {
         finished: bool,
         reference_hp: Option<i32>,
     ) -> Result<Option<(u8, Vec<i32>)>> {
-        if state != 7 {
+        if state != HYUNMOO_LEAVE {
             res.cycle_ground(o, now, false)?;
         }
-        if state == 3 && o.remote {
+        if state == HYUNMOO_IDLE && o.remote {
             self.walk(o, res, now)?;
             return Ok(None);
         }
@@ -528,7 +537,7 @@ impl HyunMoo {
             .and_then(|a| GetAnimationFrameIndex(a))
             .unwrap_or(0);
         // 6AB3C2、6AB873 的两次跳跃在落地时均停止水平位移，不能滑到整段动画结束。
-        if matches!(state, 4 | 6) && self.jumped && GetZPos(o) == 0 && o.motion.velocity[2] <= 0. {
+        if matches!(state, HYUNMOO_POUNCE | HYUNMOO_RELEASE) && self.jumped && GetZPos(o) == 0 && o.motion.velocity[2] <= 0. {
             o.motion.velocity[0] = 0.;
         }
         let exists = |id: Option<Identity>| {
@@ -541,9 +550,9 @@ impl HyunMoo {
             self.shake = None;
         }
         let next = match state {
-            2 if finished => Some(3),
-            3 if expired || !alive => Some(7),
-            3 => {
+            HYUNMOO_APPEAR if finished => Some(HYUNMOO_IDLE),
+            HYUNMOO_IDLE if expired || !alive => Some(HYUNMOO_LEAVE),
+            HYUNMOO_IDLE => {
                 let timer = self.move_timer.as_mut().context("missing HyunMoo timer")?;
                 if timer.isOnEvent(now) {
                     let count = timer.count();
@@ -567,19 +576,19 @@ impl HyunMoo {
                     && t.getYDistance(o)
                         <= res.sd.int("hm attack target y range")?
                 {
-                    Some(4)
+                    Some(HYUNMOO_POUNCE)
                 } else {
                     None
                 }
             }
-            4 if finished => Some(3),
-            4 => {
+            HYUNMOO_POUNCE if finished => Some(HYUNMOO_IDLE),
+            HYUNMOO_POUNCE => {
                 if !self.jumped && frame >= 1 {
                     self.jump(o, res, elapsed, false)?;
                 }
                 None
             }
-            5 if !exists(self.held)
+            HYUNMOO_HOLD if !exists(self.held)
                 || o.hp.is_some_and(|v| v <= 0)
                 || self.held.is_some_and(|target| {
                     self.room.as_ref().is_some_and(|room| {
@@ -588,9 +597,9 @@ impl HyunMoo {
                     })
                 }) =>
             {
-                Some(6)
+                Some(HYUNMOO_RELEASE)
             }
-            5 => {
+            HYUNMOO_HOLD => {
                 if self.holding.is_none() && finished {
                     o.motion.velocity[0] = 0.;
                     res.motion(o, 9, now)?;
@@ -619,13 +628,13 @@ impl HyunMoo {
                 if let Some(start) = self.holding
                     && now.wrapping_sub(start) >= self.duration(escapes, res)?
                 {
-                    Some(6)
+                    Some(HYUNMOO_RELEASE)
                 } else {
                     None
                 }
             }
-            6 if finished => Some(3),
-            6 => {
+            HYUNMOO_RELEASE if finished => Some(HYUNMOO_IDLE),
+            HYUNMOO_RELEASE => {
                 if frame >= 5 {
                     o.stop_motion_sound();
                 }
@@ -635,13 +644,13 @@ impl HyunMoo {
                 }
                 None
             }
-            7 if finished => {
+            HYUNMOO_LEAVE if finished => {
                 o.destroy()?;
                 None
             }
             _ => None,
         };
-        if matches!(state, 5 | 6) {
+        if matches!(state, HYUNMOO_HOLD | HYUNMOO_RELEASE) {
             self.receiver_layer(o, res, state, now)?;
         }
         Ok(next.map(|n| (n, vec![])))
@@ -775,7 +784,7 @@ impl PassiveObject {
         } else {
             binding.position = [dest, y - 1, tz.min(z)];
         }
-        if self.received_state == Some(5)
+        if self.received_state == Some(HYUNMOO_HOLD)
             && binding.shakeable
             && let Some(r) = receiver
         {

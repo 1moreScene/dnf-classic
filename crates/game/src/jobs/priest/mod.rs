@@ -1,52 +1,54 @@
 //! 圣职者的构造参数、职业状态与初始技能。
+use crate::jobs::constants::priest as skill_id;
+pub(super) use crate::jobs::constants::priest::THROW_WEAPON_SKILL;
+pub(super) use crate::jobs::constants::priest::HAMMER_OF_CONTRITION;
+
 use super::{
     JumpFrames,
     basic::{ActionTable, initial_job},
 };
 use crate::character::state::{CharacterState, JobState};
 use anyhow::Result;
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PriestState {
-    BladeOfPureWhite,
-    DeflectWall,
-    SpearOfVictory,
-    HammerOfContrition,
-    HealWind,
-    GiantSwing,
-    RepeatedSmash,
-    HomeRun,
-    ThrowWeapon,
-    ThrowTalisman,
-    GaleSmash,
-    AtomicSmash,
-    BlueDragon,
-    CuttingDarkness,
-    AntiairUpper,
-    Smasher,
-    QuakeArea,
-    LuckyStraight,
-    SecondUpper,
-    WillDriver,
-    Apocalypse,
-    Ducking,
-    Sway,
-    DuckingAttack,
-    HolyCounter,
-    GorgeousCombination,
-    ChoppingHammer,
-    HurricaneOfJudgement,
-    HurricaneRoll,
-    HeavenlyCombination,
-    DivineCrush,
-    Sidewind,
-    MachineGunJab,
-    BigBangPunch,
+
+super::basic::job_state! {
+    pub enum PriestState {
+        AntiairUpper = 20,
+        Ducking = 21,
+        Sway = 22,
+        GiantSwing = 23,
+        RepeatedSmash = 24,
+        Smasher = 25,
+        QuakeArea = 26,
+        WillDriver = 27,
+        DuckingAttack = 28,
+        LuckyStraight = 29,
+        SecondUpper = 30,
+        HolyCounter = 31,
+        GorgeousCombination = 32,
+        ChoppingHammer = 33,
+        HurricaneOfJudgement = 34,
+        HomeRun = 35,
+        BladeOfPureWhite = 36,
+        HurricaneRoll = 37,
+        ThrowWeapon = 38,
+        DeflectWall = 39,
+        SpearOfVictory = 40,
+        HammerOfContrition = 41,
+        HeavenlyCombination = 42,
+        DivineCrush = 43,
+        Sidewind = 44,
+        MachineGunJab = 45,
+        ThrowTalisman = 46,
+        Apocalypse = 47,
+        GaleSmash = 48,
+        AtomicSmash = 49,
+        BigBangPunch = 50,
+        BlueDragon = 51,
+        HealWind = 52,
+        CuttingDarkness = 53,
+    }
 }
-super::basic::job_state!(PriestState,
-    BladeOfPureWhite, 36, DeflectWall, 39, SpearOfVictory, 40, HammerOfContrition, 41, HealWind, 52,
-    GiantSwing, 23, RepeatedSmash, 24, HomeRun, 35, ThrowWeapon, 38, ThrowTalisman, 46, GaleSmash, 48, AtomicSmash, 49, BlueDragon, 51, CuttingDarkness, 53,
-     AntiairUpper, 20, Smasher, 25, QuakeArea, 26, WillDriver, 27, Apocalypse, 47, LuckyStraight, 29, SecondUpper, 30,
-    Ducking, 21, Sway, 22, DuckingAttack, 28, HolyCounter, 31, GorgeousCombination, 32, ChoppingHammer, 33, HurricaneOfJudgement, 34, HurricaneRoll, 37, HeavenlyCombination, 42, DivineCrush, 43, Sidewind, 44, MachineGunJab, 45, BigBangPunch, 50);
+
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,
@@ -88,10 +90,28 @@ pub(super) mod evil;
 #[path = "common/smasher/mod.rs"]
 pub(crate) mod smasher;
 #[path = "monk/will_driver/mod.rs"]
-pub(super) mod will_driver;
+pub(crate) mod will_driver;
 pub(super) mod monk;
-pub(super) const SMASHER: i32 = 8;
-initial_job!(CNPriest, PriestState, [43, 44], [SMASHER, 9], [61, 62], [38, 94], [41, 72], [49, 71], [85, 95], [2, 59], [3, 60], [4, 46], [31, 32], [77, 79], [78, 80], [11, 12], [99, 102], availability);
+pub(super) use crate::jobs::constants::priest::SMASHER;
+initial_job!(
+    CNPriest, PriestState,
+    [skill_id::BLADE_OF_PURE_WHITE, skill_id::CANCEL_BLADE_OF_PURE_WHITE],
+    [SMASHER, skill_id::CANCEL_SMASHER],
+    [skill_id::STRAIGHT, skill_id::CANCEL_LUCKY_STRAIGHT],
+    [skill_id::NIRVANA_KILL, skill_id::CANCEL_ENTERING_NIRVANA],
+    [skill_id::HOME_RUN, skill_id::CANCEL_HOME_RUN],
+    [skill_id::SMASH, skill_id::CANCEL_REPEATED_SMASH],
+    [skill_id::GALE_SMASH, skill_id::CANCEL_GALE_SMASH],
+    [skill_id::DUCKING, skill_id::CANCEL_DUCKING],
+    [skill_id::SWAY, skill_id::CANCEL_SWAY],
+    [skill_id::HURRICANE_ROLL, skill_id::CANCEL_HURRICANE_ROLL],
+    [skill_id::GORGEOUS_COMBINATION, skill_id::CANCEL_GORGEOUS_COMBINATION],
+    [skill_id::SIDEWIND, skill_id::CANCEL_SIDEWIND],
+    [skill_id::MACHINE_GUN_JAB, skill_id::CANCEL_MACHINE_GUN_JAB],
+    [skill_id::QUAKE, skill_id::CANCEL_QUAKE_AREA],
+    [skill_id::AREA, skill_id::CANCEL_RISING_AREA],
+    availability
+);
 
 /// 公共允许位和强制表更新后，各分支只补充自己负责的技能。
 pub(crate) fn availability(
@@ -107,7 +127,17 @@ pub(crate) fn availability(
     monk::availability(s, access)?;
     // 75C3BE 的 +333C 已切至空手。强制被动也不能把依赖手持武器的动作重新打开。
     if s.priest_13 {
-        for id in [1, 11, 41, 5, 49, 50, 85, 88, 93] {
+        for id in [
+            skill_id::ANTIAIR_UPPER,
+            skill_id::QUAKE,
+            skill_id::HOME_RUN,
+            skill_id::GIANT_SWING,
+            skill_id::SMASH,
+            skill_id::THROW_WEAPON_SKILL,
+            skill_id::GALE_SMASH,
+            skill_id::ATOMIC,
+            skill_id::BLUE,
+        ] {
             access.set_optional_skill_enabled(id, false)?;
         }
     }

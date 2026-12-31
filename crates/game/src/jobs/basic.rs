@@ -39,6 +39,7 @@ impl LaunchValues<'_> {
     }
 }
 
+/// 共用起手动作的五张静态表。角色的六种运行时主体由 player::Profession 表示。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BasicJob {
     Fighter,
@@ -48,8 +49,13 @@ pub enum BasicJob {
     AtGunner,
 }
 
+/// 各职业只登记一次原编号。显式判别值让编译器检查重号，空号仍由该职业拒收。
 macro_rules! job_state {
-    ($job:ident,$($variant:ident,$code:literal),+) => {
+    (pub enum $job:ident { $($(#[$attr:meta])* $variant:ident = $code:literal),+ $(,)? }) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        #[repr(i32)]
+        pub enum $job { $($(#[$attr])* $variant = $code,)+ }
+
         impl JobState for $job {
             /// 只在所属职业内解释已确认的状态。
             fn from_native(value: i32) -> Option<Self> {
@@ -57,11 +63,34 @@ macro_rules! job_state {
             }
             /// 状态报文以原职业编号写回。
             fn native_code(self) -> i32 {
-                match self { $(Self::$variant => $code,)+ }
+                self as i32
             }
         }
     };
 }
+/// 5609F0 → 548E20，缺少技能时不提交震屏。负一沿用 SKL 声明的时长。
+pub(super) fn skill_shake(r: &CharacterRuntime, w: &mut crate::passive_object::ObjectWorld, id: i32) {
+    if let Some(skill) = GetSkill(&r.skills, id) {
+        queue_shake(r, w, skill.shake_screen(-1));
+    }
+}
+
+/// 以角色本体为震源，保留攻击方向。独立物件仍按自己的位置提交。
+pub(super) fn queue_shake(
+    r: &CharacterRuntime,
+    w: &mut crate::passive_object::ObjectWorld,
+    shake: Option<[i32; 2]>,
+) {
+    if let Some(shake) = shake {
+        w.outputs.push((
+            0,
+            r.position(),
+            crate::global::object::GetDirection(&r.resources) == MovementDirection::Right,
+            crate::action::Command::Shake(shake),
+        ));
+    }
+}
+
 /// 仅在控制端处理站立、奔跑和可取消的普通攻击。具体技能仍须通过允许表。
 pub(super) fn ground_skill_allowed(
     control: &crate::character::actions::CommonActionControl,
@@ -285,17 +314,6 @@ pub struct Launch {
     pub effects: &'static [&'static str],
 }
 impl BasicJob {
-    /// CHR 与 skilllist.lst 的原职业编号。BasicJob 不包含鬼剑士，不以 Rust 声明次序推算。
-    pub(crate) const fn native_code(self) -> u8 {
-        match self {
-            Self::Fighter => 1,
-            Self::Gunner => 2,
-            Self::Mage => 3,
-            Self::Priest => 4,
-            Self::AtGunner => 5,
-        }
-    }
-
     /// 按职业分派原构造和动作入口。
     pub fn table(self) -> ActionTable {
         match self {

@@ -1,4 +1,5 @@
 //! 首房与队友。地图使用公共 MAP 场景，角色继续使用选角时安装的职业执行器。
+use dnf_game::jobs::constants::job;
 use crate::global::window::SetVisibleControl;
 use dnf_game::global::object::{GetDuegonIndex, GetMapIndex, GetObjectTime, GetState, GetYPos, getJob};
 mod actor_dispatch;
@@ -973,7 +974,6 @@ impl DungeonScene {
                 let age=p.update_clock(wall, &self.combat.finale, audio, &mut active.player)?;
                 for a in std::iter::once(&mut *active).chain(self.others.iter_mut().map(|m|&mut m.active)){
                     a.player.runtime.regeneration_scene.pvp_elapsed_ms=Some(age);
-                    a.player.runtime.pvp_group = p.hittable(a.actor_id, now).then(|| p.team(a.actor_id)).transpose()?;
                 }
             }
             // 比赛结束仅锁定命中和比分。角色继续播放动作、落地、移动及同步。
@@ -1215,7 +1215,7 @@ impl DungeonScene {
             .chain(self.others.iter_mut().map(|m| &mut m.active.player))
         {
             actor.runtime.refresh_room_motion(clear)?;
-            if matches!(getJob(&actor.skill_environment),2|5){
+            if job::is_gunner(getJob(&actor.skill_environment)){
                 self.summon_effects.extend_flashes(actor.objects.instances.iter_mut().filter_map(|o|
                     o.take_spitfire_flash(viewer,now,|p,margin|self.world.in_view_with_margin(p,margin))));
             }

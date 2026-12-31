@@ -1,4 +1,5 @@
 //! 原 4CA0D0 case 5 及 4CBD70 的普通角色死亡动作；当前主体不替换、不重新开始。
+use crate::character::damage::FallKind;
 use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::{
@@ -80,7 +81,7 @@ impl CharacterRuntime {
             AddSetStatePacketActiveObject(
                 &mut self.queue,
                 CharacterState::Damage,
-                vec![4, 0, 1, 400, 400],
+                FallKind::Power.impact(400, 400),
                 3,
                 true,
             );

@@ -1,4 +1,5 @@
 //! 76CEBB、76D5B3、76FEC3、77319C、773630。连续动作在原状态中换段，重装独立 ATK 副本。
+use crate::jobs::constants::priest as skill_id;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
 use crate::global::effects::SetShake;
@@ -98,16 +99,16 @@ impl Exorcist {
     ) -> Result<bool> {
         if !matches!(
             (self.skill, self.phase),
-            (5, 0 | 1) | (49 | 85, 0) | (41, 1)
+            (skill_id::GIANT_SWING, START | GIANT_SPIN) | (skill_id::SMASH | skill_id::GALE_SMASH, START) | (skill_id::HOME_RUN, HOME_CATCH)
         ) || c.state.job::<State>().is_none()
         {
             return Ok(false);
         }
         let press = cmd.attack || input.match_skill(self.skill)?.is_some();
-        if self.skill == 85 {
-            return Ok(press && AddSetStatePacketActiveObject(q, c.state, vec![1], 0, true));
+        if self.skill == skill_id::GALE_SMASH {
+            return Ok(press && AddSetStatePacketActiveObject(q, c.state, vec![GALE_FINISH], 0, true));
         }
-        if self.skill == 41 {
+        if self.skill == skill_id::HOME_RUN {
             if press {
                 self.grab.press();
             }
@@ -117,7 +118,7 @@ impl Exorcist {
             self.repeat.press(now);
         }
         if cmd.jump
-            && input.static_skill_data(self.skill, if self.skill == 5 { 6 } else { 3 })? == 1
+            && input.static_skill_data(self.skill, if self.skill == skill_id::GIANT_SWING { 6 } else { 3 })? == 1
         {
             return Ok(AddSetStatePacketActiveObject(
                 q,
@@ -141,7 +142,7 @@ impl Exorcist {
         // 76D39B、760D54、76D505 依次取 +340C、+3410 和 +3414。
         let i = if looping {
             1
-        } else if self.phase == 1 {
+        } else if self.phase == GIANT_SPIN {
             0
         } else {
             2
@@ -186,25 +187,31 @@ impl Exorcist {
         weapon: PriestWeapon,
     ) -> Result<bool> {
         let id = match e.state.job::<State>() {
-            Some(State::GiantSwing) => 5,
-            Some(State::HomeRun) => 41,
-            Some(State::RepeatedSmash) => 49,
-            Some(State::ThrowWeapon) => 50,
-            Some(State::GaleSmash) => 85,
-            Some(State::AtomicSmash) => 88,
+            Some(State::GiantSwing) => skill_id::GIANT_SWING,
+            Some(State::HomeRun) => skill_id::HOME_RUN,
+            Some(State::RepeatedSmash) => skill_id::SMASH,
+            Some(State::ThrowWeapon) => skill_id::THROW_WEAPON_SKILL,
+            Some(State::GaleSmash) => skill_id::GALE_SMASH,
+            Some(State::AtomicSmash) => skill_id::ATOMIC,
             _ => return Ok(false),
         };
         let args = e.arguments.as_slice();
         let phase = match (id, args) {
-            (88, []) => 0,
-            (5 | 41 | 49 | 50 | 85, [0]) => 0,
-            (5 | 50 | 85, [1]) => 1,
-            (5, [2, speed]) if *speed > 0 => 2,
-            (49, [1, 0 | 1 | 4]) => 1,
-            (41, [1, _, t]) if *t >= 0 => 1,
-            (41, [2, presses]) if *presses >= 0 => 2,
-            (50, [2]) => 2,
-            (50, [3, 0..=100]) => 3,
+            (skill_id::ATOMIC, []) => START,
+            (skill_id::GIANT_SWING
+                | skill_id::HOME_RUN
+                | skill_id::SMASH
+                | skill_id::THROW_WEAPON_SKILL
+                | skill_id::GALE_SMASH, [START]) => START,
+            (skill_id::GIANT_SWING, [GIANT_SPIN]) => GIANT_SPIN,
+            (skill_id::THROW_WEAPON_SKILL, [WEAPON_CHARGE]) => WEAPON_CHARGE,
+            (skill_id::GALE_SMASH, [GALE_FINISH]) => GALE_FINISH,
+            (skill_id::GIANT_SWING, [GIANT_FINISH, speed]) if *speed > 0 => GIANT_FINISH,
+            (skill_id::SMASH, [SMASH_FINISH, 0 | 1 | 4]) => SMASH_FINISH,
+            (skill_id::HOME_RUN, [HOME_CATCH, _, t]) if *t >= 0 => HOME_CATCH,
+            (skill_id::HOME_RUN, [HOME_THROW, presses]) if *presses >= 0 => HOME_THROW,
+            (skill_id::THROW_WEAPON_SKILL, [WEAPON_SWEEP]) => WEAPON_SWEEP,
+            (skill_id::THROW_WEAPON_SKILL, [WEAPON_THROW, 0..=100]) => WEAPON_THROW,
             _ => anyhow::bail!("invalid exorcist action arguments"),
         };
         ensure!(
@@ -212,7 +219,7 @@ impl Exorcist {
             "unavailable priest weapon action"
         );
         ensure!(
-            phase == 0 || (self.skill == id && r.action.state == e.state && self.phase < phase),
+            phase == START || (self.skill == id && r.action.state == e.state && self.phase < phase),
             "invalid weapon transition"
         );
         self.skill = id;
@@ -220,26 +227,26 @@ impl Exorcist {
         self.emitted = false;
         let now = r.resources.now_ms;
         self.impact = false;
-        if phase == 0 {
+        if phase == START {
             self.repeat.reset(now);
             self.hits = 0;
         }
-        if id == 41 {
+        if id == skill_id::HOME_RUN {
             self.home_run(r, e, env, fx, w, weapon)?;
             return Ok(true);
         }
         let (motion, attack, column) = match (id, phase) {
-            (5, 0) => (4, None, None),
-            (5, 1) => (5, Some(3), Some(0)),
-            (5, 2) => (6, Some(4), Some(1)),
-            (49, 0) => (29, Some(26), Some(0)),
-            (49, 1) => (31, Some(27), Some(1)),
-            (50, 0 | 1) => (32, None, None),
-            (50, 2) => (33, Some(28), Some(0)),
-            (50, 3) => (34, Some(28), Some(0)),
-            (85, 0) => (56, Some(49), Some(0)),
-            (85, 1) => (57, Some(50), Some(1)),
-            (88, 0) => (58, Some(51), Some(0)),
+            (skill_id::GIANT_SWING, START) => (4, None, None),
+            (skill_id::GIANT_SWING, GIANT_SPIN) => (5, Some(3), Some(0)),
+            (skill_id::GIANT_SWING, GIANT_FINISH) => (6, Some(4), Some(1)),
+            (skill_id::SMASH, START) => (29, Some(26), Some(0)),
+            (skill_id::SMASH, SMASH_FINISH) => (31, Some(27), Some(1)),
+            (skill_id::THROW_WEAPON_SKILL, START | WEAPON_CHARGE) => (32, None, None),
+            (skill_id::THROW_WEAPON_SKILL, WEAPON_SWEEP) => (33, Some(28), Some(0)),
+            (skill_id::THROW_WEAPON_SKILL, WEAPON_THROW) => (34, Some(28), Some(0)),
+            (skill_id::GALE_SMASH, START) => (56, Some(49), Some(0)),
+            (skill_id::GALE_SMASH, GALE_FINISH) => (57, Some(50), Some(1)),
+            (skill_id::ATOMIC, START) => (58, Some(51), Some(0)),
             _ => unreachable!(),
         };
         basic::begin_extra(r, motion, attack.map(|a| self.attacks[&a]))?;
@@ -255,11 +262,11 @@ impl Exorcist {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         let stopped = MovementDirection::Stopped;
         let mut directions = [stopped; 2];
-        let rates = if id == 5 { [1, 2] } else { [2, 2] };
+        let rates = if id == skill_id::GIANT_SWING { [1, 2] } else { [2, 2] };
         let mut multiplier = 1.;
         match (id, phase) {
-            (5, 0) => r.resources.play("PR_SPIN"),
-            (5, 1) => {
+            (skill_id::GIANT_SWING, START) => r.resources.play("PR_SPIN"),
+            (skill_id::GIANT_SWING, GIANT_SPIN) => {
                 let speeds = [GetIntData(skill, 0, Some(m)), GetIntData(skill, 1, Some(m))];
                 for (i, speed) in speeds.into_iter().enumerate() {
                     axis(r, i, speed, 0, true)?;
@@ -267,7 +274,7 @@ impl Exorcist {
                 self.hits = 1;
                 r.resources.play("TURN_ATK_01");
             }
-            (5, 2) => {
+            (skill_id::GIANT_SWING, GIANT_FINISH) => {
                 ensure!(
                     args[1] <= crate::global::skill::GetIntData(skill, 5, Some(m)).max(100),
                     "invalid swing speed"
@@ -276,16 +283,16 @@ impl Exorcist {
                 r.resources.play("PR_SPIN_FIN");
                 r.resources.play("TURN_ATK_02");
             }
-            (49, 0) => {
+            (skill_id::SMASH, START) => {
                 self.hits = 1;
                 r.resources.play("PR_RATK");
                 r.resources.play("NANK_FLASH_01");
             }
-            (49, 1) => {
+            (skill_id::SMASH, SMASH_FINISH) => {
                 multiplier = GetIntData(skill, 2, Some(m)) as f32 * 0.01;
                 face(r, args[1])?;
             }
-            (85, 0) => {
+            (skill_id::GALE_SMASH, START) => {
                 self.gale_armor = GetIntData(skill, 2, Some(m)) == 1;
                 let speed = GetIntData(skill, 0, Some(m));
                 let decel = GetIntData(skill, 1, Some(m));
@@ -293,23 +300,16 @@ impl Exorcist {
                 directions[0] = GetDirection(&r.resources);
                 r.resources.play("PR_RWIND");
             }
-            (85, 1) => {
+            (skill_id::GALE_SMASH, GALE_FINISH) => {
                 // 773481…7734A7 查找第一个 12h 空槽，填入眩晕和当前等级的三项参数。
-                if let Some(slot) = r
-                    .resources
-                    .motions
-                    .attack
-                    .active_status
-                    .iter_mut()
-                    .find(|s| s.status == 0x12)
-                {
+                if let Some(slot) = r.resources.motions.attack.first_empty_status() {
                     slot.status = crate::character::active_status::ActiveStatus::Stun as i32;
                     slot.probability = GetLevelData(skill, 2, skill.level, Some(m)) as f32 * 0.1;
                     slot.level = GetLevelData(skill, 3, skill.level, Some(m));
                     slot.duration = GetLevelData(skill, 4, skill.level, Some(m));
                 }
             }
-            (50, _) => self.throw_enter(r, env, args)?,
+            (skill_id::THROW_WEAPON_SKILL, _) => self.throw_enter(r, env, args)?,
             _ => {}
         }
         r.movement.SetStaticSpeedInfo(
@@ -323,36 +323,36 @@ impl Exorcist {
         basic::finish_motion(r, e)?;
         // 确认后立刻给接收席一次创建许可，防止同一数据报内的 15 先于本地命中帧。
         if !IsMyControlObject(r) {
-            if id == 49 && phase == 1 {
+            if id == skill_id::SMASH && phase == SMASH_FINISH {
                 self.shock(r, env, w, weapon)?;
             }
-            if id == 50 && phase == 3 {
+            if id == skill_id::THROW_WEAPON_SKILL && phase == WEAPON_THROW {
                 self.expect_throw(r,env)?;
             }
         }
         // 76D590、76D97F、773532、77370C 只替换本段攻击副本，空挥音仍由动作帧单独触发。
-        if matches!(id, 5 | 49 | 88) || (id == 85 && phase == 1) {
+        if matches!(id, skill_id::GIANT_SWING | skill_id::SMASH | skill_id::ATOMIC) || (id == skill_id::GALE_SMASH && phase == GALE_FINISH) {
             r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
         }
         match id {
-            5 => {
-                if phase != 0 {
+            skill_id::GIANT_SWING => {
+                if phase != START {
                     self.swing_layers(r, fx, weapon, false)?;
                 }
             }
-            49 => {
+            skill_id::SMASH => {
                 self.smash_layers(r, fx, weapon, phase as usize * 2)?;
                 r.resources.sound_at_frame(3, "NANK_ATK");
-                if phase == 1 {
+                if phase == SMASH_FINISH {
                     r.resources.sound_at_frame(1, "NANK_FLASH_02");
                 }
             }
-            50 => {
-                if phase >= 2 {
+            skill_id::THROW_WEAPON_SKILL => {
+                if phase >= WEAPON_SWEEP {
                     self.layer(
                         r,
                         fx,
-                        LAYERS[if phase == 2 {
+                        LAYERS[if phase == WEAPON_SWEEP {
                             15
                         } else if self.time == 100 {
                             16
@@ -364,22 +364,22 @@ impl Exorcist {
                     )?;
                 }
             }
-            85 => {
+            skill_id::GALE_SMASH => {
                 if self.gale_armor {
                     SetCustomDamageType(&mut r.resources.motions, Some(1), now)?;
                 }
-                let scale = if phase == 0 {
+                let scale = if phase == START {
                     1.
                 } else {
                     [0.95, 0.8, 1., 1.1, 1.05][weapon.index()]
                 };
                 let path = LAYERS[17 + phase as usize].0;
                 self.layer(r, fx, path, scale)?;
-                if phase == 1 {
+                if phase == GALE_FINISH {
                     fx.animations[self.layers[path]].offset = [40, -60];
                 }
             }
-            88 => {
+            skill_id::ATOMIC => {
                 self.grab.start_atomic();
                 for &(path, _) in &LAYERS[19..25] {
                     self.layer(r, fx, path, 1.)?;
@@ -405,7 +405,7 @@ impl Exorcist {
         let m = &mut env.modifier;
         let now = r.resources.now_ms;
         let rate = self.repeat.integer(now, 1000.);
-        let limit = GetIntData(skill, if id == 5 { 2 } else { 0 }, Some(m)) * 1000;
+        let limit = GetIntData(skill, if id == skill_id::GIANT_SWING { 2 } else { 0 }, Some(m)) * 1000;
         let count = mix(
             GetLevelData(skill, 2, skill.level, Some(m)),
             GetLevelData(skill, 3, skill.level, Some(m)),
@@ -415,14 +415,14 @@ impl Exorcist {
         let dir = movement_directions(&r.checker, false)[0] as i32;
         let mut speed = |col| mix(100, GetIntData(skill, col, Some(m)), rate, limit);
         if self.hits >= count {
-            let args = if id == 5 {
-                vec![2, speed(5)]
+            let args = if id == skill_id::GIANT_SWING {
+                vec![GIANT_FINISH, speed(5)]
             } else {
-                vec![1, dir]
+                vec![SMASH_FINISH, dir]
             };
             AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), args, 0, true);
         } else {
-            let (animation, movement) = if id == 5 {
+            let (animation, movement) = if id == skill_id::GIANT_SWING {
                 (speed(3), speed(4))
             } else {
                 (speed(1), 100)
@@ -443,7 +443,7 @@ impl Exorcist {
         movement: i32,
         dir: i32,
     ) -> Result<()> {
-        let swing = self.skill == 5;
+        let swing = self.skill == skill_id::GIANT_SWING;
         self.hits += 1;
         self.emitted = false;
         for &i in self.layers.values() {
@@ -496,7 +496,7 @@ impl Exorcist {
         if id == 0 || !self.active(r) {
             return Ok(());
         }
-        if id == 85 && self.phase == 1 && GetCurrentFrameIndex(&body) > 0 && !self.impact {
+        if id == skill_id::GALE_SMASH && self.phase == GALE_FINISH && GetCurrentFrameIndex(&body) > 0 && !self.impact {
             self.impact = true;
             self.clear_gale_armor(r)?;
             if IsMyControlObject(r) {
@@ -512,42 +512,42 @@ impl Exorcist {
             r.resources.play(&r.resources.weapon_sound(0));
         }
         match id {
-            41 => return self.advance_home_run(r, env, fx, w, weapon, GetCurrentFrameIndex(&body), body.finished),
-            50 => return self.advance_throw(r, env, w, held, GetCurrentFrameIndex(&body), body.finished),
-            49 if !self.emitted && GetCurrentFrameIndex(&body) >= if self.phase == 1 { 9 } else { 2 } => {
+            skill_id::HOME_RUN => return self.advance_home_run(r, env, fx, w, weapon, GetCurrentFrameIndex(&body), body.finished),
+            skill_id::THROW_WEAPON_SKILL => return self.advance_throw(r, env, w, held, GetCurrentFrameIndex(&body), body.finished),
+            skill_id::SMASH if !self.emitted && GetCurrentFrameIndex(&body) >= if self.phase == SMASH_FINISH { 9 } else { 2 } => {
                 self.emitted = true;
-                if self.phase == 1 {
+                if self.phase == SMASH_FINISH {
                     if IsMyControlObject(r) {
                         SetShake(w, r.position(), [5, 300]);
                         self.shock(r, env, w, weapon)?;
                     }
                     r.resources.play("NANK_CRASH_FIN");
                 } else {
-                    if let Some(shake) = r.skills.skills[&49].shake_screen(-1) {
+                    if let Some(shake) = r.skills.skills[&super::SMASH].shake_screen(-1) {
                         SetShake(w, r.position(), shake);
                     }
                     r.resources.play("NANK_CRASH");
                 }
             }
-            88 if !self.emitted && GetCurrentFrameIndex(&body) >= 13 => {
+            skill_id::ATOMIC if !self.emitted && GetCurrentFrameIndex(&body) >= 13 => {
                 self.emitted = true;
                 r.resources.install_attack_info(Some(self.attacks[&52]))?;
                 // 765EBE 换末击后重新查询 +6B8(1)，不能沿用第零帧的武器声音。
                 r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
                 SetCurrentAttackBonusRate(
                     &mut r.resources.motions.attack,
-                    GetAttackBonusRate(&r.skills.skills[&88], 1, Some(&mut env.modifier)) - 100,
+                    GetAttackBonusRate(&r.skills.skills[&super::ATOMIC], 1, Some(&mut env.modifier)) - 100,
                 );
                 r.resources.motions.hit_history.reset_for_attack();
             }
             _ => {}
         }
         // 5E27AB、5E3231 第十五帧撤销附加，不能在第十三帧换攻击时提前松手。
-        if id == 88 && GetCurrentFrameIndex(&body) >= 15 && !self.impact {
+        if id == skill_id::ATOMIC && GetCurrentFrameIndex(&body) >= 15 && !self.impact {
             self.impact = true;
             self.grab.finish_atomic();
             if IsMyControlObject(r) {
-                if let Some(shake) = r.skills.skills[&88].shake_screen(-1) {
+                if let Some(shake) = r.skills.skills[&super::ATOMIC].shake_screen(-1) {
                     SetShake(w, r.position(), shake);
                 }
                 let mut center = r.position();
@@ -563,11 +563,12 @@ impl Exorcist {
             return Ok(());
         }
         match (id, self.phase) {
-            (5 | 85, 0) => {
-                AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), vec![1], 0, true);
+            (skill_id::GIANT_SWING | skill_id::GALE_SMASH, START) => {
+                let next = if id == skill_id::GIANT_SWING { GIANT_SPIN } else { GALE_FINISH };
+                AddSetStatePacketActiveObject(&mut r.queue, GetState(&r.action), vec![next], 0, true);
             }
-            (5, 1) | (49, 0) => self.repeat_stage(r, env, fx, weapon)?,
-            (5 | 49 | 85 | 88, _) => stand(r),
+            (skill_id::GIANT_SWING, GIANT_SPIN) | (skill_id::SMASH, START) => self.repeat_stage(r, env, fx, weapon)?,
+            (skill_id::GIANT_SWING | skill_id::SMASH | skill_id::GALE_SMASH | skill_id::ATOMIC, _) => stand(r),
             _ => {}
         }
         Ok(())

@@ -5,7 +5,7 @@ use crate::character::{
 };
 use crate::input::BindingInputContext;
 use crate::jobs::{
-    BasicJob,
+    constants::job,
     gunner::{
         GunnerState,
         mechanic::awakening::{PUNCH, ROBOT, SPIRIT},
@@ -25,7 +25,7 @@ fn mechanic(
 ) -> Result<PlayerCharacter> {
     let mut p = PlayerCharacter::load_job(
         a,
-        BasicJob::Gunner.native_code(),
+        job::GUNNER as u8,
         position.map(|v| v as f32),
         0,
         0,
@@ -67,12 +67,12 @@ fn mechanic_awakening_teacher() -> Result<()> {
     use crate::skill::learning::{load, teacher_limit};
     let a = &crate::test_archive()?;
     for (id, limit) in [(PUNCH as u8, 20), (SPIRIT as u8, 10)] {
-        let s = load(a, BasicJob::Gunner.native_code(), id)?;
+        let s = load(a, job::GUNNER as u8, id)?;
         assert_eq!(teacher_limit(&s, 3), None);
         assert_eq!(teacher_limit(&s, 0x13), Some(limit));
         assert_eq!(teacher_limit(&s, 0x12), Some(0));
     }
-    let s = load(a, BasicJob::Gunner.native_code(), 183)?;
+    let s = load(a, job::GUNNER as u8, 183)?;
     assert_eq!(s.skill_class, Some(4));
     assert_eq!(teacher_limit(&s, 3), Some(5));
     assert!(s.static_data.is_empty() && s.level_info.is_empty());
@@ -450,7 +450,7 @@ fn mechanic_awakening_pvp_and_modifiers() -> Result<()> {
     );
     let mut p = mechanic(a, 11, [420, 250, 0], 1, true, false)?;
     let equipment = [PUNCH, SPIRIT].map(|skill| SkillLevelAdjustment {
-        job: i32::from(BasicJob::Gunner.native_code()),
+        job: job::GUNNER,
         skill,
         amount: 2,
     });
@@ -471,7 +471,7 @@ fn mechanic_awakening_pvp_and_modifiers() -> Result<()> {
         sent: true,
     })?;
     let change = |source, index, amount| SkillModification {
-        job: i32::from(BasicJob::Gunner.native_code()),
+        job: job::GUNNER,
         skill: PUNCH,
         index,
         source,

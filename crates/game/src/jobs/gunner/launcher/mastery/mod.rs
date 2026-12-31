@@ -1,4 +1,5 @@
 //! 男女枪炮师共用。重火器的攻击倍率、命中率及拔枪判交与当前武器种类无关。
+use crate::jobs::constants::gunner as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{ProcAnimation, Rewind};
 use crate::global::attack::SetCurrentAttackBonusRate;
@@ -20,24 +21,22 @@ use anyhow::{Context, Result};
 use dnf_pvf::{Archive, ani::Animation};
 use std::collections::BTreeMap;
 
-const HEAVY_WEAPON_MASTERY: i32 = 44;
-const SUB_WEAPON_MASTERY: i32 = 21;
-pub(super) const MIRACLE_VISION: i32 = 62;
+pub(super) use crate::jobs::constants::gunner::MIRACLE_VISION;
 
 /// 70B370…70B50F 男女枪手共用奥义加级和重火器精通。先恢复旧倍率，再按当前等级逐列写入。
 pub(in crate::jobs) fn apply_mastery(
     skills: &mut SkillCollection,
     modifier: &mut SkillModifierChain,
 ) {
-    skills.apply_passive_bonus(HEAVY_WEAPON_MASTERY, modifier);
+    skills.apply_passive_bonus(skill_id::HEAVY_WEAPON_MASTERY, modifier);
     skills.restore_passive_mp_rates();
-    if let Some(s) = GetSkill(skills, SUB_WEAPON_MASTERY).filter(|s| s.level > 0) {
+    if let Some(s) = GetSkill(skills, skill_id::SUB_WEAPON_MASTERY).filter(|s| s.level > 0) {
         let rate = (1.
             - f64::from(GetLevelData(s, 0, s.level, Some(modifier))) * f64::from(0.01_f32))
             as f32;
         for col in 0..crate::global::skill::GetCustomIntDataSize(s) {
             let target = GetIntData(
-                &skills.skills[&SUB_WEAPON_MASTERY],
+                &skills.skills[&skill_id::SUB_WEAPON_MASTERY],
                 col as i32,
                 Some(modifier),
             );
@@ -90,7 +89,7 @@ impl DrawAttack {
         female: bool,
     ) -> Result<()> {
         self.female = female;
-        if self.handle.is_some() || GetSkillLevel(&r.skills, 34) <= 0 {
+        if self.handle.is_some() || GetSkillLevel(&r.skills, crate::jobs::gunner::HIT_ON_SUB_WEAPON) <= 0 {
             return Ok(());
         }
         let frames = crate::animation::bounds::BodyFrames::default();
@@ -135,8 +134,8 @@ pub(super) fn draw_attack(
     id: i32,
     layers: [&EffectClip; 2],
 ) -> Result<()> {
-    if id != 14
-        && let Some(s) = GetSkill(&r.skills, 34).filter(|s| s.level > 0)
+    if id != skill_id::BBQ
+        && let Some(s) = GetSkill(&r.skills, crate::jobs::gunner::HIT_ON_SUB_WEAPON).filter(|s| s.level > 0)
     {
         let rate = power_rate(r);
         let percent = GetAttackBonusRate(s, 2, Some(m));
@@ -146,7 +145,7 @@ pub(super) fn draw_attack(
         basic::set_skill_damage(atk, percent, fixed)?;
         SetCurrentAttackBonusRate(atk, bonus(rate, percent));
     }
-    if id == 14 {
+    if id == skill_id::BBQ {
         return Ok(());
     }
     draw.rebuild(r, layers)
@@ -156,7 +155,7 @@ impl DrawAttack {
     /// 7083AC 切换方向只重算框，不能清空本次拔击的已命中目标。
     pub(super) fn rebuild(&self, r: &mut CharacterRuntime, layers: [&EffectClip; 2]) -> Result<()> {
         let mut boxes: [Vec<[i32; 6]>; 2] = Default::default();
-        if GetSkillLevel(&r.skills, 34) > 0 {
+        if GetSkillLevel(&r.skills, crate::jobs::gunner::HIT_ON_SUB_WEAPON) > 0 {
             for layer in layers {
                 let bounds = self
                     .bounds

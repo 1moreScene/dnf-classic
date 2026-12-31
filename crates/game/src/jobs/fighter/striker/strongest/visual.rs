@@ -95,14 +95,14 @@ impl Layers {
         &mut self,
         r: &CharacterRuntime,
         fx: &mut PlayerEffects,
-        stage: i32,
+        stage: KickStage,
         quality: usize,
     ) -> Result<()> {
         self.quality = quality;
         let b = self.base;
         match stage {
-            1 => fx.attach_melee_range(r, 1., [0; 2], b + 3 + usize::from(quality <= 1)..b + 5),
-            2 => fx.attach_melee_range(r, 1., [0; 2], b + 7..b + 8),
+            KickStage::Charge => fx.attach_melee_range(r, 1., [0; 2], b + 3 + usize::from(quality <= 1)..b + 5),
+            KickStage::Kick => fx.attach_melee_range(r, 1., [0; 2], b + 7..b + 8),
             _ => Ok(()),
         }
     }
@@ -199,17 +199,7 @@ impl Layers {
                 };
                 let clip = &self.charge[index];
                 let n = fx.animations.len();
-                fx.animations.push(EffectAnimation {
-                    variation: None,
-                    ground: false,
-                    alpha: None,
-                    layer: 1,
-                    path: clip.path.into(),
-                    animation: clip.start(now)?,
-                    attached: false,
-                    offset: [0; 2],
-                    scale: 1.,
-                });
+                fx.animations.push(EffectAnimation::detached(clip.path.into(), 1, clip.start(now)?));
                 n
             };
             pool.push_back(slot);

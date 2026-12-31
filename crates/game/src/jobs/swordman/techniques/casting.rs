@@ -1,5 +1,9 @@
 //! 公共施法前后的准备、追加阶段和收尾。
+use crate::character::casting::args::{CAST, CASTING, FIXED, NORMAL, PREPARING};
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::swordman as skill_id;
 use super::*;
+use crate::character::casting::{Casting, PreparedCast};
 
 impl Techniques {
     /// 78873B..7887C7 只处理普通施法。波动爆发覆盖两段，死亡墓碑和不动明王阵只覆盖出手段。
@@ -9,8 +13,8 @@ impl Techniques {
         if GetState(&r.action) == Action::Casting
             && !r.hp.dead
             && let Some(cast) = r.casting
-            && cast.item_style == 0
-            && (cast.skill == 32 || (matches!(cast.skill, 44 | 74) && cast.phase == CastingPhase::Casting))
+            && cast.item_style == CastingStyle::Normal
+            && (cast.skill == skill_id::RELEASE_WAVE || (matches!(cast.skill, skill_id::TOMBSTONE_RAIN | skill_id::WAVE_SPIN_AREA) && cast.phase == CastingPhase::Casting))
         {
             SetCustomDamageType(&mut r.resources.motions, Some(1), r.resources.now_ms)?;
             self.armored = true;
@@ -18,39 +22,64 @@ impl Techniques {
         Ok(())
     }
 
-    /// 78CE73、78DCFD 选择动作和速度，79E49E、79E78B 区分准备时立即创建与出手后布阵。
-    pub(crate) fn enter_cast(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects,
-        modifier: &mut SkillModifierChain, request: &StateRequest) -> Result<()> {
-        use crate::character::state::CastingPhase;
+    /// 78CE73、78DCFD 核对本次角色的实际学习、投掷动作和速度。额外约束由各转职自己解释。
+    pub(in crate::jobs) fn resolve_cast(
+        &self, r: &CharacterRuntime, args: &[i32], modifier: &mut SkillModifierChain,
+    ) -> Result<PreparedCast> {
+        let id = Casting::skill_id(r, args)?;
         let mut v = Values { skills: &r.skills, modifier };
-        let args = request.arguments.as_slice();
-        let id = match args {
-            [1]|[1,_]|[2] => r.casting.context("missing swordman preparation")?.skill,
-            [0,0,skill,..] => *skill,
-            _ => anyhow::bail!("invalid swordman cast"),
-        };
-        if matches!(id,18|30|44|75|82|84) {
-            return self.enter_ghost_cast(r,fx,modifier,request,id);
+        ensure!(self.loaded.contains(&id) && v.rank(id) > 0, "unavailable swordman cast");
+        match id {
+            skill_id::GHOST_STEP | skill_id::DARK_MOON | skill_id::TOMBSTONE_RAIN | skill_id::EPIDEMIC_RASA | skill_id::KALLA | skill_id::KEIGA => {
+                ensure!(args == [CASTING] || args == ghost::arguments(id, &mut v), "invalid ghost cast");
+            }
+            asura::WAVE_MARK => {
+                let skill = &v.skills.skills[&id];
+                ensure!(!r.hp.dead && !r.common_skills.active(id) && (args == [CASTING] ||
+                    args == Casting::arguments(id, GetCastTime(skill, v.modifier), v.fixed(id, 0), 1)),
+                    "invalid wave mark");
+            }
+            skill_id::WAVE_SPIN_AREA => {
+                ensure!(args == [CASTING] || args == Self::spin_arguments(&mut v, &r.resources)?,
+                    "bad wave spin parameters");
+                ensure!(!r.controlling || r.common_skills.wave_mark_count() > 0, "no wave marks");
+            }
+            skill_id::SACRIFICE => return self.resolve_sacrifice(r, args, modifier),
+            skill_id::BLOOD_BLAST | skill_id::DIE_HARD | skill_id::FRENZY | skill_id::HELLBENTER => self.validate_blood_cast(r, args, modifier, id)?,
+            skill_id::KHAZAN | skill_id::RELEASE_WAVE | skill_id::SAYA | skill_id::BREMEN => {
+                let (motion, rate, prepare) = if id == skill_id::RELEASE_WAVE {
+                    (1, CAST, 0)
+                } else {
+                    (0, FIXED, GetCastTime(&v.skills.skills[&id], v.modifier))
+                };
+                ensure!(args == [CASTING] || args == [PREPARING, NORMAL, id, prepare, v.fixed(id, 0), motion, CAST, rate],
+                    "invalid swordman cast parameters");
+            }
+            _ => anyhow::bail!("unknown swordman cast"),
         }
-        if id == 47 { return self.enter_wave_mark(r, fx, modifier, request); }
-        if id==74 {return self.enter_wave_spin(r,fx,modifier,request);}
-        if id==23 {return self.enter_sacrifice(r,fx,modifier,request);}
-        if matches!(id, 24 | 34 | 76 | 85) {
-            return self.enter_blood_cast(r,fx,modifier,request,id);
+        Ok(Casting::resolve_job(r, args)?.into())
+    }
+
+    /// 79E49E、79E78B 按预检结果进入职业动作。扣血仍在主体动作开始前执行。
+    pub(crate) fn enter_cast(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects,
+        modifier: &mut SkillModifierChain, request: &StateRequest, prepared: PreparedCast) -> Result<()> {
+        use crate::character::state::CastingPhase;
+        let id = prepared.cast.skill;
+        match id {
+            skill_id::SACRIFICE => return self.enter_sacrifice(r, fx, modifier, request, prepared),
+            skill_id::BLOOD_BLAST | skill_id::DIE_HARD | skill_id::FRENZY | skill_id::HELLBENTER => return self.enter_blood_cast(r, fx, modifier, request, prepared.cast),
+            _ => {}
         }
-        ensure!(matches!(id, 25 | 32 | 36 | 41) && self.loaded.contains(&id) && v.rank(id) > 0,
-            "unavailable swordman cast");
-        let (motion, rate, prepare) = if id == 32 {
-            (1, 4, 0)
-        } else {
-            (0, 0, GetCastTime(&v.skills.skills[&id], v.modifier))
-        };
-        ensure!(args == [1] || args == [0,0,id,prepare,v.fixed(id,0),motion,4,rate],
-            "invalid swordman cast parameters");
-        let cast = crate::character::casting::Casting::enter_with_rate(r, ActionEntryRequest::from(request), rate, motion)?;
+        let cast = prepared.cast.apply(r, ActionEntryRequest::from(request))?;
+        match id {
+            skill_id::GHOST_STEP | skill_id::DARK_MOON | skill_id::TOMBSTONE_RAIN | skill_id::EPIDEMIC_RASA | skill_id::KALLA | skill_id::KEIGA => return self.enter_ghost_cast(r, fx, modifier, cast),
+            asura::WAVE_MARK => return self.enter_wave_mark(r, fx, modifier, cast, request),
+            skill_id::WAVE_SPIN_AREA => return self.enter_wave_spin(r, fx, modifier, cast),
+            _ => {}
+        }
         if cast.phase == CastingPhase::Preparing {
             self.cast_received = false;
-            if id == 32 {
+            if id == skill_id::RELEASE_WAVE {
                 if let Some(cast) = &mut r.casting {
                     cast.hide_gauge();
                 }
@@ -58,10 +87,10 @@ impl Techniques {
                 self.attach(&r.resources, fx, "releasewave2", -1, [0; 2])?;
                 self.pending = Some(20018);
             }
-        } else if id != 32 {
-            let (sound, object) = if id == 25 {
+        } else if id != skill_id::RELEASE_WAVE {
+            let (sound, object) = if id == skill_id::KHAZAN {
                 ("SM_GHOST_KAZHAN", 20011)
-            } else if id == 36 {
+            } else if id == skill_id::SAYA {
                 ("SM_GHOST_SAYA", 20012)
             } else {
                 ("SM_GHOST_BREMEN", 20013)
@@ -87,9 +116,9 @@ impl Techniques {
         let ordinary = state == Action::NormalAttack && attack == SwordmanAttackState::Normal
             && matches!(args, [_] | [_, _]);
         self.frenzy_combo = ordinary
-            && r.common_skills.active(76) && self.loaded.contains(&76);
+            && r.common_skills.active(skill_id::FRENZY) && self.loaded.contains(&skill_id::FRENZY);
         self.eye.combo = ordinary
-            && r.common_skills.active(88) && self.loaded.contains(&88);
+            && r.common_skills.active(skill_id::WAVE_EYE) && self.loaded.contains(&skill_id::WAVE_EYE);
         if self.eye.combo {
             let n = usize::try_from(args[0])?;
             ensure!(n < 3, "invalid wave eye attack index");
@@ -160,8 +189,8 @@ impl Techniques {
         };
         if GetState(&r.action) == Action::JumpAttack {
             self.landing = Default::default();
-            let back_step = request.arguments.as_slice()==[49];
-            if back_step { r.action.current_attack_skill=49; }
+            let back_step = request.arguments.as_slice() == [skill_id::BACKSTEP_CUTTER];
+            if back_step { r.action.current_attack_skill=skill_id::BACKSTEP_CUTTER; }
             if (back_step || request.arguments.is_empty()) && let Some((power,lift,push)) = Self::blunt(kind,&mut v,back_step) {
                 self.landing.power = Some(power);
                 let info = &mut res.motions.attack;
@@ -189,7 +218,7 @@ impl Techniques {
         if GetState(&r.action) == Action::NormalAttack && self.eye.combo {
             let n = r.action.getAttackIndex();
             self.attach(res, fx, &format!("waveeye/attack{}", n + 1), 1, [0; 2])?;
-            SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(88, 2 + n) - 100);
+            SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(skill_id::WAVE_EYE, 2 + n) - 100);
         } else if GetState(&r.action) == Action::NormalAttack && self.frenzy_combo {
             let n=r.action.getAttackIndex()+1;
             for (i,layer) in [-2,-1,1,2].into_iter().enumerate() {
@@ -197,8 +226,8 @@ impl Techniques {
             }
             let info = &mut res.motions.attack;
             info.damage_bonus =
-                (GetCurrentAttackBonusRate(info) + 100) * v.fixed(76, 2) / 100 - 100;
-            info.damage *= v.fixed(76, 3) as f32 * 0.01;
+                (GetCurrentAttackBonusRate(info) + 100) * v.fixed(skill_id::FRENZY, 2) / 100 - 100;
+            info.damage *= v.fixed(skill_id::FRENZY, 3) as f32 * 0.01;
         } else if GetState(&r.action) == Action::NormalAttack
             && attack == SwordmanAttackState::WeaponCombo
             && let [n, _] = request.arguments.as_slice()
@@ -215,7 +244,7 @@ impl Techniques {
                     _ => unreachable!(),
                 };
                 self.attach(res, fx, &format!("weaponcombo/{name}"), layer, [0; 2])?;
-                if kind == GreatSword && v.fixed(67, 0) == 1 {
+                if kind == GreatSword && v.fixed(skill_id::WEAPON_COMBO, 0) == 1 {
                     self.armored = true;
                     SetCustomDamageType(&mut res.motions, Some(1), res.now_ms)?;
                 }
@@ -237,7 +266,7 @@ impl Techniques {
             r.action.current_attack_skill = AIR_CHAIN_SLASH;
             SetCurrentAttackBonusRate(&mut res.motions.attack, v.percent(AIR_CHAIN_SLASH, 0) - 100);
             if self.katana {
-                res.motions.attack.damage_bonus += v.percent(13, 3) - 100;
+                res.motions.attack.damage_bonus += v.percent(skill_id::BLADE_MASTERY, 3) - 100;
                 for (suffix, layer) in [("under", -1), ("upper", 1)] {
                     self.attach(
                         res,

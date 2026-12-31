@@ -1,4 +1,5 @@
 //! 78584E 的角色命中回调及 780FC0 的延迟攻击对象。
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 use crate::{attack::AttackInfo, collision::CollisionBox, passive_object::StationaryCreation};
@@ -31,18 +32,18 @@ impl crate::jobs::swordman::Swordman {
         // 78592D 只在状态八的普通子状态使用，不影响里鬼和上挑。
         let bleeding = if self.techniques.frenzy_combo && GetState(&r.action) == Action::NormalAttack {
             let mut v = Values { skills:&r.skills, modifier };
-            let level = v.level(76,6) + if v.rank(90)>0 {v.level(90,0)} else {0};
-            Some(((v.level(76,5) as f32 * 0.1).to_bits(),level as u16,v.level(76,7),v.level(76,8)))
+            let level = v.level(skill_id::FRENZY,6) + if v.rank(skill_id::BLEEDING_MASTERY)>0 {v.level(skill_id::BLEEDING_MASTERY,0)} else {0};
+            Some(((v.level(skill_id::FRENZY,5) as f32 * 0.1).to_bits(),level as u16,v.level(skill_id::FRENZY,7),v.level(skill_id::FRENZY,8)))
         } else {None};
         let direction = match (GetState(&r.action), r.action.getCurrentSkillIndex(), kind) {
             (Action::NormalAttack, _, _) if bleeding.is_some() => *[1,1,2,1]
                 .get(r.action.getAttackIndex() as usize).context("invalid frenzy combo")?,
-            (Action::NormalAttack, 67, LightSword) => *[1, 2, 1]
+            (Action::NormalAttack, skill_id::WEAPON_COMBO, LightSword) => *[1, 2, 1]
                 .get(r.action.getAttackIndex() as usize)
                 .context("invalid dual combo")?,
             (Action::JumpAttack, super::AIR_CHAIN_SLASH, Katana) if self.techniques.katana => u8::from(self.techniques.airborne != Some(1)),
-            (state, 72, _)
-                if state.job::<State>() == Some(State::RapidMoveSlash) && self.techniques.phase == 1 =>
+            (state, skill_id::RAPID_MOVE_SLASH, _)
+                if state.job::<State>() == Some(State::RapidMoveSlash) && self.techniques.phase == rapid::MOVE =>
             {
                 r.resources.motions.attack.attack_direction as u8
             }
@@ -53,12 +54,12 @@ impl crate::jobs::swordman::Swordman {
             target,
             direction,
             bleeding,
-            delay: if bleeding.is_some() {70} else if r.action.getCurrentSkillIndex() == 72 {
+            delay: if bleeding.is_some() {70} else if r.action.getCurrentSkillIndex() == skill_id::RAPID_MOVE_SLASH {
                 200
             } else {
                 50
             },
-            follow_owner: r.action.getCurrentSkillIndex() == 72,
+            follow_owner: r.action.getCurrentSkillIndex() == skill_id::RAPID_MOVE_SLASH,
             center: contact.center().map(|v| v as u16),
         };
         let point = if packet.follow_owner {

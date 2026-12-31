@@ -1,4 +1,5 @@
 //! CNPriest 两种武器精通的接触物件。创建时固定受体，之后的命中仍用 13h。
+use crate::character::active_status::ActiveStatus;
 use crate::global::attack::SetAttackInfoHitDelayRateDamager;
 use crate::global::attack::{
     SetCurrentAttackBonusRate, SetCurrentAttacknBackForce, SetCurrentAttacknUpForce,
@@ -93,8 +94,8 @@ impl MasteryHit {
                     let level = reader.u16()?.into();
                     let duration = reader.u32()? as i32;
                     let damage = reader.u32()? as i32;
-                    if let Some(slot) = attack.active_status.iter_mut().find(|s| s.status == 18) {
-                        slot.status = 11;
+                    if let Some(slot) = attack.first_empty_status() {
+                        slot.status = ActiveStatus::Bleeding as i32;
                         slot.probability = 100.;
                         slot.level = level;
                         slot.duration = duration;

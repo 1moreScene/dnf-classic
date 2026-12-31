@@ -5,7 +5,7 @@ use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::jobs::player::PlayerCharacter;
 use dnf_protocol::{nudp::PeerMessage, peer::SkillEffectPacket};
 
-pub(in crate::jobs) const ADVANCED: i32 = 69;
+pub(in crate::jobs) use crate::jobs::constants::gunner::ADVANCED_BULLET as ADVANCED;
 
 #[derive(Default)]
 pub(super) struct Volley {
@@ -84,13 +84,12 @@ impl Volley {
 impl PlayerCharacter {
     /// 707800 在拔枪入口产生 1A，紧随本次 05 送出，不能排到 APC 的命中子对象之后。
     pub(crate) fn take_advanced_shots(&mut self) -> Option<PeerMessage> {
-        self.gunner.as_mut()?.volley.notification.take()
+        self.profession.gunner_mut()?.volley.notification.take()
     }
 
     /// 708B02 只在本轮射击内接受一次控制方发来的递增序号，额外弹体仍由 15 创建。
     pub fn receive_advanced_bullet(&mut self, shots: &[u8]) -> bool {
-        self.gunner
-            .as_mut()
+        self.profession.gunner_mut()
             .is_some_and(|g| g.receive_advanced_bullet(&self.runtime, shots))
     }
 }

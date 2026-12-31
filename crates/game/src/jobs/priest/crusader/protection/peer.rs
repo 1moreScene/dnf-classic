@@ -5,7 +5,7 @@ use super::*;
 use crate::jobs::player::PlayerCharacter;
 use dnf_protocol::{
     nudp::PeerMessage,
-    peer::{HpDamagePacket, SkillEffectPacket},
+    peer::{HpDamagePacket, ReadSkillEffect, SkillEffectData, SkillEffectPacket},
 };
 use std::collections::BTreeSet;
 
@@ -445,32 +445,30 @@ impl PlayerCharacter {
         Ok(())
     }
 
-    /// 1Ah 使用受体的网络标识核对发送席，施法者仍写在外层。其他职业同号包交还原分派。
-    pub fn protection_recipient(body: &[u8]) -> Option<Id> {
-        if let Ok(p) = SkillEffectPacket::<4>::decode_body(body)
-            && p.skill == LIGHT as u8
-        {
-            let [object, net] = identity(&p.data);
-            return Some([net, object]);
+    /// 75FE62 转移通知中的攻击所有者用于落雷定位，区别于施法者和受体。
+    pub fn protection_attack_owner(effect: SkillEffectData<'_>) -> Option<Id> {
+        let (h, data) = effect.parts();
+        (i32::from(h.skill) == EMBLEM && data.len() == 21).then(|| identity(&data[12..]))
+    }
+
+    /// 1Ah 使用受体的网络标识核对发送席。护盾破裂使用合并标识。
+    pub fn protection_recipient<'a>(body: impl ReadSkillEffect<'a>) -> Option<Id> {
+        let (h, data) = body.read_skill_effect().ok()?.parts();
+        match (i32::from(h.skill), data.len()) {
+            (LIGHT, 4) => {
+                let [object, net] = identity(data);
+                Some([net, object])
+            }
+            (EMBLEM, 12 | 21) => Some(identity(data)),
+            _ => None,
         }
-        if let Ok(p) = SkillEffectPacket::<12>::decode_body(body)
-            && p.skill == EMBLEM as u8
-        {
-            return Some(identity(&p.data));
-        }
-        if let Ok(p) = SkillEffectPacket::<21>::decode_body(body)
-            && p.skill == EMBLEM as u8
-        {
-            return Some(identity(&p.data));
-        }
-        None
     }
 
     /// 75FC97、761603 双向核对发送者和附加来源。只有消息里的施法者本机扣血，其他席等待 0Ch。
-    pub fn receive_protection_event(
+    pub fn receive_protection_event<'a>(
         &mut self,
         local: &mut Self,
-        body: &[u8],
+        body: impl ReadSkillEffect<'a>,
         position: impl FnOnce(Id) -> Option<[i32; 3]>,
     ) -> Result<Option<bool>> {
         let victim = &mut self.runtime;
@@ -480,7 +478,8 @@ impl PlayerCharacter {
         let Some(id) = victim.network_identity else {
             return Ok(None);
         };
-        if let Ok(p) = SkillEffectPacket::<4>::decode_body(body)
+        let Ok(body) = body.read_skill_effect() else { return Ok(None) };
+        if let Some(p) = body.fixed::<4>()
             && p.skill == LIGHT as u8
             && let Some(s) = victim.common_skills.protection(|s| s.shield.as_ref())
         {
@@ -490,7 +489,7 @@ impl PlayerCharacter {
             victim.break_shield(true)?;
             return Ok(Some(true));
         }
-        let (source, data, info) = if let Ok(p) = SkillEffectPacket::<21>::decode_body(body)
+        let (source, data, info) = if let Some(p) = body.fixed::<21>()
             && p.skill == EMBLEM as u8
         {
             (
@@ -502,7 +501,7 @@ impl PlayerCharacter {
                     u32::from_le_bytes(p.data[17..].try_into()?),
                 )),
             )
-        } else if let Ok(p) = SkillEffectPacket::<12>::decode_body(body)
+        } else if let Some(p) = body.fixed::<12>()
             && p.skill == EMBLEM as u8
         {
             (p.identity, p.data, None)

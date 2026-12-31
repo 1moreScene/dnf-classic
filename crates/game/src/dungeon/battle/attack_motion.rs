@@ -1,4 +1,5 @@
 //! 怪物在原攻击槽内换主体或定位帧。控制端负责速度和状态，接收端跟随 04 的高度、速度和 05。
+use crate::jobs::constants::job;
 use crate::global::animation::{
     AnimationProc, CreateAnimation, GetAniFrameNumber, GetAnimationFrameIndex, IsEnd,
     ProcAnimation,
@@ -7,6 +8,11 @@ use crate::global::attack::IsGrabable;
 use crate::global::motion::{GetVelocity, SetVelocity, SetZVelocityByHeight};
 use crate::global::object::{GetState, GetXPos, GetZPos, getJob};
 use super::*;
+// 05 的抓咬与班图抛摔各有起止状态，和树精扎根的同号状态按对象分派。
+pub(super) const BITE_START: u8 = FIRST_CUSTOM_STATE;
+pub(super) const BITE_RELEASE: u8 = 18;
+pub(super) const BANTU_THROW: u8 = 19;
+pub(super) const BANTU_RELEASE: u8 = 20;
 mod attached;
 mod tree_grab;
 mod bantu;
@@ -1369,11 +1375,11 @@ impl Monster {
             5001..=5005 | 5007 | 50000 | 50072 => (30, 40),
             // 82D440 按角色职业取头部位置。
             250 | 251 => match job {
-                0 => (5, 75),
-                1 => (20, 70),
-                2 => (7, 100),
-                3 | 4 => (10, 70),
-                5 => (7, 75),
+                job::SWORDMAN => (5, 75),
+                job::FIGHTER => (20, 70),
+                job::GUNNER => (7, 100),
+                job::MAGE | job::PRIEST => (10, 70),
+                job::AT_GUNNER => (7, 75),
                 _ => return self.position,
             },
             _ => return self.position,
@@ -1430,9 +1436,9 @@ impl Monster {
             if self.tree.is_some() && let State::Attack(i)=self.state {
                 args.push(self.data.skills[i].index as i32);
             }
-            Some((if self.bantu_throw() {19} else {17},args))
+            Some((if self.bantu_throw() { BANTU_THROW } else { BITE_START }, args))
         } else if self.attack_motion.releasing {
-            Some((if self.bantu_throw() {20} else {18}, vec![]))
+            Some((if self.bantu_throw() { BANTU_RELEASE } else { BITE_RELEASE }, vec![]))
         } else {
             None
         }
@@ -1441,14 +1447,14 @@ impl Monster {
     /// 接管同一次动作时不重置已走完的撕咬次数；其他派生类不能借用此状态。
     pub(super) fn receive_bite(&mut self, state: u8, args: &[i32], now: i32) -> Result<bool> {
         let id = self.info.monster_index;
-        if native_rtti::devourer(id) && state==17 {return Ok(false);}
+        if native_rtti::devourer(id) && state == BITE_START {return Ok(false);}
         if self.data.attack_motion.bantu.is_some() {return self.receive_bantu(state,args)}
         if self.tree.is_some() {return self.receive_tree_grab(state,args,now)}
         let Some(slot) = self.data.skills.iter().position(|s| bite_slot(id, s.index)) else {
             return Ok(false);
         };
         match (state, args) {
-            (17, &[a, b]) => {
+            (BITE_START, &[a, b]) => {
                 let (Ok(a), Ok(b)) = (u16::try_from(a), u16::try_from(b)) else {
                     return Ok(false);
                 };
@@ -1466,7 +1472,7 @@ impl Monster {
                     self.start_bite([a, b], now)?;
                 }
             }
-            (18, []) if id != 17 && self.attack_motion.bite.is_some() => self.release_bite(now)?,
+            (BITE_RELEASE, []) if id != 17 && self.attack_motion.bite.is_some() => self.release_bite(now)?,
             _ => return Ok(false),
         }
         Ok(true)

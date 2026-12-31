@@ -1,4 +1,11 @@
 //! 5F7F90 与 681EC0。唯一的 CNSateLaserManager 拥有攻击和寿命，CNSateLaser 仅负责图形。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Phase {
+    Descending,
+    Impact,
+    Tracking,
+}
+
 use crate::global::animation::{
     AniLayerListSize, AnimationProc, GetDelaySum, GetFrameStartTime, IsEnd, ProcAnimation,
     Rewind, getAniLayerListObject,
@@ -214,7 +221,7 @@ fn velocity(from: [i32; 3], to: [i32; 3], speed: [u16; 2]) -> [f32; 3] {
 pub(crate) struct CNSateLaserManager {
     res: Arc<Resources>,
     params: Parameters,
-    phase: u8,
+    phase: Phase,
     hit: IntervalTimer,
     direction: IntervalTimer,
     last_target: i32,
@@ -259,7 +266,7 @@ impl CNSateLaserManager {
         let moving = p.life.saturating_sub(res.motion[0].clip.duration_ms()).max(0);
         o.begin_contact_series(1 + (moving as usize).div_ceil(usize::from(p.interval)));
         o.satellite = Some(Box::new(Self {
-            phase: 2,
+            phase: Phase::Descending,
             params: *p,
             hit: IntervalTimer::new(p.interval.into(), -1, false, true),
             direction: IntervalTimer::new(res.direction, -1, true, true),
@@ -346,7 +353,7 @@ impl CNSateLaserManager {
         now: i32,
         effects: &mut Vec<WorldAnimation>,
     ) -> Result<Option<[i32; 2]>> {
-        self.phase = 3;
+        self.phase = Phase::Impact;
         self.crash = now;
         o.attack_enabled = true;
         let a = &self.res.motion[0];
@@ -383,7 +390,7 @@ impl CNSateLaserManager {
 
     /// 681870…6819CC 以 PTL 声明的正弦和余弦轴建立子运动块；仅运动期有地面火花和灼痕。
     fn start_tracking(&mut self, o: &mut PassiveObject, now: i32) -> Result<()> {
-        self.phase = 4;
+        self.phase = Phase::Tracking;
         self.moving = now;
         let a = &self.res.motion[1];
         // 680EB0 子光柱的组零只在 680AD8（阶段二）停止，父物件换动作时继续。
@@ -480,7 +487,7 @@ impl CNSateLaserManager {
         effects: &mut Vec<WorldAnimation>,
     ) -> Result<Option<[i32; 2]>> {
         for f in &mut o.scene_effects {
-            if self.phase == 2 {
+            if self.phase == Phase::Descending {
                 f.advance(now)?;
                 continue;
             }
@@ -505,9 +512,9 @@ impl CNSateLaserManager {
         }
         let finished = o.animation.as_ref().is_some_and(|a| IsEnd(a));
         match self.phase {
-            2 if finished => return self.impact(o, now, effects),
-            3 if finished => self.start_tracking(o, now)?,
-            4 => {
+            Phase::Descending if finished => return self.impact(o, now, effects),
+            Phase::Impact if finished => self.start_tracking(o, now)?,
+            Phase::Tracking => {
                 let age = now.wrapping_sub(self.moving);
                 let left = self.params.life.wrapping_sub(now.wrapping_sub(self.crash));
                 self.track(o, now, age, reference);

@@ -1,4 +1,6 @@
 //! 4EE23D..4EE5F0 的公共技能输入、状态 14/15 和附加对象。
+use dnf_pvf::equipment::change_status as stat;
+use crate::character::runtime::skill_on::buff_category;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation, IsEnd, ProcAnimation};
 use crate::global::attack::GetAttackType;
@@ -44,9 +46,10 @@ pub(super) mod quick_standing;
 mod status;
 pub(crate) use area::{AreaChange, TimedIcon, reduce_damage};
 
-// FCD974 的实际查询顺序，受身蹲伏由倒地状态另行查询。
-const BUFFS: [i32; 3] = [176, 175, 180];
-pub(super) const QUICK: i32 = 190;
+use super::constants::common as skill_id;
+/// FCD974 依次查询远古记忆、跃翔和不屈意志。受身蹲伏由倒地状态另行查询。
+const BUFFS: [i32; 3] = [skill_id::MAGICAL_ATTACK_UP, skill_id::JUMP_POWER_UP, skill_id::SUPER_ARMOR_ON_CAST];
+pub(super) use skill_id::QUICK_STANDING as QUICK;
 const ICON_SPACING: i32 = 30;
 /// 5793D9 在三层开始动画入场之后播放，结束阶段不重播。
 pub(crate) const ICON_SOUND: &str = "BUFF_ICON_SET";
@@ -154,6 +157,18 @@ pub(super) struct TimedEffect {
     /// 施放时由技能列算出的实参，读取消费者不再受换装或重新学技能影响。
     pub(super) parameters: [i32; 2],
     pub(super) reference_hp: bool,
+}
+
+impl TimedEffect {
+    /// 仅构造待挂接的字段，调用方决定登记顺序、覆盖策略、驱散和入队时机。
+    fn new(order: u64, skill: i32, start: i32) -> Self {
+        Self {
+            order, skill, start, status: None, category: 0, bound: true, particle: None,
+            reduction: None, stock: None, parameters: [0; 2], reference_hp: false,
+            clear_on_death: false, dispellable: false, duration: 0, changes: Vec::new(),
+            slot: None, icon: 0, ending: false, armor_percent: 0., weapon_wear_percent: None,
+        }
+    }
 }
 
 /// 原 5C39D0 以每秒消耗和上次结算时间累计不足一整点的余数。
@@ -316,13 +331,11 @@ pub(super) fn stop_sustain(r:&mut CharacterRuntime, env:&mut PlayerSkillEnvironm
     if !r.common_skills.stop_sustain(id) {
         return Ok(());
     }
-    if getJob(env) == 0 {
+    if getJob(env) == crate::jobs::constants::job::SWORDMAN {
         super::swordman::techniques::asura::stop(r, id);
     }
     if GetSkillLevel(&r.skills, id) > 0 {
-        r.skills.start_cool_time(id, crate::skill::CoolTimeRequest {
-            level:-1, multiplier:1., duration_override_ms:None, now_ms:r.resources.now_ms,
-        }, Some(&mut env.owner()))?;
+        r.skills.start_cool_time(id, crate::skill::CoolTimeRequest::standard(-1, r.resources.now_ms), Some(&mut env.owner()))?;
     }
     Ok(())
 }
@@ -381,14 +394,8 @@ impl CommonSkills {
     /// 来源不互斥时每次命中各有独立计时，已有实例不被延长或替换。
     pub(super) fn append_projection(&mut self, skill:i32, now:i32, duration:i32, changes:Vec<ChangeStatus>) -> &mut TimedEffect {
         self.active.push(TimedEffect {
-            order: crate::character::appendage_order(),
-            status: None,
-            category:0,bound:true,particle:None,reduction:None,
-            stock: None, parameters: [0; 2], reference_hp: false,
-            clear_on_death: false,
-            dispellable: false,
-            skill, start: now, duration, changes,
-            slot: None, icon: 0, ending: true, armor_percent: 0., weapon_wear_percent: None,
+            duration, changes, ending: true,
+            ..TimedEffect::new(crate::character::appendage_order(), skill, now)
         });
         self.active.last_mut().unwrap()
     }
@@ -451,7 +458,7 @@ impl CommonSkills {
     pub(super) fn attach_whip(&mut self,effect:super::mage::melee::WhipEffect,now:i32) {
         if effect.duration<=0 {return;}
         self.make_category_room(11, effect.limit, now);
-        let state=self.append_projection(20,now,effect.duration,effect.changes);
+        let state=self.append_projection(crate::jobs::constants::mage::WHIP_SKILL,now,effect.duration,effect.changes);
         state.category=11;
         state.bound=false;
         state.dispellable=true;
@@ -698,7 +705,7 @@ impl CommonSkills {
 
     /// D34AFC 的两项基数随 25h 同类替换或驱散一起撤销。同值重施也有独立的挂接序号。
     pub(crate) fn maximum_bonus(&self) -> Option<(u64, [i32; 2], bool)> {
-        self.active.iter().find(|e| e.category == 0x25)
+        self.active.iter().find(|e| e.category == buff_category::HEAVENLY_MELODY)
             .map(|e| (e.order, e.parameters, e.reference_hp))
     }
 
@@ -708,8 +715,8 @@ impl CommonSkills {
     }
 
     /// 579AD0 只计仍挂接的类别，供同队 APC 的技能条件读取。
-    pub(crate) fn has_buff_category(&self, category: u8) -> bool {
-        self.active.iter().any(|e| e.category == i32::from(category))
+    pub(crate) fn has_buff_category(&self, category: i32) -> bool {
+        self.active.iter().any(|e| e.category == category)
     }
 
     /// 5B0470 与 5B6005 共用同一份能力变化，普通附加对象没有属性行。
@@ -880,7 +887,7 @@ impl CharacterRuntime {
         // D20144+8 与 +C 分别消费 ATK 和面板。35 在 5B1668 的普通状态表跳过，单独交给 5B1740。
         let changes = &mut self.resources.attack_changes;
         changes.clear();
-        changes.extend(skills.active.iter().flat_map(|s| &s.changes).filter(|c| c.kind == 35).cloned());
+        changes.extend(skills.active.iter().flat_map(|s| &s.changes).filter(|c| c.kind == stat::HIT_DELAY_RATE_DAMAGER).cloned());
         let attached = |order| skills.active.iter().any(|effect| effect.order == order);
         self.resources.weapon_attack_change.take_if(|v| !attached(v.order));
         self.resources.status_enchantment.take_if(|e| {
@@ -1144,22 +1151,10 @@ pub(super) fn exit(
     let c = &mut r.common_skills;
     let refresh_chain = matches!(caster, BuffCaster::Mage(_)) && Buffs::refreshing(id, c, now);
     let mut effect = TimedEffect {
-        order: crate::character::appendage_order(),
-        status: None,
-        category:0,bound:true,particle:None,reduction:None,
-        stock:None, parameters:[0;2], reference_hp:false,
         // 4E7290 的 175/176 为 D20144，180 为 D1FDAC；两张表的 +40 均为 9A00B0。
         clear_on_death: !BUFFS.contains(&id),
         dispellable: true,
-        skill: id,
-        duration: 0,
-        start: now,
-        icon: 0,
-        slot: None,
-        ending: false,
-        changes: Vec::new(),
-        weapon_wear_percent: None,
-        armor_percent: 0.,
+        ..TimedEffect::new(crate::character::appendage_order(), id, now)
     };
     match &caster {
         _ if BUFFS.contains(&id) => effect.finish_common(s,env,&mut r.resources)?,
@@ -1240,7 +1235,7 @@ pub(super) fn advance(
     fx: &mut PlayerEffects, objects: &mut ObjectWorld, particles: &mut ParticleScene, held: &BTreeSet<i32>,
 ) -> Result<()> {
     // 4CD500 的 +40 仅令杀意波动父子两项失效，波动刻印的生成器和已有印均为空回调。
-    let end_wave = r.hp.dead && getJob(env) == 0 && r.common_skills.active(super::swordman::buff::DOT_AREA);
+    let end_wave = r.hp.dead && getJob(env) == crate::jobs::constants::job::SWORDMAN && r.common_skills.active(super::swordman::buff::DOT_AREA);
     advance_maintain_mp(r, env, usage, end_wave)?;
     if end_wave {
         stop_sustain(r, env, super::swordman::buff::DOT_AREA)?;
@@ -1266,7 +1261,7 @@ pub(super) fn advance(
     let now = r.resources.now_ms;
     r.common_skills.tick(now, r.height, r.hp.dead)?;
     r.advance_protection(objects, particles)?;
-    if matches!(getJob(env), 2 | 5) {
+    if matches!(getJob(env), crate::jobs::constants::job::GUNNER | crate::jobs::constants::job::AT_GUNNER) {
         super::gunner::launcher::advance_buff(r, fx)?;
     }
     r.sync_weapon_effects();
@@ -1424,7 +1419,7 @@ pub(super) fn select_party_target(r:&mut CharacterRuntime, env:&mut PlayerSkillE
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     CharacterState::Casting,
-                    vec![1, i32::from(id[1])],
+                    vec![crate::character::casting::args::CASTING, i32::from(id[1])],
                     0,
                     true,
                 );
@@ -1442,7 +1437,7 @@ pub(super) fn select_party_target(r:&mut CharacterRuntime, env:&mut PlayerSkillE
             .match_skill(cast.skill, &mut r.skills, &r.checker, None, env)?
             .is_some()
     {
-        AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Casting, vec![1], 0, true);
+        AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Casting, vec![crate::character::casting::args::CASTING], 0, true);
     }
     Ok(())
 }

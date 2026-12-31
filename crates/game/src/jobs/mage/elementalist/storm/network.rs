@@ -1,4 +1,5 @@
 //! 4FAA40 → 6CBE89 的预警和真实落雷分两次发布。其余对象按 4FA8F0 复用施法者朝向。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetIntData, GetSkillLevel};
 use super::*;
@@ -15,7 +16,7 @@ fn valid_data(
         return Ok(false);
     }
     let mut low = 0;
-    let mut high = if skill == 56 { 0 } else { 1000 };
+    let mut high = if skill == skill_id::WALL_OF_ICE { 0 } else { 1000 };
     while low <= high {
         let fraction = (low + high) / 2;
         let (expected, bytes) = parameters(r, skill, fraction, modifier)?;
@@ -24,7 +25,7 @@ fn valid_data(
         }
         let larger = if expected != bonus {
             expected > bonus
-        } else if skill == 59 && data.len() == 8 && bytes[4..6] != data[4..6] {
+        } else if skill == skill_id::ICE_FIELD && data.len() == 8 && bytes[4..6] != data[4..6] {
             u16::from_le_bytes(bytes[4..6].try_into()?) > u16::from_le_bytes(data[4..6].try_into()?)
         } else {
             fraction >= 1000
@@ -49,7 +50,7 @@ impl Spells {
         p: StationaryObjectPacket<N>,
         seat: u8,
     ) -> Result<bool> {
-        if !matches!((skill, N), (56, 20) | (59, 8))
+        if !matches!((skill, N), (skill_id::WALL_OF_ICE, 20) | (skill_id::ICE_FIELD, 8))
             || !p.direction.horizontal()
             || IsMyControlObject(r)
             || p.owner != r.network_identity
@@ -93,7 +94,7 @@ impl Storm {
         let Some(warning) = self.warning.as_ref() else {
             return Ok(false);
         };
-        let Some(t) = spells.templates.get(&55) else {
+        let Some(t) = spells.templates.get(&skill_id::THUNDER_STRIKE) else {
             return Ok(false);
         };
         if !matches!(N, 24 | 34)
@@ -114,7 +115,7 @@ impl Storm {
             return Ok(false);
         }
         let bonus = i32::from_le_bytes(p.data[2..6].try_into()?);
-        let speed = GetIntData(&r.skills.skills[&55], 7, Some(modifier));
+        let speed = GetIntData(&r.skills.skills[&skill_id::THUNDER_STRIKE], 7, Some(modifier));
         let data = &p.data[24..];
         let header = WarningData {
             index: 23020,
@@ -124,7 +125,7 @@ impl Storm {
             speed: speed.try_into()?,
         };
         if header.with_additional_data(None, data) != p.data
-            || !valid_data(r, 55, bonus, data, modifier)?
+            || !valid_data(r, skill_id::THUNDER_STRIKE, bonus, data, modifier)?
         {
             return Ok(false);
         }

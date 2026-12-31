@@ -20,6 +20,10 @@ fn data(scale: u16, bonus: i32) -> [u8; 4] {
 }
 
 impl PassiveObject {
+    /// 6003B0 的加农炮弹，15h 的 WORD 在对象工厂内扩为 DWORD。
+    pub(crate) const CANNON_BALL: u16 = 22238;
+
+
     /// 6005B0 读取本次等级插值后保存的攻击加成。满蓄颗粒只负责触发，威力写到 22239。
     pub(crate) fn install_cannon(
         &mut self,
@@ -73,7 +77,7 @@ impl ObjectWorld {
     pub(super) fn advance_cannon(&mut self, now: i32) -> Result<()> {
         let mut children = Vec::new();
         for o in &mut self.instances {
-            if o.definition.index != 22238 || o.remote {
+            if o.definition.index != u32::from(PassiveObject::CANNON_BALL) || o.remote {
                 continue;
             }
             let pos = o.position();
@@ -121,7 +125,7 @@ impl ObjectWorld {
             return Ok(false);
         }
         for o in &mut self.instances {
-            if o.definition.index != 22238 || !o.remote || p.direction != o.motion.right.into() {
+            if o.definition.index != u32::from(PassiveObject::CANNON_BALL) || !o.remote || p.direction != o.motion.right.into() {
                 continue;
             }
             let Some(heavy::Bullet::Cannon(b)) = o.sub_weapon.as_deref_mut() else {

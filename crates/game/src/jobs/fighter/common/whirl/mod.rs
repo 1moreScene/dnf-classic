@@ -1,4 +1,7 @@
 //! 6F0981、6E8C88 和 6EC9B0：旋风腿主体及两层缓存共用周期和公共命中历史。
+use crate::jobs::constants::fighter as skill_id;
+use crate::jobs::constants::fighter::WHIRLWIND_KICK;
+
 use crate::character::movement_control::RateSource;
 use crate::global::animation::CurrentAnimationProc;
 use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackeDamageAct};
@@ -87,7 +90,7 @@ impl WhirlwindKick {
         basic::request_skill(
             input,
             queue,
-            58,
+            skill_id::WHIRLWIND_KICK,
             CharacterState::for_job(FighterState::WhirlwindKick),
             &[],
         )
@@ -109,7 +112,7 @@ impl WhirlwindKick {
             "invalid WhirlwindKick arguments"
         );
         basic::begin_motion(r, 18, self.attack)?;
-        let skill = GetSkill(&r.skills, 58)
+        let skill = GetSkill(&r.skills, WHIRLWIND_KICK)
             .filter(|s| s.level > 0)
             .context("unlearned WhirlwindKick")?;
         SetCurrentAttackBonusRate(
@@ -204,7 +207,7 @@ impl WhirlwindKick {
     }
     /// 6DF460 的旋风腿分支每次攻击反馈都调用技能耐久请求，不另制造接触或伤害。
     pub(super) fn hit(r: &mut CharacterRuntime) {
-        if let Some(skill) = GetSkill(&r.skills, 58)
+        if let Some(skill) = GetSkill(&r.skills, WHIRLWIND_KICK)
             && let Some(rate) = skill.data.durability_decrease_rate
         {
             r.skill_wear(rate, skill.data.weapon_effect_type);

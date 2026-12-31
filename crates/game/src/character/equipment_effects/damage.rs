@@ -1,4 +1,5 @@
 //! 464914 的防御专用分派与 46EADB 的攻击修正只写本次 9373F0 输入。
+use crate::jobs::constants::mage as skill_id;
 use super::*;
 use crate::combat::damage::DamageCalculationInput;
 
@@ -6,7 +7,6 @@ use crate::combat::damage::DamageCalculationInput;
 pub(crate) struct HitConditions {
     pub(crate) specific: super::specific::Specific,
     pub(crate) skill_damage: Option<(i32, f32)>,
-    pub(crate) counter_weapon: Option<[i32; 2]>,
     job: u8,
     check_critical: bool,
     check_hp: bool,
@@ -36,33 +36,30 @@ impl crate::character::runtime::CharacterRuntime {
         Ok(())
     }
 
-    /// 58E5A7、5A9817 读取当前攻击的技能通知，直接覆盖本击 ATK +1BC，随后进入普通条件分派。
-    pub(crate) fn apply_equipment_hit(&self, input: &mut DamageCalculationInput, to: [i32; 3]) {
+    /// 590B60 的装备修正由两类受体共用。独立物件仅在允许的伤害来源上读取本次条件。
+    pub(crate) fn apply_equipment_hit(
+        &self,
+        input: &mut DamageCalculationInput,
+        to: [i32; 3],
+        body: bool,
+        gunner_bullet: bool,
+        monster: Option<(u16, &[usize], i32)>,
+    ) {
+        if !body && !gunner_bullet
+            && (self.action.getCurrentSkillIndex() < 0 || !input.attack.weapon_damage_apply)
+        {
+            return;
+        }
         let conditions = &self.resources.equipment_damage;
+        conditions.specific.attack(self, input, to[2], body, monster);
+        if !body {
+            return;
+        }
+        // 58E5A7、5A9817 在普通条件分派前覆盖本击 ATK +1BC。
         if let Some((id, rate)) = conditions.skill_damage
             && self.action.getCurrentSkillIndex() == id
         {
             input.attack.damage_rate_percent = rate;
-        }
-        // 59F8D0 → 590C17 只重建本次破招的武器物攻和力量，保留两项原有的独立倍率。
-        if let Some([physical, strength]) = conditions.counter_weapon
-            && input.event.counter_attack
-            && input.attack.can_counter_attack()
-        {
-            let divisor = if input.event.target_rate_categories[0]
-                && self.resources.statuses.uses_human_rate()
-            {
-                4
-            } else {
-                2
-            };
-            let mut weapon = self.attributes.weapon_attack[0];
-            weapon.add_base(physical / divisor);
-            input.attacker.weapon_attack[0] = weapon.integer().max(-1500) as f32;
-            if let Ok(mut stat) = self.attributes.get("[physical attack]") {
-                stat.add_base(strength / divisor);
-                input.attacker.strength = stat.integer().max(-1500) as f32;
-            }
         }
         conditions.attack(input, self.position(), to, self.resources.statuses.mode);
     }
@@ -223,12 +220,12 @@ pub(crate) fn target_request(
         return None;
     }
     match weapon {
-        SWING_WEAPON if skill == crate::jobs::mage::battle_mage::SWING && swing_proc(draw()) => Some(TargetRequest::Hp(0)),
+        SWING_WEAPON if skill == skill_id::SWING && swing_proc(draw()) => Some(TargetRequest::Hp(0)),
         27651 if draw() % 100 < 2 => Some(TargetRequest::Hp(crate::numeric::truncate_i32(
             f64::from(hp) * f64::from(0.8_f32),
         ))),
         // 59C840 登记眩晕等级 12，龙牙的 5 秒取自本件 EQU 说明。
-        33335 if skill == 4 && draw() % 100 < 5 => Some(TargetRequest::Status(
+        33335 if skill == skill_id::THRUST_SKILL && draw() % 100 < 5 => Some(TargetRequest::Status(
             crate::character::active_status::ActiveStatus::Stun,
             12,
             5000,

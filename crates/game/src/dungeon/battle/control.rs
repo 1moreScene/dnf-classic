@@ -324,7 +324,7 @@ impl Battle {
                 let p = std::iter::once(player)
                     .chain(others.iter().copied())
                     .find(|p| p.runtime.network_identity == Some([0x111, actor]))?;
-                if self.roster.groups.is_some() && (p.runtime.pvp_group.is_none() || self.roster.group(actor).is_none()) {
+                if self.roster.groups.is_some() && (p.runtime.pvp_hit_group().is_none() || self.roster.group(actor).is_none()) {
                     return None;
                 }
                 // 4CDBE0 普通玩家本体的 +16C 指回本人。

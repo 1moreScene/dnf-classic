@@ -1,4 +1,5 @@
 //! 63E080 的对象专用数据、63DFE0 的延迟队列。角色和攻击副本各有独立寿命。
+use crate::character::active_status::ActiveStatus;
 use crate::global::attack::SetCurrentAttackDirection;
 use super::*;
 use crate::{collision::CollisionBox, passive_object::visibility::FrameBounds};
@@ -33,10 +34,10 @@ impl PassiveObject {
         attack.blood = true;
         // 63E24F 在延迟副本的首个空槽安装，首击和后续普攻不继承本次出血。
         if let Some((chance, level, duration, damage)) = packet.bleeding
-            && let Some(slot) = attack.active_status.iter_mut().find(|slot| slot.status == 18)
+            && let Some(slot) = attack.first_empty_status()
         {
             *slot = crate::attack::AttackActiveStatus {
-                status:11, probability:f32::from_bits(chance), level:i32::from(level),
+                status: ActiveStatus::Bleeding as i32, probability:f32::from_bits(chance), level:i32::from(level),
                 duration, parameters:vec![damage],
             };
         }

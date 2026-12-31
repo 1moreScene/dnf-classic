@@ -147,7 +147,7 @@ impl PassiveObject {
                         dnf_protocol::peer::ObjectMessage::State(SetStatePacket {
                             network_id,
                             object_id,
-                            state: 1,
+                            state: super::state::DAMAGE,
                             arguments: args.to_vec(),
                         })
                         .message()?,

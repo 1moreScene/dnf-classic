@@ -1,5 +1,6 @@
 //! ACT 的 CNChangeStatus、CNPullSimulationAddTimeLimit 和 CNDiseaseHost。
 //! 附加对象由受体持有，来源只保存实例身份。动作切换不改变它们的时钟。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
 use crate::global::motion::GetUniformVelocity;
 mod revenge;
@@ -36,35 +37,35 @@ impl Appendage {
     /// 92B1A0 是 ACT 自己的属性名称表。与装备共用结构和能力消费者，保留这张表的编号。
     fn kind(tag: &str) -> Result<i32> {
         Ok(match tag.to_ascii_uppercase().as_str() {
-            "[PHYSICAL ATTACK]" => 0,
-            "[MAGICAL ATTACK]" => 1,
-            "[MAGICAL DEFENSE]" => 2,
-            "[PHYSICAL DEFENSE]" => 3,
-            "[EQUIPMENT PHYSICAL ATTACK]" => 4,
-            "[EQUIPMENT PHYSICAL DEFENSE]" => 5,
-            "[JUMP POWER]" => 8,
-            "[ATTACK SPEED]" => 10,
-            "[MOVE SPEED]" => 11,
-            "[CAST SPEED]" => 12,
-            "[HP MAX]" => 13,
-            "[HP REGEN RATE]" => 14,
-            "[PHYSICAL CRITICAL HIT RATE]" => 15,
-            "[MAGICAL CRITICAL HIT RATE]" => 16,
-            "[PHYSICAL BACK ATTACK CRITICAL RATE]" => 17,
-            "[MAGICAL BACK ATTACK CRITICAL RATE]" => 18,
-            "[FIRE ELEMENT]" => 20,
-            "[WATER ELEMENT]" => 21,
-            "[DARK ELEMENT]" => 22,
-            "[LIGHT ELEMENT]" => 23,
-            "[ALL ELEMENT]" => 24,
-            "[ALL ACTIVE STATUS RESISTANCE]" => 26,
-            "[STUCK]" => 27,
-            "[MP REGEN RATE]" => 29,
+            "[PHYSICAL ATTACK]" => stat::STRENGTH,
+            "[MAGICAL ATTACK]" => stat::INTELLIGENCE,
+            "[MAGICAL DEFENSE]" => stat::SPIRIT,
+            "[PHYSICAL DEFENSE]" => stat::VITALITY,
+            "[EQUIPMENT PHYSICAL ATTACK]" => stat::PHYSICAL_ATTACK,
+            "[EQUIPMENT PHYSICAL DEFENSE]" => stat::PHYSICAL_DEFENSE,
+            "[JUMP POWER]" => stat::JUMP_POWER,
+            "[ATTACK SPEED]" => stat::ATTACK_SPEED,
+            "[MOVE SPEED]" => stat::MOVE_SPEED,
+            "[CAST SPEED]" => stat::CAST_SPEED,
+            "[HP MAX]" => stat::HP_MAX,
+            "[HP REGEN RATE]" => stat::HP_REGEN,
+            "[PHYSICAL CRITICAL HIT RATE]" => stat::PHYSICAL_CRITICAL,
+            "[MAGICAL CRITICAL HIT RATE]" => stat::MAGICAL_CRITICAL,
+            "[PHYSICAL BACK ATTACK CRITICAL RATE]" => stat::PHYSICAL_BACK_CRITICAL,
+            "[MAGICAL BACK ATTACK CRITICAL RATE]" => stat::MAGICAL_BACK_CRITICAL,
+            "[FIRE ELEMENT]" => stat::FIRE_RESISTANCE,
+            "[WATER ELEMENT]" => stat::WATER_RESISTANCE,
+            "[DARK ELEMENT]" => stat::DARK_RESISTANCE,
+            "[LIGHT ELEMENT]" => stat::LIGHT_RESISTANCE,
+            "[ALL ELEMENT]" => stat::ALL_ELEMENT_RESISTANCE,
+            "[ALL ACTIVE STATUS RESISTANCE]" => stat::ALL_ACTIVE_STATUS_RESISTANCE,
+            "[STUCK]" => stat::STUCK_RESISTANCE,
+            "[MP REGEN RATE]" => stat::MP_REGEN,
             // 92B1A0 的原文字确为 [hit recovery]；返回三十，实际消费 +358 而非 +258。
-            "[HIT RECOVERY]" => 30,
-            "[EQUIPMENT MAGICAL ATTACK]" => 31,
-            "[EQUIPMENT MAGICAL DEFENSE]" => 32,
-            "[MP MAX]" => 48,
+            "[HIT RECOVERY]" => stat::EXTRA_SPEED_RATE,
+            "[EQUIPMENT MAGICAL ATTACK]" => stat::MAGICAL_ATTACK,
+            "[EQUIPMENT MAGICAL DEFENSE]" => stat::MAGICAL_DEFENSE,
+            "[MP MAX]" => stat::MP_MAX,
             _ => bail!("unsupported APPENDAGE attribute {tag}"),
         })
     }

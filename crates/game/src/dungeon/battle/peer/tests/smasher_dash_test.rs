@@ -2,7 +2,7 @@
 use super::*;
 use crate::{
     input::BindingInputContext,
-    jobs::{BasicJob, priest::smasher},
+    jobs::{constants::job, priest::smasher},
 };
 use dnf_protocol::peer::{
     CREATE_PASSIVE_OBJECT, HIT, HP_DAMAGE, MOTION, SET_HP, SET_STATE, StationaryObjectPacket,
@@ -17,7 +17,7 @@ const FAR: i32 = 220;
 fn priest(a: &Archive, source: u16, pos: [i32; 3], local: bool) -> Result<PlayerCharacter> {
     let mut p = PlayerCharacter::load_job(
         a,
-        BasicJob::Priest.native_code(),
+        job::PRIEST as u8,
         pos.map(|v| v as f32),
         0,
         0,

@@ -1,15 +1,17 @@
 //! 785647、796170、78AB89。嗜魂之手与裂波斩共用抓取身份、目标绑定和受击通知。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::swordman as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 
-pub(super) const ID: i32 = 31;
+pub(super) use crate::jobs::constants::swordman::GRAB_BLAST_BLOOD as ID;
 
 /// 79FC50 仅在血之狂暴附加对象有效时增加技能 76 的等级列九。
 fn power(v: &mut Values<'_>, active: bool, column: i32, bleeding: bool) -> i32 {
-    let rate = if active && v.rank(76) > 0 {
-        100 + v.level(76, 9)
+    let rate = if active && v.rank(skill_id::FRENZY) > 0 {
+        100 + v.level(skill_id::FRENZY, 9)
     } else {
         100
     };
@@ -56,7 +58,7 @@ impl Techniques {
             self.loaded.contains(&ID) && self.grab.accepts(r, request),
             "invalid blood grab"
         );
-        let caught = request.arguments[0] == 1;
+        let caught = request.arguments[0] == CAUGHT;
         if caught {
             self.grab.previous = Some([r.attack_enabled, r.hit_enabled]);
             r.attack_enabled = false;
@@ -86,7 +88,7 @@ impl Techniques {
             self.grab.rest = v.fixed(ID, 0);
             SetCurrentAttackPower(
                 &mut r.resources.motions.attack,
-                power(&mut v, r.common_skills.active(76), 0, false) as f32,
+                power(&mut v, r.common_skills.active(skill_id::FRENZY), 0, false) as f32,
             );
             self.attach(&r.resources, fx, "grabblastblood", 1, [43, -90])?;
             r.resources.play("BLOODR_GET");
@@ -129,7 +131,7 @@ impl Techniques {
         let bleeding = self.grab.bleeding;
         if IsMyControlObject(r) {
             let index = if bleeding { 20049 } else { 20017 };
-            let parameter = power(&mut v, r.common_skills.active(76), 1, bleeding);
+            let parameter = power(&mut v, r.common_skills.active(skill_id::FRENZY), 1, bleeding);
             let position = [x, y + 1, z];
             let right = GetDirection(&r.resources) == Direction::Right;
             let data = self.grab.target_bytes()?;
@@ -170,7 +172,7 @@ impl Techniques {
             ID,
             now,
             v.level(ID, if bleeding { 5 } else { 2 }),
-            vec![crate::global::status::CreateChangeStatus(0, false, v.level(ID, 3) as f32)],
+            vec![crate::global::status::CreateChangeStatus(stat::STRENGTH, false, v.level(ID, 3) as f32)],
             true,
         );
         self.grab.release = Some(now);
@@ -211,7 +213,7 @@ impl Techniques {
             || p.direction.initial_right() != (GetDirection(&r.resources) == Direction::Right)
             || p.position.map(i32::from) != [x, y + 1, z]
             || self.grab.target_bytes().ok() != Some(p.data)
-            || p.parameter != power(&mut v, r.common_skills.active(76), 1, bleeding)
+            || p.parameter != power(&mut v, r.common_skills.active(skill_id::FRENZY), 1, bleeding)
         {
             return Ok(false);
         }

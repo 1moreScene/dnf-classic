@@ -1,4 +1,9 @@
 //! 76A21C → 77150E → 764B98。圣愈之风先恢复、后保护，期间的两次范围扫描互不影响。
+
+pub(super) const PREPARE: i32 = 0;
+pub(super) const RELEASE: i32 = 1;
+
+use crate::jobs::constants::priest as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex};
 use crate::global::effects::EndDrawCastGauge;
@@ -42,12 +47,10 @@ impl Blessings {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         next: CharacterState,
-        args: &[i32],
+        preparing: bool,
     ) {
         // 原 1A 在 05 出手后、下一个动作前可靠交付。打断、复活或再次起手均不能复用前次名单。
-        if next != GetState(&r.action)
-            || (next == CharacterState::Casting && args.first() == Some(&0))
-        {
+        if next != GetState(&r.action) || preparing {
             self.party.pending = None;
         }
         if GetState(&r.action) == CharacterState::for_job(PriestState::HealWind)
@@ -58,8 +61,9 @@ impl Blessings {
             self.wind.reset();
         }
         if GetState(&r.action) == CharacterState::Casting
-            && r.casting.is_some_and(|c| matches!(c.skill, 19..=24 | 45))
-            && (next != CharacterState::Casting || args.first() == Some(&0))
+            && r.casting.is_some_and(|c| matches!(c.skill, skill_id::HEAVENLY_MELODY..=skill_id::HEAVENLY_HARMONY
+                | skill_id::GLORY_BLESSING))
+            && (next != CharacterState::Casting || preparing)
         {
             self.visuals.clear(fx);
         }
@@ -84,15 +88,15 @@ impl Blessings {
         usage: &mut SkillUseState,
     ) -> Result<Option<i32>> {
         let release = match entry.arguments.as_slice() {
-            [0] if GetState(&r.action) != entry.state => false,
-            [1] if GetState(&r.action) == entry.state
-                && r.action.first_state_argument == Some(0) =>
+            [PREPARE] if GetState(&r.action) != entry.state => false,
+            [RELEASE] if GetState(&r.action) == entry.state
+                && r.action.first_state_argument == Some(PREPARE) =>
             {
                 true
             }
             _ => anyhow::bail!("invalid HealWind phase"),
         };
-        let s = GetSkill(&r.skills, 26)
+        let s = GetSkill(&r.skills, super::party::HEAL_WIND)
             .filter(|s| s.level > 0)
             .context("missing HealWind")?;
         let duration = GetCastTime(s, &mut env.modifier);
@@ -118,14 +122,14 @@ impl Blessings {
             &mut r.resources,
         )?;
         basic::finish_motion(r, entry)?;
-        r.action.current_attack_skill = 26;
+        r.action.current_attack_skill = skill_id::HEAL_WIND;
         self.wind.reset();
         r.set_skill_gauge((!release).then_some(length), true);
         self.visuals.wind(r, fx, release, diameter)?;
         if release {
             if IsMyControlObject(r) {
-                super::super::cast::start_release_cool_time(r, env, 26)?;
-                super::super::cast::count_release(r, usage, 26)?;
+                super::super::cast::start_release_cool_time(r, env, skill_id::HEAL_WIND)?;
+                super::super::cast::count_release(r, usage, skill_id::HEAL_WIND)?;
             }
 
             return Ok(Some(diameter / 2));
@@ -154,12 +158,12 @@ impl Blessings {
         let Some(motion) = r.resources.motions.motion_snapshot() else {
             return Ok(None);
         };
-        if r.action.first_state_argument == Some(0) {
+        if r.action.first_state_argument == Some(PREPARE) {
             if IsMyControlObject(r) && motion.finished {
-                AddSetStatePacketActiveObject(&mut r.queue, state, vec![1], 1, true);
+                AddSetStatePacketActiveObject(&mut r.queue, state, vec![RELEASE], 1, true);
             }
         } else if self.wind.expires.is_none() && GetCurrentFrameIndex(&motion) >= 10 {
-            let s = &r.skills.skills[&26];
+            let s = &r.skills.skills[&super::party::HEAL_WIND];
             let diameter = GetIntData(s, 1, Some(&mut *modifier));
             let duration = GetLevelData(s, 4, s.level, Some(&mut *modifier));
             self.wind.expires = Some(now.wrapping_add(duration));
@@ -194,9 +198,9 @@ impl PlayerCharacter {
             jump,
         )? {
             None => {}
-            Some(WindDelivery::Guard(radius)) => self.send_blessing_list(26, 1, radius)?,
+            Some(WindDelivery::Guard(radius)) => self.send_blessing_list(skill_id::HEAL_WIND, heal_wind::PROTECTION, radius)?,
             Some(WindDelivery::Finish) => {
-                self.send_blessing_list(26, 2, 0)?;
+                self.send_blessing_list(skill_id::HEAL_WIND, heal_wind::END, 0)?;
                 AddSetStatePacketActiveObject(
                     &mut self.runtime.queue,
                     CharacterState::Standing,

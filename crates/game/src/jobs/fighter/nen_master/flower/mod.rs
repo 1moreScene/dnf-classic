@@ -33,9 +33,14 @@ use dnf_pvf::Archive;
 use std::{cell::Cell, sync::Arc};
 mod shield;
 
+/// 6DECEF 未成长时只退场；成长后可引爆，满级不再按阶段读取减伤与缩放。
+pub(crate) const SEED: i32 = 0;
+pub(crate) const FIRST_BLOOM: i32 = 1;
+pub(crate) const FULL_BLOOM: i32 = 3;
+
 pub(crate) const MONSTER: u16 = 60012;
 pub(crate) const BLAST: u16 = 21021;
-pub(crate) const SKILL: i32 = 67;
+pub(crate) use crate::jobs::constants::fighter::NEN_FLOWER as SKILL;
 
 #[derive(Clone, Copy)]
 struct Distances {
@@ -364,7 +369,7 @@ impl NenFlower {
 impl PlayerCharacter {
     /// 6D9320 和 6E6917 按同一角色时钟推进。
     pub(in crate::jobs) fn advance_nen_flower(&mut self) -> Result<()> {
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.flower.advance(
                 &mut self.runtime,
                 &mut self.skill_environment.modifier,
@@ -376,34 +381,33 @@ impl PlayerCharacter {
     }
     /// 召唤入口和接收验证都只提交已核销的进度，不持有场景对象引用。
     pub(crate) fn nen_cast(&self) -> Option<&Cell<Option<Cast>>> {
-        Some(&self.fighter.as_ref()?.flower.cast)
+        Some(&self.profession.fighter()?.flower.cast)
     }
     /// 尚有本帧新种子或场内存活的对象时由召唤调度继续处理。
     pub(crate) fn has_nen_flowers(&self) -> bool {
-        self.fighter.as_ref().is_some_and(|f| f.flower.planted())
+        self.profession.fighter().is_some_and(|f| f.flower.planted())
     }
     /// 跨帧保留投种尚未完成的状态，中断且已无对象时撤销二次发动。
     pub(crate) fn finish_nen_cast(&mut self, live: bool) -> bool {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return false;
         };
         f.flower.finish_cast(&self.runtime, &mut self.effects, live)
     }
     /// 6DEDAB 只在有能引爆的花朵时发送空正文 1A。
     pub(crate) fn announce_nen_blast(&mut self) {
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.flower.announce_blast(&mut self.runtime, &mut self.effects);
         }
     }
     /// 原 6E2431 空正文来自当前施放者。观察端从已核销的位置建立后续 15 的一次性验证列表。
     pub fn receive_nen_blast(&mut self, p: SkillEffectPacket<0>) -> bool {
-        let Some(f) = &mut self.fighter else { return false };
+        let Some(f) = self.profession.fighter_mut() else { return false };
         f.flower.receive_blast(&mut self.runtime, &mut self.effects, p)
     }
     /// 与公共 05/15 同一批次发送，保留 67 零字节与 72 单字节的实际长度。
     pub(crate) fn take_nen_notifications(&mut self) -> Vec<PeerMessage> {
-        self.fighter
-            .as_mut()
+        self.profession.fighter_mut()
             .map_or_else(Vec::new, |f| std::mem::take(&mut f.flower.notifications))
     }
 }
@@ -417,7 +421,7 @@ fn blast_parameters(
     let s = &r.skills.skills[&SKILL];
     let mut damage = GetPower(s, 2, Some(m));
     let mut scale = 100;
-    if stage < 3 {
+    if stage < FULL_BLOOM {
         damage = damage.wrapping_mul(GetIntData(s, stage + 4, Some(m))) / 100;
         scale = GetIntData(s, stage + 6, Some(m));
     }
@@ -494,7 +498,7 @@ impl NenFlower {
         let Ok(data) = <[u8; 3]>::try_from(p.data.as_slice()) else {
             return Ok(false);
         };
-        if !(1..=3).any(|stage| blast_parameters(r, m, stage) == (p.parameter, data)) {
+        if !(FIRST_BLOOM..=FULL_BLOOM).any(|stage| blast_parameters(r, m, stage) == (p.parameter, data)) {
             return Ok(false);
         }
         self.create_blast(
@@ -525,7 +529,7 @@ impl PlayerCharacter {
         position: [i32; 3],
         right: bool,
     ) -> Result<()> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(());
         };
         f.flower.blast(&self.runtime, &mut self.skill_environment.modifier, &mut self.objects,

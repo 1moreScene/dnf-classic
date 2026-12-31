@@ -10,7 +10,7 @@ fn c4_throw_preserves_later_cross_shoot_layers() -> Result<()> {
     let ready = CharacterState::for_job(GunnerState::C4Remote);
     let cross = CharacterState::for_job(GunnerState::CrossShoot);
     let skills = [[C4 as u8, 2], [48, 1]];
-    for job in [BasicJob::Gunner, BasicJob::AtGunner] {
+    for job in [job::GUNNER, job::AT_GUNNER] {
         for during in [false, true] {
             let mut p = actor_for_job(&pvf, job, C4, 2, true)?;
             let effect = SkillEffectPacket {

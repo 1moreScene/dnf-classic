@@ -1,4 +1,6 @@
 //! 噬灵鬼斩的追击。鬼神记忆属于角色，追击和尘土固定在出手位置。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::swordman as skill_id;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use super::*;
 use crate::passive_object::ghost_drive::{Spirit, Strike};
@@ -32,9 +34,9 @@ impl Techniques {
     /// 77F488 默认卡赞。79E4C1、79E54B、79E5D5 只在成功出手时改写 +37A2。
     pub(in super::super) fn remember_drive(&mut self, id: i32) {
         self.ghost.drive.spirit = match id {
-            25 => Spirit::Khazan,
-            36 => Spirit::Saya,
-            41 => Spirit::Bremen,
+            skill_id::KHAZAN => Spirit::Khazan,
+            skill_id::SAYA => Spirit::Saya,
+            skill_id::BREMEN => Spirit::Bremen,
             _ => return,
         };
     }
@@ -53,8 +55,8 @@ impl Techniques {
         let group = spirit.slot() as i32;
         let strike = Strike {
             spirit,
-            bonus: v.percent(6, 1 + group) as u16,
-            values: [4, 5, 6].map(|column| v.level(6, column + group * 3) as u16),
+            bonus: v.percent(skill_id::HARD_ATTACK_CHARGE, 1 + group) as u16,
+            values: [4, 5, 6].map(|column| v.level(skill_id::HARD_ATTACK_CHARGE, column + group * 3) as u16),
         };
         r.resources.play(match spirit {
             Spirit::Khazan => "GHOST_DRIVE_KHAZAN",
@@ -77,12 +79,12 @@ impl Techniques {
             let [strength, intelligence, duration] = strike.values;
             // 640E94 每次新分配，640F4C 分类 0 不设上限。57A043 只排除同一个指针。
             common.append_projection(
-                6,
+                skill_id::HARD_ATTACK_CHARGE,
                 now,
                 duration.into(),
                 vec![
-                    crate::global::status::CreateChangeStatus(0, false, strength.into()),
-                    crate::global::status::CreateChangeStatus(1, false, intelligence.into()),
+                    crate::global::status::CreateChangeStatus(stat::STRENGTH, false, strength.into()),
+                    crate::global::status::CreateChangeStatus(stat::INTELLIGENCE, false, intelligence.into()),
                 ],
             ).register_skill(0);
         }
@@ -166,7 +168,7 @@ impl Techniques {
         let packet = StationaryObjectPacket::<10>::decode_with_secondary(body, owner)?;
         if IsMyControlObject(r)
             || !self.ghost.charging
-            || self.ghost.phase != 3
+            || self.ghost.phase != HARD_FOLLOW_UP
             || GetState(&r.action).job::<State>() != Some(State::HardAttack)
             || packet.owner != Some(owner)
             || packet.index != OBJECT

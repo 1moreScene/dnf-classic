@@ -39,9 +39,9 @@ mod walk;
 pub(super) use walk::{fire_walk, permits_walk_offset, start_walk, walk_motion};
 pub(in crate::jobs) use walk::{WalkTime, body, change_pose, shot_alpha, walk_adjustment, walk_frame};
 
-pub(super) const WALK: i32 = 15;
+pub(super) use crate::jobs::constants::gunner::WALK_SHOOT as WALK;
 const LIMITS: [i16; 2] = [4, 10];
-pub(super) const MULTI: i32 = 72;
+pub(super) use crate::jobs::constants::gunner::MULTI_HEAD_SHOT as MULTI;
 
 /// 7248F2 以武器子类在本职业多重爆头静态表中取可射击次数。
 pub(super) fn multi_column(kind: GunnerWeapon) -> i32 {
@@ -403,7 +403,7 @@ impl Rapid {
                     queue,
                     MULTI,
                     CharacterState::for_job(GunnerState::MultiHeadShot),
-                    &[0],
+                    &[multi::ShotPhase::Start.native_code()],
                 );
             }
         } else if let Some(w) = self.walk.as_mut() {
@@ -431,7 +431,7 @@ impl Rapid {
             }
             Some(GunnerState::MultiHeadShot) => {
                 learned(MULTI)
-                    && (req.arguments == [0] && ground
+                    && (req.arguments == [multi::ShotPhase::Start.native_code()] && ground
                         || self
                             .multi
                             .as_ref()
@@ -486,12 +486,7 @@ impl Rapid {
                 r.skill_effects.shooting = None;
                 r.skills.start_cool_time(
                     WALK,
-                    CoolTimeRequest {
-                        level: -1,
-                        multiplier: 1.,
-                        duration_override_ms: None,
-                        now_ms: r.resources.now_ms,
-                    },
+                    CoolTimeRequest::standard(-1, r.resources.now_ms),
                     Some(&mut env.owner()),
                 )?;
             }

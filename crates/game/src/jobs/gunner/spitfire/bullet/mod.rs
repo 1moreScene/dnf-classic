@@ -1,4 +1,6 @@
 //! 6771E0、677380、678B48 的属性弹、限时附层和主动技能之外的普通射击修正。
+use crate::character::active_status::ActiveStatus;
+use crate::jobs::constants::gunner as skill_id;
 use crate::global::attack::{GetAttackInfoHitDelayRateDamager, SetAttackInfoHitDelayRateDamager};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 use super::*;
@@ -44,7 +46,7 @@ pub(super) fn elements(a: &Archive, kind: GunnerWeapon) -> Result<[Element; 2]> 
         Element::load(
             a,
             kind,
-            FLAME,
+            skill_id::FLAME_BULLET,
             0,
             22213,
             [
@@ -57,7 +59,7 @@ pub(super) fn elements(a: &Archive, kind: GunnerWeapon) -> Result<[Element; 2]> 
         Element::load(
             a,
             kind,
-            FREEZE,
+            skill_id::FREEZE_BULLET,
             1,
             42003,
             [
@@ -134,10 +136,10 @@ impl AmmoResources {
         skill: Option<i32>,
         mode: usize,
     ) -> Result<()> {
-        if !matches!(skill, None | Some(11)) {
+        if !matches!(skill, None | Some(skill_id::FAST_SHOOT)) {
             return Ok(());
         }
-        let Some(s) = GetSkill(&r.skills, 69).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, crate::jobs::gunner::ADVANCED).filter(|s| s.level > 0) else {
             return Ok(());
         };
         let Some(particle) = o.particle.as_mut() else {
@@ -166,8 +168,8 @@ impl AmmoResources {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         let visible =
-            self.kind != GunnerWeapon::HandCannon && !matches!(skill, Some(6 | 9 | 64 | 72));
-        if let Some([value, _]) = r.common_skills.parameters(DELAY) {
+            self.kind != GunnerWeapon::HandCannon && !has_fixed_piercing(skill);
+        if let Some([value, _]) = r.common_skills.parameters(skill_id::IMPROVE_HIT_DELAY) {
             if let Some(attack) = &mut o.attack {
                 let rate = (f64::from(GetAttackInfoHitDelayRateDamager(attack))
                     * f64::from((1. + f64::from(value) * f64::from(0.01_f32)) as f32))
@@ -184,7 +186,7 @@ impl AmmoResources {
                 )?;
             }
         }
-        if let Some([value, _]) = r.common_skills.parameters(PIERCING) {
+        if let Some([value, _]) = r.common_skills.parameters(skill_id::IMPROVE_PIERCING) {
             o.add_piercing_power(value);
             o.install_piercing_trail(self.boosts.trail.clone());
             if visible {
@@ -219,7 +221,7 @@ impl AmmoResources {
             basic::multiply_skill_damage(attack, bonus);
         }
         let now = r.resources.now_ms;
-        let visible = !matches!(skill, Some(6 | 9 | 64 | 72));
+        let visible = !has_fixed_piercing(skill);
         let element = loaded(r).and_then(|id| self.elements.iter().find(|e| e.id == id));
         let Some(element) = element.filter(|e| r.common_skills.consume(e.id, now).is_some()) else {
             if let Some(clip) = &self.normal_arrow {
@@ -236,10 +238,10 @@ impl AmmoResources {
             attack.elemental_properties.remove(&4);
             attack.elemental_properties.insert(element.property);
             // 677DE2 遍历三个空槽。677F8E 的时长写到首槽，不随类型的槽偏移。
-            if element.id == FREEZE
-                && let Some(slot) = attack.active_status.iter_mut().find(|s| s.status == 18)
+            if element.id == skill_id::FREEZE_BULLET
+                && let Some(slot) = attack.first_empty_status()
             {
-                slot.status = 1;
+                slot.status = ActiveStatus::Freeze as i32;
                 if bonus.is_some() {
                     slot.level = data[0];
                     slot.probability = data[1] as f32 * 0.1;
@@ -248,8 +250,8 @@ impl AmmoResources {
             }
         }
         // 6781BD 读取受援者这一发的 S2。该值乘以 679AC4 实际扣除的发数，普通投射物只扣一发。
-        let limit = if element.id == FLAME {
-            GetIntData(&r.skills.skills[&FLAME], 2, Some(modifier))
+        let limit = if element.id == skill_id::FLAME_BULLET {
+            GetIntData(&r.skills.skills[&skill_id::FLAME_BULLET], 2, Some(modifier))
         } else {
             0
         };

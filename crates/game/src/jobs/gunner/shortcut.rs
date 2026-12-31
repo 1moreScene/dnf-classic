@@ -1,4 +1,5 @@
 //! 枪手快捷栏只预览已登记动作的续按、装填和蓄力；初次发动仍走公共仲裁。
+use crate::jobs::constants::job;
 use super::{
     Actions, Gunner, LAUNCHER_CANNON, NAPALM,
     mechanic::{commands, robots},
@@ -25,7 +26,6 @@ impl Actions {
         r: &CharacterRuntime,
         env: &mut PlayerSkillEnvironment,
         world: &ObjectWorld,
-        gun: Option<&Gunner>,
         skill: &CNRDSkill,
         hold: Option<SkillHold>,
     ) -> Option<SkillShortcut> {
@@ -37,12 +37,12 @@ impl Actions {
             return Some(SkillShortcut::Disabled);
         }
         // 724CB4 加农炮与发动入口共用手炮检查，切换武器后同步更新触屏快捷栏。
-        if id == LAUNCHER_CANNON && gun.is_some() && hold.is_none() {
+        if id == LAUNCHER_CANNON && hold.is_none() {
             return Some(SkillShortcut::Disabled);
         }
         // 726C34 缺少原机体时，桌面和触屏预览与实际 +78C 入口共用同一项检查。
         if id == at_gunner::at_mechanic::G0
-            && getJob(env) == i32::from(crate::jobs::BasicJob::AtGunner.native_code())
+            && getJob(env) == job::AT_GUNNER
             && self.g0_input_enabled(r, world) != Some(true)
         {
             return Some(SkillShortcut::Disabled);
@@ -117,7 +117,6 @@ impl Actions {
             return Some(SkillShortcut::InputOnly);
         }
         if id == ranger_rapid::MULTI
-            && gun.is_some()
             && let Some(kind) = r.resources.gunner_weapon
             && GetIntData(
                 skill,
@@ -143,7 +142,7 @@ impl Actions {
         r: &CharacterRuntime,
         env: &mut PlayerSkillEnvironment,
         world: &ObjectWorld,
-        gun: Option<&Gunner>,
+        gun: &Gunner,
         id: i32,
     ) -> Option<SkillHold> {
         if let Some(t) = self.tactical.as_ref()
@@ -151,13 +150,11 @@ impl Actions {
         {
             return Some(hold);
         }
-        if id == LAUNCHER_CANNON
-            && let Some(g) = gun
-        {
-            return g.cannon_hold(r);
+        if id == LAUNCHER_CANNON {
+            return gun.cannon_hold(r);
         }
         if id == NAPALM {
-            return gun?.napalm_hold(r);
+            return gun.napalm_hold(r);
         }
 
         if id == super::windmill::ID

@@ -1,4 +1,7 @@
 //! 6EC9B0 与 6F8F10 的 CNFighter 状态十四成功回调，临时装备与附加属性分别沿公共消费者。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::fighter::PHYSICAL_DEFENSE_UP;
+
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
 use crate::{
     character::{
@@ -86,8 +89,8 @@ pub(in crate::jobs) fn refresh_passive(r: &mut crate::character::runtime::Charac
     }
     let changes = &mut r.common_skills.passive;
     changes.clear();
-    if let Some(skill) = GetSkill(&r.skills, 7).filter(|skill| skill.level > 0) {
-        for (column, kind) in [(0, 5), (1, 3)] {
+    if let Some(skill) = GetSkill(&r.skills, PHYSICAL_DEFENSE_UP).filter(|skill| skill.level > 0) {
+        for (column, kind) in [(0, stat::PHYSICAL_DEFENSE), (1, stat::VITALITY)] {
             changes.push(crate::global::status::CreateChangeStatus(
                 kind,
                 false,
@@ -97,8 +100,8 @@ pub(in crate::jobs) fn refresh_passive(r: &mut crate::character::runtime::Charac
     }
 }
 
-pub(super) const STRONG_FIST: i32 = 37;
-pub(in crate::jobs) const SUPER_ARMOR: i32 = 20;
+pub(super) use crate::jobs::constants::fighter::STRONG_FIST;
+pub(in crate::jobs) use crate::jobs::constants::fighter::SUPER_ARMOR;
 pub(super) const STRONG_EQUIPMENT: &str = "equipment/character/fighter/custom/slowdownpowerup.equ";
 
 /// 只开放已经闭合成功回调的原状态十四入口，其他 Fighter 增益继续拒绝收状态。
@@ -130,9 +133,9 @@ fn finish_armor(
         resources.now_ms,
         duration,
         vec![
-            crate::global::status::CreateChangeStatus(3, false, vitality as f32),
-            crate::global::status::CreateChangeStatus(5, false, defense as f32),
-            crate::global::status::CreateChangeStatus(11, true, movement as f32),
+            crate::global::status::CreateChangeStatus(stat::VITALITY, false, vitality as f32),
+            crate::global::status::CreateChangeStatus(stat::PHYSICAL_DEFENSE, false, defense as f32),
+            crate::global::status::CreateChangeStatus(stat::MOVE_SPEED, true, movement as f32),
         ],
     );
     Ok(())
@@ -169,7 +172,7 @@ pub(in crate::jobs) fn finish(
         effect.clear_on_death = false;
         effect.duration = GetLevelData(skill, 1, skill.level, Some(env));
         effect.icon = 10;
-        for (column, kind, sign) in [(0, 15, 1.), (2, 33, -1.)] {
+        for (column, kind, sign) in [(0, stat::PHYSICAL_CRITICAL, 1.), (2, stat::STUCK, -1.)] {
             let value = GetLevelData(skill, column, skill.level, Some(env));
             effect.changes.push(crate::global::status::CreateChangeStatus(
                 kind,
@@ -220,14 +223,14 @@ pub(in crate::jobs) fn finish(
     effect.icon = 6;
     let speed = GetIntData(skill, 0, Some(env)) as f32;
     effect.changes = vec![
-        crate::global::status::CreateChangeStatus(10, false, -speed),
+        crate::global::status::CreateChangeStatus(stat::ATTACK_SPEED, false, -speed),
         crate::global::status::CreateChangeStatus(
-            0,
+            stat::STRENGTH,
             false,
             GetLevelData(skill, 1, skill.level, Some(env)) as f32,
         ),
         crate::global::status::CreateChangeStatus(
-            30,
+            stat::EXTRA_SPEED_RATE,
             false,
             (f64::from(speed) * f64::from(-0.001_f32)) as f32,
         ),

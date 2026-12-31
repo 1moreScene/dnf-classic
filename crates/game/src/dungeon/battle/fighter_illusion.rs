@@ -95,7 +95,7 @@ impl Monster {
         if p.runtime.network_identity != Some(owner) || self.illusion_rank <= 0 {
             return None;
         }
-        let skill = GetSkill(&p.runtime.skills, 69)?;
+        let skill = GetSkill(&p.runtime.skills, crate::jobs::fighter::illusion::EXPLOSION)?;
         let m = &mut p.skill_environment.modifier;
         let mut pos = self.position();
         pos[2] += 50;

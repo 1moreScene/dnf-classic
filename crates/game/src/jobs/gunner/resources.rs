@@ -37,15 +37,11 @@ impl Actions {
         r: &mut CharacterRuntime,
         fx: &mut PlayerEffects,
         job: BasicJob,
-        weapon_loaded: bool,
     ) -> Result<()> {
         let female = job == BasicJob::AtGunner;
-        if weapon_loaded {
-            self.reload_equipment(archive, r, fx, female)?;
-        }
+        self.reload_equipment(archive, r, fx, female)?;
         // 首次学会 G 系才装载六个 OBJ 和 G1.ptl。刷新技能、装备时保持当前机体与计时器。
-        if weapon_loaded
-            && self.gseries.is_none()
+        if self.gseries.is_none()
             && [CORONA, THUNDER, RAPTOR]
                 .into_iter()
                 .any(|id| GetSkillLevel(&r.skills, id) > 0)

@@ -1,9 +1,10 @@
 //! CNFighter 的异常附加与挑衅。职业代码只负责选列、创建参数和目标，公共消费者持有计时与命中。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::fighter as skill_id;
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
 use crate::global::status::sendSetActiveStatusPacket;
 use crate::{
-    action::Kind,
     attack::AttackActiveStatus,
     character::{
         active_status::ActiveStatus,
@@ -27,7 +28,7 @@ use super::Fighter;
 #[path = "../double_throw/mod.rs"]
 mod double_throw;
 pub(in crate::jobs) use double_throw::DoubleThrow;
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 
 #[path = "../blood/mod.rs"]
 mod blood;
@@ -37,10 +38,10 @@ mod tests;
 pub(in crate::jobs) use blood::Blood;
 pub(super) use blood::BLOOD_OBJECT;
 
-const OVERSTRAIN: i32 = 33;
-pub(in crate::jobs) const POISON: i32 = 38;
-pub const DOUBLE_THROW: i32 = 43;
-pub(crate) const TAUNT: i32 = 44;
+use crate::jobs::constants::fighter::OVERSTRAIN;
+pub(in crate::jobs) use crate::jobs::constants::fighter::POISON;
+pub use crate::jobs::constants::fighter::DOUBLE_THROW;
+pub(crate) use crate::jobs::constants::fighter::TAUNT;
 pub(super) const BUFFS: [i32; 3] = [POISON, DOUBLE_THROW, TAUNT];
 
 /// 6D9240 的使用后判定。只在一次输入借用期间记录走火入魔，提交时消耗该记录。
@@ -113,9 +114,9 @@ pub(crate) fn passive_defense(
     modifier: &mut SkillModifierChain,
     defense: &mut PassiveDefense,
 ) {
-    for id in [32, 65] {
+    for id in [skill_id::POISON_TOLERANCE_UP, skill_id::POISON_MASTERY] {
         if let Some(s) = GetSkill(skills, id).filter(|s| s.level > 0) {
-            let value = if id == 32 {
+            let value = if id == skill_id::POISON_TOLERANCE_UP {
                 GetIntData(s, 0, Some(modifier))
             } else {
                 GetIntData(s, 0, None)
@@ -131,7 +132,7 @@ pub(crate) fn poison_damage(
     modifier: &mut SkillModifierChain,
     damage: i32,
 ) -> i32 {
-    let Some(mastery) = GetSkill(&r.skills, 65).filter(|s| s.level > 0) else {
+    let Some(mastery) = GetSkill(&r.skills, blood::SKILL).filter(|s| s.level > 0) else {
         return damage;
     };
     damage.wrapping_add(damage.wrapping_mul(GetAttackBonusRate(mastery, 5, Some(modifier))) / 100)
@@ -280,12 +281,12 @@ impl Fighter {
             start: now,
             duration: GetLevelData(skill, 0, skill.level, Some(m)),
             penalty: crate::global::status::CreateChangeStatus(
-                33,
+                stat::STUCK,
                 false,
                 GetLevelData(skill, 2, skill.level, Some(m)) as f32 * 0.1,
             ),
             resistance: crate::global::status::CreateChangeStatus(
-                26,
+                stat::ALL_ACTIVE_STATUS_RESISTANCE,
                 false,
                 -GetLevelData(skill, 8, skill.level, None) as f32,
             ),
@@ -329,27 +330,14 @@ impl Fighter {
         {
             return Ok(false);
         }
-        let scene = world.action_scene();
-        let team = scene
-            .iter()
-            .find(|c| c.network == Some(packet.identity))
-            .and_then(|c| c.team);
-        let mut seen = BTreeSet::new();
-        let mut targets = vec![];
-        for target in packet.targets {
-            if !seen.insert(target) || target == packet.identity {
-                return Ok(false);
-            }
-            let Some(other) = scene.iter().find(|c| c.network == Some(target)) else {
-                continue;
-            };
-            if matches!(other.kind, Kind::Passive(_)) || team.is_some() && other.team == team {
-                return Ok(false);
-            }
-            if other.alive {
-                targets.push(target);
-            }
+        if packet.targets.contains(&packet.identity) {
+            return Ok(false);
         }
+        let Some(targets) = world.live_area_targets(&packet, |other, team| {
+            team.is_none() || other.team != team
+        }) else {
+            return Ok(false);
+        };
         let mut effect = self.pending_taunt.take().unwrap();
         effect.targets = targets;
         effect.start = r.resources.now_ms;

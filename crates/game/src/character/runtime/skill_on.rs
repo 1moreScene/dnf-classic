@@ -1,32 +1,60 @@
 //! 职业虚表 +778、队伍增益 +77C 的只读查询。效果实例持有存活引用，角色查询不延长效果寿命。
+use crate::passive_object::{ROSE_MANAGER, SPIRAL_NEN, exorcist_field::BAEKHO};
 use crate::global::object::{GetDirection, GetObjectTime, GetPassiveObject, getJob};
 use crate::global::skill::{GetIntData, GetSkill};
+use crate::jobs::constants::{fighter, gunner, job, mage, priest, swordman};
+use crate::jobs::gunner::ordnance::GRENADE_SKILLS;
+use crate::passive_object::CNChaser;
 use std::sync::{Arc, Weak};
 
 #[derive(Default, Clone, Copy)]
 pub struct PartyBuffs(u64);
 
-/// 4DB680 的职业和技能到附加对象 +5C 的映射，未命中时 579AD0 对 BB 直接返回零。
-fn buff_kind(job: i32, skill: i32) -> Option<u8> {
-    match (job, skill) {
-        (4, 7) => Some(30),
-        (4, 19 | 24) => Some(37),
-        (4, 20) => Some(38),
-        (4, 21) => Some(39),
-        (4, 45) => Some(46),
-        (4, 53) => Some(41),
-        _ => None,
+/// 4DB680、579AD0 使用附加对象的 +5C 类别，与技能号及图标号不同。
+pub(crate) mod buff_category {
+    pub(crate) const STRIKING: i32 = 0x1e;
+    pub(crate) const HEAVENLY_MELODY: i32 = 0x25;
+    pub(crate) const EMBLEM: i32 = 0x26;
+    pub(crate) const FOUNTAIN: i32 = 0x27;
+    pub(crate) const BLESS: i32 = 0x29;
+    pub(crate) const REVENGE: i32 = 0x2d;
+    pub(crate) const GLORY_BLESSING: i32 = 0x2e;
+}
+
+/// 4DB680 的队员查询仅覆盖六种祝福。天堂谐音和天籁之音共用同一附加类别。
+const PARTY_BUFFS: [(i32, i32); 6] = [
+    (priest::STRIKING, buff_category::STRIKING),
+    (priest::HEAVENLY_MELODY, buff_category::HEAVENLY_MELODY),
+    (priest::EMBLEM, buff_category::EMBLEM),
+    (priest::FOUNTAIN, buff_category::FOUNTAIN),
+    (priest::GLORY_BLESSING, buff_category::GLORY_BLESSING),
+    (priest::BLESS, buff_category::BLESS),
+];
+
+/// 只有圣职者技能可以命中本表，其余职业的同号技能不产生队员加成。
+fn buff_kind(job: i32, skill: i32) -> Option<i32> {
+    if job != job::PRIEST {
+        return None;
     }
+    let id = if skill == priest::HEAVENLY_HARMONY { priest::HEAVENLY_MELODY } else { skill };
+    PARTY_BUFFS.iter().find_map(|&(key, category)| (id == key).then_some(category))
+}
+
+/// 77D730、7358E0 同时查询角色附加和由技能自身持有的实例。
+fn checks_common_effect(job: i32, skill: i32) -> bool {
+    matches!((job, skill),
+        (job::SWORDMAN, swordman::GHOST_STEP | swordman::WAVE_MARK | swordman::DOT_AREA
+            | swordman::FRENZY | swordman::KEIGA)
+        | (job::MAGE, mage::SHIELD)
+    )
 }
 
 impl PartyBuffs {
     /// 4DB680 的六种祝福由受体持有。同步读已登记的普通附加和仍在场的外部实例。
     pub(crate) fn from_target(r: &super::CharacterRuntime) -> Self {
         let mut buffs = r.skill_effects.party_buffs();
-        for id in [7, 19, 20, 21, 45, 53] {
-            if let Some(category) = buff_kind(4, id)
-                && r.common_skills.has_buff_category(category)
-            {
+        for (_, category) in PARTY_BUFFS {
+            if r.common_skills.has_buff_category(category) {
                 buffs.0 |= 1 << category;
             }
         }
@@ -48,7 +76,7 @@ pub struct SkillEffects {
     /// 5CDB62 → +52C(0) 由拘束的生命周期管理。施放者离场时，受体不持有对方的强引用。
     pub(crate) grab_guard: Weak<()>,
     active: Vec<(i32, i32, Weak<()>)>,
-    party: Vec<(u8, Weak<()>)>,
+    party: Vec<(i32, Weak<()>)>,
     /// 703D3A 读取 +3414，拔枪和发射阶段共用同一个技能号。
     pub shooting: Option<i32>,
     /// 71629E 以固定时钟登记的读条，跨越状态 28 的拔枪和普通攻击的下射动作。
@@ -58,7 +86,7 @@ pub struct SkillEffects {
     /// 728B29 和 728B86 仅保存当前已挂接的潜能爆发临时装备，资源由动作缓存持有。
     pub(crate) launcher_equipment: Option<&'static str>,
     /// 728FD0 的剩余数量和 551420 的下一次可用时刻，两者按技能 56 至 58 分别登记。
-    pub grenades: [crate::skill::CNSkillLoad; crate::jobs::gunner::ordnance::GRENADE_SKILLS.len()],
+    pub grenades: [crate::skill::CNSkillLoad; GRENADE_SKILLS.len()],
     /// 712D8A 按本次起跳方式读取的 +3CD4。三种手雷共享本跳次数，库存仍各自独立。
     pub(crate) grenade_air_remaining: i32,
     /// 75C197 通过 9292F0 从圣职者 SD 获取前方偏移。
@@ -130,14 +158,15 @@ impl SkillEffects {
 
     /// 77D730、7BCE50、703D10、7358E0。只检查射击及挂接实例，持械和场内对象由角色查询。
     pub(crate) fn check_attached_effect(&self, job: i32, skill: i32) -> bool {
-        match (job, skill) {
-            (2 | 5, 15 | 64) => self.shooting == Some(skill),
-            (0, 18 | 47 | 52 | 76 | 84) | (3, 5..=9 | 37) | (4, 22) => self
-                .active
-                .iter()
-                .any(|(owner, id, v)| *owner == job && *id == skill && v.strong_count() != 0),
-            _ => false,
+        if job::is_gunner(job) && matches!(skill, gunner::WALK_SHOOT | gunner::DESPERADO) {
+            return self.shooting == Some(skill);
         }
+        (checks_common_effect(job, skill)
+            || job == job::MAGE && CNChaser::SKILLS.contains(&skill)
+            || (job, skill) == (job::PRIEST, priest::LIGHT))
+            && self.active.iter().any(|(owner, id, v)| {
+                *owner == job && *id == skill && v.strong_count() != 0
+            })
     }
 }
 
@@ -153,7 +182,7 @@ impl BaekhoPlacement {
     pub(crate) fn available(&self, world: &crate::passive_object::ObjectWorld,
         skill: &crate::skill::CNRDSkill, modifier: &mut crate::skill::SkillModifierChain) -> Option<bool> {
         let Some(owner) = self.owner else { return Some(true) };
-        let mut objects = GetPassiveObject(world, 24020, Some(owner)).peekable();
+        let mut objects = GetPassiveObject(world, BAEKHO.into(), Some(owner)).peekable();
         if objects.peek().is_none() { return Some(true); }
         let radius = GetIntData(skill, 1, Some(modifier));
         let mut center = self.position;
@@ -179,20 +208,20 @@ impl crate::jobs::player::PlayerCharacter {
     pub(crate) fn ai_skill_on(&self, id: i32) -> bool {
         let job = getJob(&self.skill_environment);
         // 75BE84 取 +333C 的反值。武器随动作系统保存，离场复位和普通换房不共享路径。
-        if (job, id) == (4, 13) {
+        if (job, id) == (job::PRIEST, priest::WILL_DRIVER) {
             return !self.runtime.resources.motions.isCarryWeapon();
         }
-        if matches!((job, id), (2 | 5, 70)) {
-            return self.owned_skill_objects(22229).next().is_some();
+        if job::is_gunner(job) && id == gunner::BLACK_ROSE {
+            return self.owned_skill_objects(ROSE_MANAGER.into()).next().is_some();
         }
         // 7358E0 → 734220 只计指定属性且在状态二的本人物件，发射或收拢即不可用。
-        if job==3 && (5..=9).contains(&id) {
+        if job == job::MAGE && CNChaser::SKILLS.contains(&id) {
             return self.objects.instances.iter().any(|o|!o.dead && o.mage_chaser.as_ref().is_some_and(|c|
-                c.phase==2 && crate::passive_object::CNChaser::SKILLS[c.group]==id));
+                c.is_ready() && CNChaser::SKILLS[c.group] == id));
         }
         // 75BDDE…75BE74 从当前角色的 +3E8 取实例。579077 写入 +4 的是受体，
         // 579095 的 +38 才是施放者。此处没有类别过滤，队友交付的附加同样参与。
-        if (job, id) == (4, 22)
+        if (job, id) == (job::PRIEST, priest::LIGHT)
             && (self.runtime.common_skills.has_live_appendage()
                 || self.runtime.appendages.has_live_appendage()
                 || self.runtime.has_live_recovery_appendage())
@@ -200,7 +229,7 @@ impl crate::jobs::player::PlayerCharacter {
             return true;
         }
         // 77D730、7358E0 查询当前存活的职业附加。与职业切换、解除和到期使用同一份实例。
-        if matches!((job, id), (0, 18 | 47 | 52 | 76 | 84) | (3, 37))
+        if checks_common_effect(job, id)
             && self.runtime.common_skills.active(id)
         {
             return true;
@@ -228,7 +257,7 @@ impl crate::jobs::player::PlayerCharacter {
     pub(crate) fn can_place_baekho(&mut self) -> Option<bool> {
         self.baekho_placement().available(
             &self.objects,
-            GetSkill(&self.runtime.skills, 70)?,
+            GetSkill(&self.runtime.skills, priest::BAEKHO_SKILL)?,
             &mut self.skill_environment.modifier,
         )
     }
@@ -248,15 +277,15 @@ impl crate::jobs::player::PlayerCharacter {
             return Some(false);
         }
         Some(match (getJob(&self.skill_environment), id) {
-            (1, 40) => {
+            (job::FIGHTER, fighter::SPIRAL) => {
                 let limit = GetIntData(skill, 2, Some(&mut self.skill_environment.modifier));
-                (self.owned_skill_objects(21007).count() as i32) < limit
+                (self.owned_skill_objects(SPIRAL_NEN.into()).count() as i32) < limit
             }
-            (2 | 5, 56..=58) => self
+            (job::GUNNER | job::AT_GUNNER, _) if GRENADE_SKILLS.contains(&id) => self
                 .runtime
                 .skill_effects
                 .grenade_ready(id, GetObjectTime(&self.runtime)),
-            (4, 70) => self.can_place_baekho()?,
+            (job::PRIEST, priest::BAEKHO_SKILL) => self.can_place_baekho()?,
             _ => true,
         })
     }

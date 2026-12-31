@@ -1,4 +1,6 @@
 //! 724086、71EB6D。散弹枪由角色状态发一枚独立的 CNCrossShoot，附层不产生子弹。
+use crate::passive_object::{ROSE_MANAGER, ROSE_LAST};
+use crate::character::casting::args as cast_arg;
 use crate::global::skill::GetSkillLevel;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime};
@@ -32,8 +34,8 @@ use dnf_pvf::Archive;
 use std::sync::Arc;
 mod black_rose;
 
-pub(in crate::jobs) const ROSE: i32 = 70;
-pub(super) const CROSS: i32 = 48;
+pub(in crate::jobs) use crate::jobs::constants::gunner::BLACK_ROSE as ROSE;
+pub(super) use crate::jobs::constants::gunner::CROSS_SHOOT as CROSS;
 const BULLET: u16 = 22253;
 
 #[cfg(test)]
@@ -158,6 +160,28 @@ impl Squad {
             }
         }
     }
+    /// 723C17 使用已学技能的两段时长。散弹枪单独装载时没有黑玫瑰资源。
+    pub(super) fn validate_rose(
+        &self, r: &CharacterRuntime, args: &[i32], m: &mut SkillModifierChain,
+    ) -> Result<()> {
+        ensure!(self.rose.is_some(), "missing BlackRose resources");
+        if args != [cast_arg::CASTING] {
+            let skill = GetSkill(&r.skills, ROSE)
+                .filter(|s| s.level > 0)
+                .context("missing BlackRose")?;
+            ensure!(args == black_rose::Rose::arguments(skill, m), "invalid BlackRose preparation");
+        }
+        Ok(())
+    }
+
+    /// 普通施法完成后才投掷玫瑰，集中命令仍保留独立状态入口。
+    pub(super) fn enter_rose(
+        &mut self, r: &mut CharacterRuntime, cast: crate::character::casting::Casting,
+        m: &mut SkillModifierChain, fx: &mut PlayerEffects, world: &mut ObjectWorld,
+    ) -> Result<()> {
+        self.rose.as_mut().context("missing BlackRose resources")?.enter_cast(r, cast, m, fx, world)
+    }
+
     /// 7116CE 使用当前枪型的拔枪速度；收招另用 702FB0，不能用主体结束替代。
     pub(in crate::jobs) fn enter(
         &mut self,
@@ -169,7 +193,7 @@ impl Squad {
         world: &mut ObjectWorld,
     ) -> Result<bool> {
         if let Some(rose) = &mut self.rose
-            && rose.enter(r, &entry, m, fx, world)?
+            && rose.enter(r, &entry, world)?
         {
             return Ok(true);
         }
@@ -361,7 +385,7 @@ impl Squad {
         {
             return Ok(false);
         }
-        if (22229..=22233).contains(&p.index) {
+        if (ROSE_MANAGER..=ROSE_LAST).contains(&p.index) {
             if let Some(rose) = &mut self.rose {
                 return rose.receive(world, p, data, now);
             }

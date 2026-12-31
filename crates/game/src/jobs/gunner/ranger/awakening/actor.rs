@@ -1,4 +1,5 @@
 //! 676588 的 +2C(0x11) 同样允许角色。死亡角色保留本次施放，控制席用普通 05 申请状态九和四。
+use crate::character::damage::FallKind;
 use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::Targets;
@@ -108,7 +109,7 @@ impl CharacterRuntime {
         AddSetStatePacketActiveObject(
             &mut self.queue,
             CharacterState::Damage,
-            vec![4, 0, 0, 300, 100],
+            FallKind::Distance.impact(300, 100),
             3,
             true,
         );

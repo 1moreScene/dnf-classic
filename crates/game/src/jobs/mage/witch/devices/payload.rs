@@ -1,4 +1,5 @@
 //! 4FA3A0 的构造参数和附加区分别传递。每次创建都从当前技能表读取。
+use crate::jobs::constants::mage as skill_id;
 use crate::global::object::IsMyControlObject;
 use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill};
 use super::*;
@@ -27,11 +28,11 @@ pub(super) fn parameters(
 ) -> Result<(i32, Vec<u8>)> {
     ensure!((0..=2).contains(&grade), "invalid experiment grade");
     let id = match index {
-        ANTI_GRAVITY_STARTER | 23050 => 103,
-        23051..=23053 => 104,
-        FLUORE_COLLIDER | 23055 => 105,
-        HEATING_FURNACE | 23057 | 23061 => 106,
-        FLUORE_RASA..=FUSION_END => 109,
+        ANTI_GRAVITY_STARTER | 23050 => skill_id::ANTI_GRAVITY_STARTER,
+        23051..=23053 => skill_id::MEGA_DRILL,
+        FLUORE_COLLIDER | 23055 => skill_id::FLUORE_COLLIDER,
+        HEATING_FURNACE | 23057 | 23061 => skill_id::HEATING_FURNACE,
+        FLUORE_RASA..=FUSION_END => skill_id::FUSION_CRAFT,
         _ => anyhow::bail!("unknown device"),
     };
     let s = GetSkill(&r.skills, id)
@@ -42,7 +43,7 @@ pub(super) fn parameters(
     let mut data = vec![];
     let param = match index {
         ANTI_GRAVITY_STARTER => {
-            data.extend((affinity(r, m, 85, 14, 100) as u16).to_le_bytes());
+            data.extend((affinity(r, m, skill_id::FRIENDLY_BLACK_CAT, 14, 100) as u16).to_le_bytes());
             grade
         }
         23050 => {
@@ -55,7 +56,7 @@ pub(super) fn parameters(
         }
         MEGA_DRILL => {
             data.extend(GetPower(s, 4, Some(m)).to_le_bytes());
-            data.extend(l(0, m).wrapping_add(affinity(r, m, 87, 8, 0)).to_le_bytes());
+            data.extend(l(0, m).wrapping_add(affinity(r, m, skill_id::FRIENDLY_JACK_FROST, 8, 0)).to_le_bytes());
             grade
         }
         23053 => GetPower(s, 4, Some(m)),
@@ -64,10 +65,10 @@ pub(super) fn parameters(
             for value in [
                 a(6, m),
                 a(7, m),
-                a(8, m).wrapping_add(affinity(r, m, 86, 12, 0)) / 2,
+                a(8, m).wrapping_add(affinity(r, m, skill_id::FRIENDLY_FLUORESCENT, 12, 0)) / 2,
                 a(9, m),
-                a(10, m).wrapping_add(affinity(r, m, 86, 13, 0)),
-                a(11, m).wrapping_add(affinity(r, m, 86, 14, 0)),
+                a(10, m).wrapping_add(affinity(r, m, skill_id::FRIENDLY_FLUORESCENT, 13, 0)),
+                a(11, m).wrapping_add(affinity(r, m, skill_id::FRIENDLY_FLUORESCENT, 14, 0)),
                 a(12, m) / 2,
                 a(13, m),
             ] {
@@ -93,7 +94,7 @@ pub(super) fn parameters(
             data.push(grade as u8);
             data.extend(
                 l(0, m)
-                    .wrapping_add(affinity(r, m, 88, 13, 0))
+                    .wrapping_add(affinity(r, m, skill_id::FRIENDLY_JOL, 13, 0))
                     .to_le_bytes(),
             );
             data.extend((GetPower(s, 6, Some(m)) as u16).to_le_bytes());

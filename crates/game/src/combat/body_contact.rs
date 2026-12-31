@@ -27,7 +27,12 @@ pub(crate) struct BodyContact<'a> {
 impl BodyContact<'_> {
     /// 折颈按真实受击动作和浮空高度选择硬直分支。
     pub fn hurt(&self) -> bool {
-        self.in_damage || self.floating_height <= 0 && self.position[2] > 0
+        Self::hurt_at(self.in_damage, self.floating_height, self.position[2])
+    }
+
+    /// 受击判定在各自的命中回调中取当前值，不提前读取防御或恢复时间。
+    pub(crate) fn hurt_at(in_damage: bool, floating_height: i32, z: i32) -> bool {
+        in_damage || floating_height <= 0 && z > 0
     }
 }
 

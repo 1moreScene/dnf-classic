@@ -1,4 +1,5 @@
 //! 6885C5 的身体碰撞由施术者控制，688E1D 的浮空仍由各受体控制。5D5040 监视一次落地。
+use crate::character::damage::FallKind;
 use crate::global::object::{GetDirection, GetObjectWeight, IsMyControlObject};
 use super::*;
 use crate::combat::{character_hit::HitCharacter, hit_history::HitHistory};
@@ -37,7 +38,7 @@ impl Monster {
             let lift = p.skill_source().gravity_launch(self.data.weight)?;
             self.enter_reaction(
                 State::Damage,
-                vec![4, 0, 0, 0, lift],
+                FallKind::Distance.impact(0, lift),
                 p.runtime.resources.now_ms,
             )?;
         }

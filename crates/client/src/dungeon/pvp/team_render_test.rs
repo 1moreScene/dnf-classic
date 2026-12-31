@@ -7,6 +7,8 @@ use dnf_protocol::{
     pvp::{CLOSED, OPEN, PvpRoomState, PvpSeatInfo, PvpSeats},
 };
 use dnf_pvf::ui::Parameters;
+#[path = "team_render/area_test.rs"]
+mod area;
 #[path="battle_mage_test.rs"]
 mod battle_mage;
 #[path="battle_mage_grab_test.rs"]

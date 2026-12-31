@@ -1,5 +1,6 @@
 //! 桌面快捷栏、技能环和临时发动键共用角色的施放条件。预览不触发消耗和通知。
 use crate::global::input::GetKeyxEnable;
+use crate::jobs::constants::common::BACK_STEP;
 use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::skill::GetSkill;
 use super::{PlayerCharacter, Profession, SkillHold};
@@ -77,7 +78,7 @@ impl PlayerCharacter {
     ) -> (Option<&'static str>, i32) {
         // 回头一击绑定 20，但 721ED4 的消耗入口需要已学的 5。
         let binding = id;
-        let id = if self.gunner.is_some() {
+        let id = if self.profession.gunner().is_some() {
             crate::jobs::gunner::ranger::use_index(binding)
         } else {
             binding
@@ -130,7 +131,7 @@ impl PlayerCharacter {
             CharacterState::Damage => a.damage_phase == DamagePhase::Recovery && id == QUICK,
             CharacterState::QuickStanding => id == QUICK,
             CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack => {
-                id == 169
+                id == BACK_STEP
             }
             CharacterState::Jump => {
                 a.jump_phase == JumpPhase::Airborne && a.jump_mode == JumpMode::Normal
@@ -201,10 +202,10 @@ impl PlayerCharacter {
                 skills.airborne = self.airborne_skill(extended);
             }
             CharacterState::Standing | CharacterState::Running | CharacterState::NormalAttack => {
-                if self.runtime.skill_input.getSlotNumber(169).is_some()
-                    && self.context_allowed(169)
+                if self.runtime.skill_input.getSlotNumber(BACK_STEP).is_some()
+                    && self.context_allowed(BACK_STEP)
                 {
-                    skills.back_step = Some(169);
+                    skills.back_step = Some(BACK_STEP);
                 }
             }
             _ => {}

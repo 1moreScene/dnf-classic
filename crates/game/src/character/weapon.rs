@@ -123,12 +123,13 @@ pub enum WeaponSubType {
 impl WeaponSubType {
     /// 按角色职业解释 +644 返回的有符号整数，未装入实例时无匹配。
     pub fn from_native(job: u8, value: i32) -> Option<Self> {
-        Some(match job {
-            0 => Self::Swordman(value.try_into().ok()?),
-            1 => Self::Fighter(value.try_into().ok()?),
-            2 | 5 => Self::Gunner(value.try_into().ok()?),
-            3 => Self::Mage(value.try_into().ok()?),
-            4 => Self::Priest(value.try_into().ok()?),
+        use crate::jobs::constants::job;
+        Some(match i32::from(job) {
+            job::SWORDMAN => Self::Swordman(value.try_into().ok()?),
+            job::FIGHTER => Self::Fighter(value.try_into().ok()?),
+            job::GUNNER | job::AT_GUNNER => Self::Gunner(value.try_into().ok()?),
+            job::MAGE => Self::Mage(value.try_into().ok()?),
+            job::PRIEST => Self::Priest(value.try_into().ok()?),
             _ => return None,
         })
     }

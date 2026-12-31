@@ -754,7 +754,7 @@ fn at_launcher_roster_cannon() -> Result<()> {
             for (i, side) in [&p, &peer].into_iter().enumerate() {
                 let armor = side.runtime.resources.motions.object_damage_type();
                 guarded[i] |= armor == Some(1);
-                if side.gunner.as_ref().unwrap().aiming_cannon() {
+                if side.profession.gunner().unwrap().aiming_cannon() {
                     assert!(guarded[i], "seat={i} t={t}");
                     assert_eq!(armor, None);
                 }

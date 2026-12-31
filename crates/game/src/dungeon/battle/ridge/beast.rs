@@ -1,4 +1,5 @@
 //! 865335、863980 的 CNAuraChangeStatusMasterBeastMaster，21 的参数一选择第二个附加动作。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::IsEnd;
 use crate::global::object::IsInCategory;
 use super::*;
@@ -41,7 +42,7 @@ impl Definition {
         let row = mob.field("[int data]")?;
         // 863267…8632A9 给沙凡特单独挂接时，两项速度改取十七和十八。
         let group = |slots: [usize; 5]| {
-            [0, 3, 10, 11, 30]
+            [stat::STRENGTH, stat::VITALITY, stat::ATTACK_SPEED, stat::MOVE_SPEED, stat::EXTRA_SPEED_RATE]
                 .into_iter()
                 .zip(slots)
                 .map(|(kind, slot)| {

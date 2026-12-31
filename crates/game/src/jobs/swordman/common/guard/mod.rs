@@ -1,4 +1,14 @@
 //! 793EF9 的格挡分段、784D5D 的正面判定及 787C00 的反击。
+pub(super) const NORMAL_BLOCK: i32 = 0;
+const REFLECT: i32 = 1;
+const COUNTER: i32 = 2;
+
+pub(super) const READY: i32 = 0;
+pub(in crate::jobs::swordman) const BLOCKED: i32 = 1;
+
+use crate::jobs::constants::swordman as skill_id;
+use crate::jobs::constants::swordman::GUARD_SKILL;
+
 use crate::character::movement_control::RateSource;
 use crate::combat::target_kind::ObjectFlags;
 use crate::global::attack::GetAttackType;
@@ -13,7 +23,7 @@ use crate::{combat::character_hit::DefenseHit, passive_object::StationaryCreatio
 use dnf_protocol::peer::{ObjectPause, PauseObjectPacket};
 
 /// 785135 逆转反击的职业技能号，同时用于学习、消耗和攻击列。
-pub(in crate::jobs::swordman) const HIT_BACK: i32 = 7;
+pub(in crate::jobs::swordman) use crate::jobs::constants::swordman::HIT_BACK;
 
 /// 786170..786226 两项均为部分暂停，第一项是反击者，第二项是实际碰撞来源。
 fn hit_back_pauses(ids: [[u16; 2]; 2]) -> [ObjectPause; 2] {
@@ -120,7 +130,7 @@ impl Techniques {
 
     /// 787CA5..787DDD 的创建参数和十字节附加数据。短剑和巨剑各有列偏移。
     pub(super) fn guard_data(kind: SwordmanWeapon, v: &mut Values<'_>) -> Option<(i32, [u8; 10])> {
-        if v.rank(1) <= 0 || !v.unlocked(kind, &[(GreatSword, 0), (ShortSword, 1)]) {
+        if v.rank(skill_id::GUARD_SKILL) <= 0 || !v.unlocked(kind, &[(GreatSword, 0), (ShortSword, 1)]) {
             return None;
         }
         let (skill, col) = if kind == GreatSword { (14, 3) } else { (12, 4) };
@@ -158,8 +168,8 @@ impl Techniques {
         env.now_ms = r.resources.now_ms;
         env.controlling = IsMyControlObject(r);
         usage.try_use_skill(
-            1,
-            GetSkill(&r.skills, 1),
+            GUARD_SKILL,
+            GetSkill(&r.skills, GUARD_SKILL),
             SkillUseOptions {
                 show_alerts: false,
                 consume_mp: true,
@@ -196,8 +206,8 @@ impl Techniques {
         env.now_ms = now;
         env.controlling = true;
         if !usage.try_use_skill(
-            2,
-            GetSkill(&r.skills, 2),
+            skill_id::REFLECT_GUARD,
+            GetSkill(&r.skills, skill_id::REFLECT_GUARD),
             SkillUseOptions { show_alerts: false, consume_mp: true, consume_items: true },
             env,
         )? {
@@ -208,9 +218,9 @@ impl Techniques {
             &mut r.queue,
             Action::for_job(State::Guard),
             vec![
-                1,
+                BLOCKED,
                 Self::contact_height(contact),
-                1,
+                REFLECT,
                 GetDirection(&r.resources) as i32,
             ],
             0,
@@ -243,7 +253,7 @@ impl Techniques {
         } = hit;
         if stuck
             || (!attack.can_combo() && attack.damage_reaction == 0)
-            || GetSkill(&r.skills, 1).is_none_or(|s| s.level <= 0)
+            || GetSkill(&r.skills, GUARD_SKILL).is_none_or(|s| s.level <= 0)
         {
             return Ok(None);
         }
@@ -271,20 +281,20 @@ impl Techniques {
             && self
                 .guard
                 .last
-                .is_none_or(|t| now.wrapping_sub(t) > v.fixed(1, 4));
+                .is_none_or(|t| now.wrapping_sub(t) > v.fixed(skill_id::GUARD_SKILL, 4));
         if IsMyControlObject(r) {
             let height = Self::contact_height(contact);
             AddSetStatePacketActiveObject(
                 &mut r.queue,
                 Action::for_job(State::Guard),
-                vec![1, height, if counter { 2 } else { 0 }, direction as i32],
+                vec![BLOCKED, height, if counter { COUNTER } else { NORMAL_BLOCK }, direction as i32],
                 0,
                 true,
             );
         }
         Ok(Some(match GetAttackType(attack) {
-            0 => 100 - v.level(1, 2),
-            1 => 100 - v.level(1, 3),
+            0 => 100 - v.level(skill_id::GUARD_SKILL, 2),
+            1 => 100 - v.level(skill_id::GUARD_SKILL, 3),
             _ => 100,
         }))
     }
@@ -313,10 +323,10 @@ impl Techniques {
             modifier,
         };
         ensure!(
-            self.loaded.contains(&1)
-                && v.rank(1) > 0
-                && matches!((phase, mode), (0, 0) | (1, 0..=2))
-                && (mode != 1 || v.rank(2) > 0)
+            self.loaded.contains(&skill_id::GUARD_SKILL)
+                && v.rank(skill_id::GUARD_SKILL) > 0
+                && matches!((phase, mode), (READY, NORMAL_BLOCK) | (BLOCKED, NORMAL_BLOCK | REFLECT | COUNTER))
+                && (mode != REFLECT || v.rank(skill_id::REFLECT_GUARD) > 0)
                 && matches!(dir, 0 | 1),
             "invalid guard state"
         );
@@ -332,27 +342,27 @@ impl Techniques {
             r.resources.play("SM_GUARD");
             self.guard.counter = false;
             self.guard.released = false;
-            self.guard.reflect_until = (phase == 0 && v.rank(2) > 0)
-                .then(|| now.wrapping_add(v.fixed(2, 0)));
+            self.guard.reflect_until = (phase == READY && v.rank(skill_id::REFLECT_GUARD) > 0)
+                .then(|| now.wrapping_add(v.fixed(skill_id::REFLECT_GUARD, 0)));
             self.guard.until =
-                if phase == 0 && v.unlocked(kind, &[(GreatSword, 0), (ShortSword, 1)]) {
-                    Some(now.wrapping_add(v.fixed(1, 1)))
+                if phase == READY && v.unlocked(kind, &[(GreatSword, 0), (ShortSword, 1)]) {
+                    Some(now.wrapping_add(v.fixed(skill_id::GUARD_SKILL, 1)))
                 } else {
                     None
                 };
         }
         self.phase = phase;
-        self.guard.duration = if mode == 1 {
+        self.guard.duration = if mode == REFLECT {
             100
-        } else if phase == 1 {
-            v.level(1, 1)
+        } else if phase == BLOCKED {
+            v.level(skill_id::GUARD_SKILL, 1)
         } else if start {
-            v.fixed(1, 0)
+            v.fixed(skill_id::GUARD_SKILL, 0)
         } else {
             0
         };
-        let speed = if phase == 1 && mode != 1 { v.level(1, 0) } else { 0 };
-        if mode == 2 {
+        let speed = if phase == BLOCKED && mode != REFLECT { v.level(skill_id::GUARD_SKILL, 0) } else { 0 };
+        if mode == COUNTER {
             self.guard.counter = true;
             self.guard.last = Some(now);
         }
@@ -362,10 +372,10 @@ impl Techniques {
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
             .SetStaticSpeedInfo([RateSource::Fixed as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
-        if phase == 1 {
+        if phase == BLOCKED {
             Self::slide(r, GetOppositeDirection(facing), speed, self.guard.duration)?;
             r.resources.play("SWD_GUARDED");
-            if mode == 1 {
+            if mode == REFLECT {
                 // 794021 先播放格挡声，794057 再追加刻印。接收者不重复消耗技能。
                 super::asura::grant_mark(r, modifier, now)?;
             }
@@ -379,7 +389,7 @@ impl Techniques {
         let res = &mut r.resources;
         res.motions.seek_frame(phase, now)?;
         res.motions.set_paused(true, now)?;
-        if phase == 1 {
+        if phase == BLOCKED {
             let z = height.clamp(22, 71);
             let dx = GetUniformVelocity(23., 6., z - 22, 49);
             self.attach(res, fx, "guard/spark", 1, [dx, -z])?;
@@ -395,7 +405,7 @@ impl Techniques {
         kind: SwordmanWeapon,
         objects: &mut ObjectWorld,
     ) -> Result<()> {
-        if GetState(&r.action).job::<State>() != Some(State::Guard) || self.phase != 1 {
+        if GetState(&r.action).job::<State>() != Some(State::Guard) || self.phase != BLOCKED {
             return Ok(());
         }
         if !self.guard.dust && GetVelocity(&r.physics, 0).abs() > 40. {
@@ -412,7 +422,7 @@ impl Techniques {
                 AddSetStatePacketActiveObject(
                     &mut r.queue,
                     GetState(&r.action),
-                    vec![0, 0, 0, facing as i32],
+                    vec![READY, 0, NORMAL_BLOCK, facing as i32],
                     0,
                     true,
                 );
@@ -424,8 +434,8 @@ impl Techniques {
             skills: &r.skills,
             modifier,
         };
-        let duration = v.fixed(1, 2);
-        let speed = v.fixed(1, 3);
+        let duration = v.fixed(skill_id::GUARD_SKILL, 2);
+        let speed = v.fixed(skill_id::GUARD_SKILL, 3);
         let wave = Self::guard_data(kind, &mut v);
         Self::slide(r, facing, speed, duration)?;
         self.guard.duration += duration + 100;

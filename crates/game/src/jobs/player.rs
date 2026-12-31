@@ -1,4 +1,5 @@
 //! 六职业共用的角色构造、控制和通知接收。
+use crate::character::damage::FallKind;
 mod shortcut;
 mod skill_install;
 mod load;
@@ -7,6 +8,7 @@ mod update;
 mod notifications;
 mod grabs;
 mod room;
+mod fields;
 mod state;
 use crate::global::animation::{CreateAnimation, CurrentAnimationProc, GetCurrentAnimation, IsEnd, ProcAnimation, Rewind};
 use crate::global::attack::SetCustomDamageType;
@@ -85,7 +87,7 @@ pub struct EffectAnimation {
 }
 impl EffectAnimation {
     /// 预载和直接解析的实例共用未挂接时的图层属性，不改变各自的首帧时钟。
-    fn detached(path: String, layer: i32, animation: CNRDAnimation) -> Self {
+    pub(in crate::jobs) fn detached(path: String, layer: i32, animation: CNRDAnimation) -> Self {
         Self {
             variation: None,
             ground: false,
@@ -423,48 +425,22 @@ pub struct PlayerCharacter {
     pub objects: crate::passive_object::ObjectWorld,
     pub particles: crate::particle_scene::ParticleScene,
     launch_phase: LaunchPhase,
-    pub(super) mage:Option<super::mage::native::Mage>,
     pub(crate) priest_actions: super::priest::Actions,
     pub(crate) awakening_recipient: Option<Box<super::priest::crusader::awakening::Recipient>>,
-    pub(in crate::jobs) gunner: Option<super::gunner::Gunner>,
     pub(crate) gunner_actions: super::gunner::Actions,
     /// 9447B5 受体尾回调发生时刻，下一次同步受体位置时交给当前拘束。
     held_impact: Option<i32>,
-    pub(in crate::jobs) fighter: Option<super::fighter::Fighter>,
-    profession: Profession,
+    pub(in crate::jobs) profession: Profession,
     skill_list: String,
     launch_attack: u32,
     weapon: WeaponSubType,
 }
-enum Profession {
-    Swordman(Box<Swordman>),
-    Basic(BasicJob),
-}
+mod profession;
+#[cfg(test)]
+mod profession_test;
+pub(in crate::jobs) use profession::Profession;
 pub use super::swordman::Swordman;
-impl Profession {
-    /// 只借本职业已有的增益执行器。进入与退出共用职业选择，不借用整个角色。
-    fn buff_caster<'a>(
-        &self, fighter: Option<&'a mut super::fighter::Fighter>,
-        mage: Option<&'a mut super::mage::native::Mage>, priest: &'a super::priest::Actions,
-    ) -> super::common::BuffCaster<'a> {
-        use super::common::BuffCaster;
-        match self {
-            Self::Swordman(_) => BuffCaster::Swordman,
-            Self::Basic(BasicJob::Fighter) => BuffCaster::Fighter(fighter),
-            Self::Basic(BasicJob::Mage) => BuffCaster::Mage(mage.map(|m| &mut m.buffs)),
-            Self::Basic(BasicJob::Priest) => BuffCaster::Priest(priest.exorcist.as_deref()),
-            Self::Basic(job @ (BasicJob::Gunner | BasicJob::AtGunner)) => BuffCaster::Gunner(*job),
-        }
-    }
 
-    /// 职业刷新只修改本实例的输入集合。
-    fn refresh(&self, r: &mut CharacterRuntime) -> Result<()> {
-        match self {
-            Self::Swordman(s) => r.refresh_availability(&s.job),
-            Self::Basic(j) => j.refresh(r),
-        }
-    }
-}
 impl crate::character::grab::GrabTarget for PlayerCharacter {
     /// 已消费的冲击不在观察席重放。
     fn take_held_impact(&mut self) -> Option<i32> {
@@ -482,11 +458,11 @@ impl crate::character::grab::GrabTarget for PlayerCharacter {
 impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     /// 6E0699 寸拳只将有效伤害目标登记到命中表。
     fn body_checks_defense(&self) -> bool {
-        self.fighter.as_ref().is_some_and(|f| f.striker.body_checks_defense(&self.runtime))
+        self.profession.fighter().is_some_and(|f| f.striker.body_checks_defense(&self.runtime))
     }
     /// 73975C 只在本体命中活动对象时比较死亡位。
     fn body_life_event(&mut self,stage:crate::combat::hit_receive::HitCallback,target:[u16;2],position:[i32;3],dead:bool,stuck:bool,controlled:bool)->Result<()> {
-        if let Some(mage)=&mut self.mage {
+        if let Some(mage)=self.profession.mage_mut() {
             mage.broom.transform(&mut self.runtime,&mut self.skill_environment.modifier,stage,target,position,dead,stuck,controlled)?;
         }
         Ok(())
@@ -509,14 +485,14 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
         use crate::combat::hit_receive::HitCallback;
         // 6E0D7D 对 STUCK 也更新闪电之舞的目标顺序。怪物和角色在这里合流。
         if stage==HitCallback::Attacker {
-            if matches!(self.profession,Profession::Basic(BasicJob::Priest)) {
+            if matches!(self.profession,Profession::Priest) {
                 self.priest_actions.onAttack_Priest(&mut self.runtime, self.weapon,
                     &mut self.skill_environment.modifier, &mut self.objects,
                     target,position,bounds,stuck,target_controls)?;
             }
             self.dance_contact(target,position)?;
         }
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             match stage {
                 HitCallback::AttackerBefore => f.onBeforeAttack_Fighter(
                     &mut self.runtime, &mut self.skill_environment.modifier, target),
@@ -530,7 +506,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     }
     /// 6DF002 只对当前主体攻击按目标实际异常槽调整百分比，物件有自己的参数入口。
     fn adjust_contact_attack(&self, attack:&mut crate::attack::AttackInfo, statuses:Option<&crate::character::active_status::ActiveStatuses>) {
-        if let Some(f)=&self.fighter {
+        if let Some(f)=self.profession.fighter() {
             f.suplex.brawler.adjust_contact_attack(&self.runtime,&self.skill_environment.modifier,attack,statuses);
         }
     }
@@ -547,7 +523,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     /// 708125 角色和怪物共用的本体击倒出口。等级与装备取本次受体命中时的值。
     fn body_fall_arguments(&mut self, direction:crate::character::movement::MovementDirection,
         previous:Option<crate::character::state::DamagePhase>) -> Option<Vec<i32>> {
-        self.gunner.as_ref()?.melee.as_ref()?.fall_arguments(
+        self.profession.gunner()?.melee.as_ref()?.fall_arguments(
             &self.runtime, &mut self.skill_environment.modifier, direction, previous,
         )
     }
@@ -557,12 +533,12 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     }
     /// 72C8A0 在目标控制端同步护盾的 MP 消耗，两条直接受击路径使用相同入口。
     fn remaining_damage_percent(&mut self,damage:i32)->Result<Option<i32>>{
-        let Some(mage)=&mut self.mage else{return Ok(None)};
+        let Some(mage)=self.profession.mage_mut() else{return Ok(None)};
         mage.buffs.absorb(&self.runtime,&mut self.skill_environment,&mut self.usage.mp,damage)
     }
     /// 72CC68 只在受击方仍持有蓄力时调用职业倍率。
     fn modify_damage_percent(&mut self,value:i32)->i32 {
-        self.mage.as_ref().map_or(value,|mage|mage.incoming_percent(&self.runtime,&mut self.skill_environment.modifier,value))
+        self.profession.mage().map_or(value,|mage|mage.incoming_percent(&self.runtime,&mut self.skill_environment.modifier,value))
     }
     /// 公共命中读取本体的同一个执行器。
     fn runtime(&self) -> &CharacterRuntime {
@@ -593,7 +569,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     /// 角色目标和怪物共用物件命中附加入口；职业持有的资源不复制给接收者。
     fn apply_object_appendages(&mut self,object:&crate::passive_object::PassiveObject,
                               target:&mut crate::action::appendage::Appendages,now:i32) {
-        if let Some(mage)=&self.mage && let Some(weak)=mage.awakening
+        if let Some(mage)=self.profession.mage() && let Some(weak)=mage.awakening
             .weak_target(&self.runtime,&mut self.skill_environment.modifier,object,now) {
             target.elemental_weak.attach(weak);
         }
@@ -613,17 +589,15 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     fn has_hit_appendages(&self) -> bool {
         self.gunner_actions.has_hit_appendages(&self.runtime)
             || self.runtime.common_skills.barrier.is_some()
-            || self.fighter.as_ref().is_some_and(|f| f.blood.active(&self.runtime))
+            || self.profession.fighter().is_some_and(|f| f.blood.active(&self.runtime))
     }
     /// 946D55 在控制端与接收端分别扣一次承受次数，耗尽时同帧解除附加对象。
     fn receive_hit_appendages(&mut self, attack: &crate::attack::AttackInfo, stuck: bool) -> Result<()> {
-        match self.profession {
-            Profession::Basic(job) if job.gunner() => self.crisis_hit(attack)?,
-            Profession::Basic(BasicJob::Fighter) => {
-                if let Some(f) = &self.fighter {
-                    f.blood.on_hit(&mut self.runtime, &mut self.skill_environment.modifier,
-                        &mut self.objects, self.particles.frame(), attack)?;
-                }
+        match &self.profession {
+            Profession::Gunner(_) | Profession::AtGunner(_) => self.crisis_hit(attack)?,
+            Profession::Fighter(fighter) => {
+                fighter.blood.on_hit(&mut self.runtime, &mut self.skill_environment.modifier,
+                    &mut self.objects, self.particles.frame(), attack)?;
             }
             _ => {}
         }
@@ -652,7 +626,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     /// 784D5D 的前置受击查询，读取实际 ATK、接触框和本次命中的种子。
     fn before_defense(&mut self, hit: crate::combat::character_hit::DefenseHit<'_>) -> Result<()> {
         if let Some(s)=&mut self.priest_actions.monk {s.before_hit(&mut self.runtime,hit);}
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.flower.try_nen_shield(&mut self.runtime, &mut self.skill_environment.modifier,
                 &mut self.effects, &mut self.objects, hit)?;
         }
@@ -668,7 +642,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     fn after_defense(&mut self, attacker: [u16; 2]) -> Result<Option<i32>> {
         if let Some(s)=&mut self.priest_actions.monk {s.after_hit();}
 
-        if let Some(f)=&mut self.fighter {f.flower.shield.after_hit(&self.runtime);}
+        if let Some(f)=self.profession.fighter_mut() {f.flower.shield.after_hit(&self.runtime);}
         if let Some(hawk) = &mut self.gunner_actions.ranger_hawk { hawk.finish_hit(); }
         if let Profession::Swordman(s) = &mut self.profession {
             return s.after_defense(
@@ -685,8 +659,9 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             if let Some(id) = t.network_identity
                 && !t.hp.dead
             {
-                let grounded = GetState(&t.action) != CharacterState::Damage
-                    && (t.floating_height > 0 || GetZPos(t) <= 0);
+                let grounded = !crate::combat::body_contact::BodyContact::hurt_at(
+                    GetState(&t.action) == CharacterState::Damage, t.floating_height, GetZPos(t),
+                );
                 self.crusader_impact(
                     id,
                     t.position(),
@@ -712,7 +687,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
     }
     /// 6E0323 的踏击使用实际接触点和目标脚底纵深，普通命中与 STUCK 都交付。
     fn attack_contact_point(&mut self, bounds: crate::collision::CollisionBox, y: i32) -> Result<()> {
-        if let Some(fighter) = &mut self.fighter {
+        if let Some(fighter) = self.profession.fighter_mut() {
             fighter.attack_contact_point(&mut self.runtime, &mut self.effects, &mut self.objects,
                 bounds, y, !IsAiCharacter(&self.skill_environment))?;
         }
@@ -737,7 +712,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             AddSetStatePacketActiveObject(
                 &mut target.runtime_mut().queue,
                 CharacterState::Damage,
-                vec![4, 0, 0, 0, lift],
+                FallKind::Distance.impact(0, lift),
                 0,
                 true,
             );
@@ -747,7 +722,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             target.runtime().position(),
             target.runtime().network_identity,
         )?;
-        if self.mage.is_some()
+        if self.profession.mage().is_some()
             && let Some(id) = target.runtime().network_identity
         {
             let t = target.runtime();
@@ -769,7 +744,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             use crate::character::grab::GrabCheck;
             let check=self.grab_check();
             // 6DFF98 在 +30C 失败后另查 +310，不绕过职业对 +30C 的覆盖。
-            let resisted=check==GrabCheck::IgnoreGrabFlag && self.fighter.is_some()
+            let resisted=check==GrabCheck::IgnoreGrabFlag && self.profession.fighter().is_some()
                 && !crate::character::grab::Grab::eligible(target.runtime())
                 && target.runtime().skill_effects.grab_guard.strong_count() == 0;
             let eligibility=if resisted {GrabCheck::Hittable}else{check};
@@ -787,7 +762,7 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
                     )?;
                     self.observe_grab_body(id, t.position(), t.height);
                     if self.holds_until_release()
-                        && let Some(mage) = &mut self.mage
+                        && let Some(mage) = self.profession.mage_mut()
                     {
                         let key = crate::global::network::GetObjectId(id);
                         mage.battle.attach_spear(key, target.runtime_mut());
@@ -829,16 +804,16 @@ impl crate::combat::character_hit::HitCharacter for PlayerCharacter {
             if stuck {
                 self.runtime.weapon_stuck()?;
             }
-            if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut()) {
+            if let Some(melee) = self.profession.gunner_mut().and_then(|g| g.melee.as_mut()) {
                 melee.hit(&mut self.runtime, &mut self.skill_environment.modifier, stuck)?;
             }
-            if let Some(fighter) = &mut self.fighter {
+            if let Some(fighter) = self.profession.fighter_mut() {
                 fighter.hit(&mut self.runtime, &mut self.effects, stuck, &mut self.objects)?;
             }
             if !stuck && !self.runtime.hp.dead && self.runtime.resources.motions.attack.weapon_damage_apply {
                 self.runtime.request_wear(9, -1);
             }
-            if let Some(mage) = &mut self.mage {
+            if let Some(mage) = self.profession.mage_mut() {
                 mage.onAttack_DashAttack(&mut self.runtime, stuck);
             }
         }
@@ -871,11 +846,11 @@ impl PlayerCharacter {
     }
     /// 945CFC 经 78669E 按施法者及当前场景的完整双标识接收目标表。
     pub fn receive_skill_targets(&mut self, packet: dnf_protocol::peer::SkillTargetPacket) -> Result<bool> {
-        if let Some(fighter) = &mut self.fighter {
+        if let Some(fighter) = self.profession.fighter_mut() {
             return fighter.receive_targets(&mut self.runtime, &mut self.skill_environment.modifier,
                 &self.objects, packet);
         }
-        if let Some(mage)=&mut self.mage {
+        if let Some(mage)=self.profession.mage_mut() {
             return mage.buffs.receive(&mut self.runtime,&mut self.skill_environment.modifier,&self.objects,packet);
         }
         let Profession::Swordman(s) = &mut self.profession else { return Ok(false) };
@@ -894,11 +869,11 @@ impl PlayerCharacter {
             return Some(Some(h));
         }
         if self.gunner_actions.heavy.is_some() && let Some(h)=self.objects.instances.iter().find_map(|o|o.extruder_hold(id)) {return Some(Some(h));}
-        if let Some(mage)=&self.mage {
+        if let Some(mage)=self.profession.mage() {
             if self.objects.instances.iter().any(|o|o.holds_collider_target(id,self.runtime.resources.now_ms)){return Some(None);}
             return mage.broom.hold(&self.runtime,id).map(Some);
         }
-        if let Some(f)=&self.fighter {
+        if let Some(f)=self.profession.fighter() {
             return f.body_hold(&self.runtime, &self.objects, id);
         }
         let Profession::Swordman(s)=&self.profession else{return None};
@@ -911,107 +886,11 @@ impl PlayerCharacter {
         matches!(&self.profession, Profession::Swordman(s) if s.techniques.charging_stand_alone(&self.runtime))
     }
 
-    /// 5AC550 的范围牵引和 5AC9A0 的单次接触共用房间目标。接触按记录判断，不能只看当前动作。
-    pub(crate) fn needs_pull_targets(&self) -> bool {
-        self.priest_actions.monk.as_ref().is_some_and(|m| m.pull.is_some() || !m.contacts.is_empty())
-            || self.gunner_actions.at_launcher.as_ref().is_some_and(|gun| gun.has_pulls(&self.objects.instances))
-            || self.charging_stand_alone()
-            || self.charging_strongest()
-            || self.has_device_pull()
-            || self.objects.has_deflect_pull()
-            || self.objects.has_black_hole_pull()
-    }
-
-    /// 5AC550 同帧多个施放者先共用目标快照，完成扫描后再交付位移。
-    pub(crate) fn collect_pulls(&mut self, now: i32, actors: &[crate::character::pull::PullActor],
-        output: &mut Vec<([u16; 2], [i32; 2])>) {
-        if let Some(gun) = &self.gunner_actions.at_launcher {
-            gun.collect_pulls(&mut self.objects.instances, now, actors, output);
-        }
-        if let Some(s)=&mut self.priest_actions.monk {s.contacts.advance(now,actors,output);}
-        if let Some(p)=self.priest_actions.monk.as_mut().and_then(|s|s.pull.as_mut())
-            && let Some(a)=actors.iter().find(|a|Some(a.point.identity)==self.runtime.network_identity) {
-            // 5ABE35 有方向标志的实例随当前面向投影到世界坐标，不能累计取反。
-            let local = p.offset[0];
-            if GetDirection(&self.runtime.resources)
-                == crate::character::movement::MovementDirection::Left
-            {
-                p.offset[0] = -local;
-            }
-            p.advance(now, a.point, actors, output);
-            p.offset[0] = local;
-        }
-        if self.priest_actions.crusader_attacks.is_some() {
-            self.objects.collect_deflect_pulls(now,actors,output);
-        }
-        self.objects.collect_black_hole_pulls(now,actors,output);
-        if let Some(mage) = &mut self.mage {
-            mage.devices.pull(now, &self.runtime, &mut self.objects, actors, output);
-        }
-        if let Some(f)=&mut self.fighter {f.strongest.pull(now,&self.runtime,actors,output);}
-        if let Profession::Swordman(s) = &mut self.profession
-            && s.techniques.charging_stand_alone(&self.runtime)
-            && let Some(a) = actors.iter().find(|a| Some(a.point.identity) == self.runtime.network_identity)
-        {
-            s.techniques.scan_stand_alone(&self.runtime, &mut self.skill_environment.modifier,
-                a.point, actors, now, output);
-        }
-    }
-
     /// 64B580 地图在同一层只需要一次屏幕覆盖，调用端汇总所有施放者。
     pub fn skill_map_layers(&self) -> &[crate::character::action_effects::MapLayerFade] {
         match &self.profession {
             Profession::Swordman(s) => &s.techniques.eye.screens,
             _ => &[],
-        }
-    }
-
-    /// 6A2800、6AA850 仅驱魔场地需要怪物模板和 APC 分档，不能用所有光环的分类需求代替。
-    pub(crate) fn needs_field_target_kinds(&self) -> bool {
-        self.priest_actions.exorcist.is_some() && self.objects.needs_field_target_kinds()
-    }
-
-    /// 5C9A10 读取攻击速度光环中目标的怪物类别和标签。
-    pub(crate) fn needs_aura_target_kinds(&self)->bool{
-        self.needs_field_target_kinds() ||
-        self.charging_strongest() || matches!(&self.profession, Profession::Swordman(s) if s.techniques.needs_aura_target_kinds(&self.runtime))
-    }
-
-    /// 场地物件和角色自身的光环共用房间活动对象列表，无来源时不触发额外遍历。
-    pub fn has_auras(&self) -> bool {
-        self.needs_aura_target_kinds()
-            || self.awakening_recipient.is_some()
-            || self.runtime.has_baekho()
-            || self.runtime.fountain_aura().is_some()
-            || self.robotics(self.runtime.resources.now_ms).is_some()
-            || self.priest_actions.has_faith(&self.runtime)
-            || self.gunner_actions.active_radar(&self.runtime.skills).is_some()
-            || (self.mage.is_some() && super::mage::summoner::Summoning::has_aura(&self.runtime))
-            || self.runtime.common_skills.active(super::swordman::buff::DOT_AREA)
-            || self.gunner_actions.needs_robotics(&self.objects)
-            || self.objects.has_object_auras()
-            || matches!(&self.profession, Profession::Swordman(s) if s.has_dark_aura(&self.runtime))
-    }
-
-    /// 以本帧的施法者身份和队伍为准。接收端只投影能力，不额外发送命中或扣血。
-    pub(crate) fn advance_skill_auras(
-        &mut self,
-        now: i32,
-        owner: crate::character::equipment_effects::AuraActor,
-        actors: &[crate::character::equipment_effects::AuraActor],
-        changes: &mut crate::character::equipment_effects::AuraChanges,
-    ) {
-        self.gunner_actions.advance_auras(
-            &self.runtime, &mut self.skill_environment, now, owner, actors, changes,
-        );
-        self.priest_actions.advance_auras(
-            &mut self.runtime, &mut self.skill_environment.modifier, now, owner, actors, changes,
-        );
-        if let Some(f) = &mut self.fighter {
-            f.strongest.scan(&self.runtime, now, owner, actors, changes);
-        }
-        if let Profession::Swordman(s) = &mut self.profession {
-            s.advance_auras(&mut self.runtime, &mut self.skill_environment, now, owner, actors, changes);
         }
     }
 
@@ -1059,7 +938,7 @@ impl PlayerCharacter {
             Profession::Swordman(_) => super::swordman::buff::critical(
                 &self.runtime.skills, &mut self.skill_environment,
             ),
-            Profession::Basic(_) => None,
+            _ => None,
         }
     }
 
@@ -1087,10 +966,10 @@ impl PlayerCharacter {
 
     /// 74E9A0 星弹在创建前瞄准。杰克爆弹、冰霜雪人则由场上的物件请求本帧敌方几何。
     pub fn set_projectile_targets(&mut self, battle:&crate::dungeon::battle::Battle) {
-        if self.gunner_actions.set_projectile_targets(&self.runtime, self.gunner.as_mut(), battle) {
+        if self.gunner_actions.set_projectile_targets(&self.runtime, self.profession.gunner_mut(), battle) {
             return;
         }
-        if let Some(mage) = &mut self.mage {
+        if let Some(mage) = self.profession.mage_mut() {
             mage.missile.targets = super::mage::missile::MagicMissile::needs_targets(&self.runtime, &self.objects)
                 .then(|| battle.projectile_targets(&self.runtime))
                 .unwrap_or_default();
@@ -1099,10 +978,10 @@ impl PlayerCharacter {
     /// 场景提供敌对角色，只在释放当帧使用当前快照。
     pub fn set_aim_targets<'a>(&mut self, enemies: impl Iterator<Item = &'a CharacterRuntime>) {
         let mut enemies = enemies;
-        if self.gunner_actions.set_aim_targets(self.gunner.as_mut(), &mut enemies) {
+        if self.gunner_actions.set_aim_targets(self.profession.gunner_mut(), &mut enemies) {
             return;
         }
-        if let Some(mage) = &mut self.mage {
+        if let Some(mage) = self.profession.mage_mut() {
             let missile = &mut mage.missile;
             missile.targets.clear();
             missile
@@ -1120,16 +999,13 @@ impl PlayerCharacter {
     }
     /// 从职业实例取得技能指令对应的编号。
     pub fn z_skill(&self) -> i32 {
-        match &self.profession {
-            Profession::Swordman(_) => super::swordman::upper_slash::SKILL,
-            Profession::Basic(j) => j.launch().skill,
-        }
+        self.profession.basic_job().map_or(super::swordman::upper_slash::SKILL, |j| j.launch().skill)
     }
     /// 诊断输出使用本职业真实的攻击子状态。
     pub fn attack_state_code(&self) -> i32 {
         match &self.profession {
             Profession::Swordman(s) => s.combo_context().attack_skill.native_code(),
-            Profession::Basic(_) => self.runtime.action.getCurrentSkillIndex(),
+            _ => self.runtime.action.getCurrentSkillIndex(),
         }
     }
 
@@ -1198,10 +1074,10 @@ impl PlayerCharacter {
             WeaponSubType::Gunner(kind) => Some(kind), _ => None,
         };
         if let Some(gun) = gun {
-            self.gunner.as_mut().context("missing gunner")?.install_gun(gun);
+            self.profession.gunner_mut().context("missing gunner")?.install_gun(gun);
         }
         self.weapon = weapon;
-        if let Some(mage)=&mut self.mage{mage.broom.refresh(&mut self.runtime,self.weapon)?;}
+        if let Some(mage)=self.profession.mage_mut(){mage.broom.refresh(&mut self.runtime,self.weapon)?;}
         Ok(())
     }
 
@@ -1219,24 +1095,24 @@ impl PlayerCharacter {
         if let Some(attack) = attack && base.kind != 3 {
             self.runtime.protection_defense(attack, &mut base);
             base.damage_percent = self.runtime.common_skills.barrier_percent(attack, base.damage_percent);
-            if self.fighter.as_ref().is_some_and(|f|f.flower.shield.blocked()){base.damage_percent=0;}
+            if self.profession.fighter().is_some_and(|f|f.flower.shield.blocked()){base.damage_percent=0;}
         }
         Ok(match &mut self.profession {
             Profession::Swordman(s) => s
                 .defense
                 .apply(base, GetState(&self.runtime.action).native_code()),
-            Profession::Basic(_) => self.gunner_actions.ranger_hawk.as_ref().map_or(base, |hawk| hawk.defend(base)),
+            _ => self.gunner_actions.ranger_hawk.as_ref().map_or(base, |hawk| hawk.defend(base)),
         })
     }
 
     /// 48F8FF 调 +F8 取得跟随坐标。6D9E98 仅在状态六十且龙头尚存在时覆盖公共坐标。
     pub fn camera_position(&self)->[i32;3] {
         if let Some(pos) = self.gunner_actions.camera(&self.runtime, &self.objects) { return pos; }
-        if let Some(fighter) = &self.fighter && let Some((origin, _)) = fighter.camera(&self.runtime, &self.objects) {
+        if let Some(fighter) = self.profession.fighter() && let Some((origin, _)) = fighter.camera(&self.runtime, &self.objects) {
             return origin;
         }
         let body=self.runtime.position();
-        if let Some(mage) = &self.mage
+        if let Some(mage) = self.profession.mage()
             && let Some(point) = mage.camera_position(&self.runtime, &self.skill_environment, body[2]) {
             return point;
         }
@@ -1259,8 +1135,8 @@ impl PlayerCharacter {
     ) -> Option<crate::collision::CollisionBox> {
         let key = crate::global::network::GetObjectId(target);
         if let Some(x)=&mut self.priest_actions.exorcist && let Some(hit)=x.direct(&self.runtime,key,y){return Some(hit);}
-        if let Some(mage)=&mut self.mage{return mage.battle.poke.direct(&self.runtime,key);}
-        if let Some(f) = &mut self.fighter { return f.suplex.direct(&self.runtime, key, y); }
+        if let Some(mage)=self.profession.mage_mut(){return mage.battle.poke.direct(&self.runtime,key);}
+        if let Some(f) = self.profession.fighter_mut() { return f.suplex.direct(&self.runtime, key, y); }
         let Profession::Swordman(s) = &mut self.profession else {
             return None;
         };
@@ -1331,7 +1207,7 @@ impl PlayerCharacter {
         if let Some(s)=&mut self.priest_actions.monk{
             s.landing(&self.runtime,&mut self.skill_environment.modifier,&mut self.objects,target,position,landed,now)?;
         }
-        if landed && let Some(f)=&mut self.fighter {
+        if landed && let Some(f)=self.profession.fighter_mut() {
             f.suplex.holds.landing(&self.runtime,&mut self.skill_environment.modifier,&mut self.objects,target,position)?;
         }
         if let Profession::Swordman(s) = &mut self.profession {
@@ -1462,8 +1338,8 @@ impl PlayerCharacter {
         let r = &self.runtime;
         match &self.profession {
             Profession::Swordman(s) => s.equipment_combo(r),
-            Profession::Basic(BasicJob::Fighter) => super::fighter::Fighter::equipment_combo(r),
-            Profession::Basic(BasicJob::Priest)
+            Profession::Fighter(_) => super::fighter::Fighter::equipment_combo(r),
+            Profession::Priest
                 if GetState(&r.action) == CharacterState::NormalAttack
                     && r.action.getAttackIndex() >= 3 =>
             {
@@ -1477,12 +1353,15 @@ impl PlayerCharacter {
 impl PlayerCharacter {
     /// 5A1E60、5A1F90 的赠送技能只取指定等级，不消耗学习等级、MP 和技能冷却。
     pub fn equipment_spell(&mut self, pvf: &dnf_pvf::Archive, item: u32) -> Result<()> {
+        use crate::jobs::constants::{fighter, job, mage};
         let r = &mut self.runtime;
         match item {
             10092 | 33630 => {
-                if let Some(mage) = &mut self.mage {
+                if let Some(mage) = self.profession.mage_mut() {
                     let m = &mut self.skill_environment.modifier;
-                    let skill = self.equipment_skills.lookup(pvf, m.mode, 3, 41)?;
+                    let skill = self.equipment_skills.lookup(
+                        pvf, m.mode, job::MAGE as u8, mage::MP_REGEN_RATE_UP as u8,
+                    )?;
                     mage.buffs.equipment_book(
                         pvf,
                         r,
@@ -1496,8 +1375,8 @@ impl PlayerCharacter {
                 let s = self.equipment_skills.lookup(
                     pvf,
                     self.skill_environment.modifier.mode,
-                    1,
-                    30,
+                    job::FIGHTER as u8,
+                    fighter::LIGHT_ENCHANT_WEAPON as u8,
                 )?;
                 super::fighter::nen_buff::Personal::Light {
                     power: GetLevelData(s, 0, 5, None) - 100,

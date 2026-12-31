@@ -1,4 +1,6 @@
 //! 原 CNSwordman 的职业机制组件；公共输入、物理、状态请求和命中消费者不放在此处。
+
+use crate::jobs::constants::swordman as skill_id;
 use crate::passive_object::kalla::{KALLA_GROUND, KALLA_AIR};
 use crate::global::object::GetState;
 pub mod defense;
@@ -62,7 +64,6 @@ pub struct SwordmanInputState {
 /// 名称由同版本 RTTI 确认；Rust 组合中的本组件只持有已接入的职业字段。
 #[derive(Clone, Debug)]
 pub struct CNSwordman {
-    jump_frames: JumpFrames,
     combo_accept_frames: super::basic::AttackCancelFrames,
     pub input_state: SwordmanInputState,
 }
@@ -102,10 +103,13 @@ impl Swordman {
 }
 
 impl CNSwordman {
+    /// 784232..7842ED 的初始起跳、下落和落地帧。
+    const JUMP_FRAMES: JumpFrames = JumpFrames { start: 1, fall: 8, landing: 15 };
+
     /// 7842ED..784426 的职业动作与声音字段交给公共装载入口。
-    pub(super) fn action_table(&self) -> super::basic::ActionTable {
+    pub(super) fn action_table() -> super::basic::ActionTable {
         super::basic::ActionTable {
-            jump: self.jump_frames(),
+            jump: Self::JUMP_FRAMES,
             combo: crate::jobs::basic::AttackCancelFrames(&[]),
             dash: 4,
             release: [100, -300],
@@ -128,11 +132,6 @@ impl CNSwordman {
     pub fn new() -> Self {
         Self {
             input_state: SwordmanInputState::default(),
-            jump_frames: JumpFrames {
-                start: 1,
-                fall: 8,
-                landing: 15,
-            },
             combo_accept_frames: super::basic::AttackCancelFrames(&[5, 4]),
         }
     }
@@ -184,21 +183,21 @@ impl CharacterJob for CNSwordman {
         let requested = requested && state.skill_input_allowed;
         state.set_common_cancel(requested, access)?;
         for (skill, passive) in [
-            (20, 10),
-            (22, 10),
-            (21, 10),
-            (8, 26),
-            (5, 28),
-            (1, 45),
+            (skill_id::NORMAL_WAVE, skill_id::CANCEL_WAVE),
+            (skill_id::FIRE_WAVE, skill_id::CANCEL_WAVE),
+            (skill_id::ICE_WAVE, skill_id::CANCEL_WAVE),
+            (skill_id::TRIPLE_SLASH, skill_id::CANCEL_TRIPLE_SLASH),
+            (skill_id::HARD_ATTACK, skill_id::CANCEL_HARD_ATTACK),
+            (skill_id::GUARD_SKILL, skill_id::CANCEL_GUARD),
             (upper_slash::SKILL, upper_slash::CANCEL),
-            (31, 54),
-            (58, 59),
-            (65, 66),
-            (68, 69),
-            (24, 70),
-            (2, 71),
-            (64, 78),
-            (77, 83),
+            (skill_id::GRAB_BLAST_BLOOD, skill_id::CANCEL_GRAB_BLAST_BLOOD),
+            (skill_id::VANE_SLASH, skill_id::CANCEL_VANE_SLASH),
+            (skill_id::HOP_SMASH, skill_id::CANCEL_HOP_SMASH),
+            (skill_id::CHARGE_CRASH, skill_id::CANCEL_CHARGE_CRASH),
+            (skill_id::BLOOD_BLAST, skill_id::CANCEL_BLOOD_BLAST),
+            (skill_id::REFLECT_GUARD, skill_id::CANCEL_REFLECT_GUARD),
+            (skill_id::GORE_CROSS, skill_id::CANCEL_GORE_CROSS),
+            (skill_id::MOONLIGHT_SLASH, skill_id::CANCEL_MOONLIGHT_SLASH),
         ] {
             let enabled = requested && access.skill_level(passive)? > 0;
             access.set_skill_enabled(skill, enabled)?;
@@ -218,27 +217,71 @@ impl CharacterJob for CNSwordman {
         match state.state {
             CharacterState::Standing | CharacterState::Running => {
                 for index in [
-                    1, 5, 8, 9, 20, 21, 22, 23, 24, 25, 30, 36, 38, 40, 18, 41, 44, upper_slash::SKILL, 31, 32, 50,
-                    52, 57, 58, 64, 65, 3, 67, 47, 68, 2, 72, 73, 74, 76, 75, 77, 79, 81, 82,
+                    skill_id::GUARD_SKILL,
+                    skill_id::HARD_ATTACK,
+                    skill_id::TRIPLE_SLASH,
+                    skill_id::MOMENTARY_SLASH,
+                    skill_id::NORMAL_WAVE,
+                    skill_id::ICE_WAVE,
+                    skill_id::FIRE_WAVE,
+                    skill_id::SACRIFICE,
+                    skill_id::BLOOD_BLAST,
+                    skill_id::KHAZAN,
+                    skill_id::DARK_MOON,
+                    skill_id::SAYA,
+                    skill_id::OVERDRIVE,
+                    skill_id::RECKLESS,
+                    skill_id::GHOST_STEP,
+                    skill_id::BREMEN,
+                    skill_id::TOMBSTONE_RAIN,
+                    upper_slash::SKILL,
+                    skill_id::GRAB_BLAST_BLOOD,
+                    skill_id::RELEASE_WAVE,
+                    skill_id::GRAND_WAVE,
+                    skill_id::DOT_AREA,
+                    skill_id::SHOCK_WAVE_AREA,
+                    skill_id::VANE_SLASH,
+                    skill_id::GORE_CROSS,
+                    skill_id::HOP_SMASH,
+                    skill_id::AUTO_GUARD,
+                    skill_id::WEAPON_COMBO,
+                    skill_id::WAVE_MARK,
+                    skill_id::CHARGE_CRASH,
+                    skill_id::REFLECT_GUARD,
+                    skill_id::RAPID_MOVE_SLASH,
+                    skill_id::ILLUSION_SLASH,
+                    skill_id::WAVE_SPIN_AREA,
+                    skill_id::FRENZY,
+                    skill_id::EPIDEMIC_RASA,
+                    skill_id::MOONLIGHT_SLASH,
+                    skill_id::BLOODY_RAVE,
+                    skill_id::OUTRAGE_BREAK,
+                    skill_id::KALLA,
                 ] {
                     access.set_skill_enabled(index, true)?;
                 }
                 if context.skill_62_ready {
-                    access.set_skill_enabled(62, true)?;
+                    access.set_skill_enabled(skill_id::STAND_ALONE_WAVE, true)?;
                 }
-                for index in [84, 85, 86, 87, 88] {
+                for index in [
+                    skill_id::KEIGA,
+                    skill_id::HELLBENTER,
+                    skill_id::HUNDRED_SWORD,
+                    skill_id::BLACHE,
+                    skill_id::WAVE_EYE,
+                ] {
                     access.set_skill_enabled(index, true)?;
                 }
             }
             CharacterState::Knockback if context.skill_62_ready => {
-                access.set_skill_enabled(62, true)?
+                access.set_skill_enabled(skill_id::STAND_ALONE_WAVE, true)?
             }
             CharacterState::Jump if state.jump_phase == JumpPhase::Airborne => {
-                access.set_skill_enabled(16, true)?;
+                access.set_skill_enabled(skill_id::ASHEN_FORK, true)?;
                 // 原此处读 +2044（已经攻击次数），并非 +204C（攻击次数上限）。
                 if state.jump_attack_count > 0 && state.jump_mode == JumpMode::Normal {
-                    let skip = if context.weapon_kind == SwordmanWeapon::Blunt && access.skill_level(27)? > 0 {
-                        access.skill_static_data(15, 2)? <= access.skill_level(15)?
+                    let skip = if context.weapon_kind == SwordmanWeapon::Blunt && access.skill_level(skill_id::WEAPON_MASTERY)? > 0 {
+                        access.skill_static_data(skill_id::BLUNT_MASTERY, 2)? <= access.skill_level(skill_id::BLUNT_MASTERY)?
                     } else {
                         false
                     };
@@ -250,49 +293,49 @@ impl CharacterJob for CNSwordman {
                     access.set_basic_enabled(BasicCommand::Attack, true)?;
                 }
                 if state.jump_mode != JumpMode::Normal {
-                    access.set_skill_enabled(49, true)?;
+                    access.set_skill_enabled(skill_id::BACKSTEP_CUTTER, true)?;
                 }
             }
             CharacterState::Casting
                 if state.casting_style == CastingStyle::Normal
-                    && state.casting_skill == 74
+                    && state.casting_skill == skill_id::WAVE_SPIN_AREA
                     && state.casting_phase == CastingPhase::Casting =>
             {
-                access.set_skill_enabled(74, true)?;
+                access.set_skill_enabled(skill_id::WAVE_SPIN_AREA, true)?;
                 access.set_basic_enabled(BasicCommand::Attack, true)?;
             }
             job if job.job::<SwordmanState>() == Some(SwordmanState::MomentarySlash)
                 && context.momentary_slash_phase == MomentarySlashPhase::InputWindow =>
             {
-                access.set_skill_enabled(9, true)?;
+                access.set_skill_enabled(skill_id::MOMENTARY_SLASH, true)?;
                 access.set_basic_enabled(BasicCommand::Attack, true)?;
             }
             job if job.job::<SwordmanState>() == Some(SwordmanState::StandAloneWave)
                 && context.stand_alone_wave_phase == StandAloneWavePhase::InputWindow =>
             {
-                access.set_skill_enabled(62, true)?;
+                access.set_skill_enabled(skill_id::STAND_ALONE_WAVE, true)?;
                 access.set_basic_enabled(BasicCommand::Attack, true)?;
             }
             job if job.job::<SwordmanState>() == Some(SwordmanState::ChargeCrash)
-                && access.skill_level(27)? > 0 =>
+                && access.skill_level(skill_id::WEAPON_MASTERY)? > 0 =>
             {
-                let first = access.skill_static_data(14, 2)? <= access.skill_level(14)?
+                let first = access.skill_static_data(skill_id::HEAVY_SWORD_MASTERY, 2)? <= access.skill_level(skill_id::HEAVY_SWORD_MASTERY)?
                     && context.weapon_kind == SwordmanWeapon::GreatSword;
                 let second = if first {
                     false
                 } else {
-                    access.skill_static_data(15, 1)? <= access.skill_level(15)?
+                    access.skill_static_data(skill_id::BLUNT_MASTERY, 1)? <= access.skill_level(skill_id::BLUNT_MASTERY)?
                         && context.weapon_kind == SwordmanWeapon::Blunt
                 };
                 if first || second {
-                    access.set_skill_enabled(68, true)?;
+                    access.set_skill_enabled(skill_id::CHARGE_CRASH, true)?;
                     access.set_basic_enabled(BasicCommand::Attack, true)?;
                 }
             }
             job if job.job::<SwordmanState>() == Some(SwordmanState::IllusionSlash)
                 && context.illusion_slash_phase == IllusionSlashPhase::InputWindow =>
             {
-                access.set_skill_enabled(73, true)?;
+                access.set_skill_enabled(skill_id::ILLUSION_SLASH, true)?;
                 access.set_basic_enabled(BasicCommand::Attack, true)?;
             }
             job if job.job::<SwordmanState>() == Some(SwordmanState::MoonlightSlash)
@@ -301,7 +344,7 @@ impl CharacterJob for CNSwordman {
                     MoonlightSlashPhase::FirstInputWindow | MoonlightSlashPhase::SecondInputWindow
                 ) =>
             {
-                access.set_skill_enabled(77, true)?;
+                access.set_skill_enabled(skill_id::MOONLIGHT_SLASH, true)?;
                 access.set_basic_enabled(BasicCommand::Attack, true)?;
             }
             _ => {}
@@ -310,7 +353,7 @@ impl CharacterJob for CNSwordman {
     }
     /// 原职业虚接口直接读取初始化的阶段帧编号。
     fn jump_frames(&self) -> JumpFrames {
-        self.jump_frames
+        Self::JUMP_FRAMES
     }
     /// 原调用者先检查 +698 的转换数，再通过 +69C 取得当前段输入窗口。
     fn combo_accept_frame(

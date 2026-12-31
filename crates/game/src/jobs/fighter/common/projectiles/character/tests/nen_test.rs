@@ -71,7 +71,7 @@ fn fighter_nen_attack_charge_original() -> Result<()> {
             &[[12, n("rank")], [78, n("charge")], [35, n("passive")]],
         )?;
         let amount = n("amount").min(100);
-        let (_, packet) = p.fighter.as_ref().unwrap().projectiles.charged_packet(
+        let (_, packet) = p.profession.fighter().unwrap().projectiles.charged_packet(
             &p.runtime,
             &mut p.skill_environment.modifier,
             [93, 0, 63],
@@ -217,7 +217,7 @@ fn fighter_nen_attack_peer_charge() -> Result<()> {
             };
             cast(player, &[0, 0, 12, 250, 500, 1, 4, 0])?;
         }
-        let f = &mut p.fighter.as_mut().unwrap().projectiles.nen;
+        let f = &mut p.profession.fighter_mut().unwrap().projectiles.nen;
         assert!(f.begin_charge(
             &mut p.runtime,
             &mut p.effects,
@@ -325,7 +325,7 @@ fn fighter_nen_attack_trigger() -> Result<()> {
         let key = keys.last().copied();
         tick(&mut p, 400, key)?;
         assert!(p.skill_hold(12).unwrap().active, "command {by_command}");
-        let nen = &mut p.fighter.as_mut().unwrap().projectiles.nen;
+        let nen = &mut p.profession.fighter_mut().unwrap().projectiles.nen;
         p.runtime.movement.pause_kind = PauseKind::Full;
         nen.advance_charge(&mut p.runtime, &mut p.effects, false)?;
         p.runtime.movement.pause_kind = PauseKind::None;
@@ -373,20 +373,17 @@ fn fighter_nen_attack_fields() -> Result<()> {
         p.objects.publish_creations(0, &mut msgs)?;
         assert_eq!(msgs.len(), 1);
         assert!(!q.receive_nen_object(&msgs[0].body, 1)?);
-        let (mut extra, data) = if id == 15 {
-            stationary_data::<0>(&msgs[0].body)?
-        } else {
-            stationary_data::<10>(&msgs[0].body)?
-        };
+        let (mut extra, data) = StationaryObjectPacket::decode_fixed_data(&msgs[0].body, [u16::MAX, 0])?;
+        assert_eq!(data.len(), if id == 15 { 0 } else { 10 });
         if id == 16 {
-            let mut corrupt = data.clone();
+            let mut corrupt = data.to_vec();
             corrupt[0] ^= 1;
             assert!(!q.receive_nen_object(&extra.message_with_additional_data(&corrupt).body, 0)?);
         }
         assert!(q.receive_nen_object(&msgs[0].body, 0)?);
         assert!(!q.receive_nen_object(&msgs[0].body, 0)?);
         extra.identity[1] += 1;
-        assert!(!q.receive_nen_object(&extra.message_with_additional_data(&data).body, 0)?);
+        assert!(!q.receive_nen_object(&extra.message_with_additional_data(data).body, 0)?);
         for player in [&mut p, &mut q] {
             let o = &player.objects.instances[0];
             assert_eq!(
@@ -469,20 +466,25 @@ fn fighter_nen_attack_release_order() -> Result<()> {
     Ok(())
 }
 
-/// 职业限定仅排除异职业同号动作。格斗家雷龙缺失所属实例时仍应拒绝退出。
+/// 格斗家主体随职业构造，雷龙在龙头生成前被打断也只能向原实例交还一次。
 #[test]
 fn phase10_dragon_exit_requires_owner() -> Result<()> {
     let a = archive()?;
     let mut player = nen(&a, false)?;
     player.runtime.action.state = CharacterState::for_job(FighterState::LightningDragon);
-    player.fighter = None;
-    let error = player.receive_state(&StateRequest {
+    let owner = std::ptr::from_ref(player.profession.fighter().unwrap());
+    let stand = StateRequest {
         state: CharacterState::Standing,
         arguments: vec![],
         priority: 1,
         sent: true,
-    }).unwrap_err();
-    assert_eq!(error.to_string(), "missing dragon owner");
+    };
+    player.receive_state(&stand)?;
+    player.receive_state(&stand)?;
+    assert!(std::ptr::eq(owner, player.profession.fighter().unwrap()));
+    assert_eq!(player.runtime.resources.outputs.iter().filter(|event| {
+        matches!(event, crate::character::runtime_resources::ActionOutput::StopSoundGroup(25))
+    }).count(), 1);
     Ok(())
 }
 
@@ -534,6 +536,15 @@ fn fighter_nen_attack_dragon() -> Result<()> {
     let messages = p.objects.take_messages();
     let turn = SetStatePacket::decode_body(&messages[0].body)?;
     assert_eq!(turn.arguments, [1]);
+    // 64F86F 的空参数不能成为转向，状态零仍由 4AA9E0 写入。
+    let mut empty = turn.clone();
+    empty.arguments.clear();
+    let before = q.objects.instances[0].getState();
+    assert!(!receive_object(&mut q, ObjectMessage::State(empty.clone()), 0)?);
+    assert_eq!(q.objects.instances[0].getState(), before);
+    empty.state = 0;
+    assert!(receive_object(&mut q, ObjectMessage::State(empty), 0)?);
+    assert_eq!(q.objects.instances[0].getState(), Some(0));
     let mut invalid = turn.clone();
     invalid.arguments = vec![10];
     assert!(!receive_object(&mut q, ObjectMessage::State(invalid), 0)?);

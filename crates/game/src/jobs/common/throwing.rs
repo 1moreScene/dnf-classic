@@ -1,4 +1,8 @@
 //! 物品投掷的准备、频道回执和物件加成。技能投掷与放置式物品沿用原来的准入条件。
+use crate::jobs::constants::job;
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::common::{CANCEL_THROW, THROW_MASTERY};
+
 use super::*;
 use crate::global::{
     attack::GetCurrentAttackBonusRate, object::GetCastSpeed, skill::GetAttackBonusRate,
@@ -43,18 +47,9 @@ pub(super) fn request_throw(r: &mut CharacterRuntime, cell: Cell, item: &ThrowIt
         stats.jump_attack_speed
     };
     let rate = speed.wrapping_mul(percent) / 100;
-    let args = vec![
-        0,
-        item.style,
-        cell.id as i32,
-        prepare,
-        release,
-        0,
-        0,
-        0,
-        rate,
-        rate,
-    ];
+    let args = crate::character::casting::Casting::item_arguments(
+        item.style, cell.id, prepare, release, rate,
+    );
     if rate <= 0
         || !AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Casting, args, 0, true)
     {
@@ -129,7 +124,7 @@ pub(super) fn receive_throw(
         }
         p.identity
     };
-    r.common_skills.throwing.mastery_target = (item.style != 0).then_some(target);
+    r.common_skills.throwing.mastery_target = (CastingStyle::from_native(item.style) != CastingStyle::Normal).then_some(target);
     r.common_skills.throwing.released_item = None;
     Ok(true)
 }
@@ -143,7 +138,7 @@ impl CharacterRuntime {
             CharacterState::Standing | CharacterState::Running
         ) || (GetState(&r.action) == CharacterState::NormalAttack
             && r.common_skills.cancel_requested
-            && GetSkillLevel(&r.skills, 171) > 0)
+            && GetSkillLevel(&r.skills, CANCEL_THROW) > 0)
     }
 }
 /// 4E238A..4E23F6 对本次生成的实例使用投掷精通，远端只核对等级列，不再扣费。
@@ -163,11 +158,11 @@ pub(super) fn throw_mastery(
     else {
         return Ok(None);
     };
-    let Some(skill) = GetSkill(&r.skills, 177).filter(|s| s.level > 0) else {
+    let Some(skill) = GetSkill(&r.skills, THROW_MASTERY).filter(|s| s.level > 0) else {
         return Ok(None);
     };
     if received.is_none()
-        && !usage.try_use_skill(177, Some(skill), SkillUseOptions::STANDARD, env)?
+        && !usage.try_use_skill(THROW_MASTERY, Some(skill), SkillUseOptions::STANDARD, env)?
     {
         return Ok(None);
     }
@@ -185,10 +180,10 @@ pub(super) fn throw_mastery(
 /// 784317、6DD00A、707E66、735D85、75D898 依次写 +2D40、+2D44、+2D48。
 pub(crate) fn throw_origin(job: i32) -> (i32, i32, usize) {
     match job {
-        1 => (65, 50, 1),
-        2 => (44, 65, 2),
-        5 => (60, 50, 2),
-        3 | 4 => (43, 60, 1),
+        job::FIGHTER => (65, 50, 1),
+        job::GUNNER => (44, 65, 2),
+        job::AT_GUNNER => (60, 50, 2),
+        job::MAGE | job::PRIEST => (43, 60, 1),
         _ => (44, 65, 1),
     }
 }
@@ -220,7 +215,7 @@ impl PlayerCharacter {
         if !throwing::request_throw(&mut self.runtime, cell, item) {
             return Ok(false);
         }
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.double_throw.prepare(&self.runtime, cell.id, item);
         }
         Ok(true)
@@ -228,7 +223,7 @@ impl PlayerCharacter {
 
     /// 频道拒绝首投后该次动作没有交付物品，清掉与本次确认关联的复投。
     fn reject_throw(&mut self, id: u32) {
-        if let Some(f) = &mut self.fighter {
+        if let Some(f) = self.profession.fighter_mut() {
             f.double_throw.reject(id);
         }
     }
@@ -258,17 +253,17 @@ impl PlayerCharacter {
 
     /// 6F65F1 仅格斗家样式一的物品允许重复，技能和放置式投掷不参与。
     pub fn double_throw_active(&self, item: &dnf_pvf::equipment::ThrowItem) -> bool {
-        self.fighter.as_ref().is_some_and(|f| f.double_throw.active(&self.runtime, item.style))
+        self.profession.fighter().is_some_and(|f| f.double_throw.active(&self.runtime, CastingStyle::from_native(item.style)))
     }
 
     /// 6E2E2F 清旧冷却，4E8D23 由下一次准备动作重启本机背包时钟。
     pub fn take_repeated_cooldown(&mut self) -> Option<u32> {
-        self.fighter.as_mut()?.double_throw.cooldown.take()
+        self.profession.fighter_mut()?.double_throw.cooldown.take()
     }
 
     /// 6E2D45..6E2E44 出手阶段结束时再次使用同一投掷物，下一次出手仍须通过频道库存检查。
     pub(in crate::jobs) fn repeat_throw(&mut self) {
-        let Some(f) = &mut self.fighter else { return };
+        let Some(f) = self.profession.fighter_mut() else { return };
         if let Some((id, item)) = f.double_throw.release(&self.runtime)
             && let Some((cell, _)) = self.skill_environment.inventory.throw_slot(id)
             && throwing::request_throw(&mut self.runtime, cell, &item)
@@ -289,7 +284,7 @@ impl PlayerCharacter {
         }) {
             let (_, _, threshold) = throw_origin(getJob(&self.skill_environment));
             if cast.phase == CastingPhase::Preparing
-                || (cast.item_style == 1
+                || (cast.item_style == CastingStyle::Throw
                     && GetCurrentAnimation(&r.resources.motions)
                         .and_then(|(_, a)| GetAnimationFrameIndex(a))
                         .is_none_or(|i| i < threshold))
@@ -303,7 +298,7 @@ impl PlayerCharacter {
                 && amount as usize > count && count < r.common_skills.throwing.throw_limit {
                 return Some(slot);
             }
-            if let Some(f) = &mut self.fighter {
+            if let Some(f) = self.profession.fighter_mut() {
                 f.double_throw.cancel();
             }
             AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
@@ -336,7 +331,7 @@ impl PlayerCharacter {
             .context("missing throw owner")?;
         let net = dnf_protocol::peer::passive_network(seat);
         let [index, level, ..] = item.values;
-        let (dx, dz, _) = if item.style == 0 {
+        let (dx, dz, _) = if CastingStyle::from_native(item.style) == CastingStyle::Normal {
             (0, 0, 0)
         } else {
             throw_origin(getJob(&self.skill_environment))
@@ -346,7 +341,7 @@ impl PlayerCharacter {
         let pos = [
             x + if right { dx } else { -dx },
             y,
-            z + if item.style == 2 { 0 } else { dz },
+            z + if CastingStyle::from_native(item.style) == CastingStyle::Set { 0 } else { dz },
         ];
         let spawn = ObjectSpawn {
             definition: ObjectDefinition::load(pvf, index.try_into()?)?.into(),
@@ -368,7 +363,7 @@ impl PlayerCharacter {
         };
         let identity = [net, id as u16];
         self.objects.published.insert(identity);
-        if item.style != 0 && let Some(p) = self.throw_mastery(identity, None)? {
+        if CastingStyle::from_native(item.style) != CastingStyle::Normal && let Some(p) = self.throw_mastery(identity, None)? {
             self.objects.queue_throw_mastery(p);
         }
         Ok(())

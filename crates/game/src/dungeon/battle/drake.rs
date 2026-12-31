@@ -1,4 +1,5 @@
 //! CNDrake (E411FC) 与 CNSacrificeOfDrake (E418EC)。共用攻击槽、附加动作、物件工厂和同步队列。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{
     GetAniFrameNumber, GetAnimationFrameIndex, GetFrameStartTime, IsEnd,
     SetAnimationCurrentTimeByFrame,
@@ -883,7 +884,7 @@ impl Monster {
             def.index as i32,
             now,
             a[1],
-            vec![crate::global::status::CreateChangeStatus(11, false, a[0] as f32)],
+            vec![crate::global::status::CreateChangeStatus(stat::MOVE_SPEED, false, a[0] as f32)],
         );
     }
 }

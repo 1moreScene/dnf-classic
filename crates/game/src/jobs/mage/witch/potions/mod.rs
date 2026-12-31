@@ -1,4 +1,7 @@
 //! 7409F1、740ECD、740EF7 的实验结果跟随初次施法通知。出手及后继读取同一档位。
+use crate::character::casting::args::{CAST, NORMAL, PREPARING};
+use crate::jobs::constants::mage::{self as skill_id, FRIENDLY_JACK_FROST, ACID_CLOUD_SKILL};
+
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
 use crate::{
@@ -32,12 +35,12 @@ pub(crate) fn prepare(r: &mut CharacterRuntime, modifier: &mut SkillModifierChai
     else {
         return Ok(());
     };
-    let &[0, 0, id, _, _, _, 4, 4] = q.arguments.as_slice() else {
+    let &[PREPARING, NORMAL, id, _, _, _, CAST, CAST] = q.arguments.as_slice() else {
         return Ok(());
     };
     let selected = match id {
-        43 if GetSkillLevel(&r.skills, 93) > 0 => 93,
-        99 | 101 => id,
+        skill_id::PROVOCATION_DOLL if GetSkillLevel(&r.skills, skill_id::IMPROVED_SHURURU) > 0 => skill_id::IMPROVED_SHURURU,
+        skill_id::ACID_CLOUD_SKILL | skill_id::LAVA_POTION => id,
         _ => return Ok(()),
     };
     let grade = super::experiment(r, selected, modifier)?;
@@ -84,7 +87,7 @@ impl Potions {
         r: &CharacterRuntime,
         effects: &mut PlayerEffects,
     ) -> Result<()> {
-        if self.explosions.is_empty() && GetSkillLevel(&r.skills, 93) > 0 {
+        if self.explosions.is_empty() && GetSkillLevel(&r.skills, skill_id::IMPROVED_SHURURU) > 0 {
             for index in [DOLL_SUCCESS, DOLL_GREAT_SUCCESS] {
                 self.explosions.insert(
                     index,
@@ -95,7 +98,7 @@ impl Potions {
                 );
             }
         }
-        for (id, dir) in [(99, "acidcloud"), (101, "lavapotion")] {
+        for (id, dir) in [(skill_id::ACID_CLOUD_SKILL, "acidcloud"), (skill_id::LAVA_POTION, "lavapotion")] {
             if GetSkillLevel(&r.skills, id) <= 0 {
                 continue;
             }
@@ -112,12 +115,12 @@ impl Potions {
                         format!("familiar/flash{kind}2"),
                     ]
                 };
-                if id == 101 && grade == 0 {
+                if id == skill_id::LAVA_POTION && grade == 0 {
                     layers.pop();
                 }
                 layers.push(format!("{dir}/{kind}_n"));
                 layers.push(format!("{dir}/{kind}_d"));
-                if id == 101 && grade != 1 {
+                if id == skill_id::LAVA_POTION && grade != 1 {
                     if grade == 2 {
                         layers.push(format!("{dir}/great_n+"));
                     }
@@ -147,7 +150,7 @@ impl Potions {
         let ready = cast.phase == CastingPhase::Preparing;
         if ready {
             self.reset();
-            if id == 43 && GetSkillLevel(&r.skills, 93) <= 0 {
+            if id == skill_id::PROVOCATION_DOLL && GetSkillLevel(&r.skills, skill_id::IMPROVED_SHURURU) <= 0 {
                 ensure!(args.len() == 8, "unexpected improved doll result");
                 return Ok(());
             }
@@ -159,7 +162,7 @@ impl Potions {
             );
             self.grade = Some((id, args[13] as u8));
         }
-        if id == 43 {
+        if id == skill_id::PROVOCATION_DOLL {
             return Ok(());
         }
         let range = self
@@ -167,19 +170,19 @@ impl Potions {
             .get(&(id, self.grade(id)?))
             .context("missing familiar layers")?
             .clone();
-        if ready == (id == 101) {
+        if ready == (id == skill_id::LAVA_POTION) {
             for i in range.clone() {
                 let e = &mut effects.animations[i];
                 let offset = match (id, e.layer) {
-                    (99, _) => [119, -240],
-                    (101, 1) => [35, -80],
-                    (101, 2) if self.grade(id)? != 0 => [40, -80],
+                    (skill_id::ACID_CLOUD_SKILL, _) => [119, -240],
+                    (skill_id::LAVA_POTION, 1) => [35, -80],
+                    (skill_id::LAVA_POTION, 2) if self.grade(id)? != 0 => [40, -80],
                     _ => [0; 2],
                 };
                 PlayerEffects::start(std::slice::from_mut(e), r, 1., 0, offset)?;
             }
             effects.animations[range.start].animation.set_flip_type(3);
-        } else if id == 101 {
+        } else if id == skill_id::LAVA_POTION {
             for e in &mut effects.animations[range] {
                 e.attached = false;
             }
@@ -189,10 +192,10 @@ impl Potions {
 
     /// 75103A 未学习改良人偶时使用普通档位三，不按角色的当前职业替代技能等级。
     pub(in crate::jobs::mage) fn doll_grade(&self, r: &CharacterRuntime) -> Result<u8> {
-        if GetSkillLevel(&r.skills, 93) <= 0 {
+        if GetSkillLevel(&r.skills, skill_id::IMPROVED_SHURURU) <= 0 {
             return Ok(3);
         }
-        self.grade(43)
+        self.grade(skill_id::PROVOCATION_DOLL)
     }
 
     /// 仅允许当前施法读取该次实验结果，防止一次准备被打断后跨技能污染。
@@ -213,8 +216,8 @@ impl Potions {
         let grade = self.grade(id)?;
         let s = &r.skills.skills[&id];
         let mut out = Vec::new();
-        if id == 99 {
-            let bonus = GetSkill(&r.skills, 87)
+        if id == skill_id::ACID_CLOUD_SKILL {
+            let bonus = GetSkill(&r.skills, FRIENDLY_JACK_FROST)
                 .filter(|f| f.level > 0)
                 .map_or(0, |f| GetLevelData(f, 4, f.level, Some(m)));
             for v in [
@@ -249,12 +252,12 @@ impl Potions {
         t: &Template,
     ) -> Result<()> {
         if cast.phase == CastingPhase::Preparing {
-            if cast.skill == 101 {
+            if cast.skill == skill_id::LAVA_POTION {
                 r.resources.play("THUNDERC_ATK_1");
             }
             return Ok(());
         }
-        if cast.skill == 99 {
+        if cast.skill == skill_id::ACID_CLOUD_SKILL {
             r.resources.play("WZ_ACID_CLOUD");
         } else {
             r.resources.play("WZ_LAVA_POTION");
@@ -265,8 +268,8 @@ impl Potions {
         }
         let right = GetDirection(&r.resources) == MovementDirection::Right;
         let mut pos = r.position();
-        if cast.skill == 99 {
-            let s = &r.skills.skills[&99];
+        if cast.skill == skill_id::ACID_CLOUD_SKILL {
+            let s = &r.skills.skills[&ACID_CLOUD_SKILL];
             for (i, v) in pos.iter_mut().enumerate() {
                 let offset = GetIntData(s, i as i32 + 7, Some(m));
                 *v = v.wrapping_add(if i == 0 && !right { -offset } else { offset });
@@ -299,7 +302,7 @@ impl PlayerCharacter {
 impl PlayerCharacter {
     /// 7D4710 把人偶命中位置交还原召唤者已装载的药瓶模板。
     pub(crate) fn explode_doll(&mut self, grade: u32, position: [i32; 3]) -> Result<()> {
-        let Some(mage) = &self.mage else {
+        let Some(mage) = self.profession.mage() else {
             return Ok(());
         };
         mage.spells.potions.explode_doll(
@@ -320,7 +323,7 @@ impl Potions {
         m: &mut SkillModifierChain,
         index: u16,
     ) -> Option<(i32, [u8; 2])> {
-        let s = GetSkill(&r.skills, 93).filter(|s| s.level > 0)?;
+        let s = GetSkill(&r.skills, skill_id::IMPROVED_SHURURU).filter(|s| s.level > 0)?;
         let damage = GetPower(s, i32::from(index == DOLL_GREAT_SUCCESS), Some(m));
         let scale = if index == DOLL_SUCCESS {
             150

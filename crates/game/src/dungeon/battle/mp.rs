@@ -1,4 +1,5 @@
 //! 怪物与召唤物的 MP 属性、活动对象时钟及 0D 通知。结算共用 4BEC30 和 4BF320。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::object::IsBoss;
 use super::{Doc, Monster, State};
 use crate::{combat::mp::MpEnvironment, numeric::truncate_i32};
@@ -143,7 +144,7 @@ impl Monster {
 
     /// 7A6DB0 读取属性上限，不套用领主及精英 HP 倍率。
     pub fn max_mp(&self) -> i32 {
-        self.equipment_value(48, self.data.mp.maximum).max(0)
+        self.equipment_value(stat::MP_MAX, self.data.mp.maximum).max(0)
     }
 
     /// 构造本次请求环境，保留独立对象的网络身份和出生时钟。
@@ -178,9 +179,9 @@ impl Monster {
     /// 5AEF26、5AFC58 在请求之前保存新累计值，失去控制期间的差额不能在接管后补扣。
     pub(super) fn advance_resources(&mut self, now: i32, controller: bool) -> Result<()> {
         // 装备光环可使零恢复的模板产生恢复量。
-        let mp_regeneration = self.equipment_value(29, self.data.mp.regeneration);
+        let mp_regeneration = self.equipment_value(stat::MP_REGEN, self.data.mp.regeneration);
         let hp_regeneration = self.equipment_value(
-            14, self.guard_regeneration().unwrap_or_else(||self.selected_regeneration.unwrap_or(self.data.hp_regeneration)),
+            stat::HP_REGEN, self.guard_regeneration().unwrap_or_else(||self.selected_regeneration.unwrap_or(self.data.hp_regeneration)),
         );
         // 5E39F0 的两项 0.15 先经 C5C294 截断为零，+208 另加 32。
         let hp_regeneration = hp_regeneration.wrapping_add(if self.native.battle_aura {32} else {0});

@@ -1,4 +1,8 @@
 //! 7407DD、74E29E、73ABBA。法师保留公共施法向量，额外蓄力复用原发动键及状态时钟。
+use crate::character::casting::args::{CASTING, FIXED, PREPARING};
+use crate::character::state::CastingStyle;
+use crate::jobs::constants::mage as skill_id;
+mod casting;
 use crate::global::animation::{GetFrameStartTime, ProcAnimation, Rewind};
 use crate::global::motion::SetZVelocity;
 use crate::global::object::{GetState, IsMyControlObject};
@@ -17,7 +21,7 @@ use crate::{
             CastingSkillValues, PlayerSkillControl, PlayerSkillInput, PlayerSkillValues,
         },
         skill_use::SkillUseOptions,
-        state::{CastingPhase, CharacterState, PauseKind},
+        state::{CastingPhase, CharacterState, JumpMode, JumpPhase, PauseKind},
     },
     jobs::player::{EffectAnimation, PlayerEffects},
     skill::SkillModifierChain,
@@ -31,19 +35,43 @@ use std::{
 
 /// FE8428 的已接入施法顺序，随后才是 DDBD48 召唤表。
 pub(super) const SPELLS: [i32; 25] = [
-    11, 15, 16, 17, 18, 26, 27, 28, 31, 43, 49, 50, 55, 56, 57, 58, 59, 74, 81, 41, 97, 100, 99, 101, 104,
+    skill_id::MAGIC_MISSILE,
+    skill_id::LAUNCH_JOL,
+    skill_id::LAUNCH_FROST_HEAD_SKILL,
+    skill_id::LAUNCH_FLUORESCENT,
+    skill_id::LAUNCH_BLACK_CAT_SKILL,
+    skill_id::VOID_SKILL,
+    skill_id::HALLOWEEN_BUSTER,
+    skill_id::DISPEL,
+    skill_id::SUN_BURST,
+    skill_id::PROVOCATION_DOLL,
+    skill_id::SACRIFICE_SPIRIT,
+    skill_id::TARGET_IT,
+    skill_id::THUNDER_STRIKE,
+    skill_id::WALL_OF_ICE,
+    skill_id::FLAME_STRIKE,
+    skill_id::BLACK_HOLE,
+    skill_id::ICE_FIELD,
+    skill_id::ELEMENTAL_SHOWER,
+    skill_id::SUMMON_MONSTER_RECKLESS,
+    skill_id::MP_REGEN_RATE_UP,
+    skill_id::CANDY_SKILL,
+    skill_id::ENHANCED_MAGIC_MISSILE,
+    skill_id::ACID_CLOUD_SKILL,
+    skill_id::LAVA_POTION,
+    skill_id::MEGA_DRILL,
 ];
 
 /// 73ABBA 所用的额外蓄力列。空中发动的 15 号技能不进入蓄力段。
 fn charge_column(skill: i32, air: bool) -> Option<i32> {
     match skill {
-        11 => Some(3),
-        15 | 18 if !air => Some(1),
-        16 => Some(5),
-        17 | 26 | 27 => Some(2),
-        31 => Some(0),
-        55 | 58 => Some(1),
-        59 => Some(3),
+        skill_id::MAGIC_MISSILE => Some(3),
+        skill_id::LAUNCH_JOL | skill_id::LAUNCH_BLACK_CAT_SKILL if !air => Some(1),
+        skill_id::LAUNCH_FROST_HEAD_SKILL => Some(5),
+        skill_id::LAUNCH_FLUORESCENT | skill_id::VOID_SKILL | skill_id::HALLOWEEN_BUSTER => Some(2),
+        skill_id::SUN_BURST => Some(0),
+        skill_id::THUNDER_STRIKE | skill_id::BLACK_HOLE => Some(1),
+        skill_id::ICE_FIELD => Some(3),
         _ => None,
     }
 }
@@ -51,10 +79,31 @@ fn charge_column(skill: i32, air: bool) -> Option<i32> {
 /// 740820..740F21 的职业施法动作。741758 召唤动作由 SKL 静态列 3 单独读取。
 pub(super) fn spell_motion(skill: i32) -> Result<usize> {
     Ok(match skill {
-        11 | 18 | 43 | 50 | 100 | 101 => 0,
-        15 | 26 | 27 | 57 | 58 | 59 | 104 => 1,
-        17 | 28 | 56 | 74 | 81 | 99 => 2,
-        16 | 31 | 41 | 49 | 55 | 97 => 3,
+        skill_id::MAGIC_MISSILE
+        | skill_id::LAUNCH_BLACK_CAT_SKILL
+        | skill_id::PROVOCATION_DOLL
+        | skill_id::TARGET_IT
+        | skill_id::ENHANCED_MAGIC_MISSILE
+        | skill_id::LAVA_POTION => 0,
+        skill_id::LAUNCH_JOL
+        | skill_id::VOID_SKILL
+        | skill_id::HALLOWEEN_BUSTER
+        | skill_id::FLAME_STRIKE
+        | skill_id::BLACK_HOLE
+        | skill_id::ICE_FIELD
+        | skill_id::MEGA_DRILL => 1,
+        skill_id::LAUNCH_FLUORESCENT
+        | skill_id::DISPEL
+        | skill_id::WALL_OF_ICE
+        | skill_id::ELEMENTAL_SHOWER
+        | skill_id::SUMMON_MONSTER_RECKLESS
+        | skill_id::ACID_CLOUD_SKILL => 2,
+        skill_id::LAUNCH_FROST_HEAD_SKILL
+        | skill_id::SUN_BURST
+        | skill_id::MP_REGEN_RATE_UP
+        | skill_id::SACRIFICE_SPIRIT
+        | skill_id::THUNDER_STRIKE
+        | skill_id::CANDY_SKILL => 3,
         _ => anyhow::bail!("unsupported mage casting skill"),
     })
 }
@@ -69,12 +118,13 @@ pub(super) fn spell_arguments(
 ) -> Result<Vec<i32>> {
     let motion = spell_motion(skill)? as i32;
     ensure!(
-        prepare >= 0 && (release >= 0 || (matches!(skill,74|104) && release == -1)) && charge >= 0,
+        prepare >= 0 && (release >= 0 || (matches!(skill, skill_id::ELEMENTAL_SHOWER
+            | skill_id::MEGA_DRILL) && release == -1)) && charge >= 0,
         "invalid mage casting time"
     );
     let mut args = Casting::arguments(skill, prepare, release, motion).to_vec();
-    if matches!(skill, 58 | 59 | 74 | 104) {
-        args[7] = 0;
+    if matches!(skill, skill_id::BLACK_HOLE | skill_id::ICE_FIELD | skill_id::ELEMENTAL_SHOWER | skill_id::MEGA_DRILL) {
+        args[7] = FIXED;
     }
     if charge > 0 || air {
         args.extend([1000, 1000, -1, charge]);
@@ -85,26 +135,43 @@ pub(super) fn spell_arguments(
     Ok(args)
 }
 
+/// 73ABBA 的蓄力时钟，和附层索引分开。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum ChargePhase {
+    Preparing = 0,
+    Charging = 1,
+    Full = 2,
+}
+
+/// 73ACA0 每个蓄力阶段使用相邻的两张附层。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(super) enum ChargeVisual {
+    Charging = 0,
+    Full = 1,
+}
+
 /// 73ABBA 的阶段门与请求值分开，两个席位运行相同的附层状态，只有控制端请求出手。
 pub(super) fn charge_frame(
-    phase: u8,
+    phase: ChargePhase,
     prepare: i32,
     limit: i32,
     elapsed: i32,
     controls: bool,
     held: bool,
     paused: bool,
-) -> (u8, Option<i32>, Option<u8>, Option<[u8; 4]>) {
+) -> (ChargePhase, Option<i32>, Option<ChargeVisual>, Option<[u8; 4]>) {
     let release =
         (controls && elapsed >= prepare && !held).then_some(elapsed.wrapping_sub(prepare));
-    let (next, visual) = if phase == 0 && elapsed >= prepare && !paused {
-        (1, Some(0))
-    } else if phase == 1 && elapsed >= prepare.wrapping_add(limit) && !paused {
-        (2, Some(1))
+    let (next, visual) = if phase == ChargePhase::Preparing && elapsed >= prepare && !paused {
+        (ChargePhase::Charging, Some(ChargeVisual::Charging))
+    } else if phase == ChargePhase::Charging && elapsed >= prepare.wrapping_add(limit) && !paused {
+        (ChargePhase::Full, Some(ChargeVisual::Full))
     } else {
         (phase, None)
     };
-    let color = if phase == 2 {
+    let color = if phase == ChargePhase::Full {
         ChargeTime::full_color(elapsed.wrapping_sub(prepare).wrapping_sub(limit))
             .ok()
             .flatten()
@@ -122,7 +189,7 @@ pub(super) struct Charge {
     pub skill: i32,
     prepare: i32,
     pub limit: i32,
-    phase: u8,
+    phase: ChargePhase,
     group: i32,
     pub(super) carried_ms: i32,
 }
@@ -170,8 +237,8 @@ impl Caster {
                 continue;
             };
             let names: &[&str] = match skill {
-                16 => &["launchfrosthead"],
-                18 => &["launchblackcatcast1", "launchblackcatcast2"],
+                skill_id::LAUNCH_FROST_HEAD_SKILL => &["launchfrosthead"],
+                skill_id::LAUNCH_BLACK_CAT_SKILL => &["launchblackcatcast1", "launchblackcatcast2"],
                 _ => &[],
             };
             if !names.is_empty() && !self.cast_layers.contains_key(&skill) {
@@ -256,7 +323,7 @@ impl Caster {
                     AddSetStatePacketActiveObject(
                         queue,
                         CharacterState::Casting,
-                        vec![1, elapsed],
+                        vec![CASTING, elapsed],
                         1,
                         true,
                     );
@@ -264,7 +331,7 @@ impl Caster {
                     && control.pause_kind != PauseKind::Full
                     && control.state == CharacterState::Casting
                     && elapsed >= charge.prepare
-                    && GetSkillLevel(input.skills, 38) > 0
+                    && GetSkillLevel(input.skills, skill_id::MOVE_ON_CAST) > 0
                     && r.input_directions
                         != [crate::character::movement::MovementDirection::Stopped; 2]
                 {
@@ -305,26 +372,26 @@ impl Caster {
             }
             let mut prepare = input.casting_time(skill)?;
             let release = match skill {
-                49 => input.static_skill_data(skill, 2)?,
-                31 => 10000,
-                74 | 104 => -1,
-                59 => input
+                skill_id::SACRIFICE_SPIRIT => input.static_skill_data(skill, 2)?,
+                skill_id::SUN_BURST => 10000,
+                skill_id::ELEMENTAL_SHOWER | skill_id::MEGA_DRILL => -1,
+                skill_id::ICE_FIELD => input
                     .static_skill_data(skill, 0)?
                     .wrapping_add(input.static_skill_data(skill, 2)?),
-                _ => input.static_skill_data(skill, if matches!(skill, 99..=101) { 6 } else { 0 })?,
+                _ => input.static_skill_data(skill, if matches!(skill, skill_id::ACID_CLOUD_SKILL..=skill_id::LAVA_POTION) { 6 } else { 0 })?,
             };
             let air = control.state == CharacterState::Jump;
             let charge = charge_column(skill, air)
                 .map(|column| input.static_skill_data(skill, column))
                 .transpose()?
                 .unwrap_or(0);
-            if skill == 15 && air {
-                prepare = prepare.wrapping_mul(input.static_skill_data(42, 2)?) / 100;
+            if skill == skill_id::LAUNCH_JOL && air {
+                prepare = prepare.wrapping_mul(input.static_skill_data(skill_id::LAUNCH_JOL_ON_JUMP, 2)?) / 100;
             }
             let mut args = spell_arguments(skill, prepare, release, charge, air)?;
             // 740E61..740EAE 只有达到亲和等级才允许选择队友，半径为静态列 2 的一半。
-            if skill == 41 && GetSkillLevel(input.skills, 86) >= input.static_skill_data(41, 1)? {
-                args.extend([1000, 1000, input.static_skill_data(41, 2)? / 2, 0]);
+            if skill == skill_id::MP_REGEN_RATE_UP && GetSkillLevel(input.skills, skill_id::FRIENDLY_FLUORESCENT) >= input.static_skill_data(skill_id::MP_REGEN_RATE_UP, 1)? {
+                args.extend([1000, 1000, input.static_skill_data(skill_id::MP_REGEN_RATE_UP, 2)? / 2, 0]);
             }
             AddSetStatePacketActiveObject(queue, CharacterState::Casting, args, 1, true);
             return Ok(true);
@@ -338,8 +405,8 @@ impl Caster {
         args: &[i32],
         modifier: &SkillModifierChain,
     ) -> Result<Casting> {
-        let cast = Casting::resolve_mage(r, args)?;
-        ensure!(cast.item_style == 0, "invalid mage cast identity");
+        let cast = casting::resolve(r, args)?;
+        ensure!(cast.item_style == CastingStyle::Normal, "invalid mage cast identity");
         if super::summoner::SKILLS.contains(&cast.skill) {
             super::summoner::validate_cast(r, cast, modifier)?;
         } else {
@@ -362,8 +429,8 @@ impl Caster {
         modifier: &mut SkillModifierChain,
         effects: &mut PlayerEffects,
     ) -> Result<(Casting, i32)> {
-        let preparing = request.arguments.len() >= 8 && request.arguments.first() == Some(&0);
-        let repeat = preparing && request.arguments.get(6) == Some(&0);
+        let preparing = request.arguments.len() >= 8 && request.arguments.first() == Some(&PREPARING);
+        let repeat = preparing && request.arguments.get(6) == Some(&FIXED);
         if preparing {
             self.air = request.arguments.get(12) == Some(&1);
         }
@@ -426,14 +493,14 @@ impl Caster {
             }
             if limit > 0 {
                 let prepare = cast.getThrowChargeTime();
-                for skill in [2, 19] {
-                    if skill == 2 && !r.common_skills.active(skill) {
+                for skill in [skill_id::MAGICAL_TEMPO_UP, skill_id::CAST_SPEED_UP] {
+                    if skill == skill_id::MAGICAL_TEMPO_UP && !r.common_skills.active(skill) {
                         continue;
                     }
                     if let Some(s) = GetSkill(&r.skills, skill).filter(|s| s.level > 0) {
                         let value = GetLevelData(
                             s,
-                            if skill == 2 { 3 } else { 1 },
+                            if skill == skill_id::MAGICAL_TEMPO_UP { 3 } else { 1 },
                             s.level,
                             Some(modifier),
                         );
@@ -452,14 +519,14 @@ impl Caster {
                     prepare,
                     limit,
                     carried_ms: 0,
-                    phase: 0,
+                    phase: ChargePhase::Preparing,
                     group: Self::group(cast.skill),
                 });
             }
         } else {
             // 74EDA8 跳到第 2 帧时间，保留出手阶段的附层直到角色离开此次施法。
-            if cast.skill == 16
-                && let Some(range) = self.cast_layers.get(&16)
+            if cast.skill == skill_id::LAUNCH_FROST_HEAD_SKILL
+                && let Some(range) = self.cast_layers.get(&skill_id::LAUNCH_FROST_HEAD_SKILL)
             {
                 // 4A724A 在正层绘制前推进定位后的 ANI，出手当帧已有图形。
                 let clock = &mut effects.animations[range.start].animation;
@@ -494,7 +561,7 @@ impl Caster {
             AddSetStatePacketActiveObject(
                 &mut r.queue,
                 CharacterState::Jump,
-                vec![2, 0, 0],
+                JumpPhase::Landing.arguments(JumpMode::Normal, 0),
                 0,
                 true,
             );
@@ -535,7 +602,7 @@ impl Caster {
         r: &mut CharacterRuntime,
         effects: &mut PlayerEffects,
         group: i32,
-        phase: u8,
+        phase: ChargeVisual,
         offset: [i32; 2],
     ) -> Result<()> {
         self.detach(effects);
@@ -544,7 +611,7 @@ impl Caster {
             .groups
             .get(&group)
             .context("missing mage charge effects")?;
-        let start = range.start + usize::from(phase) * 2;
+        let start = range.start + phase as usize * 2;
         for effect in &mut effects.animations[start..start + 2] {
             Rewind(&mut effect.animation, r.resources.now_ms)?;
             ProcAnimation(&mut effect.animation, r.resources.now_ms)?;
@@ -552,7 +619,7 @@ impl Caster {
             effect.offset = offset;
             effect.scale = 1.;
         }
-        if phase == 0 {
+        if phase == ChargeVisual::Charging {
             r.resources.outputs.push(
                 crate::character::runtime_resources::ActionOutput::StatusLoop(
                     "ENERGY_CHARGE".into(),
@@ -590,16 +657,16 @@ impl Caster {
 /// 72BF40、733460 的原十八组准备语音与最小间隔；72D920 在所有状态中继续交付延迟的出手语音。
 fn voice(skill: i32) -> Option<(&'static str, &'static str, i32)> {
     match skill {
-        11 => Some(("R_WZ_MAGIC_MISSILE_READY", "R_WZ_MAGIC_MISSILE", 500)),
-        15 => Some(("R_WZ_LANTERN_FIRE_READY", "R_WZ_LANTERN_FIRE", 500)),
-        16 => Some(("R_WZ_FROSTHEAD_READY", "R_WZ_FROSTHEAD", 450)),
-        17 => Some(("R_WZ_FLUORE_READY", "R_WZ_FLUORE", 400)),
-        18 => Some(("R_WZ_LAUNCH_PLUTO_READY", "R_WZ_LAUNCH_PLUTO", 0)),
-        26 => Some(("R_WZ_VOID_READY", "R_WZ_VOID", 500)),
-        31 => Some(("R_WZ_SUNBURST_READY", "R_WZ_SUNBURST", 400)),
-        58 => Some(("WZ_NIGHTH_01", "WZ_NIGHTH_02", 1200)),
-        59 => Some(("WZ_ARCTICF_011", "WZ_ARCTICF_012", 1000)),
-        27 => Some(("R_WZ_SHOOTING_STAR_READY", "R_WZ_SHOOTING_STAR", 700)),
+        skill_id::MAGIC_MISSILE => Some(("R_WZ_MAGIC_MISSILE_READY", "R_WZ_MAGIC_MISSILE", 500)),
+        skill_id::LAUNCH_JOL => Some(("R_WZ_LANTERN_FIRE_READY", "R_WZ_LANTERN_FIRE", 500)),
+        skill_id::LAUNCH_FROST_HEAD_SKILL => Some(("R_WZ_FROSTHEAD_READY", "R_WZ_FROSTHEAD", 450)),
+        skill_id::LAUNCH_FLUORESCENT => Some(("R_WZ_FLUORE_READY", "R_WZ_FLUORE", 400)),
+        skill_id::LAUNCH_BLACK_CAT_SKILL => Some(("R_WZ_LAUNCH_PLUTO_READY", "R_WZ_LAUNCH_PLUTO", 0)),
+        skill_id::VOID_SKILL => Some(("R_WZ_VOID_READY", "R_WZ_VOID", 500)),
+        skill_id::SUN_BURST => Some(("R_WZ_SUNBURST_READY", "R_WZ_SUNBURST", 400)),
+        skill_id::BLACK_HOLE => Some(("WZ_NIGHTH_01", "WZ_NIGHTH_02", 1200)),
+        skill_id::ICE_FIELD => Some(("WZ_ARCTICF_011", "WZ_ARCTICF_012", 1000)),
+        skill_id::HALLOWEEN_BUSTER => Some(("R_WZ_SHOOTING_STAR_READY", "R_WZ_SHOOTING_STAR", 700)),
         _ => None,
     }
 }

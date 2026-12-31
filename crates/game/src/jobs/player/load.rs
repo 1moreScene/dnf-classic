@@ -1,5 +1,6 @@
 //! 职业初装、属性与武器资源的装配顺序。
 use super::*;
+use crate::jobs::constants::common as skill_id;
 
 impl PlayerCharacter {
     /// 用全职业共用属性所有者读取 CHR 初始段；等级成长和装备追加不在此入口套算。
@@ -14,7 +15,7 @@ impl PlayerCharacter {
 
     /// 706660 在装备实例改变时更新射击表，和动作、技能的武器子类切换相互独立。
     pub fn install_weapon_data(&mut self, values: &[i32]) {
-        if let Some(gunner) = &mut self.gunner {
+        if let Some(gunner) = self.profession.gunner_mut() {
             gunner.install_equipment(values);
         }
     }
@@ -26,13 +27,15 @@ impl PlayerCharacter {
 
     /// 查询职业射击表，非枪手没有该表。
     pub fn gun_parameters(&self) -> Option<&[i32; 10]> {
-        self.gunner.as_ref().map(|g| g.columns())
+        self.profession.gunner().map(|g| g.columns())
     }
 
     /// 70ABB4 反击本体命中时才查技能，普通弹体沿用创建时的快照。
     pub(crate) fn sudden_death_contact(&mut self, index:Option<usize>, target:[u16;2], position:[i32;3],
         hp:i32, human:bool, seed:u32, contact:crate::collision::CollisionBox) -> Result<bool> {
-        let counter=self.gunner.as_ref().and_then(|g|g.counter_effect(&self.runtime,&self.skill_environment));
+        // 6795E0 读弹体快照或反击射击的被动数据，与主动觉醒的动作实例无关。
+        let Profession::Gunner(gunner) = &self.profession else { return Ok(false) };
+        let counter = gunner.counter_effect(&self.runtime, &self.skill_environment);
         crate::jobs::gunner::ranger_awakening::sudden_death_contact(&mut self.objects,index,&mut self.runtime,
             &mut self.skill_environment.modifier,counter,target,position,hp,human,seed,contact)
     }
@@ -46,7 +49,7 @@ impl PlayerCharacter {
         level: i8,
         grow_type: u8,
     ) -> Result<Self> {
-        Self::load_job(archive, 0, position, weapon_kind, now_ms, level, grow_type)
+        Self::load_job(archive, crate::jobs::constants::job::SWORDMAN as u8, position, weapon_kind, now_ms, level, grow_type)
     }
 
     /// 同一次武器子类选择同时更新声音、命中资料、技能消耗和冷却倍率。
@@ -108,19 +111,18 @@ impl PlayerCharacter {
             .context("invalid weapon sub type for job")?;
         let (path, document) = Document::for_job(archive, id)?;
         let skill_list = SkillDocuments::list_path(archive, id)?;
-        let mut profession = match weapon {
-            WeaponSubType::Swordman(kind) => {
-                Profession::Swordman(Box::new(Swordman::new(kind)))
-            }
-            WeaponSubType::Fighter(_) => Profession::Basic(BasicJob::Fighter),
-            WeaponSubType::Gunner(_) if id == BasicJob::AtGunner.native_code() => Profession::Basic(BasicJob::AtGunner),
-            WeaponSubType::Gunner(_) => Profession::Basic(BasicJob::Gunner),
-            WeaponSubType::Mage(_) => Profession::Basic(BasicJob::Mage),
-            WeaponSubType::Priest(_) => Profession::Basic(BasicJob::Priest),
+        // 装载期先确定 CHR 起手动作，完整主体在动作和附层安装后一次交给角色。
+        let basic = match weapon {
+            WeaponSubType::Swordman(_) => None,
+            WeaponSubType::Fighter(_) => Some(BasicJob::Fighter),
+            WeaponSubType::Gunner(_) if i32::from(id) == crate::jobs::constants::job::AT_GUNNER => Some(BasicJob::AtGunner),
+            WeaponSubType::Gunner(_) => Some(BasicJob::Gunner),
+            WeaponSubType::Mage(_) => Some(BasicJob::Mage),
+            WeaponSubType::Priest(_) => Some(BasicJob::Priest),
         };
-        let table = match &profession {
-            Profession::Swordman(s) => s.job.action_table(),
-            Profession::Basic(j) => j.table(),
+        let table = match basic {
+            Some(job) => job.table(),
+            None => crate::jobs::swordman::CNSwordman::action_table(),
         };
         let initial = document
             .initial
@@ -170,7 +172,7 @@ impl PlayerCharacter {
             // 所属职业初始化的普通攻击位移与冲刺减速帧。
             character_action: CharacterActionState {
                 // 4E563B 公共构造写入 +2D90=1，735DA3 的 CNMage 构造再清零。
-                running_loop_enabled: !matches!(profession, Profession::Basic(BasicJob::Mage)),
+                running_loop_enabled: basic != Some(BasicJob::Mage),
                 attack_release_motion: table.release,
                 attack_forward_motion: table.forward,
                 temporary_skill_levels: Vec::new(),
@@ -188,9 +190,9 @@ impl PlayerCharacter {
         runtime.resources.sounds = table.sounds;
         let weapon_multipliers = Self::install_weapon_tables(&mut runtime, &document, weapon_kind)?;
         runtime.refresh_base_attributes()?;
-        let launch_attack = match &profession {
-            Profession::Swordman(_) => Swordman::load_attack(&mut runtime, archive)?,
-            Profession::Basic(j) => j.load(&mut runtime, archive)?,
+        let launch_attack = match basic {
+            None => Swordman::load_attack(&mut runtime, archive)?,
+            Some(j) => j.load(&mut runtime, archive)?,
         };
         let key_indexes =
             dnf_pvf::skill::command_key_indexes(&archive.read("skill/rdarkeyindex.dat")?)?;
@@ -206,12 +208,15 @@ impl PlayerCharacter {
         for (index, path) in numbered_paths(&archive.read(&skill_list)?)? {
             let index = i32::try_from(index)?;
             // 初始职业只实例化已学习技能及公共允许表实际访问的技能，未学习声明由详情通知按需装载。
-            if matches!(profession, Profession::Basic(_))
+            if basic.is_some()
                 && !learned.contains_key(&index)
                 // 679B05 受援后的普通射击向当前枪手查询爆炎弹 S2。沿用零级实例以保留模式和技能等级上限。
-                && !(matches!(id, 2 | 5) && index == 1)
+                && !(basic.is_some_and(BasicJob::gunner) && index == crate::jobs::constants::gunner::FLAME_BULLET)
                 // 5BDE50 未掌握重甲或板甲也要读 SKL 的惩罚列，仍保留学习等级零。
-                && !matches!(index, 169 | 170 | 173 | 174 | 175 | 176 | 180 | 190)
+                && !matches!(index, skill_id::BACK_STEP | skill_id::CANCEL_BACK_STEP
+                    | skill_id::ARMOR_MASTERY_HEAVY | skill_id::ARMOR_MASTERY_PLATE
+                    | skill_id::JUMP_POWER_UP | skill_id::MAGICAL_ATTACK_UP
+                    | skill_id::SUPER_ARMOR_ON_CAST | skill_id::QUICK_STANDING)
             {
                 continue;
             }
@@ -274,52 +279,57 @@ impl PlayerCharacter {
             outputs: Vec::new(),
         };
         let mut effects = Vec::new();
-        let paths: &[&str] = match &profession {
-            Profession::Swordman(_) => Swordman::ATTACK_EFFECTS,
-            Profession::Basic(j) => j.launch().effects,
+        let paths = basic.map_or(Swordman::ATTACK_EFFECTS, |job| job.launch().effects);
+        // 先装起手和近战附层。格斗家随后追加近战层，枪手的职业附层不在近战范围内。
+        let mut load_layers = |melee: &[&str], gunner: Option<&crate::jobs::gunner::Melee>| -> Result<()> {
+            effects.reserve(paths.len() + melee.len());
+            for &path in paths {
+                effects.push(EffectAnimation::load(archive, path.to_owned(), 1, now_ms)?);
+            }
+            for (index, &path) in melee.iter().enumerate() {
+                let layer = gunner.map_or(1, |m| m.layer(index));
+                effects.push(EffectAnimation::load(archive, path.to_owned(), layer, now_ms)?);
+            }
+            Ok(())
         };
-        let mut mage = None;
         let mut smasher = None;
-        let mut gunner_melee = None;
-        let melee_paths = match &mut profession {
-            Profession::Swordman(s) => s.load_melee(archive, &mut runtime)?,
-            Profession::Basic(BasicJob::Fighter) => crate::jobs::fighter::Fighter::MELEE_EFFECTS,
-            Profession::Basic(job @ (BasicJob::Gunner | BasicJob::AtGunner)) => {
-                let female = *job == BasicJob::AtGunner;
-                gunner_melee = Some(crate::jobs::gunner::Melee::load(archive, &mut runtime, female)?);
-                crate::jobs::gunner::Melee::paths(female)
+        let mut gunner_actions = crate::jobs::gunner::Actions::default();
+        let female_gunner = basic == Some(BasicJob::AtGunner);
+        let mut gunner_melee_end = None;
+        let profession = match weapon {
+            WeaponSubType::Swordman(kind) => {
+                let mut swordman = Box::new(Swordman::new(kind));
+                load_layers(swordman.load_melee(archive, &mut runtime)?, None)?;
+                Profession::Swordman(swordman)
             }
-            Profession::Basic(BasicJob::Mage) => {
-                mage = Some(crate::jobs::mage::native::Mage::new(archive, &mut runtime)?);
-                crate::jobs::mage::missile::EFFECTS
+            WeaponSubType::Fighter(_) => {
+                use crate::jobs::fighter::Fighter;
+                load_layers(Fighter::MELEE_EFFECTS, None)?;
+                Profession::Fighter(Box::new(Fighter::load(archive, &mut runtime, &mut effects, paths.len())?))
             }
-            Profession::Basic(BasicJob::Priest) => {
-                smasher = Some(crate::jobs::priest::smasher::Smasher::load(
-                    archive,
-                    &mut runtime,
-                )?);
-                crate::jobs::priest::smasher::EFFECTS
+            WeaponSubType::Mage(_) => {
+                let mage = crate::jobs::mage::native::Mage::new(archive, &mut runtime)?;
+                load_layers(crate::jobs::mage::missile::EFFECTS, None)?;
+                Profession::Mage(Box::new(mage))
+            }
+            WeaponSubType::Priest(_) => {
+                smasher = Some(crate::jobs::priest::smasher::Smasher::load(archive, &mut runtime)?);
+                load_layers(crate::jobs::priest::smasher::EFFECTS, None)?;
+                Profession::Priest
+            }
+            WeaponSubType::Gunner(gun) => {
+                use crate::jobs::gunner::Melee;
+                let melee = Melee::load(archive, &mut runtime, female_gunner)?;
+                load_layers(Melee::paths(female_gunner), Some(&melee))?;
+                gunner_melee_end = Some(effects.len());
+                gunner_actions = crate::jobs::gunner::Actions::load(archive, &mut runtime, &mut effects, female_gunner)?;
+                let job = if female_gunner { BasicJob::AtGunner } else { BasicJob::Gunner };
+                let mut gunner = Box::new(Gunner::load(archive, job, gun)?);
+                gunner.melee = Some(melee);
+                if female_gunner { Profession::AtGunner(gunner) } else { Profession::Gunner(gunner) }
             }
         };
-        for &path in paths.iter().chain(melee_paths) {
-            let layer = if effects.len() < paths.len() {
-                1
-            } else {
-                gunner_melee.as_ref().map_or(1, |m| m.layer(effects.len() - paths.len()))
-            };
-            effects.push(EffectAnimation::load(archive, path.to_owned(), layer, now_ms)?);
-        }
-        let fighter=if matches!(profession,Profession::Basic(BasicJob::Fighter)) {
-            Some(crate::jobs::fighter::Fighter::load(archive,&mut runtime,&mut effects,paths.len())?)
-        } else {None};
-        let is_gunner = matches!(&profession, Profession::Basic(job) if job.gunner());
-        let female_gunner = matches!(profession, Profession::Basic(BasicJob::AtGunner));
-        let melee_end = effects.len();
-        let gunner_actions = if is_gunner {
-            crate::jobs::gunner::Actions::load(archive, &mut runtime, &mut effects, female_gunner)?
-        } else {
-            Default::default()
-        };
+        let melee_end = gunner_melee_end.unwrap_or(effects.len());
         let mut actor = Self {
             gunner_actions,
             held_impact: None,
@@ -327,22 +337,12 @@ impl PlayerCharacter {
             equipment_skills: Default::default(),
             skill_table: None,
             avatar_effect: Default::default(),
-            mage,
             priest_actions: crate::jobs::priest::Actions { smasher, ..Default::default() },
             awakening_recipient: None,
             objects: Default::default(),
             particles: Default::default(),
             launch_phase: LaunchPhase::Complete,
-            fighter,
             camera_return:None,
-            gunner: match (&profession, weapon) {
-                (Profession::Basic(job), WeaponSubType::Gunner(gun)) => {
-                    let mut gunner = Gunner::load(archive, *job, gun)?;
-                    gunner.melee = gunner_melee;
-                    Some(gunner)
-                }
-                _ => None,
-            },
             profession,
             skill_list,
             runtime,
@@ -399,12 +399,12 @@ impl PlayerCharacter {
             launch_attack,
             weapon,
         };
-        if is_gunner {
-            if let WeaponSubType::Gunner(kind) = weapon {actor.runtime.resources.gunner_weapon=Some(kind);}
+        if let WeaponSubType::Gunner(kind) = weapon {
+            actor.runtime.resources.gunner_weapon = Some(kind);
             crate::jobs::gunner::ranger::load(archive,&actor.runtime,&mut actor.effects,female_gunner)?;
             crate::jobs::gunner::ammo::load(archive, &mut actor.runtime, &mut actor.effects, female_gunner)?;
         }
-        if matches!(actor.profession, Profession::Basic(BasicJob::Priest)) {
+        if matches!(actor.profession, Profession::Priest) {
             actor.priest_actions.physical = Some(Box::new(crate::jobs::priest::physical::Physical::load(
                 archive, &mut actor.runtime, &mut actor.effects)?));
         }

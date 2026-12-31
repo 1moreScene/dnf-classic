@@ -1,4 +1,5 @@
 //! 原公共动作状态入口；物理、移动、攻击信息与动画接口分开，职业入口在公共入口前后接入。
+use crate::character::active_status::ActiveStatus;
 use crate::global::motion::{GetOppositeDirection, GetVelocity, SetZVelocity, SetZVelocityByHeight};
 use crate::global::object::GetState;
 use crate::global::state::{GetJumpDownStartFrame, GetJumpLandStartFrame, GetJumpUpStartFrame};
@@ -105,7 +106,7 @@ pub struct CommonActionState {
 }
 pub trait ActionEntryEnvironment: MovementEnvironment {
     /// 原 +434；公共入口读十六，离开受击状态另读三。
-    fn has_status(&mut self, status: i32) -> bool;
+    fn has_status(&mut self, status: ActiveStatus) -> bool;
     /// 原 +11C，离开静止时停止第一组声音。
     fn stop_sound_group(&mut self, group: i32);
     /// 原各主体 ANI 虚接口，编号为本动作表内编号，不是技能编号。
@@ -302,7 +303,7 @@ impl CommonActionState {
         if old_state == CharacterState::Damage && self.damage_recovery_effect_enabled {
             environment.notify_damage_recovery();
         }
-        self.current_attack_skill = -1;
+        self.current_attack_skill = crate::skill::NO_ATTACK_SKILL;
     }
     /// 完整执行所需公共动作的 4CA0D0 路径；其它状态必须由其各自已调查的入口处理。
     pub fn enter_action(
@@ -335,7 +336,7 @@ impl CommonActionState {
             ensure!(!request.arguments.is_empty(), "native attack index missing");
         }
         let old_state = GetState(self);
-        if environment.has_status(16)
+        if environment.has_status(ActiveStatus::Hold)
             && request.state == CharacterState::Jump
             && jump_arguments.is_some_and(|arguments| arguments.phase == JumpPhase::Preparing)
         {
@@ -600,7 +601,7 @@ impl CommonActionState {
                     }
                     _ => {}
                 }
-                self.current_attack_skill = -1;
+                self.current_attack_skill = crate::skill::NO_ATTACK_SKILL;
             }
             CharacterState::JumpAttack => {
                 environment.play_action_sound(ActionSound::JumpAttack);
@@ -612,7 +613,7 @@ impl CommonActionState {
                 environment.install_attack_info(attack)?;
                 movement.SetStaticSpeedInfo([1, 3], [1000, 1000], [1.0, 1.0], physics, environment)?;
                 self.jump_attack_count = self.jump_attack_count.wrapping_add(1);
-                self.current_attack_skill = -1;
+                self.current_attack_skill = crate::skill::NO_ATTACK_SKILL;
                 request.reset_state_timer = false;
             }
             CharacterState::NormalAttack => {
@@ -654,7 +655,7 @@ impl CommonActionState {
         if GetState(self) == CharacterState::Standing {
             environment.stop_sound_group(1);
         } else if GetState(self) == CharacterState::Damage {
-            environment.has_status(3);
+            environment.has_status(ActiveStatus::Stun);
         }
     }
     /// 原 4CBC26 后的状态写入、二十三槽事件及倒地标记，所有公共入口共用。

@@ -1,4 +1,5 @@
 //! 70F621…70F899 的直射弹与 67B020 的延时火焰爆炸分属不同的 15。
+use crate::jobs::constants::job;
 use crate::global::object::{GetDirection, IsMyControlObject, getJob};
 use crate::global::skill::{GetIntData, GetSkill};
 use crate::global::state::AddSetStatePacketActiveObject;
@@ -178,7 +179,7 @@ impl crate::jobs::player::PlayerCharacter {
     ) -> Result<bool> {
         if p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX
-            || !matches!(getJob(&self.skill_environment), 2 | 5)
+            || !job::is_gunner(getJob(&self.skill_environment))
         {
             return Ok(false);
         }

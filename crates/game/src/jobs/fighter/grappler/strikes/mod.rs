@@ -1,4 +1,5 @@
 //! 野蛮冲撞的两次状态 33 与折颈的状态 52。准备只扣一次消耗，接收者直接使用 05 内的时间。
+use crate::jobs::constants::fighter as skill_id;
 use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetCurrentAnimation, GetCurrentFrameIndex, GetFrameStartTime};
 use crate::global::attack::{SetCurrentAttackBonusRate, SetCustomDamageType};
@@ -34,8 +35,12 @@ use anyhow::{Context, Result};
 use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
-pub(in crate::jobs) const TACKLE: i32 = 54;
-pub(in crate::jobs) const NECK: i32 = 81;
+pub(in crate::jobs) use crate::jobs::constants::fighter::TACKLE;
+pub(in crate::jobs) use crate::jobs::constants::fighter::NECK;
+
+/// 铁山靠的准备段带技能号，出手段带蓄力时长。
+const TACKLE_READY: i32 = 0;
+const TACKLE_RELEASE: i32 = 1;
 
 pub(in crate::jobs) struct Strikes {
     layer: usize,
@@ -128,7 +133,7 @@ impl Strikes {
                 return Ok(AddSetStatePacketActiveObject(
                     queue,
                     c.state,
-                    vec![1, Self::elapsed(res)],
+                    vec![TACKLE_RELEASE, Self::elapsed(res)],
                     1,
                     true,
                 ));
@@ -158,7 +163,7 @@ impl Strikes {
                 queue,
                 TACKLE,
                 CharacterState::for_job(ShoulderTackle),
-                &[0, TACKLE],
+                &[TACKLE_READY, TACKLE],
             );
         }
         Ok(false)
@@ -196,8 +201,8 @@ impl Strikes {
         args: &[i32],
     ) -> bool {
         let id = match (state.job::<FighterState>(), args) {
-            (Some(ShoulderTackle), [0, TACKLE]) if !self.ready => TACKLE,
-            (Some(ShoulderTackle), [1, t])
+            (Some(ShoulderTackle), [TACKLE_READY, TACKLE]) if !self.ready => TACKLE,
+            (Some(ShoulderTackle), [TACKLE_RELEASE, t])
                 if self.ready && GetState(&r.action) == state && *t >= 0 =>
             {
                 TACKLE
@@ -218,7 +223,7 @@ impl Strikes {
     ) -> Result<()> {
         let neck = e.state.job::<FighterState>() == Some(PunchAfterReturn);
         let id = if neck { NECK } else { TACKLE };
-        let release = matches!(e.arguments.as_slice(), [1, _]);
+        let release = matches!(e.arguments.as_slice(), [TACKLE_RELEASE, _]);
         let speed = GetVelocity(&r.physics, 0).abs() as i32;
         basic::begin_extra(
             r,
@@ -303,7 +308,14 @@ impl Strikes {
         {
             return Ok(());
         }
-        for id in [9, 49, 18, 63, 87, 89] {
+        for id in [
+            skill_id::SUPLEX,
+            skill_id::THROW,
+            skill_id::SPIRE,
+            skill_id::TYPHOON,
+            skill_id::ELBOW,
+            skill_id::CYCLONE,
+        ] {
             if let Some(skill) = r.skills.skills.get_mut(&id) {
                 skill.setCommandEnable(true, &mut r.checker)?;
             }
@@ -481,14 +493,13 @@ impl PlayerCharacter {
     pub(crate) fn tackle_active(&self) -> bool {
         GetState(&self.runtime.action).job::<FighterState>() == Some(ShoulderTackle)
             && self
-                .fighter
-                .as_ref()
+                .profession.fighter()
                 .is_some_and(|f| f.grappler.elapsed.is_some())
     }
 
     /// 6E0900…6E09B6 以释放时长插值两列身体伤害。飞行中的 48028 不依赖施放者的后续动作。
     pub(crate) fn tackle_body(&mut self, id: [u16; 2]) -> Result<()> {
-        let Some(f) = &mut self.fighter else {
+        let Some(f) = self.profession.fighter_mut() else {
             return Ok(());
         };
         f.onAttack_ShoulderTackle(
@@ -498,7 +509,7 @@ impl PlayerCharacter {
 
     /// 命中消费者只向已装载的格斗家询问当前动作。
     pub(crate) fn neck_active(&self) -> bool {
-        self.fighter.as_ref().is_some_and(|f| f.grappler.neck_active(&self.runtime))
+        self.profession.fighter().is_some_and(|f| f.grappler.neck_active(&self.runtime))
     }
 
     /// 角色与怪物先按相应受体的条件过滤，再交付同一接触。
@@ -513,7 +524,7 @@ impl PlayerCharacter {
         facing: MovementDirection,
         damage: &mut crate::character::damage::DamageRuntime,
     ) -> Result<()> {
-        let Some(f) = &mut self.fighter else { return Ok(()) };
+        let Some(f) = self.profession.fighter_mut() else { return Ok(()) };
         f.grappler.onAttack_PunchAfterReturn(
             &self.runtime, &mut self.skill_environment.modifier, &mut self.objects,
             id, pos, height, kind, fixture, hurt, facing, damage,
@@ -522,7 +533,7 @@ impl PlayerCharacter {
 
     /// 客户端与回放仍由原角色接收十字节 1Ah，动作受理一次。
     pub fn receive_neck(&mut self, p: SkillEffectPacket<10>) -> bool {
-        self.fighter.as_ref().is_some_and(|f| f.grappler.onChangeSkillEffect_PunchAfterReturn(&self.runtime, p))
+        self.profession.fighter().is_some_and(|f| f.grappler.onChangeSkillEffect_PunchAfterReturn(&self.runtime, p))
     }
 }
 

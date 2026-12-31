@@ -32,10 +32,19 @@ use dnf_protocol::peer::{
 use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::{collections::BTreeSet, sync::Arc};
 
-pub(in crate::jobs) const NAPALM: i32 = 53;
+pub(in crate::jobs) use crate::jobs::constants::gunner::NAPALM;
 const BOMB: u16 = 22209;
 const PHOTON: u16 = 22258;
 type Packet = PassiveObjectPacket<ParticleMovement>;
+
+/// 附层独立于 05 发射参数，在第一次进入蓄力时启动循环音。
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ChargeEffect {
+    #[default]
+    Hidden,
+    Charging,
+    Full,
+}
 
 /// 对应 +3A48、+3A4C、+3A50。第一次松手和超时都只生成一次四字节通知。
 #[derive(Default)]
@@ -44,7 +53,7 @@ struct Charge {
     weapon_draw: i32,
     limit: i32,
     hold: i32,
-    phase: u8,
+    phase: ChargeEffect,
     input: Option<i32>,
     released: Option<i32>,
 }
@@ -158,17 +167,7 @@ impl Napalm {
             });
             if self.layer.is_none() {
                 for layer in &self.layers {
-                    fx.animations.push(EffectAnimation {
-                        variation: None,
-                        ground: false,
-                        alpha: None,
-                        layer: 1,
-                        path: layer.path.into(),
-                        animation: layer.start(r.resources.now_ms)?,
-                        attached: false,
-                        offset: [0; 2],
-                        scale: 1.,
-                    });
+                    fx.animations.push(EffectAnimation::detached(layer.path.into(), 1, layer.start(r.resources.now_ms)?));
                 }
                 self.layer = Some(start);
             }
@@ -281,7 +280,7 @@ impl Napalm {
 
     /// 71B503 与中途退出均撤掉蓄力动画和 17 组循环声。已发出的火焰独立留在场景。
     pub(super) fn leave(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
-        if self.state.take().is_some_and(|s| s.phase != 0) {
+        if self.state.take().is_some_and(|s| s.phase != ChargeEffect::Hidden) {
             self.charge_effect(r, fx, None, [0; 2])?;
         }
         self.expected = None;
@@ -312,7 +311,7 @@ impl Gunner {
                 queue,
                 NAPALM,
                 CharacterState::for_job(GunnerState::NormalAttackSkill),
-                &[1, NAPALM],
+                &[super::FINAL_SHOT, NAPALM],
             );
         }
         Ok(false)
@@ -396,9 +395,9 @@ impl Gunner {
                 let age = elapsed - state.draw;
                 if age >= 0 {
                     let full = age >= state.limit;
-                    let phase = 1 + u8::from(full);
+                    let phase = if full { ChargeEffect::Full } else { ChargeEffect::Charging };
                     if phase != state.phase {
-                        if state.phase == 0 {
+                        if state.phase == ChargeEffect::Hidden {
                             r.resources.play(if self.female { "FG_CANNONBALL_GET" } else { "GN_CANNONBALL_GET" });
                             r.resources.play("CANNONBALL_READY");
                         }
@@ -491,12 +490,12 @@ impl Gunner {
 impl PlayerCharacter {
     /// 对等层先发技能通知再发布 15h。
     pub(crate) fn take_napalm_release(&mut self) -> Option<SkillEffectPacket<4>> {
-        self.gunner.as_mut()?.napalm.as_mut()?.outgoing.take()
+        self.profession.gunner_mut()?.napalm.as_mut()?.outgoing.take()
     }
 
     /// 708E9F 的 DWORD 对当前射击只可登记一次，同批 15 到达前即可复用这个时刻。
     pub fn receive_napalm_release(&mut self, p: SkillEffectPacket<4>) -> Result<bool> {
-        let Some(g) = self.gunner.as_mut() else {
+        let Some(g) = self.profession.gunner_mut() else {
             return Ok(false);
         };
         g.receive_napalm_release(&self.runtime, &mut self.skill_environment.modifier, p)
@@ -509,7 +508,7 @@ impl PlayerCharacter {
 
     /// 944F0D 校验 22209 和 22258 的控制域、射击动作、PTL 和本级全部附加参数，动画未追上时按同批通知提前验收。
     pub fn receive_napalm(&mut self, p: Packet, seat: u8, now: i32) -> Result<bool> {
-        let Some(g) = self.gunner.as_mut() else {
+        let Some(g) = self.profession.gunner_mut() else {
             return Ok(false);
         };
         g.receive_napalm(

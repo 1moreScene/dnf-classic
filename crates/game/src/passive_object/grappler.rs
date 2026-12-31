@@ -163,6 +163,10 @@ pub(super) struct Storm {
 impl PassiveObject {
     pub(crate) const TYPHOON_SUB: u32 = 21017;
     pub(crate) const TYPHOON_TARGET: u8 = 2;
+    /// 末日风暴目标通知的附加区字节数，包括两个身份字段和一个目标类别。
+    pub(crate) const TYPHOON_TARGET_SIZE: usize = size_of::<[u16; 2]>() + size_of::<u8>();
+    /// 末日风暴子物件进入终结阶段的状态号。
+    const TYPHOON_FINISH: u8 = 4;
 
     /// 6F17DE…6F1921 先登记首个目标。固定物与不可抓取受体只承受攻击。
     pub(crate) fn bind_typhoon(
@@ -328,7 +332,7 @@ impl PassiveObject {
     }
 
     /// 6588A0 登记首个目标之后才开放追加，同一网络身份的重复包不重置轨迹。
-    pub fn receive_typhoon(&mut self, p: dnf_protocol::peer::SkillEffectPacket<5>) -> bool {
+    pub fn receive_typhoon(&mut self, p: dnf_protocol::peer::SkillEffectPacket<{ Self::TYPHOON_TARGET_SIZE }>) -> bool {
         if !self.remote || self.dead || self.network_identity() != Some(p.identity) || p.skill != Self::TYPHOON_TARGET
         {
             return false;
@@ -444,13 +448,12 @@ impl PassiveObject {
     }
 
     /// 6E7590 的控制权判断后仅有物件状态四可以提交终结攻击，拒绝重复和缺失字段。
-    pub(crate) fn accepts_typhoon_finish(&self, state: u8, args: &[i32]) -> bool {
-        self.remote
-            && !self.dead
-            && self.definition.index == Self::TYPHOON_SUB
-            && state == 4
-            && matches!(args,&[a,b,r] if a>=0 && b>=0 && r>0)
-            && self.additional.typhoon.as_ref().is_some_and(|s| !s.finish)
+    pub(crate) fn accepts_typhoon_finish(&self, state: u8, args: &[i32]) -> Option<bool> {
+        (self.definition.index == Self::TYPHOON_SUB && state == Self::TYPHOON_FINISH).then(|| {
+            self.remote && !self.dead
+                && matches!(args,&[a,b,r] if a>=0 && b>=0 && r>0)
+                && self.additional.typhoon.as_ref().is_some_and(|s| !s.finish)
+        })
     }
 
     /// 结束动作有独立寿命，此时角色离开状态 39 不再回收它。
@@ -481,7 +484,7 @@ impl PassiveObject {
             let p = dnf_protocol::peer::SetStatePacket {
                 network_id,
                 object_id,
-                state: 4,
+                state: Self::TYPHOON_FINISH,
                 arguments: vec![damage[0], damage[1], size],
             };
             self.messages

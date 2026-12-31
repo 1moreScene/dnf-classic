@@ -1,4 +1,5 @@
 //! 5D02C0 至 5D0750 的增伤、牵引和结束拘束分别计时。每次投网只共享来源动作时钟。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime};
 use crate::global::motion::{GetUniformVelocity, IsMovablePosCollisionObject};
 use crate::global::object::GetState;
@@ -150,7 +151,7 @@ impl Target {
     }
     /// 6FC440 安装 34 号百分比变化，不回写角色装备或怪物模板。
     pub(super) fn attach_sting(&mut self, change: i32, duration: i32, now: i32) {
-        let row = crate::global::status::CreateChangeStatus(34, true, change as f32);
+        let row = crate::global::status::CreateChangeStatus(stat::HIT_RECOVERY, true, change as f32);
         self.sting.push((row, now.wrapping_add(duration)));
     }
     /// 6E1290 经 DCFEFC 的 +50 调 5B5FC0。每针独立，来源是攻击者，不借受体的技能名。

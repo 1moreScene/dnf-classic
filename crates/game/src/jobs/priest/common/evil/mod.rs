@@ -7,7 +7,7 @@ use crate::{
         basic,
         player::{EffectAnimation, PlayerEffects},
     },
-    passive_object::{EffectClip, ObjectDefinition, ObjectWorld},
+    passive_object::{ObjectDefinition, ObjectWorld},
     skill::SkillModifierChain,
 };
 use anyhow::{Context, Result, ensure};
@@ -15,8 +15,8 @@ use dnf_protocol::peer::StationaryObjectPacket;
 use dnf_pvf::Archive;
 use std::sync::Arc;
 
-const HAND: i32 = 64;
-const AREA: i32 = 99;
+use crate::jobs::constants::priest::HAND;
+use crate::jobs::constants::priest::AREA;
 pub(super) const GRASP: u16 = 24003;
 pub(super) const RISING: u16 = 24032;
 
@@ -69,19 +69,9 @@ pub(in crate::jobs) fn load(
                 true,
             ),
         ] {
-            let mut animation = EffectClip::load(a, path)?.start(r.resources.now_ms)?;
-            animation.detach_on_finish = blast;
-            effects.animations.push(EffectAnimation {
-                variation: None,
-                ground: false,
-                alpha: None,
-                layer,
-                path: path.to_owned(),
-                animation,
-                attached: false,
-                offset: [0; 2],
-                scale: 1.,
-            });
+            let mut effect = EffectAnimation::cached(a, path, layer, r.resources.now_ms)?;
+            effect.animation.detach_on_finish = blast;
+            effects.animations.push(effect);
         }
         cache.hand = Some((definition, start));
     }

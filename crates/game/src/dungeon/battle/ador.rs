@@ -1,4 +1,5 @@
 //! CNAdor2 的 827B80→827690、825060 与 824510；来源 EQU 由公共临时装备列表处理。
+use dnf_pvf::equipment::change_status as stat;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::IsBoss;
 use super::*;
@@ -236,7 +237,7 @@ impl Monster {
                     }
                 }
                 self.set_native_ai_destination(self.ador.goal, now)?;
-                self.multiply_native_attribute(11, 3.);
+                self.multiply_native_attribute(stat::MOVE_SPEED, 3.);
             }
             0x0e => self.ador.explode = true,
             _ => {}
@@ -392,7 +393,7 @@ impl Monster {
             if crate::numeric::truncate_i32(f64::from(square as f32).sqrt()) < 100 {
                 self.notification_events.schedule(now, 400, 0x0e);
                 self.ador.fury = 2;
-                self.set_native_attribute_multiplier(11, 0.);
+                self.set_native_attribute_multiplier(stat::MOVE_SPEED, 0.);
                 self.walking_velocity = [0.; 2];
             }
             if self.native_ai_mode.mode != 25 {

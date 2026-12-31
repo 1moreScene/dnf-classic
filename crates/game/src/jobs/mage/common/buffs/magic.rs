@@ -1,4 +1,7 @@
 //! 750877、751FF8。目标施法的恢复队列和范围施法的双标识表。
+use dnf_pvf::equipment::change_status as stat;
+use crate::jobs::constants::mage::{self as skill_id, MP_REGEN_RATE_UP};
+
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData};
 use super::*;
@@ -23,16 +26,26 @@ pub(crate) struct Dispel {
 }
 
 impl Dispel {
+    /// 驱散魔法对角色施加减速时登记的附加状态类别。
+    const SLOW_CATEGORY: i32 = 0x0d;
+
+    /// 7398C7 对角色附加同一组减速，怪物仍走怪物自身的属性附加表。
+    pub(crate) fn slow_character(&self, r: &mut CharacterRuntime, now: i32) {
+        r.common_skills.foreign_changes(Self::SLOW_CATEGORY, skill_id::DISPEL, now, self.duration, self.slow.clone());
+    }
+
     /// 7398C7..739979 三项速度共同计时，每个目标独立拥有解除上限。
     fn new(targets: Vec<[u16; 2]>, r: &CharacterRuntime, m: &mut SkillModifierChain) -> Self {
-        let s = &r.skills.skills[&28];
+        let s = &r.skills.skills[&skill_id::DISPEL];
         let mut value = |i| GetLevelData(s, i, s.level, Some(m));
         Self {
             targets,
             limit: value(1),
             boost: [2, 3, 4].map(&mut value),
-            slow: (5..=7)
-                .map(|i| crate::global::status::CreateChangeStatus(i + 5, false, -value(i) as f32))
+            slow: [stat::ATTACK_SPEED, stat::MOVE_SPEED, stat::CAST_SPEED]
+                .into_iter()
+                .zip(5..=7)
+                .map(|(kind, i)| crate::global::status::CreateChangeStatus(kind, false, -value(i) as f32))
                 .collect(),
             duration: value(8),
         }
@@ -45,14 +58,14 @@ impl Dispel {
         let count = count.min(self.limit);
         let changes = (0..2)
             .map(|i| crate::global::status::CreateChangeStatus(
-                i as i32,
+                [stat::STRENGTH, stat::INTELLIGENCE][i],
                 false,
                 self.boost[i].wrapping_mul(count) as f32,
             ))
             .collect();
         // 739AC5 每次成功都新建附加，739BCA 的类别为 0，FD63D8[0] 不限制份数。
         r.common_skills
-            .append_projection(28, r.resources.now_ms, self.boost[2], changes)
+            .append_projection(skill_id::DISPEL, r.resources.now_ms, self.boost[2], changes)
             .register_skill(0);
     }
 }
@@ -97,10 +110,10 @@ impl Buffs {
                 .iter()
                 .find(|(id, _)| i32::from(id[1]) == *object)
                 .context("missing book target")?;
-            let s = &r.skills.skills[&41];
+            let s = &r.skills.skills[&MP_REGEN_RATE_UP];
             let need = GetIntData(s, 1, Some(m));
             ensure!(
-                r.skills.skills.get(&86).is_some_and(|v| v.level >= need)
+                r.skills.skills.get(&skill_id::FRIENDLY_FLUORESCENT).is_some_and(|v| v.level >= need)
                     && crate::global::motion::GetDistanceObject(r.position(), *pos, false) < crate::global::skill::GetIntData(s, 2, Some(m)) / 2,
                 "invalid book target"
             );
@@ -108,14 +121,14 @@ impl Buffs {
         } else {
             r.network_identity
         };
-        let s = &r.skills.skills[&41];
+        let s = &r.skills.skills[&MP_REGEN_RATE_UP];
         let values = [0, 1, 2, 3].map(|i| GetLevelData(s, i, s.level, Some(m)));
         self.book_values(r, target, values)
     }
     /// 75209D 后半段统一挂接智力、恢复和图标。
     fn book_values(&self,r:&mut CharacterRuntime,target:Option<[u16;2]>,[time,mp,duration,intelligence]:[i32;4])->Result<()> {
         let now=r.resources.now_ms;
-        let changes = vec![crate::global::status::CreateChangeStatus(1, false, intelligence as f32)];
+        let changes = vec![crate::global::status::CreateChangeStatus(stat::INTELLIGENCE, false, intelligence as f32)];
         let restore = Restore::new(false, false, mp, 0, time, now);
         let clips = self.book_clips.as_ref().context("missing book layers")?;
         let layer = |clip: &EffectClip| -> Result<_> {
@@ -136,14 +149,14 @@ impl Buffs {
             layers: None,
         });
         r.common_skills
-            .personal_changes(0xb1, 41, now, duration, changes.clone(), true)
+            .personal_changes(0xb1, skill_id::MP_REGEN_RATE_UP, now, duration, changes.clone(), true)
             .dispellable = false;
         if let Some(target) = target.filter(|id| Some(*id) != r.network_identity) {
             r.common_skills.party_effect = Some(PartyEffect {
                 priest: None,
                 nen: None,
                 target,
-                skill: 41,
+                skill: skill_id::MP_REGEN_RATE_UP,
                 changes,
                 duration,
                 restore: Some(restore),
@@ -170,9 +183,9 @@ impl Buffs {
     ) -> Result<()> {
         let now = r.resources.now_ms;
         match (cast.skill, cast.phase) {
-            (97, CastingPhase::Preparing) => {}
-            (97, CastingPhase::Casting) => self.candy.begin(r, m, fx)?,
-            (41, CastingPhase::Preparing) => {
+            (skill_id::CANDY_SKILL, CastingPhase::Preparing) => {}
+            (skill_id::CANDY_SKILL, CastingPhase::Casting) => self.candy.begin(r, m, fx)?,
+            (skill_id::MP_REGEN_RATE_UP, CastingPhase::Preparing) => {
                 r.resources
                     .play(if r.common_skills.substitute_hp.is_some() {
                         "WZ_TEANA_ANCIENT_LIBRARY"
@@ -180,15 +193,15 @@ impl Buffs {
                         "WZ_ANCIENT_LIBRARY"
                     })
             }
-            (41, CastingPhase::Casting) => self.book(r, m, args)?,
-            (28, CastingPhase::Preparing) => {
+            (skill_id::MP_REGEN_RATE_UP, CastingPhase::Casting) => self.book(r, m, args)?,
+            (skill_id::DISPEL, CastingPhase::Preparing) => {
                 self.play(fx, "disenchantcast1", [0; 2], now)?;
                 r.resources.play("WZ_DISENCHANT");
                 r.resources.play("DISENCHANT");
             }
-            (28, CastingPhase::Casting) => {
+            (skill_id::DISPEL, CastingPhase::Casting) => {
                 self.hide(fx, "disenchantcast1");
-                let s = &r.skills.skills[&28];
+                let s = &r.skills.skills[&skill_id::DISPEL];
                 let diameter = GetLevelData(s, 0, s.level, Some(m));
                 let (cast, areas) = self
                     .dispel_clips
@@ -241,25 +254,13 @@ impl Buffs {
         {
             return Ok(false);
         }
-        let mut ids = std::collections::BTreeSet::new();
-        if p.targets
-            .iter()
-            .any(|&id| id == p.identity || !ids.insert(id))
-        {
+        let Some(recipients) = world.area_recipients(&p) else {
             return Ok(false);
-        }
-        let team = world
-            .action_scene()
-            .iter()
-            .find(|x| x.network == Some(p.identity))
-            .and_then(|x| x.team);
-        for c in world.action_scene() {
-            if c.network.is_some_and(|id| ids.contains(&id))
-                && (matches!(c.kind, crate::action::Kind::Passive(_))
-                    || team.is_some() && c.team == team)
-            {
-                return Ok(false);
-            }
+        };
+        if p.targets.iter().any(|&id| {
+            id == p.identity || recipients.team.is_some() && recipients.get(id).is_some_and(|c| c.team == recipients.team)
+        }) {
+            return Ok(false);
         }
         self.awaiting = false;
         r.common_skills.dispel = Some(Dispel::new(p.targets, r, m));

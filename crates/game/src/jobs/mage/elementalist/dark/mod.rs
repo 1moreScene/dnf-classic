@@ -1,4 +1,6 @@
 //! 74F1F2、750579、750C5E 的施法与 15h 接收。创建和判定共用职业资源及物件工厂。
+use crate::jobs::constants::mage::{self as skill_id, VOID_SKILL};
+
 use crate::global::animation::{GetAniFrameNumber, ProcAnimation, Rewind};
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -68,12 +70,12 @@ fn void_data(
     fraction: i32,
     m: &mut SkillModifierChain,
 ) -> (i32, i32, [u8; 4]) {
-    let s = &r.skills.skills[&26];
+    let s = &r.skills.skills[&VOID_SKILL];
     let life = at(values(s, 2, m), fraction).wrapping_add(300);
     let mut data = [0; 4];
     data[..2].copy_from_slice(&(GetIntData(s, 1, Some(m)) as u16).to_le_bytes());
     data[2..].copy_from_slice(&(at(values(s, 4, m), fraction) as u16).to_le_bytes());
-    (damage(r, 26, 0, fraction, m), life, data)
+    (damage(r, skill_id::VOID_SKILL, 0, fraction, m), life, data)
 }
 
 /// 7505D0..7507B7。出手时长及范围参数为 WORD，持续时间为 DWORD，爆炸加成为有符号 WORD。
@@ -83,7 +85,7 @@ fn black_hole_data(
     fraction: i32,
     m: &mut SkillModifierChain,
 ) -> (i32, [u8; 18]) {
-    let s = &r.skills.skills[&58];
+    let s = &r.skills.skills[&skill_id::BLACK_HOLE];
     let mut data = [0; 18];
     let fields = [
         release,
@@ -97,8 +99,8 @@ fn black_hole_data(
         slot.copy_from_slice(&(value as u16).to_le_bytes());
     }
     data[12..16].copy_from_slice(&at(values(s, 4, m), fraction).to_le_bytes());
-    data[16..].copy_from_slice(&(damage(r, 58, 8, fraction, m) as i16).to_le_bytes());
-    (damage(r, 58, 6, fraction, m), data)
+    data[16..].copy_from_slice(&(damage(r, skill_id::BLACK_HOLE, 8, fraction, m) as i16).to_le_bytes());
+    (damage(r, skill_id::BLACK_HOLE, 6, fraction, m), data)
 }
 
 /// 15h 没有重复发送蓄力值。先从寿命定位候选区间，再验同一蓄力的全部字段。
@@ -135,11 +137,11 @@ impl Dark {
         r: &CharacterRuntime,
         effects: &mut PlayerEffects,
     ) -> Result<()> {
-        for (id, index) in [(26, VOID), (31, SUN_BURST), (58, BLACK_HOLE)] {
+        for (id, index) in [(skill_id::VOID_SKILL, VOID), (skill_id::SUN_BURST, SUN_BURST), (skill_id::BLACK_HOLE, BLACK_HOLE)] {
             if GetSkillLevel(&r.skills, id) <= 0 {
                 continue;
             }
-            let particle = (id == 26)
+            let particle = (id == skill_id::VOID_SKILL)
                 .then(|| moving::load_motion(a, "character/mage/particle/void.ptl"))
                 .transpose()?;
             self.spells.insert(
@@ -149,11 +151,11 @@ impl Dark {
                     particle,
                 },
             );
-            if id == 58 {
+            if id == skill_id::BLACK_HOLE {
                 let sd = dnf_pvf::sd::Document::parse(&a.read("data/skill/mage.sd")?)?;
                 self.offsets = [sd.int("bh x offset")?, sd.int("bh z offset")?];
             }
-            if id == 31 && self.floor.is_none() {
+            if id == skill_id::SUN_BURST && self.floor.is_none() {
                 self.floor = Some(EffectClip::load(
                     a,
                     "character/mage/effect/animation/sunburstfloor2.ani",
@@ -234,7 +236,7 @@ impl Dark {
         world: &mut ObjectWorld,
     ) -> Result<()> {
         if cast.phase == CastingPhase::Preparing {
-            if cast.skill == 31 {
+            if cast.skill == skill_id::SUN_BURST {
                 self.prepare_sunburst(r, effects)?;
             }
             return Ok(());
@@ -254,7 +256,7 @@ impl Dark {
         };
         ensure!((0..=1000).contains(&fraction), "invalid mage charge");
         match cast.skill {
-            26 if IsMyControlObject(r) => {
+            skill_id::VOID_SKILL if IsMyControlObject(r) => {
                 let (parameter, life, data) = void_data(r, fraction, modifier);
                 let mut doc = t.particle.as_deref().context("missing Void PTL")?.clone();
                 doc.life = Some(life);
@@ -269,14 +271,14 @@ impl Dark {
                 };
                 Spells::moving(t, r, world, doc.into(), p, modifier, false)?;
             }
-            31 => {
+            skill_id::SUN_BURST => {
                 if IsMyControlObject(r) {
                     let before = world.instances.len();
                     Spells::stationary(
                         t,
                         r,
                         world,
-                        r.skills.skills[&31].level,
+                        r.skills.skills[&skill_id::SUN_BURST].level,
                         position(0, r.height),
                         right.into(),
                         &(fraction as u16).to_le_bytes(),
@@ -314,7 +316,7 @@ impl Dark {
                 floor.ground = true;
                 world.effects.push(floor);
             }
-            58 if IsMyControlObject(r) => {
+            skill_id::BLACK_HOLE if IsMyControlObject(r) => {
                 let (parameter, data) = black_hole_data(r, cast.getThrowShootTime(), fraction, modifier);
                 Spells::stationary(
                     t,
@@ -346,7 +348,7 @@ impl Dark {
         };
         let active = GetState(&r.action) == CharacterState::Casting
             && r.casting
-                .is_some_and(|c| c.skill == 31 && c.phase == CastingPhase::Casting);
+                .is_some_and(|c| c.skill == skill_id::SUN_BURST && c.phase == CastingPhase::Casting);
         if let Some(o) = world
             .instances
             .iter_mut()
@@ -379,7 +381,7 @@ impl Dark {
         p: PassiveObjectPacket<ParticleMovement>,
         seat: u8,
     ) -> Result<bool> {
-        let Some(t) = self.spells.get(&26) else {
+        let Some(t) = self.spells.get(&skill_id::VOID_SKILL) else {
             return Ok(false);
         };
         if IsMyControlObject(r)
@@ -401,7 +403,7 @@ impl Dark {
         {
             return Ok(false);
         }
-        let Some(s) = GetSkill(&r.skills, 26).filter(|s| s.level > 0) else {
+        let Some(s) = GetSkill(&r.skills, VOID_SKILL).filter(|s| s.level > 0) else {
             return Ok(false);
         };
         if !matching_charge(values(s, 2, m), p.motion.life.wrapping_sub(300), |n| {
@@ -447,8 +449,8 @@ impl Dark {
             return Ok(false);
         }
         let id = match (p.index, N) {
-            (SUN_BURST, 2) => 31,
-            (BLACK_HOLE, 18) => 58,
+            (SUN_BURST, 2) => skill_id::SUN_BURST,
+            (BLACK_HOLE, 18) => skill_id::BLACK_HOLE,
             _ => return Ok(false),
         };
         let Some(t) = self.spells.get(&id) else {
@@ -457,7 +459,7 @@ impl Dark {
         let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
             return Ok(false);
         };
-        if id == 31 {
+        if id == skill_id::SUN_BURST {
             if p.parameter != s.level || u16::from_le_bytes(p.data[..].try_into()?) > 1000 {
                 return Ok(false);
             }
@@ -483,7 +485,7 @@ impl Dark {
             m,
             Some(p.identity),
         )?;
-        if id == 31 {
+        if id == skill_id::SUN_BURST {
             self.sunburst = world.instances.get(before).map(|o| o.id);
         }
         Ok(true)

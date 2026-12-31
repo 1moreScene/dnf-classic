@@ -174,10 +174,7 @@ impl Monster {
                 self.act_vertical = None;
                 self.position[2] = 0.;
                 if let Some(states) = &mut self.statuses {
-                    for kind in crate::character::active_status::ActiveStatus::ALL
-                        .into_iter()
-                        .take(18)
-                    {
+                    for kind in crate::character::active_status::ActiveStatus::ALL {
                         states.set_monster(kind, &Default::default(), Default::default(), now)?;
                     }
                 }

@@ -1,4 +1,6 @@
 //! 女神枪手的构造参数、职业状态与初始技能。
+use crate::jobs::constants::at_gunner as at_skill_id;
+use crate::jobs::constants::gunner as skill_id;
 #[path = "mechanic/g0/mod.rs"]
 pub(crate) mod at_mechanic;
 #[path = "mechanic/g_extension/mod.rs"]
@@ -55,20 +57,20 @@ fn enable(
     }
     if matches!(state.state, CharacterState::Standing | CharacterState::Running) {
         access.set_optional_skill_enabled(at_launcher::SKILL, true)?;
-        access.set_optional_skill_enabled(96, true)?;
+        access.set_optional_skill_enabled(at_skill_id::G0, true)?;
         access.set_optional_skill_enabled(at_spitfire::EMP, true)?;
     }
     if matches!(
         state.state,
         CharacterState::Jump | CharacterState::JumpAttack
     ) && state.jump_phase == crate::character::state::JumpPhase::Airborne
-        && access.skill_level(82)? > 0
+        && access.skill_level(skill_id::CHARGING_SUPPLY)? > 0
     {
         for (id, available) in super::gunner::ordnance::GRENADE_SKILLS.into_iter().zip(state.air_grenades) {
             access.set_optional_skill_enabled(id, available)?;
         }
     }
-    access.set_optional_skill_enabled(100, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
+    access.set_optional_skill_enabled(at_skill_id::TWIN_GUN_BLADE, matches!(state.state, CharacterState::Standing | CharacterState::Running))?;
     Ok(())
 }
 

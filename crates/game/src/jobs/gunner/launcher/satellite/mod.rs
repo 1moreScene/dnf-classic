@@ -1,4 +1,6 @@
 //! 70B1DD、718FFF 和 723D02。狂暴者两项觉醒的状态入口、目标和物件所有权。
+use crate::character::casting::args as cast_arg;
+use crate::character::state::CastingStyle;
 use crate::global::animation::AnimationProc;
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
@@ -7,7 +9,6 @@ use crate::{animation::CNRDAnimation, jobs::player::PlayerCharacter};
 use crate::{
     character::{
         StateRequestQueue,
-        action_entry::ActionEntryRequest,
         actions::CommonActionControl,
         casting::Casting,
         equipment_effects::{AuraActor, AuraChanges, AuraSource, scan_due},
@@ -25,16 +26,16 @@ use crate::{
     },
     skill::CNRDSkill,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, passive_network};
-use dnf_pvf::{Archive, equipment::ChangeStatus};
+use dnf_pvf::{Archive, equipment::change_status as stat};
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 
-pub(super) const LASER: i32 = 54;
-pub(super) const RADAR: i32 = 65;
+pub(super) use crate::jobs::constants::gunner::SATELLITE_LASER as LASER;
+pub(super) use crate::jobs::constants::gunner::RADAR;
 const MANAGER: u16 = 22211;
 
 #[derive(Default)]
@@ -57,16 +58,16 @@ pub(in crate::jobs) struct Satellite {
 }
 
 /// 723D5C…723E21 两段原始时间留给公共 4E8AED 按速度来源三换算。
-fn arguments(s: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> Vec<i32> {
+pub(in crate::jobs::gunner) fn arguments(s: &CNRDSkill, env: &mut PlayerSkillEnvironment) -> Vec<i32> {
     vec![
-        0,
-        0,
+        cast_arg::PREPARING,
+        cast_arg::NORMAL,
         LASER,
         GetIntData(s, 0, Some(env)),
         GetIntData(s, 1, Some(env)),
         1,
-        3,
-        3,
+        cast_arg::JUMP_ATTACK,
+        cast_arg::JUMP_ATTACK,
     ]
 }
 
@@ -94,16 +95,10 @@ pub(in crate::jobs) fn process(
     ))
 }
 
-/// 两次 05 共享技能标识，后段不允许从另一项投掷切入。
-pub(in crate::jobs) fn handles(r: &CharacterRuntime, e: &ActionEntryRequest) -> bool {
-    e.state == CharacterState::Casting
-        && (matches!(e.arguments.as_slice(), [0, 0, LASER, ..]) || e.arguments == [1] && casting(r))
-}
-
 /// +2CF8 为零才按普通技能号解释 +2CFC。
 fn casting(r: &CharacterRuntime) -> bool {
     r.casting
-        .is_some_and(|c| c.item_style == 0 && c.skill == LASER)
+        .is_some_and(|c| c.item_style == CastingStyle::Normal && c.skill == LASER)
 }
 
 impl Satellite {
@@ -163,19 +158,12 @@ impl Satellite {
     pub(in crate::jobs) fn enter(
         &mut self,
         r: &mut CharacterRuntime,
-        entry: ActionEntryRequest,
+        cast: Casting,
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        let s = GetSkill(&r.skills, LASER)
-            .filter(|s| s.level > 0 && !r.hp.dead)
-            .context("卫星射线不可用")?;
-        ensure!(
-            entry.arguments == [1] || entry.arguments == arguments(s, env),
-            "卫星射线施法参数错误"
-        );
-        let phase = Casting::enter_with_rate(r, entry, 3, 1)?.phase;
+        let phase = cast.phase;
         let layer = self.cast + phase.native_code() as usize;
         PlayerEffects::start(&mut fx.animations[layer..=layer], r, 1., 0, [0; 2])?;
         let apc = w
@@ -324,7 +312,11 @@ impl Satellite {
             0x1f,
             &radar.members,
             scanned,
-            ChangeStatus::from_parts("stuck resistance", false, false, radar.reduction * 10.),
+            crate::global::status::CreateChangeStatus(
+                stat::STUCK_RESISTANCE,
+                false,
+                radar.reduction * 10.,
+            ),
             |old| old <= radar.reduction,
         );
 

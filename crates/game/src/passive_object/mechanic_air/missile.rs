@@ -1,4 +1,8 @@
 //! 5F7EB0 → 6849E0 → 684080 → 684200。飞行、本体触碰和爆炸共用一份 22225 实例。
+/// 684080 导弹在接触或落地时只进入一次爆炸状态。
+const MISSILE_FLYING: u8 = crate::passive_object::state::FIRST_CUSTOM;
+const MISSILE_EXPLOSION: u8 = 3;
+
 use crate::global::animation::{IsEnd, SetfRotateAngle};
 use crate::global::attack::SetCurrentAttackPower;
 use crate::global::object::GetZPos;
@@ -146,13 +150,13 @@ impl PassiveObject {
             self.install_motion(c.path.clone(), Some(c.clip.clone()), now)?;
         }
         self.motion.right = flight.right;
-        self.received_state = Some(2);
+        self.received_state = Some(MISSILE_FLYING);
         self.additional.tempester = Some(Box::new(flight));
         Ok(())
     }
     /// 68485A、6848F6 和 684917。控制端投递过渡状态或 17h，观察端只推进轨迹。
     pub(in crate::passive_object) fn update_air_missile(&mut self, now: i32) -> Result<()> {
-        if self.received_state == Some(3) {
+        if self.received_state == Some(MISSILE_EXPLOSION) {
             if self.native_controls() && self.animation.as_ref().is_some_and(|a| IsEnd(a)) {
                 self.destroy()?;
             }
@@ -176,17 +180,17 @@ impl PassiveObject {
     }
     /// 684930 的命中同样在通用 STUCK 判断前进入状态三。收到 05 前，观察端不自行切换。
     pub(in crate::passive_object) fn air_missile_contact(&mut self, now: i32) -> Result<()> {
-        if self.received_state != Some(2) || !self.native_controls() {
+        if self.received_state != Some(MISSILE_FLYING) || !self.native_controls() {
             return Ok(());
         }
         let args = [i32::from(GetZPos(self) <= 40)];
-        self.air_missile_state(3, &args, now)?;
+        self.air_missile_state(MISSILE_EXPLOSION, &args, now)?;
         if let Some([network_id, object_id]) = self.network_identity() {
             self.messages.push(
                 ObjectMessage::State(SetStatePacket {
                     network_id,
                     object_id,
-                    state: 3,
+                    state: MISSILE_EXPLOSION,
                     arguments: args.to_vec(),
                 })
                 .message()?,
@@ -202,7 +206,7 @@ impl PassiveObject {
         now: i32,
     ) -> Result<()> {
         ensure!(
-            self.received_state == Some(2) && state == 3 && matches!(args, [0 | 1]),
+            self.received_state == Some(MISSILE_FLYING) && state == MISSILE_EXPLOSION && matches!(args, [0 | 1]),
             "invalid Tempester missile state"
         );
         let def = self.definition.clone();
@@ -224,7 +228,7 @@ impl PassiveObject {
         self.attack_enabled = true;
         self.history.reset_for_attack();
         self.pending_impact = false;
-        self.received_state = Some(3);
+        self.received_state = Some(MISSILE_EXPLOSION);
         Ok(())
     }
 }

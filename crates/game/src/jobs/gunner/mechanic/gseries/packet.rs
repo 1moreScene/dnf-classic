@@ -2,7 +2,6 @@
 use crate::global::object::{GetDirection, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetSkill};
 use super::*;
-use crate::passive_object::mechanic_gseries as g;
 
 /// 4F2E70 只写入低 WORD。ATK 加成的读取端再按有符号数扩展。
 fn word(v: &mut Vec<u8>, n: i32) {
@@ -34,9 +33,9 @@ fn bonus(s: &CNRDSkill, col: i32, m: &mut SkillModifierChain, percent: i32) -> i
 /// 6FFF10、700110、7006D0 按来源选择管理对象初态。
 fn start(skill: i32, old: Option<i32>) -> u8 {
     match (old, skill) {
-        (Some(THUNDER), _) | (Some(RAPTOR), THUNDER) => 5,
-        (Some(RAPTOR), CORONA) => 6,
-        _ => 4,
+        (Some(THUNDER), _) | (Some(RAPTOR), THUNDER) => g::SWITCHING,
+        (Some(RAPTOR), CORONA) => g::FROM_RAPTOR,
+        _ => g::ASSEMBLING,
     }
 }
 
@@ -158,8 +157,8 @@ impl GSeries {
             Parameters::Raptor { age, .. } => (RAPTOR, age),
             Parameters::Rotor { .. } | Parameters::Drone { .. } => {
                 let f = self.active.as_mut().context("orphan G-series child")?;
-                if f.skill == THUNDER && object(w, f.manager).unwrap().g_phase().0 == 5 {
-                    object_mut(w, id).unwrap().g_state(5, &[], now)?;
+                if f.skill == THUNDER && object(w, f.manager).unwrap().g_phase().0 == g::SWITCHING {
+                    object_mut(w, id).unwrap().g_state(g::SWITCHING, &[], now)?;
                 }
                 f.children.push(id);
                 return Ok(id);
@@ -381,7 +380,8 @@ impl GSeries {
     ) -> Result<bool> {
         if IsMyControlObject(r)
             || r.hp.dead
-            || p.skill != 2
+            // 1Ah 发自旋雷者子物件，字段 2 为充能指令。所属角色技能另查 THUNDER。
+            || p.skill != g::CHARGE_EFFECT
             || p.identity[0] != passive_network(seat)
         {
             return Ok(false);
@@ -389,7 +389,7 @@ impl GSeries {
         let Some(f) = self.active.as_ref().filter(|f| f.skill == THUNDER) else {
             return Ok(false);
         };
-        if object(w, f.manager).is_none_or(|o| o.g_phase().0 != 2) {
+        if object(w, f.manager).is_none_or(|o| o.g_phase().0 != g::IDLE) {
             return Ok(false);
         }
         for &id in &f.children {

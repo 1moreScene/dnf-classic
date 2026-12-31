@@ -24,7 +24,7 @@ pub struct SkillLevelAdjustment {
 
 impl SkillLevelAdjustment {
     /// 4E2FA0 的公共职业编号，不随可选职业数量改变。
-    pub const COMMON_JOB: i32 = 6;
+    pub const COMMON_JOB: i32 = crate::jobs::constants::job::COMMON;
 }
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]

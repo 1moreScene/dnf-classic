@@ -124,7 +124,7 @@ impl PlayerCharacter {
         &mut self,
         target: &mut dyn HitCharacter,
     ) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         mage.melee.record_palm_body(
@@ -142,7 +142,7 @@ impl PlayerCharacter {
         now: i32,
         out: &mut Vec<PeerMessage>,
     ) -> Result<()> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(());
         };
         mage.melee.publish_palm_body(
@@ -163,7 +163,7 @@ impl PlayerCharacter {
         body: &[u8],
         now: i32,
     ) -> Result<bool> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(false);
         };
         mage.melee.receive_palm_body(
@@ -180,7 +180,7 @@ impl PlayerCharacter {
         &mut self,
         target: &mut Self,
     ) -> Result<Option<([u16; 2], CollisionBox)>> {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return Ok(None);
         };
         mage.melee
@@ -188,7 +188,7 @@ impl PlayerCharacter {
     }
     /// 把墙击交给原攻击者持有的飞行记录。
     pub fn receive_palm_wall(&mut self, p: &HitPacket, target: &Self) -> bool {
-        let Some(mage) = &mut self.mage else {
+        let Some(mage) = self.profession.mage_mut() else {
             return false;
         };
         mage.melee
