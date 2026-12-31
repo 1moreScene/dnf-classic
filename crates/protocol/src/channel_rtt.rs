@@ -95,4 +95,5 @@ impl Client {
 }
 
 #[cfg(test)]
+#[path = "channel_rtt/channel_rtt_test.rs"]
 mod tests;

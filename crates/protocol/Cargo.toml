@@ -19,3 +19,7 @@ serde_json.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+
+[[test]]
+name = "skill_details"
+path = "tests/skill_details_test.rs"

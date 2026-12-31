@@ -12,6 +12,7 @@ pub mod ai;
 pub mod behavior;
 pub mod drops;
 #[cfg(test)]
+#[path = "monster/monster_test.rs"]
 mod tests;
 
 #[derive(Debug, Clone)]
