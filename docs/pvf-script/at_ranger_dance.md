@@ -20,17 +20,25 @@
 
 状态经 +2A0 → 4FC5B0、4FD040 和接收 942C54 进本职业状态。PTL 发射器经 93B790 和接收 944F1F 取同一发射模板与实际位置，弹体再切换范围主体。命中 13h、伤害 14h、回收 17h 沿用角色、被动对象控制权及通用回调。`Citris60-Server-src-20261206.zip`（SHA-256 `3497186c618c97bdc7f6fb47dbaccb1b5cde2e0cb1bda05854ba6ab55bfcf54d`）中 `Net/PeerRelayServer.cs`（SHA-256 `d280e3275d82076e7deb4e568e22e6ff334ba4eadee6a97a8186c24389c35d13`）第 399 至 446 行按已注册的目标账号排队转发，第 492 行发送，未按枪舞分支结算。命中时的控制、对象创建与回收另见[对象](objects.md)和[射击](gunner-shot.md)。未运行原版客户端或跨设备对局。
 
+### 自由时序下的换姿与发射
+
+722263、72239F 和 71CE5D、71CE81、71CEA7 均调用 92B830(0)。空种子分支先调用导入地址 D015F8 的 `winmm.timeGetTime`，将毫秒读数加到 10285E8 后执行三步递推。项目沿用 `DamageRuntime::random_value` 和 `next_time_random`。换姿由当前姿势的结束帧驱动，发射由 `IntervalTimer` 驱动。相同按键和相同发数仍可能产生不同的换姿次数、坐标和角度。
+
+隔离执行 722345…7223C0，提供角色字段、帧号、状态请求接收器和 32 组时钟读数，保留原随机递推与两张姿势表。两性四姿势都在到达结束帧时只选其余三种姿势。达到发数上限时先请求站立，同帧仍可进入换姿分支。另执行 4FC663 的优先级比较，只有已排队的优先级更高时才拒绝替换。71CECC 在坐标与方向抽样之后检查控制权，只有控制席执行 71CF34 创建。678EFA…678F16 在范围弹主体结束时请求注销。
+
+[双端实录复放](../../tests/skill_architecture/jobs/random_shoot_capture_test.rs)按本场动作首帧提供姿势抽样，按键、累计时间、换姿判定与 05h 由正式逻辑生成。每发 15h 按实际出手帧和 SKL 第 4、5、6 个静态列（从零起）核对坐标与方向，由正式 PTL 入口检查运动。实录的网络域必须与席位一致，同场按创建身份配对 17h。独立回放不重建其他对象占用的编号，也无法从画面反推当时的系统毫秒值。固定输入另查完整随机记录与两端轨迹。
+
 ## 共用接口与复查
 
 - 67990F 先写枪械默认贯穿，679915 → 678F30 经 679068 和 67917B 追加穿甲、左轮精通。67994F → 676170 才写入技能编号和等级，范围攻击的 6761B2 直接覆盖贯穿值。`Gunner::install_shot` 统一给 6、9、64、72 写入最终贯穿。`at_ranger_dance::install_bullet` 写攻击，`PassiveObject::install_area_bullet` 设置范围主体。技能 64 的地面和空中两套主体也走这一接口。6781F8 排除普通弹道附层，679DB3 仍让手弩走 679DCB…679E66 的受体跟随箭尾。原 9、64 的范围攻击均不靠图形副本判交。
 - 71CE0C 更新中 71CF34 已触发当前对象的创建，722357、72242F 才排队退出或换段。项目的 `ObjectWorld::publish_from` 遇到这一帧同一使用者的 05 时将本批范围弹 15h 排到它前面。接收经过 `PlayerCharacter::receive_object`、`receive_passive` 和 `ObjectEmitter::receive_emission` 校验席位、地图身份、模板与运动。共用攻击历史由 `Monster::receive_attack_from` 调用 `with_collision_history_mut` 决定是否接受同一个目标。观察方不在动画更新时复制发射器。
 - 角色和动作附层的帧号均取自[原表记录](evidence/at_ranger_dance.json)。女枪 20 帧和男枪 19 帧的原动作每帧均写 DAMAGE TYPE 1。两份 Bullet 主体各有一个 200 毫秒攻击帧，女枪盒为 `[-85,-35,0,170,70,170]`，男枪为 `[-120,-50,1,240,100,148]`。角色只从当前帧取保护，换动作和换房不保留单独的保护计时。首入 70EE32 将旧姿势明确置为 −1。
 - [自动化入口](../../tests/test_at_ranger_dance.py) 的 `test_native` 在隔离 x86 内执行 43F720、728F50、B2FA40、B2FA60、B2FAA0 和 71CE0C…71CF4F，外部属性、SKL、位置和抽样由用例提供。两性均核对原宽度、修改过的三个范围、立即发射和迟帧不补跑。 `test_attack` 执行 70EFA8…70F085、676170、67790B…677A6A，替换字段保护读写、技能查询与等级读取，保留第一个空槽选择和所有换算。它不执行 70F085 之后的向量构造。 `test_flash` 从 71CFB8 执行至 720F07，保留角色方向、角度、世界坐标与帧判断的原指令，用替身记录 AD8EB0、51F090 与图形对象虚表的实际参数。以 2 个职业、4 种姿势、左右方向各推进 3 帧，检查显示两个枪口且后续帧不重复创建。 `test_motion` 复取 176 字节的两份原表，`test_resources` 逐个比对归档内脚本、原包 IMG 正文、音签和输出 SHA-256。
-- [游戏测试](../../crates/game/src/jobs/gunner/at_ranger_dance/tests.rs) 与[双席战斗测试](../../crates/game/src/dungeon/battle/peer/tests/at_ranger_dance.rs) 通过真实入口触发动作和收包。后者将测试 SKL 发数改为 1、三个作用范围缩小，以便复现末发同帧退出和双受体的重复 13。 [离屏测试](../../crates/client/src/action_test/gunner/at_ranger_dance.rs) 调用同一宽屏回放，按各职业五枪两方向检查 `Canvas::desktop()`、局部重绘和边缘裁剪。自动化命令为 `.venv/bin/python tests/test_at_ranger_dance.py -v`。
+- [游戏测试](../../crates/game/src/jobs/gunner/ranger/dance/dance_test.rs) 与[双席战斗测试](../../crates/game/src/dungeon/battle/peer/tests/at_ranger_dance_test.rs) 通过真实入口触发动作和收包。后者将测试 SKL 发数改为 1、三个作用范围缩小，以便复现末发同帧退出和双受体的重复 13。 [离屏测试](../../crates/client/src/action_test/gunner/at_ranger_dance_test.rs) 调用同一宽屏回放，按各职业五枪两方向检查 `Canvas::desktop()`、局部重绘和边缘裁剪。自动化命令为 `.venv/bin/python tests/test_at_ranger_dance.py -v`。
 
 ## 两席验证
 
-`at_ranger_dance_party` 和 [`at_ranger_twin_party_hits`](../../crates/game/src/dungeon/battle/peer/tests/at_ranger_twin_party.rs) 共用 MAP 3 的两份战斗实例、两只不同身份的怪物和两名玩家。首席管理两只怪物，双方轮流施放。测试固定施放者的 STUCK 参数以排除未命中；第二个用例还把受体放到前方浮空位置。两席都处理由真实战斗逻辑生成的 13h，重复包必须被拒绝。分别检查每个受体的生命值和控制席伤害记录。
+`at_ranger_dance_party` 和 [`at_ranger_twin_party_hits`](../../crates/game/src/dungeon/battle/peer/tests/at_ranger_twin_party_test.rs) 共用 MAP 3 的两份战斗实例、两只不同身份的怪物和两名玩家。首席管理两只怪物，双方轮流施放。测试固定施放者的 STUCK 参数以排除未命中；第二个用例还把受体放到前方浮空位置。两席都处理由真实战斗逻辑生成的 13h，重复包必须被拒绝。分别检查每个受体的生命值和控制席伤害记录。
 
 - 枪舞 9 在末发同帧收招，依次收到角色 05h、子弹 15h 和站立 05h。两个受体各结算一次，射击结束收到一次 17h。
 - 双枪极舞刃 100 从快捷键开始，变身后按普通攻击键触发 22275，两只受体各结算一次。另起一局从技能 7 发出 22273 和 22274，后者收到状态 3 才发起攻击。首席施放时保留原表 S10 的 4，成员施放时仅改变双方本次技能实例的 S10 为 3。每个受体从 22273 收到一次 13h，从 22274 分别收到三次和两次。该用例不模拟跨机器延迟或丢包。

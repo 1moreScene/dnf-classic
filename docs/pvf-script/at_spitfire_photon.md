@@ -54,11 +54,11 @@
 ## 复核范围
 
 - `.venv/bin/python tests/test_at_spitfire_photon.py -v` 在隔离 CPU 执行 71B218…71B4FB、67D271 的读写，保留原 43F720、4D9B00 和缓冲区函数。注入逐列可辨的地下城和原决斗场七级数据与模拟虚方法，核对未蓄和满蓄、一级 L1、末尾三列、对象分发表、散点表和跳过已占用的状态槽。计时、技能等级查询、装备和 PTL 取回在外部模拟。
-- `jobs/gunner/shooting/spitfire_napalm/tests/at_spitfire_photon.rs` 检查真实快捷键、指令、停顿、双端对象和 99 命中采样。`client/src/dungeon/at_spitfire_photon.rs` 用洛兰左右朝向回放检查宽屏画布、局部重绘和换房。桌面 854×480 快捷键点按，触控 1067×480 先取消再长按蓄满。飞行中取起始高度的一半，出现和常驻分别按 ETC 2、0 取样。独立爆炸 22259 已结束且常驻经过 L6 时长的一半时另采一帧，便于看清持续区。消失按 ETC 4 的首帧、ANI 一半、最后物件与粒子都移除三次复核。画面样本用于检验本项目的渲染与计时，不能替代对原版客户端的逐帧比对。
+- `jobs/gunner/spitfire/napalm/tests/at_spitfire_photon_test.rs` 检查真实快捷键、指令、停顿、双端对象和 99 命中采样。`client/src/dungeon/at_spitfire_photon_test.rs` 用洛兰左右朝向回放检查宽屏画布、局部重绘和换房。桌面 854×480 快捷键点按，触控 1067×480 先取消再长按蓄满。飞行中取起始高度的一半，出现和常驻分别按 ETC 2、0 取样。独立爆炸 22259 已结束且常驻经过 L6 时长的一半时另采一帧，便于看清持续区。消失按 ETC 4 的首帧、ANI 一半、最后物件与粒子都移除三次复核。画面样本用于检验本项目的渲染与计时，不能替代对原版客户端的逐帧比对。
 - 原程序的完整帧序、原版音画同步、真实设备上的触控与跨机网络时序尚未比对。
 
 ### 15h 的创建坐标
 
 71B4FB 进入 4FA610，93D012…93D028 用三个 DWORD 写发射点。944F0D → 93CDB0 读三轴，944F1F → 521F20 在 521FF4…522026 应用。这一操作与角色的 04h 坐标同步分开。手雷、75 母弹、53 的 22209 和 22258 复用 [PassiveObjectPacket<ParticleMovement>::matches_creation](../../crates/protocol/src/peer/passive.rs)，按包内发射点建立 [initial_motion](../../crates/game/src/passive_object/moving.rs)。调用者检查有效出手、席位和未占用的物件编号。公共方法核对两组归属、模板、参数、运动方向、各轴运动、重力、旋转、寿命、落地规则、透明度和完整尾部。固定落点及子弹群中心的关联限制仍由各自调用者检查。
 
-[错位回放](../../crates/game/src/jobs/gunner/shooting/spitfire_napalm/tests/at_spitfire_photon.rs) 在观察席改变 X、Y。两端方向相同，改变重力或眩晕字段的包应被拒绝，有效包只创建一次，首帧 PTL 使用来包的三轴。
+[错位回放](../../crates/game/src/jobs/gunner/spitfire/napalm/tests/at_spitfire_photon_test.rs) 在观察席改变 X、Y。两端方向相同，改变重力或眩晕字段的包应被拒绝，有效包只创建一次，首帧 PTL 使用来包的三轴。

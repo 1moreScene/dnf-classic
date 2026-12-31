@@ -62,8 +62,8 @@
 ## 复核方式与边界
 
 * `tests/test_gunner_launcher_laser.py` 读取两个 PVF 并以 Unicorn 执行原版分派、满蓄、平铺、单精度伤害、缩放、后坐停止阈值、受体偏移收拢、指定命中的控制端与调用参数代码片段。动画的非占位 IMG 分布在 gunner-launcher、dungeon-monster-objects、ghost 三份清单中，逐段按 NPK 的偏移和字节数复核 SHA-256。原指令片段验证不能覆盖完整客户端。
-* `crates/game/src/jobs/gunner/launcher_laser/tests.rs` 通过实际输入和运行中的角色技能表验证改列、按住、提前松开、停顿、中断、89 普攻取消、发射前后死亡、物件攻击和接收端。输入测试以已安装的技能表隔离技能本身，学习资格另由职业清单检查。
-* `crates/game/src/dungeon/battle/peer/tests/launcher_laser.rs` 用两份房间和真实怪物受击框检查 13、1A、状态 9、重复消息和唯一扣血。职业偷学的装弹、快速拔枪与嗜战追击者见 `jobs/gunner/heavy/tests/launcher_cross.rs`。
-* `crates/client/src/action_test/gunner_launcher_laser_touch.rs` 使用触屏环的按下、滑动与抬手事件，按实际装备生成外观，使用 `Canvas::desktop()` 的 854×480 比较整帧与增量绘制。可设 `DNF_LAUNCHER_TOUCH_FRAMES` 保留男枪回放。
+* `crates/game/src/jobs/gunner/launcher/laser/laser_test.rs` 通过实际输入和运行中的角色技能表验证改列、按住、提前松开、停顿、中断、89 普攻取消、发射前后死亡、物件攻击和接收端。输入测试以已安装的技能表隔离技能本身，学习资格另由职业清单检查。
+* `crates/game/src/dungeon/battle/peer/tests/launcher_laser_test.rs` 用两份房间和真实怪物受击框检查 13、1A、状态 9、重复消息和唯一扣血。职业偷学的装弹、快速拔枪与嗜战追击者见 `jobs/gunner/launcher/heavy/tests/launcher_cross_test.rs`。
+* `crates/client/src/action_test/gunner_launcher_laser_touch_test.rs` 使用触屏环的按下、滑动与抬手事件，按实际装备生成外观，使用 `Canvas::desktop()` 的 854×480 比较整帧与增量绘制。可设 `DNF_LAUNCHER_TOUCH_FRAMES` 保留男枪回放。
 * 本次 854×480 宽屏离屏双向采样，39 共 36 帧，71 共 40 帧。两种技能每次施放只记录一份攻击物件，末帧均无遗留物件或发射器。39 的 2041 毫秒帧可核对光束朝向、枪口和边界裁剪，71 的 1561、2041、3001 毫秒帧可核对蓄力球、飞行和爆炸。采样时间只用于查阅本次回放。
 * 尚无原版实机逐帧、真机触控或跨设备组队比对。所有受体防御响应、地图阻挡和联机延迟组合，以及局部震屏、闪屏和镜头的同帧先后，不能据离线帧宣称与原版完全一致。

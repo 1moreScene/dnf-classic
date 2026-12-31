@@ -25,7 +25,7 @@
 
 ## 共用入口和受体
 
-- 1、2、30、31、38、49、82 的装填由 `jobs/gunner/ammo.rs` 和 `ammo/spitfire.rs` 接受。普通攻击的拔枪和开火是两次 05h，观察席要在第二次之后处理本发 15h。装填增益在创建每颗弹时进入 `AmmoResources::install`。`PassiveObject::add_piercing_power` 仅修正贯穿值，`Battle::resolve_projectiles` 在每次有效接触调用 `resolve_piercing`。4AA713…4AA75E、4F97C0 将贯穿值减掉受体抵抗，再乘 100 与万分抽样严格比较。命中历史与手动直击资格由 `register_monster_contact` 等共用函数管理。详见[射击](gunner-shot.md)和[弹药命中](gunner-ammo.md)。
+- 1、2、30、31、38、49、82 的装填由 `jobs/gunner/common/ammo/mod.rs` 和 `ammo/spitfire.rs` 接受。普通攻击的拔枪和开火是两次 05h，观察席要在第二次之后处理本发 15h。装填增益在创建每颗弹时进入 `AmmoResources::install`。`PassiveObject::add_piercing_power` 仅修正贯穿值，`Battle::resolve_projectiles` 在每次有效接触调用 `resolve_piercing`。4AA713…4AA75E、4F97C0 将贯穿值减掉受体抵抗，再乘 100 与万分抽样严格比较。命中历史与手动直击资格由 `register_monster_contact` 等共用函数管理。详见[射击](gunner-shot.md)和[弹药命中](gunner-ammo.md)。
 - 6 钉刺射、14 BBQ 的抓取沿用 `PlayerCharacter::grab_check`、`grab_contact_with_state`、`grab_frame`、`grab_pose`、`grab_release`。联机使用 `peer_grab_request`、`bind_peer_grab` 和 `bind_peer_grab_pose`。[枪手近战](gunner-melee.md)与[重火器](gunner-heavy.md)保留各自的命中和脱离条件。77 的 22244 只附着到受体，不将其转为被抓状态。78 在准备结束进入瞄准时调用 `set_damage_type_override(Some(1), now)`，离开时用 `None` 清除。98 及 99 的物件不覆盖施放者的受击类型。
 - 48、76、77、78、98 在角色出手时通过 `ObjectWorld::spawn_skill_stationary` 和 `spawn_skill_stationary_with` 使用实际模板。78 的 22246 初始化还保存创建枪手性别，收到的弹数和装填间隔来自 22245 的参数与附加区。98 的 22279、22280、22281 由 `spawn_emp_child` 保存直接父对象，在 `bind_emp_publication` 取得父对象的实际网络号。参见[物件](objects.md)与[粒子](ptl.md)。
 - `PlayerCharacter::leave_room_objects` 先取消施法、解除射击状态并登记跟随物件，随后 `place_in_room → place_in_scene → reset_with_followers` 清除未获准跟随的物件、重置粒子并绑定新场景。主动打断后和完整过图后的检查分开进行。

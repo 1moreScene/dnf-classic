@@ -68,7 +68,7 @@ DGN 111 使用 `dungeon/village/gbl/gbl_laboratory.dgn`，MAP 13014 至 13025 �
 
 希特拉克的 5000 毫秒伤害窗口由 MOB 启动，`7AB530` 与 `53B45A` 处理累计与检查。一次实际受击检查累计 15000 及槽 5 冷却。跳起后高度达到 150 时转 CUSTOM 0，在 1000、2000、2800、3500、4100、4500、5000、5500 毫秒对 ALL CHARACTER TEAM 分别生成 48012 与 8541。降至 100 时复位触发器，降至 50 时进 CUSTOM 1。4 缩小到 40%，攻速、移速增加 15%，装备双攻减 15%。6 从 40% 变至 120%，速度减 10%，双攻加 15%。两者插值 1000 毫秒，持续 15000 毫秒。原槽 4 非循环主体在 25000 毫秒条件之前已结束，不能据目录中的 Size2.act 推断必然自动变大。
 
-20407 章鱼猎人使用 `aicharacter/priest/octipus_hunter/octipus_hunter.aic`。绑定的是 Event、DestinationSelect、Action、MoveMethod 第一套。每 200 毫秒思考，近身按目标状态与随机值选择 one，较远处检查技能 64 冷却，选择 punch 或 two。攻击成功时 Event 排除技能 64，再按随机值判定 two 或 combo。`4D1124…4D11B9` 管理思考，`543700` 推进 KEY，`53E7C3` 处理普通攻击。combo、one、two 对应 4、1、2 段。punch 的技能 64 已另由 [priest_area](../../crates/game/src/dungeon/battle/apc/priest_area.rs) 核对按键与 24003。
+20407 章鱼猎人使用 `aicharacter/priest/octipus_hunter/octipus_hunter.aic`。绑定的是 Event、DestinationSelect、Action、MoveMethod 第一套。每 200 毫秒思考，近身按目标状态与随机值选择 one，较远处检查技能 64 冷却，选择 punch 或 two。攻击成功时 Event 排除技能 64，再按随机值判定 two 或 combo。`4D1124…4D11B9` 管理思考，`543700` 推进 KEY，`53E7C3` 处理普通攻击。combo、one、two 对应 4、1、2 段。punch 的技能 64 已另由 [priest_area](../../crates/game/src/dungeon/battle/apc/priest_area_test.rs) 核对按键与 24003。
 
 随机值会受 APC 自己的系统毫秒时钟影响。通用地图回放中，目标在不同时间改变与原出生点的距离，章鱼猎人可能始终没有进入近身攻击。另用 13015 首行 APC 在固定时钟与种子下保持 40 距离，验证其自行选择按键并经正常战斗更新进入普通攻击状态 8。
 

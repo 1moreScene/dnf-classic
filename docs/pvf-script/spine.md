@@ -101,7 +101,7 @@
 
 [双图摆放和战斗测试](../../tests/test_spine.py) 对 539 条直接摆放和 4 条活动模板样本分别回放。固定目标路径 20 秒内有 518 条直接摆放出招，余下 21 条换用其他距离和种子后也出招。另将每条摆放的非空原槽向左、向右各强制播放一次，共 2,054 次，检查退出、攻击框和创建物。273 的两个指定槽退出时，固定输入会在同一帧再选槽 3，第二条瞄准线在 300 毫秒后独立结束。起手是否重复发射由两席消息测试另查。
 
-- [龙头炮、激光炮、法阵、草人和光系物件](../../crates/game/src/dungeon/battle/peer/tests/spine_natural.rs) 使用两个战斗实例及 NUDPCore。按消息顺序检查控制者、动作、条件、生成、移除和重复投递。[脊椎房间](../../crates/game/src/dungeon/battle/peer/tests/spine.rs) 另核对随行少女及不可随行的敌方 APC。
+- [龙头炮、激光炮、法阵、草人和光系物件](../../crates/game/src/dungeon/battle/peer/tests/spine_natural_test.rs) 使用两个战斗实例及 NUDPCore。按消息顺序检查控制者、动作、条件、生成、移除和重复投递。[脊椎房间](../../crates/game/src/dungeon/battle/peer/tests/spine_test.rs) 另核对随行少女及不可随行的敌方 APC。
 - [控制权确认、投射物和召唤怪的发布顺序](spine-party.md) 检查 06 待确认期间的 15h、16h 与对应的动作、命中、注销，另查 33h 和 34h 的来源及受体。
 - [频道测试](../../tests/test_spine_party.py) 在临时数据库中用两名 37 级角色和两条 TLS 连接，从西海岸进两张图。对照 28、29、40、30，原指令生成 06，拒绝非房主委派及旧控制者上报，检查双方 38、37 和经验入账，拒绝重复死亡。首房存活怪未清时验证拒绝过门，随后逐只上报、进入下一房并核验旧身份无效，清房回访首图时双方复用相同地图种子。
 - [章鱼派生类和死亡上报](../../tests/test_spine_starfish.py)、[树精及艾力斯](../../tests/test_spine_jungle.py)、[地图物件、机关和房间重力](../../tests/test_spine_objects.py)、[罗特斯附层和结算](../../tests/test_spine_lotus.py)、[雷沃斯收发](../../tests/test_spine_wisp.py) 分别记录原指令与资源边界。

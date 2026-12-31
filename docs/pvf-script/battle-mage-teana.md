@@ -102,7 +102,7 @@ Citris-60 的 `Strings/skill.txt` 中 `bellatrix_explain` 给出中文名称和�
 
 运行 `.venv/Scripts/python -X utf8 tests/test_battle_mage_teana.py` 对照 [原指令快照](evidence/battle-mage-teana.json)。加 `--write` 可重建。脚本用同版 PE 映像执行 74008A、731510、7AA3B0 至 7AA410、754610、755FF0、72E067、739F2D 和 7336CE 分支，替代技能取值、场景、时钟、内存分配及通知边界。HP 在 756043 读取普通整数结果，附加区测试注入 6BE920 返回的接触字节。另测 72CF89、73D69F、743BC7、755F60 和 756090、755F00 的形态切换路径。保留 DF304C 的身高、待机、受击框和当前动作派发，替代场景中的附加对象销毁、残影移除等外部调用。快照没有运行主进程、完整战斗或渲染器。
 
-Rust 的 `battle_mage_teana_` 测试覆盖学习、操作、两席通知、打断、换房、死亡与独立主体。怪物回放在 `dungeon/battle/peer/tests/battle_mage_teana.rs` 创建两份真实房间与双方角色，固定首次接触和非 STUCK 结果，按 13h、1Ah、15h、13h 检查真实防御和伤害、反应位 [1,0]、受体去重和控制席独占结算。离屏对照由 `battle_mage_teana_frames` 及 `battle_mage_teana_slot_frames` 使用 `Canvas::desktop()` 的 854×480 画布。图标分别验证普通和隐藏底栏的允许、不可用、冷却与消失，并逐像素对照局部重绘和整帧。
+Rust 的 `battle_mage_teana_` 测试覆盖学习、操作、两席通知、打断、换房、死亡与独立主体。怪物回放在 `dungeon/battle/peer/tests/battle_mage_teana_test.rs` 创建两份真实房间与双方角色，固定首次接触和非 STUCK 结果，按 13h、1Ah、15h、13h 检查真实防御和伤害、反应位 [1,0]、受体去重和控制席独占结算。离屏对照由 `battle_mage_teana_frames` 及 `battle_mage_teana_slot_frames` 使用 `Canvas::desktop()` 的 854×480 画布。图标分别验证普通和隐藏底栏的允许、不可用、冷却与消失，并逐像素对照局部重绘和整帧。
 
 `test_native_hud` 单独执行原扩展槽创建和角色绘制入口，替代内存分配、时钟、形态有效位和图形设备，读取底板 IMG 核对交叠高度。桌面单排和双排在 50%、75%、99%、100%、101%、110%、125% 下分别对照有无派生图标的整帧。底栏缩放按屏幕底边和选项比例取样，贴合处只在公共边各自一侧取色。触屏运行 `python tests/test_touch_context.py TouchContext.test_battle_mage_teana`，从洛兰进图、自动炫纹生成四颗、技能环变身到自动还原，检查临时按键、金色指令键和摇杆输入。布局、取消、窗口遮挡和普攻接续由 `battle_mage_teana_layout` 和 `battle_mage_teana_touch` 检查。
 

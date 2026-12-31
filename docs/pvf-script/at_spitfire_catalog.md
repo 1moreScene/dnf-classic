@@ -42,7 +42,7 @@
 - 换房走 `leave_room_objects` 退动作、撤除霸体和登记随行者，随后 `place_in_room` 调 `place_in_scene`，再由 `reset_with_followers` 撤走不随行的旧房物件。控制席和观察席共用[尼尔狙击收发回放](../../crates/game/src/jobs/gunner/spitfire/tactical_test.rs)，另有[移动端副本实战](../../crates/client/src/dungeon/at_spitfire_test.rs)。
 - 本地隔离指令测试替换资源、时钟、字段访问和网络等外部边界。学习来源、装备取值、支援、取消、库存、空中输入和真实画布另走 Rust 测试。触控为项目的宽屏适配，原版地址只证明 PC 端技能和绘制语义。未做原客户端实机逐帧、跨设备网络和真机多指验收。
 
-相关脚本为 [职业测试](../../tests/test_at_spitfire_catalog.py)、[显示测试](../../tests/test_at_spitfire_hud.py)、[Rust 学习及输入](../../crates/game/src/jobs/at_gunner/at_spitfire_catalog.rs)、[移动端像素验证](../../tests/test_at_spitfire_touch.py)、[多指测试](../../crates/client/src/touch_pad/tests/at_spitfire.rs) 和 [准星重绘](../../crates/client/src/actor_view/at_spitfire_hud.rs)。
+相关脚本为 [职业测试](../../tests/test_at_spitfire_catalog.py)、[显示测试](../../tests/test_at_spitfire_hud.py)、[Rust 学习及输入](../../crates/game/src/jobs/at_gunner/spitfire/catalog_test.rs)、[移动端像素验证](../../tests/test_at_spitfire_touch.py)、[多指测试](../../crates/client/src/touch_pad/tests/at_spitfire_test.rs) 和 [准星重绘](../../crates/client/src/actor_view/at_spitfire_hud.rs)。
 
 ### 离屏回放复核
 

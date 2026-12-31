@@ -18,13 +18,13 @@
 ## 按键和装备组合
 
 * 39399 将格斗家技能 54 的静态列 0 减少 400。普通段 500，决斗段 400。5309、5402、5407 的自主决策和键 0 都能触发。原版 6F079D…6F07A8 读列，6F085C、6F089A 经 43F720 到 BC7406。经过时间先与上限比较，零毫秒即取高端点。[公共蓄力计算](../../crates/game/src/character/charge.rs) 同时用于速度、攻击和独立伤害。
-* 29701 将技能 76 等级列 1 减少 3。普通段 5，决斗段 3。5201、5202、5404、5408 的键 1 都会用到。6F7FB2 保存数量，6E3421…6E342C 对非正数跳过雷体，6E3650…6E3661 比较下一段和数量。[毒雷](../../crates/game/src/jobs/fighter/brawler_venom/mine.rs) 允许装备修正后的零次，仍核对状态包中的数目。
+* 29701 将技能 76 等级列 1 减少 3。普通段 5，决斗段 3。5201、5202、5404、5408 的键 1 都会用到。6F7FB2 保存数量，6E3421…6E342C 对非正数跳过雷体，6E3650…6E3661 比较下一段和数量。[毒雷](../../crates/game/src/jobs/fighter/brawler/mine/mod.rs) 允许装备修正后的零次，仍核对状态包中的数目。
 * 202、418 的键 9 从站立单独启动时不会直接使用 88，自主序列先发 52 再发 88。20301 的三次后续分别为 2→56、2→57、2→58。611、10609 自主运行有对象请求，不能用 USE_SKILL 非空作为所有行为的通过条件。上述均取实际提交序列。
-* 模板 20407 的 Action.ai 在近身分支选择 one。Event.ai 在攻击成功且当前攻击不为 64 时取随机值，小于等于 10 选择 two，大于等于 95 选择 combo。两个 KEY 分别要求 2、4 段。53E7C3 → 4E0F00 提交首个 X 后保留 1、3 次。单次 30 秒回放只观测到 1 时，需核对事件选择和命中，不能据此将四段连击的缓冲数改小。技能 64 的另一路见 [priest_area](../../crates/game/src/dungeon/battle/apc/priest_area.rs)。
+* 模板 20407 的 Action.ai 在近身分支选择 one。Event.ai 在攻击成功且当前攻击不为 64 时取随机值，小于等于 10 选择 two，大于等于 95 选择 combo。两个 KEY 分别要求 2、4 段。53E7C3 → 4E0F00 提交首个 X 后保留 1、3 次。单次 30 秒回放只观测到 1 时，需核对事件选择和命中，不能据此将四段连击的缓冲数改小。技能 64 的另一路见 [priest_area](../../crates/game/src/dungeon/battle/apc/priest_area_test.rs)。
 
 ## 直接技能输入与前置条件
 
-每轮 186 条 KEY 自身含有 `skill:编号`。17 条单独回放时没有提交其中某个同号用技。[分场景报告](../../tests/test_apc_modes.py) 把所有输入写入 `artifacts/apc-modes/keys{3,4,6,10}.tsv`，列出脚本文件、AI 是否直接返回、原技能号、实际提交顺序、状态、对象请求和物件。导入的技能只在实际提交序列中统计。复查时使用 [apc_followup_keys](../../crates/game/src/dungeon/battle/apc/audit.rs) 在一个角色实例上连续触发原键，不覆盖任何职业技能的允许位。
+每轮 186 条 KEY 自身含有 `skill:编号`。17 条单独回放时没有提交其中某个同号用技。[分场景报告](../../tests/test_apc_modes.py) 把所有输入写入 `artifacts/apc-modes/keys{3,4,6,10}.tsv`，列出脚本文件、AI 是否直接返回、原技能号、实际提交顺序、状态、对象请求和物件。导入的技能只在实际提交序列中统计。复查时使用 [apc_followup_keys](../../crates/game/src/dungeon/battle/apc/audit_test.rs) 在一个角色实例上连续触发原键，不覆盖任何职业技能的允许位。
 
 | APC 与键号 | 单键与前置场景的差别 |
 | --- | --- |
@@ -79,7 +79,7 @@
 3. 4952D7 → B09150 登记等级。44A61A 从 etc/deathtowerclient.etc 取得技能伤害率 0.75。44AACA…44AB1B 跳过旧均衡表。B078D0、B08BD0、B08C36、B08C6E 访问 DGN 的三张 13 列表，等级限制到有效行。列 0、2 对根对象队伍大于 11 的 0x111、0x211 分流。4DE3C0 → 4DE438 → 44A0D0 按紧凑记录的十分位 HP 乘倍率，装备附加另计。60 级玩家为 11.4、敌对 APC 为 19。装备切换从原记录重算。4BDF71 中决斗场的四维分支没有套到塔内。562795、5627A4 允许塔技能伤害修正，562916、562929 的无对象参数取玩家表，56293D、562946 在取整前乘技能倍率。
 4. B081A0 和 PvfScriptHelpers.cs 78…79 依据 [tower fp cubepiece] 将玩家材料 3037 替换为 6515。死亡之塔开启，迷妄之塔关闭。InventoryHandlers.cs 238…250 在塔内允许 6515。技能预览与提交共用 resolve_item，AI 所有者不进入本机背包扣减。
 5. A0EF46、A17AAE…A17B79 发送命令 169，阶段一只有 1，阶段二为 2 及四席 +54 的 u16。TowerHandler.cs 64…216 以本层存活记录和队伍状态核对清场，首次清场停止计时。54F131、54F63F、54F6AB、48FE7C、48FEFB、48FF25 处理无门时的等待和队长移图。基础分支超过 5000 毫秒后发送当前位置，末层、全队死亡时不发送。
-6. CombatHandler.cs 218…245、MonsterExperienceHandler.cs 24…45、GameServices.cs 785…827 和 DropAndLootRules.cs 359 分别处理胜点、领取对象和掉落。APC 在声明的闭区间抽一次胜点。[tower item drop] 只影响物品。APC 的每条 [death tower item] 独立抽取，普通怪共用一次累计区间抽取。命中后按人数复制。[服务端测试](../../crates/server/src/dungeon/play/tests.rs) 直接构造挑战状态，核对 1 人和 4 人的每层生成、存活、重复确认和掉落分配。该测试模拟清场，没有写入账号。
+6. CombatHandler.cs 218…245、MonsterExperienceHandler.cs 24…45、GameServices.cs 785…827 和 DropAndLootRules.cs 359 分别处理胜点、领取对象和掉落。APC 在声明的闭区间抽一次胜点。[tower item drop] 只影响物品。APC 的每条 [death tower item] 独立抽取，普通怪共用一次累计区间抽取。命中后按人数复制。[服务端测试](../../crates/server/src/dungeon/play/play_test.rs) 直接构造挑战状态，核对 1 人和 4 人的每层生成、存活、重复确认和掉落分配。该测试模拟清场，没有写入账号。
 
 ## 验证口径与边界
 

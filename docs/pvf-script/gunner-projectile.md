@@ -37,7 +37,7 @@
 ## 回归入口
 
 - `PYTHONPATH=tests:tools .venv/bin/python -m unittest -v test_gunner_projectile test_gunner_joint test_at_launcher_roster.AtLauncherRoster.test_original` 复核职业列和原映像。原程序仅在隔离的 CPU 和测试对象中执行。
-- [弹药](../../crates/game/src/dungeon/battle/peer/tests/gunner_ammo.rs)、[空战机械](../../crates/game/src/dungeon/battle/peer/tests/at_mechanic_air.rs)、[卫星射线](../../crates/game/src/dungeon/battle/peer/tests/launcher_satellite.rs)、[远古粒子炮](../../crates/game/src/dungeon/battle/peer/tests/at_launcher.rs)覆盖首帧越界、长帧、两席进度差、重复通知和实际结算。
+- [弹药](../../crates/game/src/dungeon/battle/peer/tests/gunner_ammo_test.rs)、[空战机械](../../crates/game/src/dungeon/battle/peer/tests/at_mechanic_air_test.rs)、[卫星射线](../../crates/game/src/dungeon/battle/peer/tests/launcher_satellite_test.rs)、[远古粒子炮](../../crates/game/src/dungeon/battle/peer/tests/at_launcher_test.rs)覆盖首帧越界、长帧、两席进度差、重复通知和实际结算。
 - [男枪双客户端](../../tests/gunner_party_replay.py)、[女枪炮师](../../tests/test_at_launcher_party.py)、[女漫游](../../tests/test_at_ranger_party.py)、[女机械](../../tests/test_at_mechanic_party.py)、[女弹药](../../tests/test_at_spitfire_party.py)使用独立回环端口和临时角色。移动端测试分开检查触点、宽屏离屏帧和移动目标上的战斗逻辑。
 
 ## 首轮验证
@@ -55,10 +55,10 @@
 
 本次沿用上列 Citris-60 客户端、原脚本和服务端证据。检查对象从怪物扩展到 APC 和耐久物件，另检查指定目标攻击及光环成员的多段 13h。以下各项区分原版入口与项目接收时的处理。
 
-- **卫星射线**。原版 680610 安装初击，6812A9 所在阶段切换持续攻击。原先怪物可以在观察席预警期间接收 13h，APC 却因本地动画未结束而拒收，耐久物件也会因上一轮历史尚未清空而丢掉第二次伤害。三处现在共用[逐受体的命中记录](../../crates/game/src/passive_object/direct.rs)，在结算前切换持续伤害。观察席没有因此提前启用本地碰撞。[APC](../../crates/client/src/dungeon/apc/gunner_test.rs)与[地图物件](../../crates/game/src/dungeon/battle/peer/tests/launcher_satellite.rs)都检查实际 HP 和同一通知重复投递，地图物件还检查光束注销后拒收。
+- **卫星射线**。原版 680610 安装初击，6812A9 所在阶段切换持续攻击。原先怪物可以在观察席预警期间接收 13h，APC 却因本地动画未结束而拒收，耐久物件也会因上一轮历史尚未清空而丢掉第二次伤害。三处现在共用[逐受体的命中记录](../../crates/game/src/passive_object/direct.rs)，在结算前切换持续伤害。观察席没有因此提前启用本地碰撞。[APC](../../crates/client/src/dungeon/apc/gunner_test.rs)与[地图物件](../../crates/game/src/dungeon/battle/peer/tests/launcher_satellite_test.rs)都检查实际 HP 和同一通知重复投递，地图物件还检查光束注销后拒收。
 - **盖波加之拳**。[原件记录](gunner-mechanic-awakening.md)中的 673100 从 15h 取得 22228 的 S2 命中次数。6731C0 控制裂口和出拳，6736E0…673ABC 在出拳时读取机械改良，673DE0 按伸缩长度更新拳的位置及攻击框。原先接收端等自己的开门动画结束才登记次数，导致先到的有效 13h 无法结算。现随 15h 保存次数，到达出拳阶段或先收到有效命中时只应用一次机械改良。动画和本地碰撞仍按动作时间推进。[回归](../../crates/game/src/dungeon/battle/peer/tests/mechanic_awakening_test.rs)让另一席控制怪物，核对首击扣血、一次伤害报告、重复投递和随后出拳时的属性。
-- **男女机械师 G-3 捕食者**。[原件记录](gunner-mechanic-gseries.md)中的 672200 接收目标，671250 重启计时，672BE1 检查周期，672CBA…672CC2 限定攻击截止时间，672D60…672D78 使用 S5 控制伤害反应。原先接收端按本地计时清除历史，两个周期的命中同时到达会漏掉第二次。现在已经抵达并获准攻击的机体按 S1 与管理者的攻击期限限制次数，按该目标的有效收件次数还原 S5 周期。召回、损坏和停止攻击时清空记录。[回归](../../crates/game/src/jobs/gunner/mechanic/gseries/tests.rs)核对两性、指定目标、正常到达及合并到达时的反应。
-- **地狱烈炎和光子爆弹**。[22209](gunner-spitfire-napalm.md) 与 [22258](at_spitfire_photon.md) 共用 67DE7E 的区域成员管理和 67D4E0…67D57F 的指定接触。只在落地后对实际成员处理周期命中。次数按到期前的完整周期计算，初爆和后续感电仍由各自物件负责。[回归](../../crates/game/src/jobs/gunner/shooting/spitfire_napalm/tests.rs)分别检查同批次两个周期、同轮重复、非成员及下一轮接触位置和种子均相同的情况。
+- **男女机械师 G-3 捕食者**。[原件记录](gunner-mechanic-gseries.md)中的 672200 接收目标，671250 重启计时，672BE1 检查周期，672CBA…672CC2 限定攻击截止时间，672D60…672D78 使用 S5 控制伤害反应。原先接收端按本地计时清除历史，两个周期的命中同时到达会漏掉第二次。现在已经抵达并获准攻击的机体按 S1 与管理者的攻击期限限制次数，按该目标的有效收件次数还原 S5 周期。召回、损坏和停止攻击时清空记录。[回归](../../crates/game/src/jobs/gunner/mechanic/gseries/gseries_test.rs)核对两性、指定目标、正常到达及合并到达时的反应。
+- **地狱烈炎和光子爆弹**。[22209](gunner-spitfire-napalm.md) 与 [22258](at_spitfire_photon.md) 共用 67DE7E 的区域成员管理和 67D4E0…67D57F 的指定接触。只在落地后对实际成员处理周期命中。次数按到期前的完整周期计算，初爆和后续感电仍由各自物件负责。[回归](../../crates/game/src/jobs/gunner/spitfire/napalm/napalm_test.rs)分别检查同批次两个周期、同轮重复、非成员及下一轮接触位置和种子均相同的情况。
 
 9446C3…944736 按攻击者和受体的双标识派发命中。[现有可靠传输](../../crates/protocol/src/nudp.rs)先按序号排除重传。13h 没有独立的命中轮次，上述按受体记录次数和推算反应周期属于本项目的收件处理。若同批次不同轮的量化接触和随机种子完全相同，单凭消息内容仍无法区分。用例没有证明原版在所有网络延迟下的逐帧结果。此次未新增协议字段、原始技能数值或资源。
 

@@ -19,7 +19,7 @@
 ## 可复核测试
 
 - `tests/test_at_mechanic_learning.py AtMechanicLearning.test_lock_packet` 映射上述哈希对应的 EXE，直接执行 `66BAD7…66BB5E`。实际调用 +48、`5C42C0`、三次 `5E0940` 和来源 +44、+40。在 `4F8E50` 的调用点验证来源、96、附加区地址、7 字节长度与可靠标志。再运行 `708CAE…708D17` 读取传给 `51CCE0` 的目标号，以及 `708D1C…708D59` 读取传给 `729640` 的类别、次数和上限。目标类别、受保护字段、地图检索、类型转换和分配器使用测试夹具。此测试没有发出网络数据。
-- `crates/game/src/jobs/at_gunner/at_mechanic/marks/tests.rs` 从实际角色 `apply_notifications` 提交通知，检查本机回送、错误身份、零次、超限、无受体和重复通知，比较控制席、接收席各自的出现、满锁定、叠色与清除。第二例将加载后的 SD 间隔改成 53 毫秒，检查 52 毫秒和 53 毫秒的实际 ANI 组数。它同时覆盖特殊目标未满、受体死亡和房间复位。
+- `crates/game/src/jobs/at_gunner/mechanic/g0/marks/marks_test.rs` 从实际角色 `apply_notifications` 提交通知，检查本机回送、错误身份、零次、超限、无受体和重复通知，比较控制席、接收席各自的出现、满锁定、叠色与清除。第二例将加载后的 SD 间隔改成 53 毫秒，检查 52 毫秒和 53 毫秒的实际 ANI 组数。它同时覆盖特殊目标未满、受体死亡和房间复位。
 - 玩家和 APC 的 1Ah 在 `crates/client/src/dungeon/party.rs` 校验发送席。绘图走 `crates/client/src/town.rs` 的当前对象批次及 `town/draw_order.rs`，相同纵深下按出现组、普通组、满锁定组的顺序引用前一组可见动画。原客户端完整进程的绘图与网络抓包未复核。
 
 本机 `dnf-game` 的 `at_mechanic_mark` 两例均通过。普通目标核验 0、179、180、400、550、580 和 1500 毫秒各帧的层数、出现次数、目标脚点跟随与红色覆盖。特殊目标在改动间隔后于 53 毫秒追加第二组，只有 2 次锁定且上限为 4，不播放满锁定组。相关日志保存在 `artifacts/at_mechanic/marks.log`。

@@ -36,7 +36,7 @@
 - 新上限乘各自的旧比例，乘积再写为单精度，经 `449F70` 就近取整，正半值向上。HP 至少为一，MP 可为零。`5DF4B6、5DFA06` 调 +40C(HP,1,0)，`5DF4E4、5DFA34` 调 +414(MP,1)。[原请求及控制权](../resources/character-regeneration.md)负责死亡门、MP 减少保护与 0Ch、0Dh。技能耗蓝已反映在原比例里。普通属性重算没有这两个回调。
 - [角色和 APC 的属性投影](../../crates/game/src/character/equipment_effects/aura.rs)在撤销或挂接前保存比例，与升级共用[完整属性提交](../../crates/game/src/jobs/player.rs)。本项目发送本人出手的 05h、1Ah 后再送当前值，接收时先安装对应上限，避免同批 0Ch 按旧上限钳制。桌面球槽、触屏横槽和队伍条仍取最终实值。槽长不变也刷新悬停提示和数字。
 
-[隔离原指令测试](../../tests/test_priest_crusader.py)替换控制权、存储、重算和请求边界，运行两个回调的比例、舍入和请求分支。[游戏层测试](../../crates/game/src/jobs/priest/crusader/tests.rs)检查覆盖、跨房、驱散、到期和死亡。[两席回放](../../crates/client/src/dungeon/equipment/tests/priest_crusader.rs)检查本人、队员、两端当前值和宽屏裁剪。这些检查不包含原进程联网时序。
+[隔离原指令测试](../../tests/test_priest_crusader.py)替换控制权、存储、重算和请求边界，运行两个回调的比例、舍入和请求分支。[游戏层测试](../../crates/game/src/jobs/priest/crusader/crusader_test.rs)检查覆盖、跨房、驱散、到期和死亡。[两席回放](../../crates/client/src/dungeon/equipment/tests/priest_crusader_test.rs)检查本人、队员、两端当前值和宽屏裁剪。这些检查不包含原进程联网时序。
 
 ### 群体与保护
 
@@ -69,8 +69,8 @@
 ## 回归入口
 
 - [原始文件和指令复核](../../tests/test_priest_crusader.py) 按 LST 索引比对 23 份原名、武器标签、脚本和重打媒体正文。按 7603B9 的宽字符串指针读出 `PR_SACR`，在原包 `audio.xml` 和工程中的索引都未找到该 ID。原 5634 条音频文件记录中 `sounds/effect/magic/sacri.wav` 的映射是 `SACRIFICE_BEGIN`，没有将它替代死亡语音。
-- [游戏层测试](../../crates/game/src/jobs/priest/crusader/tests.rs) 覆盖个人目标、死亡时失活的来源与在场队员及 APC、天籁之音与天堂谐音类别覆盖、角色和装备修正时机、抗性实读、生命源泉范围进出、切换房间与取消。各子模块另有受击、对象和觉醒测试。成长和技能槽分别通过 [三路线学习](../../tests/test_priest_learning.py) 及 [整级 SP](../../tests/test_experience.py) 回归。
-- [双席回放](../../crates/client/src/dungeon/equipment/tests/priest_crusader.rs) 用真实洛兰地图，施法端为圣骑士系，受体为鬼剑士。十字架 35001、念珠 35300、图腾 35600、镰刀 35900、战斧 36200 及第九槽空装备按不同场景交叉取样。两个本机 UDP 端点传输 NUDP 正文、应答和重复包。回传从 `PlayerCharacter::apply_notifications` 接收 0Dh，从 `ActiveCharacter::drain_notifications` 接收 0Ch。每帧确认施法端的队员副本在收到通知前保持上次值。20～23 的 [保护受击测试](../../crates/client/src/dungeon/equipment/tests/priest_protection.rs) 使用同一房间双席，分别检查 1Ah、14h、0Ch、15h。
+- [游戏层测试](../../crates/game/src/jobs/priest/crusader/crusader_test.rs) 覆盖个人目标、死亡时失活的来源与在场队员及 APC、天籁之音与天堂谐音类别覆盖、角色和装备修正时机、抗性实读、生命源泉范围进出、切换房间与取消。各子模块另有受击、对象和觉醒测试。成长和技能槽分别通过 [三路线学习](../../tests/test_priest_learning.py) 及 [整级 SP](../../tests/test_experience.py) 回归。
+- [双席回放](../../crates/client/src/dungeon/equipment/tests/priest_crusader_test.rs) 用真实洛兰地图，施法端为圣骑士系，受体为鬼剑士。十字架 35001、念珠 35300、图腾 35600、镰刀 35900、战斧 36200 及第九槽空装备按不同场景交叉取样。两个本机 UDP 端点传输 NUDP 正文、应答和重复包。回传从 `PlayerCharacter::apply_notifications` 接收 0Dh，从 `ActiveCharacter::drain_notifications` 接收 0Ch。每帧确认施法端的队员副本在收到通知前保持上次值。20～23 的 [保护受击测试](../../crates/client/src/dungeon/equipment/tests/priest_protection_test.rs) 使用同一房间双席，分别检查 1Ah、14h、0Ch、15h。
 - 桌面使用 `Canvas::desktop()` 的 854×480，手机宽屏使用 1067×480，经过技能环、摇杆和角色真实头像选择。选择面板中心逐行对比有无触控的像素。起手、选择、释放、结束各阶段完整绘制与局部重绘比较。单独运行 `priest_crusader_party_touch` 时，通过 `DNF_PRIEST_COMMON_FRAMES` 可选择空目录导出 47 张施法及恢复帧。通用线 `priest_common_fountain_party_touch` 也含 21 的空手宽屏选人，导出截图时为两个测试分别指定新的空目录。
 
 本次以离线 Cargo 和 Python 运行。脚本读取用户本地客户端与本工程重打包，不访问外部来源。可复查命令如下。

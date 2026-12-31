@@ -40,13 +40,13 @@
 ### 2 冰冻弹
 
 - 原档的常规数据直接在顶层，另有 `[pvp]`。女枪一级常规 L0…5 为 21、23、50、36、1000、9，决斗场为 11、23、50、15、1000、8，基础冷却分别为 19000 和 13000 毫秒。男枪对应弹数 20 和 10，冷却 18000 和 12000 毫秒，决斗场 L3、L5 也不同。
-- 726A19 → 状态 10 → 719BBA…719F6A、5D1540 对应 `jobs/gunner/ammo.rs` 的发动、施放、`from_skill` 和 `apply`。1、2、30 共用弹匣。施放成功按施法者 2 的 L0 加有效 49 的 L0 装填，缓存 L1、L2、L4 以及 5D16A0、5D1730 取出的 L3 减 100 和 L5。70C5E5…70C636 在退出时处理冷却。完成的装填随角色换房。
+- 726A19 → 状态 10 → 719BBA…719F6A、5D1540 对应 `jobs/gunner/common/ammo/mod.rs` 的发动、施放、`from_skill` 和 `apply`。1、2、30 共用弹匣。施放成功按施法者 2 的 L0 加有效 49 的 L0 装填，缓存 L1、L2、L4 以及 5D16A0、5D1730 取出的 L3 减 100 和 L5。70C5E5…70C636 在退出时处理冷却。完成的装填随角色换房。
 - 6797D0…679B13、677D3B…678160 对应 `AmmoResources::install`。每个实际弹体扣一次，随后再取余量和加成。最后一发仍有冰属性和子物件。冰冻取第一个空异常槽写类型 1，有余量时取 L1 等级、L2 乘 0.1 的概率，677F8E 把 L4 毫秒写在首槽。枪口变化由 728EE0 选择，穿刺和命中历史归该弹体。
 - 679C74、679CE5…679D3B → 676CD0 对应 `passive_object/silver.rs`。非 STUCK 接触才登记附加攻击，种类 0、1 追加 L5。控制席创建 42003，数据含 18 字节 CNTemporaryHitData、武器攻击标志和有符号 WORD。接收侧 `receive_bullet_contact` 匹配源弹、目标及接触后消费记录。详见[共用弹药](gunner-spitfire.md)与[女枪弹药](at_spitfire.md)。
 
 ### 40 反坦克炮
 
-- 状态 26 的 `Heavy::enter` 取 L2 拔枪时间。70F648 选 FG_STEYR，70F68E…70F70A 的女枪枪口为 (±146,0,57)，男枪为 (±170,0,65)。`jobs/gunner/launcher_steyr.rs` 读取 Steyr.ptl，用横速与寿命取射程，4E43F0 按 S0、S1 限角。控制席以 4FA610 创建 22203 并在 70F79D 请求状态 30 后坐。接收席核验运动块和当次发射资格。
+- 状态 26 的 `Heavy::enter` 取 L2 拔枪时间。70F648 选 FG_STEYR，70F68E…70F70A 的女枪枪口为 (±146,0,57)，男枪为 (±170,0,65)。`jobs/gunner/launcher/steyr/mod.rs` 读取 Steyr.ptl，用横速与寿命取射程，4E43F0 按 S0、S1 限角。控制席以 4FA610 创建 22203 并在 70F79D 请求状态 30 后坐。接收席核验运动块和当次发射资格。
 - 67B4B3…67B53D 对应 `Heavy::damage`，无所有者的 S2 选择直接攻击百分比列，固定部分取 L0。67AF96 保存发射时等级及 S4、S5、S6。女枪的 S3…6 为 100、0、230、3，男枪为 150、1000、0、1，分别对应爆炸直径、首爆延迟、后续间隔及次数。两种模式的伤害列另取各自等级表。
 - 67BF50…67C1E9 对应 `PassiveObject::launcher_contact`，首次有效受体在 STUCK 分支前绑定，停止直射并换动作。67B7FE…67B84F → 67B020 对应 `passive_object/launcher.rs`。按发射等级读 L4 和 L1，在引爆时查询当前倍率及命中修正，67B3D8…67B40E → 4FA3A0 按来源创建女枪 22262 或男枪 22218。接收 `receive_steyr_explosion` 复核 36 字节资料和剩余次数，末次回收源弹。详见[女枪重火器](at_launcher_roster.md)及[共用物件](gunner-launcher.md)。
 
@@ -54,23 +54,23 @@
 
 - 女枪 42 常规与决斗场的 L1 各 20 行全部为零，一级 L0 分别为 10 和 5。冷却端点分别为 3000、150 与 8000、400 毫秒。男枪一级常规 L0、L1 为 1、50，不能把男枪主动追加概率用于女枪。72312D 的 `prepare_robot` 仅在主动设置 27 时检查 42 的 L1 千分比，保留有效列修正。
 - 70979E…70996C 经 `jobs/player.rs` 到 `PlayerCharacter::crisis_hit`。控制席在有伤害的受击、两个技能均有效且无待发记录时，以 42 的 L0 百分比抽取并调用 42 自己的技能消耗和冷却。接收席从 19h 使用通知进入 `crisis_used`，不再抽取初速和方向。该分支与主动 27 的待发资料分开，受击后不再做主动双召判定。
-- 27 的 L0 决定召唤等级，`jobs/gunner/mechanic/robots.rs::Robot::snapshot` 以 L1、L3 取百分比和固伤，L2 取寿命，S1 取缩放。女枪 S1 为 110，普通冷却 2800 毫秒，男枪为 105、2500 毫秒。709860…7098E9 的初速、方向由控制席在 16h 携带。接收端按来源、模板 60002 与动作 1 匹配待发记录，后续为 `dungeon/battle/summon.rs` 和 `rx78.rs`。详见[共用机械](gunner-mechanic.md)、[女枪召唤](at_mechanic.md)和[追击者](gunner-ordnance.md)。
+- 27 的 L0 决定召唤等级，`jobs/gunner/mechanic/robots/mod.rs::Robot::snapshot` 以 L1、L3 取百分比和固伤，L2 取寿命，S1 取缩放。女枪 S1 为 110，普通冷却 2800 毫秒，男枪为 105、2500 毫秒。709860…7098E9 的初速、方向由控制席在 16h 携带。接收端按来源、模板 60002 与动作 1 匹配待发记录，后续为 `dungeon/battle/summon.rs` 和 `rx78.rs`。详见[共用机械](gunner-mechanic.md)、[女枪召唤](at_mechanic.md)和[追击者](gunner-ordnance.md)。
 
 ## 验证范围
 
-- `jobs/at_gunner/at_ranger/tests.rs::at_ranger_twin_learning` 在职业 5、成长 0x11 核对阿尔伯特名单和 2、11、40、42 的实际导师分流。`crates/game/tests/at_mechanic_learning.rs` 另检查女枪 1 和 0x11 的 42 首级要求及上限。表中 SP 是按原表与价格函数复核的每级费用，此两项断言没有执行全部跨职购买交易。
-- `jobs/gunner/ranger/tests.rs::at_ranger_stolen_skills` 在女漫游实装一级和二级 2、40，通过实际按键先施放冰冻弹，再发回头一击，最后发动反坦克炮。它检查装填、实际属性弹、状态 26 和 22203。受体实际冰冻、42003 的伤害及 22262 三次引爆不在该断言内。
-- `jobs/gunner/heavy/tests/at_launcher_roster.rs::at_launcher_roster_steyr` 以职业 5、转职 2 另测 22203 和 22262 的完整收发。实装 40 一级，双席注入同一接触框，检查原始三次爆炸和修改 S4…6 后两次爆炸的时刻，拒绝错误席位、重复包和男枪的 22218。与转职 1 共用相同对象入口，未在这个用例中发送真实怪物的 13h 命中。
-- `jobs/gunner/heavy/tests/launcher_cross.rs::at_ranger_cross_crisis` 在女漫游一级、五级 42 和五级 27 下，修改已解码的触发概率、召唤等级和寿命。控制席及接收席通过 19h 核对待发资料，并检查无伤害、零概率、接收方自行受击和冷却期间均无重复请求。测试止于交付 16h 之前，未覆盖跨设备收包、召唤物 AI 或最终爆炸伤害。
+- `jobs/at_gunner/ranger/dual_blade/dual_blade_test.rs::at_ranger_twin_learning` 在职业 5、成长 0x11 核对阿尔伯特名单和 2、11、40、42 的实际导师分流。`crates/game/tests/at_mechanic_learning_test.rs` 另检查女枪 1 和 0x11 的 42 首级要求及上限。表中 SP 是按原表与价格函数复核的每级费用，此两项断言没有执行全部跨职购买交易。
+- `jobs/gunner/ranger/skills/skills_test.rs::at_ranger_stolen_skills` 在女漫游实装一级和二级 2、40，通过实际按键先施放冰冻弹，再发回头一击，最后发动反坦克炮。它检查装填、实际属性弹、状态 26 和 22203。受体实际冰冻、42003 的伤害及 22262 三次引爆不在该断言内。
+- `jobs/gunner/launcher/heavy/tests/at_launcher_roster_test.rs::at_launcher_roster_steyr` 以职业 5、转职 2 另测 22203 和 22262 的完整收发。实装 40 一级，双席注入同一接触框，检查原始三次爆炸和修改 S4…6 后两次爆炸的时刻，拒绝错误席位、重复包和男枪的 22218。与转职 1 共用相同对象入口，未在这个用例中发送真实怪物的 13h 命中。
+- `jobs/gunner/launcher/heavy/tests/launcher_cross_test.rs::at_ranger_cross_crisis` 在女漫游一级、五级 42 和五级 27 下，修改已解码的触发概率、召唤等级和寿命。控制席及接收席通过 19h 核对待发资料，并检查无伤害、零概率、接收方自行受击和冷却期间均无重复请求。测试止于交付 16h 之前，未覆盖跨设备收包、召唤物 AI 或最终爆炸伤害。
 - `tests/test_at_ranger_shared.py` 核对原始及运行目录脚本和 CHR 赋值。它读取 Rust 实际穿戴结果，执行原版 5BCD60、5BC2C0、4E24F0、5BE160，比较女枪只学 55 及 55、61、185 同时存在时的单件、五件和损坏混穿六组结果。另要求 `noirpera_apc_triple_clutch` 实际执行，确认职业 5 走 3、7、47。
-- `jobs/gunner/at_ranger_sonic/at_ranger_shared.rs` 通过实际设备绑定分别测试 11 接 5、11 接 20 在已学和未学 24 时的状态提交与消耗。改变解码后 22 和 23 的等级列，按两档攻速遍历五枪再换回左轮。另在 60 一级和四级修改时间与增幅，施放后换房、发射 5，并从同一发旧弹读取换枪后的贯穿和暴击倍率，最后核对到期。
+- `jobs/gunner/ranger/sonic/at_ranger_shared_test.rs` 通过实际设备绑定分别测试 11 接 5、11 接 20 在已学和未学 24 时的状态提交与消耗。改变解码后 22 和 23 的等级列，按两档攻速遍历五枪再换回左轮。另在 60 一级和四级修改时间与增幅，施放后换房、发射 5，并从同一发旧弹读取换枪后的贯穿和暴击倍率，最后核对到期。
 - `tests/test_gunner_ranger.py` 的原生输入、转身、左轮和暴击来源探针只在调用边界代入角色及技能条件。真机 GPU 绘制、触摸手感、跨设备联机延迟及完整原版帧对照均不在这些测试范围。
 
 左轮精通火光由 `EffectClip::start` 创建并推进首帧，`Gunner::revolver_flash` 在同一时刻通过 `CNRDAnimation::change_speed` 对应 ADE170 写入角色当前速度。该入口也用于移动射击。装入 22 后实际发射 5 的回归会核对已进入首帧的火光，并继续检查命中来源和后续换装，能检出把已开播实例误交给初始变速接口的问题。
 
 ## 受击同帧的追加回归
 
-`crates/game/src/dungeon/battle/peer/tests/at_ranger_crisis.rs` 的 `at_ranger_crisis_summon` 继续检查 42 的 19h 到 16h。两套战斗表互换队长和队员，各使用职业 5 转职 1，以一级和五级的 42 在本次实例修改 L0 为 100，分别修改五级 27 的 L0、L2。两次受击和两次召唤处理均在同一逻辑帧执行。经 `HitCharacter::receive_hit_appendages`、`crisis_hit`、`apply_notifications`、`resolve_monster_summons`、`resolve_gunner_robot` 和 `NUDPCore` 的实际可靠收发后，观察者只收到一次使用、一次创建。校验 60002 的等级、来源、动作 1 和八字节抛射数据，拒绝错误水平轴以及同一个 16h 重放。两侧只有一个该来源的实例，寿命变化落实到 `rx78_tint` 的 1500 毫秒边界。在 `artifacts/at_ranger/all-current.log` 与 `game-1324-hawk.log` 通过。另由 `gunner_ordnance_rx78_peer` 复核正常施放 27 的 22214、粒子和对象回收。不能把主动 27 的爆炸断言记作另一次受击实战。
+`crates/game/src/dungeon/battle/peer/tests/at_ranger_crisis_test.rs` 的 `at_ranger_crisis_summon` 继续检查 42 的 19h 到 16h。两套战斗表互换队长和队员，各使用职业 5 转职 1，以一级和五级的 42 在本次实例修改 L0 为 100，分别修改五级 27 的 L0、L2。两次受击和两次召唤处理均在同一逻辑帧执行。经 `HitCharacter::receive_hit_appendages`、`crisis_hit`、`apply_notifications`、`resolve_monster_summons`、`resolve_gunner_robot` 和 `NUDPCore` 的实际可靠收发后，观察者只收到一次使用、一次创建。校验 60002 的等级、来源、动作 1 和八字节抛射数据，拒绝错误水平轴以及同一个 16h 重放。两侧只有一个该来源的实例，寿命变化落实到 `rx78_tint` 的 1500 毫秒边界。在 `artifacts/at_ranger/all-current.log` 与 `game-1324-hawk.log` 通过。另由 `gunner_ordnance_rx78_peer` 复核正常施放 27 的 22214、粒子和对象回收。不能把主动 27 的爆炸断言记作另一次受击实战。
 
 ## 女漫游跨职命中和双鹰回程
 

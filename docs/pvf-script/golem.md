@@ -45,5 +45,5 @@ MAP 2001、2004、2403、2411 放置 270。6109FA 调 60A6F0，虚表 DA0C9C。6
 
 - `tests/test_golem.py` 用同版 MAP 做清点，隔离执行 +168、+6F0 和 +32C，记录召唤、退场和领主分支。该测试替代了外部网络、创建、绘制和场景查询。
 - 城主宫殿的 `palace_tower_golem_conversion` 保留 MAP 2403、2411、2418 全部石巨人及 50094。以等级 28 回放最后一名操控师退场，分别检查 7、6、4 个原位 77 的来源身份、等级和坐标，接收席不先行创建，重复召唤报文不能再建第二份。
-- `crates/game/src/dungeon/battle/peer/tests/golem.rs` 使用实际房间行测试 2005 双端六次替换、属性恢复、2015 两名操控师先后退场与召唤的 31 和 32、2010 灵魂状态和自爆、青铜弹附着跟随、两种铁锤判定及领主冲撞。另用 `monster_salvo_peer` 检查错误参数和重复对象，`doll_master_` 覆盖人偶师。
+- `crates/game/src/dungeon/battle/peer/tests/golem_test.rs` 使用实际房间行测试 2005 双端六次替换、属性恢复、2015 两名操控师先后退场与召唤的 31 和 32、2010 灵魂状态和自爆、青铜弹附着跟随、两种铁锤判定及领主冲撞。另用 `monster_salvo_peer` 检查错误参数和重复对象，`doll_master_` 覆盖人偶师。
 - `tools/monster_act_objects.py` 只从同版目录重封依赖。原包未解析到 C_BERSERK、RAIZO_01、STONEBLADE_HIT、STONE_SET 等声明或样本，未配其他声音。原版在线逐帧、粒子画面与音频实听尚未对照。

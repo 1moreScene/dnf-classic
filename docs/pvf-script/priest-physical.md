@@ -1,6 +1,6 @@
 # Citris-60 圣职者的共享物理技能
 
-仅追踪本机 Citris-60。原版 `raw-exe/DNF.exe` SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，下文使用原 VA。原始 `Script.pvf` 50325 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。工作区宽屏包为 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。技能名、导师、赠送和等级列见 [学习与成长](priest-learning.md)。按 `skill/priestskill.lst` 的原路径加载，S 和 L 分别指当前模式静态列和有效等级列，从零开始编号。职业入口为 [CNPriest](../../crates/game/src/jobs/priest/mod.rs)、[Physical](../../crates/game/src/jobs/priest/physical.rs)、[Smasher](../../crates/game/src/jobs/priest/smasher.rs)。
+仅追踪本机 Citris-60。原版 `raw-exe/DNF.exe` SHA-256 为 `93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a`，下文使用原 VA。原始 `Script.pvf` 50325 为 `5f5d27d768b1da2c19857662b5b1450f7d83ee7ebd1979858f260455f93c3230`。工作区宽屏包为 `a3c310fac8d741d1dea7a06ef6a33c356efc51901b0a4bb40ed2c7767ec54697`。技能名、导师、赠送和等级列见 [学习与成长](priest-learning.md)。按 `skill/priestskill.lst` 的原路径加载，S 和 L 分别指当前模式静态列和有效等级列，从零开始编号。职业入口为 [CNPriest](../../crates/game/src/jobs/priest/mod.rs)、[Physical](../../crates/game/src/jobs/priest/common/physical/mod.rs)、[Smasher](../../crates/game/src/jobs/priest/common/smasher/mod.rs)。
 
 | ID 与原名 | 开放身份及学习上限 | 动作和强制 |
 |---|---|---|
@@ -47,7 +47,7 @@
 * **冲刺退出与消息**　76E184 使抛出从动作 9 第 1 帧开始，76E19C 改用 ATK 7。77A1AC 注销清除 +347C。未见上述原生分支另清第 0 帧向量，Rust 在抛出、打断、失去目标及换房时撤销临时覆盖以防复用。判交后的 `4FEF25 → 4FAF50` 发送 13h，`944433 → 944683/9446B5` 查双方后由 944700…944787 分派，受击方 4C1B5C 检查控制权，`4C1E0E → 4BBE00` 发送 14h，944890 接收。原生 51D914 的一条遍历先检查受体控制权。仓库地城角色攻击怪物沿用施放席提交 13h、怪物控制席结算并发 14h 的公共路径。实测席次只代表此路径。两席均从当前动作取得框，无新增报文字段。抓取释放的直击和 24031 单独处理。
 * `75DB6E → 4A8E70` 检查实际被抛者的控制权。`75DBFF` 寻位，`75DC9B…75DCA9` 先发 05 状态四 [反向,0,1,S5,S6]。`75DD1C → 4FAF50` 以施放者 [x±80,y,z+64] 仅对该受体直击，两个检查开关为零。中断路径 `76B792` 只释放。`77A190…77A1AC` 在对象注销时清除 +347C，不代发待机。离开抛出段时 `76B758…76B78D` 用 `B48BA0(0,1,0)`、`B48B70(0,0,0,S4)` 先关闭受击框，再排队恢复，复用 `DefenseEvent::DisableDamageBox`。消费链为 `7E52C0 → B48D40 → 4BE24D → +2F4`。
 * `75DD21…75DE33 → 4FA3A0` 发出 24031，直接归属为原施放者，方向和坐标取被抛者，构造参数为被抛者 `+48`。附加区按小端写入 DWORD(L4×100/L5)、WORD(0)、WORD(0)、WORD(-1)、DWORD(0)、DWORD(0)、DWORD(100000)、BYTE(5)、WORD(L5−100)，共 25 字节。倍率与固定值通过 `basic::skill_damage_parts` 做整数换算。工厂 `615FA1 → 5F12C0`，虚表 `D58C44 +374/+194` 为 `6B5C70/6B62F0`。`6B5FF6` 的体重修正和首个排除键复用 `install_body_hit`。`6B6337…6B6470` 跟随当前受击框，恢复、死亡、离场后销毁。没有另加墙壁或落地攻击。
-* [物件创建](../../crates/game/src/jobs/priest/smasher/body.rs)与[地城收发](../../crates/game/src/dungeon/battle/body_hit/smasher.rs)分别保存直击和创建是否已执行。两者的控制席可不同于施放者。怪物控制席在解除后发布 05、13、15，观察端按既有确认、当前怪物控制者、身份与重新计算的附加区校验。决斗由受体角色控制席分配物件号。APC 和玩家同在 111h 域，使用活动对象核对实际受体与控制席，先将状态四放入受体待发队列，13 后用同一席的物件池登记 15。共用 `ObjectWorld` 的跨席控制、攻击归属、场景销毁链。
+* [物件创建](../../crates/game/src/jobs/priest/common/smasher/body.rs)与[地城收发](../../crates/game/src/dungeon/battle/body_hit/smasher.rs)分别保存直击和创建是否已执行。两者的控制席可不同于施放者。怪物控制席在解除后发布 05、13、15，观察端按既有确认、当前怪物控制者、身份与重新计算的附加区校验。决斗由受体角色控制席分配物件号。APC 和玩家同在 111h 域，使用活动对象核对实际受体与控制席，先将状态四放入受体待发队列，13 后用同一席的物件池登记 15。共用 `ObjectWorld` 的跨席控制、攻击归属、场景销毁链。
 
 ## 落凤锤
 
@@ -68,7 +68,7 @@
 * `PYTHONPATH=tools:tests .venv/bin/python -B -m unittest -v test_priest_physical` 用 Unicorn 执行 `7621C1`、`75DD21`、`762759`、`762DF6`、`76E6A0`，替换属性和技能读取边界，核验五把武器、两种创建区、直拳末击和勾拳的全部等级行及原版图包输入。未执行原客户端完整战斗。
 * `cargo test --offline -p dnf-game --lib -- priest::physical:: priest_physical --test-threads=1` 使用双角色与实际房间实例检查状态与收发。覆盖五种武器、空栏和离手允许位、四对强制、真实保罗 APC 及洛兰地图怪物的跨席 05/13/15、怪物被抛物件的 17 去重、勾拳快捷键和 X、拳气学习与洗点、末击加算暴击。测试条目是回放用例，不代表真实客户端之间 UDP、原客户端逐帧对照或手机真机验收。
 
-* [洛兰双怪用例](../../crates/game/src/dungeon/battle/peer/tests/smasher_dash_test.rs)用两份 Battle 和实际 04h、05h、13h、14h、15h 收发入口，怪物控制角色固定为 11，施放角色在 11、22 间轮换。一级虎袭的近组在冲刺状态时间 63、100 毫秒各对额外受体实扣 1，HP 从 11231 到 11229，手中受体保持 11231。第二只移到远处后冲刺没有伤害。每次普通命中重放一次，重复 13h 都被拒绝。两轮各有 50 毫秒命中停顿，实际抛出从远组的 726 毫秒推迟到近组的 826 毫秒。这些时刻是该地图和站位的观测值。独立 [职业测试](../../crates/game/src/jobs/priest/smasher/tests.rs)另覆盖多框、左右向、首次取帧、无动作、空向量、身高下限、打断、注销和换房。
+* [洛兰双怪用例](../../crates/game/src/dungeon/battle/peer/tests/smasher_dash_test.rs)用两份 Battle 和实际 04h、05h、13h、14h、15h 收发入口，怪物控制角色固定为 11，施放角色在 11、22 间轮换。一级虎袭的近组在冲刺状态时间 63、100 毫秒各对额外受体实扣 1，HP 从 11231 到 11229，手中受体保持 11231。第二只移到远处后冲刺没有伤害。每次普通命中重放一次，重复 13h 都被拒绝。两轮各有 50 毫秒命中停顿，实际抛出从远组的 726 毫秒推迟到近组的 826 毫秒。这些时刻是该地图和站位的观测值。独立 [职业测试](../../crates/game/src/jobs/priest/common/smasher/smasher_test.rs)另覆盖多框、左右向、首次取帧、无动作、空向量、身高下限、打断、注销和换房。
 * `cargo test --locked --offline -p dnf-client --lib -- --test-threads=1 priest_physical_touch_and_render` 的两项用例均通过。第一项将实际轮盘的开始、滑动和松开传入 1、8、11、61、63，在桌面 854×480 及手机逻辑画布 1043×480（触点从 2868×1320 换算）检查左右向动作、附层和 24001，逐次比较实际帧变化时的全量和局部绘制。第二项在手机逻辑画布检验遮罩取消虎袭、抓取、保持摇杆向下、横移而不改变纵深、第二指增强抛出及 24031 的创建与清除。
 
 | 技能 | 本地联机回放覆盖 | 仍需实机核对 |

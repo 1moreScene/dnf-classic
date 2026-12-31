@@ -64,4 +64,4 @@
 
 [落石实现](../../crates/game/src/passive_object/dropping_rock.rs)在各自对象表内共享触发标记，接收父行 17h 时也清理观察端的标记。这是项目中分离房间和双端回放的处理方式。原版全局字节在跨房、跨来源表和跨端消息乱序时的完整重置顺序仍未实测。
 
-[Python 入口](../../tests/test_purgatory_map.py)分别核对 DGN、QST、MAP 清单，在隔离 CPU 上执行工厂、626520、6268A0、6267A0、626600、626920、626BA0 和 626550，场景、时钟、随机取值等外部依赖按测试用例控制。[物件测试](../../crates/game/src/passive_object/dropping_rock/tests.rs)覆盖计时边界、同场多行、各变体、容器和两种气体。[客户端测试](../../crates/client/src/dungeon/purgatory_map_test.rs)逐张离屏加载并回放队员触碰、房主落石和观察端收包。测试覆盖范围不含两台真实设备联机、原版整场随机数序列、逐帧画面和人工听音对比。
+[Python 入口](../../tests/test_purgatory_map.py)分别核对 DGN、QST、MAP 清单，在隔离 CPU 上执行工厂、626520、6268A0、6267A0、626600、626920、626BA0 和 626550，场景、时钟、随机取值等外部依赖按测试用例控制。[物件测试](../../crates/game/src/passive_object/dropping_rock/dropping_rock_test.rs)覆盖计时边界、同场多行、各变体、容器和两种气体。[客户端测试](../../crates/client/src/dungeon/purgatory_map_test.rs)逐张离屏加载并回放队员触碰、房主落石和观察端收包。测试覆盖范围不含两台真实设备联机、原版整场随机数序列、逐帧画面和人工听音对比。

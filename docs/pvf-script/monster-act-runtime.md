@@ -92,4 +92,4 @@ MAP 9106，56702 原槽 4，`monster/newmonsters/bantu/sati/action/magic.act` �
 .venv/bin/python tests/test_monster_audit.py
 ```
 
-[行为回归](../../crates/game/src/dungeon/battle/peer/tests/act_runtime.rs)使用真实摆放、指定动作和事件。离线回放覆盖 974 张地图、323 种摆放样本和 1115 个已装载攻击槽。资源校验另含特殊首房，共 984 张地图。[通用 ACT 统计](ai-act.md)独立检查所有目录。装房、编译与逐帧战斗验证各自覆盖不同范围。
+[行为回归](../../crates/game/src/dungeon/battle/peer/tests/act_runtime_test.rs)使用真实摆放、指定动作和事件。离线回放覆盖 974 张地图、323 种摆放样本和 1115 个已装载攻击槽。资源校验另含特殊首房，共 984 张地图。[通用 ACT 统计](ai-act.md)独立检查所有目录。装房、编译与逐帧战斗验证各自覆盖不同范围。

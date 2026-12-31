@@ -19,9 +19,9 @@
 
 6D9FF0 → 6DA062 的柔化肌肉与 72DFD0 → 72E01E 的幸运棒棒糖分别提交图标 14、6。二者使用各自附加的剩余次数和期限，亮框参数为 10000、1、0。复用 CommonSkills::counted_gauge 可过滤已消耗和已到期的这类附加。神枪手的 705092、7051A6、7052E1、705334、7053F0 也调用 +6AC，其中 705060 分支把表盘已过时间和期限都置零。
 
-男女神枪手的手雷 56、57、58 经 `704FC0…70509C`、`728FD0` 检查已学习和剩余装填量。依次取 0、4、2 号图标，表盘两项为零。`7013D8` 初始化时间，`718201…71822C` 以当前时钟加静态列 5 设置下一次投掷时间。[grenade_gauge](../../crates/game/src/jobs/gunner/ordnance.rs) 从实际装填记录提交剩余量与亮框，投尽后撤槽，后续各项前移。与[属性及异常图标](../resources/status-icons.md)共用布局时保留各自图集。
+男女神枪手的手雷 56、57、58 经 `704FC0…70509C`、`728FD0` 检查已学习和剩余装填量。依次取 0、4、2 号图标，表盘两项为零。`7013D8` 初始化时间，`718201…71822C` 以当前时钟加静态列 5 设置下一次投掷时间。[grenade_gauge](../../crates/game/src/jobs/gunner/common/ordnance/mod.rs) 从实际装填记录提交剩余量与亮框，投尽后撤槽，后续各项前移。与[属性及异常图标](../resources/status-icons.md)共用布局时保留各自图集。
 
-`7050AF…7051AC` 在最后一个有库存的手雷之后、G 系列之前提交 [C4远程炸弹 77](at_spitfire_catalog.md) 的图标 12。使用准备时取到的期限和当前附加计时，库存为零仍显示。亮框参数为 10000、1、0。见[C4 原版指令抽样](evidence/at_spitfire_hud.json)和[两职业状态回放](../../crates/game/src/jobs/at_gunner/at_spitfire_catalog.rs)。
+`7050AF…7051AC` 在最后一个有库存的手雷之后、G 系列之前提交 [C4远程炸弹 77](at_spitfire_catalog.md) 的图标 12。使用准备时取到的期限和当前附加计时，库存为零仍显示。亮框参数为 10000、1、0。见[C4 原版指令抽样](evidence/at_spitfire_hud.json)和[两职业状态回放](../../crates/game/src/jobs/at_gunner/spitfire/catalog_test.rs)。
 
 ## 原版绘制与验证
 

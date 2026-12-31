@@ -43,7 +43,7 @@
 
 | ID 与原名 | 角色及脚本 | 场景与控制权 |
 | --- | --- | --- |
-| 27 RX-78追击者、28 Ez-8自爆者、29 Ex-S毒蛇炮、42 危机追击者 | `jobs/gunner/ordnance.rs`、`mechanic/robots.rs` 读本职业的四项设置技能。主动 27 的附加概率来自 42 的另一列，受击入口为 `PlayerCharacter::crisis_hit`。28 通过 `ChargeInput` 记发动键，松键形成 1A 和单次待交付快照 | 16 按来源和模板交给 `Battle::set_robot_skill`。60002、60003、60004 进入 `dungeon/battle/rx78.rs` 与 `mechanic.rs`。同一席的受击反应和主动召唤分开保存 |
+| 27 RX-78追击者、28 Ez-8自爆者、29 Ex-S毒蛇炮、42 危机追击者 | `jobs/gunner/common/ordnance/mod.rs`、`mechanic/robots.rs` 读本职业的四项设置技能。主动 27 的附加概率来自 42 的另一列，受击入口为 `PlayerCharacter::crisis_hit`。28 通过 `ChargeInput` 记发动键，松键形成 1A 和单次待交付快照 | 16 按来源和模板交给 `Battle::set_robot_skill`。60002、60003、60004 进入 `dungeon/battle/rx78.rs` 与 `mechanic.rs`。同一席的受击反应和主动召唤分开保存 |
 | 43 伪装、50 机械引爆 | `mechanic/commands.rs` 在施法和出手分开读取，两种性别共用 `Commands::enter` 和 `receive_robot_command`。50 的瞄准沿用角色光标，1A 同步目标和落点 | `dungeon/battle/equipment.rs` 对 43 按友方角色投递持续期，对 50 再按召唤来源筛选。地面、空投和空中机体分别调用命令入口，观察者不再抽僚机散布 |
 | 46 机械改良 | `runtime.common_skills` 记录技能效果与时钟。使用中间状态时由 `PlayerCharacter::robotics` 判定失效和死亡 | `dungeon/battle/equipment.rs` 按队伍和机器人模板计算，`set_robotics` 与 `robotics_graphics` 装入属性与对应 PTL。移动修正、生命百分比及力量、智力的单位不可互换 |
 | 59 空投支援、63 空战机械 : 狂风、83 拦截机工厂 | `mechanic/air.rs` 与 `robots.rs` 共享 60041 和 60018 的模板选择。59、83 使用 `Air::create` 与 `receive_mechanic_air` | 22223、22255 与 22269、22271、22272 经 `ObjectWorld::spawn_skill_stationary_with` 安装同一类 15 附加数据，保留各类自己的初始化和控制席。后续逻辑见[空战机械](at_mechanic_air.md) |
@@ -61,7 +61,7 @@
 
 - 普通枪弹沿用 [枪械和子弹](gunner.md)、[弹种](gunner-ammo.md)及[射击](gunner-shot.md)的资料。4AA713…4AA75E、4F97C0 的计算对应 `PassiveObject::stops_on_hit`。先用已创建弹体的贯穿力减当前受体抗性，由控制者在受击时抽样。怪物、角色和其它物件分别经过 `dungeon/battle/hit.rs`、`combat/character_hit.rs`、`dungeon/battle/object_hit.rs`，成功回调与销毁走 `complete_hit`。放大枪口、生成曳光或 PTL 均不登记额外攻击。G-0 导弹、激光的指定直击和爆炸使用各自动作的判定，不能按 79 的子弹贯穿或 2 的弹数结算。
 - [6 钉刺射](at-gunner-spriggan.md)与 [14 BBQ](gunner-heavy.md)继续用 `PlayerCharacter::grab_check`、`grab_contact_with_state`、`bind_peer_grab`、`check_grab_target` 和 `grab_position`。前者的 70A4BD…70A563 确认绑定，71CC3E…71CD62 在第 0 段关闭受击框，70BCDC…70BDCE 恢复，离开 22 时由 `Punisher::leave` 用静态列 1 调用 `start_defense_event(DisableDamageBox,…)`。后者按状态 20 的确认进入 26，22217 的指定接触在 67B694…67B7EA 仅许可一次。体框、`GrabCheck::accepts`、`DefenseResponse::reaction_type`、装备和动作的霸体及 `CharacterRuntime::damage_box_active` 各自检查。没有给 96 加入全程无敌、霸体或抓取。
-- 本职业可偷学的 2 冰冻弹、11 快速拔枪、40 反坦克炮分别参见 [弹药](at_spitfire_catalog.md)、[拔枪](at_ranger_shared.md)和[重火器](gunner-launcher.md)。`crates/game/tests/at_mechanic_cross.rs` 给 5 号职业、转职 3 安装手炮，每轮的施放和观察角色采用相同等级，分别用 1 级朝右和 5 级朝左，2 装填后分别按 11 和 40。两席对照 19h、05h、15h，改写后的冻结等级、概率、持续时间进入实际枪弹，11 的等级列改变动作倍率，40 的 S2 选择攻击列进入 22203。两席均检查了 22203 没有普通元素弹属性，错误席位和重复创建均被拒绝。
+- 本职业可偷学的 2 冰冻弹、11 快速拔枪、40 反坦克炮分别参见 [弹药](at_spitfire_catalog.md)、[拔枪](at_ranger_shared.md)和[重火器](gunner-launcher.md)。`crates/game/tests/at_mechanic_cross_test.rs` 给 5 号职业、转职 3 安装手炮，每轮的施放和观察角色采用相同等级，分别用 1 级朝右和 5 级朝左，2 装填后分别按 11 和 40。两席对照 19h、05h、15h，改写后的冻结等级、概率、持续时间进入实际枪弹，11 的等级列改变动作倍率，40 的 S2 选择攻击列进入 22203。两席均检查了 22203 没有普通元素弹属性，错误席位和重复创建均被拒绝。
 
 ## 对象通知与复测
 
@@ -69,7 +69,7 @@
 
 - `python tests/test_at_mechanic.py -v` 依次覆盖 x86 和 Rust 库、跨职攻击、59/63/83 快捷栏与指令、96 双阶段中断。也可令 `DNF_AT_MECHANIC_GAME_TEST` 指向同版 Rust 库测试文件，`DNF_AT_MECHANIC_TESTS` 指向含三个同名集成测试的目录。脚本逐项确认指定用例确实执行。
 - `artifacts/at_mechanic/python-final.log` 保存 27 项 Python 校验，包括原版代码、脚本、网络中继和资源。共用路径另见 `common4.log`、`common-extra.log`。前者最初 46/47，原 63 导弹左右镜像断言在奇数横距失败。68453C 的世界坐标取整使中点有偏差，后续用 [原始坐标和角度](evidence/gunner-mechanic-air.json) 的 12 组 72 个采样值复核，见 `artifacts/at_mechanic_gseries/missile.log`。后者 15/15，包括女枪五武器、普通强制、起身、钉刺射、重火器和共用 G 系。
-- `crates/game/tests/at_mechanic_interrupt.rs` 从实际快捷键进入 79、96，分别在施法和已锁定阶段切换受击、死亡和房间。检查角色状态、锁定层、视角及后续不会生成母机。没有将这些本机状态覆盖表述为所有网络断线场景均已验证。
+- `crates/game/tests/at_mechanic_interrupt_test.rs` 从实际快捷键进入 79、96，分别在施法和已锁定阶段切换受击、死亡和房间。检查角色状态、锁定层、视角及后续不会生成母机。没有将这些本机状态覆盖表述为所有网络断线场景均已验证。
 
 ## 本轮构建与回放条件
 

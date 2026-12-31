@@ -84,4 +84,4 @@
 
 ## 复核
 
-[Python 测试](../../tests/test_sky_dragon.py)枚举地图并隔离执行 EXE 的工厂和数值分支。场景查询、网络发送和部分公共入口由测试桩代替。[Rust 房间测试](../../crates/game/src/dungeon/battle/peer/tests/sky_dragon.rs)使用本地 PVF 和双份战斗实例。打包入口为 tools/monster_act_objects.py，声音清单由 tools/audio_resources.py 收集。原 audio.xml 不含 DRGM_ATK1 和 DRGM_ATK2，未替换成其他音效。未运行原版客户端现场联机、逐帧画面或听感比对。
+[Python 测试](../../tests/test_sky_dragon.py)枚举地图并隔离执行 EXE 的工厂和数值分支。场景查询、网络发送和部分公共入口由测试桩代替。[Rust 房间测试](../../crates/game/src/dungeon/battle/peer/tests/sky_dragon_test.rs)使用本地 PVF 和双份战斗实例。打包入口为 tools/monster_act_objects.py，声音清单由 tools/audio_resources.py 收集。原 audio.xml 不含 DRGM_ATK1 和 DRGM_ATK2，未替换成其他音效。未运行原版客户端现场联机、逐帧画面或听感比对。

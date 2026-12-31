@@ -53,8 +53,8 @@
 
 ## 共用接口和回放
 
-- `jobs/gunner/ammo.rs` 的装填阶段、`BulletBuff::apply` 和 `set_party_members` 供两性神枪手共用。触控选人和接收端均沿用角色状态 10，受援方在同批射击创建之前应用弹药。两端各自保留其职业、武器、攻速和穿刺参数。
-- `jobs/gunner/shooting.rs` 与 `shooting/advanced.rs` 在状态入口保存抽样结果，`combat/peer.rs` 在 05h 之后送出 1Ah。`ammo/spitfire.rs` 处理实际弹体的倍率、次数、属性和附层。`passive_object/silver.rs` 处理父弹的接触、地形与子对象。`passive_object/spitfire_tail.rs` 和重火器复用投影绘制。
+- `jobs/gunner/common/ammo/mod.rs` 的装填阶段、`BulletBuff::apply` 和 `set_party_members` 供两性神枪手共用。触控选人和接收端均沿用角色状态 10，受援方在同批射击创建之前应用弹药。两端各自保留其职业、武器、攻速和穿刺参数。
+- `jobs/gunner/common/shooting/mod.rs` 与 `shooting/advanced.rs` 在状态入口保存抽样结果，`combat/peer.rs` 在 05h 之后送出 1Ah。`ammo/spitfire.rs` 处理实际弹体的倍率、次数、属性和附层。`passive_object/silver.rs` 处理父弹的接触、地形与子对象。`passive_object/spitfire_tail.rs` 和重火器复用投影绘制。
 - `protocol/src/peer/combat.rs` 校验第二归属与附加区。22244 的受体必须有效且与尾部相同，22210、22259 的方向四带一个 WORD。其他既有对象沿用各自的校验。协议回放同时核对 20021、魔法师定点物件、重火器以及普通子弹。
 - `passive_object/room_follow.rs` 在房间移交时保留随创建者移动的物件实例，重新定位黑玫瑰管理者和队员。已退场者不登记。使用 `place_in_scene` 完成移交后再核对旧房间物件表。
 

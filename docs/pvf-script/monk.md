@@ -47,7 +47,7 @@ DF389C 的 +680 进入 75C370。站立、跑动时 75C3BE 查 +333C。离手允�
 * 5B0470 经跳表 5B1668 的第 11 项进入 5B0D9B，零标志走 5B0DCA。5B0DD4 乘 D161C0 的单精度千分之一，5B0DE4 先把增量写回单精度，46F2F0 再加到属性 +230，并再次按单精度保存。攻速与施放速度在 5B0D33、5B0DF4 写 +240、+250，三种速度的百分比路径使用 D15FF4，部分分支共用 5B1649 的写回。移动经 [4C8EB0 来源 1](../resources/character-speed-getters.md) → 4C94B0 取 +228 的基数，乘 +230 的倍率，C5C294 截断。两次写回影响整数结果，以测试基数 780、起始倍率 1.04、有效十二级为例，原指令得到 857，合并乘加会得到 858。
 * [PlayerCharacter](../../crates/game/src/jobs/player.rs) 的 `refresh_priest_passives` 统一重建 14 和 54、97、98。技能与装备重装、临时等级增减和撤销、完整入场清理后都用当前有效等级重算。副本首房和决斗场由 `ActiveCharacter::enter_equipment` 清掉旧场景附加，再经 `StatusProjection::sync_actor_sources`、`on_attributes_changed` 和 `refresh_speeds` 提交实际速度。普通过门不重复清理。14 只覆盖本人的同一行，13 的个人三行和 24002 队伍场地仍各自管理。两端根据各自角色详情、技能表和装备计算，无需为 14 新增收发消息。
 * 原版 [临时等级](equipment-conditions.md) 在 46EAC0 → 4E7980 追加，46EAC9、4E9A43 在安装、清除时分别调 +678。此处确认有效等级重算，未在这两条指令处见到紧随其后的 +67C。工程按技能变化重新投影，原客户端进场与临时等级变化的逐帧调度尚未实机核对。
-* [Python 原指令回归](../../tests/test_monk_driver.py) 以同一缓存遍历副本和决斗场各 20 行，分别注入无修正和装备修正，捕获 +98、+50 实参，检查无效与有效附加的零级分支。按实际记录布局另跑 5B0470 至最终速度读取，未运行分配器、完整附加管理器和原版网络。Rust 的 technical_reenter、technical_levels、technical_speed_rounding 及[客户端入场用例](../../crates/client/src/dungeon/equipment/tests/monk_driver/technical.rs) 核对临时能力退出、洛兰双席、决斗场双方、技能改动、六种穿戴和重复入场。monk_driver_udp 和 monk_driver_render 另验离手、回收、触屏与两种宽屏。
+* [Python 原指令回归](../../tests/test_monk_driver.py) 以同一缓存遍历副本和决斗场各 20 行，分别注入无修正和装备修正，捕获 +98、+50 实参，检查无效与有效附加的零级分支。按实际记录布局另跑 5B0470 至最终速度读取，未运行分配器、完整附加管理器和原版网络。Rust 的 technical_reenter、technical_levels、technical_speed_rounding 及[客户端入场用例](../../crates/client/src/dungeon/equipment/tests/monk_driver/technical_test.rs) 核对临时能力退出、洛兰双席、决斗场双方、技能改动、六种穿戴和重复入场。monk_driver_udp 和 monk_driver_render 另验离手、回收、触屏与两种宽屏。
 
 ### 技巧精通、独立减速和个人信息
 
@@ -84,7 +84,7 @@ DF389C 的 +680 进入 75C370。站立、跑动时 75C3BE 查 +333C。离手允�
 
 ### 按本地原名复查
 
-下表的前置为 [SKL 条目](evidence/monk.json) 中的技能号和等级，未列基础等级、SP 和转职列。这些限制由[学习表](priest-learning.md)统一核对。测试在 [角色逻辑](../../crates/game/src/jobs/priest/monk/tests.rs)、[意念驱动](monk-driver.md)、[幻影与飓风](monk-apparition.md)、[觉醒](monk-awakening.md) 中分组。状态门槛还会随实际持武和精通变化。
+下表的前置为 [SKL 条目](evidence/monk.json) 中的技能号和等级，未列基础等级、SP 和转职列。这些限制由[学习表](priest-learning.md)统一核对。测试在 [角色逻辑](../../crates/game/src/jobs/priest/monk/monk_test.rs)、[意念驱动](monk-driver.md)、[幻影与飓风](monk-apparition.md)、[觉醒](monk-awakening.md) 中分组。状态门槛还会随实际持武和精通变化。
 
 |ID 和原名|前置或发放|实际接入和复核|
 |---|---|---|

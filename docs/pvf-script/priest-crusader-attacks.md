@@ -18,7 +18,7 @@
 |74 忏悔之锤|hammerofcontrition.skl|40|97 级别 8，73 级别 5，27 级别 5|769B1D → 770979，状态 41|
 |81 正义审判|judgement.skl|45|97 级别 10，73 级别 10，28 级别 5|FE8650 → 7671CF，状态 10|
 
-状态 10 复用 `jobs/priest/cast.rs` 的施法排序、`character/casting.rs` 的投掷对 2 和速率来源 4。职业动作使用 `jobs/priest/crusader/attacks.rs`。按键匹配、技能消费、冷却、物品、状态队列与公共取消表分别经过 56B360、+78C、+2A0 所在的通用路径。28、74、81 的 3037 需求由各自 SKL 声明并走 5636D0。无 44 时普攻不能以 43 取消。其他五项没有对应的强制表入口。
+状态 10 复用 `jobs/priest/common/cast/mod.rs` 的施法排序、`character/casting.rs` 的投掷对 2 和速率来源 4。职业动作使用 `jobs/priest/crusader/attacks/mod.rs`。按键匹配、技能消费、冷却、物品、状态队列与公共取消表分别经过 56B360、+78C、+2A0 所在的通用路径。28、74、81 的 3037 需求由各自 SKL 声明并走 5636D0。无 44 时普攻不能以 43 取消。其他五项没有对应的强制表入口。
 
 ### 武器和取值时机
 

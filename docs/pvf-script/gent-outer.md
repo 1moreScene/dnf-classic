@@ -72,4 +72,4 @@
 
 ## 验证范围
 
-`tests/test_gent_outer.py` 隔离运行原版两个工厂、油迹元素判断、控制席点燃、重复点燃、炸弹的反击运动块、挂层、音效和注销。原指令测试在外部角色、网络提交及随机函数边界隔离。战斗测试 `crates/game/src/dungeon/battle/peer/tests/gent_outer.rs` 使用本地 PVF 和项目运行时，客户端用例 `crates/client/src/dungeon/combat/last_actions/gent_outer.rs` 使用 10065 的实际物件与地面绘制队列。未进行原版逐帧录屏比对、人工听音或跨设备实机联机。
+`tests/test_gent_outer.py` 隔离运行原版两个工厂、油迹元素判断、控制席点燃、重复点燃、炸弹的反击运动块、挂层、音效和注销。原指令测试在外部角色、网络提交及随机函数边界隔离。战斗测试 `crates/game/src/dungeon/battle/peer/tests/gent_outer_test.rs` 使用本地 PVF 和项目运行时，客户端用例 `crates/client/src/dungeon/combat/last_actions/gent_outer_test.rs` 使用 10065 的实际物件与地面绘制队列。未进行原版逐帧录屏比对、人工听音或跨设备实机联机。

@@ -30,7 +30,7 @@
 
 第二类 `[event monster2]` 头为 2、6000，条目为 61459、1、300、1、1。`8AD0A8` 和 `8ACF69` 分别将两类声明写到独立字段。21 张 MAP 各有四处 `[event monster position]`，`494E59、4954AB` 对大于等于 100 的行号取余 100。测试分别在 6008 和 60025 用第 102 行模拟接收 61459，坐标为 (660,245,0)。参考服压缩包未见第二类的开启条件或自动分配逻辑，未把它并入活动 36。见[第二类事件核查](noirpera-event2.md)。
 
-原 61727 的四档 AI 共用 `richgoblin/ai/action.ai`。横向前后 80、纵向前后 30 内且槽 0 冷却已过时选用 `Attack1.act`，冷却 2000 毫秒。普通与封印房测试都观察到自然选中槽 0，另从左右朝向分别启动，检查结束。61459 属于固定物，攻击槽为空，动作与目的地脚本均返回 −1。模拟接收后确认死亡，`eventbak/action/die_.act` 的第 0 帧在 Z+60 创建 8889，第 1 帧在 Z+70 发出一次 `bak2.ptl` 与横向 +40、0、−40 的三次 `pop.ptl`。两张图都通过[实际最后动作及粒子回放](../../crates/game/src/dungeon/battle/peer/tests/noirpera/event_monsters.rs)。
+原 61727 的四档 AI 共用 `richgoblin/ai/action.ai`。横向前后 80、纵向前后 30 内且槽 0 冷却已过时选用 `Attack1.act`，冷却 2000 毫秒。普通与封印房测试都观察到自然选中槽 0，另从左右朝向分别启动，检查结束。61459 属于固定物，攻击槽为空，动作与目的地脚本均返回 −1。模拟接收后确认死亡，`eventbak/action/die_.act` 的第 0 帧在 Z+60 创建 8889，第 1 帧在 Z+70 发出一次 `bak2.ptl` 与横向 +40、0、−40 的三次 `pop.ptl`。两张图都通过[实际最后动作及粒子回放](../../crates/game/src/dungeon/battle/peer/tests/noirpera/event_monsters_test.rs)。
 
 ## 封印房
 
@@ -44,13 +44,13 @@
 | B | 146 为 20609 ×5，147 为 25618 ×4，148 为 617 ×5 |
 | C | 141 为 20609 ×3，4 为 617 ×3，57 为 25618 ×2 |
 
-1006 的 `7BD4E0 → 7BD070 → 7D7F80` 使用已有 CNSkeleton 派生路径。普通工厂初始阶段 100，未引入另一构造的致死恢复。跳斩、钻地、`Magic4` 的 30505 和 `Throw5` 的 30504 复用[守护者回归](../../crates/game/src/dungeon/battle/peer/tests/noirpera/fallen_guardian.rs)。该独立回归覆盖技能，60025 本图回放只核查守护者的触发、创建、同步与死亡确认。
+1006 的 `7BD4E0 → 7BD070 → 7D7F80` 使用已有 CNSkeleton 派生路径。普通工厂初始阶段 100，未引入另一构造的致死恢复。跳斩、钻地、`Magic4` 的 30505 和 `Throw5` 的 30504 复用[守护者回归](../../crates/game/src/dungeon/battle/peer/tests/noirpera/fallen_guardian_test.rs)。该独立回归覆盖技能，60025 本图回放只核查守护者的触发、创建、同步与死亡确认。
 
 ## 深渊 APC 技能核查
 
 `Action.ai` 和 `Event.ai` 连同各自导入，共引用十四个 KEY。原 `53BB46` 的技能条件经职业虚表 +770 调用 `4E9AD0`，公共条件包括等级、冷却和 MP。技能检查、KEY 选中、发出用技消息和造成效果是不同步骤。现有 [Apc::from_scripts、Apc::advance](../../crates/game/src/dungeon/battle/apc.rs) 将 AIC 的普通及快捷技能一并安装，按房主身份推进按键，并用职业本身的输入和状态处理。详见[脚本与用技条件](ai-act.md)。
 
-[按键回放](../../crates/game/src/dungeon/battle/apc/noirpera.rs)按频道等级 39 从站立开始，逐条选择 KEY，另对 617 的 `diehard` 设置 HP 为 1。三者的 `x` 都进入普通攻击状态 8，25618 的 `sliding` 进入 11、12。617 的 `gore` 和 `diehard` 分别用技 64、34，`jumpattack` 进入 6、7，`aircombo` 进入 8。`upper` 的 AI 还检查技能 46，原 AIC 的两张技能表均未列出 46，单独按键未观察到用技。
+[按键回放](../../crates/game/src/dungeon/battle/apc/noirpera_test.rs)按频道等级 39 从站立开始，逐条选择 KEY，另对 617 的 `diehard` 设置 HP 为 1。三者的 `x` 都进入普通攻击状态 8，25618 的 `sliding` 进入 11、12。617 的 `gore` 和 `diehard` 分别用技 64、34，`jumpattack` 进入 6、7，`aircombo` 进入 8。`upper` 的 AI 还检查技能 46，原 AIC 的两张技能表均未列出 46，单独按键未观察到用技。
 
 617 另走一次不预选 KEY 的 `Action.ai`。60025 中从 (756,268) 面对 (1216,252)，超出横向 300、纵向 30 的判定框。原分支检查生命比例不超过 19.9% 和技能 34。房主在 HP 为 1 时发出一次技能 34 并回血，满血房主和同血量的非控制端均未发出。其余 KEY 的单独试播不证明在实战中触发了全部条件。
 
@@ -66,4 +66,4 @@
 
 ## 验证范围
 
-[Python 回归](../../tests/test_bloodhell_events.py)独立读取 PVF，以脚本词元为边界重放两类事件的原 x86 读取器，并运行[频道回归](../../crates/server/src/dungeon/play/tests/bloodhell_events.rs)、[房主和队员的封印回放](../../crates/game/src/dungeon/battle/peer/tests/hell_party.rs)与 APC 的原 KEY。频道测试以临时内存库开关活动，固定种子 2 检查首房重复抽中只追加一行，以种子 11 检查两间不同的活动房。折返测试从 (0,1) 经 (1,1)、(1,0)、(2,0) 进入 (2,1)，再次进出并返回起点。为推进测试，直接清除普通敌人存活记录或模拟死亡确认。未与两台原客户端实机比对。
+[Python 回归](../../tests/test_bloodhell_events.py)独立读取 PVF，以脚本词元为边界重放两类事件的原 x86 读取器，并运行[频道回归](../../crates/server/src/dungeon/play/tests/bloodhell_events_test.rs)、[房主和队员的封印回放](../../crates/game/src/dungeon/battle/peer/tests/hell_party_test.rs)与 APC 的原 KEY。频道测试以临时内存库开关活动，固定种子 2 检查首房重复抽中只追加一行，以种子 11 检查两间不同的活动房。折返测试从 (0,1) 经 (1,1)、(1,0)、(2,0) 进入 (2,1)，再次进出并返回起点。为推进测试，直接清除普通敌人存活记录或模拟死亡确认。未与两台原客户端实机比对。

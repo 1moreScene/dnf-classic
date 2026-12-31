@@ -25,7 +25,7 @@
 
 ### 创建、阶段与接收
 
-`jobs/at_gunner/at_launcher.rs` 的 `AncientTrigger::spawn` 及接收席共用 `ObjectWorld::spawn_skill_stationary_with`。发射者将三轴分别转换为有符号 16 位并保持世界朝向，越界即返回错误。对象表用创建者登记身份，只由控制席发布 Additional。接收侧先检查职业、技能、状态、来源、控制席网络域、方向与身份，再交给 `Parameters::decode` 检查附加区完整性和有效值。额外动作 64 和 65 属于角色，阶段 2 至 6 属于 22270。不能把两组 05 互换。
+`jobs/at_gunner/launcher/ancient_trigger/mod.rs` 的 `AncientTrigger::spawn` 及接收席共用 `ObjectWorld::spawn_skill_stationary_with`。发射者将三轴分别转换为有符号 16 位并保持世界朝向，越界即返回错误。对象表用创建者登记身份，只由控制席发布 Additional。接收侧先检查职业、技能、状态、来源、控制席网络域、方向与身份，再交给 `Parameters::decode` 检查附加区完整性和有效值。额外动作 64 和 65 属于角色，阶段 2 至 6 属于 22270。不能把两组 05 互换。
 
 | 原路径 | Rust 消费者及约束 |
 | --- | --- |
@@ -52,7 +52,7 @@
 | 17、74、88、89 和既有 16、25 | `gunner_job!` 依据技能实例刷新指令与快捷键允许位，起手沿用一次消耗。17 同时允许 13 和 36 | `at_launcher_roster_cancel`、`at_launcher_roster_cannon_cancel`、`at_launcher_laser_cancel` |
 | 21、44、52、92、173 | `SkillCollection::recalculate_levels` 先取装备加级，再处理 44 和 21 的目标表。52 处理手炮拔枪和物理倍率，重甲优先 92 | `at_launcher_roster_learning`、`at_launcher_roster_mastery`、`at_launcher_roster_weapon_mastery`、`tests/test_mastery.py` |
 | 2、11、42、27 | `heavy/tests/launcher_cross.rs` 将 job 5 与成长 2 送入正式装弹、手炮射击和受击召唤。2 与 11 共用子弹，42 收到 19h 后从 27 取等级和时长 | `at_launcher_cross_ice_fast_shoot` 与 `at_launcher_cross_crisis` 分别测 1、5 级、替换等级列、两席、发射及拒绝重复 |
-| 12、13、14、34、36、40 | `jobs/gunner/heavy.rs`、`launcher_steyr.rs` 与 `passive_object/launcher.rs`。主弹、受体、贯穿、命中历史、爆炸和音画各用自己的调用点。BBQ 的抓取与释放仍走受体路径，93 仅影响其枪弹 | `gunner_heavy_female_bbq_peer`、`gunner_heavy_female_flame_hold`、`at_launcher_roster_draw`、`at_launcher_roster_focus`、`at_launcher_roster_steyr` |
+| 12、13、14、34、36、40 | `jobs/gunner/launcher/heavy/mod.rs`、`launcher_steyr.rs` 与 `passive_object/launcher.rs`。主弹、受体、贯穿、命中历史、爆炸和音画各用自己的调用点。BBQ 的抓取与释放仍走受体路径，93 仅影响其枪弹 | `gunner_heavy_female_bbq_peer`、`gunner_heavy_female_flame_hold`、`at_launcher_roster_draw`、`at_launcher_roster_focus`、`at_launcher_roster_steyr` |
 | 39、41、62、71、93 | `launcher_laser.rs` 与 `character/charge.rs` 处理发动键组和计时。71 用 `accepts_extruder_state` 在对象实例上检查 05 的状态和 7 或 8 项参数。93 的攻击和磨损各自取数 | `at_launcher_laser_command_and_peer`、`at_launcher_extruder_charge_and_peer`、`at_launcher_laser_party`、`at_launcher_overheat_panel` |
 | 73、74 | `shooting/launcher_cannon.rs` 只允许手炮且走末发动作，按蓄力档登记枪口层。22238 接触与 22239 爆炸分别发 13h。满蓄 ATK 只有爆炸实际扣血 | `at_launcher_roster_cannon`、`gunner_launcher_cannon_monster`、`gunner_launcher_heavy_party` 核对来源、伤害合计、观察者不回送 |
 | 45、75 | 两个职业共用 `launcher_bomb.rs` 和物件工厂。45 使用 48012 与 22206，75 使用 22260 与 22261。创建按来源控制席分派，不能将 PTL 当作另一次攻击 | `at_launcher_grenade_party`、`at_launcher_grenade_apc`、`at_launcher_bomb_contacts`、`at_launcher_bomb_touch` |

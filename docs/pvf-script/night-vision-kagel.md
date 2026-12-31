@@ -28,4 +28,4 @@
 | 2203 黑暗玄廊 | 720 | 1328 | 13280 | 13296 |
 | 2402 城主宫殿 | 6672 | 7280 | 19232 | 19248 |
 
-`.venv/bin/python tests/test_night_vision_kagel.py` 核对工厂、时钟、MAP 及原 `84AAD0`、`84AA10`、`84A940` 指令。隔离回放以替身提供场景接口、RTTI、容器、视野范围结果、属性存取、父类回调及状态队列。`.venv/bin/python tests/test_skycastle_chandelier.py Chandelier.test_game` 运行[真实房间及双端回放](../../crates/game/src/dungeon/battle/peer/tests/night_vision.rs)。未验证原客户端完整帧序、组队控制权中途交接或跨设备实机联机。
+`.venv/bin/python tests/test_night_vision_kagel.py` 核对工厂、时钟、MAP 及原 `84AAD0`、`84AA10`、`84A940` 指令。隔离回放以替身提供场景接口、RTTI、容器、视野范围结果、属性存取、父类回调及状态队列。`.venv/bin/python tests/test_skycastle_chandelier.py Chandelier.test_game` 运行[真实房间及双端回放](../../crates/game/src/dungeon/battle/peer/tests/night_vision_test.rs)。未验证原客户端完整帧序、组队控制权中途交接或跨设备实机联机。

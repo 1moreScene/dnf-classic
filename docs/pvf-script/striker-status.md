@@ -35,4 +35,4 @@
 
 ## 复核边界
 
-[状态测试](../../crates/game/src/jobs/fighter/striker_status/tests.rs) 覆盖真实快捷栏和指令、两端状态通知、原判定表、计次、打断、到期、换房、脚步和属性撤销。[客户端测试](../../crates/client/src/dungeon/fighter_skill_render_test/striker_status.rs) 用洛兰宽屏场景、双向按键、施法或跑步、停步及到期帧检查整帧和局部重绘。未对原版客户端的渲染设备和跨机延迟作同步录屏验证。
+[状态测试](../../crates/game/src/jobs/fighter/striker/status/status_test.rs) 覆盖真实快捷栏和指令、两端状态通知、原判定表、计次、打断、到期、换房、脚步和属性撤销。[客户端测试](../../crates/client/src/dungeon/fighter_skill_render_test/striker_status_test.rs) 用洛兰宽屏场景、双向按键、施法或跑步、停步及到期帧检查整帧和局部重绘。未对原版客户端的渲染设备和跨机延迟作同步录屏验证。

@@ -11,7 +11,7 @@
 
 ## 技能参数
 
-`jobs/priest/exorcist.rs` 处理角色动作，`passive_object/exorcist_field.rs` 的 `PriestFields::delivery` 取当前有效等级、当前模式、装备与附加修正，按原先的顺序和位宽封送。下表的攻击倍率使用公共 `attack_percent`，防御倍率使用场景类别一。所有施放点取 `data/skill/priest.sd` 的 `ot create x offset`、`tt create x offset`、`hm x offset`、`bh x offset`，根据朝向取符号。
+`jobs/priest/exorcist/mod.rs` 处理角色动作，`passive_object/exorcist_field.rs` 的 `PriestFields::delivery` 取当前有效等级、当前模式、装备与附加修正，按原先的顺序和位宽封送。下表的攻击倍率使用公共 `attack_percent`，防御倍率使用场景类别一。所有施放点取 `data/skill/priest.sd` 的 `ot create x offset`、`tt create x offset`、`hm x offset`、`bh x offset`，根据朝向取符号。
 
 |编号、原脚本|出手与物件工厂|主参数|15h 的附加区，按读写次序列出|
 |---|---|---|---|
@@ -69,7 +69,7 @@
 
 6A4E1B…6A4F24 取两端朝向、SD 偏移和 PTL 速度。两个来源同帧各自先提交状态 6 时，两边看到的目标转向时刻可以不同。工程在该目标实际向来源转向时保留转向前的完整运动样本。本席刚进圈或退出时，另一席可能还未收到本席的变化，因此另核对本席这次推进前的成员数。同席已交付的状态始终实时生效。所有样本均核验物件身份、运动块、完整攻击参数和附加区，只消费一次。
 
-[NUDP](../../crates/protocol/src/nudp.rs) 逐对端排序，转发器不提供跨席总顺序。第三席可能先见状态 7。工程只在另一远端控制席存在同队可发射实例，且按实测位置和朝向反算的时长一致时接受。用实例弱引用把稍后到达的 6 与该次接球配对，不重复推进接球时钟。没有增加报文或假定原客户端使用相同暂存结构。[场地回归](../../crates/game/src/passive_object/exorcist_field/tests.rs) 的 `exorcist_baekho_cross_fire`、`exorcist_baekho_third_seat` 和 `exorcist_baekho_live_count` 分别覆盖首次相向发球、两条通路先后互换、同批计算和错误参数。
+[NUDP](../../crates/protocol/src/nudp.rs) 逐对端排序，转发器不提供跨席总顺序。第三席可能先见状态 7。工程只在另一远端控制席存在同队可发射实例，且按实测位置和朝向反算的时长一致时接受。用实例弱引用把稍后到达的 6 与该次接球配对，不重复推进接球时钟。没有增加报文或假定原客户端使用相同暂存结构。[场地回归](../../crates/game/src/passive_object/exorcist_field/exorcist_field_test.rs) 的 `exorcist_baekho_cross_fire`、`exorcist_baekho_third_seat` 和 `exorcist_baekho_live_count` 分别覆盖首次相向发球、两条通路先后互换、同批计算和错误参数。
 
 首只初始化等待的条件见 6A4978…6A49D8，只有 +8D0 尚未设定时才调用 6A3E90 查询沿途是否有状态 6 或 7。6A49AC 读取 bh init delay，6A49ED 在到时后才查询下一只。6A4AE1 比较接球截止时刻，6A4AEF 调用 6A3E10 后若仅余自己，6A4B24 提交状态 3 和参数 1，转回光环。仍有目标时，6A4B44…6A4B86 只让首只通过 6A3C90 按数量读取 S10…S13 的间隔，并在非零时进入状态 5 等待，其余情况进入 6。exorcist_baekho_in_flight_exit 核对目标切换期间的初始等待，以及发球者在球到达前退场的情形。
 

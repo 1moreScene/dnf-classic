@@ -15,7 +15,7 @@
 
 `CNFighter` 虚表 DF2044 的 +194 进 6E2BB0 更新，+238 进 6EC9B0，+268 进 6DF460。6EC9FA 经 6F87B4 取离开状态分支，6EDC33 经 6F8890 取职业入口，4D16D0 后 6F5D8E 再经 6F896C 和 6F893C 分派公共入口之后的修正。6DC730 管理指令开关，6D8B80 的 DCEC58 有 6 与 24、86 与 92 的强制配对。职业用 +760 → 56B360 匹配快捷栏或指令，再经 +78C → 6D9240 → 4D12B0 走公共技能消耗，+2A0 以优先级 1 申请状态。05 通知与单机回送共用角色入口。
 
-`jobs/fighter/strikes.rs` 通过公共 `CNRDSkill` 读取静态列、等级列、百分比、固定伤害和模式修正。沿用 `SkillModifierChain`、角色装备动作、攻击副本、命中记录和当前速度来源。动作缓存挂层通过 `PlayerEffects` 管理，独立命中 ANI 通过 `ObjectWorld.effects` 推进和回收。
+`jobs/fighter/common/strikes/mod.rs` 通过公共 `CNRDSkill` 读取静态列、等级列、百分比、固定伤害和模式修正。沿用 `SkillModifierChain`、角色装备动作、攻击副本、命中记录和当前速度来源。动作缓存挂层通过 `PlayerEffects` 管理，独立命中 ANI 通过 `ObjectWorld.effects` 推进和回收。
 
 ## 武器、命中和动作速度
 

@@ -44,7 +44,7 @@
 
 验证分为物件世界、两个游戏逻辑进程及完整客户端三个层次。以下均为本项目对等收发的复测，原版依据见上文。
 
-- `passive_object/at_spitfire_emp/tests.rs` 的五项用例检查两个朝向、测试数据变化、受击半高、可选计时器、0/1/3 席、母子关系、重复创建与换房。原 PTL 的出生区域跨过地面且落地消失，生命周期用例通过 `ParticleScene::configure` 单独固定测试时钟，保留原随机递推。运行时未修改粒子分布。该组五项在 `artifacts/at_spitfire/game3.log` 通过。
+- `passive_object/at_spitfire_emp/at_spitfire_emp_test.rs` 的五项用例检查两个朝向、测试数据变化、受击半高、可选计时器、0/1/3 席、母子关系、重复创建与换房。原 PTL 的出生区域跨过地面且落地消失，生命周期用例通过 `ParticleScene::configure` 单独固定测试时钟，保留原随机递推。运行时未修改粒子分布。该组五项在 `artifacts/at_spitfire/game3.log` 通过。
 - 初次联机诊断见 `artifacts/at_spitfire_emp/direct/first-peer-0.log`。旧发送端在同帧把 22278、22279 的 15h 移到角色 05h 出手之前，观察端仍在准备，拒收母体。修复位于 `combat/peer.rs` 的 `publish_from`。22278 由出手的 05h 入口装配，不能按退出前的创建调整队列。正式复测从按键采样、`PlayerCharacter::update`、`apply_notifications` 到 `publish_creations` 保留产生的顺序。
 - `artifacts/at_spitfire_emp/wire/probe.rs` 链接 2026-12-29 12:31:30 本工程游戏库，`wire/run.py` 驱动两个独立进程。标准输入仅同步回环端口和每步数据报计数。技能消息由 `PeerMessage` 和 `NUDPCore` 通过 UDP 传递。0/1 席分别使用 1/2 级 98，左右相向。模拟 2000 毫秒丢弃队员序号 1 的 130 字节可靠消息，2480 毫秒对相同序号、相同内容的重传投递两次。`wire/retry-0.log` 与 `wire/retry-1.log` 均得到 22278、22279、22280、22281，母体状态 3、4、5，各三次 17h，待确认数归零。仅余 22279，在 `leave_room_objects` 后通过 `place_in_scene` 清空。此次未加载频道、城镇和地图战斗场景。
 

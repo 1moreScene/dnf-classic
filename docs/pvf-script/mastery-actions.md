@@ -34,9 +34,9 @@
 
 [角色公共允许判断](../../crates/game/src/character/skill_availability.rs)在主体动画推进后、`CNCommandChecker::update` 前调用 `set_enabled_for_state`。上挑、里 · 鬼剑术、连突刺、格斗家疾风追击和格林机枪也通过这个入口更新各自的窗口。触屏从同一角色实例读允许位，实际续段仍由 `56B360` 处理。蓄力中再次按住原发动键走 `B47150` 的绑定组查询。
 
-[按键回放](../../crates/game/src/jobs/swordman/techniques/continuation_tests.rs)记录每帧段号、主体帧和技能允许位。[Python 对照](../../tests/test_mastery_actions.py)在隔离 CPU 中执行上述条件分支，到达技能查找或收招检查时停止。原版的实际按键时序和网络延迟不在此对照内。
+[按键回放](../../crates/game/src/jobs/swordman/techniques/continuation_test.rs)记录每帧段号、主体帧和技能允许位。[Python 对照](../../tests/test_mastery_actions.py)在隔离 CPU 中执行上述条件分支，到达技能查找或收招检查时停止。原版的实际按键时序和网络延迟不在此对照内。
 
-此前 `3395d2c` 在触屏快捷栏预览里允许续按，角色临时打开技能查询时，检查器已经处理完本帧的方向指令。[客户端回放](../../tests/test_touch_ring.py)用相同的临时角色配置分别检查桌面物理键和触点。桌面三段斩只按三次技能键，猛龙只输入四次完整指令并交替转向，按主体动作和朝向核对各段。[触点测试](../../crates/client/src/touch_pad/tests/combo.rs)另核对独立键、技能环与指令允许位，以及精通追加段和每段消耗。
+此前 `3395d2c` 在触屏快捷栏预览里允许续按，角色临时打开技能查询时，检查器已经处理完本帧的方向指令。[客户端回放](../../tests/test_touch_ring.py)用相同的临时角色配置分别检查桌面物理键和触点。桌面三段斩只按三次技能键，猛龙只输入四次完整指令并交替转向，按主体动作和朝向核对各段。[触点测试](../../crates/client/src/touch_pad/tests/combo_test.rs)另核对独立键、技能环与指令允许位，以及精通追加段和每段消耗。
 
 ## 跳攻、刀光与钝器冲击波
 

@@ -45,7 +45,7 @@
 
 - `tools/gunner_weapon_switch_audit.py` 逐条比较原版与项目两套 LST 引用的 SKL，并对照已有登记表的路径及哈希。男女各 120 项，主动各 63 项，被动各 57 项。男枪物理 11、魔法 12，女枪物理 10、魔法 13，其余各 97 项没有 `[weapon effect type]`。该标签用于武器 MP 与冷却倍率，不能据此判断是否允许换装。输出的换装动作测试列记录角色实测入口。两性的后跳、跃翔、远古记忆、不屈意志、受身蹲伏由跨职业公共动作处理，这五项只核对登记及相应状态的穿脱规则。
 - [请求与回执测试](../../tests/test_weapon_switch_request.py)覆盖状态、场景、部位、冷却、拒绝提示、APC 和先请求后进入状态 8。另见[发动与释放原指令](../../tests/test_gunner_weapon_switch.py)和[声音原指令](../../tests/test_gunner_switch_audio.py)。在 Unicorn 中执行原指令，输入、计时、技能表、虚拟设备和外部接口按各测试构造。没有运行完整原客户端。
-- [技能 53 的回放](../../crates/game/src/jobs/gunner/shooting/spitfire_napalm/tests/switch.rs)在产生正蓄力进度后重算控制席装备。观察席在收到 1Ah 后、收到 15h 前更新装备。两性各覆盖 5×5、5 次卸下和一次同类换穿 31708。检查 2 个 3037 的请求、一次释放、一枚弹、重复包拒绝和两端收招。消耗请求不代表服务器实扣。
-- [通用技能](../../crates/game/src/jobs/gunner/switch_common_tests.rs)、[转职与觉醒](../../crates/game/src/jobs/gunner/switch_profession_tests.rs)、[背包](../../crates/client/src/game_ui/inventory_move/gunner_switch.rs)另验滑铲、跳射、实际装备入口、枪型参数、阶段、弹体、追射和收枪。APC 见 `gunner_ammo_apc_equipment`。
+- [技能 53 的回放](../../crates/game/src/jobs/gunner/spitfire/napalm/tests/switch_test.rs)在产生正蓄力进度后重算控制席装备。观察席在收到 1Ah 后、收到 15h 前更新装备。两性各覆盖 5×5、5 次卸下和一次同类换穿 31708。检查 2 个 3037 的请求、一次释放、一枚弹、重复包拒绝和两端收招。消耗请求不代表服务器实扣。
+- [通用技能](../../crates/game/src/jobs/gunner/switch_common_test.rs)、[转职与觉醒](../../crates/game/src/jobs/gunner/switch_profession_test.rs)、[背包](../../crates/client/src/game_ui/inventory_move/gunner_switch_test.rs)另验滑铲、跳射、实际装备入口、枪型参数、阶段、弹体、追射和收枪。APC 见 `gunner_ammo_apc_equipment`。
 - 远程格挡 10、复仇反击 26 分别在 25、40 中处理，命中后接浮空劫击或音速劫击 35 走 38。G-1、G-2、G-3 持续物件由独立的 G 系管理，女机械 96 的状态 43 由改装程序处理。详情更新只在首次需要时装载这些管理对象。另见[反击和格挡](gunner-ranger-hawk.md)、[劫击](at_ranger_sonic.md)、[G 系](gunner-mechanic-gseries.md)及[女机械师](at_mechanic.md)。
 - 双角色回放采用本地有序消息。没有放宽已有弹体来源和创建资格校验。尚未验证跨设备网络上装备详情先于旧枪发出的创建包到达的情形，亦未做原版实机音画逐帧对照。

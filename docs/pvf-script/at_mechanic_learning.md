@@ -56,6 +56,6 @@
 
 ## 复核
 
-运行 `python tests/test_at_mechanic_learning.py -v`。Python 独立读取原版和工程内注册、120 个 SKL、CHR、导师、G-0 的 SD 与九个 ANI，比对 39 项原名和学习结果。`crates/game/tests/at_mechanic_learning.rs` 逐项从零起算，独立补足前置后模拟每次交易，包含等级不足、少一级前置、少一点 SP、学习上限、常规导师与偷学分流。累计费用包含本应赠送的首级，用于检验每次扣点公式，不能用作整棵技能树的实付总价。另测 79 和 40 的命令匹配、装备重算、配方及锁定消息。测试不替代官方客户端实机学习、交易、战斗或跨设备联机验收。
+运行 `python tests/test_at_mechanic_learning.py -v`。Python 独立读取原版和工程内注册、120 个 SKL、CHR、导师、G-0 的 SD 与九个 ANI，比对 39 项原名和学习结果。`crates/game/tests/at_mechanic_learning_test.rs` 逐项从零起算，独立补足前置后模拟每次交易，包含等级不足、少一级前置、少一点 SP、学习上限、常规导师与偷学分流。累计费用包含本应赠送的首级，用于检验每次扣点公式，不能用作整棵技能树的实付总价。另测 79 和 40 的命令匹配、装备重算、配方及锁定消息。测试不替代官方客户端实机学习、交易、战斗或跨设备联机验收。
 
 本机运行 3 项 Python 检查全部通过，包含 4 项 Rust 学习、装备与按键测试和 2 项锁定测试。39 项从零起算到各自上限共 436 次购买的学习等级和 SP 与原表计算一致。日志为 `artifacts/at_mechanic/learning-final.log`、`current.log` 和 `marks.log`。设定 `DNF_AT_MECHANIC_LEARNING_BINARY` 与 `DNF_GAME_TEST_BINARY` 可以分别指定已构建的集成测试和游戏单元测试文件。

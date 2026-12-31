@@ -32,7 +32,7 @@ D85CEC +374 → 603B60…603D89 读附加数据，查 +620 起的 3 个异常槽
 - [at_ranger_cut.json](evidence/at_ranger_cut.json) 记录 14 段原代码、27 份脚本及转发端文件哈希、两份源包条目及重包条目。IMG 与 35 的 IMG 同由 `dnf-client/at_ranger_sonic-resources.json` 挂载。命中声取 `sounds/char/priest/weapon/scythe_master.wav`，见 `dnf-client/at_ranger_sonic-audio.json`。六份 OBJ、十二份 ANI、六份 ATK 保留在原档案路径。
 - `tools/at_ranger_cut_evidence.py` 的执行窗口以原始 x86 分支分别验证旧状态 0、8、11、19，控制端、观察端、未学、等级 1 和 6、两种朝向、六组输入。192 次调用有 48 次到达 4FA3A0。原 603BE0 四次槽查找得到 0、1、2、无空位。脚本模拟外部查询返回值、目标对象和坐标，保留原指令的取列、扣减、序列化和方向处理，未执行整套客户端。
 - `tests/test_at_ranger_cut.py` 对照记录并执行两个库的 Rust 用例。动作测试以普攻衔接快捷键及上旋踢接 Z，覆盖钉刺射未命中、确认后换装、改变测试等级列、中断与换房。接收测试加载 PvE 及决斗场两份模式声明，检查主次归属、重放、附加区、空槽和满槽。客户端另用洛兰队伍接收路径验证 05 → 15h → 17h，不向接收者注入动作。
-- `crates/client/src/action_test/at_ranger_cut.rs` 的命中用例只把测试副本出血概率和等级设至保证触发所需值，检查相同切割遇到不同目标及再次遇到同一目标时的受体结算。画面用例取原 SKL 和 22265，每 10 毫秒推进一次，比较 854×480 的局部重绘与完整重绘，临时移走物件做像素对照。首轮检查每个步长，日常回归仅跳过没有变化的重复帧，同一个 ANI 帧内仍定时留样。
+- `crates/client/src/action_test/at_ranger_cut_test.rs` 的命中用例只把测试副本出血概率和等级设至保证触发所需值，检查相同切割遇到不同目标及再次遇到同一目标时的受体结算。画面用例取原 SKL 和 22265，每 10 毫秒推进一次，比较 854×480 的局部重绘与完整重绘，临时移走物件做像素对照。首轮检查每个步长，日常回归仅跳过没有变化的重复帧，同一个 ANI 帧内仍定时留样。
 - 触控入口对照见 [at_ranger_touch.md](at_ranger_touch.md)。94 为被动技能，不占用单独触点。
 
 ## 离屏核查记录

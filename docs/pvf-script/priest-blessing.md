@@ -14,9 +14,9 @@
 |53 天使祝福|bless.skl|10、20、10、10|L0 时长、L1…L4 四项能力、S2 和 S3 两个精神分母|
 |55 快速愈合|fastheal.skl|0、20、0、0|51 达到 10 级才可学习。与 51 共用释放路径，独立取本技能数据|
 
-`76704A → 7671A9、7671BC` 使用技能本身的施法时间与 S1 出手时长。个人施法用 S0/2 设置选择距离，52 在出手时按 S0/2 逐人筛选。共用 [Casting](../../crates/game/src/character/casting.rs) 处理阶段。`774D12 → 4D16D0` 后进入 `775568`，从 +2CFC 取技能，反查实际技能实例与有效等级，+2CF0 的出手阶段才交付，个人目标为 +2D28。准备被中断不会安装附加。51、55 的 SKL 关闭了自动冷却和自动扣次，`778FA7、778FB7` 在出手阶段提交。实际入口见 [PriestCast](../../crates/game/src/jobs/priest/cast.rs)。
+`76704A → 7671A9、7671BC` 使用技能本身的施法时间与 S1 出手时长。个人施法用 S0/2 设置选择距离，52 在出手时按 S0/2 逐人筛选。共用 [Casting](../../crates/game/src/character/casting.rs) 处理阶段。`774D12 → 4D16D0` 后进入 `775568`，从 +2CFC 取技能，反查实际技能实例与有效等级，+2CF0 的出手阶段才交付，个人目标为 +2D28。准备被中断不会安装附加。51、55 的 SKL 关闭了自动冷却和自动扣次，`778FA7、778FB7` 在出手阶段提交。实际入口见 [PriestCast](../../crates/game/src/jobs/priest/common/cast/mod.rs)。
 
-[prepare](../../crates/game/src/jobs/priest/blessing.rs) 从施法者的 `CNRDSkill` 读取 `static_data` 和 `level_data`，包括技能修正链、装备栏、当前附加等。受体可为其他职业。祝福数值按施放时的快照和受体登记确定。愈合另在首次更新取实际受体的场景倍率。受体换装时重新寻找当前武器层。图像的原始 ANI 只从施法者的职业资料载入，受体独立推进时钟。跨房保留附加，副本首次初始化和决斗重置时 `enter_equipment → clear_object_effects` 清理旧实例及对应 2、5 模式的恢复，保留动画模板。其他装备及非本技能的延时变化不在这项清理内。
+[prepare](../../crates/game/src/jobs/priest/crusader/blessing/mod.rs) 从施法者的 `CNRDSkill` 读取 `static_data` 和 `level_data`，包括技能修正链、装备栏、当前附加等。受体可为其他职业。祝福数值按施放时的快照和受体登记确定。愈合另在首次更新取实际受体的场景倍率。受体换装时重新寻找当前武器层。图像的原始 ANI 只从施法者的职业资料载入，受体独立推进时钟。跨房保留附加，副本首次初始化和决斗重置时 `enter_equipment → clear_object_effects` 清理旧实例及对应 2、5 模式的恢复，保留动画模板。其他装备及非本技能的延时变化不在这项清理内。
 
 [状态通知](../../crates/protocol/src/peer.rs) 05 传施放阶段，个人指定队员另传角色号。各端通过已有队伍身份派发给实际受体。控制端负责受体 HP 和异常变更，其他端只消费 0C、0E 并推进表现。中继 `PeerRelayServer.cs` 的接收循环按已有会话转发正文，未另造技能广播。个人技能与 52 的角色处理未见新建独立攻击 OBJ、抓取、霸体或无敌的调用。
 
@@ -36,13 +36,13 @@
 |调用点|消费者|
 |---|---|
 |4BEC1E|[角色攻击](../../crates/game/src/character/runtime_resources.rs) 先复制声明，补职业、武器和穿戴资料，再遍历附加|
-|644558|D78DAC +1A4 → 6444D0，[CNHundredSwordHit](../../crates/game/src/jobs/swordman/techniques/hundred.rs)。643EF0 重开命中窗口继续用原攻击|
-|646338|D74FEC +1A4 → 6462B0，[CNIllusionSlashMelee](../../crates/game/src/jobs/swordman/techniques/illusion.rs)。20037 的 CNIllusionSlashWave 在 D75384 +1A4 指向 4FD250，只复制本身 ATK|
-|677B18|D60034 +1A4 → 6774F0，[CNGunnerBullet](../../crates/game/src/jobs/gunner/shooting.rs)。男女枪共用安装和收包路径|
+|644558|D78DAC +1A4 → 6444D0，[CNHundredSwordHit](../../crates/game/src/jobs/swordman/weapon_master/hundred/mod.rs)。643EF0 重开命中窗口继续用原攻击|
+|646338|D74FEC +1A4 → 6462B0，[CNIllusionSlashMelee](../../crates/game/src/jobs/swordman/weapon_master/illusion/mod.rs)。20037 的 CNIllusionSlashWave 在 D75384 +1A4 指向 4FD250，只复制本身 ATK|
+|677B18|D60034 +1A4 → 6774F0，[CNGunnerBullet](../../crates/game/src/jobs/gunner/common/shooting/mod.rs)。男女枪共用安装和收包路径|
 
 `5E3681` 初始化 [CNChangeWeaponColor](../../crates/game/src/character/change_weapon_color.rs)。`5E3830 → 5B6790 → 5B6640` 取当前主体和第九槽，+44C(9) 缺省时 111h 角色再取 +638(9)。此项不限制武器子类型。十字架、念珠、图腾、镰刀、战斧和卸下武器后的原默认装备均读取当前层。意念驱动离手时第九槽不可见，不把武器色画到主体上。归还的透明度使用独立通道，见[意念驱动](../resources/status-audit-gunner-priest.md)。`5B684A → 4A2510` 按每 250 毫秒半周期往返于 ARGB 6400FFFF、DC00FFFF，+98 即 `5B65F0 → AD7F30`，图形效果 2，单色开关置位。
 
-`5E36B3` 载入 Striking/Buff1…3.ani，`5E3730、5E37A0` 在前景画前两层于半高，第三层于受体锚点。`5E3830…5E3928` 以 Buff1 第 4、5 帧设置主体图形效果 5，RGB 009BFF，透明度 100。第 6 至 9 帧用第 6 帧起点计算衰减。5E383B 先写武器色，5E38EA、5E3913 再遍历主体及 +134 子层。AD7F30 每层只持有一处 +12C，闪光帧的蓝色覆盖该帧的青色，闪光结束后武器色仍按原起点推进。共用[受体时钟](../../crates/game/src/jobs/priest/blessing/visual.rs)和[角色绘制](../../crates/client/src/actor_view.rs)，不修改共享 ANI。51、52、53、55 的受体分支未发现相同的第九槽着色或武器条件。
+`5E36B3` 载入 Striking/Buff1…3.ani，`5E3730、5E37A0` 在前景画前两层于半高，第三层于受体锚点。`5E3830…5E3928` 以 Buff1 第 4、5 帧设置主体图形效果 5，RGB 009BFF，透明度 100。第 6 至 9 帧用第 6 帧起点计算衰减。5E383B 先写武器色，5E38EA、5E3913 再遍历主体及 +134 子层。AD7F30 每层只持有一处 +12C，闪光帧的蓝色覆盖该帧的青色，闪光结束后武器色仍按原起点推进。共用[受体时钟](../../crates/game/src/jobs/priest/crusader/blessing/visual.rs)和[角色绘制](../../crates/client/src/actor_view.rs)，不修改共享 ANI。51、52、53、55 的受体分支未发现相同的第九槽着色或武器条件。
 
 ## 治疗和净化
 
@@ -61,7 +61,7 @@
 ## 自动化范围
 
 * [隔离指令](../../tests/test_priest_blessing.py) 用 Unicorn 执行 4E1900、5B684A、5E3830、AD7F30、5AE985、5AEC84、5AEE66、75D2E2、5BAD95 和 75BDC0，复核四维、100 个波动取值、武器闪光顺序、愈合坐标、首次更新时受体取值顺序、51 和 55 的地下城各级恢复差额、ATK 修改位置、异常次序、+428 参数与真实虚表的 APC 查询。外部字段访问器、时钟、随机数、挂接与设备使用受控替身。5AEF09 处只替换累计量的字段写入，+38 传入标记值检查 +40C 实参顺序，不据此推断原字段中的身份。三份已有证据见 [个人附加](../../tests/test_status_original_priest_bless.py)、[恢复与场地](../../tests/test_status_original_priest_field.py)、[武器归还](../../tests/test_status_audit_gunner_priest.py)。
-* [受体回归](../../crates/game/src/jobs/priest/blessing/tests.rs) 读取项目 PVF，检查修正链、类别覆盖、驱散、模式差异、五武器与缺省、收发归属、换房与清理。[地下城离屏](../../crates/client/src/dungeon/priest_blessing_render_test.rs) 使用 854×480 桌面及 20∶9 移动宽屏，检查受体附层顺序、同帧撤色的像素差与局部重绘。使用 35001、35300、35600、35900、36200 和原职业缺省，保持同一附加并更换当前武器，逐次检查主体区域的裁剪及染色。详见各命令的实际运行结果。
+* [受体回归](../../crates/game/src/jobs/priest/crusader/blessing/blessing_test.rs) 读取项目 PVF，检查修正链、类别覆盖、驱散、模式差异、五武器与缺省、收发归属、换房与清理。[地下城离屏](../../crates/client/src/dungeon/priest_blessing_render_test.rs) 使用 854×480 桌面及 20∶9 移动宽屏，检查受体附层顺序、同帧撤色的像素差与局部重绘。使用 35001、35300、35600、35900、36200 和原职业缺省，保持同一附加并更换当前武器，逐次检查主体区域的裁剪及染色。详见各命令的实际运行结果。
 * 这些检查不覆盖原客户端完整实机逐帧对照、异机网络时延、手机硬件以及多种武器染色并存时所有写入先后组合。
 
 ```sh

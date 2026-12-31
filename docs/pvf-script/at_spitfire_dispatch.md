@@ -73,7 +73,7 @@ PYTHONDONTWRITEBYTECODE=1 .venv/bin/python tests/test_at_spitfire_dispatch.py -v
 | 预先提交两个受体，首个停弹，只有首个带附加 | 首个 13、第二个 13、普通 17、首个 14 | 雷 13、第二个 14、雷 14 | 无 |
 | 已装银弹且停弹 | 普通 13、银 15、普通 17 | 普通 14、雷 13、银 13、雷 14、银 17 | 银 14 |
 
-[混合回送测试](../../crates/client/src/dungeon/dispatch.rs) 以洛兰怪物、真实角色和技能创建物件，固定部分命中输入并检查回调顺序、每轮留存量及 HP。另有 [两席怪物控制](../../crates/game/src/dungeon/battle/peer/tests/at_spitfire.rs)、[APC 和决斗场](../../crates/client/src/dungeon/actor_dispatch.rs) 的控制权、错误身份与重复接收检查。独立战斗库中没有挂接场景收件循环的调用者仍可同步消费碰撞，不能用这种测试推断客户端派发时序。
+[混合回送测试](../../crates/client/src/dungeon/dispatch.rs) 以洛兰怪物、真实角色和技能创建物件，固定部分命中输入并检查回调顺序、每轮留存量及 HP。另有 [两席怪物控制](../../crates/game/src/dungeon/battle/peer/tests/at_spitfire_test.rs)、[APC 和决斗场](../../crates/client/src/dungeon/actor_dispatch.rs) 的控制权、错误身份与重复接收检查。独立战斗库中没有挂接场景收件循环的调用者仍可同步消费碰撞，不能用这种测试推断客户端派发时序。
 
 ### 实际套接字取证
 

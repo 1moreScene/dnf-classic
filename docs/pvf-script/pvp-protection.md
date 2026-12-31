@@ -51,7 +51,7 @@
 2. 14h 核对双方与接触框后一次性消费本次登记，按实扣 `applied` 累计。受击控制端在累计达到当前最大 HP 的 25% 且本击待发 3 时，沿用优先级 3 请求状态 4。参数取 `landing_arguments(DamagePhase::Motion)` 的地面恢复分支，沿用已有的倒地、起身和无敌事件。远端跟随 05h，无需新增通知。
 3. 实际进入 3 时保留累计，进入其他状态、死亡或复活时清除。地下城和上述 60 版对照探针保持原有规则。
 
-`character/damage/protection/tests.rs` 覆盖多次连击、恰好达到 25%、不产生硬直的命中及死亡复活。`tests/test_pvp_combat.py` 的 `Duel.test_standing_protection` 复核运行中两端的累计及清零，`Duel.test_standing_protection_fall` 用一级鬼剑士装备 27546 对一级魔法师的首击检查双方贴地倒地、坐起、恢复站立和受击方唯一一次状态 4 通知。
+`character/damage/protection/protection_test.rs` 覆盖多次连击、恰好达到 25%、不产生硬直的命中及死亡复活。`tests/test_pvp_combat.py` 的 `Duel.test_standing_protection` 复核运行中两端的累计及清零，`Duel.test_standing_protection_fall` 用一级鬼剑士装备 27546 对一级魔法师的首击检查双方贴地倒地、坐起、恢复站立和受击方唯一一次状态 4 通知。
 
 ## 抓取和破保护
 

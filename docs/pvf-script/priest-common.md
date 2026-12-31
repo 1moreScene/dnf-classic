@@ -52,7 +52,7 @@
 
 76704A 按 FE8650 的顺序扫描 7、20、21、19、22、81、35、99、101、28、51、52、53、55、64、23、45、69。56B360 匹配控制端指令和快捷栏，+78C 尝试使用，+6A0 与 +670 取实例和有效等级，562520 读施放时间。7670CE 经 76B644 和 76B624 分派。FE8698 的 47、48 走状态 14，70 在 76730B 后检查待发状态、落点和 S1。匹配输入后与 75C197 的 APC 试用共用 75BCF0 的白虎距离检查，按原朝向算落点，遍历一次本人存活的 24020。767427 用原字符串 0xDF0 提示相距过近，10 在 76754A 后独立检查生命。
 
-[cast::process](../../crates/game/src/jobs/priest/cast.rs) 调用 [Casting::arguments](../../crates/game/src/character/casting.rs) 构成状态 10 的参数 `[0,0,技能,准备时长,出手时长,动作,4,4]`。普通个人施法追加 `[1000,1000,S0/2]`。这两个倍率和两段速度类型由原版请求提供。4E8AED 在每个阶段分别选用实际 CHR 相应的投掷动作和速度，4E8C7C 在瞬发补时前登记读条。4C2948 在读条完成时只生成一次完成效果。
+[cast::process](../../crates/game/src/jobs/priest/common/cast/mod.rs) 调用 [Casting::arguments](../../crates/game/src/character/casting.rs) 构成状态 10 的参数 `[0,0,技能,准备时长,出手时长,动作,4,4]`。普通个人施法追加 `[1000,1000,S0/2]`。这两个倍率和两段速度类型由原版请求提供。4E8AED 在每个阶段分别选用实际 CHR 相应的投掷动作和速度，4E8C7C 在瞬发补时前登记读条。4C2948 在读条完成时只生成一次完成效果。
 
 |分支|技能|动作|出手时长|个人范围|
 |---|---|---|---|---|
@@ -78,7 +78,7 @@
 1. 76704A 与 76717F 走个人施法。首次使用仍由 `SkillUseState` 验证冷却、次数、MP 和道具，4EEEA2…4EEEBE 同时检查有无次数限制和 +1C8。19h 通知经 4E9DDE…4E9E73 按 +200 等于 1 或 −1 启动或重置冷却。21 的 `[auto limit count reduce]` 与 `[auto cooltime apply]` 都为 0，首次使用不会计次或启动冷却。决斗场入场另走 `[start cool time]`。
 2. 775588 与 7755A2 经 +6A0 和 +670 重读技能和等级。777219 仅让阶段 1 进入出手。77725E 若 +2D28 为空就跳到 7773F1，有目标则在 7773EE 调附加的 +50，随后直接到同一处，未检测该次调用的返回值。控制端在选人期间找不到队友时不能确认该方向。收包时查无已确认目标，出手仍有效，跳过附加。受体死亡或离场也不会撤销已经发生的出手。[附加、光环与复活](priest-protection.md) 的后续投递不再计次。
 3. 777406 以技能编号、当级、−1 调用 +750。DF389C 的该项指向 4DB550。4DB556 的 4A8E70 先比较 +16C 与非空的 10DC134。仅控制端经 4DB581 进入 5635D0。56361C 调用 563460 按当级冷却列、武器与指令修正、562450 和角色冷却倍率求值。563635 经 5613A0 设时，56363A 后处理关联技能。777416 经 4F5F90 在施法者处调用 4F41F0、加一、4F5F30 写回，这一步位于控制判断之外。
-4. [施法入口](../../crates/game/src/jobs/priest/crusader/mod.rs) 在有效的 05h 出手阶段调用 [start_release_cool_time 与 count_release](../../crates/game/src/jobs/priest/cast.rs)。两项分别检查自动开关，沿用 `SkillCollection::start_cool_time` 和 `CNRDSkill::limit_count`。已处理的阶段由 `Casting::enter_with_rate` 拒绝，可靠重传由 NUDP 排重。未修改收包验证。
+4. [施法入口](../../crates/game/src/jobs/priest/crusader/mod.rs) 在有效的 05h 出手阶段调用 [start_release_cool_time 与 count_release](../../crates/game/src/jobs/priest/common/cast/mod.rs)。两项分别检查自动开关，沿用 `SkillCollection::start_cool_time` 和 `CNRDSkill::limit_count`。已处理的阶段由 `Casting::enter_with_rate` 拒绝，可靠重传由 NUDP 排重。未修改收包验证。
 5. 51、55 的 778FA7、778FB7 与 26 的 771C77、771C81…771C8C 使用相同的原版冷却、计次路径。26 在 771BD1 跳过名单发送后同样到达 771C6B。本轮只修正 21 的控制归属。保留本项目 51、55 在远端施法者副本上也写冷却、26 仅在控制端计次的既有行为。这两处副本记录与原指令的上述判断仍有差异。
 
 ## 化魔
@@ -99,7 +99,7 @@
 
 `.venv/bin/python -B tools/priest_common_replay.py` 串联原指令与包体、游戏层及客户端回放。可用 `--only native`、`--only game`、`--only client` 分段。每轮在 artifacts/priest-common 新建输出目录，核对实际执行的测试名和本轮尺寸、阶段及摘要。测试将始动、选人、出手及定点物件的命中、消失共 17 组 53 张图分别保存。Rust 测试二进制可用 `--game-binary`、`--client-binary` 指向同版已编译程序。
 
-* `PYTHONPATH=tools:tests .venv/bin/python -B -m unittest -v test_priest_fountain_release` 在原映像中执行 21 的两种受体、空目标、两种挂接返回值、非出手阶段及 51、55、26 对照。施法者、场景和附加构造使用替身，保留控制归属、出手分支、冷却调用及计次指令。冷却求值、容器和最终写入在调用边界记录，实际表值与时钟另由 [Rust 回归](../../crates/game/src/jobs/priest/cast/tests/fountain.rs) 验证。
+* `PYTHONPATH=tools:tests .venv/bin/python -B -m unittest -v test_priest_fountain_release` 在原映像中执行 21 的两种受体、空目标、两种挂接返回值、非出手阶段及 51、55、26 对照。施法者、场景和附加构造使用替身，保留控制归属、出手分支、冷却调用及计次指令。冷却求值、容器和最终写入在调用边界记录，实际表值与时钟另由 [Rust 回归](../../crates/game/src/jobs/priest/common/cast/tests/fountain_test.rs) 验证。
 * `PYTHONPATH=tools:tests .venv/bin/python -B -m unittest -v test_priest_common` 执行原指令的手持、离手、强制表、施法列、两次生命边界、受体离场及净化的控制归属，并逐条比较本地原脚本、IMG 与声包正文。替代的边界是角色实例、虚表、等级和场景倍率。此项没有运行原版完整客户端。
 * `.venv/bin/python -B tools/priest_common_resources.py --build` 只复用已挂载的清单。公共图包依赖 job、grappler、throw、dungeon-monster-objects、crusader-blessings。工具以原包各条 IMG 的独立来源校验正文，按引用的脚本与音效重打增量包。已有 PVF 直接读取。
 * `cargo test --offline --locked -p dnf-game --lib -- priest_common_ --test-threads=1` 覆盖实际职业入口、换装、选人、施法中断、净化范围与化魔。测试改写内存中的静态列和等级列，检验运行时是否实际查表。

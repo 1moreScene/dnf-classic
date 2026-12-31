@@ -65,7 +65,7 @@
 
 ## 复现范围与待核对项
 
-运行 `python -m unittest discover -s tests -p test_obj_fields.py`。另有 `test_passive_objects.py` 和 `test_object_lifecycle.py`。探针从归档读真实脚本。8085 保留原队伍声明，转速、角差和时限仅在内存副本中调整，控制端和受控端使用同一房间输入。Python 在隔离映像中执行 522E19…523178，坐标存取、速度写回、三角表和绘制设备以测试环境提供。垂直边界独立检查，模拟器的 FPATAN 在该边界损失精度，本机 x87 以原常量和截断运算得到 90 度。30508 另行验证控制端 0x15 的主人、位置和子编号、接收端单次创建及拒绝重放。两种冰块在第 10,001 毫秒发起一次召唤，投石机在第 5,000 毫秒切换 ACT，第 8 帧请求 8105。离屏测试位于 [action_test_visibility.rs](../../crates/client/src/action_test_visibility.rs)。
+运行 `python -m unittest discover -s tests -p test_obj_fields.py`。另有 `test_passive_objects.py` 和 `test_object_lifecycle.py`。探针从归档读真实脚本。8085 保留原队伍声明，转速、角差和时限仅在内存副本中调整，控制端和受控端使用同一房间输入。Python 在隔离映像中执行 522E19…523178，坐标存取、速度写回、三角表和绘制设备以测试环境提供。垂直边界独立检查，模拟器的 FPATAN 在该边界损失精度，本机 x87 以原常量和截断运算得到 90 度。30508 另行验证控制端 0x15 的主人、位置和子编号、接收端单次创建及拒绝重放。两种冰块在第 10,001 毫秒发起一次召唤，投石机在第 5,000 毫秒切换 ACT，第 8 帧请求 8105。离屏测试位于 [action_test_visibility.rs](../../crates/client/src/action_test_visibility_test.rs)。
 
 - 尚未贯通完整的决斗场建房、入房请求、比赛地图切换及特殊活动切换。未用真实多客户端验证联机延迟、跨房迁移与召唤物全链。
 - 可受击 MAP 物件已接入角色攻击。召唤物、怪物、角色创建物之间全部组合以及派生类的非默认创建数据仍需分入口核对。编号表的短时运行不能证明派生技能全部完成。CNLaunchJOL 命中生成、CNThunderBolt 扩展参数和 CNFireExplosion 的立即命中仍需补齐控制端及副本回放。

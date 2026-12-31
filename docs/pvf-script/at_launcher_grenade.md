@@ -33,17 +33,17 @@
 
 ## 通知与验证
 
-`crates/game/src/jobs/gunner/launcher_bomb.rs` 持有角色阶段和发射快照。`crates/game/src/passive_object/launcher_bomb.rs` 持有物件状态、攻击和附层。运动使用 [PTL](ptl.md) 的公共轨迹，图形粒子与战斗对象各由自己的生命周期推进。[OBJ](objects.md) 的类派发、状态和命中入口继续生效。
+`crates/game/src/jobs/gunner/launcher/bomb/mod.rs` 持有角色阶段和发射快照。`crates/game/src/passive_object/launcher_bomb.rs` 持有物件状态、攻击和附层。运动使用 [PTL](ptl.md) 的公共轨迹，图形粒子与战斗对象各由自己的生命周期推进。[OBJ](objects.md) 的类派发、状态和命中入口继续生效。
 
 1. 4FD040 发 05h 状态，4FA3A0 和 4FA610 发 15h 定点或运动对象。944CEE 至 94500B 进行接收和登记。客户端 `dungeon/party.rs` 先核对全房身份占用、角色和发送席，再到 `PlayerCharacter::receive_launcher_bomb`。接收席核对角色、编号、权限、发射参数及轨迹。量子爆弹后继走 `receive_source_warning_child`，子弹按已分离母弹及序号去重。重复的 15h 不获得第二个对象。
 2. 4FED50、4FA010、4FAF50 顺次检查控制、历史、帧框和 13h 通知。`actor_hit::attempt_player_hit` 走共同的判交与命中分派。4A5DD0 发 17h，9459A1 接收销毁。物件离场与换房分别撤销登记和出手资格。原 `PeerRelayServer.cs` 第 403 至 455 行核对已登记连接及目标，492 行发送不透明 NUDP 帧，未见在中继中再次计算这两项技能。
-3. `tests/test_at_launcher_grenade.py` 重新执行 45、75 各 24 组发射、16 组分离门、两套工厂分派和已安装 NPK 核对。Rust 游戏测试在 `jobs/gunner/heavy/tests/at_launcher_grenade.rs`，覆盖技能列变更、快捷键、完整指令、中断、施法换房、两席轮流创建和接收、错误发送席及重复通知。
+3. `tests/test_at_launcher_grenade.py` 重新执行 45、75 各 24 组发射、16 组分离门、两套工厂分派和已安装 NPK 核对。Rust 游戏测试在 `jobs/gunner/launcher/heavy/tests/at_launcher_grenade_test.rs`，覆盖技能列变更、快捷键、完整指令、中断、施法换房、两席轮流创建和接收、错误发送席及重复通知。
 4. `touch_pad/ring/at_launcher_grenade.rs` 由触点事件、技能环及第二输入设备驱动真实角色。`action_test/gunner/at_launcher_grenade.rs` 使用 `Canvas::desktop()` 的 854×480、手炮和左右两向，按实际状态取起手、飞行、爆炸和退场帧。命中测试把真实站立角色受击框与当前攻击框对齐，再通过 13h 编码和判重。这里的触点与双席均为本地自动化，未在手机或跨机器队伍实测。
 
 ## 触控与队伍的时序
 
 - 角色准备时，45 的速率参数为 3。4E8C7C 只为 4 启用普通施法进度，45 由控制席的准星显示目标，接收席不建准星。触控独立键和轮盘点按只发一次发动键。75 的触点可在拔枪时开始按住，进度从母弹创建时起按 S3 计时，S2 之前松手仍等到 S2。命中停顿只延后角色动作，不回拨在途物件。技能环及 HUD 复用 `PlayerCharacter::skill_hold`，此处的环形显示是项目的手机交互，原版指令只证实分离与按键判定。
-- 真实副本用例在 `crates/client/src/dungeon/at_launcher/at_launcher_grenade.rs`。手炮 32257 为 EQU 子类型 3。控制席和观察席分别更新，先处理人物状态，再提交同一时刻的创建与物件状态，再发销毁。重复创建先核对全房身份。22260、22261 与男枪 22240、22241 只分派运动包。48012 仅剥出 31 字节并以 22206 开头的定点预警。其他职业的预警继续沿原来的直接来源和附加区分派。6CBEB9 的 22206 使用带单位比例的 `WarningChild::Additional`，只能消费当前施法者此前登记的预警一次。
+- 真实副本用例在 `crates/client/src/dungeon/at_launcher/at_launcher_grenade_test.rs`。手炮 32257 为 EQU 子类型 3。控制席和观察席分别更新，先处理人物状态，再提交同一时刻的创建与物件状态，再发销毁。重复创建先核对全房身份。22260、22261 与男枪 22240、22241 只分派运动包。48012 仅剥出 31 字节并以 22206 开头的定点预警。其他职业的预警继续沿原来的直接来源和附加区分派。6CBEB9 的 22206 使用带单位比例的 `WarningChild::Additional`，只能消费当前施法者此前登记的预警一次。
 - `aicharacter/aicharacter.lst` 的 25619、25620、25621 分别对应 `_weresist/gunner/lancer`、`lancer_engineer`、`lancer_leader`。三者 `ai/action.ai` 的技能 75 可用时返回 `lancer`，对应 `key/a.key`。快捷栏第 0 格均为 75 一级，按住时间依次为 30、30、500 毫秒。25621 的第 2 格是 45 一级，`ai/bomb.ai` 先检查 45 可用，再通过随机分支返回 `bomb`，`key/d.key` 按住 50 毫秒。25620 的 D 是工程兵按键流，不能因此当作 45。三份 AIC、动作、KEY 的哈希及路径见指令记录的 `entries` 与 `apcs`。
 - 4FA410、4FA680 检查直接创建者。25619、25621 的 `[limit passiveobject]` 为空，25620 只列 22219。APC 发送时沿 `Battle::create_apc_objects`、`collect_peer` 发布，观察席先核对 `permits_apc_creation`、`remote_apc`，再交给实际枪炮师的 05h 发射快照或已登记预警。角色与 APC 的身份独立，控制席相同不允许互相替代。测试直接选择原始 KEY 的技能按键记录，用 `Controller::press` 处理按住时间，未模拟选择敌人、随机抽中动作和转身前的移动。
 

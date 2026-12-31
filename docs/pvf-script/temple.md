@@ -58,6 +58,6 @@
 
 `tests/test_temple_map.py` 除地图与陷阱外，还通过 [aura_pixels](../../crates/client/src/dungeon/temple_map_test.rs) 加载 3022 的大祭司、信徒和 3025 的黎明之传道师。双方朝向分别由 04h 设置，冰盾由怪物条件通知开启。保持同一场景、时钟和角色，只隐藏一个来源的附层，检查每个来源都改变了实际画面。
 
-`tests/test_temple.py` 独立解析 MAP 和 MOB，执行原工厂、牺牲概率门、光环筛选、召唤包构造和动画结束判断。检查 203 行的 322 个有效槽和 644 次分方向回放，再核对自然选技及投射物。两类活动样本另行回放。龙头炮 60 个摆放各两槽两向，240 次发射均经过 4FA8F0 对应的创建并消费投掷槽。20 毫秒采样中有 226 次观察到 30034 移动，其余 14 次只能确认发射。各摆放的每个原槽均至少有一向观察到移动。Rust 测试见 [temple.rs](../../crates/game/src/dungeon/battle/peer/tests/temple.rs) 及 [频道结算](../../crates/server/src/dungeon/play/tests.rs)。
+`tests/test_temple.py` 独立解析 MAP 和 MOB，执行原工厂、牺牲概率门、光环筛选、召唤包构造和动画结束判断。检查 203 行的 322 个有效槽和 644 次分方向回放，再核对自然选技及投射物。两类活动样本另行回放。龙头炮 60 个摆放各两槽两向，240 次发射均经过 4FA8F0 对应的创建并消费投掷槽。20 毫秒采样中有 226 次观察到 30034 移动，其余 14 次只能确认发射。各摆放的每个原槽均至少有一向观察到移动。Rust 测试见 [temple.rs](../../crates/game/src/dungeon/battle/peer/tests/temple_test.rs) 及 [频道结算](../../crates/server/src/dungeon/play/play_test.rs)。
 
 `tools/monster_resources.py` 只从本机原包重组四张缺少的 IMG，`tools/audio_resources.py` 按标签重组音效，运行时仍从原 PVF 加载脚本。包和清单为生成文件。离屏、隔离执行与双席回放没有覆盖原版整局在线逐帧对照、真实高延迟或现场听感。

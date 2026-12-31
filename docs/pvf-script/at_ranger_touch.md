@@ -2,7 +2,7 @@
 
 本项目移动端将触点映射至用户快捷键。Citris-60 只提供原职业动作和指令证据，未提供移动端界面或触控手势。以下检查的是项目触控和原角色逻辑之间的对应关系。
 
-`tests/test_at_ranger_touch.py` 执行 `crates/client/src/action_test/at_ranger_touch.rs`。预置女枪、转职 1、觉醒 1、角色等级 60、背包无色小晶块，技能均由正式 `install_skills_with_equipment` 从本职业脚本读取。按键位置由当前 `Pad` 投影和技能环的 `geometry` 得出，轻点或划动经 `Pad::event`、`sample`、`Input::bind`、`CharacterInputBindings::sample`、`PlayerCharacter::update` 进入技能检查。所有动作转换经常规请求及本地通知，不手动指定派生状态。
+`tests/test_at_ranger_touch.py` 执行 `crates/client/src/action_test/at_ranger_touch_test.rs`。预置女枪、转职 1、觉醒 1、角色等级 60、背包无色小晶块，技能均由正式 `install_skills_with_equipment` 从本职业脚本读取。按键位置由当前 `Pad` 投影和技能环的 `geometry` 得出，轻点或划动经 `Pad::event`、`sample`、`Input::bind`、`CharacterInputBindings::sample`、`PlayerCharacter::update` 进入技能检查。所有动作转换经常规请求及本地通知，不手动指定派生状态。
 
 | 技能 | 触控路径 | 核查项 |
 | --- | --- | --- |
@@ -19,7 +19,7 @@
 
 ## 组队接收
 
-`crates/client/src/dungeon/at_ranger_touch_party.rs` 经洛兰房间与正式队员装配建立控制者及接收者。两边独立加载武器、技能与角色状态。控制者使用键盘输入，接收者只由 `DungeonScene::receive` 解码 05、15h、17h 后推进。94 额外检查同一创建包重放与回收后重放不再生成对象。100 检查起手、双枪投出和终结，接收侧不得回发创建及销毁。组队回放与单人触控分别检查，未模拟手机到另一台设备的传输链路。
+`crates/client/src/dungeon/at_ranger_touch_party_test.rs` 经洛兰房间与正式队员装配建立控制者及接收者。两边独立加载武器、技能与角色状态。控制者使用键盘输入，接收者只由 `DungeonScene::receive` 解码 05、15h、17h 后推进。94 额外检查同一创建包重放与回收后重放不再生成对象。100 检查起手、双枪投出和终结，接收侧不得回发创建及销毁。组队回放与单人触控分别检查，未模拟手机到另一台设备的传输链路。
 
 设置 `DNF_AT_RANGER_TOUCH_FRAMES` 可导出触控与组队测试帧，设置 `DNF_AT_RANGER_CUT_FRAMES` 可另存 94 的逐帧像素对照。Python 测试在各自的临时目录检查新生成图片尺寸，避免旧图误报通过。
 
@@ -77,4 +77,4 @@
 
 ### 洛兰双席跨进程复核
 
-前述六对差异帧里，五张双枪图有 79,430 个差异像素位置重合。原回放在装入地图时未固定粒子时钟。现与其他职业场景回放一致，在 [setup](../../crates/client/src/dungeon/at_ranger_touch_party.rs) 装入地图前设置测试用的 ParticleRandom.clock，运行时不改。两个独立进程分别跑 at_ranger_cut_party 和 at_ranger_touch_party_twin，各自生成 854×480 的 cut、start、hawk、throw、finish、restored。复测 [A](../../artifacts/at-gunner-review/touch-a.json) 与 [B](../../artifacts/at-gunner-review/touch-b.json) 各六张，逐张 SHA-256 相同。这里只验证当前项目回放的可重复性，没有与原版实机像素对齐。
+前述六对差异帧里，五张双枪图有 79,430 个差异像素位置重合。原回放在装入地图时未固定粒子时钟。现与其他职业场景回放一致，在 [setup](../../crates/client/src/dungeon/at_ranger_touch_party_test.rs) 装入地图前设置测试用的 ParticleRandom.clock，运行时不改。两个独立进程分别跑 at_ranger_cut_party 和 at_ranger_touch_party_twin，各自生成 854×480 的 cut、start、hawk、throw、finish、restored。复测 [A](../../artifacts/at-gunner-review/touch-a.json) 与 [B](../../artifacts/at-gunner-review/touch-b.json) 各六张，逐张 SHA-256 相同。这里只验证当前项目回放的可重复性，没有与原版实机像素对齐。

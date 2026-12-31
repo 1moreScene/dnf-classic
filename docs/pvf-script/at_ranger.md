@@ -38,7 +38,7 @@ S 表示当场景静态列，L 表示实际等级列，均从零起。以下为�
 | 10 远程格挡、26 复仇反击、51 双鹰回旋 | gunner/ranger_hawk.rs 与 ranger_hawk/double.rs，接续和回收共享，女枪专属坐标在动作分支取样 |
 | 15 移动射击、72 多重爆头 | gunner/ranger_rapid.rs，女枪选择自己的 SKL 和 CHR |
 | 5 爆头一击、11 快速拔枪、20 回头一击、22 左轮精通、23 快速填装、24 强制 - 爆头一击、32 三重控制、55 漫游枪手皮甲专精、60 死亡左轮 | [射击](gunner-shot.md)、gunner/ranger.rs、gunner/shooting.rs、gunner/windmill.rs、character/mastery.rs 和 tests/test_at_ranger_shared.py |
-| 100 双枪极舞刃 | jobs/at_gunner/at_ranger.rs 及同名目录、passive_object/at_ranger.rs、tests/test_at_ranger.py、tests/test_at_ranger_touch.py |
+| 100 双枪极舞刃 | jobs/at_gunner/ranger/dual_blade/mod.rs 及同名目录、passive_object/at_ranger.rs、tests/test_at_ranger.py、tests/test_at_ranger_touch.py |
 
 原客户端、服务端与自动化范围分开记录。脚本审计、模拟收发、两张战斗表之间传递编解码后的通知均不能代替真实进程间时延、丢包和手机实机操作。手机测试使用项目触控设备事件和离屏画布，不能据此推断真机帧率。
 
@@ -54,7 +54,7 @@ S 表示当场景静态列，L 表示实际等级列，均从零起。以下为�
 
 * tests/test_at_ranger.py 的 test_motion_protection 读取两份档案的 28 个女枪觉醒主体动作。Start、Dash 不含 DAMAGE TYPE，另外 26 个动作每帧均为 1。运行侧沿用 CharacterMotionPlayer::frame_damage_type 和 CharacterRuntime::hit_damage_type 叠加角色与装置保护。没有给整个变身时间加霸体或无敌。3、6、7 的变身派生分别读取 S2、3、4，脚本变更验证在 at_ranger_twin_hold_and_throw。受击类别、冲刺和跳跃的断言见 at_ranger_twin_dash_air_and_protection。
 * 100 的起手、指令匹配、自然到期、再次发动与主动终结分别在 at_ranger_twin_command_timeout 和 at_ranger_twin_weapon_and_ending。限时属性由 CommonSkills::tick 统一回收，随后同帧再恢复女枪技能允许表。变更 S0、S8、S10、S11 与伤害列的断言作用于实际附加对象、原始附加区、ATK、已生成的 OBJ 与接触数量。技能的每一次派生都读取施放者本人当时的 SKL 和修正链。
-* 两席对战测试 dungeon/battle/peer/tests/at_ranger_twin_party.rs 用实际角色动作和被动对象，在两个战斗表内交叉发送 05、15、13。按两席轮替和两个受击者检查 22275、22273、22274。receiver 拒绝同一 13 的再次提交。另一项 at_ranger_twin_party 校验附加区、席位、乱序、重发、同房重复、跨房身份复用和拖尾。tests/test_at_ranger_party.py 另外沿用 test_party_combat 的真实独立客户端进程与测试频道，只写临时数据库，产物保存在 artifacts/at_ranger/party.jsonl。此脚本是否实际执行以运行日志为准。
+* 两席对战测试 dungeon/battle/peer/tests/at_ranger_twin_party_test.rs 用实际角色动作和被动对象，在两个战斗表内交叉发送 05、15、13。按两席轮替和两个受击者检查 22275、22273、22274。receiver 拒绝同一 13 的再次提交。另一项 at_ranger_twin_party 校验附加区、席位、乱序、重发、同房重复、跨房身份复用和拖尾。tests/test_at_ranger_party.py 另外沿用 test_party_combat 的真实独立客户端进程与测试频道，只写临时数据库，产物保存在 artifacts/at_ranger/party.jsonl。此脚本是否实际执行以运行日志为准。
 * 维护脚本的 prepare(client, output) 同时接入 tools/common_skill_resources.py 和 tools/verify_client_resources.py。角色视图、动作测试、地下城和音频索引分别挂载 at_ranger、at_ranger_sonic、at_ranger_dance。当前双枪极舞刃清单提供 139 个脚本的来源校验、两个图像增量包中的 41 份 IMG 和三个音频包中的 27 份声音。图像包和原包按路径和正文逐一比对，音效复用已登记源。相关技能另见[枪舞](at_ranger_dance.md)、[隐匿切割](at_ranger_cut.md)、[共用射击与皮甲](at_ranger_shared.md)及[触控与队伍](at_ranger_touch.md)。
 
 * 71AC25、720CDE 用地图主视角控制暗幕、两道闪光、镜头及 FinishFinalEffect。71AC34 将暗幕设为层 2，结束时 71AC90 → 652870 在帧号小于 2 时 AD6F00 → ADB2A0 跳入帧 2，保留原淡出。进入 55 的起手仍保留遮罩，720CF5 才直接撤下。720E50 写独立对象为层 6，720E84 给 Z 加 50，720EB0 → 521B70 绑定角色。地图独立动画统一由 EffectClip::independent、following → ObjectWorld::advance_with_source → WorldAnimation::map_layer → town.rs 的独立图形队列排序与注销。角色换动作不应把枪口固定在首帧。FlashScreen 的发起点无需再次裁剪，模拟收发两席只看见各自的全屏反馈。

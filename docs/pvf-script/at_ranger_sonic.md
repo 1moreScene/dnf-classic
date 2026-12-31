@@ -4,7 +4,7 @@
 
 ## 3 上旋踢 → 35 音速劫击 → 6 普通跳跃
 
-技能 35 的男枪名称为浮空劫击，女枪为音速劫击。job 5 查 `skill/atgunnerskill.lst` 和 `skill/atgunner/airraid.skl`，学习需 3 上旋踢 5 级。角色等级 30 起每隔两级可学，20 SP，普通转职上限 [0,20,0,0,0]，职业适用 1。男枪从自己的同名文件加载。两者都由 `jobs/gunner/at_ranger_sonic.rs` 提供状态 38。35 与枪种没有额外对应表。费用、冷却和技能等级仍经过本次装备与角色技能环境。基础动作、起身、强制与三重控制见[枪手踢技](gunner-melee.md)。
+技能 35 的男枪名称为浮空劫击，女枪为音速劫击。job 5 查 `skill/atgunnerskill.lst` 和 `skill/atgunner/airraid.skl`，学习需 3 上旋踢 5 级。角色等级 30 起每隔两级可学，20 SP，普通转职上限 [0,20,0,0,0]，职业适用 1。男枪从自己的同名文件加载。两者都由 `jobs/gunner/ranger/sonic/mod.rs` 提供状态 38。35 与枪种没有额外对应表。费用、冷却和技能等级仍经过本次装备与角色技能环境。基础动作、起身、强制与三重控制见[枪手踢技](gunner-melee.md)。
 
 | 原地址 | 条件与数据流 |
 |---|---|
@@ -65,7 +65,7 @@ B2D93D 将当前配置直接写到 114F90C。自动选档尚未过首次 5000 �
 
 - 4EE9E0 和 945C54 处理技能 19h。4FC5B0、4FD040、942550 的 05h 处理角色动作。4FAF50 的 13h 由 944648…944787 依次执行六个回调，目标控制席提交伤害与 14h。51 的 4FA3A0 经 `spawn_skill_stationary_with` 调用 `start_gunhawk`，保留质量、轮次、时间和技能参数。只有控制席发布 15h，观察端保留来包身份，反复收取不能重新登记。服务器包 Citris60-Server-src-20261206.zip 的 Net/PeerRelayServer.cs 第 439…451 行按目标转发，未见在此处另算职业伤害。
 - `tools/at_ranger_sonic_resources.py --build` 以实际引用的 ANI、ATK 和原生字符串提取所需条目，合并 94 的共享资源，按包内相对路径去重。构建产物为 `dnf-client/at_ranger_sonic-resources.json` 与 `at_ranger_sonic-audio.json` 记录的 NPK，10、26、51 的其余资源见 gunner-ranger-hawk 两份清单。桌面测试用 Canvas::desktop() 的 854×480，另回放 20∶9 手机投影的 1067×480。
-- `tests/test_at_ranger_sonic.py NativeTest` 在隔离 CPU 中执行 70A7C5、712C19、B2FAA0 和 7081EB。所替换边界为安全字段、控制权、技能读数、动画时长与向量追加，不以此代替完整实机。Rust 的 35 入口、模式、分段与双席测试见 `jobs/gunner/at_ranger_sonic/tests.rs`，三项差异和对等包见 `jobs/gunner/ranger_hawk/tests/at_ranger_sonic.rs`，画面见 `crates/client/src/action_test/at_ranger_sonic.rs`。以上不含原版窗口逐帧对照、真机触摸、跨设备组队或实际听感验收。
+- `tests/test_at_ranger_sonic.py NativeTest` 在隔离 CPU 中执行 70A7C5、712C19、B2FAA0 和 7081EB。所替换边界为安全字段、控制权、技能读数、动画时长与向量追加，不以此代替完整实机。Rust 的 35 入口、模式、分段与双席测试见 `jobs/gunner/ranger/sonic/sonic_test.rs`，三项差异和对等包见 `jobs/gunner/ranger/hawk/tests/at_ranger_sonic_test.rs`，画面见 `crates/client/src/action_test/at_ranger_sonic_test.rs`。以上不含原版窗口逐帧对照、真机触摸、跨设备组队或实际听感验收。
 
 ## 测试入口
 
