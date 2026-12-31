@@ -51,6 +51,8 @@ pub const DELETE: u16 = 6;
 pub const RETURN: u16 = 7;
 /// 项目扩展为每账号二十个角色。名册仍使用原来的 u16 数量和槽号。
 pub const MAX_CHARACTERS: usize = 20;
+/// 名册和 USERINFO0 只接收六个可选职业，不接受技能表的公共职业号。
+pub const PLAYABLE_JOB_COUNT: u8 = 6;
 /// 重写项目使用独立端口，避免占用本机 Citris 启动器的 17002。
 #[cfg(not(feature = "packaged"))]
 pub const DEFAULT_SERVER: &str = "127.0.0.1:18002";
@@ -441,7 +443,7 @@ pub fn parse_roster(body: &[u8]) -> Result<Vec<Character>> {
         );
         let name = r.string(29)?;
         let job = r.u8()?;
-        ensure!(job <= 5, "invalid roster job");
+        ensure!(job < PLAYABLE_JOB_COUNT, "invalid roster job");
         let growth = r.u8()?;
         let level = r.u8()?;
         let pvp_grade = r.u8()?;

@@ -74,7 +74,7 @@ impl GuildInfo {
             let key = u8::try_from(r.u32()?)?;
             let n = r.u8()?;
             ensure!(
-                (200..=211).contains(&key) && n > 0 && !skills.iter().any(|&[k, _]| k == key),
+                crate::skill::is_guild_skill(key) && n > 0 && !skills.iter().any(|&[k, _]| k == key),
                 "invalid guild skill"
             );
             skills.push([key, n]);

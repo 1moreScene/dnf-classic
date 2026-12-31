@@ -53,7 +53,7 @@ impl Learned {
     /// 415BA9..415BCD 将同一次学习同步到技能栏、SP 与本机角色详情。
     pub fn install(self, data: &mut crate::player::PlayerData) -> Result<()> {
         // 公会学习回应的 0xff 不是技能栏位置，实际栏位由 GUILD_INFO 同步。
-        if self.slot==u8::MAX && (200..=211).contains(&self.id) {
+        if self.slot == u8::MAX && is_guild_skill(self.id) {
             return Ok(());
         }
         let info = data.skill_info.as_mut().context("missing skill info")?;
@@ -107,7 +107,7 @@ impl Client {
     pub fn buy_skill(&mut self, id: u8) -> Result<Result<Learned, u8>> {
         self.send(BUY_SKILL, &[id])?;
         let response = self.wait(1, BUY_SKILL)?;
-        if matches!(response.body.as_slice(),[1,_,_,u8::MAX,200..=211,_]) {
+        if matches!(response.body.as_slice(), [1, _, _, u8::MAX, key, _] if is_guild_skill(*key)) {
             self.wait(0,crate::guild::GUILD_INFO)?;
         }
         match response.body.as_slice() {
@@ -129,12 +129,28 @@ impl Client {
 }
 
 pub const CHANGE_SKILLSLOT: u16 = 30;
+/// 公会技能编号和公会栏位是两个独立区间，学习响应的 0xff 不参与栏位换算。
+pub const GUILD_SKILL_FIRST: u8 = 200;
+pub const GUILD_SKILL_LAST: u8 = 211;
+pub const GUILD_SLOT_FIRST: u8 = 204;
+const GUILD_SLOT_LAST: u8 = GUILD_SLOT_FIRST + (GUILD_SKILL_LAST - GUILD_SKILL_FIRST);
+
+/// 同一编号检查用于学习、入会、退会和角色详情。
+pub const fn is_guild_skill(id: u8) -> bool {
+    matches!(id, GUILD_SKILL_FIRST..=GUILD_SKILL_LAST)
+}
+
+/// 仅将有效公会技能映射到保留栏位，拒绝普通技能及扩展快捷键。
+pub fn guild_skill_slot(id: u8) -> Option<u8> {
+    is_guild_skill(id).then(|| GUILD_SLOT_FIRST + (id - GUILD_SKILL_FIRST))
+}
+
 pub const SKILL_SLOT_COUNT: usize = 222;
 pub const QUICK_SLOTS: [u8; 12] = [0, 1, 2, 3, 4, 5, 216, 217, 218, 219, 220, 221];
 
 /// 56AFF5..56B001 排除公会技能保留区。槽号不是技能编号。
 pub fn movable_slot(slot: u8) -> bool {
-    usize::from(slot) < SKILL_SLOT_COUNT && !(204..=215).contains(&slot)
+    usize::from(slot) < SKILL_SLOT_COUNT && !(GUILD_SLOT_FIRST..=GUILD_SLOT_LAST).contains(&slot)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

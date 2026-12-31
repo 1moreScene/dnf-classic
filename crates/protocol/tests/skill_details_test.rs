@@ -77,3 +77,18 @@ fn skill_info_local_and_peer() {
         assert!(data.local_details().unwrap().skills.is_empty());
     }
 }
+
+/// 逐字节检查公会技能到保留栏位的换算，特别覆盖普通栏末尾和扩展快捷栏首位。
+#[test]
+fn guild_skill_ids_and_reserved_slots() {
+    use dnf_protocol::skill::{guild_skill_slot, is_guild_skill, movable_slot};
+    for n in u8::MIN..=u8::MAX {
+        let expected = match n {
+            200..=211 => Some(n + 4),
+            _ => None,
+        };
+        assert_eq!(is_guild_skill(n), expected.is_some());
+        assert_eq!(guild_skill_slot(n), expected);
+        assert_eq!(movable_slot(n), matches!(n, 0..=203 | 216..=221));
+    }
+}

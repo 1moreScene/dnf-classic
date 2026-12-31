@@ -3,7 +3,7 @@ use crate::{
     Reader,
     inventory::{CNRDInventory, Progress},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 
 /// USERINFO0 中随公开身份一起下发的角色页字段。
@@ -124,7 +124,7 @@ impl CurrentCharacterInfo {
             let stamina = reader.u8()?;
             reader.take(6)?;
             ensure!(
-                actor_id != 0 && job <= 5 && growth & 15 < 5,
+                actor_id != 0 && job < crate::PLAYABLE_JOB_COUNT && growth & 15 < 5,
                 "invalid character identity"
             );
             ensure!((1..=127).contains(&level), "invalid character level");
@@ -575,8 +575,8 @@ impl PlayerData {
                 self.guild_grade=(grade!=5).then_some(grade);
                 if grade==5 {
                     self.guild=None;
-                    if let Some(info)=&mut self.skill_info{info.skills.retain(|v|!(200..=211).contains(&v[1]));}
-                    if let Some(local)=self.details.iter_mut().find(|row|Some(row.actor_id)==self.actor_id){local.skills.retain(|v|!(200..=211).contains(&v[0]));}
+                    if let Some(info)=&mut self.skill_info{info.skills.retain(|v|!crate::skill::is_guild_skill(v[1]));}
+                    if let Some(local)=self.details.iter_mut().find(|row|Some(row.actor_id)==self.actor_id){local.skills.retain(|v|!crate::skill::is_guild_skill(v[0]));}
                 }
             }
             crate::guild::GUILD_INVITATION=>{
@@ -600,12 +600,15 @@ impl PlayerData {
             crate::guild::GUILD_INFO => {
                 let guild=crate::guild::GuildInfo::parse(body)?;
                 if let Some(info)=&mut self.skill_info{
-                    info.skills.retain(|row| !(200..=211).contains(&row[1]));
-                    info.skills.extend(guild.skills.iter().map(|&[id,n]|[204+(id-200),id,n]));
+                    info.skills.retain(|row| !crate::skill::is_guild_skill(row[1]));
+                    for &[id, n] in &guild.skills {
+                        let slot = crate::skill::guild_skill_slot(id).context("invalid guild skill")?;
+                        info.skills.push([slot, id, n]);
+                    }
                     info.validate()?;
                 }
                 if let Some(local)=self.details.iter_mut().find(|row|Some(row.actor_id)==self.actor_id){
-                    local.skills.retain(|row| !(200..=211).contains(&row[0]));
+                    local.skills.retain(|row| !crate::skill::is_guild_skill(row[0]));
                     local.skills.extend_from_slice(&guild.skills);
                 }
                 self.guild=Some(guild);

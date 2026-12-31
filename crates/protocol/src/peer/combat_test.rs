@@ -125,3 +125,103 @@ fn combat_bodies() -> Result<()> {
     assert!(StatusObjectPacket::decode_body(&body).is_err());
     Ok(())
 }
+
+/// 945CFC 只在原正文上取一次切片，固定宽度、截断与多余字段仍分别检查。
+#[test]
+fn phase11_borrowed_skill_effect() -> Result<()> {
+    let packet = SkillEffectPacket { identity: [0xf001, 17], skill: 2, data: [17, 1, 11, 0, 0] };
+    let mut body = packet.message().body;
+    let effect = body.read_skill_effect()?;
+    assert_eq!(effect.fixed::<5>(), Some(packet));
+    assert!(effect.fixed::<4>().is_none());
+    assert_eq!(SkillEffectPacket::<5>::decode_body(effect)?, packet);
+    assert!(std::ptr::eq(effect.parts().1, &body[body.len() - packet.data.len()..]));
+    assert!(body[..body.len()-1].read_skill_effect().is_err());
+    body.push(0);
+    assert!(body.read_skill_effect().is_err());
+    Ok(())
+}
+
+/// 15h 定宽和变长规则只共享正文读取，保留方向四、方向五、第二归属和 C4 的互相核对。
+#[test]
+fn phase11_stationary_direction_and_secondary() -> Result<()> {
+    let empty = [u16::MAX, 0];
+    let mut packet = StationaryObjectPacket {
+        owner: Some([0x111, 12]),
+        identity: [0xf001, 17],
+        index: 21017,
+        parameter: 1,
+        direction: ObjectDirection::Neutral,
+        position: [1, 2, 3],
+        data: [],
+    };
+    let good = packet.message_with_additional_data(&[0; 21]).body;
+    let (head, data) = StationaryObjectPacket::decode_fixed_data(&good, empty)?;
+    assert_eq!(head.fixed::<21>(data)?, StationaryObjectPacket::<21>::decode_body(&good)?);
+    assert!(head.fixed::<20>(data).is_err());
+    let short = packet.message_with_additional_data(&[0; 20]).body;
+    assert!(StationaryObjectPacket::decode_fixed_data(&short, empty).is_err());
+    assert!(StationaryObjectPacket::decode_stationary_data(&short).is_ok());
+    packet.direction = ObjectDirection::Random;
+    let random = packet.message().body;
+    assert!(StationaryObjectPacket::decode_fixed_data(&random, empty).is_ok());
+    assert!(StationaryObjectPacket::decode_stationary_data(&random).is_err());
+    let nonempty = packet.message_with_additional_data(&[0; 1]).body;
+    assert!(StationaryObjectPacket::decode_fixed_data(&nonempty, empty).is_err());
+    packet.index = SpitfireObject::C4Remote as u16;
+    packet.direction = ObjectDirection::Right;
+    let secondary: [u16; 2] = [0x111, 17];
+    let mut data = [0; C4_DATA_SIZE];
+    data[..2].copy_from_slice(&secondary[1].to_le_bytes());
+    data[2..4].copy_from_slice(&secondary[0].to_le_bytes());
+    let body = packet.message_with_secondary_and_data(secondary, &data).body;
+    assert!(StationaryObjectPacket::decode_fixed_data(&body, secondary).is_ok());
+    assert!(StationaryObjectPacket::decode_fixed_data(&body, empty).is_err());
+    data[0] ^= 1;
+    let body = packet.message_with_secondary_and_data(secondary, &data).body;
+    assert!(StationaryObjectPacket::decode_fixed_data(&body, secondary).is_err());
+    Ok(())
+}
+
+/// 1Ah 同一字节可放技能号或子命令。独立比对名单阶段、内层长度和异常编号。
+#[test]
+fn skill_effect_numbers_and_status() -> Result<()> {
+    let mut list = SkillTargetPacket {
+        identity: [1, 2],
+        skill: 26,
+        targets: vec![[3, 4]],
+    };
+    for stage in [0, 1] {
+        let packet = list.heal_wind_message(stage)?;
+        assert_eq!(&packet.body[4..], &[26, 11, 0, 0, 0, stage, 6, 0, 0, 0, 1, 0, 3, 0, 4, 0]);
+        assert_eq!(SkillTargetPacket::decode_heal_wind(&packet.body)?, (list.clone(), stage));
+    }
+    assert!(list.heal_wind_message(2).is_err());
+    list.targets.clear();
+    let end = list.heal_wind_message(2)?;
+    assert_eq!(&end.body[4..], &[26, 1, 0, 0, 0, 2]);
+    assert_eq!(SkillTargetPacket::decode_heal_wind(&end.body)?, (list.clone(), 2));
+    assert!(list.heal_wind_message(3).is_err());
+    list.skill = 50;
+    let detonate = list.detonation_message([-1, 32])?;
+    assert_eq!(detonate.body[4], 50);
+    assert!(list.heal_wind_message(1).is_err());
+    assert_eq!(SkillTargetPacket::decode_detonation(&detonate.body)?, (list, [-1, 32]));
+
+    let hit = DualSwordHitPacket {
+        identity: [1, 2],
+        target: [3, 4],
+        center: [10, 20, 30],
+        delay: 70,
+        direction: 1,
+        follow_owner: false,
+        bleeding: Some((0.5f32.to_bits(), 2, 300, 50)),
+    };
+    let mut packet = hit.message();
+    assert_eq!(packet.body[4], 0);
+    assert_eq!(&packet.body[22..25], &[0, 0, 11]);
+    assert_eq!(DualSwordHitPacket::decode_body(&packet.body)?, hit);
+    packet.body[24] = 12;
+    assert!(DualSwordHitPacket::decode_body(&packet.body).is_err());
+    Ok(())
+}

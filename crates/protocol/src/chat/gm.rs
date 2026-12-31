@@ -78,7 +78,7 @@ pub fn parse(text: &str) -> Option<Command<'_>> {
         ),
         ["reset" | "clear"] | ["clear", "skill" | "[all]"] => Reset,
         ["skill", id, lv] | ["add", "skill", id, lv] => {
-            Skill(number(id).filter(|n| *n < 200)?, number(lv)?)
+            Skill(number(id).filter(|n| *n < crate::skill::GUILD_SKILL_FIRST)?, number(lv)?)
         }
         ["gold", n] => Currency(0, amount(n)?),
         ["coin", n] => Currency(1, amount(n)?),
