@@ -50,22 +50,16 @@ pub(super) fn recipes(db: &Connection, id: i64) -> Result<Frame> {
 impl Store {
     /// QuestRewardType 20 与离线授予共用校验和初始化，任务扣料与授予必须同一事务完成。
     pub(super) fn assign_expert(&self, tx:&crate::db::Transaction<'_>,row:&crate::Stored,profession:u8)->Result<()> {
-        use dnf_pvf::appearance::numbered_paths;
+        use dnf_game::skill::SkillDocuments;
         let job = row.character.job;
         let doc = dnf_pvf::character::Document::for_job(&self.archive, job)?.1;
-        let lists = numbered_paths(&self.archive.read("skill/skilllist.lst")?)?;
-        let list = lists.get(&u32::from(job)).context("未知职业")?;
-        let paths = numbered_paths(&self.archive.read(&format!("skill/{list}"))?)?;
+        let mut docs = SkillDocuments::for_job(&self.archive, job.into())?.context("未知职业")?;
         ensure!(expert(tx, row.id)?.0 == 0, "角色已有副职业");
         Self::initialize_progress(tx, row, &doc)?;
         let table = self.equipment.1.expert_job(profession).context("未知副职业")?;
         for &(id, level) in &table.skills {
-            let path = paths.get(&id).context("缺少副职业技能")?;
-            let skill = dnf_pvf::skill::SkillDocument::parse(
-                &self.archive.read(&format!("skill/{path}"))?,
-            )?;
-            let data =
-                dnf_game::skill::SkillDataTables::from_document(&skill, usize::from(job), 0)?;
+            let skill = docs.get(id.try_into()?).context("缺少副职业技能")?;
+            let data = dnf_game::skill::SkillDataTables::from_document(skill, job.into(), 0)?;
             let required = data.learning.required_level.context("缺少副职业等级要求")?;
             ensure!(
                 i32::from(row.character.level) >= required,

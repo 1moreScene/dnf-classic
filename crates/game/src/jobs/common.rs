@@ -1003,35 +1003,55 @@ impl BuffCaster<'_> {
     }
 }
 
-/// 4E937E 和 4E940B 在接收端验证技能与等级，再切换主体并安装动作速率。
+/// 仅保存本次请求的只读检查结果。离开旧动作时要释放职业借用，再由提交阶段取得执行器。
+pub(super) struct BuffEntry {
+    id: i32,
+    close_follow: bool,
+    body: crate::character::motion_player::BodyMotion,
+    cast_ms: Option<i32>,
+}
+
+impl BuffCaster<'_> {
+    /// 4E937E、4E940B。先核对职业参数、学习等级、主体动作和实际施放时间。
+    pub(super) fn resolve(
+        &self,
+        r: &CharacterRuntime,
+        env: &PlayerSkillEnvironment,
+        request: &StateRequest,
+    ) -> Result<BuffEntry> {
+        let (id, close_follow) = self.decode(request).context("invalid common skill state")?;
+        let skill = GetSkill(&r.skills, id)
+            .filter(|s| s.level > 0)
+            .context("unlearned common skill")?;
+        if matches!(self, Self::Priest(None)) && is_chakra(id) {
+            anyhow::bail!("missing Chakra layers");
+        }
+        let (action, cast_ms) = if request.state == CharacterState::Buff {
+            let ms = GetCastTime(skill, &mut &env.modifier);
+            ensure!(ms > 0, "invalid buff casting time");
+            (ActionMotion::Buff, Some(ms))
+        } else {
+            (ActionMotion::Sitting, None)
+        };
+        let body = r.resources.motions.body_motion(action, 0).context("missing common skill motion")?;
+        Ok(BuffEntry { id, close_follow, body, cast_ms })
+    }
+}
+
+/// 完成旧动作退出后再安装预检对应的主体、速率和附层。受身蹲伏不使用增益施法时钟。
 pub(super) fn enter(
     r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment, fx: &mut PlayerEffects,
-    caster: BuffCaster<'_>, request: &StateRequest,
+    caster: BuffCaster<'_>, request: &StateRequest, entry: BuffEntry,
 ) -> Result<()> {
-    let buff = request.state == CharacterState::Buff;
-    let (id, close_follow) = caster.decode(request).context("invalid common skill state")?;
-    let s = GetSkill(&r.skills, id)
-        .filter(|s| s.level > 0)
-        .context("unlearned common skill")?;
+    let BuffEntry { id, close_follow, body, cast_ms } = entry;
     let res = &mut r.resources;
     let now = res.now_ms;
-    let action = if buff {
-        ActionMotion::Buff
-    } else {
-        ActionMotion::Sitting
-    };
-    let body = res
-        .motions
-        .body_motion(action, 0)
-        .context("missing common skill motion")?;
     r.character.begin_common_entry(GetState(&r.action), res);
     r.action.begin_common_entry(res);
     res.install_attack_info(None)?;
     res.motions.setCurrentAnimation(Some(body))?;
     let c = &mut r.common_skills;
-    if buff {
-        let ms = GetCastTime(s, env);
-        ensure!(ms > 0, "invalid buff casting time");
+    if let Some(ms) = cast_ms {
         let duration = GetCurrentAnimation(&res.motions)
             .context("missing buff animation")?
             .1
@@ -1061,7 +1081,8 @@ pub(super) fn enter(
             _ => {}
         }
     } else {
-        c.quick.enter(s,env);
+        let skill = GetSkill(&r.skills, id).context("missing quick standing skill")?;
+        c.quick.enter(skill, env);
         r.setEnableDamageBox(false);
         let c = &mut r.common_skills;
         c.attached = Some(c.visual(7, now, ICON_SPACING, None)?);

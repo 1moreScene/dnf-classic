@@ -10,13 +10,16 @@ use crate::{assets::Assets, canvas::Canvas, font::Font, scene::Scene};
 use anyhow::{Context, Result};
 use dnf_game::{
     character::player_skill_environment::PlayerSkillEnvironment,
-    skill::{CNRDSkill, SkillDataTables, SkillModifierChain, SkillOwner, SkillType},
+    skill::{CNRDSkill, SkillDataTables, SkillDocuments, SkillModifierChain, SkillOwner, SkillType},
 };
 use dnf_pvf::{
-    appearance::numbered_paths,
     skill::{MODE_TAGS, SkillDocument, SkillProperty},
 };
 use serde::Serialize;
+
+#[cfg(test)]
+#[path = "skill_info/tower_material_test.rs"]
+mod tower_material;
 
 const WHITE: u32 = 0xffffffff;
 const HINT: u32 = 0xfffab65e;
@@ -206,6 +209,7 @@ impl SkillInfoReport {
             self.page
                 .line(&line, if remaining > 0 { HINT } else { RED });
         }
+        // 9D9D9B、9D9DB6、9D9DE7 直接以求值原号查库存和取名。4EED1F 的塔内替换仅用于使用检查。
         for (id, n) in items {
             let key = u32::try_from(id)?;
             let name = super::GameUi::item_definition_name(assets, key)?;
@@ -226,9 +230,11 @@ impl SkillInfoReport {
                 },
             );
         }
-        if matches!(self.context, 2 | 3) {
+        if matches!(self.context, 2 | 3) && !skill.data.learning.pre_required_skill.is_empty() {
+            let mut docs = SkillDocuments::for_job(&assets.pvf, owner.modifier.job.try_into()?)?;
             for &[index, level] in &skill.data.learning.pre_required_skill {
-                let Some(raw) = skill_script(assets, owner.modifier.job.try_into()?, index)? else {
+                let Some(docs) = &mut docs else { break };
+                let Some(raw) = docs.script(index as u32)? else {
                     continue;
                 };
                 let table = SkillDataTables::from_document(
@@ -646,13 +652,8 @@ const TOUCH_LINES: i32 = 18;
 
 /// 物品的技能等级词条与技能快捷栏共用职业注册表，失效的可选引用不占行。
 pub(super) fn skill_script(assets: &Assets, job: u32, id: i32) -> Result<Option<Vec<u8>>> {
-    let lists = numbered_paths(&assets.pvf.read("skill/skilllist.lst")?)?;
-    let Some(list) = lists.get(&job) else {
+    let Some(mut docs) = SkillDocuments::for_job(&assets.pvf, job)? else {
         return Ok(None);
     };
-    let paths = numbered_paths(&assets.pvf.read(&format!("skill/{list}"))?)?;
-    let Some(path) = paths.get(&(id as u32)) else {
-        return Ok(None);
-    };
-    Ok(Some(assets.pvf.read(&format!("skill/{path}"))?))
+    docs.script(id as u32)
 }

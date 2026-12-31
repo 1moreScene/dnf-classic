@@ -377,8 +377,7 @@ impl Store {
         repair_pages: bool,
     ) -> Result<wire::skill::SkillInfo> {
         use anyhow::Context;
-        use dnf_game::skill::{SkillDataTables, SkillType, slots};
-        use dnf_pvf::appearance::numbered_paths;
+        use dnf_game::skill::{SkillDataTables, SkillDocuments, SkillType, slots};
         let mut info = wire::skill::SkillInfo {
             sp: tx.query_row(
                 "SELECT skill_points FROM character_progress WHERE character_id=?1",
@@ -422,17 +421,11 @@ impl Store {
                     .position(|s| s.skill == i32::from(id))
                     .unwrap_or(usize::MAX)
             });
-            let lists = numbered_paths(&self.archive.read("skill/skilllist.lst")?)?;
-            let list = lists
-                .get(&u32::from(stored.character.job))
+            let job = stored.character.job;
+            let mut docs = SkillDocuments::for_job(&self.archive, job.into())?
                 .context("job skill list missing")?;
-            let paths = numbered_paths(&self.archive.read(&format!("skill/{list}"))?)?;
-            let load = |id: u8| -> Result<SkillDataTables> {
-                let path = paths.get(&u32::from(id)).context("unknown learned skill")?;
-                let source = dnf_pvf::skill::SkillDocument::parse(
-                    &self.archive.read(&format!("skill/{path}"))?,
-                )?;
-                SkillDataTables::from_document(&source, usize::from(stored.character.job), 0)
+            let mut load = |id: u8| -> Result<SkillDataTables> {
+                SkillDataTables::from_document(docs.get(id.into())?, job.into(), 0)
             };
             if repair_pages {
                 for [slot, id, _] in &mut info.skills {

@@ -1,3 +1,30 @@
+/// 职业表只在本次请求内共享，说明原文与角色使用的解析结果必须来自同一份 SKL。
+#[test]
+fn skill_documents_for_job_and_preview() -> Result<()> {
+    let pvf = crate::test_archive()?;
+    assert!(SkillDocuments::for_job(&pvf, u32::MAX)?.is_none());
+    let mut docs = SkillDocuments::for_job(&pvf, 0)?.unwrap();
+    assert!(docs.script(u32::MAX)?.is_none());
+    assert!(docs.get(-1).is_err());
+    let raw = docs.script(5)?.unwrap();
+    let first = std::ptr::from_ref(docs.get(5)?);
+    assert_eq!(&dnf_pvf::skill::SkillDocument::parse(&raw)?, docs.get(5)?);
+    assert_eq!(first, std::ptr::from_ref(docs.get(5)?));
+    let guard = docs.get(1)?;
+    assert_ne!(guard, &dnf_pvf::skill::SkillDocument::parse(&raw)?);
+    Ok(())
+}
+
+/// 固伤基数先按原有顺序截断乘法，再拒绝除零与有符号溢出。
+#[test]
+fn normalized_power_boundaries() {
+    use crate::skill::normalized_power;
+    assert_eq!(normalized_power(3, 2), Some(66));
+    assert_eq!(normalized_power(0, 1), None);
+    assert_eq!(normalized_power(100, i32::MAX), Some(-1));
+    assert_eq!(normalized_power(-1, 1 << 29), None);
+}
+
 /// 98B768 普通导师与阿尔伯特按不同的适用转职筛选，同一技能的本职价格不受影响。
 #[test]
 fn swordman_steal_learning() -> Result<()> {

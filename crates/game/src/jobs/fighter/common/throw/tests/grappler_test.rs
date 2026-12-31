@@ -2,6 +2,8 @@
 use super::*;
 #[path = "grappler_tests/spike_clock_test.rs"]
 mod spike_clock_test;
+#[path = "grappler_tests/storm_party_test.rs"]
+mod storm_party_test;
 #[path = "grappler_tests/throw_target_test.rs"]
 mod throw_target_test;
 

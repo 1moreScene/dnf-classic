@@ -108,21 +108,14 @@ impl Casting {
 
     /// 4E8AED 按状态向量第六项选用 CHR 中的一对投掷动作。
     pub(crate) fn load_pair(archive: &Archive, r: &mut CharacterRuntime, index: usize) -> Result<()> {
+        ensure!(index <= 3, "invalid casting motion");
         Self::load_gauge(archive, r)?;
-        let [prepare, release] = match index {
-            0 => ["[throw motion 1-1]", "[throw motion 1-2]"],
-            1 => ["[throw motion 2-1]", "[throw motion 2-2]"],
-            2 => ["[throw motion 3-1]", "[throw motion 3-2]"],
-            3 => ["[throw motion 4-1]", "[throw motion 4-2]"],
-            _ => anyhow::bail!("invalid casting motion"),
-        };
-        for (action, tag) in [
-            (ActionMotion::ThrowPrepare, prepare),
-            (ActionMotion::ThrowRelease, release),
-        ] {
-            r.resources
-                .motions
-                .load_declared(archive, action, index, tag, None, r.resources.now_ms)?;
+        for action in [ActionMotion::ThrowPrepare, ActionMotion::ThrowRelease] {
+            let motion = super::motion_player::BodyMotion { action, index };
+            let (tag, slot) = motion.declaration();
+            r.resources.motions.load_declared(
+                archive, action, index, tag, slot, r.resources.now_ms,
+            )?;
         }
         Ok(())
     }
@@ -153,11 +146,20 @@ impl Casting {
             r.casting.context("mage cast without preparation")?.motion as i32
         };
         ensure!((0..=3).contains(&motion), "invalid mage casting motion");
-        let cast = Self::resolve(r, args, 4, motion, true)?;
-        if cast.phase != CastingPhase::Recovery {
-            cast.body_motion(r)?;
+        Self::resolve(r, args, 4, motion, true)?.check_motion(r)
+    }
+
+    /// 58B66A 的物品准备和后续出手沿用公共解码。拒绝不完整的请求前不解除在途施法。
+    pub(crate) fn resolve_item(r: &CharacterRuntime, args: &[i32]) -> Result<Self> {
+        Self::resolve(r, args, 4, 0, false)?.check_motion(r)
+    }
+
+    /// 选点保留旧动作，其他阶段必须能选中本次要安装的主体。
+    fn check_motion(self, r: &CharacterRuntime) -> Result<Self> {
+        if self.phase != CastingPhase::Recovery {
+            self.body_motion(r)?;
         }
-        Ok(cast)
+        Ok(self)
     }
 
     /// 4E8AED 准备和出手各查所属的 CHR 动作。预检与提交共用动作选择，缺失时不先撤销旧施法。

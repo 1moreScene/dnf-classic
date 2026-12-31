@@ -3,15 +3,12 @@ use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCustomAni;
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::motion::GetUniformVelocity;
-use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject};
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
-use crate::{
-    character::action_entry::ActionEntryEnvironment, numeric::truncate_i32,
-};
+use crate::character::{action_entry::ActionEntryEnvironment, repeat_input::RepeatInput};
 use dnf_protocol::peer::{PassiveObjectPacket, SkillEffectPacket, StraightParticle};
 use dnf_pvf::particle::ParticleDocument;
-use std::collections::VecDeque;
 
 pub(super) const LAYERS: [&str; 2] = ["illusionslash/upper", "illusionslash/smash"];
 // DEA100 的八项与 77E5A9 取模同序。77E6D4 把当前额外动作下标加 4E0E。
@@ -21,8 +18,7 @@ const SKILL: i32 = 73;
 #[derive(Default)]
 pub(crate) struct Illusion {
     wave: Option<Arc<ParticleDocument>>,
-    presses: VecDeque<i32>,
-    started: i32,
+    presses: RepeatInput,
     step: usize,
     count: i32,
     finish: Option<i32>,
@@ -57,8 +53,7 @@ impl Techniques {
         match request.arguments.as_slice() {
             [0] => {
                 basic::begin_extra(r, MOTIONS[0], None)?;
-                illusion.started = r.resources.now_ms;
-                illusion.presses.clear();
+                illusion.presses.reset(GetObjectTime(r));
                 illusion.count = 0;
                 illusion.step = 0;
                 illusion.finish = None;
@@ -132,9 +127,10 @@ impl Techniques {
         if !c.controlling || c.pause_kind == PauseKind::Full {
             return Ok(true);
         }
-        let now = res.now_ms;
+        // 78F08B 攻击键命中即跳过技能匹配，沿用公共帧保存的角色 +20 时间。
+        let now = input.environment.actor_elapsed_ms;
         if attack || input.match_skill(SKILL)?.is_some() {
-            self.illusion.presses.push_back(now);
+            self.illusion.presses.press(now);
         }
         if c.animation_frame < 3 {
             return Ok(true);
@@ -391,17 +387,9 @@ impl Illusion {
 
     /// 4E4970..4E4A7F 保留最近一秒的输入，首秒以已经过去的毫秒数折算。
     fn combo(&mut self, now: i32, kind: SwordmanWeapon, v: &mut Values<'_>) -> Result<(i32, i32)> {
-        while self
-            .presses
-            .front()
-            .is_some_and(|&t| now.wrapping_sub(t) > 1000)
-        {
-            self.presses.pop_front();
-        }
-        let elapsed = now.wrapping_sub(self.started).min(1000);
         let max = v.fixed(SKILL, 0) * 1000;
-        ensure!(elapsed > 0 && max > 0, "invalid illusion input period");
-        let rate = truncate_i32(self.presses.len() as f64 * 1_000_000. / f64::from(elapsed));
+        ensure!(max > 0, "invalid illusion input period");
+        let rate = self.presses.integer(now, 1000.);
         let col = kind.index() as i32 * 2 + 1;
         let count = GetUniformVelocity(
             v.fixed(SKILL, col) as f32,
@@ -451,3 +439,6 @@ impl Illusion {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+include!("repeat_test.rs");

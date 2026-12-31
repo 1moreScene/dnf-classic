@@ -122,35 +122,31 @@ impl NenAttack {
         let mut down = false;
         if self.check_input(r) {
             let ready = r.casting.is_some_and(|c| c.getThrowChargeTime() >= 0);
-            let mut overstrain = None;
-            let mut check = |skills: &crate::skill::SkillCollection, id,
-                             env: &mut crate::character::player_skill_environment::PlayerSkillEnvironment| {
-                overstrain = super::brawler::overstrain(skills, id, env, &mut r.damage);
-                overstrain.is_none()
-            };
-            let mut input = PlayerSkillControl {
-                after_use: Some(&mut check),
-                input: &mut r.skill_input,
-                skills: &mut r.skills,
-                checker: &r.checker,
-                usage,
-                environment: env,
-            };
-            down = self.keys.held(&input, held, &r.resources);
-            if down
-                && ready
-                && input.use_skill(
+            let mut overstrain = super::brawler::Overstrain::default();
+            let charge = {
+                let mut after_use = overstrain.after_use(&mut r.damage);
+                let mut input = PlayerSkillControl {
+                    after_use: Some(&mut after_use),
+                    input: &mut r.skill_input,
+                    skills: &mut r.skills,
+                    checker: &r.checker,
+                    usage,
+                    environment: env,
+                };
+                down = self.keys.held(&input, held, &r.resources);
+                down && ready && input.use_skill(
                     NEN_CANNON,
                     SkillUseOptions {
                         show_alerts: false,
                         ..SkillUseOptions::STANDARD
                     },
                 )?
-            {
+            };
+            if charge {
                 self.begin_charge(r, effects, &mut env.modifier)?;
             }
-            if let Some(level) = overstrain {
-                return super::brawler::stun(r, usage, env, level);
+            if overstrain.finish(r, usage, env)? {
+                return Ok(());
             }
         }
         self.advance_charge(r, effects, down)?;

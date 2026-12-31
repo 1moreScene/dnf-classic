@@ -408,3 +408,40 @@ fn wave_spin_area_hit() -> Result<()> {
     }
     Ok(())
 }
+
+/// 79F0C1 首轮只建立基准，跨过两个周期也只在当前帧发一次，并从当前帧开始下一轮。
+#[test]
+fn swordman_wave_spin_timer() -> Result<()> {
+    let pvf = crate::test_archive()?;
+    for late in [false, true] {
+        let mut p = setup(&pvf, 74, 3, false, true)?;
+        let mut input = crate::input::BindingInputContext::default();
+        let mut speeds = Vec::new();
+        let mut start = None;
+        for now in (10..=5000).step_by(10) {
+            let spinning = p.runtime.casting.is_some_and(|c| {
+                c.phase == crate::character::state::CastingPhase::Casting
+            });
+            if spinning {
+                let elapsed = now - *start.get_or_insert(now);
+                if late && (260..900).contains(&elapsed) {
+                    continue;
+                }
+                if elapsed > 1200 {
+                    break;
+                }
+            }
+            for msg in step(&mut p, &mut input, now)? {
+                if msg.opcode == CHANGE_SKILL_EFFECT && msg.body.get(4) == Some(&74)
+                    && let dnf_protocol::peer::WaveSpinChange::Speed(rate) = WaveSpinEffect::decode_body(&msg.body)?.effect
+                {
+                    assert_eq!(rate, 1.);
+                    speeds.push(now - start.context("出手前收到调速通知")?);
+                }
+            }
+        }
+        let expected = if late { vec![250, 900, 1150] } else { vec![250, 500, 750, 1000] };
+        assert_eq!(speeds, expected);
+    }
+    Ok(())
+}

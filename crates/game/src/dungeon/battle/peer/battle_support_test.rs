@@ -124,3 +124,19 @@ fn transfer(sender: u8, packets: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> {
     assert_eq!(packets, received);
     Ok(received)
 }
+
+impl Battle {
+    /// 复用洛兰双席夹具。角色对照使用与 APC 相同的对象号，便于逐字节核对 1Ah。
+    pub(crate) fn typhoon_room(a: &Archive, sender: u16) -> Result<Self> {
+        let maps = MapCatalog::load(a)?;
+        let (_, mut battle, mut party) = placement_with_maps(a, &maps, 3, 0, 1)?;
+        party.members[0] = Some(sender);
+        battle.install_control(22, Some(party), 0);
+        Ok(battle)
+    }
+
+    /// 使用既有的 NUDPCore 双席发送、重发和解码测试，核对线上字节保持不变。
+    pub(crate) fn typhoon_transfer(events: Vec<PeerMessage>) -> Result<Vec<PeerMessage>> {
+        transfer(0, events)
+    }
+}

@@ -4,6 +4,8 @@ mod objects;
 mod casting;
 mod state;
 mod input;
+#[cfg(test)]
+use crate::character::input::LogicalKey;
 use crate::passive_object::kalla::{KALLA_GROUND, KALLA_AIR};
 use crate::global::animation::{CreateAnimation, GetCurrentFrameIndex, ProcAnimation, Rewind};
 use crate::global::attack::{
@@ -82,7 +84,6 @@ use crate::{
         action_entry::{ActionEntryRequest, ActionMotion, CommonActionState},
         actions::CommonActionControl,
         charge::{ChargeInput, ChargeTime, SkillHold},
-        input::LogicalKey,
         motion_player::AttackSelection,
         movement::MovementDirection as Direction,
         player_skill_environment::PlayerSkillEnvironment,
@@ -258,6 +259,7 @@ pub(crate) struct Techniques {
     normal_jump_effect: bool,
     jump_layers: std::ops::Range<usize>,
     charge_input: ChargeInput,
+    charge_owner: Option<Action>,
     charge_time: ChargeTime,
     attached: bool,
     armored: bool,
@@ -439,6 +441,7 @@ impl Techniques {
     }
     /// 解除旧地图的组合身份、绝对坐标和独立剑阵，保留角色自身的定时增益。
     pub(crate) fn forget_room(&mut self, fx: &mut PlayerEffects) {
+        self.retain_charge(None);
         self.wave_area.reset();
         self.dark_aura = Default::default();
         self.eye.leave_room();

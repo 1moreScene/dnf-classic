@@ -206,15 +206,7 @@ impl Techniques {
         {
             *slot = status;
         }
-        basic::finish_motion(
-            r,
-            ActionEntryRequest {
-                state: req.state,
-                arguments: req.arguments.clone(),
-                reset_state_timer: true,
-                reset_body_motion: true,
-            },
-        )?;
+        basic::finish_motion(r, ActionEntryRequest::from(req))?;
         if phase == 0 {
             r.resources.play("SM_BLOOD_RAVE_STORM");
         } else {

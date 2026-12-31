@@ -1,6 +1,13 @@
 //! 先核实角色和职业状态，再按原时点处理停顿、动作退出与重入。
 use super::*;
 
+/// 在退出旧动作前一次性认领公共技能、投掷物或法师施法。其他动作沿用各职业的入口。
+pub(super) enum PreparedEntry {
+    Common(crate::jobs::common::BuffEntry),
+    Item(Casting),
+    Job(Option<Casting>),
+}
+
 impl PlayerCharacter {
     /// 远端换段可能早于本地准备动作的末帧，按收包时的地形重查该方向的可达位置。
     pub(crate) fn receive_state_on_map(
@@ -8,34 +15,25 @@ impl PlayerCharacter {
         request: &StateRequest,
         map: &CNRDMap,
     ) -> Result<()> {
-        if let Some(gun) = &mut self.gunner_actions.at_launcher {
-            gun.check_exit(&self.runtime, map);
-        }
-        if let Some(mage) = &mut self.mage {
-            mage.battle.check_exit(&self.runtime, map);
-        }
-        if let Some(f) = &mut self.fighter
-            && GetState(&self.runtime.action).job::<crate::jobs::fighter::FighterState>()
-                == Some(crate::jobs::fighter::FighterState::Mount)
-        {
-            let active = self
-                .objects
-                .instances
-                .iter()
-                .filter_map(crate::world::PassiveObjectCollision::from_instance)
-                .collect::<Vec<_>>();
-            f.suplex.brawler.check_exit(&self.runtime, map, &active);
-        }
-        if let Profession::Swordman(s) = &mut self.profession {
-            s.prepare_movement(
+        match &mut self.profession {
+            Profession::Basic(job) if job.gunner() => self.gunner_actions.prepare_movement(
+                &self.runtime, request, self.gunner.as_mut(), &self.objects, map,
+                &mut self.skill_environment.modifier,
+            ),
+            Profession::Basic(BasicJob::Mage) => {
+                if let Some(mage) = &mut self.mage {
+                    mage.prepare_movement(&self.runtime, map);
+                }
+            }
+            Profession::Basic(BasicJob::Fighter) => {
+                if let Some(fighter) = &mut self.fighter {
+                    fighter.prepare_movement(&self.runtime, map, &self.objects);
+                }
+            }
+            Profession::Swordman(s) => s.prepare_movement(
                 &self.runtime, request, &self.objects, map, &mut self.skill_environment.modifier,
-            );
-        }
-        if let Some(t) = &mut self.gunner_actions.punisher {
-            t.prepare_shot(&self.runtime, &self.objects, Some(map), request);
-        }
-        if let Some(melee) = self.gunner.as_mut().and_then(|g| g.melee.as_mut()) {
-            melee.prepare(&self.runtime, request, &mut self.skill_environment.modifier, map, &self.objects);
+            ),
+            Profession::Basic(_) => {}
         }
         self.receive_state(request)
     }
@@ -68,15 +66,26 @@ impl PlayerCharacter {
         if let Some(fighter) = &self.fighter {
             fighter.validate_state(&self.runtime, request)?;
         }
-        let mage_cast = if let Some(mage) = &self.mage {
-            mage.validate_state(&self.runtime, request, &self.skill_environment.modifier)?
-        } else {
-            None
+        let prepared = match request.state {
+            CharacterState::Buff | CharacterState::QuickStanding => {
+                let caster = self.profession.buff_caster(
+                    self.fighter.as_mut(), self.mage.as_mut(), &self.priest_actions,
+                );
+                PreparedEntry::Common(caster.resolve(&self.runtime, &self.skill_environment, request)?)
+            }
+            CharacterState::Casting if Casting::is_item_request(&self.runtime, &request.arguments) => {
+                PreparedEntry::Item(Casting::resolve_item(&self.runtime, &request.arguments)?)
+            }
+            _ => PreparedEntry::Job(if let Some(mage) = &self.mage {
+                mage.validate_state(&self.runtime, request, &self.skill_environment.modifier)?
+            } else {
+                None
+            }),
         };
         let pause = self.runtime.suspend_hit_pause_for_state()?;
         let temporary = !self.runtime.character.temporary_skill_levels.is_empty();
         let newly_dead = self.priest_actions.entering_death(&self.runtime, request.state);
-        let result = self.receive_state_entry(request, shot_skill, mage_cast).and_then(|()| {
+        let result = self.receive_state_entry(request, shot_skill, prepared).and_then(|()| {
             if newly_dead {self.sacrifice_soul()?;}
             Ok(())
         });
@@ -85,12 +94,9 @@ impl PlayerCharacter {
         }
         if temporary && self.runtime.character.temporary_skill_levels.is_empty() {
             self.refresh_job_passives();
-        }
-        if temporary
-            && self.runtime.character.temporary_skill_levels.is_empty()
-            && matches!(self.profession, Profession::Swordman(_))
-        {
-            crate::jobs::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
+            if matches!(self.profession, Profession::Swordman(_)) {
+                crate::jobs::swordman::buff::refresh_wear(&mut self.runtime, &mut self.skill_environment);
+            }
         }
         self.runtime
             .restore_hit_pause_after_state(pause, request.state)?;
@@ -114,7 +120,7 @@ impl PlayerCharacter {
         &mut self,
         request: &StateRequest,
         shot_skill: Option<i32>,
-        mage_cast: Option<Casting>,
+        prepared: PreparedEntry,
     ) -> Result<()> {
         if matches!(self.profession,Profession::Basic(BasicJob::Priest)) {
             self.priest_actions.exorcist_mastery.before_entry(&mut self.runtime, request)?;
@@ -191,8 +197,12 @@ impl PlayerCharacter {
             self.gunner_actions.onEndState_Gunner(&mut self.runtime, request, self.gunner.as_ref(),
                 &mut self.skill_environment, &mut self.effects, &mut self.objects, &mut self.camera_return)?;
         }
-        crate::jobs::fighter::Fighter::onEndState_Fighter(self.fighter.as_mut(), &mut self.runtime, state,
-            &mut self.skill_environment, &mut self.effects, &mut self.objects, &mut self.camera_return)?;
+        if matches!(self.profession, Profession::Basic(BasicJob::Fighter)) {
+            crate::jobs::fighter::Fighter::onEndState_Fighter(
+                self.fighter.as_mut(), &mut self.runtime, state, &mut self.skill_environment,
+                &mut self.effects, &mut self.objects, &mut self.camera_return,
+            )?;
+        }
         self.priest_actions.detach_cast(&self.runtime, &mut self.effects);
         crate::jobs::common::exit(
             &mut self.runtime, &mut self.skill_environment, &mut self.usage, &mut self.effects,
@@ -206,33 +216,25 @@ impl PlayerCharacter {
         if self.melee_end(GetState(&self.runtime.action)).is_some() {
             self.effects.clear_phase();
         }
-        if matches!(state, CharacterState::Buff | CharacterState::QuickStanding) {
-            crate::jobs::common::enter(
-                &mut self.runtime, &mut self.skill_environment, &mut self.effects,
-                self.profession.buff_caster(self.fighter.as_mut(), self.mage.as_mut(), &self.priest_actions),
-                request,
-            )?;
-            self.profession.refresh(&mut self.runtime)?;
-            return self.finish_state(state);
-        }
-        // 4E8AED 在职业动作分派前处理投掷物。第二段只带阶段号，由首段决定施法种类。
-        if state == CharacterState::Casting
-            && Casting::is_item_request(&self.runtime, &request.arguments)
-        {
-            Casting::enter(
-                &mut self.runtime,
-                ActionEntryRequest {
-                    state,
-                    arguments: request.arguments.clone(),
-                    reset_state_timer: true,
-                    reset_body_motion: true,
-                },
-            )?;
-            if let Some(fighter) = &self.fighter {
-                fighter.onSetState_Throw(&mut self.runtime)?;
+        let mage_cast = match prepared {
+            PreparedEntry::Common(entry) => {
+                crate::jobs::common::enter(
+                    &mut self.runtime, &mut self.skill_environment, &mut self.effects,
+                    self.profession.buff_caster(self.fighter.as_mut(), self.mage.as_mut(), &self.priest_actions),
+                    request, entry,
+                )?;
+                self.profession.refresh(&mut self.runtime)?;
+                return self.finish_state(state);
             }
-            return self.finish_state(state);
-        }
+            PreparedEntry::Item(cast) => {
+                cast.apply(&mut self.runtime, request.into())?;
+                if let Some(fighter) = &self.fighter {
+                    fighter.onSetState_Throw(&mut self.runtime)?;
+                }
+                return self.finish_state(state);
+            }
+            PreparedEntry::Job(cast) => cast,
+        };
         self.gunner_actions.before_enter_state(
             &mut self.runtime, &mut self.skill_environment, &mut self.objects, request,
         )?;
@@ -243,12 +245,7 @@ impl PlayerCharacter {
                 let job = &basic_job;
                 let previous_state = GetState(&self.runtime.action);
                 let state = if shot_skill.is_some() { CharacterState::NormalAttack } else { state };
-                let entry = ActionEntryRequest {
-                    state,
-                    arguments: request.arguments.clone(),
-                    reset_state_timer: true,
-                    reset_body_motion: true,
-                };
+                let entry = ActionEntryRequest { state, ..request.into() };
                 self.launch_phase.leave(*job, &self.runtime, &mut self.effects);
                 if job.gunner() && self.gunner_actions.onSetState_Gunner(
                     &mut self.runtime, &entry, self.gunner.as_ref(), &mut self.skill_environment,
@@ -357,9 +354,7 @@ impl PlayerCharacter {
 
     /// 按收到的原状态号确认请求，即使职业将其改写为普攻也不改变报文身份。
     pub(super) fn finish_state(&mut self, state: CharacterState) -> Result<()> {
-        if let Some(a) = &self.priest_actions.monk_awakening {
-            a.prepare(&mut self.runtime, &mut self.skill_environment)?;
-        }
+        self.priest_actions.prepare_awakening(&mut self.runtime, &mut self.skill_environment)?;
         if let Some(mage)=&mut self.mage {
             mage.after_entry(&mut self.runtime,self.weapon,&mut self.skill_environment.modifier,&mut self.effects)?;
         }

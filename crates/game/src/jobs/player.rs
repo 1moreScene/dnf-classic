@@ -84,19 +84,32 @@ pub struct EffectAnimation {
     pub scale: f32,
 }
 impl EffectAnimation {
-    /// 预载角色附层，独立时钟暂不挂接。实际发动时再继承当时的主体速度。
-    pub(in crate::jobs) fn cached(a: &Archive, path: &'static str, layer: i32, now: i32) -> Result<Self> {
-        Ok(Self {
+    /// 预载和直接解析的实例共用未挂接时的图层属性，不改变各自的首帧时钟。
+    fn detached(path: String, layer: i32, animation: CNRDAnimation) -> Self {
+        Self {
             variation: None,
             ground: false,
             alpha: None,
             layer,
-            path: path.into(),
-            animation: crate::passive_object::EffectClip::load(a, path)?.start(now)?,
+            path,
+            animation,
             attached: false,
             offset: [0; 2],
             scale: 1.,
-        })
+        }
+    }
+
+    /// 直接读取职业 ANI，不提前执行播放期的第一帧回调。
+    pub(in crate::jobs) fn load(a: &Archive, path: String, layer: i32, now: i32) -> Result<Self> {
+        let source = Animation::parse(&a.read(&path)?)?;
+        let clip = Arc::new(AnimationClip::from_animation(&source)?);
+        Ok(Self::detached(path, layer, CreateAnimation(clip, now)?))
+    }
+
+    /// 预载角色附层，独立时钟暂不挂接。实际发动时再继承当时的主体速度。
+    pub(in crate::jobs) fn cached(a: &Archive, path: &'static str, layer: i32, now: i32) -> Result<Self> {
+        let animation = crate::passive_object::EffectClip::load(a, path)?.start(now)?;
+        Ok(Self::detached(path.into(), layer, animation))
     }
 
     /// A275 6FD8D0 → ADB0B0 按已选实例解除挂接。职业缓存仍拥有实例及播放进度。
@@ -898,6 +911,17 @@ impl PlayerCharacter {
         matches!(&self.profession, Profession::Swordman(s) if s.techniques.charging_stand_alone(&self.runtime))
     }
 
+    /// 5AC550 的范围牵引和 5AC9A0 的单次接触共用房间目标。接触按记录判断，不能只看当前动作。
+    pub(crate) fn needs_pull_targets(&self) -> bool {
+        self.priest_actions.monk.as_ref().is_some_and(|m| m.pull.is_some() || !m.contacts.is_empty())
+            || self.gunner_actions.at_launcher.as_ref().is_some_and(|gun| gun.has_pulls(&self.objects.instances))
+            || self.charging_stand_alone()
+            || self.charging_strongest()
+            || self.has_device_pull()
+            || self.objects.has_deflect_pull()
+            || self.objects.has_black_hole_pull()
+    }
+
     /// 5AC550 同帧多个施放者先共用目标快照，完成扫描后再交付位移。
     pub(crate) fn collect_pulls(&mut self, now: i32, actors: &[crate::character::pull::PullActor],
         output: &mut Vec<([u16; 2], [i32; 2])>) {
@@ -942,9 +966,14 @@ impl PlayerCharacter {
         }
     }
 
+    /// 6A2800、6AA850 仅驱魔场地需要怪物模板和 APC 分档，不能用所有光环的分类需求代替。
+    pub(crate) fn needs_field_target_kinds(&self) -> bool {
+        self.priest_actions.exorcist.is_some() && self.objects.needs_field_target_kinds()
+    }
+
     /// 5C9A10 读取攻击速度光环中目标的怪物类别和标签。
     pub(crate) fn needs_aura_target_kinds(&self)->bool{
-        self.priest_actions.exorcist.is_some() && self.objects.needs_field_target_kinds() ||
+        self.needs_field_target_kinds() ||
         self.charging_strongest() || matches!(&self.profession, Profession::Swordman(s) if s.techniques.needs_aura_target_kinds(&self.runtime))
     }
 

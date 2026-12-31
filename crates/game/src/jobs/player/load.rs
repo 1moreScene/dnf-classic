@@ -302,25 +302,12 @@ impl PlayerCharacter {
             }
         };
         for &path in paths.iter().chain(melee_paths) {
-            let source = Animation::parse(&archive.read(path)?)?;
-            effects.push(EffectAnimation {
-                variation: None,
-                ground: false,
-                alpha: None,
-                layer: if effects.len() < paths.len() {
-                    1
-                } else {
-                    gunner_melee.as_ref().map_or(1, |m| m.layer(effects.len() - paths.len()))
-                },
-                path: path.to_owned(),
-                animation: CreateAnimation(
-                    Arc::new(AnimationClip::from_animation(&source)?),
-                    now_ms,
-                )?,
-                attached: false,
-                offset: [0; 2],
-                scale: 1.,
-            });
+            let layer = if effects.len() < paths.len() {
+                1
+            } else {
+                gunner_melee.as_ref().map_or(1, |m| m.layer(effects.len() - paths.len()))
+            };
+            effects.push(EffectAnimation::load(archive, path.to_owned(), layer, now_ms)?);
         }
         let fighter=if matches!(profession,Profession::Basic(BasicJob::Fighter)) {
             Some(crate::jobs::fighter::Fighter::load(archive,&mut runtime,&mut effects,paths.len())?)
@@ -417,7 +404,7 @@ impl PlayerCharacter {
             crate::jobs::gunner::ranger::load(archive,&actor.runtime,&mut actor.effects,female_gunner)?;
             crate::jobs::gunner::ammo::load(archive, &mut actor.runtime, &mut actor.effects, female_gunner)?;
         }
-        if actor.priest_actions.smasher.is_some() {
+        if matches!(actor.profession, Profession::Basic(BasicJob::Priest)) {
             actor.priest_actions.physical = Some(Box::new(crate::jobs::priest::physical::Physical::load(
                 archive, &mut actor.runtime, &mut actor.effects)?));
         }

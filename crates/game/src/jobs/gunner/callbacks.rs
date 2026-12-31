@@ -191,6 +191,23 @@ impl Actions {
             ..Self::default()
         })
     }
+
+    /// 远端重入之前先确认登炮退出坐标，再准备踏射、钉刺射与枪手近战的落点。
+    pub(in crate::jobs) fn prepare_movement(
+        &mut self, r: &CharacterRuntime, request: &StateRequest, guns: Option<&mut Gunner>,
+        world: &ObjectWorld, map: &CNRDMap, modifier: &mut SkillModifierChain,
+    ) {
+        if let Some(gun) = &mut self.at_launcher {
+            gun.check_exit(r, map);
+        }
+        if let Some(t) = &mut self.punisher {
+            t.prepare_shot(r, world, Some(map), request);
+        }
+        if let Some(melee) = guns.and_then(|g| g.melee.as_mut()) {
+            melee.prepare(r, request, modifier, map, world);
+        }
+    }
+
     /// B79 先验证转换和同号重入。G-0 只在准备段检查实际机体，尚未撤出旧动作。
     pub(in crate::jobs) fn validate_state(
         &self,

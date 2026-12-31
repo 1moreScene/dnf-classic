@@ -380,6 +380,11 @@ impl PassiveObject {
         }
     }
 
+    /// 65CA30 已有有效接触才需要牵引快照，未命中、STUCK 或已经清空的炮体均无需扫描。
+    pub(crate) fn has_ancient_pull(&self) -> bool {
+        !self.dead && self.ancient_trigger.as_ref().is_some_and(|s| !s.pulls.is_empty())
+    }
+
     /// 5AC180 复用逐像素位移余数，Y 速度取 Gunner.sd，目标消失或进入固定状态时解绑。
     pub(crate) fn ancient_pulls(
         &mut self,

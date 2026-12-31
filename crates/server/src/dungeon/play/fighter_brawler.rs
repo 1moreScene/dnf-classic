@@ -3,7 +3,7 @@ use super::*;
 use dnf_game::{
     character::{attributes::CharacterAttributes, equipment::EquipmentBonuses},
     jobs::fighter::DOUBLE_THROW,
-    skill::{CNRDSkill, SkillCollection, SkillModifierChain, SkillOwner, learning},
+    skill::{CNRDSkill, SkillOwner, learning},
 };
 use dnf_pvf::{Archive, equipment::ThrowItem};
 use std::time::Duration;
@@ -28,22 +28,11 @@ impl DoubleThrow {
         if learned == 0 {
             return Ok(None);
         }
-        let mut skill = CNRDSkill::new(DOUBLE_THROW, learning::load(a, 1, DOUBLE_THROW as u8)?);
+        let skill = CNRDSkill::new(DOUBLE_THROW, learning::load(a, 1, DOUBLE_THROW as u8)?);
         if i32::from(learned) > learning::teacher_limit(&skill.data, growth).unwrap_or_default() {
             return Ok(None);
         }
-        skill.set_learned_level(i32::from(learned));
-        let maximums = BTreeMap::from([(DOUBLE_THROW, skill.data.maximum_level)]);
-        let mut modifier = SkillModifierChain {
-            job: 1,
-            mode: 3,
-            slots: Default::default(),
-            ai: None,
-        };
-        equipment.install_modifiers(&mut modifier);
-        let mut skills = SkillCollection::default();
-        skills.skills.insert(DOUBLE_THROW, skill);
-        skills.recalculate_levels(1, &maximums, &equipment.common.skills, &[], &mut modifier);
+        let (skills, mut modifier) = crate::dungeon::equipped_skills(1, equipment, [(skill, learned)]);
         let s = &skills.skills[&DOUBLE_THROW];
         let duration = dnf_game::global::skill::GetLevelData(s, 0, s.level, Some(&mut modifier));
         if duration <= 0 {

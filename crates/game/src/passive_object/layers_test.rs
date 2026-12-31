@@ -58,3 +58,52 @@ fn custom_animation_uses_declaration_index() -> Result<()> {
     assert!(AttachedClip::getCustomAnimation(&clips, &nodes, 0).is_some());
     Ok(())
 }
+
+/// 对照同一来源的两发穿甲弹。地面遍不能写入采样历史，前景遍的顺序、位置、帧和角度应与直接绘制一致。
+#[test]
+fn passive_object_tail_layers() -> Result<()> {
+    let pvf = crate::test_archive()?;
+    let bullet = Arc::new(ObjectDefinition::load(&pvf, 22001)?);
+    let clip = Arc::new(EffectClip::load(
+        &pvf, "character/gunner/effect/animation/shooteffect/improvepiercing.ani",
+    )?);
+    for right in [false, true] {
+        for quality in 0..=2 {
+            let mut world = ObjectWorld::default();
+            for n in 0..2 {
+                world.create_stationary(
+                    bullet.clone(), [200, 100, 80], right, 0, 0,
+                    (dnf_protocol::peer::passive_network(1), Some(55 + n)),
+                )?;
+                world.instances[n as usize].install_piercing_trail(clip.clone());
+            }
+            let snapshot = |i: usize, frame: &WorldAnimation| (
+                i, frame.position, frame.path.to_owned(), frame.alpha, frame.scale.to_bits(),
+                frame.animation.rotation.to_bits(), GetAnimationFrameIndex(&frame.animation),
+            );
+            for (now, distance) in [(0, 0), (10, 32), (20, 90), (30, 180)] {
+                let mut expected = vec![];
+                let mut actual = vec![];
+                let (reference, test) = world.instances.split_at_mut(1);
+                let (reference, test) = (&mut reference[0], &mut test[0]);
+                test.visit_tails(true, [0; 3], quality, now, |_, _| {
+                    anyhow::bail!("穿甲弹尾迹不能进入地面遍")
+                })?;
+                let x = 200 + if right { distance } else { -distance };
+                reference.motion.position[0] = x as f32;
+                test.motion.position[0] = x as f32;
+                reference.draw_piercing_trail(quality, now, |i, frame| {
+                    expected.push(snapshot(i, frame));
+                    Ok(())
+                })?;
+                test.visit_tails(false, [0; 3], quality, now, |i, frame| {
+                    actual.push(snapshot(i, frame));
+                    Ok(())
+                })?;
+                assert!(!actual.is_empty());
+                assert_eq!(expected, actual);
+            }
+        }
+    }
+    Ok(())
+}

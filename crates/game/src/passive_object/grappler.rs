@@ -319,7 +319,7 @@ impl PassiveObject {
             self.messages.push(
                 dnf_protocol::peer::SkillEffectPacket {
                     identity,
-                    skill: 2,
+                    skill: Self::TYPHOON_TARGET,
                     data: [a, b, c, d, kind],
                 }
                 .message(),

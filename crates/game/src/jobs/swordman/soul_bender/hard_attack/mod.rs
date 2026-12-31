@@ -10,14 +10,7 @@ impl Techniques {
     ) -> Result<bool> {
         if self.loaded.contains(&6)
             && GetSkillLevel(input.skills, 6) > 0
-            && self.charge_input.matched(input, 5)?
-            && basic::request_matched_skill(
-                input,
-                queue,
-                5,
-                Action::for_job(State::HardAttack),
-                &[1, 0],
-            )?
+            && self.request_held_skill(input, queue, 5, State::HardAttack, &[1, 0])?
         {
             return Ok(true);
         }

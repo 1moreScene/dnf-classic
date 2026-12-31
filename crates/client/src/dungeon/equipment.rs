@@ -2,7 +2,7 @@
 use dnf_game::global::animation::IsEnd;
 use dnf_game::global::motion::{GetVelocity, IsMovablePosCollisionObject};
 use dnf_game::global::object::{GetDirection, GetObjectTime, GetState, IsMyControlObject, getJob};
-use dnf_game::global::skill::{GetCastTime, GetSkill, GetSkillLevel};
+use dnf_game::global::skill::{GetCastTime, GetSkill};
 use dnf_game::global::status::{IsValidActiveStatus, sendSetActiveStatusPacket};
 use super::*;
 use dnf_game::character::player_skill_environment::SkillInventory;
@@ -363,9 +363,7 @@ impl DungeonScene {
         }
         // 5AC180 的牵引先落到角色和怪物，再为同帧判交、场地与 ACT 建立坐标快照。
         let collision = super::objects::blockers(members.iter().map(|m| &**m));
-        if members.iter().any(|m| m.player.charging_stand_alone() || m.player.objects.has_deflect_pull() || m.player.objects.has_black_hole_pull() || m.player.charging_strongest() || m.player.has_device_pull())
-            || self.combat.battle.apcs.iter().any(|a| a.player.charging_stand_alone() || a.player.objects.has_deflect_pull() || a.player.objects.has_black_hole_pull() || a.player.charging_strongest() || a.player.has_device_pull())
-        {
+        if self.combat.battle.needs_pull_targets(members.iter().map(|m| &m.player)) {
             self.combat.battle.append_aura_actors(&mut actors);
             self.combat.battle.advance_pull_fields(now, &actors,
                 members.iter_mut().map(|m| &mut m.player), self.world.collision_map(), &collision);
@@ -620,18 +618,7 @@ impl DungeonScene {
             }
         }
         let bodies: std::sync::Arc<[_]> = bodies.into();
-        // 4EA230、64B984 共享目标高度。只在房间有人修得范围拘束或觉醒时收集。
-        use dnf_game::passive_object::HoldTarget;
-        let characters=members.iter().map(|a|&a.player).chain(self.combat.battle.apcs.iter().map(|a|&a.player));
-        let hold_targets: std::sync::Arc<[_]> = if characters.clone().any(|p|
-            p.objects.instances.iter().any(|o|o.definition.index==24019) ||
-            p.runtime.has_delayed_hits() ||
-            [57,73,74,88,105].iter().any(|k|GetSkillLevel(&p.runtime.skills, *k) > 0)) {
-            characters.filter_map(|a|HoldTarget::character(&a.runtime))
-                .chain(self.combat.battle.monsters.iter().filter_map(|m|m.hold_target())).collect()
-        }else{std::sync::Arc::default()};
         for a in &mut self.combat.battle.apcs{
-            a.player.objects.hold_targets=hold_targets.clone();
             a.player.objects.install_scene(a.identity(),!IsMyControlObject(&a.player.runtime),scene.clone());
             a.player.objects.install_bodies(bodies.clone());
         }
@@ -652,11 +639,10 @@ impl DungeonScene {
                 .install_scene(point.identity, i != 0, scene.clone());
             a.player.objects.install_bodies(bodies.clone());
             a.effects.advance(now, point, &actors);
-            a.player.objects.hold_targets=hold_targets.clone();
             a.effects.advance_fortune_coins(&mut a.player, pvf, now)?;
             a.effects.advance_restores(&mut a.player, now)?;
         }
-        // 原+308、原生状态目标与AI技能使用同一份活动表，不以技能57/74/88学习门限制原生物件。
+        // 4EA230、64B984 与原生状态和 AI 共用状态交付后的目标高度、可命中性及在场名单。
         {
             let mut players=members.iter_mut().map(|m|&mut m.player).collect::<Vec<_>>();
             self.combat.battle.resolve_player_status_attempts(&mut players,self.world.collision_map(),now)?;

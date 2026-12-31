@@ -3,11 +3,10 @@ use crate::Store;
 use anyhow::Result;
 use dnf_game::{
     character::equipment::EquipmentBonuses,
-    skill::{CNRDSkill, SkillCollection, SkillModifierChain, learning},
+    skill::{CNRDSkill, SkillDocuments, SkillDataTables},
 };
 use dnf_protocol::{Character, player::PlayerData};
 use dnf_pvf::Archive;
-use std::collections::BTreeMap;
 
 /// DELETE_ITEM 不带技能号。只允许本人的已学技能经当前装备结算后实际声明的正数金额。
 pub(super) fn accepts(
@@ -36,38 +35,23 @@ fn matches_cost(
     equipment: &EquipmentBonuses,
     amount: u32,
 ) -> Result<bool> {
-    let mut modifier = SkillModifierChain {
-        job: job.into(),
-        mode: 3,
-        slots: Default::default(),
-        ai: None,
+    // 未学习或无可用职业表时仍按原规则拒绝。单条资料缺失不影响其他合法消耗。
+    if !learned.iter().any(|row| row[2] > 0) {
+        return Ok(false);
+    }
+    let Ok(Some(mut docs)) = SkillDocuments::for_job(a, job.into()) else {
+        return Ok(false);
     };
-    equipment.install_modifiers(&mut modifier);
-    let mut skills = SkillCollection::default();
-    let mut maximums = BTreeMap::new();
-    for &[_, id, level] in learned {
+    let costs = learned.iter().filter_map(|&[_, id, level]| {
         if level == 0 {
-            continue;
-        }
-        let Ok(table) = learning::load(a, job, id) else {
-            continue;
-        };
-        if !table.consume_items.iter().any(|c| c.item == 0) {
-            continue;
+            return None;
         }
         let index = i32::from(id);
-        maximums.insert(index, table.maximum_level);
-        let mut skill = CNRDSkill::new(index, table);
-        skill.set_learned_level(level.into());
-        skills.skills.insert(index, skill);
-    }
-    skills.recalculate_levels(
-        job.into(),
-        &maximums,
-        &equipment.common.skills,
-        &[],
-        &mut modifier,
-    );
+        let table = SkillDataTables::from_document(docs.get(index).ok()?, job.into(), 0).ok()?;
+        table.consume_items.iter().any(|c| c.item == 0)
+            .then(|| (CNRDSkill::new(index, table), level))
+    });
+    let (skills, mut modifier) = super::equipped_skills(job, equipment, costs);
     for s in skills.skills.values() {
         if s.level <= 0 {
             continue;

@@ -47,8 +47,14 @@ def hard_attack(data):
         code = ''.join((SRC / path).read_text().split())
         assert 'constCHARGE:i32=6;' in code and 'constARGUMENTS:[i32;2]=[0,0];' in code
     charged = body('6', '当前入口', 'request_charged_hard_attack')
-    assert 'GetSkillLevel(input.skills,6)>0' in charged and 'State::HardAttack),&[1,0]' in charged
-    assert 'self.charge_input.matched(input,5)' in charged
+    assert 'GetSkillLevel(input.skills,6)>0' in charged
+    assert 'self.request_held_skill(input,queue,5,State::HardAttack,&[1,0])?' in charged
+    # 噬灵鬼斩沿用鬼斩的发动组。入队失败不能替换当前动作的键组。
+    _, lines = position('swordman/techniques/input', 'request_held_skill')
+    held = ''.join(word for _, text in lines for word in text.split())
+    assert 'letaction=Action::for_job(state);' in held
+    assert ('if!keys.matched(input,skill)?||!basic::request_matched_skill(input,queue,skill,action,args)?'
+            '{returnOk(false);}self.charge_input=keys;self.charge_owner=Some(action);') in held
     assert 'self.charged_attack(' in body('6', '当前消费点', 'advance_hard')
     assert rows['6']['当前入口'].split('#')[0] == rows['6']['当前消费点'].split('#')[0]
     _, lines = position('swordman/attack', 'enter_action')

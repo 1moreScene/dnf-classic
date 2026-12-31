@@ -99,12 +99,7 @@ impl Techniques {
         }
         let cast = Casting::enter_with_rate(
             r,
-            ActionEntryRequest {
-                state: req.state,
-                arguments: req.arguments.clone(),
-                reset_state_timer: true,
-                reset_body_motion: true,
-            },
+            ActionEntryRequest::from(req),
             4,
             0,
         )?;

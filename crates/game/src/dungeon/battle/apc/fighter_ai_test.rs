@@ -1,4 +1,4 @@
-//! 原 AIC 自然动作选择、真实 KEY 输入与公共用技，不直接选择测试键。
+//! 原 AIC 自然选招与公共用技。末日风暴的双席夹具单独选择已登记的 KEY。
 use super::*;
 
 /// 使用原诺伊佩拉地图和三项已接入技能，区分自然选招、用技与命中事件的创建请求。
@@ -100,4 +100,73 @@ fn noirpera_fighter_super_armor_actual_room()->Result<()> {
     assert_eq!(a.player.runtime.action.state,CharacterState::Standing);
     assert!(!a.player.runtime.common_skills.active(20));
     Ok(())
+}
+
+impl Apc {
+    /// 从原始 AIC 加载两个 5309，使用原装备、技能和注册的 gigantic 键。按第零席设置控制权。
+    pub(crate) fn typhoon_pair(pvf: &Archive, target: &PlayerCharacter) -> Result<(Apc, Apc, i32)> {
+        use dnf_protocol::peer::{USE_SKILL, UseSkillPacket};
+        let catalog = Catalog::load_runtime(pvf)?;
+        let rules = EquipmentRules::load(pvf)?;
+        let values = dnf_pvf::monster::ai::OperatingValues::load(pvf)?;
+        let table = dnf_pvf::appearance::numbered_paths(&pvf.read("aicharacter/aicharacter.lst")?)?;
+        let path = relative("aicharacter/aicharacter.lst", &table[&5309])?;
+        let scripts = Arc::new(Scripts::load(pvf, &values, &path, 0)?);
+        let key = scripts
+            .character
+            .keys
+            .iter()
+            .position(|v| v.name == "gigantic")
+            .context("missing gigantic KEY")?;
+        let profile = &scripts.character.profile;
+        assert_eq!(profile.quick_skills[key], [63, 1]);
+        assert!(profile.permits_object(21017));
+        let map = CNRDMap {
+            tiles: vec![],
+            extended_tiles: vec![],
+            virtual_movable_area: vec![],
+            passive_objects: vec![],
+        };
+        let make = |local| -> Result<Apc> {
+            let info = MapMonster {
+                prefix: 0,
+                list_index: 0,
+                monster_unique_id: 10001,
+                monster_index: 5309,
+                monster_level: profile.identity.level,
+                monster_type: 5,
+                is_box_monster: 0,
+                box_index: 0,
+            };
+            let mut actor = Apc::from_scripts(
+                pvf,
+                &catalog,
+                &rules,
+                scripts.clone(),
+                info,
+                [400, 300, 0],
+                0,
+                0,
+            )?;
+            actor.setMaster(11, local);
+            actor.player.runtime.damage.clock = || 0;
+            actor.player.update(0, &Default::default(), Some(&map))?;
+            Ok(actor)
+        };
+        let (mut p, q) = (make(11)?, make(22)?);
+        p.ai.select(key as i32, 1)
+            .context("unavailable gigantic KEY")?;
+        for now in (1..401).step_by(10) {
+            p.advance(Some(Target::Actor(target)), &map, now, true)?;
+            if p.player.runtime.action.state.native_code() == 22 {
+                assert!(p.outgoing.iter().any(|m| {
+                    m.opcode == USE_SKILL
+                        && UseSkillPacket::decode_body(&m.body)
+                            .is_ok_and(|packet| packet.skill == 63)
+                }));
+                return Ok((p, q, now));
+            }
+        }
+        anyhow::bail!("5309 KEY did not enter state 22")
+    }
 }

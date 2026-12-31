@@ -13,6 +13,11 @@ fn summoner_sandor_gold() -> Result<()> {
     assert!(matches_cost(&a, 3, &skill, &b, 110)?);
     assert!(!matches_cost(&a, 3, &skill, &b, 109)?);
     assert!(!matches_cost(&a, 3, &[], &b, 110)?);
+    // 同次请求的未知技能、未学技能或无金币消耗的技能都不能遮挡后续合法项。
+    let mixed = [[0, u8::MAX, 1], [1, 4, 1], [2, 44, 1]];
+    assert!(matches_cost(&a, 3, &mixed, &b, 110)?);
+    assert!(!matches_cost(&a, 3, &[[0, 44, 0]], &b, 110)?);
+    assert!(!matches_cost(&a, u8::MAX, &mixed, &b, 110)?);
     let rod = dnf_protocol::player::EquippedItem {
         slot: 9,
         id: 33655,

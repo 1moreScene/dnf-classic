@@ -254,9 +254,7 @@ impl ObjectDefinition {
         SetCurrentAttackBonusRate(&mut attack, percent.wrapping_sub(100));
         SetCurrentAttackPower(
             &mut attack,
-            GetPower(skill, 6, Some(modifier))
-                .wrapping_mul(100)
-                .checked_div(percent)
+            crate::skill::normalized_power(percent, GetPower(skill, 6, Some(modifier)))
                 .context("invalid ThrowSand damage divisor")? as f32,
         );
         Ok(attack)

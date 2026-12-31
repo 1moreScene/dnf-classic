@@ -163,6 +163,21 @@ fn priest_field_wire() -> Result<()> {
     Ok(())
 }
 
+/// 分类快照只供当前仍存活的压制符和玄武，已学技能和其他同系场地都不能单独开启。
+#[test]
+fn exorcist_field_target_kinds() -> Result<()> {
+    let a = archive()?;
+    for (id, needed) in [(39, true), (40, false), (69, true), (70, false)] {
+        let mut p = player(&a, false)?;
+        assert!(!p.needs_field_target_kinds());
+        cast(&mut p, id, 0)?;
+        assert_eq!(p.needs_field_target_kinds(), needed);
+        p.objects.instances.last_mut().unwrap().dead = true;
+        assert!(!p.needs_field_target_kinds());
+    }
+    Ok(())
+}
+
 /// 快捷键和 APC 的间距边界共用 S1。全部武器子类、离手和已在场的物件都读取相同的参数区。
 #[test]
 fn priest_field_weapons_and_spacing() -> Result<()> {

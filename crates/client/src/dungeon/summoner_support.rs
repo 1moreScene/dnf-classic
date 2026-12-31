@@ -1,9 +1,12 @@
 //! 5D9BDB 检查被标记者的控制权。跨席即时物件保留原施法者，受体席生成 15 和 13。
-use dnf_game::global::object::GetDirection;
 use super::*;
 use crate::actor_hit::StatusHit;
-use dnf_game::{action::Key, character::movement::MovementDirection};
+use dnf_game::action::Key;
 use dnf_protocol::peer::{HitPacket, ObjectMessage, StationaryObjectPacket, passive_network};
+
+#[cfg(test)]
+#[path = "summoner_support_test.rs"]
+mod tests;
 
 impl DungeonScene {
     /// 对方玩家的印记可以在本机角色或本机接管的怪物身上。先处理召唤物的实际接触，再检查周期。
@@ -22,43 +25,17 @@ impl DungeonScene {
             let Some(key) = caster.mark_target() else {
                 continue;
             };
-            let (target, mut pos, right, height, hero) = match key {
-                Key::Character(id)
-                    if Some(id) == local.player.runtime.network_identity
-                        && !local.player.runtime.hp.dead
-                        && self.pvp.as_ref().is_some_and(|p| {
-                            p.info.enemies(member.active.actor_id, local.actor_id)
-                                && p.hittable(local.actor_id, now)
-                        }) =>
-                {
-                    let r = &local.player.runtime;
-                    (
-                        id,
-                        r.position(),
-                        GetDirection(&r.resources) == MovementDirection::Right,
-                        r.height,
-                        true,
-                    )
-                }
-                Key::Monster(id) => {
-                    let Some(m) = self.combat.battle.monsters.iter().find(|m| {
-                        m.identity() == id
-                            && !m.acknowledged
-                            && m.hp > 0
-                            && m.master() == Some(local.actor_id)
-                    }) else {
-                        caster.advance_mark_timer(now);
-                        continue;
-                    };
-                    (id, m.position(), m.right, m.hit_height(), false)
-                }
-                _ => {
-                    caster.advance_mark_timer(now);
-                    continue;
-                }
+            let hero = matches!(key, Key::Character(_));
+            let Some((target, pos)) = self.combat.battle
+                .controlled_mark_position(key, &local.player, local.actor_id)
+                .filter(|_| !hero || self.pvp.as_ref().is_some_and(|p| {
+                    p.info.enemies(member.active.actor_id, local.actor_id)
+                        && p.hittable(local.actor_id, now)
+                }))
+            else {
+                caster.advance_mark_timer(now);
+                continue;
             };
-            pos[0] += if right { 10 } else { -10 };
-            pos[2] += height / 2;
             let contacts = self.combat.battle.take_mark_hits(owner, target);
             for contact in contacts.into_iter().map(Some).chain(std::iter::once(None)) {
                 let Some(mut mark) = caster.take_mark_contact(target, pos, contact, now) else {

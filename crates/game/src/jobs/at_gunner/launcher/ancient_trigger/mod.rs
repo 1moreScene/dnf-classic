@@ -62,7 +62,17 @@ impl AncientTrigger {
         })
     }
 
-    /// 5AC550 按已装载的炮体定义扫描存活物件，不限当前登炮的单个实例。
+    /// 65CADE 已经给该炮体附加牵引。按装入的定义核对，不限于当前登炮的单个实例。
+    fn pulling(&self, object: &PassiveObject) -> bool {
+        object.definition.index == self.definition.index && object.has_ancient_pull()
+    }
+
+    /// 房间筛选和实际交付使用同一份接触记录，不依赖女枪此时是否仍在登炮。
+    pub(in crate::jobs) fn has_pulls(&self, objects: &[PassiveObject]) -> bool {
+        objects.iter().any(|o| self.pulling(o))
+    }
+
+    /// 5AC180 按各炮体的实际接触记录向当前 Y 坐标移动。
     pub(in crate::jobs) fn collect_pulls(
         &self,
         objects: &mut [PassiveObject],
@@ -71,7 +81,7 @@ impl AncientTrigger {
         output: &mut Vec<([u16; 2], [i32; 2])>,
     ) {
         for o in objects {
-            if !o.dead && o.definition.index == self.definition.index {
+            if self.pulling(o) {
                 o.ancient_pulls(now, targets, output);
             }
         }

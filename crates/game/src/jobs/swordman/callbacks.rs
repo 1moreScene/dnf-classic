@@ -89,6 +89,10 @@ impl Swordman {
     ) -> Result<()> {
         let state = request.state;
         let previous = GetState(&r.action);
+        // 首次因受击进入格挡不沿用被覆盖的手动格挡请求，手动格挡内部受击换段则保留。
+        let automatic = state.job::<SwordmanState>() == Some(SwordmanState::Guard)
+            && state != previous && request.arguments.first() == Some(&1);
+        self.techniques.retain_charge((!automatic).then_some(state));
         // 7930A0、792EE0 在离开整套动作时结算。799C19、793B1B 区分松手与出手前中断。
         let ending = match previous.job::<SwordmanState>() {
             Some(SwordmanState::GrandWave)

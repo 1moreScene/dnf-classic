@@ -1,6 +1,6 @@
 //! 男女枪炮师共用。重火器的攻击倍率、命中率及拔枪判交与当前武器种类无关。
 use crate::character::movement_control::RateSource;
-use crate::global::animation::{CreateAnimation, ProcAnimation, Rewind};
+use crate::global::animation::{ProcAnimation, Rewind};
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill, GetSkillLevel};
 use crate::{
@@ -260,19 +260,7 @@ pub(super) fn load_buff(a: &Archive, e: &mut PlayerEffects, now: i32) -> Result<
     let first = e.animations.len();
     for (name, layer) in [("eye_effect", -1), ("eye_ligit", 1), ("hand_effect", 2)] {
         let path = format!("character/gunner/effect/animation/subweaponstuckdown/{name}.ani");
-        let clip =
-            crate::animation::AnimationClip::from_animation(&Animation::parse(&a.read(&path)?)?)?;
-        e.animations.push(EffectAnimation {
-            variation: None,
-            ground: false,
-            alpha: None,
-            layer,
-            path,
-            animation: CreateAnimation(clip.into(), now)?,
-            attached: false,
-            offset: [0; 2],
-            scale: 1.,
-        });
+        e.animations.push(EffectAnimation::load(a, path, layer, now)?);
     }
     e.launcher_buff = Some(first..e.animations.len());
     Ok(())

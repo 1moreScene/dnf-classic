@@ -8,6 +8,7 @@ use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
     character::action_entry::ActionEntryEnvironment,
+    interval_timer::IntervalTimer,
     numeric::truncate_i32,
     random::{interpolate_curve, interpolate_range},
     world::{CNRDMap, PassiveObjectCollision},
@@ -24,10 +25,7 @@ pub(super) struct HopSmash {
     height: i32,
     landed: bool,
     voiced: bool,
-    resets: i32,
-    done: i32,
-    next: i32,
-    interval: i32,
+    attacks: Option<IntervalTimer>,
     received: bool,
 }
 /// 43F720 与其他职业动作使用同样的取整。
@@ -138,7 +136,7 @@ impl Techniques {
         hop.power = power;
         let percent = v.percent(ID, 0);
         let mut factor = 1.;
-        let attack = if let Some(n) = power {
+        let (attack, hits) = if let Some(n) = power {
             hop.start = GetXPos(r);
             hop.distance = linear(v.fixed(ID, 2), v.fixed(ID, 3), n, 100);
             hop.height = linear(v.fixed(ID, 4), v.fixed(ID, 5), n, 100);
@@ -150,10 +148,9 @@ impl Techniques {
             ) as f32;
             let hits = linear(v.fixed(ID, 8), v.fixed(ID, 9), n, 100);
             ensure!(hits > 0, "invalid hop smash count");
-            hop.resets = hits - 1;
-            Some(self.attacks[&if hits == 1 { 26 } else { 25 }])
+            (Some(self.attacks[&if hits == 1 { 26 } else { 25 }]), Some(hits))
         } else {
-            None
+            (None, None)
         };
         basic::begin_extra(r, if power.is_some() { 27 } else { 26 }, attack)?;
         r.action.current_attack_skill = ID;
@@ -183,11 +180,14 @@ impl Techniques {
             r,
             ActionEntryRequest::from(request),
         )?;
-        if power.is_some() {
-            let m = r.resources.current_motion().unwrap().1;
+        if let Some(hits) = hits {
+            // 7980F8..798135 从主体第 3 帧起算，第一击已经安装，余下各击按原计划时刻推进。
+            let m = r.resources.current_motion().context("missing hop body")?.1;
             let a = GetFrameStartTime(m, 3);
-            hop.interval = (GetFrameStartTime(m, 5) - a) / (hop.resets + 1);
-            hop.next = a + hop.interval;
+            let interval = (GetFrameStartTime(m, 5) - a) / hits;
+            let mut timer = IntervalTimer::new(interval, hits - 1, false, false);
+            timer.resetInstant(a);
+            hop.attacks = Some(timer);
             r.resources.weapon_attack(0, 2);
             for (i, name) in LAYERS.iter().enumerate() {
                 self.attach(&r.resources, fx, name, i as i32 + 1, [0; 2])?;
@@ -211,6 +211,7 @@ impl Techniques {
         if GetState(&r.action).job::<State>() != Some(State::HopSmash) || h.power.is_none() {
             return Ok(());
         }
+        let attacks = h.attacks.as_ref().context("missing hop attack timer")?;
         let m = r.resources.current_motion().context("missing hop body")?.1;
         let t = m.frame_start_ms + m.frame_elapsed_ms();
         let (a, b) = (GetFrameStartTime(m, 2), GetFrameStartTime(m, 4));
@@ -240,7 +241,7 @@ impl Techniques {
             } else {
                 h.landed = true;
                 r.physics.axes[2].position = 0.;
-                let shake = match h.resets {
+                let shake = match attacks.getEventMaxCount() {
                     0 => [2, 100],
                     1 => [3, 200],
                     _ => [5, 300],
@@ -291,10 +292,9 @@ impl Techniques {
                 }
             }
         }
-        if h.done < h.resets && t >= h.next {
-            h.done += 1;
-            h.next += h.interval;
-            if h.done == h.resets {
+        // 789E0A..789E26 迟帧也只检查一次。仅最后一次事件更换末击 ATK。
+        if let Some(attacks) = &mut h.attacks && attacks.isOnEvent(t) {
+            if attacks.isEnd() {
                 r.resources.install_attack_info(Some(self.attacks[&26]))?;
                 SetCurrentAttackBonusRate(
                     &mut r.resources.motions.attack,
@@ -357,3 +357,6 @@ impl Techniques {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+include!("attack_test.rs");

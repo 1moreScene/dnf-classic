@@ -1,5 +1,5 @@
 //! 7407DD、74E29E、73ABBA。法师保留公共施法向量，额外蓄力复用原发动键及状态时钟。
-use crate::global::animation::{CreateAnimation, GetFrameStartTime, ProcAnimation, Rewind};
+use crate::global::animation::{GetFrameStartTime, ProcAnimation, Rewind};
 use crate::global::motion::SetZVelocity;
 use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill, GetSkillLevel};
@@ -201,20 +201,7 @@ impl Caster {
         name: &str,
     ) -> Result<()> {
         let path = format!("character/mage/effect/animation/{name}.ani");
-        let clip = crate::animation::AnimationClip::from_animation(
-            &dnf_pvf::ani::Animation::parse(&a.read(&path)?)?,
-        )?;
-        effects.animations.push(EffectAnimation {
-            variation: None,
-            ground: false,
-            alpha: None,
-            layer: 1,
-            path,
-            animation: CreateAnimation(std::sync::Arc::new(clip), r.resources.now_ms)?,
-            attached: false,
-            offset: [0; 2],
-            scale: 1.,
-        });
+        effects.animations.push(EffectAnimation::load(a, path, 1, r.resources.now_ms)?);
         Ok(())
     }
 

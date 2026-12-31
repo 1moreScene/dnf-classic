@@ -9,6 +9,8 @@ mod at_spitfire_support;
 mod priest_common;
 #[path = "tests/monk_apparition_test.rs"]
 mod monk_apparition;
+#[path = "tests/monk_pull_test.rs"]
+mod monk_pull;
 #[path = "tests/monk_awakening_test.rs"]
 mod monk_awakening;
 #[path = "tests/monk_driver_test.rs"]

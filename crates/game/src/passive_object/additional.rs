@@ -455,9 +455,7 @@ impl PassiveObject {
                     .as_ref()
                     .map_or(0, |a| GetCurrentAttackBonusRate(a)),
             );
-            let value = power
-                .wrapping_mul(100)
-                .checked_div(divisor)
+            let value = crate::skill::normalized_power(divisor, power)
                 .context("invalid Void damage divisor")?;
             self.attack.get_or_insert_with(Default::default).damage = value as f32;
         }

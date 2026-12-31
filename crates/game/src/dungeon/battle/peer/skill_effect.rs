@@ -72,14 +72,8 @@ impl Battle {
             (Self::DOLL_RECALL, 4) => {
                 return Ok(self.receive_doll_recall(sender, h.with_data(data.try_into()?)));
             }
-            (PassiveObject::TYPHOON_TARGET, 5) => {
-                if let Some(object) = player.objects.instances.iter_mut().find(|o| {
-                    o.definition.index == PassiveObject::TYPHOON_SUB
-                        && o.network_identity() == Some(h.identity)
-                }) {
-                    return Ok(object.receive_typhoon(h.with_data(data.try_into()?)));
-                }
-            }
+            // 双方均未找到的风暴受体可能已退场，不交给其他技能重新解释。
+            (PassiveObject::TYPHOON_TARGET, 5) => return Ok(false),
             (Self::DRAKE_COLUMN, 2) => {
                 return Ok(self.receive_drake_points::<2>(sender, &h.with_data(data.try_into()?)));
             }

@@ -5,12 +5,13 @@ use crate::global::animation::{
     SetAnimationCurrentTimeByFrame,
 };
 use crate::global::attack::SetCurrentAttackBonusRate;
-use crate::global::object::{GetDirection, GetState, GetXPos, GetYPos, IsMyControlObject};
+use crate::global::object::{GetDirection, GetObjectTime, GetState, GetXPos, GetYPos, IsMyControlObject};
 use crate::global::skill::GetCastTime;
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
 use crate::{
-    character::{casting::Casting, runtime_resources::ActionOutput, state::CastingPhase},
+    character::{casting::Casting, repeat_input::RepeatInput, runtime_resources::ActionOutput, state::CastingPhase},
+    interval_timer::IntervalTimer,
     passive_object::{PassiveObject, StationaryCreation},
     random::interpolate_range,
 };
@@ -51,8 +52,8 @@ struct Spin {
     creating: bool,
     emitted: bool,
     bomb: bool,
-    pressed: Vec<i32>,
-    next_rate: i32,
+    pressed: RepeatInput,
+    rate_timer: IntervalTimer,
     rate: Option<f32>,
     captured: bool,
     targets: BTreeMap<[u16; 2], Option<Hold>>,
@@ -108,22 +109,20 @@ impl WaveArea {
     pub(super) fn presses(
         &mut self,
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
-        now: i32,
         attack: bool,
     ) -> Result<()> {
         let Some(s) = &mut self.spin else {
             return Ok(());
         };
+        let now = input.environment.actor_elapsed_ms;
         if attack || input.match_skill(74)?.is_some() {
-            s.pressed.push(now);
+            s.pressed.press(now);
         }
-        if now.wrapping_sub(s.next_rate) < 0 {
+        // 78D20D 首次检查只记起点，迟到时以本帧为下轮起点，不追赶遗漏的周期。
+        if !s.rate_timer.isOnEvent(now) {
             return Ok(());
         }
-        s.next_rate = s.next_rate.wrapping_add(250);
-        s.pressed.retain(|&at| now.wrapping_sub(at) <= 1000);
-        let elapsed = now.wrapping_sub(s.started).clamp(1, 1000);
-        let per_second = (s.pressed.len() as i32 * 1000 * 1000) / elapsed;
+        let per_second = s.pressed.integer(now, 1000.);
         let mut v = Values {
             skills: input.skills,
             modifier: &mut input.environment.modifier,
@@ -384,14 +383,16 @@ impl Techniques {
         let now = r.resources.now_ms;
         r.casting.as_mut().unwrap().completion = Some(Action::for_job(State::WaveSpinAreaBomb));
         r.skill_effects.ungrabbable = true;
+        let mut pressed = RepeatInput::default();
+        pressed.reset(GetObjectTime(r));
         self.wave_area.spin = Some(Spin {
             count: super::asura::begin_spin(r),
             started: now,
             creating: false,
             emitted: false,
             bomb: false,
-            pressed: vec![],
-            next_rate: now,
+            pressed,
+            rate_timer: IntervalTimer::new(250, -1, true, false),
             rate: None,
             captured: false,
             targets: BTreeMap::new(),

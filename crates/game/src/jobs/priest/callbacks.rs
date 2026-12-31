@@ -214,15 +214,13 @@ impl Actions {
         if let Some(x) = &self.exorcist {
             x.validate(r, request)?;
         }
-        if let Some(s) = &self.smasher {
-            if request.state == smasher::state() {
-                ensure!(
-                    s.accepts(r, &request.arguments),
-                    "invalid smasher transition"
-                );
-            }
-            physical::validate(r, request)?;
+        if request.state == smasher::state() {
+            ensure!(
+                self.smasher.as_ref().is_some_and(|s| s.accepts(r, &request.arguments)),
+                "invalid smasher transition"
+            );
         }
+        physical::validate(r, request)?;
         if let Some(s) = &self.monk
             && monk::handles(request.state)
         {
@@ -666,12 +664,12 @@ impl Actions {
     }
     /// 停止旧房间的虎袭与共享近战，先解除持有再判断当前动作。
     pub(in crate::jobs) fn clear_melee(&mut self, r: &mut CharacterRuntime) -> bool {
-        let Some(smasher) = &mut self.smasher else {
-            return false;
-        };
-        smasher.leave_room(r);
+        if let Some(smasher) = &mut self.smasher {
+            smasher.leave_room(r);
+        }
         let state = GetState(&r.action);
-        physical::handles(state) || state == smasher::state() || state == super::launch().state
+        self.physical.is_some() && (physical::handles(state) || state == super::launch().state)
+            || self.smasher.is_some() && state == smasher::state()
     }
     /// 天启之珠清空施法者待交付的阶段。各受体的光环独立清理。
     pub(in crate::jobs) fn clear_apocalypse(&mut self, r: &CharacterRuntime) -> bool {
@@ -736,6 +734,27 @@ impl Actions {
 }
 
 impl Actions {
+    /// 状态安装后与下一次输入前共用同一泯灭神击阶段检查。
+    pub(in crate::jobs) fn prepare_awakening(
+        &self, r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment,
+    ) -> Result<()> {
+        if let Some(a) = &self.monk_awakening {
+            a.prepare(r, env)?;
+        }
+        Ok(())
+    }
+
+    /// 先恢复当前连段允许位，再检查空斩打等持武器动作。
+    pub(in crate::jobs) fn prepare_commands(
+        &mut self, r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment,
+    ) -> Result<()> {
+        self.prepare_awakening(r, env)?;
+        if let Some(physical) = &mut self.physical {
+            physical.prepare(r)?;
+        }
+        Ok(())
+    }
+
     /// 房间清理早于白虎同步，结束动作的确认仍由角色执行。
     pub(in crate::jobs) fn leave_crusader_attack(&mut self, r: &CharacterRuntime) -> bool {
         self.crusader_attacks.as_mut().is_some_and(|attack| attack.exit_room(r))

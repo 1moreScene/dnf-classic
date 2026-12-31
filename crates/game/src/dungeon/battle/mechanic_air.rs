@@ -22,7 +22,6 @@ use crate::{
 };
 use dnf_protocol::peer::{
     ParticleMovement, PassiveObjectPacket, StationaryObjectPacket, SummonMonster, SummonPacket,
-    passive_network,
 };
 
 pub(super) struct Machine {
@@ -756,27 +755,10 @@ impl Battle {
         p: &PassiveObjectPacket<ParticleMovement>,
         now: i32,
     ) -> Result<bool> {
-        let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
-            return Ok(false);
-        };
-        if !matches!(p.index, 22224 | 22256)
-            || sender == self.local_actor()
-            || p.identity[0] != passive_network(seat as u8)
-            || p.identity[1] == u16::MAX
-            || self.has_object(p.identity)
-            || self.summons.retired.contains(&p.identity)
-            || p.secondary != [u16::MAX, 0]
-            || !p.data.is_empty()
-        {
+        if !matches!(p.index, 22224 | 22256) {
             return Ok(false);
         }
-        let Some(m) = self.monsters.iter_mut().find(|m| {
-            m.identity() == p.owner
-                && m.master() == Some(sender)
-                && !m.acknowledged
-                && m.hp > 0
-                && !m.air_detonated()
-        }) else {
+        let Some(m) = self.machine_shooter(sender, p).filter(|m| !m.air_detonated()) else {
             return Ok(false);
         };
         let [yaw, pitch, _] = p.motion.rotation.map(i32::from);
@@ -820,38 +802,12 @@ impl Battle {
             }
             _ => return Ok(false),
         };
-        let mut doc = gun.parameters().clone();
-        doc.rotation[0] = yaw;
-        doc.rotation[1] = pitch;
-        let shot = gun.with_parameters(doc);
-        if shot.movement(p.motion.position, right, shot.initial_yaw()?)? != p.motion {
+        let Some(shot) = Self::machine_projectile(gun, p)? else {
             return Ok(false);
-        }
-        let attack = m.attack_values();
-        let remote = std::mem::replace(&mut m.objects.remote, true);
-        let result = shot
-            .fire_at_level(
-                &mut m.objects,
-                now,
-                p.motion.position,
-                right,
-                shot.lifetime().unwrap_or(-1),
-                [yaw, pitch],
-                p.parameter,
-            )
-            .map(|o| o.id);
-        m.objects.remote = remote;
-        let handle = result?;
-        let o = m
-            .objects
-            .instances
-            .iter_mut()
-            .find(|o| o.id == handle)
-            .context("missing peer air projectile")?;
-        o.receive_projectile(p.identity);
-        o.inherit_monster(&attack);
-        o.set_monster_creator(p.owner);
-        o.install_air_bullet(p.parameter, m.info.monster_index == 60041, now)?;
+        };
+        let female = m.info.monster_index == 60041;
+        let o = m.receive_machine_projectile(&shot, p, now)?;
+        o.install_air_bullet(p.parameter, female, now)?;
         if let Body::Tempester { shots, .. } = &mut m.air_machine.as_mut().unwrap().body {
             *shots += 1;
         }

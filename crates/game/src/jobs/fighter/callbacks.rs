@@ -154,6 +154,18 @@ impl Fighter {
         }
     }
 
+    /// 骑乘的远端退态会早于本机动作终点，只有原状态属于骑乘才重查可退出位置。
+    pub(in crate::jobs) fn prepare_movement(
+        &mut self, r: &CharacterRuntime, map: &CNRDMap, world: &ObjectWorld,
+    ) {
+        if GetState(&r.action).job::<FighterState>() == Some(FighterState::Mount) {
+            let active = world.instances.iter()
+                .filter_map(PassiveObjectCollision::from_instance)
+                .collect::<Vec<_>>();
+            self.suplex.brawler.check_exit(r, map, &active);
+        }
+    }
+
     /// 650CD7 在销毁龙头前保存最后位置。缺少职业实例时仍拒绝无法交还所有者的雷龙状态。
     pub(in crate::jobs) fn onEndState_Fighter(
         fighter: Option<&mut Self>,

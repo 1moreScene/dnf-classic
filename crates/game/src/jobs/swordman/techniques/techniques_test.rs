@@ -1,5 +1,7 @@
 //! 沿已装入真实资料的角色入口驱动职业状态，测试输入和收包共同结果。
 use super::*;
+#[path = "charge_test.rs"]
+mod charge_tests;
 #[path="continuation_test.rs"]
 mod continuation_tests;
 

@@ -21,6 +21,42 @@ use crate::{
 use anyhow::Result;
 #[allow(non_snake_case)]
 impl Mage {
+    /// 本帧动作推进后及远端换段前，均在当前地形上复核战斗法师的退出位置。
+    pub(in crate::jobs) fn prepare_movement(&mut self, r: &CharacterRuntime, map: &CNRDMap) {
+        self.battle.check_exit(r, map);
+    }
+
+    /// 普通施法更新之后、公共限时效果更新之前推进法师技能。
+    pub(in crate::jobs) fn advance_actions(
+        &mut self, r: &mut CharacterRuntime, weapon: WeaponSubType, fx: &mut PlayerEffects,
+        world: &mut ObjectWorld, modifier: &mut SkillModifierChain, quality: usize, map: Option<&CNRDMap>,
+    ) -> Result<()> {
+        self.awakening.quality = quality;
+        self.advance(r, weapon, fx, world, modifier)?;
+        if let Some(map) = map {
+            self.prepare_movement(r, map);
+        }
+        Ok(())
+    }
+
+    /// 角色粒子阶段按增益、变身、扫把的原顺序提交发射请求。
+    pub(in crate::jobs) fn emit_particles(
+        &mut self, r: &CharacterRuntime, particles: &mut crate::particle_scene::ParticleScene,
+    ) -> Result<()> {
+        self.buffs.emit(r, particles)?;
+        self.teana.emit(r, particles)?;
+        self.broom.emit(r, particles)
+    }
+
+    /// 本帧物件已经推进。先更新装置图形，再为控制席尚未初始化的星弹取得目标。
+    pub(in crate::jobs) fn after_objects(
+        &self, r: &CharacterRuntime, world: &mut ObjectWorld,
+        particles: &mut crate::particle_scene::ParticleScene, now: i32,
+    ) -> Result<()> {
+        self.devices.advance_graphics(world, particles, now)?;
+        self.missile.initialize_aim(r, world, now)
+    }
+
     /// 职业施法先校验连续阶段和技能身份，物品投掷的首段及出手留给公共分派。
     pub(in crate::jobs) fn validate_state(
         &self,
@@ -28,9 +64,7 @@ impl Mage {
         request: &StateRequest,
         modifier: &SkillModifierChain,
     ) -> Result<Option<Casting>> {
-        if request.state == crate::character::state::CharacterState::Casting
-            && !Casting::is_item_request(r, &request.arguments)
-        {
+        if request.state == crate::character::state::CharacterState::Casting {
             return super::caster::Caster::validate_cast(r, &request.arguments, modifier).map(Some);
         }
         Ok(None)

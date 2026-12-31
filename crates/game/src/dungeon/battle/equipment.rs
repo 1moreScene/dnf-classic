@@ -200,6 +200,13 @@ impl Battle {
         }));
     }
 
+    /// 与牵引交付使用同一批在场的角色及 APC。空闲时不建立怪物、脚点和分类快照。
+    pub fn needs_pull_targets<'a>(&'a self, players: impl Iterator<Item = &'a PlayerCharacter>) -> bool {
+        players
+            .chain(self.apcs.iter().filter(|a| !a.acknowledged && !a.unsummoning()).map(|a| &a.player))
+            .any(PlayerCharacter::needs_pull_targets)
+    }
+
     /// 5AC550 按房间活动角色集合安装牵引。保留怪物自主动作，不执行抓取用的受控状态和转向。
     pub fn advance_pull_fields<'a>(&'a mut self, now: i32, actors: &[AuraActor],
         players: impl Iterator<Item=&'a mut PlayerCharacter>, map: &CNRDMap,
@@ -275,9 +282,8 @@ impl Battle {
         let mut collected_types=false;
         let mut participants=players.map(|p|(p,0)).collect::<Vec<_>>();
         // 6A2800 限 211h 的 1、2、3，6AA850 对无模板号的 APC 仍按 6、7、8 分档。
-        let has_fields=|p:&PlayerCharacter|p.priest_actions.exorcist.is_some() && p.objects.instances.iter()
-            .any(|o|!o.dead && matches!(o.definition.index,24010|24019));
-        if participants.iter().any(|(p,_)|has_fields(p)) || self.apcs.iter().any(|a|has_fields(&a.player)){
+        if participants.iter().any(|(p,_)| p.needs_field_target_kinds())
+            || self.apcs.iter().any(|a| a.player.needs_field_target_kinds()) {
             skills.monster_types.extend(self.monsters.iter().filter(|m|m.active()&&!m.acknowledged)
                 .map(|m|(m.identity(),(Some(m.info.monster_index.into()),m.info.monster_type))));
             skills.monster_types.extend(self.apcs.iter().filter(|a|!a.acknowledged&&!a.unsummoning())

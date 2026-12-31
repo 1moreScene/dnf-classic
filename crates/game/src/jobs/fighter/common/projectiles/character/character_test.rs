@@ -165,8 +165,20 @@ fn fighter_projectiles_party_and_retirement() -> Result<()> {
                     q.objects.advance(802, q.runtime.position(), true)?;
                     assert_eq!(q.objects.instances.len(), 1);
                 }
-                q.objects
-                    .receive_object_state(&state, if right { 201 } else { 802 })?;
+                use dnf_protocol::peer::ObjectMessage;
+                let now = if right { 201 } else { 802 };
+                // 空参数不能把飞行中的 21002 改回站立，也不能抢先消耗唯一的有效爆炸。
+                for phase in [0, 2, 3, 4] {
+                    let mut invalid = state.clone();
+                    invalid.state = phase;
+                    invalid.arguments.clear();
+                    assert!(!q.objects.receive_instance(0, ObjectMessage::State(invalid), now, None)?);
+                    assert_eq!(q.objects.instances[0].received_state, Some(2));
+                }
+                let burst = || ObjectMessage::State(state.clone());
+                assert!(!q.objects.receive_instance(1, burst(), now, None)?);
+                assert!(q.objects.receive_instance(0, burst(), now, None)?);
+                assert!(!q.objects.receive_instance(0, burst(), now, None)?);
                 for actor in [&mut p, &mut q] {
                     let o = &actor.objects.instances[0];
                     assert_eq!(o.received_state, Some(3));

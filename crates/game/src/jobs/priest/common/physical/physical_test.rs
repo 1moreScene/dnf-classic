@@ -381,3 +381,26 @@ fn straight_last_hit() -> Result<()> {
     assert_eq!(p.runtime.action.state, Action::Standing);
     Ok(())
 }
+
+/// 独立卸下虎袭，空斩打和落凤锤仍需武器，勾拳追击仍需前冲。直拳冲击过房仍复位。
+#[test]
+fn phase10_priest_physical_without_smasher() -> Result<()> {
+    let a = archive()?;
+    for peer in [false, true] {
+        let mut p = actor(&a, &[[1, 1], [11, 1], [61, 1], [63, 1]], peer, 2)?;
+        p.priest_actions.smasher = None;
+        assert!(p.priest_actions.physical.is_some());
+        p.runtime.resources.motions.setCarryWeapon(false);
+        for action in [State::AntiairUpper, State::QuakeArea, State::SecondUpper] {
+            assert!(state(&mut p, Action::for_job(action), &[]).is_err());
+            assert_eq!(p.runtime.action.state, Action::Standing);
+        }
+        let straight = Action::for_job(State::LuckyStraight);
+        state(&mut p, straight, &[])?;
+        assert_eq!(p.runtime.action.state, straight);
+        p.leave_room_objects(1)?;
+        assert_eq!(p.runtime.action.state, Action::Standing);
+        assert!(p.runtime.pending_request().is_none());
+    }
+    Ok(())
+}

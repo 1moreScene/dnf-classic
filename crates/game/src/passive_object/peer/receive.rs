@@ -1,5 +1,5 @@
 //! 9459A1 先定位发包席的活动物件，按该实例的动作规则交付一次。
-use super::super::{ObjectWorld, factory::Class};
+use super::super::{ObjectWorld, PassiveObject, factory::Class};
 use anyhow::Result;
 use dnf_protocol::peer::{ObjectMessage, passive_network};
 
@@ -78,6 +78,11 @@ impl PlayerCharacter {
         let controlled = !apc || !IsMyControlObject(&self.runtime);
         let index = o.definition.index;
         match (&o.definition.class, h.skill, data) {
+            // D673D4 +2B0 → 658A90。首个目标随创建到达，随后只由风暴物件接收追加受体。
+            (Class::CNTyphoonSub(_), PassiveObject::TYPHOON_TARGET, bytes) => {
+                let Ok(target) = bytes.try_into() else { return Ok(Some(false)) };
+                Ok(Some(domain && controlled && o.receive_typhoon(h.with_data(target))))
+            }
             // 66FFD8 的旋翼和 22270 的蓄电同为无附加区，由对象身份区分。
             (Class::GSeries(_), 2, []) if index == ROTOR && domain && controlled => {
                 self.receive_gseries_charge(h, seat, now).map(Some)

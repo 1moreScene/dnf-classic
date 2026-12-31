@@ -40,9 +40,7 @@ pub(super) fn apply_attack(
     };
     let fixed = GetPower(skill, column, Some(modifier));
     let base = GetCurrentAttackBonusRate(info).wrapping_add(100);
-    let normalized = fixed
-        .wrapping_mul(100)
-        .checked_div(base)
+    let normalized = crate::skill::normalized_power(base, fixed)
         .context("invalid powder damage ratio")?;
     setAttackInfoType(info, 1);
     info.elemental_properties

@@ -8,7 +8,10 @@ use crate::{
     character::{
         active_status::ActiveStatus,
         change_weapon_color::{CNChangeWeaponColor, WeaponColorPhase},
+        damage::DamageRuntime,
         equipment_attack::StatusEnchantment,
+        player_skill_environment::PlayerSkillEnvironment,
+        skill_use::SkillUseState,
         mastery::PassiveDefense,
         movement::MovementDirection,
         runtime::CharacterRuntime,
@@ -40,12 +43,41 @@ pub const DOUBLE_THROW: i32 = 43;
 pub(crate) const TAUNT: i32 = 44;
 pub(super) const BUFFS: [i32; 3] = [POISON, DOUBLE_THROW, TAUNT];
 
+/// 6D9240 的使用后判定。只在一次输入借用期间记录走火入魔，提交时消耗该记录。
+#[derive(Default)]
+pub(in crate::jobs) struct Overstrain(Option<i32>);
+
+impl Overstrain {
+    /// 6D925A 公共使用已成功。普通输入与 6D9BAE 蓄念炮共用这次职业检查。
+    pub(in crate::jobs) fn after_use<'a>(
+        &'a mut self,
+        damage: &'a mut DamageRuntime,
+    ) -> impl FnMut(&SkillCollection, i32, &mut PlayerSkillEnvironment) -> bool + 'a {
+        move |skills, id, env| {
+            self.0 = overstrain(skills, id, env, damage);
+            self.0.is_none()
+        }
+    }
+
+    /// 归还输入和伤害随机源的借用后发送自身眩晕。返回真时本次技能不能进入下一段。
+    pub(in crate::jobs) fn finish(
+        self,
+        r: &mut CharacterRuntime,
+        usage: &mut SkillUseState,
+        env: &mut PlayerSkillEnvironment,
+    ) -> Result<bool> {
+        let Some(level) = self.0 else { return Ok(false) };
+        stun(r, usage, env, level)?;
+        Ok(true)
+    }
+}
+
 /// 6D9240 先完成技能的公共使用，再只为念气类投一次千分数。命中分支不请求原动作。
-pub(in crate::jobs) fn overstrain(
+fn overstrain(
     skills: &SkillCollection,
     id: i32,
-    env: &mut crate::character::player_skill_environment::PlayerSkillEnvironment,
-    damage: &mut crate::character::damage::DamageRuntime,
+    env: &mut PlayerSkillEnvironment,
+    damage: &mut DamageRuntime,
 ) -> Option<i32> {
     let s = GetSkill(skills, OVERSTRAIN).filter(|s| s.level > 0)?;
     if !GetSkill(skills, id)?.isSkillClassType(crate::skill::CNRDSkill::NEN_SKILL_CLASS) {
@@ -56,10 +88,10 @@ pub(in crate::jobs) fn overstrain(
 }
 
 /// 6D92DD 经 +428 请求自身眩晕，随后经公共使用入口通知被动技能，观察端只消费 0E。
-pub(in crate::jobs) fn stun(
+fn stun(
     r: &mut CharacterRuntime,
-    usage: &mut crate::character::skill_use::SkillUseState,
-    env: &mut crate::character::player_skill_environment::PlayerSkillEnvironment,
+    usage: &mut SkillUseState,
+    env: &mut PlayerSkillEnvironment,
     level: i32,
 ) -> Result<()> {
     let slot =

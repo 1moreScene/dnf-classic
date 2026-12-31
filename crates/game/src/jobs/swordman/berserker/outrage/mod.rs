@@ -108,15 +108,7 @@ impl Techniques {
         if phase == 1 {
             SetCurrentAttackBonusRate(&mut r.resources.motions.attack, bonus);
         }
-        basic::finish_motion(
-            r,
-            ActionEntryRequest {
-                state: req.state,
-                arguments: req.arguments.clone(),
-                reset_state_timer: true,
-                reset_body_motion: true,
-            },
-        )?;
+        basic::finish_motion(r, ActionEntryRequest::from(req))?;
         for i in 0..2 {
             self.attach(
                 &r.resources,

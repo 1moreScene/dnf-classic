@@ -2,18 +2,33 @@
 use super::*;
 
 impl Techniques {
-    /// 78C36E、78FB 的持续按键，查同一组设置中的两排快捷栏和指令终键。
-    pub(super) fn down(
-        id: i32,
-        input: &PlayerSkillControl<'_, PlayerSkillEnvironment>,
-        held: &BTreeSet<i32>,
-        res: &CharacterResources,
-        key: LogicalKey,
-    ) -> bool {
-        res.shortcut_down.iter().enumerate().any(|(i, down)| {
-            let slot = if i < 6 { i } else { 216 + i - 6 };
-            *down && input.input.entries.get(slot) == Some(&Some(id))
-        }) || held.contains(&(key as i32))
+    /// 56B360 只匹配一次。原键组随成功入队的动作保留，消费或入队失败不替换仍在等待的键组。
+    pub(super) fn request_held_skill(
+        &mut self,
+        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
+        queue: &mut StateRequestQueue,
+        skill: i32,
+        state: State,
+        args: &[i32],
+    ) -> Result<bool> {
+        let mut keys = ChargeInput::default();
+        let action = Action::for_job(state);
+        if !keys.matched(input, skill)?
+            || !basic::request_matched_skill(input, queue, skill, action, args)?
+        {
+            return Ok(false);
+        }
+        self.charge_input = keys;
+        self.charge_owner = Some(action);
+        Ok(true)
+    }
+
+    /// 格挡受击后会回到准备段，破军等也会原状态换段。只在动作被替换、打断或离图时撤销键组。
+    pub(in crate::jobs::swordman) fn retain_charge(&mut self, next: Option<Action>) {
+        if self.charge_owner != next {
+            self.charge_input.clear();
+            self.charge_owner = None;
+        }
     }
 
     /// 78C5FE 至 7900EB 的控制端分派。追加拔刀和上挑只提交状态，不能再次扣 MP。
@@ -30,6 +45,9 @@ impl Techniques {
         attack_pressed: bool,
         hp:i32, hp_scale:f64, max_hp:i32, common:&crate::jobs::common::CommonSkills,
     ) -> Result<bool> {
+        if self.charge_owner.is_some() && self.charge_owner != Some(c.state) {
+            self.retain_charge(queue.getSendState());
+        }
         self.advance(c, kind, res, fx)?;
         if c.state.job::<State>() == Some(State::Wave) {
             return self.wave_step(c,res,fx,queue);
@@ -47,7 +65,7 @@ impl Techniques {
             return Ok(true);
         }
         if state == Action::Casting && self.wave_area.spinning() {
-            self.wave_area.presses(input,res.now_ms,attack_pressed)?;
+            self.wave_area.presses(input, attack_pressed)?;
             return Ok(true);
         }
         if state.job::<State>().is_some_and(wave_eye::handles) {
@@ -114,7 +132,9 @@ impl Techniques {
                         return Ok(true);
                     }
                 }
-                State::HopSmash => return self.hop.step(c,res,Self::down(65,input,held,res,LogicalKey::Skill),queue),
+                State::HopSmash => {
+                    return self.hop.step(c, res, self.charge_input.held(input, held, res), queue);
+                }
                 State::AshenFork => return Ok(true),
                 State::RapidMoveSlash => {
                     self.rapid(c, finished, res, input, queue)?;
@@ -123,7 +143,7 @@ impl Techniques {
                 State::Guard => {
                     if self.phase == 0
                         && res.GetStateTimer() >= self.guard.duration
-                        && !Self::down(1, input, held, res, LogicalKey::Attack)
+                        && !self.charge_input.held(input, held, res)
                     {
                         AddSetStatePacketActiveObject(queue, Action::Standing, vec![], 0, true);
                     }
@@ -230,11 +250,11 @@ impl Techniques {
             return Ok(true);
         }
         if self.loaded.contains(&1)
-            && basic::request_skill(
+            && self.request_held_skill(
                 input,
                 queue,
                 1,
-                Action::for_job(State::Guard),
+                State::Guard,
                 &[0, 0, 0, GetDirection(res) as i32],
             )?
         {
@@ -291,8 +311,7 @@ impl Techniques {
             return Ok(true);
         }
         if can_buff && self.loaded.contains(&50)
-            && self.charge_input.matched(input, 50)?
-            && basic::request_matched_skill(input, queue, 50, Action::for_job(State::GrandWave), &[0, 0])? {
+            && self.request_held_skill(input, queue, 50, State::GrandWave, &[0, 0])? {
             return Ok(true);
         }
         if can_buff {
@@ -334,7 +353,9 @@ impl Techniques {
         if self.loaded.contains(&64) && self.gore.request(input,queue,hp,hp_scale)? {
             return Ok(true);
         }
-        if self.loaded.contains(&65) && basic::request_skill(input,queue,65,Action::for_job(State::HopSmash),&[0])?{
+        if self.loaded.contains(&65)
+            && self.request_held_skill(input, queue, 65, State::HopSmash, &[0])?
+        {
             return Ok(true);
         }
         if state != Action::NormalAttack
@@ -355,14 +376,7 @@ impl Techniques {
             return Ok(true);
         }
         if self.loaded.contains(&68)
-            && self.charge_input.matched(input, 68)?
-            && basic::request_matched_skill(
-                input,
-                queue,
-                68,
-                Action::for_job(State::ChargeCrash),
-                &[0, 0],
-            )?
+            && self.request_held_skill(input, queue, 68, State::ChargeCrash, &[0, 0])?
         {
             return Ok(true);
         }
@@ -396,8 +410,10 @@ impl Techniques {
             }
         }
         if can_buff && berserker::rave_allowed(common, hp) && self.loaded.contains(&79)
-            && self.charge_input.matched(input,79)?
-            && basic::request_matched_skill(input,queue,79,Action::for_job(State::BloodyRave),&[0])? {return Ok(true);}
+            && self.request_held_skill(input, queue, 79, State::BloodyRave, &[0])?
+        {
+            return Ok(true);
+        }
         if can_buff && common.active(76) && self.loaded.contains(&81) && input.match_skill(81)?.is_some() {
             let mut v=Values{skills:input.skills,modifier:&mut input.environment.modifier};
             if hp > outrage::cost(&mut v) && basic::request_matched_skill(input,queue,81,Action::for_job(State::OutRageBreak),&[0])? {return Ok(true);}

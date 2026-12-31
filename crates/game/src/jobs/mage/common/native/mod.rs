@@ -82,9 +82,7 @@ pub(super) fn thrust_parameters(
     info.damage_bonus = GetCurrentAttackBonusRate(info)
         .wrapping_add(GetAttackBonusRate(skill, 0, Some(modifier)).wrapping_sub(100));
     let fixed = GetPower(skill, 2, Some(modifier));
-    info.damage = fixed
-        .wrapping_mul(100)
-        .checked_div(GetCurrentAttackBonusRate(info).wrapping_add(100))
+    info.damage = crate::skill::normalized_power(GetCurrentAttackBonusRate(info).wrapping_add(100), fixed)
         .context("invalid Thrust damage ratio")? as f32;
     Ok(
         (1. + f64::from(GetLevelData(skill, 1, skill.level, Some(modifier))) * f64::from(0.001_f32))

@@ -438,42 +438,8 @@ impl ActorView {
                 appearances.insert(key, AppearanceMotion::independent(layers));
                 continue;
             }
-            let tag = match key.action {
-                ActionMotion::Waiting => "[waiting motion]",
-                ActionMotion::Rest => "[rest motion]",
-                ActionMotion::Moving => "[move motion]",
-                ActionMotion::GetItem => "[getitem motion]",
-                ActionMotion::Buff => "[buff motion]",
-                ActionMotion::Sitting => "[sit motion]",
-                ActionMotion::Jump => "[jump motion]",
-                ActionMotion::JumpAttack => "[jumpattack motion]",
-                ActionMotion::Dash => "[dash motion]",
-                ActionMotion::DashAttack => "[dashattack motion]",
-                ActionMotion::NormalAttack => "[attack motion]",
-                ActionMotion::Damage1 => "[damage motion 1]",
-                ActionMotion::Damage2 => "[damage motion 2]",
-                ActionMotion::DamageDown => "[down motion]",
-                ActionMotion::ThrowPrepare if key.index == 1 => "[throw motion 2-1]",
-                ActionMotion::ThrowRelease if key.index == 1 => "[throw motion 2-2]",
-                ActionMotion::ThrowPrepare if key.index == 2 => "[throw motion 3-1]",
-                ActionMotion::ThrowRelease if key.index == 2 => "[throw motion 3-2]",
-                ActionMotion::ThrowPrepare if key.index == 3 => "[throw motion 4-1]",
-                ActionMotion::ThrowRelease if key.index == 3 => "[throw motion 4-2]",
-                ActionMotion::ThrowPrepare => "[throw motion 1-1]",
-                ActionMotion::ThrowRelease => "[throw motion 1-2]",
-                ActionMotion::Extra => "[etc motion]",
-                ActionMotion::Overturn => "[overturn motion]",
-            };
-            appearances.insert(
-                key,
-                source.motion(
-                    assets,
-                    &character,
-                    tag,
-                    matches!(key.action, ActionMotion::NormalAttack | ActionMotion::Extra)
-                        .then_some(key.index),
-                )?,
-            );
+            let (tag, index) = key.declaration();
+            appearances.insert(key, source.motion(assets, &character, tag, index)?);
         }
         drop(source);
         for (&motion, appearance) in &appearances {
@@ -805,28 +771,24 @@ impl ActorView {
             scene.states[id.index()].animation_color = Some(color);
             if object.particle.is_some() { scene.set_alpha(id,object.motion.opacity())?; }
         }
-        {
-            let mut draw_tail=|n:usize,frame:&dnf_game::passive_object::WorldAnimation| {
-                let id=scene.add_control(Control::new(
-                    format!("native-tail-{}-{}-{n}",character.slot,object.id),world.screen_position(frame.position,layer),
-                    Parameters::Animation{path:frame.path.to_owned()},
-                )?,assets)?;
-                scene.sync_game_animation(id,&frame.animation,false,frame.scale)?;
-                if let Some(alpha)=frame.alpha {scene.set_alpha(id,alpha)?;}
+        object.visit_tails(
+            ground,
+            actor.runtime.position(),
+            actor.particles.quality,
+            actor.runtime.resources.now_ms,
+            |n, frame| {
+                let id = scene.add_control(Control::new(
+                    format!("native-tail-{}-{}-{n}", character.slot, object.id),
+                    world.screen_position(frame.position, layer),
+                    Parameters::Animation { path: frame.path.to_owned() },
+                )?, assets)?;
+                scene.sync_game_animation(id, &frame.animation, false, frame.scale)?;
+                if let Some(alpha) = frame.alpha {
+                    scene.set_alpha(id, alpha)?;
+                }
                 Ok(())
-            };
-            // 4A771B → 6A0B99、6A0BB9。落点与对应的 CNDrawTail 都属于地面回调。
-            if ground {
-                object.draw_apocalypse_tails(actor.runtime.resources.now_ms, &mut draw_tail)?;
-            } else {
-                object.draw_native_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-                object.draw_g0_tail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-                object.draw_piercing_trail(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-                object.draw_twin_footprint(actor.runtime.resources.now_ms,&mut draw_tail)?;
-                object.draw_stinger_footprint(actor.particles.quality,actor.runtime.resources.now_ms,&mut draw_tail)?;
-                object.draw_spiral_tail(actor.runtime.position(),actor.particles.quality,actor.runtime.resources.now_ms,draw_tail)?;
-            }
-        }
+            },
+        )?;
         // 67E940 先绘制物件，再仅为当前控制席显示准星外盖与弹药条。
         if !ground
             && IsMyControlObject(&actor.runtime)

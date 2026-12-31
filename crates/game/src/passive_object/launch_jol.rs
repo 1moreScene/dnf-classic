@@ -166,9 +166,7 @@ impl PassiveObject {
             ))
         };
         let percent = damage(0, false);
-        let fixed = damage(8, true)
-            .wrapping_mul(100)
-            .checked_div(percent)
+        let fixed = crate::skill::normalized_power(percent, damage(8, true))
             .context("invalid LaunchJOL percentage")?;
         let bonus = crate::skill::SkillSource {
             skills: &source.skills,

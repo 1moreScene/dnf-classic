@@ -469,6 +469,23 @@ fn fighter_nen_attack_release_order() -> Result<()> {
     Ok(())
 }
 
+/// 职业限定仅排除异职业同号动作。格斗家雷龙缺失所属实例时仍应拒绝退出。
+#[test]
+fn phase10_dragon_exit_requires_owner() -> Result<()> {
+    let a = archive()?;
+    let mut player = nen(&a, false)?;
+    player.runtime.action.state = CharacterState::for_job(FighterState::LightningDragon);
+    player.fighter = None;
+    let error = player.receive_state(&StateRequest {
+        state: CharacterState::Standing,
+        arguments: vec![],
+        priority: 1,
+        sent: true,
+    }).unwrap_err();
+    assert_eq!(error.to_string(), "missing dragon owner");
+    Ok(())
+}
+
 /// 雷龙首头创建后按 15 逐节交付，方向经 05，头身尾三个碰撞归属及退出时的释放均应相同。
 #[test]
 fn fighter_nen_attack_dragon() -> Result<()> {
@@ -541,6 +558,14 @@ fn fighter_nen_attack_dragon() -> Result<()> {
     assert!(p.objects.instances.iter().all(|o| o.dead));
     assert!(p.lightning_dragon_position().is_none());
     cast(&mut q, &[])?;
+    for player in [&p, &q] {
+        assert_eq!(
+            player.runtime.resources.outputs.iter().filter(|event| {
+                matches!(event, crate::character::runtime_resources::ActionOutput::StopSoundGroup(25))
+            }).count(),
+            1
+        );
+    }
     retire(&mut p, &mut q, 16)?;
     q.leave_room_objects(t)?;
     assert!(

@@ -341,12 +341,17 @@ fn pvp_sub_pull_trace(through_player: bool) -> Result<Vec<(i32, Vec<([u16; 2], [
                     fixture: false,
                 };
                 let mut out = vec![];
-                o.ancient_pull_hit([3, 1], false, false, t);
+                let pending = o.has_ancient_pull();
                 o.ancient_pull_hit([3, 2], true, false, t);
                 o.ancient_pull_hit([3, 3], false, true, t);
+                assert_eq!(o.has_ancient_pull(), pending);
+                o.ancient_pull_hit([3, 1], false, false, t);
                 let actors = [target(1), target(2), target(3)];
                 if through_player {
-                    p.collect_pulls(t + 10, &actors, &mut out);
+                    // 与房间一致，只有存在牵引来源时才调用。直接推进的对照不能被这次筛选影响。
+                    if p.needs_pull_targets() {
+                        p.collect_pulls(t + 10, &actors, &mut out);
+                    }
                 } else {
                     o.ancient_pulls(t + 10, &actors, &mut out);
                 }
@@ -373,5 +378,8 @@ fn pvp_sub_pull_trace(through_player: bool) -> Result<Vec<(i32, Vec<([u16; 2], [
         }
     }
     assert!(saw_sub && pulled && saw_main);
+    assert!(p.needs_pull_targets());
+    p.collect_pulls(7001, &[], &mut vec![]);
+    assert!(!p.needs_pull_targets());
     Ok(trace)
 }

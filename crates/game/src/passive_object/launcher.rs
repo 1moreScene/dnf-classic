@@ -173,9 +173,7 @@ impl PassiveObject {
             .clone();
         s.level = b.level;
         let percent = GetAttackBonusRate(&s, 4, Some(m));
-        let fixed = GetPower(&s, 1, Some(m))
-            .wrapping_mul(100)
-            .checked_div(percent)
+        let fixed = crate::skill::normalized_power(percent, GetPower(&s, 1, Some(m)))
             .context("invalid Steyr percent")?;
         let rate = attack_rate(r, m, 40);
         let diameter = u16::try_from(GetIntData(&s, 3, Some(m)))?;

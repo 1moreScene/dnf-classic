@@ -23,6 +23,31 @@ use dnf_pvf::town::WorldMap;
 pub(super) use play::{Combat,clear_tower_items};
 use rand::{Rng, seq::IndexedRandom};
 
+/// 在频道当前请求内按角色学习等级和装备重算。技能筛选、学习上限和扣料资格由调用方判断。
+fn equipped_skills(
+    job: u8,
+    equipment: &dnf_game::character::equipment::EquipmentBonuses,
+    learned: impl IntoIterator<Item = (dnf_game::skill::CNRDSkill, u8)>,
+) -> (dnf_game::skill::SkillCollection, dnf_game::skill::SkillModifierChain) {
+    use dnf_game::skill::{SkillCollection, SkillModifierChain};
+    let mut modifier = SkillModifierChain {
+        job: job.into(),
+        mode: 3,
+        slots: Default::default(),
+        ai: None,
+    };
+    equipment.install_modifiers(&mut modifier);
+    let mut skills = SkillCollection::default();
+    let mut maximums = std::collections::BTreeMap::new();
+    for (mut skill, level) in learned {
+        maximums.insert(skill.index, skill.data.maximum_level);
+        skill.set_learned_level(level.into());
+        skills.skills.insert(skill.index, skill);
+    }
+    skills.recalculate_levels(job.into(), &maximums, &equipment.common.skills, &[], &mut modifier);
+    (skills, modifier)
+}
+
 pub(super) struct Instance {
     pub(super) entry: DungeonEntry,
     pub(super) combat: Combat,

@@ -1,5 +1,5 @@
 //! 玩家技能输入与公共使用入口的连接；指令、MP、物品和通知仍由既有公共消费者执行。
-use crate::global::skill::{GetIntData, GetSkill};
+use crate::global::skill::{GetCastTime, GetIntData, GetSkill};
 use super::movement::MovementDirection;
 use super::skill_use::{SkillUseEnvironment, SkillUseOptions, SkillUseState};
 use crate::{
@@ -45,9 +45,9 @@ impl<E: SkillInputEnvironment + SkillUseEnvironment + crate::skill::SkillValueMo
 {
     /// 使用同一活动技能和角色装备修正。
     fn casting_time(&mut self, index: i32) -> Result<i32> {
-        Ok(GetSkill(self.skills, index)
-            .ok_or_else(|| anyhow::anyhow!("missing skill {index}"))?
-            .casting_time(self.environment))
+        let skill = GetSkill(self.skills, index)
+            .ok_or_else(|| anyhow::anyhow!("missing skill {index}"))?;
+        Ok(GetCastTime(skill, self.environment))
     }
 }
 

@@ -2,6 +2,17 @@
 
 最初的回归使用旧版 `9349a4cdc556b3012057fe5e0f0dda323dafd7fa`。所有结果写入仓库根目录下的 `artifacts/skill-architecture/`，不会覆盖保存的 `baseline/`。依赖项目本地的 Citris-60 资源、离线 Cargo 缓存、Python 测试环境及项目已有的临时 MySQL 测试库配置。双端会运行频道进程和两份正式客户端，各用独立配置，在本机回环地址转发对等消息。
 
+## 第十阶段
+
+[入口、物件分派与公共能力复用](../../docs/skill-architecture/phase10.md)按原版核对、游戏层、房间、宽屏绘制和频道分组。默认运行这五组，逐名核对关键用例，保留日志到 `artifacts/skill-architecture/phase10/regression/`。原版组依赖本地 Citris-60 的 `raw-exe/DNF.exe`、Script.pvf 以及 Python 的 Capstone、Unicorn。频道材料使用仓库已有的隔离数据库夹具。绘制组在临时目录核对左右方向与画布尺寸。
+
+```sh
+.venv/bin/python -B tests/skill_architecture/phase10.py
+.venv/bin/python -B tests/skill_architecture/phase10.py original game client
+```
+
+已有 wave-dance、第七阶段和第九阶段三份双席实录的工作区可另跑 `.venv/bin/python -B tests/skill_architecture/phase10.py recordings`。此组只读历史输入，逐席核对发射和接收。
+
 ## 第九阶段
 
 [技能归属与测试隔离](../../docs/skill-architecture/phase9.md)沿用既有的 Rust 模块名和 Cargo 集成测试名。检查脚本沿模块声明跟踪各平台候选和测试挂接。生产构建可达的测试文件、未挂载的源码、内嵌用例或夹具、丢失的旧测试全名都会报错。单独注入临时副本的探针与常规测试分开计数。

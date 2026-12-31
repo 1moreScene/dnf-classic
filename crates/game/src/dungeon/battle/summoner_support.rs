@@ -1,6 +1,6 @@
 //! 5DA180、5E4AA0、751249：由直接来源选择召唤物，控制者只决定 HP 和对象的结算权。
 use crate::global::animation::IsEnd;
-use crate::global::object::{GetDirection, IsMyControlObject, getJob};
+use crate::global::object::{GetDirection, GetObjectHeight, IsMyControlObject, getJob};
 use crate::global::skill::{GetLevelData, GetSkill, GetSkillLevel};
 use super::*;
 use crate::{
@@ -202,7 +202,71 @@ impl Monster {
     }
 }
 
+/// 召唤物索敌使用受体原坐标，周期附伤才沿当前朝向偏移到半身高。
+struct MarkTarget {
+    id: Identity,
+    position: [i32; 3],
+    right: bool,
+    height: i32,
+    master: Option<u16>,
+}
+
+impl MarkTarget {
+    /// 5D9BFB…5D9C73 在 4A8E70 确认受体控制权后取朝向、水平距离和半高。
+    fn contact(&self) -> (Identity, [i32; 3]) {
+        let [x, y, z] = self.position;
+        let x = crate::global::motion::GetDistancePos(x, self.right, 10);
+        (self.id, [x, y, z + self.height / 2])
+    }
+}
+
 impl Battle {
+    /// 按原双标识查找仍存活的印记受体。索敌要求活动怪物，跨席交付则核对实际控制者。
+    fn mark_target<'a>(
+        &self,
+        key: Key,
+        mut players: impl Iterator<Item = &'a PlayerCharacter>,
+        eligible: impl Fn(&Monster) -> bool,
+    ) -> Option<MarkTarget> {
+        match key {
+            Key::Monster(id) => {
+                let m = self.monsters.iter().find(|m| {
+                    m.identity() == id && !m.acknowledged && m.hp > 0 && eligible(m)
+                })?;
+                Some(MarkTarget {
+                    id,
+                    position: m.position(),
+                    right: m.right,
+                    height: m.hit_height(),
+                    master: m.master(),
+                })
+            }
+            Key::Character(id) => {
+                let p = players.find(|p| p.runtime.network_identity == Some(id) && !p.runtime.hp.dead)?;
+                let r = &p.runtime;
+                Some(MarkTarget {
+                    id,
+                    position: r.position(),
+                    right: GetDirection(&r.resources) == crate::character::movement::MovementDirection::Right,
+                    height: GetObjectHeight(r),
+                    master: None,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// 5D9BDB 跨席只处理本机角色和本机控制的怪物，决斗可命中性继续由场景决定。
+    pub fn controlled_mark_position(
+        &self,
+        key: Key,
+        local: &PlayerCharacter,
+        actor_id: u16,
+    ) -> Option<(Identity, [i32; 3])> {
+        self.mark_target(key, std::iter::once(local), |m| m.master() == Some(actor_id))
+            .map(|target| target.contact())
+    }
+
     /// 在目标控制端按直接施法者及目标领取一次附伤。施法者更换目标后不复用旧碰撞。
     pub fn take_mark_hits(
         &mut self,
@@ -242,38 +306,12 @@ impl Battle {
             let Some(mark) = p.summoner_orders().0 else {
                 continue;
             };
-            let found = match mark.target {
-                Key::Monster(id) => self
-                    .monsters
-                    .iter()
-                    .find(|m| m.identity() == id && m.active() && !m.acknowledged && m.hp > 0)
-                    .map(|m| (id, m.position(), m.right, m.hit_height())),
-                Key::Character(id) => participants
-                    .clone()
-                    .find(|p| p.runtime.network_identity == Some(id) && !p.runtime.hp.dead)
-                    .map(|p| {
-                        (
-                            id,
-                            p.runtime.position(),
-                            GetDirection(&p.runtime.resources)
-                                == crate::character::movement::MovementDirection::Right,
-                            p.runtime.height,
-                        )
-                    }),
-                _ => None,
-            };
-            if let Some((identity, mut pos, right, height)) = found {
-                marks.push((p.runtime.network_identity, mark.target, pos, mark.radius));
+            if let Some(target) = self.mark_target(mark.target, participants.clone(), Monster::active) {
+                marks.push((p.runtime.network_identity, mark.target, target.position, mark.radius));
                 if crate::global::object::IsMyCharacter(p, player)
-                    && matches!(mark.target, Key::Monster(_))
-                    && self
-                        .monsters
-                        .iter()
-                        .any(|m| m.identity() == identity && m.master() == Some(self.roster.local))
+                    && target.master == Some(self.roster.local)
                 {
-                    pos[0] += if right { 10 } else { -10 };
-                    pos[2] += height / 2;
-                    tick = Some((identity, pos));
+                    tick = Some(target.contact());
                 }
             }
         }

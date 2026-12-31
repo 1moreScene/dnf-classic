@@ -1,9 +1,14 @@
 //! CNRDSkill 的公共数据、消耗及冷却消费者；职业模块只读取技能参数和请求状态。
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
+/// 保持先做 32 位回绕乘法再有符号整除。职业在这一步之后追加倍率或累加固定值。
+pub(crate) fn normalized_power(percent: i32, fixed: i32) -> Option<i32> {
+    fixed.wrapping_mul(100).checked_div(percent)
+}
+
 pub mod commands;
 mod declarations;
 mod documents;
-pub(crate) use documents::SkillDocuments;
+pub use documents::SkillDocuments;
 use declarations::extend_levels;
 pub use declarations::{SkillDescription, SkillLearning};
 pub mod input;

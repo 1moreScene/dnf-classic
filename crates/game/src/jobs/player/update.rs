@@ -10,11 +10,9 @@ impl PlayerCharacter {
                 if !o.dead {o.render_grappler_layers(self.particles.quality as usize)?;}
             }
         }
-        if let Some(mage)=&mut self.mage {
-            mage.buffs.emit(&self.runtime,&mut self.particles)?;
-            mage.teana.emit(&self.runtime,&mut self.particles)?;
+        if let Some(mage) = &mut self.mage {
+            mage.emit_particles(&self.runtime, &mut self.particles)?;
         }
-        if let Some(mage)=&mut self.mage {mage.broom.emit(&self.runtime,&mut self.particles)?;}
         self.runtime.emit_appendage_particles(&mut self.particles)?;
         if let Profession::Swordman(s)=&mut self.profession {
             s.techniques.asura.particles(&self.runtime, &mut self.particles)?;
@@ -144,12 +142,7 @@ impl PlayerCharacter {
                 self.particles.frame().local_owner && !IsAiCharacter(&self.skill_environment))?;
         }
         self.gunner_actions.prepare_commands(&mut self.runtime, &self.objects)?;
-        if let Some(a) = &self.priest_actions.monk_awakening {
-            a.prepare(&mut self.runtime, &mut self.skill_environment)?;
-        }
-        if let Some(physical) = &mut self.priest_actions.physical {
-            physical.prepare(&mut self.runtime)?;
-        }
+        self.priest_actions.prepare_commands(&mut self.runtime, &mut self.skill_environment)?;
         let control = self.runtime.process_common_commands(
             held,
             combo,
@@ -222,9 +215,10 @@ impl PlayerCharacter {
         if !aiming {Casting::update(&mut self.runtime);}
         self.repeat_throw();
         if let Some(mage)=&mut self.mage {
-            mage.awakening.quality=self.particles.quality;
-            mage.advance(&mut self.runtime,self.weapon,&mut self.effects,&mut self.objects,&mut self.skill_environment.modifier)?;
-            if let Some(map)=map {mage.battle.check_exit(&self.runtime,map);}
+            mage.advance_actions(
+                &mut self.runtime, self.weapon, &mut self.effects, &mut self.objects,
+                &mut self.skill_environment.modifier, self.particles.quality, map,
+            )?;
         }
         crate::jobs::common::advance(
             &mut self.runtime, &mut self.skill_environment, &mut self.usage, &mut self.effects,
@@ -259,11 +253,10 @@ impl PlayerCharacter {
             h.disjoin_stinger(&self.runtime, &mut self.objects, &mut self.particles)?;
         }
         if let Some(mage) = &self.mage {
-            mage.devices.advance_graphics(&mut self.objects, &mut self.particles, now_ms)?;
+            mage.after_objects(&self.runtime, &mut self.objects, &mut self.particles, now_ms)?;
         }
-        if let Some(fighter) = &mut self.fighter { fighter.aura.prepare(&mut self.runtime, &self.objects)?; }
-        if let Some(mage) = &self.mage {
-            mage.missile.initialize_aim(&self.runtime, &mut self.objects, now_ms)?;
+        if let Some(fighter) = &mut self.fighter {
+            fighter.aura.prepare(&mut self.runtime, &self.objects)?;
         }
         self.objects.install_source_parameters(&self.runtime,&mut self.skill_environment.modifier)?;
         // 6431E0 在对象换段时只提交一次，闪屏随后在角色已有的可视区和寿命检查中推进。
@@ -322,64 +315,65 @@ impl PlayerCharacter {
         }
         let baekho = self.priest_actions.exorcist.as_ref().map(|_| self.baekho_placement());
         let gunner_context = self.gunner_actions.skill_input_context(&self.runtime, &self.objects);
-        let mut overstrain = None;
-        let mut after_use = |skills: &crate::skill::SkillCollection, id, env: &mut PlayerSkillEnvironment| {
-            overstrain = crate::jobs::fighter::brawler::overstrain(skills,id,env,&mut self.runtime.damage);
-            overstrain.is_none()
-        };
         if self.mage.is_some() {
             self.skill_environment.summoner.hp = [self.runtime.hp.value,self.runtime.attributes.integer("[hp max]")?];
         }
-        let mut input = PlayerSkillControl {
-            after_use: if self.fighter.is_some() {Some(&mut after_use)} else {None},
-            input: &mut self.runtime.skill_input,
-            skills: &mut self.runtime.skills,
-            checker: &self.runtime.checker,
-            usage: &mut self.usage,
-            environment: &mut self.skill_environment,
-        };
-        crate::jobs::common::process(&control, &mut input, &mut self.runtime.queue, &mut self.runtime.common_skills)?;
-        match &mut self.profession {
-            Profession::Swordman(s) => {
-                s.process(
-                    &control, &mut input, &mut self.runtime.queue, held, &mut self.runtime.resources,
-                    &mut self.effects, basic_attack, self.runtime.hp.value,
-                    self.runtime.regeneration_scene.hp_scale, self.runtime.attributes.integer("[hp max]")?,
-                    &self.runtime.common_skills,
-                )?;
-                s.onProc_Swordman(&mut self.runtime, &mut self.effects, &mut self.objects,
-                    &mut self.skill_environment.modifier, self.particles.quality, map, &objects)?;
-            }
-            Profession::Basic(j) if j.gunner() => {
-                self.gunner_actions.process(
-                    *j, &control, &mut input, &mut self.runtime.queue, &mut self.gunner,
-                    &mut self.runtime.resources, &self.runtime.skill_effects, &mut self.objects,
-                    crate::jobs::gunner::InputFrame {
-                        held, commands: mage_commands, elapsed: mage_elapsed, position: gseries_position,
-                        rate: self.runtime.movement.animation_rate, network: self.runtime.network_identity,
-                        now_ms, common: &self.runtime.common_skills, context: gunner_context,
-                    },
-                )?;
-            }
-            Profession::Basic(j) => {
-                let requested = matches!(j, BasicJob::Priest) && self.priest_actions.process(
-                    &control, &mut input, &mut self.runtime.queue,
-                    crate::jobs::priest::InputFrame {
-                        hp: self.runtime.hp.value, hp_scale: self.runtime.regeneration_scene.hp_scale,
-                        baekho, world: &self.objects, common: &self.runtime.common_skills,
-                        commands: mage_commands, now_ms, resources: &self.runtime.resources,
-                        clock: self.runtime.regeneration_clock, basic_attack,
-                    },
-                )?;
-                let requested=if let Some(mage)=&mut self.mage {
-                    requested || mage.process(&control,&mut input,&mut self.runtime.queue,held,&self.runtime.resources,mage_commands,mage_elapsed,self.runtime.common_skills.active(37),self.runtime.common_skills.active(30))?
-                } else {requested};
-                let requested = requested || if let Some(fighter) = &mut self.fighter {
-                    fighter.process(&control, &mut input, &mut self.runtime.queue, held,
-                        &self.runtime.resources, mage_commands)?
-                } else {false};
-                if !requested {
-                    j.process(&control, &mut input, &mut self.runtime.queue, basic_attack)?;
+        let mut overstrain = crate::jobs::fighter::brawler::Overstrain::default();
+        {
+            let mut after_use = overstrain.after_use(&mut self.runtime.damage);
+            let mut input = PlayerSkillControl {
+                after_use: if self.fighter.is_some() {Some(&mut after_use)} else {None},
+                input: &mut self.runtime.skill_input,
+                skills: &mut self.runtime.skills,
+                checker: &self.runtime.checker,
+                usage: &mut self.usage,
+                environment: &mut self.skill_environment,
+            };
+            crate::jobs::common::process(&control, &mut input, &mut self.runtime.queue, &mut self.runtime.common_skills)?;
+            match &mut self.profession {
+                Profession::Swordman(s) => {
+                    s.process(
+                        &control, &mut input, &mut self.runtime.queue, held, &mut self.runtime.resources,
+                        &mut self.effects, basic_attack, self.runtime.hp.value,
+                        self.runtime.regeneration_scene.hp_scale, self.runtime.attributes.integer("[hp max]")?,
+                        &self.runtime.common_skills,
+                    )?;
+                    // 鬼剑士随后推进整个角色，提前交还职业检查器借用的伤害随机源。
+                    drop(after_use);
+                    s.onProc_Swordman(&mut self.runtime, &mut self.effects, &mut self.objects,
+                        &mut self.skill_environment.modifier, self.particles.quality, map, &objects)?;
+                }
+                Profession::Basic(j) if j.gunner() => {
+                    self.gunner_actions.process(
+                        *j, &control, &mut input, &mut self.runtime.queue, &mut self.gunner,
+                        &mut self.runtime.resources, &self.runtime.skill_effects, &mut self.objects,
+                        crate::jobs::gunner::InputFrame {
+                            held, commands: mage_commands, elapsed: mage_elapsed, position: gseries_position,
+                            rate: self.runtime.movement.animation_rate, network: self.runtime.network_identity,
+                            now_ms, common: &self.runtime.common_skills, context: gunner_context,
+                        },
+                    )?;
+                }
+                Profession::Basic(j) => {
+                    let requested = matches!(j, BasicJob::Priest) && self.priest_actions.process(
+                        &control, &mut input, &mut self.runtime.queue,
+                        crate::jobs::priest::InputFrame {
+                            hp: self.runtime.hp.value, hp_scale: self.runtime.regeneration_scene.hp_scale,
+                            baekho, world: &self.objects, common: &self.runtime.common_skills,
+                            commands: mage_commands, now_ms, resources: &self.runtime.resources,
+                            clock: self.runtime.regeneration_clock, basic_attack,
+                        },
+                    )?;
+                    let requested=if let Some(mage)=&mut self.mage {
+                        requested || mage.process(&control,&mut input,&mut self.runtime.queue,held,&self.runtime.resources,mage_commands,mage_elapsed,self.runtime.common_skills.active(37),self.runtime.common_skills.active(30))?
+                    } else {requested};
+                    let requested = requested || if let Some(fighter) = &mut self.fighter {
+                        fighter.process(&control, &mut input, &mut self.runtime.queue, held,
+                            &self.runtime.resources, mage_commands)?
+                    } else {false};
+                    if !requested {
+                        j.process(&control, &mut input, &mut self.runtime.queue, basic_attack)?;
+                    }
                 }
             }
         }
@@ -392,9 +386,7 @@ impl PlayerCharacter {
         if let Some(a) = &mut self.priest_actions.monk_awakening {
             a.success(&self.runtime, &mut self.effects)?;
         }
-        if let Some(level) = overstrain {
-            crate::jobs::fighter::brawler::stun(&mut self.runtime, &mut self.usage, &mut self.skill_environment, level)?;
-        }
+        overstrain.finish(&mut self.runtime, &mut self.usage, &mut self.skill_environment)?;
         if let (Some(rapid),Some(gun))=(&mut self.gunner_actions.ranger_rapid,&self.gunner){
             rapid.flush_walk(&self.runtime,gun,&mut self.skill_environment.modifier);
         }

@@ -754,10 +754,12 @@ fn contact_and_field_pulls() -> Result<()> {
             let [x, y, z] = p.runtime.position();
             let pos = [x + 40, y + side * 20, z];
             m.body_hit(&p.runtime, enemy, pos)?;
+            let expected = (m.hit == 0) == (side > 0);
+            assert_eq!(p.needs_pull_targets(), expected);
             let actor = unit(enemy, 1, pos, false);
             let mut out = vec![];
-            m.contacts.advance(now + 50, &[actor], &mut out);
-            if (m.hit == 0) == (side > 0) {
+            p.collect_pulls(now + 50, &[actor], &mut out);
+            if expected {
                 assert_eq!(out.len(), 1);
                 assert_eq!(
                     (out[0].0, out[0].1[0], out[0].1[1].signum()),
@@ -766,7 +768,8 @@ fn contact_and_field_pulls() -> Result<()> {
             } else {
                 assert!(out.is_empty());
             }
-            m.contacts.advance(now + 51, &[], &mut out);
+            p.collect_pulls(now + 51, &[], &mut out);
+            assert!(!p.needs_pull_targets());
         }
         assert_eq!(tested, [0, 1]);
     }

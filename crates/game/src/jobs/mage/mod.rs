@@ -36,69 +36,34 @@ pub enum MageState {
     HeatingFurnace,
     FusionCraft,
 }
-impl JobState for MageState {
-    /// 原 743170 分派的独立动作，同一状态内再按技能和阶段区分。
-    fn from_native(value: i32) -> Option<Self> {
-        match value {
-            20 => Some(Self::Tumble),
-            23 => Some(Self::UpperSwing),
-            22 => Some(Self::Thrust),
-            24 => Some(Self::Swing),
-            25 => Some(Self::HandStrike),
-            26 => Some(Self::PokeThrow),
-            27 => Some(Self::RandomPierceStrike),
-            28 => Some(Self::ChasersExplosion),
-            29 => Some(Self::DragonSpear),
-            30 => Some(Self::CasillasSword),
-            31 => Some(Self::ChangeBellatrix),
-            32 => Some(Self::ReturnBellatrix),
-            33 => Some(Self::BellatrixUpper),
-            34 => Some(Self::BellatrixSwing),
-            35 => Some(Self::BlackMantle),
-            36 => Some(Self::TransformFlapper),
-            37 => Some(Self::BroomSpin),
-            21 => Some(Self::WarpOnDamage),
-            39 => Some(Self::AntiGravityStarter),
-            40 => Some(Self::MegaDrill),
-            41 => Some(Self::FluoreColliderCast),
-            42 => Some(Self::FluoreCollider),
-            43 => Some(Self::HeatingFurnaceCast),
-            44 => Some(Self::HeatingFurnace),
-            45 => Some(Self::FusionCraft),
-            _ => None,
-        }
-    }
-    /// 状态通知保留职业原始状态号。
-    fn native_code(self) -> i32 {
-        match self {
-            Self::Tumble => 20,
-            Self::UpperSwing => 23,
-            Self::Thrust => 22,
-            Self::Swing => 24,
-            Self::HandStrike => 25,
-            Self::PokeThrow => 26,
-            Self::RandomPierceStrike => 27,
-            Self::ChasersExplosion => 28,
-            Self::DragonSpear => 29,
-            Self::CasillasSword => 30,
-            Self::ChangeBellatrix => 31,
-            Self::ReturnBellatrix => 32,
-            Self::BellatrixUpper => 33,
-            Self::BellatrixSwing => 34,
-            Self::BlackMantle => 35,
-            Self::TransformFlapper => 36,
-            Self::BroomSpin => 37,
-            Self::WarpOnDamage => 21,
-            Self::AntiGravityStarter => 39,
-            Self::MegaDrill => 40,
-            Self::FluoreColliderCast => 41,
-            Self::FluoreCollider => 42,
-            Self::HeatingFurnaceCast => 43,
-            Self::HeatingFurnace => 44,
-            Self::FusionCraft => 45,
-        }
-    }
-}
+// 743170 仅给已确认的动作分配原始状态号，38 仍为空位。
+super::basic::job_state!(MageState,
+    Tumble, 20,
+    WarpOnDamage, 21,
+    Thrust, 22,
+    UpperSwing, 23,
+    Swing, 24,
+    HandStrike, 25,
+    PokeThrow, 26,
+    RandomPierceStrike, 27,
+    ChasersExplosion, 28,
+    DragonSpear, 29,
+    CasillasSword, 30,
+    ChangeBellatrix, 31,
+    ReturnBellatrix, 32,
+    BellatrixUpper, 33,
+    BellatrixSwing, 34,
+    BlackMantle, 35,
+    TransformFlapper, 36,
+    BroomSpin, 37,
+    AntiGravityStarter, 39,
+    MegaDrill, 40,
+    FluoreColliderCast, 41,
+    FluoreCollider, 42,
+    HeatingFurnaceCast, 43,
+    HeatingFurnace, 44,
+    FusionCraft, 45
+);
 pub(super) const TABLE: ActionTable = ActionTable {
     jump: JumpFrames {
         start: 1,

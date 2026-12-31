@@ -77,8 +77,11 @@ impl PassiveObject {
         if self.accepts_dragon_turn(state, args) {
             return Some(Native(|o, _, args, _| o.dragon_turn(args[0] as u8)));
         }
-        if self.accepts_energy_burst(state, args) {
-            return Some(Native(|o, _, args, now| o.energy_burst(args.try_into()?, now)));
+        // 64EA63、64EAFC 只由飞行中的普通念气波发出带坐标的爆炸。
+        // 队友入口按物件认领后校验，防止空参数回落到通用站立。地图仍按原动作入口处理。
+        let burst = self.accepts_energy_burst(state, args);
+        if burst || from_peer && matches!(self.definition.class, Class::CNEnergyBall(_)) {
+            return select(burst, Native(|o, _, args, now| o.energy_burst(args.try_into()?, now)));
         }
         if self.rasa.is_some() && state == 2 {
             let valid = args.is_empty() || (matches!(args, [2 | 5 | 11]) && self.rasa_binding().is_some());

@@ -118,10 +118,7 @@ pub(super) fn set_skill_damage(
     Ok(())
 }
 
-/// 保持先做 32 位回绕乘法再有符号整除。职业在这一步之后追加倍率或累加固定值。
-pub(super) fn normalized_power(percent: i32, fixed: i32) -> Option<i32> {
-    fixed.wrapping_mul(100).checked_div(percent)
-}
+pub(super) use crate::skill::normalized_power;
 
 /// 77864D…778673 主动攻击与 15h 的定点对象共用整数换算，写入攻击实例时才转单精度。
 pub(super) fn skill_damage_parts(percent: i32, fixed: i32) -> Result<(i32, i32)> {

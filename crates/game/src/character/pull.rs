@@ -21,6 +21,11 @@ struct PullClock {
 #[derive(Default)]
 pub(crate) struct ContactPulls(BTreeMap<[u16;2],([i32;2],[i32;2],PullClock)>);
 impl ContactPulls {
+    /// 房间只在仍有接触受体时准备位移快照，末次交付后的移除由 advance 负责。
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// 5ABDA0 刷新同一受体时重置余数，不能让两个相同的附加对象重复移动。
     pub(crate) fn attach(&mut self,id:[u16;2],target:[i32;2],speed:[i32;2],now:i32) {
         self.0.insert(id,(target,speed,PullClock{last:now,fraction:[0.;2]}));

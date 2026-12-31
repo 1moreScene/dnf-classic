@@ -3,11 +3,17 @@ use super::*;
 
 impl PlayerCharacter {
     /// 停止当前房间的圣职者近战与抓取。换房时先解除持有，不能将已注销的对象身份交到下一房间。
-    pub(super) fn leave_priest_actions(&mut self) -> Result<()> {
+    fn leave_priest_actions(&mut self, leaving: bool) -> Result<()> {
         for exit in crate::jobs::priest::Actions::SCENE_EXITS {
             if exit(&mut self.priest_actions, &mut self.runtime) {
                 self.stand_on_room_exit()?;
             }
+        }
+        if leaving {
+            crate::jobs::priest::evil::leave(&mut self.effects);
+        }
+        if self.priest_actions.clear_punch(&self.runtime, &mut self.skill_environment) {
+            self.stand_on_room_exit()?;
         }
         Ok(())
     }
@@ -17,11 +23,7 @@ impl PlayerCharacter {
         self.priest_actions.leave_apparition(&mut self.runtime, &mut self.effects, true);
         self.leave_driver_scene(true)?;
         self.awakening_recipient = None;
-        self.leave_priest_actions()?;
-        crate::jobs::priest::evil::leave(&mut self.effects);
-        if self.priest_actions.clear_punch(&self.runtime, &mut self.skill_environment) {
-            self.stand_on_room_exit()?;
-        }
+        self.leave_priest_actions(true)?;
         self.objects.cancel_room_followers();
         self.gunner_actions.leave_scene(&mut self.runtime, &mut self.effects, &mut self.objects);
         if let Some(mage)=&mut self.mage {
@@ -63,10 +65,7 @@ impl PlayerCharacter {
         if self.priest_actions.clear_blessings(&self.runtime, &mut self.effects) {
             self.stand_on_room_exit()?;
         }
-        self.leave_priest_actions()?;
-        if self.priest_actions.clear_punch(&self.runtime, &mut self.skill_environment) {
-            self.stand_on_room_exit()?;
-        }
+        self.leave_priest_actions(false)?;
         if self.priest_actions.clear_exorcist(&self.runtime) {
             self.stand_on_room_exit()?;
         }

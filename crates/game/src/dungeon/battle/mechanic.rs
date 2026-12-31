@@ -312,19 +312,40 @@ pub(crate) fn doc_angle(yaw: i32, pitch: i32) -> f32 {
     crate::particle::screen_rotation([yaw as f32, pitch as f32])
 }
 
-impl Battle {
-    /// 944F0D 用直接来源和发射席重放 15h 的完整 PTL，不再执行自动寻敌和发射。
-    pub fn receive_viper(
+impl Monster {
+    /// 94500B 和 944F0D 已核实子弹，临时切换观察席只包住创建，不向本机发布队列回送。
+    pub(super) fn receive_machine_projectile(
         &mut self,
-        sender: u16,
+        shot: &Projectile,
         p: &PassiveObjectPacket<ParticleMovement>,
         now: i32,
-    ) -> Result<bool> {
-        let Some(seat) = self.roster.members.iter().position(|v| *v == Some(sender)) else {
-            return Ok(false);
-        };
-        if p.index != 22016
-            || sender == self.local_actor()
+    ) -> Result<&mut crate::passive_object::PassiveObject> {
+        let attack = self.attack_values();
+        let [yaw, pitch, _] = p.motion.rotation.map(i32::from);
+        let remote = std::mem::replace(&mut self.objects.remote, true);
+        let result = shot.fire_at_level(
+            &mut self.objects, now, p.motion.position, p.motion.right,
+            shot.lifetime().unwrap_or(-1), [yaw, pitch], p.parameter,
+        );
+        let handle = result.map(|o| o.id);
+        self.objects.remote = remote;
+        let id = handle?;
+        let o = self.objects.instances.iter_mut().find(|o| o.id == id)
+            .context("missing peer machine projectile")?;
+        o.receive_projectile(p.identity);
+        o.inherit_monster(&attack);
+        o.set_monster_creator(p.owner);
+        Ok(o)
+    }
+}
+
+impl Battle {
+    /// 944F0D 只查找本席以外的原发射者。不同机体的自爆状态和枪口条件由对应调用方判断。
+    pub(super) fn machine_shooter(
+        &mut self, sender: u16, p: &PassiveObjectPacket<ParticleMovement>,
+    ) -> Option<&mut Monster> {
+        let seat = self.roster.members.iter().position(|v| *v == Some(sender))?;
+        if sender == self.local_actor()
             || p.identity[0] != passive_network(seat as u8)
             || p.identity[1] == u16::MAX
             || self.has_object(p.identity)
@@ -332,15 +353,36 @@ impl Battle {
             || p.secondary != [u16::MAX, 0]
             || !p.data.is_empty()
         {
+            return None;
+        }
+        self.monsters.iter_mut().find(|m| {
+            m.identity() == p.owner && m.master() == Some(sender) && !m.acknowledged && m.hp > 0
+        })
+    }
+
+    /// 93CDB0 只覆盖对应 PTL 的平面角与俯仰角，逐项核对传入的运动参数。
+    pub(super) fn machine_projectile(
+        gun: &Projectile, p: &PassiveObjectPacket<ParticleMovement>,
+    ) -> Result<Option<Projectile>> {
+        let mut doc = gun.parameters().clone();
+        let [yaw, pitch, _] = p.motion.rotation.map(i32::from);
+        doc.rotation[..2].copy_from_slice(&[yaw, pitch]);
+        let shot = gun.with_parameters(doc);
+        let motion = shot.movement(p.motion.position, p.motion.right, shot.initial_yaw()?)?;
+        Ok((motion == p.motion).then_some(shot))
+    }
+
+    /// 944F0D 用直接来源和发射席重放 15h 的完整 PTL，不再执行自动寻敌和发射。
+    pub fn receive_viper(
+        &mut self,
+        sender: u16,
+        p: &PassiveObjectPacket<ParticleMovement>,
+        now: i32,
+    ) -> Result<bool> {
+        if p.index != 22016 {
             return Ok(false);
         }
-        let Some(m) = self.monsters.iter_mut().find(|m| {
-            m.identity() == p.owner
-                && m.master() == Some(sender)
-                && !m.acknowledged
-                && m.hp > 0
-                && !m.rx78_detonated()
-        }) else {
+        let Some(m) = self.machine_shooter(sender, p).filter(|m| !m.rx78_detonated()) else {
             return Ok(false);
         };
         let Some((v, Model::Viper { bullet, angles, .. })) = m.viper_shot() else {
@@ -364,12 +406,9 @@ impl Battle {
         else {
             return Ok(false);
         };
-        let mut doc = v.shot.parameters().clone();
-        doc.rotation[..2].copy_from_slice(&[yaw, pitch]);
-        let shot = v.shot.with_parameters(doc);
-        if shot.movement(p.motion.position, m.right, shot.initial_yaw()?)? != p.motion {
+        let Some(shot) = Self::machine_projectile(&v.shot, p)? else {
             return Ok(false);
-        }
+        };
         let mut flash = v.flash.CreateDrawOnlyObject(now, [px, py + 1, pz], m.right)?;
         SetfRotateAngle(&mut flash.animation, crate::global::math::ToRadian(elevation as f32));
         for (part, offset) in &mut m.attached {
@@ -377,30 +416,7 @@ impl Battle {
                 SetfRotateAngle(&mut part.clock, GetAnifRotateAngle(&flash.animation));
             }
         }
-        let attack = m.attack_values();
-        let remote = std::mem::replace(&mut m.objects.remote, true);
-        let result = shot
-            .fire_at_level(
-                &mut m.objects,
-                now,
-                p.motion.position,
-                m.right,
-                shot.lifetime().unwrap_or(-1),
-                [yaw, pitch],
-                bullet,
-            )
-            .map(|o| o.id);
-        m.objects.remote = remote;
-        let handle = result?;
-        let o = m
-            .objects
-            .instances
-            .iter_mut()
-            .find(|o| o.id == handle)
-            .context("missing peer Viper shot")?;
-        o.receive_projectile(p.identity);
-        o.inherit_monster(&attack);
-        o.set_monster_creator(p.owner);
+        let o = m.receive_machine_projectile(&shot, p, now)?;
         o.configure_viper(bullet, doc_angle(yaw, pitch), now)?;
         m.objects.effects.push(flash);
         m.native.sounds.push("G_MACHINEGUNA");
