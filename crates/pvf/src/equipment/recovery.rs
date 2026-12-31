@@ -36,9 +36,9 @@ pub struct ItemActiveStatus {
 
 /// 8D1040 按活动异常名称表查找，STK 使用不带方括号的名称。
 fn status_index(name: &str) -> Result<usize> {
-    crate::active_status::NAMES
+    crate::active_status::SHORT_NAMES
         .iter()
-        .position(|n| n.trim_matches(['[', ']']) == name)
+        .position(|&n| n == name)
         .context("未知异常名称")
 }
 

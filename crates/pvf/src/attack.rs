@@ -147,13 +147,10 @@ impl AttackDocument {
                     } else {
                         Some(r.integer()?)
                     };
-                    let count = match status.as_str() {
-                        "[blind]" | "[slow]" | "[haste]" => 2,
-                        "[stone]" | "[confuse]" | "[weakness]" | "[armor break]"
-                        | "[weapon break]" | "[poison]" | "[lightning]" | "[bleeding]" => 1,
-                        "[burn]" | "[bless]" | "[curse]" => 4,
-                        _ => 0,
-                    };
+                    let count = status
+                        .strip_prefix('[')
+                        .and_then(|name| name.strip_suffix(']'))
+                        .map_or(0, crate::active_status::parameter_count);
                     let mut parameters = Vec::with_capacity(count);
                     for _ in 0..count {
                         parameters.push(r.integer()?);

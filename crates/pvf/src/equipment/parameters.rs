@@ -23,22 +23,20 @@ impl ActiveStatusControl {
     pub(super) fn read(r: &mut Reader) -> Result<Self> {
         let name = r.string()?;
         let status = match name.as_str() {
-            "any" => 18,
-            "all" => 19,
-            _ => crate::active_status::NAMES[..18]
-                .iter()
-                .position(|s| s.trim_matches(['[', ']']) == name)
+            "any" => crate::active_status::ANY as usize,
+            "all" => crate::active_status::ALL as usize,
+            _ => crate::active_status::equipment_index(&name)
                 .context("unknown [active status control info] status")?,
         };
         let [probability, level, duration] = r.integers()?;
-        let power = match status {
-            2 | 6 | 7 | 11 => Some(r.integer()?),
-            9 => Some(r.integers::<3>()?[0]),
-            0 | 5 => {
+        let power = match name.as_str() {
+            "poison" | "lightning" | "stone" | "bleeding" => Some(r.integer()?),
+            "burn" => Some(r.integers::<3>()?[0]),
+            "slow" | "blind" => {
                 r.integers::<2>()?;
                 None
             }
-            4 | 10 | 17 => {
+            "curse" | "weapon break" | "armor break" => {
                 r.integer()?;
                 None
             }

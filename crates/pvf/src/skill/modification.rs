@@ -32,7 +32,7 @@ impl SkillModification {
     /// 89C230 顺序读取七项；冷却、MP 和施放时间消费但忽略脚本下标。
     pub(crate) fn read(r: &mut Reader) -> Result<Self> {
         let owner = r.string()?;
-        let job = JOBS.iter().position(|&name| name == owner).unwrap_or(6) as i32;
+        let job = JOBS.iter().position(|&name| name == owner).map_or(crate::job::COMMON, |n| n as i32);
         let skill = r.integer()?;
         let mode = match r.string()?.as_str() {
             "[pvp]" => 4,

@@ -279,13 +279,15 @@ impl Quest {
     /// 旧职业元组与目标表取并集。已转职角色回查本分支前置时使用转职前的身份。
     pub fn matches_character(&self, c: QuestCharacter) -> bool {
         let q = &self.definition;
+        // 旧职业元组和目标表共用不限转职、觉醒的标记。
+        const ANY: i32 = -1;
         let matches = |job: Option<u8>, grow: i32, awakening: i32| {
             job.is_none_or(|job| job == c.job)
-                && (grow == -1 || grow == i32::from(c.growth & 15))
-                && (awakening == -1 || awakening == i32::from((c.growth >> 4) & 7))
+                && (grow == ANY || grow == i32::from(c.growth & 15))
+                && (awakening == ANY || awakening == i32::from((c.growth >> 4) & 7))
         };
-        let legacy = (q.targets.is_empty() || q.job.is_some() || q.grow.is_some_and(|g| g != -1))
-            && matches(q.job, q.grow.unwrap_or(-1), q.awakening.unwrap_or(-1));
+        let legacy = (q.targets.is_empty() || q.job.is_some() || q.grow.is_some_and(|g| g != ANY))
+            && matches(q.job, q.grow.unwrap_or(ANY), q.awakening.unwrap_or(ANY));
         legacy || q.targets.iter().any(|t| matches(t.job, t.grow, t.awakening))
     }
     /// 对照转职任务的目标职业和实际奖励。CHR 里保留的成长列本身不能证明开放。

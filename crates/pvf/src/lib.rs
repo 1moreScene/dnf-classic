@@ -11,6 +11,7 @@ pub mod attack;
 pub mod channel;
 pub mod character;
 pub mod equipment;
+pub mod job;
 pub mod experience;
 pub mod monster;
 pub mod names;

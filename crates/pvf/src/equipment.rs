@@ -2,6 +2,7 @@
 mod upgrade;
 pub use upgrade::{AmplifyItem, Upgrade};
 mod creature;
+pub mod change_status;
 mod effects;
 mod expert;
 pub use expert::*;
@@ -70,14 +71,7 @@ pub const TYPES: [&str; 23] = [
     "[artifact blue]",
     "[artifact green]",
 ];
-pub const JOBS: [&str; 6] = [
-    "[swordman]",
-    "[fighter]",
-    "[gunner]",
-    "[mage]",
-    "[priest]",
-    "[at gunner]",
-];
+pub use crate::job::JOBS;
 
 /// 还原装备类型字符串在当前原生表中的下标。
 fn slot(name: &str) -> Result<u8> {
@@ -431,9 +425,9 @@ impl Ability {
                     // 其余未知职业以及单独出现的原拼写沿用 89C230 的通配回退。
                     if misspelled && let Some(previous) = self.skill_data_up[start..].last() {
                         let mut paired = row.clone();
-                        paired.job = 2; // JOBS[2] = [gunner]
+                        paired.job = crate::job::GUNNER;
                         if previous == &paired {
-                            row.job = 5; // JOBS[5] = [at gunner]
+                            row.job = crate::job::AT_GUNNER;
                         }
                     }
                     self.skill_data_up.push(row);

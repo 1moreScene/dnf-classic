@@ -106,7 +106,7 @@ impl CashShopRules {
                     );
                     for set in v.chunks_exact(10) {
                         let job = set[0].parse::<u8>()?;
-                        ensure!(job < 6, "invalid recommended job");
+                        ensure!(crate::job::playable(job), "invalid recommended job");
                         let mut items = [-1; 9];
                         for (slot, s) in items.iter_mut().zip(&set[1..]) {
                             let key = integer_value(s)?;

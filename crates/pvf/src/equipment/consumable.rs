@@ -1,5 +1,6 @@
 //! STK 的使用声明。恢复、战斗召唤、场地 NPC 和经验药共享角色等级及背包资格。
 use super::*;
+use super::change_status as stat;
 
 /// 483BE0、PvfScriptHelpers.IsTowerTemporaryItem 对整个编号区间生效，包含材料 6515。
 pub fn is_tower_temporary_item(id: u32) -> bool {
@@ -66,26 +67,26 @@ impl ItemStats {
     /// 47D120 返回 578F40 的分类。这里列出注册物品中 FD63D8 上限为一的能力。
     fn change_category(category: Option<i32>, kind: i32) -> i32 {
         category.unwrap_or(match kind {
-            0 => 82,
-            1 => 84,
-            2 => 85,
-            3 => 83,
-            4 => 87,
-            5 => 86,
-            8 => 112,
-            10 => 91,
-            11 => 90,
-            12 => 133,
-            13 => 134,
-            14 => 135,
-            15 => 137,
-            16 => 136,
-            20..=23 => kind + 120,
-            26 => 81,
-            27 => 144,
-            29 => 145,
-            30 => 146,
-            48 => 175,
+            stat::STRENGTH => 82,
+            stat::INTELLIGENCE => 84,
+            stat::SPIRIT => 85,
+            stat::VITALITY => 83,
+            stat::PHYSICAL_ATTACK => 87,
+            stat::PHYSICAL_DEFENSE => 86,
+            stat::JUMP_POWER => 112,
+            stat::ATTACK_SPEED => 91,
+            stat::MOVE_SPEED => 90,
+            stat::CAST_SPEED => 133,
+            stat::HP_MAX => 134,
+            stat::HP_REGEN => 135,
+            stat::PHYSICAL_CRITICAL => 137,
+            stat::MAGICAL_CRITICAL => 136,
+            stat::FIRE_RESISTANCE..=stat::LIGHT_RESISTANCE => kind + 120,
+            stat::ALL_ACTIVE_STATUS_RESISTANCE => 81,
+            stat::STUCK_RESISTANCE => 144,
+            stat::MP_REGEN => 145,
+            stat::EXTRA_SPEED_RATE => 146,
+            stat::MP_MAX => 175,
             _ => 0,
         })
     }
@@ -113,12 +114,15 @@ impl ItemStats {
             let value = r.integer()?;
             let name = r.string()?;
             let change = ChangeStatus::from_parts(&name, false, percent, value as f32);
-            if change.kind == 50 {
+            if change.kind == stat::INVALID {
                 // 8D0883 未命中的返回值为零。
                 let index = match name.as_str() {
-                    "freeze resistance" => 1,
-                    "curse resistance" => 4,
-                    "hold resistance" => 15,
+                    "freeze resistance" | "curse resistance" | "hold resistance" => {
+                        crate::character::STATUS_RESISTANCE_TAGS
+                            .iter()
+                            .position(|s| s.trim_matches(['[', ']']) == name)
+                            .context("missing CHR status resistance")?
+                    }
                     _ => 0,
                 };
                 stats.resistances.push((index, value));
@@ -434,12 +438,11 @@ impl Stackable {
                 });
                 c.stats = Some(ItemStats {
                     category: Some(79),
-                    changes: vec![ChangeStatus::from_parts(
-                        "dark resistance",
-                        false,
-                        false,
-                        10.,
-                    )],
+                    changes: vec![ChangeStatus {
+                        kind: stat::DARK_RESISTANCE,
+                        percent: false,
+                        value: 10.,
+                    }],
                     duration_ms,
                     ..Default::default()
                 });
@@ -447,7 +450,7 @@ impl Stackable {
             }
             // 59651C、5965D4、5967D7、596864 先构造能力，后两项还由 594380 恢复 HP。
             7099 | 7100 | 7158 | 7159 => {
-                let kind = i32::from(matches!(id, 7100 | 7158));
+                let kind = if matches!(id, 7100 | 7158) { stat::INTELLIGENCE } else { stat::STRENGTH };
                 self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
                     changes: vec![ChangeStatus {
                         kind,
@@ -463,7 +466,7 @@ impl Stackable {
                 self.use_wav = Some("USE_DEBUFF".into());
                 self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
                     changes: vec![ChangeStatus {
-                        kind: 33,
+                        kind: stat::STUCK,
                         percent: false,
                         value: -1000.,
                     }],
@@ -486,9 +489,9 @@ impl Stackable {
                         .collect()
                 };
                 self.consumable.get_or_insert_with(Default::default).stats = Some(ItemStats {
-                    changes: changes(&[15, 16]),
+                    changes: changes(&[stat::PHYSICAL_CRITICAL, stat::MAGICAL_CRITICAL]),
                     category: Some(0),
-                    alternative: (!cookie).then(|| (50, changes(&[0, 1, 3, 2]))),
+                    alternative: (!cookie).then(|| (50, changes(&[stat::STRENGTH, stat::INTELLIGENCE, stat::VITALITY, stat::SPIRIT]))),
                     duration_ms: if cookie { 20_000 } else { 30_000 },
                     ..Default::default()
                 });

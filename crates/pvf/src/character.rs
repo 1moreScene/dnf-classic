@@ -47,6 +47,9 @@ pub const ATTRIBUTE_TAGS: &[&str] = &[
     "[armor break resistance]",
 ];
 
+/// FECD38 起的 CHR 抗性列中含穿刺与回避，和 FECD90 的异常编号分开索引。
+pub const STATUS_RESISTANCE_TAGS: &[&str] = ATTRIBUTE_TAGS.split_at(19).1;
+
 /// 单独存储的公共动作声明；不把 EXE 对象字段偏移编造成动作编号。
 pub const SINGLE_MOTION_TAGS: &[&str] = &[
     "[waiting motion]",
