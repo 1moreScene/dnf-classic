@@ -1,0 +1,884 @@
+{
+  "exe": "93280600129a94780ed5b186aa5133d355c7148924ca1e48927096dc1fa69e3a",
+  "operations": {
+    "Start": "0xbc3bf0",
+    "Reset": "0xbc3c70",
+    "SetEnable": "0xbc3cb0",
+    "Suspend": "0xbc3dc0",
+    "resume": "0xbc3e40",
+    "IsEnable": "0xbc3b60",
+    "IsStart": "0xbc3b70",
+    "IsSuspend": "0xbc3b80",
+    "IsTime": "0x4467f0",
+    "Get": "0xbc3b90"
+  },
+  "series": [
+    [
+      {
+        "now": 0,
+        "operation": "Start",
+        "args": [
+          5,
+          1
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 0,
+        "operation": "SetEnable",
+        "args": [
+          1
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 2,
+        "operation": "Start",
+        "args": [
+          15,
+          -3
+        ],
+        "elapsed": -3,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 3,
+        "operation": "Start",
+        "args": [
+          8,
+          23
+        ],
+        "elapsed": -2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 4,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 7,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 10,
+        "operation": "resume",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 13,
+        "operation": "resume",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 25,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 14,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 26,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 15,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 27,
+        "operation": "SetEnable",
+        "args": [
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 30,
+        "operation": "SetEnable",
+        "args": [
+          1
+        ],
+        "elapsed": 19,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 32,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 34,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 36,
+        "operation": "Start",
+        "args": [
+          6,
+          2
+        ],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 40,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 42,
+        "operation": "resume",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 46,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 6,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 49,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 52,
+        "operation": "Start",
+        "args": [
+          0,
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 53,
+        "operation": "SetEnable",
+        "args": [
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 56,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      }
+    ],
+    [
+      {
+        "now": 2147483640,
+        "operation": "Start",
+        "args": [
+          5,
+          1
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 2147483640,
+        "operation": "SetEnable",
+        "args": [
+          1
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": 2147483642,
+        "operation": "Start",
+        "args": [
+          15,
+          -3
+        ],
+        "elapsed": -3,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 2147483643,
+        "operation": "Start",
+        "args": [
+          8,
+          23
+        ],
+        "elapsed": -2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 2147483644,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": 2147483647,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483646,
+        "operation": "resume",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483643,
+        "operation": "resume",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483631,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 14,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483630,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 15,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -2147483629,
+        "operation": "SetEnable",
+        "args": [
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483626,
+        "operation": "SetEnable",
+        "args": [
+          1
+        ],
+        "elapsed": 19,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -2147483624,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483622,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483620,
+        "operation": "Start",
+        "args": [
+          6,
+          2
+        ],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483616,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483614,
+        "operation": "resume",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483610,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 6,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -2147483607,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -2147483604,
+        "operation": "Start",
+        "args": [
+          0,
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -2147483603,
+        "operation": "SetEnable",
+        "args": [
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -2147483600,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      }
+    ],
+    [
+      {
+        "now": -1000,
+        "operation": "Start",
+        "args": [
+          5,
+          1
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -1000,
+        "operation": "SetEnable",
+        "args": [
+          1
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -998,
+        "operation": "Start",
+        "args": [
+          15,
+          -3
+        ],
+        "elapsed": -3,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -997,
+        "operation": "Start",
+        "args": [
+          8,
+          23
+        ],
+        "elapsed": -2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -996,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -993,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -990,
+        "operation": "resume",
+        "args": [],
+        "elapsed": -1,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -987,
+        "operation": "resume",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -975,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 14,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -974,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 15,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -973,
+        "operation": "SetEnable",
+        "args": [
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -970,
+        "operation": "SetEnable",
+        "args": [
+          1
+        ],
+        "elapsed": 19,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -968,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -966,
+        "operation": "Suspend",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -964,
+        "operation": "Start",
+        "args": [
+          6,
+          2
+        ],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -960,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": true,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -958,
+        "operation": "resume",
+        "args": [],
+        "elapsed": 2,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -954,
+        "operation": "sample",
+        "args": [],
+        "elapsed": 6,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -951,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": false
+        }
+      },
+      {
+        "now": -948,
+        "operation": "Start",
+        "args": [
+          0,
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": true,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -947,
+        "operation": "SetEnable",
+        "args": [
+          0
+        ],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": true,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      },
+      {
+        "now": -944,
+        "operation": "Reset",
+        "args": [],
+        "elapsed": 0,
+        "flags": {
+          "IsEnable": false,
+          "IsStart": false,
+          "IsSuspend": false,
+          "IsTime": true
+        }
+      }
+    ]
+  ]
+}

@@ -2,6 +2,8 @@
 
 以本地 Citris 60 客户端为基准，使用 Rust 逐步还原 DNF60，目标为跨平台运行。
 
+技能与对象重构参阅 [0627 API 与 Citris-60 Rust 公共能力对照](docs/skill-architecture/README.md)、[类与角色分派索引](docs/skill-architecture/classes.md)和[离线检索页](docs/skill-architecture/index.html)。API 命名参考 0627，只去掉 Squirrel 注册使用的 `sq_` 前缀。
+
 目前已建立资源版本清单、Rust workspace、PVF 原格式读写、二进制 ANI 与完整 UI 记录解析、标签清单、NPK / IMG 读取器，以及 UI 窗口、离屏渲染、公共文字样式和[音效与背景音乐](docs/resources/audio.md)。运行时代码使用 Rust，Python 用于素材打包、静态证据和自动化验证。游戏 ANI 碰撞和角色受击已接入独立本地验证，范围见下文。完整游戏运行及其他脚本语义仍在开发。
 
 ## 许可证

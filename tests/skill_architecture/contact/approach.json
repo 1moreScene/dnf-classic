@@ -1,0 +1,10 @@
+{
+  "c4": [
+    {"start": 240, "distance": 65, "followup": [[1200, 2200]]},
+    {"start": 4600, "distance": 65, "followup": [[1200, 2200]]}
+  ],
+  "upper_punch": [
+    {"start": 240, "distance": 65, "followup": []},
+    {"start": 4200, "distance": 175, "followup": []}
+  ]
+}
