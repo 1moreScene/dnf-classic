@@ -11,7 +11,7 @@ use anyhow::{Context, Result};
 use dnf_game::skill::{
     SkillDataTables,
     learning::{
-        guild_price, has_prereqs, load, prepare_with_allowance, price, steal_limit, student_level,
+        guild_price, has_prereqs, load_batch, prepare_with_allowance, price, steal_limit, student_level,
         teacher_limit,
     },
 };
@@ -73,7 +73,7 @@ fn preview(
     gold: u32,
     allowance: u8,
 ) -> Result<Learned, (i32, u32)> {
-    if !(200..=211).contains(&id) {
+    if !dnf_protocol::skill::is_guild_skill(id) {
         return prepare_with_allowance(table, id, actor, info, allowance).map_err(|code| (code, 0));
     }
     let g = guild.ok_or((1250, 0))?;
@@ -196,11 +196,12 @@ impl GameUi {
         self.close_npc()?;
         self.close_storage()?;
         let mut rows = vec![];
+        let mut load = load_batch(&assets.pvf, job);
         for id in ids {
             if rows.iter().any(|(k, _, _)| *k == id) {
                 continue;
             }
-            let Ok(table) = load(&assets.pvf, job, id) else {
+            let Ok(table) = load(id) else {
                 continue;
             };
             let Some(name) = table.description.name.as_ref() else {
@@ -386,7 +387,7 @@ impl GameUi {
             .learning
             .rows
             .iter()
-            .all(|r| (200..=211).contains(&r.0));
+            .all(|r| dnf_protocol::skill::is_guild_skill(r.0));
         let title = assets
             .strings
             .getStr(if guild { 21570 } else { 21062 })?

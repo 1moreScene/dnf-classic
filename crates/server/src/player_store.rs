@@ -430,7 +430,7 @@ impl Store {
             if repair_pages {
                 for [slot, id, _] in &mut info.skills {
                     let Some(page) = slots::panel_page(*slot) else { continue };
-                    if *id >= 200 { continue; }
+                    if *id >= dnf_protocol::skill::GUILD_SKILL_FIRST { continue; }
                     let data = load(*id)?;
                     if data.skill_type != SkillType::Active || slots::panel_class(*id, &data) == page {
                         continue;
@@ -455,8 +455,8 @@ impl Store {
             }
         }
         for [id,n] in crate::guild::skills(tx,stored.id)? {
-            anyhow::ensure!((200..=211).contains(&id),"invalid guild skill");
-            info.skills.push([204+(id-200),id,n]);
+            let slot = dnf_protocol::skill::guild_skill_slot(id).context("invalid guild skill")?;
+            info.skills.push([slot, id, n]);
         }
         info.validate()?;
         info.skills.sort_by_key(|row| row[0]);

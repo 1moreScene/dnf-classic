@@ -5,6 +5,12 @@ pub(crate) fn normalized_power(percent: i32, fixed: i32) -> Option<i32> {
     fixed.wrapping_mul(100).checked_div(percent)
 }
 
+/// 职业技能表从一开始，动作容器使用零表示没有选中技能。
+pub(crate) const NO_SKILL: i32 = 0;
+
+/// +22B4 尚无当前攻击技能，普通攻击和重新进入状态使用同一个空值。
+pub(crate) const NO_ATTACK_SKILL: i32 = -1;
+
 pub mod commands;
 mod declarations;
 mod documents;
@@ -65,7 +71,13 @@ impl SkillSource<'_> {
 
     /// 72D990、72DA60 均由 FE81F8 取精通，只有已学习的 0 类技能能应用伤害加成。
     fn mastery_damage_rate(&mut self, group: usize, skill: i32) -> Option<i32> {
-        let passive = [61, 62, 63, 64].get(group)?;
+        use crate::jobs::constants::mage;
+        let passive = [
+            mage::FIRE_MASTERY,
+            mage::WATER_MASTERY,
+            mage::DARK_MASTERY,
+            mage::LIGHT_MASTERY,
+        ].get(group)?;
         GetSkill(self.skills, skill).filter(|s| s.level > 0 && s.isSkillClassType(CNRDSkill::ELEMENTAL_SKILL_CLASS))?;
         let mastery = GetSkill(self.skills, *passive).filter(|s| s.level > 0)?;
         Some(GetLevelData(mastery, 1, mastery.level, Some(self.modifier)))
@@ -92,6 +104,8 @@ impl SkillModifierChain {
         source: SkillDataSource,
         skill: i32,
     ) -> i32 {
+        /// 89C293 遍历 FEB5BC 未命中时保存职业表长度，562220 允许该记录匹配任一职业。
+        const UNMATCHED_JOB: i32 = dnf_pvf::equipment::JOBS.len() as i32;
         for rule in records {
             let mode_matches = rule.mode == 14
                 || rule.mode == self.mode
@@ -99,7 +113,7 @@ impl SkillModifierChain {
             if rule.source != source
                 || rule.skill != skill
                 || rule.index != index
-                || (rule.job != 6 && rule.job != self.job)
+                || (rule.job != UNMATCHED_JOB && rule.job != self.job)
                 || !mode_matches
             {
                 continue;
@@ -233,7 +247,7 @@ fn enabled_flag() -> i32 {
 impl SkillDataTables {
     /// 按 91D720/563D60 装入公共数值表；job 为原六职业或公共技能编号 6，mode 独立传入。
     pub fn from_document(document: &SkillDocument, job: usize, mode: usize) -> Result<Self> {
-        ensure!(job <= 6, "skill job outside native table");
+        ensure!(job <= SkillLevelAdjustment::COMMON_JOB as usize, "skill job outside native table");
         let mut maximum = 0;
         let mut mp_range = [0.0_f32; 2];
         let mut maintain = [0.0_f32; 2];
@@ -376,7 +390,7 @@ impl SkillDataTables {
                 ("[maximum level]", SkillValue::Integers(values)) => maximum = values[0],
                 ("[consume mp]", SkillValue::Floats(values)) => {
                     mp_range.copy_from_slice(values);
-                    if job == 6 {
+                    if job == SkillLevelAdjustment::COMMON_JOB as usize {
                         // 原 91D720 的 consume MP 分支对公共技能用 D2B214 的单精度 0.9 修正，并非按模式判断。
                         mp_range =
                             mp_range.map(|value| (f64::from(value) * f64::from(0.9_f32)) as f32);
@@ -543,6 +557,38 @@ pub struct CoolTimeRequest {
     /// None 或 -1 对应原 -1：由公共冷却数值消费者计算；其它值保留原位模式。
     pub duration_override_ms: Option<i32>,
     pub now_ms: i32,
+}
+
+impl CoolTimeRequest {
+    /// 5635D0 普通冷却沿用技能表时长。等级为 -1 时仍在查询时解析当前等级。
+    pub(crate) fn standard(level: i32, now_ms: i32) -> Self {
+        Self { level, multiplier: 1., duration_override_ms: None, now_ms }
+    }
+}
+
+/// 566160 的所有者倍率按技能编号保存，预览沿用同一角色的数据，不携带战斗时钟和指令优惠。
+#[derive(Default, Debug)]
+pub struct SkillMpRates(Vec<(i32, f32)>);
+
+impl SkillMpRates {
+    /// 仅保留存在修正的项。HUD 数值未变时不分配，也不使当前说明失效。
+    pub fn sync(&mut self, skills: &SkillCollection) -> bool {
+        let rates = skills.skills.iter().filter_map(|(&id, s)| {
+            (s.mp_cost_rate != 1.).then_some((id, s.mp_cost_rate))
+        });
+        if rates.clone().eq(self.0.iter().copied()) {
+            return false;
+        }
+        self.0.clear();
+        self.0.extend(rates);
+        true
+    }
+
+    /// 9D995F 和 9D999B 均以当前预览技能号查所有者，切换类别只更换技能表。
+    pub fn apply(&self, skill: &mut CNRDSkill) {
+        skill.mp_cost_rate = self.0.binary_search_by_key(&skill.index, |&(id, _)| id)
+            .map_or(1., |i| self.0[i].1);
+    }
 }
 
 /// 公共技能对象集合；职业代码不分别保存 MP、时钟或关联冷却副本。

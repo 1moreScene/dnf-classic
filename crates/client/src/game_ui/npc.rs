@@ -333,7 +333,7 @@ impl Menu {
             })
             .flat_map(|(_, ids)| ids.iter())
             .filter_map(|v| u8::try_from(*v).ok())
-            .filter(|v| *v < 200 || (200..=211).contains(v))
+            .filter(|v| *v <= dnf_protocol::skill::GUILD_SKILL_LAST)
             .collect::<Vec<_>>();
         let product = npc.role("[product item]");
         let convert = npc.role("[convert avatar]").is_some();

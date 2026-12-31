@@ -11,12 +11,12 @@ pub const SHORTCUT_KEYS: [i32; 12] = [55, 73, 58, 60, 61, 62, 71, 77, 59, 72, 74
 
 /// 98BC20 的普通页从下排快捷格之后开始，204 起为公会保留格。
 const PANEL_FIRST: u8 = (QUICK_SLOTS.len() / 2) as u8;
-const PANEL_END: u8 = 204;
+use dnf_protocol::skill::GUILD_SLOT_FIRST as PANEL_END;
 const PAGE_SIZE: u8 = 42;
 
 /// 技能页与 ParseInitialSkills 的分类缺省值共用。
 pub fn panel_class(id: u8, data: &SkillDataTables) -> u8 {
-    data.skill_class.unwrap_or(if id >= 170 { 4 } else { 0 })
+    data.skill_class.unwrap_or(if i32::from(id) >= crate::jobs::constants::common::CANCEL_BACK_STEP { 4 } else { 0 })
 }
 
 /// 98BC20 用每页 42 格定位普通面板，排除两排快捷键和公会保留格。
@@ -94,7 +94,7 @@ pub fn can_move_skill<T: Borrow<SkillDataTables>>(
             return false;
         };
         let data = table.borrow();
-        if id >= 200 {
+        if id >= dnf_protocol::skill::GUILD_SKILL_FIRST {
             return false;
         }
         if QUICK_SLOTS.contains(&slot) {

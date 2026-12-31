@@ -92,7 +92,7 @@ impl GameUi {
             let slot = u8::try_from(6 + 42 * self.skill_page + i)?;
             let px = x + 16 + (i % 6) as i32 * 33;
             let py = y + 45 + (i / 6) as i32 * 30;
-            let (path, index) = if slot >= 204 {
+            let (path, index) = if slot >= dnf_protocol::skill::GUILD_SLOT_FIRST {
                 ("interface/skillshop.img", 5)
             } else {
                 (layout::COMMON, 57)

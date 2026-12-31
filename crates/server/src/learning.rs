@@ -9,7 +9,7 @@ impl Session {
         let denied = vec![0, 0x15];
         let mut r = Reader::new(body);
         let Ok(skill) = r.u8() else { return Ok(denied) };
-        if r.padding().is_err() || skill >= 200 {
+        if r.padding().is_err() || skill >= dnf_protocol::skill::GUILD_SKILL_FIRST {
             return Ok(denied);
         }
         let (Some(id), Some(stored), Some(data)) =

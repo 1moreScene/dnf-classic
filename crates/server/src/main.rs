@@ -419,7 +419,7 @@ impl Store {
     fn create(&mut self, account: i64, job: u8, name: &str) -> Result<Vec<u8>> {
         // Citris60-Server 的 CharacterStore.Records.cs 在建角时一次性写入 InitialCharacterWinPoints。
         const INITIAL_CHARACTER_WIN_POINTS: u32 = 10_000;
-        if job > 5 || wire::name_bytes(name).is_err() || self.names.check(name).is_err() {
+        if !dnf_pvf::job::playable(job) || wire::name_bytes(name).is_err() || self.names.check(name).is_err() {
             return Ok(vec![0, 2]);
         }
         self.load_character_document(job)?;
@@ -1146,7 +1146,7 @@ impl Session {
             wire::skill::LETHE_RESET_SKILL => {
                 reply = Some(self.reset_by_lethe(&mut store, &frame.body, &mut before_reply)?);
             }
-            wire::skill::BUY_SKILL if matches!(frame.body.first(),Some(200..=211)) => {
+            wire::skill::BUY_SKILL if frame.body.first().copied().is_some_and(wire::skill::is_guild_skill) => {
                 (store,reply)=self.guild_event(shared,store,&frame,&mut before_reply,|s,worker|s.guild_command(worker,&frame,&mut selected_frames))?;
             }
             wire::skill::BUY_SKILL => {
@@ -1786,7 +1786,9 @@ fn run() -> Result<()> {
     let mut store = Store::open(&database, &resources)?;
     if store.database.pool().is_some(){
         // 与角色创建的职业范围相同，避免独立选角连接各自重读 CHR。
-        for job in 0..=5{store.load_character_document(job)?;}
+        for job in 0..dnf_pvf::job::JOBS.len() {
+            store.load_character_document(job.try_into()?)?;
+        }
     }
     if dev_seed_items {
         store.dev_seed = Some(Arc::new(dev_seed::DevSeed::load(&store.equipment)?));

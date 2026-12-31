@@ -150,7 +150,7 @@ impl CNRDSkill {
     ) -> Result<SkillCommandBindings> {
         self.setCommandEnable(false, checker)?;
         for &handle in &self.command_bindings.commands {
-            checker.commands[handle].state = 0;
+            checker.commands[handle].reset_match();
         }
         self.command_advantage = false;
         Ok(std::mem::take(&mut self.command_bindings))

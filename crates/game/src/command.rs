@@ -37,13 +37,24 @@ pub struct KeyCommand {
     pub enabled: bool,
 }
 impl KeyCommand {
+    // 0xB46990 的按键状态仍按原字节供探针读写，禁用时的锁存不占用指令优先级。
+    const IDLE: u8 = 0;
+    const MATCHED: u8 = 1;
+    const LATCHED: u8 = 2;
+    const DISABLED_LATCH: u8 = 3;
+
+    /// 失学、变身或更高优先级指令占用时，只清除本条指令的匹配状态。
+    pub(crate) fn reset_match(&mut self) {
+        self.state = Self::IDLE;
+    }
+
     /// 原 0x566910：清空指令，缺省为 DOWN_ONCE、状态零且允许匹配。
     pub fn new() -> Self {
         Self {
             units: Vec::new(),
             required_held_keys: Vec::new(),
             trigger: KeyTrigger::DownOnce,
-            state: 0,
+            state: Self::IDLE,
             enabled: true,
         }
     }
@@ -122,19 +133,19 @@ impl KeyCommand {
     }
     /// 原 0xB472E0 查询只接受状态 1；状态 2 是按住后的锁存，不能作为第二次触发。
     pub fn matched(&self) -> bool {
-        GetKeyxEnable(self) && self.state == 1
+        GetKeyxEnable(self) && self.state == Self::MATCHED
     }
     /// 原 0xB46990：使用公共历史匹配整条指令，包含按住、松开、一次触发与锁存生命周期。
     pub fn evaluate(&mut self, history: &[STKeyHistoryUnit], now_ms: i32) {
-        if !GetKeyxEnable(self) && self.state == 0 {
+        if !GetKeyxEnable(self) && self.state == Self::IDLE {
             return;
         }
         let Some(last_unit) = self.units.last() else {
-            self.state = 0;
+            self.reset_match();
             return;
         };
         let Some(last_history) = history.last() else {
-            self.state = 0;
+            self.reset_match();
             return;
         };
         let down = |key| {
@@ -145,40 +156,40 @@ impl KeyCommand {
                 .is_some_and(|v| v.down)
         };
         let last_keys_held = || last_unit.keys.iter().all(|key| down(*key));
-        if self.state == 1 {
+        if self.state == Self::MATCHED {
             match self.trigger {
                 KeyTrigger::Down => {
                     if !last_keys_held() {
-                        self.state = 0;
+                        self.reset_match();
                     }
                     return;
                 }
                 KeyTrigger::DownOnce => {
                     self.state = if last_keys_held() {
-                        if GetKeyxEnable(self) { 2 } else { 3 }
+                        if GetKeyxEnable(self) { Self::LATCHED } else { Self::DISABLED_LATCH }
                     } else {
-                        0
+                        Self::IDLE
                     };
                     return;
                 }
                 KeyTrigger::Up => {
                     if last_history.down {
-                        self.state = 0;
+                        self.reset_match();
                     }
                     return;
                 }
                 KeyTrigger::UpOnce => {
-                    self.state = 0;
+                    self.reset_match();
                     return;
                 }
             }
         }
-        if self.state == 2 || self.state == 3 {
+        if matches!(self.state, Self::LATCHED | Self::DISABLED_LATCH) {
             if !GetKeyxEnable(self) {
-                self.state = 3;
+                self.state = Self::DISABLED_LATCH;
             }
             if self.trigger == KeyTrigger::DownOnce && !last_keys_held() {
-                self.state = 0;
+                self.reset_match();
             }
             return;
         }
@@ -231,7 +242,7 @@ impl KeyCommand {
             end -= count;
             next_pressed_at = last_pressed_at;
         }
-        self.state = 1;
+        self.state = Self::MATCHED;
     }
     /// 原 0xB46D90：较长序列优先；同一序列再比较按住时长、间隔和额外按住条件。
     fn precedes(&self, other: &Self) -> bool {
@@ -365,10 +376,10 @@ impl CNCommandChecker {
         for handle in &self.order {
             let command = &mut self.commands[*handle];
             if claimed {
-                command.state = 0;
+                command.reset_match();
             } else {
                 command.evaluate(&self.history, now_ms);
-                claimed = command.state == 1 || command.state == 2;
+                claimed = matches!(command.state, KeyCommand::MATCHED | KeyCommand::LATCHED);
             }
         }
         Ok(())
@@ -408,7 +419,7 @@ impl CNCommandChecker {
         self.attack_presses = 0;
         self.last_update_ms = None;
         for command in &mut self.commands {
-            command.state = 0;
+            command.reset_match();
         }
     }
 }

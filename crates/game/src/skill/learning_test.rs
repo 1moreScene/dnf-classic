@@ -10,6 +10,11 @@ fn skill_documents_for_job_and_preview() -> Result<()> {
     let first = std::ptr::from_ref(docs.get(5)?);
     assert_eq!(&dnf_pvf::skill::SkillDocument::parse(&raw)?, docs.get(5)?);
     assert_eq!(first, std::ptr::from_ref(docs.get(5)?));
+    let mut batch = load_batch(&pvf, 0);
+    assert_eq!(batch(5)?, SkillDataTables::from_document(docs.get(5)?, 0, 0)?);
+    assert!(batch(u8::MAX).is_err());
+    assert_eq!(batch(1)?, load_for_mode(&pvf, 0, 1, 0)?);
+    assert_eq!(batch(5)?, load(&pvf, 0, 5)?);
     let guard = docs.get(1)?;
     assert_ne!(guard, &dnf_pvf::skill::SkillDocument::parse(&raw)?);
     Ok(())

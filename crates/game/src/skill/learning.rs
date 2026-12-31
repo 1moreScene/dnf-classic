@@ -1,6 +1,7 @@
 //! 562000 与 CharacterGrowthAndSkillRules 的单树普通学习规则。
+use crate::jobs::constants::common;
 use super::{SkillDataTables, slots::allocate_slot};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use dnf_protocol::{
     Character,
     skill::{Learned, SKILL_SLOT_COUNT, SkillInfo},
@@ -10,14 +11,35 @@ use super::SkillDocuments;
 
 /// 只读取当前职业的技能注册表，公会技能由独立机制使用。
 pub fn load(pvf: &Archive, job: u8, id: u8) -> Result<SkillDataTables> {
-    load_for_mode(pvf, job, id, 0)
+    load_batch(pvf, job)(id)
+}
+
+/// 5658E0 以非玩家来源读取指定职业的原始技能，实例编号和加载的 SKL 必须一致。
+pub(crate) fn load_skill(pvf: &Archive, job: i32, id: i32) -> Result<super::CNRDSkill> {
+    let data = load(pvf, job.try_into()?, id.try_into()?)?;
+    Ok(super::CNRDSkill::new(id, data))
+}
+
+/// 同一次学习或授予只查询一次职业表。全部是旧技能时不访问归档，单项失败仍由调用方决定是否继续。
+pub fn load_batch(pvf: &Archive, job: u8) -> impl FnMut(u8) -> Result<SkillDataTables> + '_ {
+    batch_for_mode(pvf, job, 0)
+}
+
+/// 缓存限定在当前归档、职业和模式，失败的技能不妨碍读取同表其余项。
+fn batch_for_mode(pvf: &Archive, job: u8, mode: usize) -> impl FnMut(u8) -> Result<SkillDataTables> + '_ {
+    let mut cached = None;
+    move |id| {
+        let docs = match &mut cached {
+            Some(docs) => docs,
+            None => cached.insert(SkillDocuments::for_job(pvf, job.into())?.context("unknown job")?),
+        };
+        SkillDataTables::from_document(docs.get(i32::from(id))?, usize::from(job), mode)
+    }
 }
 
 /// 通过装备等非学习来源读取时，同样按场景选择 SKL 的模式表。
 pub(crate) fn load_for_mode(pvf: &Archive, job: u8, id: u8, mode: usize) -> Result<SkillDataTables> {
-    let list = SkillDocuments::list_path(pvf, job)?;
-    let mut documents = SkillDocuments::new(pvf, &list);
-    SkillDataTables::from_document(documents.get(i32::from(id))?, usize::from(job), mode)
+    batch_for_mode(pvf, job, mode)(id)
 }
 
 /// 98B55D..98B794 按适用转职选择上限。普通转职不匹配时才查觉醒表。
@@ -110,7 +132,10 @@ pub fn maximum(data: &SkillDataTables, id: u8, actor: &Character) -> Result<i32,
     let l = &data.learning;
     let grow = usize::from(actor.grow_type());
     let awakening = usize::from(actor.awakening_type());
-    if matches!(id, 191..=194 | 200..) || grow >= 5 || awakening > 2 || data.skill_class.is_none() {
+    if matches!(i32::from(id), common::ENCHANT | common::DOLL_MAKING | common::ALCHEMY | common::OPEN_DISJOINT_SHOP)
+        || id >= dnf_protocol::skill::GUILD_SKILL_FIRST
+        || grow >= 5 || awakening > 2 || data.skill_class.is_none()
+    {
         return Err(1250);
     }
     let mut max = l.growtype_maximum_level.ok_or(1250)?[grow];
@@ -148,7 +173,7 @@ pub fn prepare_with_allowance(
         || i64::from(
             actor
                 .level
-                .saturating_add(if id < 200 { allowance } else { 0 }),
+                .saturating_add(if id < dnf_protocol::skill::GUILD_SKILL_FIRST { allowance } else { 0 }),
         ) < student_level(data, actor.growth, level).ok_or(1250)?
     {
         return Err(1250);

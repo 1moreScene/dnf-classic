@@ -1,5 +1,6 @@
 //! 仅供开发阶段的建角种子。编号来自仓库固定 Script.pvf，组合和发放策略只用于本项目测试。
 //! 仅在 --dev-seed-items 启用时构造，不改变职业出生数据、默认穿戴或既有角色。
+use dnf_game::jobs::constants::{fighter, gunner, mage, priest, swordman};
 use anyhow::{Context, Result, ensure};
 use dnf_protocol::inventory::Item;
 use dnf_pvf::equipment::{Catalog, JOBS};
@@ -27,7 +28,7 @@ const SAMPLES: [Samples; JOBS.len()] = [
         rare: [39028, 39476, 39804, 40681, 41081, 41860, 40220, 41420],
         master: 40730,
         skill_jewel: 2054,
-        skill_coat: (40601, 46),
+        skill_coat: (40601, swordman::UPPER_SLASH),
     },
     Samples {
         singles: [43000, 46200, 43067, 46600],
@@ -35,7 +36,7 @@ const SAMPLES: [Samples; JOBS.len()] = [
         rare: [43022, 43476, 43820, 44686, 45086, 45868, 44218, 45420],
         master: 44735,
         skill_jewel: 2054,
-        skill_coat: (44601, 46),
+        skill_coat: (44601, fighter::SINGLE_KICK),
     },
     Samples {
         singles: [47000, 50200, 47073, 50600],
@@ -43,7 +44,7 @@ const SAMPLES: [Samples; JOBS.len()] = [
         rare: [47028, 47476, 47820, 48610, 49015, 49864, 48220, 49420],
         master: 48730,
         skill_jewel: 2540037,
-        skill_coat: (48601, 47),
+        skill_coat: (48601, gunner::LIFT_SHOT),
     },
     Samples {
         singles: [51000, 54200, 51060, 54600],
@@ -51,7 +52,7 @@ const SAMPLES: [Samples; JOBS.len()] = [
         rare: [51016, 51436, 51810, 52637, 53037, 53836, 52216, 53416],
         master: 52686,
         skill_jewel: 2540050,
-        skill_coat: (52601, 12),
+        skill_coat: (52601, mage::UPPER_SWING),
     },
     Samples {
         singles: [55000, 58200, 55026, 58600],
@@ -59,7 +60,7 @@ const SAMPLES: [Samples; JOBS.len()] = [
         rare: [55024, 55425, 55818, 56625, 57025, 57825, 56224, 57424],
         master: 56662,
         skill_jewel: 2540069,
-        skill_coat: (56601, 1),
+        skill_coat: (56601, priest::ANTIAIR_UPPER),
     },
     Samples {
         singles: [1600001, 1680000, 1600039, 1690000],
@@ -71,7 +72,7 @@ const SAMPLES: [Samples; JOBS.len()] = [
         ],
         master: 1640025,
         skill_jewel: 2540038,
-        skill_coat: (1640001, 47),
+        skill_coat: (1640001, gunner::LIFT_SHOT),
     },
 ];
 

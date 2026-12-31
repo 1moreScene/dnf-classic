@@ -1,4 +1,5 @@
 //! ServerSession.Guild、CharacterStore.Guild 与 SocialAndGuildRules 的登记、升级和公会技能。
+use dnf_game::jobs::constants::common::EXPERIENCE_UP;
 use crate::{Session, Store};
 use anyhow::{Context, Result};
 use dnf_protocol::{Frame, Reader, guild::*, inventory::Item};
@@ -42,7 +43,7 @@ impl ExperienceRates {
         let lists = dnf_pvf::appearance::numbered_paths(&pvf.read("skill/skilllist.lst")?)?;
         let mut table = Vec::new();
         for job in 0..lists.len() {
-            let data = dnf_game::skill::learning::load(pvf, job.try_into()?, 201)?;
+            let data = dnf_game::skill::learning::load(pvf, job.try_into()?, EXPERIENCE_UP as u8)?;
             let [column] = data.level_info.as_slice() else {
                 anyhow::bail!("invalid guild experience columns")
             };
@@ -57,7 +58,7 @@ impl ExperienceRates {
     }
     /// 两个经验入口在入账事务读取当前成员级别和技能。组队分项和通关各项奖励不再乘一次。
     pub(super) fn bonus(&self, db: &Connection, id: i64, job: u8, base: u32) -> Result<u32> {
-        let level=db.prepare_cached("SELECT skill_level FROM guild_members JOIN guild_skills USING(guild_id) WHERE character_id=?1 AND grade<>0 AND skill_id=201")?.query_row([id],|r|r.get::<_,usize>(0)).optional()?;
+        let level=db.prepare_cached("SELECT skill_level FROM guild_members JOIN guild_skills USING(guild_id) WHERE character_id=?1 AND grade<>0 AND skill_id=?2")?.query_row(params![id, EXPERIENCE_UP],|r|r.get::<_,usize>(0)).optional()?;
         let Some(index) = level else { return Ok(0) };
         let rate = self
             .0
