@@ -4,6 +4,7 @@ mod basic;
 pub(crate) use basic::BasicJob;
 mod camera;
 pub mod common;
+pub mod constants;
 pub mod fighter;
 pub mod gunner;
 pub mod mage;
