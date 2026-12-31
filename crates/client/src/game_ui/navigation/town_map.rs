@@ -1,4 +1,5 @@
 //! 城镇地图只占用界面命中。地图、任务、角色和队伍分别由 MM、QST、城镇场景提供。
+use dnf_game::jobs::constants::job;
 use super::super::{GameUi, mail};
 use crate::{
     assets::Assets,
@@ -23,6 +24,9 @@ use std::{
     sync::Arc,
 };
 
+// MM 的 [skill] 先列职业号，随后两个类别分别对应 6290 通用技能和 6291 偷学技能。
+const COMMON_SKILLS: i32 = 6;
+const STEAL_SKILLS: i32 = 7;
 const TOP: i32 = 26;
 const ICON: &str = "interface/minimap_minimap_npc_icon.img";
 const PLAYER: &str = "character/common/animation/minimap_effect_dodge.ani";
@@ -412,9 +416,9 @@ fn matches_role(npc: &Npc, row: usize, job: u8, level: u8) -> bool {
                 && (row > 2 || (*lo..=hi + 4).contains(&i32::from(level)))
                 && (row != 0 || jobs.contains(&i32::from(job)))
         }),
-        7 => npc.skills.contains(&6),
+        7 => npc.skills.contains(&COMMON_SKILLS),
         8 => npc.skills.contains(&i32::from(job)),
-        9 => npc.skills.contains(&7),
+        9 => npc.skills.contains(&STEAL_SKILLS),
         _ => npc.roles.iter().any(|role| role == SERVICES[row - 10].0),
     }
 }
@@ -457,13 +461,13 @@ fn npc_help(assets: &Assets, npc: &Npc, name: &str) -> Result<String> {
     }
     for &skill in &npc.skills {
         // AB1DC6..AB1DEF 同时声明两种神枪手时只写一次职业名称。
-        if skill == 5 && npc.skills.contains(&2) {
+        if skill == job::AT_GUNNER && npc.skills.contains(&job::GUNNER) {
             continue;
         }
         match skill {
-            0..=5 => lines
+            job::SWORDMAN..=job::AT_GUNNER => lines
                 .push(assets.growth_title(skill as u8, 0, 0)? + " " + assets.strings.getStr(6289)?),
-            6 | 7 => lines.push(assets.strings.getStr(6290 + skill - 6)?.to_owned()),
+            COMMON_SKILLS | STEAL_SKILLS => lines.push(assets.strings.getStr(6290 + skill - COMMON_SKILLS)?.to_owned()),
             _ => {}
         }
     }

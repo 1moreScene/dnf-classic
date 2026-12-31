@@ -1,4 +1,5 @@
 //! 触控随场景显示。模态窗口只截获输入，切换场景时不残留方向和长按。
+use dnf_game::jobs::constants::job;
 use crate::global::window::GetStateCashShop;
 use super::{CharacterFlow, Controller, Page};
 use crate::{
@@ -45,7 +46,7 @@ impl CharacterFlow {
                     return None;
                 }
                 let job = self.state.characters.get(self.state.selected?)?.job;
-                (job < 6).then(|| {
+                job::playable(job).then(|| {
                     if room.pvp_waiting() { Mode::Reserve(job) } else { Mode::Battle(job) }
                 })
             }

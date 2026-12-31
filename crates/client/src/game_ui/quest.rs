@@ -1,4 +1,5 @@
 //! NPC 的任务菜单、任务文本和提交。内容与服务端共用同一个 QST 索引。
+use dnf_game::jobs::constants::job;
 use crate::global::window::{SetEnableControl, SetVisibleControl};
 use super::{GameUi, WindowKind};
 use crate::{
@@ -295,17 +296,18 @@ impl GameUi {
         };
         let c = self.data.current.as_ref().context("missing quest actor")?;
         let job = i32::from(c.job);
-        let grow = i32::from(c.growth & 15);
+        let grow = c.growth & 15;
+        let g = i32::from(grow);
         Ok(Some(match q.definition.reward_type {
-            RewardType::GrowType if job == 5 => target + 7,
+            RewardType::GrowType if job == job::AT_GUNNER => target + 7,
             RewardType::GrowType => job * 4 + target - 1,
             RewardType::AwakeningType => match (job, grow) {
-                (3, 4) => 49,
-                (4, _) => grow + 41,
-                (5, 1) => 48,
-                (5, 2..=4) => grow + 43,
+                (job::MAGE, job::mage::WITCH) => 49,
+                (job::PRIEST, _) => g + 41,
+                (job::AT_GUNNER, job::gunner::RANGER) => 48,
+                (job::AT_GUNNER, job::gunner::LAUNCHER..=job::gunner::SPITFIRE) => g + 43,
                 // 410917、987EC8 读取 LOGIN_OK 中继端口和后续 DWORD 后的首字节。本频道下发零。
-                _ => match job * 4 + grow + 20 {
+                _ => match job * 4 + g + 20 {
                     27 => 38,
                     28 => 39,
                     frame => frame,

@@ -1,4 +1,5 @@
 //! 游戏内窗口公共生命周期、原类型目录和 HUD；业务数据来自原生会话通知。
+use dnf_game::jobs::constants::job;
 use crate::global::window::{GetStateCashShop, IsPopupWindowOpened};
 mod balloon;
 pub(crate) use balloon::MessageBalloon;
@@ -271,7 +272,7 @@ impl GameUi {
             return self.draw_cash_shop(scene, assets, font, character);
         }
         if self.options.hidden {
-            if character.job == 3 && !scene.touch_controls {
+            if i32::from(character.job) == job::MAGE && !scene.touch_controls {
                 scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene, true));
             }
             self.clear_info_input();
@@ -318,7 +319,7 @@ impl GameUi {
         )?;
         // 桌面以此结束底栏缩放，移动端在这里画触控，之后的面板和弹窗保持在上层。
         scene.hud_layout.end = scene.states.len();
-        if character.job == 3 && !scene.touch_controls {
+        if i32::from(character.job) == job::MAGE && !scene.touch_controls {
             scene.bellatrix_commands = Some(quickslot::BellatrixCommands::new(scene, false));
         }
         if result {

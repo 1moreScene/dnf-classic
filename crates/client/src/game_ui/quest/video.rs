@@ -1,4 +1,5 @@
 //! A173A0 → A76F90。首播截获 107 号窗，播毕或跳过后在该窗下层保留重播。
+use dnf_game::jobs::constants::job;
 use super::{Assets, EventKind, Font, GameUi, Quest, Scene, UiEvent, layout};
 use crate::{assets::checked, video::Video};
 use anyhow::{Context, Result};
@@ -23,7 +24,7 @@ impl ClassChangeVideo {
     fn open(assets: &Assets, job: u8, grow: i32, now: u64) -> Result<Self> {
         anyhow::ensure!((0..4).contains(&grow), "转职视频编号越界");
         let index = i32::from(job) * 4 + grow;
-        let title = if job == 5 { 2 * 4 + grow } else { index };
+        let title = if i32::from(job) == job::AT_GUNNER { job::GUNNER * 4 + grow } else { index };
         let path = format!("Video/ClassChange{index}.avi");
         let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(
             assets.root.join("class-change-videos.json"),

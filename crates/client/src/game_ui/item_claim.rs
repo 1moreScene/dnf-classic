@@ -1,4 +1,5 @@
 //! 项目城镇自助领取窗。目录来自当前客户端的 EQU/STK，正式库存只接收频道通知。
+use dnf_game::jobs::constants::job;
 use crate::global::window::SetEnableControl;
 use super::{GameUi, IRDWindow, WindowKind, item_info, item_inventory, window};
 use super::stack_number::{CNRDStackNumberSet, StackAction};
@@ -63,7 +64,7 @@ fn equipment_types(equ: &Equipment) -> [i32; 3] {
                 .position(|&j| equ.jobs.first().is_some_and(|s| s == j));
             if let Some(job) = job {
                 // 两种神枪手的武器表相同，归入同一职业。
-                let family = if job == 5 { 2 } else { job };
+                let family = if job == job::AT_GUNNER as usize { job::GUNNER as usize } else { job };
                 [WEAPON, 5165 + family as i32, item_info::weapon_type(job, sub)]
             } else {
                 [WEAPON, ALL, ALL]

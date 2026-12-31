@@ -1,4 +1,5 @@
 //! 公共角色外观组合：从角色档案、服务端装备行、LAY 和 ANI 创建有序的独立播放实例。
+use dnf_game::jobs::constants::job;
 use dnf_game::global::animation::{CreateAnimation, ProcAnimation};
 use crate::{
     assets::{Assets, normalize},
@@ -519,9 +520,9 @@ impl AppearanceMotion {
             if item.clear_avatar() {
                 // 464FF0 → 4DABF0，普通部位保留前面按职业建立的默认层。
                 // 4DAD7A、4DADA6 另有两个默认部位不在参考服务端六行名册中。
-                if let Some(id) = match (character.job, item.slot) {
-                    (4, 2) => Some(55820),
-                    (5, 0) => Some(1600000),
+                if let Some(id) = match (i32::from(character.job), item.slot) {
+                    (job::PRIEST, 2) => Some(55820),
+                    (job::AT_GUNNER, 0) => Some(1600000),
                     _ => None,
                 } {
                     equipped.insert(item.slot, catalog.visual(id, 0, character.job)?);
@@ -583,7 +584,7 @@ impl AppearanceMotion {
                 )?.and_then(|item| item.avatar).context("missing growtype avatar")?;
                 // 4B6A63 城镇的剑魂与 75A950 地下城的离手蓝拳都从转职 EQU 取颜色和寿命。
                 // 动画装配时保存原值，是否采样由当前场景和角色的持械状态决定。
-                if matches!((job, grow), (0, 1) | (4, 2))
+                if matches!((i32::from(job), grow), (job::SWORDMAN, job::swordman::WEAPON_MASTER) | (job::PRIEST, job::priest::MONK))
                     && let Some([r, g, b, a, life]) = avatar.spectrum
                 {
                     career_spectrum = Some(([r as u8, g as u8, b as u8, a as u8], life));

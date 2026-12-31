@@ -1,4 +1,5 @@
 //! 9CA440 读取脚本、当前实例与本人穿戴，按条件向详情和套装窗口提交行。
+use dnf_game::jobs::constants::job;
 use super::*;
 use crate::{
     game_ui::{info::decimal, skill_info::skill_script, window},
@@ -189,7 +190,7 @@ fn equipment(
         page.add(s.getStr(part(slot))?, WHITE, 2);
         page.rows += 1;
         let mut rate = f.number("[attack speed]").unwrap_or_default();
-        if matches!(job, 2 | 5) {
+        if job::is_gunner(job as i32) {
             let gun = dnf_pvf::particle::GunInfo::load(&a.pvf, sub.try_into()?)?;
             rate = (1000 + rate) * gun.integers[9] / 1000 - 1000;
         }
@@ -200,7 +201,7 @@ fn equipment(
             -99..=-30 => 0x3c8,
             _ => 0x3c9,
         };
-        let label = if matches!(job, 2 | 5) { 0x409 } else { 0x40a };
+        let label = if job::is_gunner(job as i32) { 0x409 } else { 0x40a };
         page.line(&s.getStr(label)?.replace("%s", s.getStr(speed)?), WHITE);
         // 9CB26F 按武器所属职业与子类读取 CHR 的四项倍率，先乘百分比再舍入。
         let (_, doc) = dnf_pvf::character::Document::for_job(&a.pvf, job as u8)?;

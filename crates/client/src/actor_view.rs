@@ -1,4 +1,5 @@
 //! 正式角色与动作验证共享的主体、装备层、附加碰撞和效果渲染。
+use dnf_game::jobs::constants::job;
 use crate::global::draw::{releaseClip, setClip};
 use crate::global::window::SetVisibleControl;
 use dnf_game::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation, SetfRotateAngle};
@@ -468,7 +469,7 @@ impl ActorView {
                 .motions
                 .install_additional_bodies(motion, clips)?;
             // 4C82A0 对第九槽独立撤销。附层表跳过主体，层号须随之减一。
-            if character.job == 4 {
+            if i32::from(character.job) == job::PRIEST {
                 actor.runtime.resources.motions.set_weapon_layers(
                     motion,
                     appearance.weapon_layers.iter().map(|&i| i - usize::from(i > appearance.body_layer)),
