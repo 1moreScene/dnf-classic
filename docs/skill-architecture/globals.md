@@ -29,7 +29,7 @@
 | [A1044](index.html#A1044) | `GetAnimationFrameIndex` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L39) | [actor_view.rs 行 866](../../crates/client/src/actor_view.rs#L866) |
 | [A1045](index.html#A1045) | `SetAnimationFrameIndex` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L59) | [frame_afterimages.rs 行 50](../../crates/game/src/character/action_effects/frame_afterimages.rs#L50) |
 | [A1046](index.html#A1046) | `SetAnimationCurrentTimeByFrame` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L63) | [preview.rs 行 216](../../crates/client/src/game_ui/cash_shop/preview.rs#L216) |
-| [A1050](index.html#A1050) | `SetCustomRotate` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L111) | [mod.rs 行 787](../../crates/game/src/jobs/fighter/common/throw/mod.rs#L787) |
+| [A1050](index.html#A1050) | `SetCustomRotate` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L111) | [mod.rs 行 790](../../crates/game/src/jobs/fighter/common/throw/mod.rs#L790) |
 | [A1054](index.html#A1054) | `GetAniRealImageSize` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L150) | [animation.rs 行 63](../../crates/client/src/animation.rs#L63) |
 | [A1055](index.html#A1055) | `DeleteAni` | 脚本适配 | 脚本适配 | — | 生命周期由资源持有者与实例处理，不移植脚本裸指针删除接口。 |
 | [A1056](index.html#A1056) | `AniLayerListSize` | 分散实现 | 业务 | [animation](../../crates/game/src/global/animation.rs#L115) | [launcher_satellite.rs 行 171](../../crates/game/src/passive_object/launcher_satellite.rs#L171) |
@@ -38,7 +38,7 @@
 | [A1062](index.html#A1062) | `IsPause` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L75) | [damage.rs 行 319](../../crates/game/src/character/damage.rs#L319) |
 | [A1071](index.html#A1071) | `IsEnd` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L79) | [animation.rs 行 241](../../crates/client/src/animation.rs#L241) |
 | [A1072](index.html#A1072) | `AddDrawOnlyAniFromParent` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L182) | [bantu.rs 行 134](../../crates/game/src/dungeon/battle/attack_motion/bantu.rs#L134) |
-| [A1089](index.html#A1089) | `setCurrentAnimationFromCutomIndex` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L27) | [basic.rs 行 138](../../crates/game/src/jobs/basic.rs#L138) |
+| [A1089](index.html#A1089) | `setCurrentAnimationFromCutomIndex` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L27) | [basic.rs 行 168](../../crates/game/src/jobs/basic.rs#L168) |
 | [A1119](index.html#A1119) | `CreateAnimation` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L15) | [appearance.rs 行 370](../../crates/client/src/appearance.rs#L370) |
 | [A1152](index.html#A1152) | `drawCurrentFrame` | 分散实现 | 业务 | [draw](../../crates/client/src/global/draw.rs#L63) | [controls.rs 行 1197](../../crates/client/src/controls.rs#L1197) |
 | [A1153](index.html#A1153) | `drawCurrentFrameEffect_SIMPLE` | 分散实现 | 业务 | [draw](../../crates/client/src/global/draw.rs#L73) | [actor_view.rs 行 331](../../crates/client/src/actor_view.rs#L331) |
@@ -58,8 +58,8 @@
 | [A1256](index.html#A1256) | `DrawSpecificFrame` | 分散实现 | 业务 | [draw](../../crates/client/src/global/draw.rs#L107) | [controls.rs 行 758](../../crates/client/src/controls.rs#L758) |
 | [A1257](index.html#A1257) | `DrawSpecificFrameEffect_SIMPLE` | 分散实现 | 业务 | [draw](../../crates/client/src/global/draw.rs#L117) | [controls.rs 行 778](../../crates/client/src/controls.rs#L778) |
 | [A1258](index.html#A1258) | `DrawCurrentFrameEffect_SIMPLE` | 分散实现 | 业务 | [draw](../../crates/client/src/global/draw.rs#L83) | [controls.rs 行 1202](../../crates/client/src/controls.rs#L1202) |
-| [A1312](index.html#A1312) | `AddLayerAnimation` | 分散实现 | 业务 | [animation](../../crates/game/src/global/animation.rs#L203) | [mod.rs 行 128](../../crates/game/src/jobs/gunner/launcher/laser/mod.rs#L128) |
-| [A1332](index.html#A1332) | `SetParameterOcularSpectrum` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L197) | [mod.rs 行 629](../../crates/game/src/jobs/at_gunner/ranger/dual_blade/mod.rs#L629) |
+| [A1312](index.html#A1312) | `AddLayerAnimation` | 分散实现 | 业务 | [animation](../../crates/game/src/global/animation.rs#L203) | [mod.rs 行 118](../../crates/game/src/jobs/gunner/launcher/laser/mod.rs#L118) |
+| [A1332](index.html#A1332) | `SetParameterOcularSpectrum` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L197) | [mod.rs 行 617](../../crates/game/src/jobs/at_gunner/ranger/dual_blade/mod.rs#L617) |
 | [A1340](index.html#A1340) | `ChangeDrawLayer` | 分散实现 | 业务 | [draw_order](../../crates/client/src/town/draw_order.rs#L26) | [draw_order.rs 行 73](../../crates/client/src/town/draw_order.rs#L73) |
 | [A1346](index.html#A1346) | `Rewind` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L83) | [scene.rs 行 1213](../../crates/client/src/scene.rs#L1213) |
 
@@ -70,7 +70,7 @@
 | [A993](index.html#A993) | `GetobjectParticleCreaters` | 局部参照 | 无调用 | — | 仅允许索引 0…52，读全局表 1A5F7E8。现有 PTL 从对象或动作按路径装载，无此编号表，不能用实例顺序代替。 |
 | [A1052](index.html#A1052) | `SetSpeedToMoveParticle` | 局部参照 | 业务 | [particle](../../crates/game/src/global/particle.rs#L40) | [braze.rs 行 227](../../crates/game/src/dungeon/battle/braze.rs#L227) |
 | [A1067](index.html#A1067) | `SetCNRDObjectParticlePos` | 局部参照 | 业务 | [particle](../../crates/game/src/global/particle.rs#L20) | [particle_scene.rs 行 836](../../crates/game/src/particle_scene.rs#L836) |
-| [A1068](index.html#A1068) | `AddParticleObject` | 局部参照 | 业务 | [particle](../../crates/game/src/global/particle.rs#L16) | [mod.rs 行 267](../../crates/game/src/jobs/gunner/spitfire/bullet/mod.rs#L267) |
+| [A1068](index.html#A1068) | `AddParticleObject` | 局部参照 | 业务 | [particle](../../crates/game/src/global/particle.rs#L16) | [mod.rs 行 268](../../crates/game/src/jobs/gunner/spitfire/bullet/mod.rs#L268) |
 | [A1069](index.html#A1069) | `RestartParticle` | 局部参照 | 业务 | [particle](../../crates/game/src/global/particle.rs#L24) | [dungeon_devices.rs 行 580](../../crates/game/src/passive_object/breakable/dungeon_devices.rs#L580) |
 | [A1074](index.html#A1074) | `CreateParticleCreater` | 局部参照 | 业务 | [particle](../../crates/game/src/global/particle.rs#L12) | [action_effects.rs 行 136](../../crates/game/src/character/action_effects.rs#L136) |
 | [A1075](index.html#A1075) | `CreateParticleByGlobal` | 局部参照 | 无调用 | — | E31D10、E31FD0 由全局资源选择发射器并创建。缺少 993 所用表和编号来源，普通 PTL 请求已走 A1076。 |
@@ -107,7 +107,7 @@
 | [A1032](index.html#A1032) | `GetAppendageAttacker` | 局部参照 | 业务 | [status](../../crates/game/src/global/status.rs#L65) | [active_status.rs 行 104](../../crates/game/src/character/active_status.rs#L104) |
 | [A1058](index.html#A1058) | `SetValid` | 局部参照 | 无调用 | — | 由 +6C 转发。60 的 4712A0、578EC7 对附加实例写 +50 再交管理器回收。当前附加按来源、期限或内容移除，没有先写通用有效位的阶段。 |
 | [A1132](index.html#A1132) | `AttractToMe` | 分散实现 | 业务 | [motion](../../crates/game/src/global/motion.rs#L145) | [mod.rs 行 211](../../crates/game/src/jobs/fighter/striker/strongest/mod.rs#L211) |
-| [A1133](index.html#A1133) | `AtrractionForce` | 分散实现 | 业务 | [motion](../../crates/game/src/global/motion.rs#L153) | [objects.rs 行 263](../../crates/game/src/jobs/priest/monk/objects.rs#L263) |
+| [A1133](index.html#A1133) | `AtrractionForce` | 分散实现 | 业务 | [motion](../../crates/game/src/global/motion.rs#L153) | [objects.rs 行 264](../../crates/game/src/jobs/priest/monk/objects.rs#L264) |
 | [A1134](index.html#A1134) | `MoveToAppendageForce` | 分散实现 | 无调用 | — | 经 5CC050 建立位移附加并置 +B3。60 的 ACT 强制定位按动画帧时钟推进，无此附加实例和强制标志。 |
 | [A1135](index.html#A1135) | `MoveToAppendage` | 分散实现 | 无调用 | — | 经 5CC050 建立常规位移附加，不置强制位。当前牵引按速度积分，跟随按相对偏移，无按该附加期限到达终点的消费者。 |
 | [A1136](index.html#A1136) | `AccelMoveToAppendageForce` | 分散实现 | 无调用 | — | 5CC0D0 的加速位移附加另置 +B3。当前 ACT 曲线没有脚本附加的优先级与强制中断链。 |
@@ -115,7 +115,7 @@
 | [A1160](index.html#A1160) | `getMyBuffInfoCount` | 分散实现 | 业务 | [window](../../crates/client/src/global/window.rs#L69) | [active_status.rs 行 326](../../crates/client/src/game_ui/active_status.rs#L326) |
 | [A1176](index.html#A1176) | `CreateChangeStatus` | 分散实现 | 业务 | [status](../../crates/game/src/global/status.rs#L44) | [appendage.rs 行 127](../../crates/game/src/action/appendage.rs#L127) |
 | [A1207](index.html#A1207) | `IsSetActiveStatus` | 公共入口 | 业务 | [status](../../crates/game/src/global/status.rs#L17) | [objects.rs 行 284](../../crates/client/src/dungeon/objects.rs#L284) |
-| [A1208](index.html#A1208) | `sendSetActiveStatusPacket` | 公共入口 | 业务 | [status](../../crates/game/src/global/status.rs#L26) | [equipment.rs 行 1526](../../crates/client/src/dungeon/equipment.rs#L1526) |
+| [A1208](index.html#A1208) | `sendSetActiveStatusPacket` | 公共入口 | 业务 | [status](../../crates/game/src/global/status.rs#L26) | [equipment.rs 行 1523](../../crates/client/src/dungeon/equipment.rs#L1523) |
 | [A1216](index.html#A1216) | `ReleaseActiveStatus` | 公共入口 | 业务 | [status](../../crates/game/src/global/status.rs#L35) | [update.rs 行 113](../../crates/game/src/character/active_status/update.rs#L113) |
 | [A1341](index.html#A1341) | `RemoveChangeStatus` | 分散实现 | 业务 | [status](../../crates/game/src/global/status.rs#L56) | [appendage.rs 行 365](../../crates/game/src/action/appendage.rs#L365) |
 
@@ -142,7 +142,7 @@
 | [A1197](index.html#A1197) | `PostDelayedMessage` | 待核实 | 缺证 | — | 5A347C 调 113F370，经 113F110 写入回调 113F320 和参数，113F363 再调用 D5D240。60 版未确认对应的时间基准、注销清理和处理顺序。 |
 | [A1240](index.html#A1240) | `SendCreatePassiveObjectPacketFromPassivePos` | 分散实现 | 业务 | [projectile](../../crates/game/src/global/projectile.rs#L51) | [backbone.rs 行 265](../../crates/game/src/passive_object/backbone.rs#L265) |
 | [A1241](index.html#A1241) | `SendCreatePassiveObjectPacketPos` | 分散实现 | 业务 | [projectile](../../crates/game/src/global/projectile.rs#L39) | [objects.rs 行 160](../../crates/game/src/jobs/at_gunner/ranger/dual_blade/objects.rs#L160) |
-| [A1242](index.html#A1242) | `SendChangeSkillEffectPacket` | 分散实现 | 业务 | [peer](../../crates/game/src/combat/peer.rs#L16) | [mod.rs 行 354](../../crates/game/src/jobs/gunner/spitfire/c4/mod.rs#L354) |
+| [A1242](index.html#A1242) | `SendChangeSkillEffectPacket` | 分散实现 | 业务 | [peer](../../crates/game/src/combat/peer.rs#L16) | [mod.rs 行 359](../../crates/game/src/jobs/gunner/spitfire/c4/mod.rs#L359) |
 | [A1260](index.html#A1260) | `BinaryParameterStartWrite` | 脚本适配 | 脚本适配 | — | 脚本通用缓冲区按报文种类拆解。参数区与对象数据区独立，保留实际字节序、宽度和长度检查。 |
 | [A1261](index.html#A1261) | `BinaryParameterWriteBool` | 脚本适配 | 脚本适配 | — | 脚本通用缓冲区按报文种类拆解。参数区与对象数据区独立，保留实际字节序、宽度和长度检查。 |
 | [A1262](index.html#A1262) | `BinaryParameterWriteFloat` | 脚本适配 | 脚本适配 | — | 脚本通用缓冲区按报文种类拆解。参数区与对象数据区独立，保留实际字节序、宽度和长度检查。 |
@@ -165,16 +165,16 @@
 | [A1008](index.html#A1008) | `getRandom` | 局部参照 | 业务 | [math](../../crates/game/src/global/math.rs#L89) | [backbone.rs 行 287](../../crates/game/src/passive_object/backbone.rs#L287) |
 | [A1009](index.html#A1009) | `getRandomUnique` | 局部参照 | 无调用 | — | 入口维护多次取值间保留的候选池，经 8DCD40、7D4B90 抽取。60 已有随机流没有同一批次的初始化与复位调用，不能改变普通随机的耗用顺序。 |
 | [A1017](index.html#A1017) | `GetOppositeDirection` | 公共入口 | 业务 | [motion](../../crates/game/src/global/motion.rs#L12) | [action_entry.rs 行 538](../../crates/game/src/character/action_entry.rs#L538) |
-| [A1021](index.html#A1021) | `GetDistancePos` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L16) | [summoner_support.rs 行 218](../../crates/game/src/dungeon/battle/summoner_support.rs#L218) |
-| [A1033](index.html#A1033) | `SetCurrentPos` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L46) | [runtime.rs 行 845](../../crates/game/src/character/runtime.rs#L845) |
-| [A1034](index.html#A1034) | `setCurrentAxisPos` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L42) | [runtime.rs 行 808](../../crates/game/src/character/runtime.rs#L808) |
+| [A1021](index.html#A1021) | `GetDistancePos` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L16) | [summoner_support.rs 行 219](../../crates/game/src/dungeon/battle/summoner_support.rs#L219) |
+| [A1033](index.html#A1033) | `SetCurrentPos` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L46) | [runtime.rs 行 879](../../crates/game/src/character/runtime.rs#L879) |
+| [A1034](index.html#A1034) | `setCurrentAxisPos` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L42) | [runtime.rs 行 842](../../crates/game/src/character/runtime.rs#L842) |
 | [A1035](index.html#A1035) | `GetUniformVelocity` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L24) | [at_spitfire_hud.rs 行 67](../../crates/client/src/actor_view/at_spitfire_hud.rs#L67) |
-| [A1036](index.html#A1036) | `FindLastMovablePos` | 公共入口 | 业务 | [motion](../../crates/game/src/global/motion.rs#L68) | [runtime.rs 行 807](../../crates/game/src/character/runtime.rs#L807) |
+| [A1036](index.html#A1036) | `FindLastMovablePos` | 公共入口 | 业务 | [motion](../../crates/game/src/global/motion.rs#L68) | [runtime.rs 行 841](../../crates/game/src/character/runtime.rs#L841) |
 | [A1037](index.html#A1037) | `GetAccel` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L28) | [hit_labels.rs 行 17](../../crates/client/src/dungeon/hit_labels.rs#L17) |
 | [A1115](index.html#A1115) | `SetZVelocityByHeight` | 公共入口 | 业务 | [motion](../../crates/game/src/global/motion.rs#L64) | [action_entry.rs 行 382](../../crates/game/src/character/action_entry.rs#L382) |
 | [A1126](index.html#A1126) | `MoveToNearMovablePos` | 公共入口 | 业务 | [motion](../../crates/game/src/global/motion.rs#L112) | [grab.rs 行 68](../../crates/game/src/character/grab.rs#L68) |
 | [A1127](index.html#A1127) | `SimpleMoveToNearMovablePos` | 公共入口 | 业务 | [motion](../../crates/game/src/global/motion.rs#L128) | [grab.rs 行 64](../../crates/game/src/character/grab.rs#L64) |
-| [A1165](index.html#A1165) | `GetVelocity` | 分散实现 | 业务 | [motion](../../crates/game/src/global/motion.rs#L52) | [equipment.rs 行 397](../../crates/client/src/dungeon/equipment.rs#L397) |
+| [A1165](index.html#A1165) | `GetVelocity` | 分散实现 | 业务 | [motion](../../crates/game/src/global/motion.rs#L52) | [equipment.rs 行 396](../../crates/client/src/dungeon/equipment.rs#L396) |
 | [A1166](index.html#A1166) | `SetZVelocity` | 分散实现 | 业务 | [motion](../../crates/game/src/global/motion.rs#L60) | [action_entry.rs 行 248](../../crates/game/src/character/action_entry.rs#L248) |
 | [A1177](index.html#A1177) | `GetScreenXPos` | 局部参照 | 业务 | [draw](../../crates/client/src/global/draw.rs#L39) | [town.rs 行 735](../../crates/client/src/town.rs#L735) |
 | [A1178](index.html#A1178) | `GetScreenYPos` | 局部参照 | 业务 | [draw](../../crates/client/src/global/draw.rs#L43) | [town.rs 行 736](../../crates/client/src/town.rs#L736) |
@@ -184,7 +184,7 @@
 | [A1190](index.html#A1190) | `GetGlobaludpModuleStage` | 分散实现 | 业务 | [stage](../../crates/client/src/global/stage.rs#L13) | [characters.rs 行 896](../../crates/client/src/characters.rs#L896) |
 | [A1191](index.html#A1191) | `GetDungeonByStage` | 分散实现 | 业务 | [stage](../../crates/game/src/global/stage.rs#L6) | [dungeon.rs 行 360](../../crates/server/src/dungeon.rs#L360) |
 | [A1199](index.html#A1199) | `GetAngleDistanceXPos` | 局部参照 | 业务 | [math](../../crates/game/src/global/math.rs#L13) | [objects.rs 行 58](../../crates/game/src/jobs/gunner/mechanic/gseries/objects.rs#L58) |
-| [A1200](index.html#A1200) | `IsMovablePosCollisionObject` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L78) | [equipment.rs 行 476](../../crates/client/src/dungeon/equipment.rs#L476) |
+| [A1200](index.html#A1200) | `IsMovablePosCollisionObject` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L78) | [equipment.rs 行 475](../../crates/client/src/dungeon/equipment.rs#L475) |
 | [A1214](index.html#A1214) | `GetDistanceObject` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L106) | [selection.rs 行 517](../../crates/game/src/action/selection.rs#L517) |
 | [A1220](index.html#A1220) | `CosTable` | 局部参照 | 业务 | [math](../../crates/game/src/global/math.rs#L5) | [objects.rs 行 34](../../crates/game/src/jobs/gunner/mechanic/gseries/objects.rs#L34) |
 | [A1221](index.html#A1221) | `SinTable` | 局部参照 | 业务 | [math](../../crates/game/src/global/math.rs#L9) | [objects.rs 行 29](../../crates/game/src/jobs/gunner/mechanic/gseries/objects.rs#L29) |
@@ -195,7 +195,7 @@
 | [A1231](index.html#A1231) | `Sin` | 局部参照 | 业务 | [math](../../crates/game/src/global/math.rs#L76) | [career.rs 行 116](../../crates/client/src/appearance/career.rs#L116) |
 | [A1232](index.html#A1232) | `ToRadian` | 局部参照 | 业务 | [math](../../crates/game/src/global/math.rs#L80) | [career.rs 行 116](../../crates/client/src/appearance/career.rs#L116) |
 | [A1233](index.html#A1233) | `ToDegree` | 局部参照 | 业务 | [math](../../crates/game/src/global/math.rs#L84) | [sparrow.rs 行 20](../../crates/game/src/dungeon/battle/mechanic_air/sparrow.rs#L20) |
-| [A1245](index.html#A1245) | `IsinMapArea` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L123) | [mod.rs 行 486](../../crates/game/src/jobs/fighter/nen_master/dragon/mod.rs#L486) |
+| [A1245](index.html#A1245) | `IsinMapArea` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L123) | [mod.rs 行 488](../../crates/game/src/jobs/fighter/nen_master/dragon/mod.rs#L488) |
 | [A1282](index.html#A1282) | `GetMap` | 公共入口 | 业务 | [object](../../crates/game/src/global/object.rs#L127) | [entry.rs 行 67](../../crates/game/src/dungeon/entry.rs#L67) |
 | [A1327](index.html#A1327) | `SetVelocity` | 分散实现 | 业务 | [motion](../../crates/game/src/global/motion.rs#L56) | [damage.rs 行 615](../../crates/game/src/character/damage.rs#L615) |
 | [A1334](index.html#A1334) | `GetShuttleValue` | 公共入口 | 业务 | [motion](../../crates/game/src/global/motion.rs#L32) | [charge.rs 行 117](../../crates/game/src/character/charge.rs#L117) |
@@ -211,8 +211,8 @@
 | [A1020](index.html#A1020) | `GetZPos` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L75) | [actor_view.rs 行 992](../../crates/client/src/actor_view.rs#L992) |
 | [A1026](index.html#A1026) | `IsMyControlObject` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L87) | [actor_hit.rs 行 203](../../crates/client/src/actor_hit.rs#L203) |
 | [A1042](index.html#A1042) | `GetskillSubState` | 角色耦合 | 缺证 | — | 读取角色 +5460，空角色返回负一。本版 attack_state_code 随职业返回攻击编号或技能编号，缺少统一的技能子状态字段证据。 |
-| [A1051](index.html#A1051) | `GetObjectHeight` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L156) | [summoner_support.rs 行 251](../../crates/game/src/dungeon/battle/summoner_support.rs#L251) |
-| [A1053](index.html#A1053) | `SetCurrentDirection` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L163) | [runtime.rs 行 1136](../../crates/game/src/character/runtime.rs#L1136) |
+| [A1051](index.html#A1051) | `GetObjectHeight` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L156) | [summoner_support.rs 行 252](../../crates/game/src/dungeon/battle/summoner_support.rs#L252) |
+| [A1053](index.html#A1053) | `SetCurrentDirection` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L163) | [runtime.rs 行 1170](../../crates/game/src/character/runtime.rs#L1170) |
 | [A1065](index.html#A1065) | `moveWithParent` | 局部参照 | 业务 | [motion](../../crates/game/src/global/motion.rs#L137) | [particle_scene.rs 行 445](../../crates/game/src/particle_scene.rs#L445) |
 | [A1073](index.html#A1073) | `SendDestroyPacketPassiveObject` | 局部参照 | 业务 | [projectile](../../crates/game/src/global/projectile.rs#L26) | [passive_object.rs 行 2087](../../crates/game/src/passive_object.rs#L2087) |
 | [A1082](index.html#A1082) | `IsInCategory` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L123) | [equipment.rs 行 54](../../crates/game/src/dungeon/battle/equipment.rs#L54) |
@@ -225,13 +225,13 @@
 | [A1114](index.html#A1114) | `GetCNRDObjectToSQRCharacter` | 脚本适配 | 脚本适配 | — | Rust通过对象键和类型化借用取得受体，脚本向下转换不直接移植。 |
 | [A1117](index.html#A1117) | `GetGroup` | 分散实现 | 内部 | [network](../../crates/game/src/global/network.rs#L8) | [network.rs 行 17](../../crates/game/src/global/network.rs#L17) |
 | [A1118](index.html#A1118) | `GetUniqueId` | 分散实现 | 内部 | [network](../../crates/game/src/global/network.rs#L12) | [network.rs 行 17](../../crates/game/src/global/network.rs#L17) |
-| [A1120](index.html#A1120) | `CreatePooledObject` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L162) | [common.rs 行 1283](../../crates/game/src/jobs/common.rs#L1283) |
+| [A1120](index.html#A1120) | `CreatePooledObject` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L162) | [common.rs 行 1276](../../crates/game/src/jobs/common.rs#L1276) |
 | [A1121](index.html#A1121) | `CreateDrawOnlyObject` | 局部参照 | 业务 | [animation](../../crates/game/src/global/animation.rs#L171) | [draw_change.rs 行 31](../../crates/game/src/action/draw_change.rs#L31) |
 | [A1122](index.html#A1122) | `AddObject` | 局部参照 | 业务 | [projectile](../../crates/game/src/global/projectile.rs#L14) | [act.rs 行 1005](../../crates/game/src/dungeon/battle/act.rs#L1005) |
 | [A1123](index.html#A1123) | `IsExistObject` | 局部参照 | 业务 | [object](../../crates/game/src/global/object.rs#L214) | [zealot.rs 行 1162](../../crates/game/src/dungeon/battle/zealot.rs#L1162) |
 | [A1149](index.html#A1149) | `getMyCharacter` | 局部参照 | 业务 | [stage](../../crates/client/src/global/stage.rs#L5) | [characters.rs 行 1673](../../crates/client/src/characters.rs#L1673) |
 | [A1150](index.html#A1150) | `getGrowType` | 公共入口 | 业务 | [object](../../crates/game/src/global/object.rs#L91) | [active_character.rs 行 456](../../crates/client/src/active_character.rs#L456) |
-| [A1151](index.html#A1151) | `getJob` | 公共入口 | 业务 | [object](../../crates/game/src/global/object.rs#L95) | [equipment.rs 行 712](../../crates/client/src/dungeon/equipment.rs#L712) |
+| [A1151](index.html#A1151) | `getJob` | 公共入口 | 业务 | [object](../../crates/game/src/global/object.rs#L95) | [equipment.rs 行 709](../../crates/client/src/dungeon/equipment.rs#L709) |
 | [A1171](index.html#A1171) | `isSameObject` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L198) | [condition.rs 行 39](../../crates/game/src/dungeon/battle/condition.rs#L39) |
 | [A1183](index.html#A1183) | `IsInBattle` | 局部参照 | 业务 | [stage](../../crates/client/src/global/stage.rs#L17) | [characters.rs 行 895](../../crates/client/src/characters.rs#L895) |
 | [A1210](index.html#A1210) | `GetMoveParent` | 局部参照 | 业务 | [object](../../crates/game/src/global/object.rs#L218) | [particle_scene.rs 行 259](../../crates/game/src/particle_scene.rs#L259) |
@@ -245,22 +245,22 @@
 | [A1268](index.html#A1268) | `IsBoss` | 公共入口 | 业务 | [object](../../crates/game/src/global/object.rs#L119) | [gate.rs 行 103](../../crates/client/src/dungeon/combat/gate.rs#L103) |
 | [A1269](index.html#A1269) | `IsHellMonster` | 局部参照 | 业务 | [object](../../crates/game/src/global/object.rs#L209) | [grab.rs 行 221](../../crates/game/src/dungeon/battle/grab.rs#L221) |
 | [A1270](index.html#A1270) | `IsAiCharacter` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L99) | [player_skill_environment.rs 行 255](../../crates/game/src/character/player_skill_environment.rs#L255) |
-| [A1306](index.html#A1306) | `DrawSkillCustomUIOnlyRemainCount` | 分散实现 | 业务 | [effects](../../crates/game/src/global/effects.rs#L42) | [mod.rs 行 792](../../crates/game/src/jobs/gunner/common/ordnance/mod.rs#L792) |
+| [A1306](index.html#A1306) | `DrawSkillCustomUIOnlyRemainCount` | 分散实现 | 业务 | [effects](../../crates/game/src/global/effects.rs#L42) | [mod.rs 行 793](../../crates/game/src/jobs/gunner/common/ordnance/mod.rs#L793) |
 | [A1309](index.html#A1309) | `SetTargetObjectAICharacter` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L253) | [apc.rs 行 687](../../crates/game/src/dungeon/battle/apc.rs#L687) |
 | [A1310](index.html#A1310) | `GetMyMasterCharacter` | 分散实现 | 业务 | [stage](../../crates/client/src/global/stage.rs#L9) | [characters.rs 行 1648](../../crates/client/src/characters.rs#L1648) |
 | [A1315](index.html#A1315) | `GetCNRDObjectToAICharacter` | 脚本适配 | 脚本适配 | — | Rust通过对象键和类型化借用取得受体，脚本向下转换不直接移植。 |
 | [A1316](index.html#A1316) | `CreateAICharacter` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L181) | [apc.rs 行 228](../../crates/game/src/dungeon/battle/apc.rs#L228) |
 | [A1317](index.html#A1317) | `CreateCharacter` | 分散实现 | 缺证 | — | 尾调 D129F0，两个整数的职业、外观和初始化含义未与 60 工厂对齐。保留主动角色加载和 APC 创建的不同流程。 |
 | [A1320](index.html#A1320) | `GetCNRDObjectToMonster` | 脚本适配 | 脚本适配 | — | Rust通过对象键和类型化借用取得受体，脚本向下转换不直接移植。 |
-| [A1326](index.html#A1326) | `IsMyCharacter` | 局部参照 | 业务 | [object](../../crates/game/src/global/object.rs#L202) | [summoner_support.rs 行 311](../../crates/game/src/dungeon/battle/summoner_support.rs#L311) |
+| [A1326](index.html#A1326) | `IsMyCharacter` | 局部参照 | 业务 | [object](../../crates/game/src/global/object.rs#L202) | [summoner_support.rs 行 312](../../crates/game/src/dungeon/battle/summoner_support.rs#L312) |
 | [A1328](index.html#A1328) | `GetObjectManagerStage` | 分散实现 | 无调用 | — | 由对象虚表 +64 取得管理器再取 +100。当前 ObjectWorld 由场景持有，没有从对象管理器反向借用场景的消费者。 |
 
 ## 状态与时钟
 
 | 登记 | 接口 | 原对照 | 迁移 | 定义 | 调用示例或复用边界 |
 |---|---|---|---|---|---|
-| [A1011](index.html#A1011) | `AddSetStatePacketActiveObject` | 公共入口 | 业务 | [state](../../crates/game/src/global/state.rs#L8) | [actions.rs 行 90](../../crates/game/src/character/actions.rs#L90) |
-| [A1013](index.html#A1013) | `GetPauseType` | 局部参照 | 业务 | [state](../../crates/game/src/global/state.rs#L44) | [casting.rs 行 409](../../crates/game/src/character/casting.rs#L409) |
+| [A1011](index.html#A1011) | `AddSetStatePacketActiveObject` | 公共入口 | 业务 | [state](../../crates/game/src/global/state.rs#L8) | [actions.rs 行 91](../../crates/game/src/character/actions.rs#L91) |
+| [A1013](index.html#A1013) | `GetPauseType` | 局部参照 | 业务 | [state](../../crates/game/src/global/state.rs#L44) | [casting.rs 行 412](../../crates/game/src/character/casting.rs#L412) |
 | [A1060](index.html#A1060) | `GetDownState` | 局部参照 | 业务 | [state](../../crates/game/src/global/state.rs#L51) | [update.rs 行 116](../../crates/game/src/character/active_status/update.rs#L116) |
 | [A1159](index.html#A1159) | `GetObjectWorldTime` | 局部参照 | 业务 | [state](../../crates/game/src/global/state.rs#L63) | [runtime_regeneration.rs 行 45](../../crates/game/src/character/runtime_regeneration.rs#L45) |
 | [A1162](index.html#A1162) | `GetJumpUpStartFrame` | 公共入口 | 业务 | [state](../../crates/game/src/global/state.rs#L31) | [action_entry.rs 行 492](../../crates/game/src/character/action_entry.rs#L492) |
@@ -282,35 +282,35 @@
 | [A1030](index.html#A1030) | `SendHitObjectPacketWithNoStuck` | 分散实现 | 业务 | [network](../../crates/game/src/global/network.rs#L73) | [smasher.rs 行 98](../../crates/game/src/dungeon/battle/body_hit/smasher.rs#L98) |
 | [A1031](index.html#A1031) | `SendHitObjectPacketByCustomAttackIndex` | 分散实现 | 缺证 | — | 5B0700 创建接触框，5B0713 调 86B7B0。86B83E 按索引正负分流，负数取虚表 +204，非负数另传索引。60 在选取 ATK 后按实际状态发 13h，未证实单次命中传临时索引的分支。 |
 | [A1078](index.html#A1078) | `IsGrabable` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L130) | [attached.rs 行 409](../../crates/game/src/dungeon/battle/attack_motion/attached.rs#L409) |
-| [A1079](index.html#A1079) | `IsHoldable` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L134) | [character_hit.rs 行 963](../../crates/game/src/combat/character_hit.rs#L963) |
+| [A1079](index.html#A1079) | `IsHoldable` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L134) | [character_hit.rs 行 954](../../crates/game/src/combat/character_hit.rs#L954) |
 | [A1080](index.html#A1080) | `SetAppendageGrabbed` | 分散实现 | 无调用 | — | 写脚本附加 +E4。现有抓取由持有者与受体绑定维护，没有独立的附加实例抓取标志。 |
 | [A1081](index.html#A1081) | `IsAppendageGrabbed` | 分散实现 | 无调用 | — | 读同一 +E4。角色能否被抓、能否拘束和是否正在被持有都不能替代此位。 |
 | [A1083](index.html#A1083) | `SetCurrentAttackBonusRate` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L45) | [drop.rs 行 48](../../crates/game/src/dungeon/battle/mechanic_air/drop.rs#L48) |
 | [A1084](index.html#A1084) | `SetCurrentAttackPower` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L49) | [damage.rs 行 76](../../crates/game/src/character/active_status/damage.rs#L76) |
-| [A1085](index.html#A1085) | `SetAddWeaponDamage` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L53) | [objects.rs 行 428](../../crates/game/src/jobs/mage/summoner/support/objects.rs#L428) |
+| [A1085](index.html#A1085) | `SetAddWeaponDamage` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L53) | [objects.rs 行 430](../../crates/game/src/jobs/mage/summoner/support/objects.rs#L430) |
 | [A1086](index.html#A1086) | `GetCurrentAttackBonusRate` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L57) | [equipment_attack.rs 行 135](../../crates/game/src/character/equipment_attack.rs#L135) |
-| [A1087](index.html#A1087) | `GetCurrentAttackInfo` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L17) | [dark.rs 行 87](../../crates/game/src/jobs/mage/witch/broom/dark.rs#L87) |
-| [A1088](index.html#A1088) | `GetCustomAttackInfo` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L21) | [mod.rs 行 179](../../crates/game/src/jobs/mage/common/melee/mod.rs#L179) |
+| [A1087](index.html#A1087) | `GetCurrentAttackInfo` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L17) | [dark.rs 行 88](../../crates/game/src/jobs/mage/witch/broom/dark.rs#L88) |
+| [A1088](index.html#A1088) | `GetCustomAttackInfo` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L21) | [mod.rs 行 181](../../crates/game/src/jobs/mage/common/melee/mod.rs#L181) |
 | [A1090](index.html#A1090) | `SetCurrentAttackInfo` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L33) | [runtime_resources.rs 行 464](../../crates/game/src/character/runtime_resources.rs#L464) |
 | [A1091](index.html#A1091) | `SetCurrentAttackInfoFromCustomIndex` | 分散实现 | 工具 | [attack](../../crates/game/src/global/attack.rs#L37) | [object_runtime.rs 行 262](../../crates/game/examples/object_runtime.rs#L262) |
 | [A1092](index.html#A1092) | `ChangeAttackTypeToOpposite` | 待核实 | 测试 | [attack](../../crates/game/src/global/attack.rs#L174) | [global_test.rs 行 238](../../crates/game/src/global/global_test.rs#L238) |
 | [A1093](index.html#A1093) | `GetAttackType` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L61) | [selection.rs 行 56](../../crates/game/src/action/selection.rs#L56) |
 | [A1097](index.html#A1097) | `SetCurrentAttacknBackForce` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L69) | [mod.rs 行 82](../../crates/game/src/jobs/fighter/common/single_kick/mod.rs#L82) |
-| [A1098](index.html#A1098) | `SetCurrentAttacknUpForce` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L73) | [basic.rs 行 401](../../crates/game/src/jobs/basic.rs#L401) |
-| [A1099](index.html#A1099) | `SetCurrentAttackDirection` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L77) | [hit.rs 行 1888](../../crates/game/src/dungeon/battle/hit.rs#L1888) |
+| [A1098](index.html#A1098) | `SetCurrentAttacknUpForce` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L73) | [basic.rs 行 420](../../crates/game/src/jobs/basic.rs#L420) |
+| [A1099](index.html#A1099) | `SetCurrentAttackDirection` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L77) | [hit.rs 行 1889](../../crates/game/src/dungeon/battle/hit.rs#L1889) |
 | [A1100](index.html#A1100) | `SetCurrentAttackeDamageAct` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L81) | [damage.rs 行 78](../../crates/game/src/character/active_status/damage.rs#L78) |
 | [A1101](index.html#A1101) | `SetCurrentAttackeHitStunTime` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L188) | [attack.rs 行 326](../../crates/game/src/attack.rs#L326) |
 | [A1107](index.html#A1107) | `AddHitObject` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L126) | [actor_hit.rs 行 186](../../crates/client/src/actor_hit.rs#L186) |
 | [A1116](index.html#A1116) | `GetDefaultAttackInfo` | 分散实现 | 业务 | [attack](../../crates/game/src/global/attack.rs#L29) | [passive_object.rs 行 1931](../../crates/game/src/passive_object.rs#L1931) |
-| [A1138](index.html#A1138) | `HoldAndDelayDie` | 局部参照 | 业务 | [state](../../crates/game/src/global/state.rs#L79) | [runtime.rs 行 678](../../crates/game/src/character/runtime.rs#L678) |
+| [A1138](index.html#A1138) | `HoldAndDelayDie` | 局部参照 | 业务 | [state](../../crates/game/src/global/state.rs#L79) | [runtime.rs 行 712](../../crates/game/src/character/runtime.rs#L712) |
 | [A1140](index.html#A1140) | `createAttackObjectWithPath` | 局部参照 | 无调用 | — | 经 7EF780、5ACFA0 组装路径驱动的攻击对象。本版工厂以已注册 OBJ 索引和对应创建参数分派，缺少任意两路径的创建请求。 |
 | [A1141](index.html#A1141) | `getNewAttackInfoPacket` | 局部参照 | 无调用 | — | 复位 19D0244 等共享数据并写入默认字段。60 直接传递每次攻击副本和真实命中正文，无共享 AttackInfoPacket 的填充和提交者。 |
 | [A1142](index.html#A1142) | `createCommonElementalAttack` | 局部参照 | 缺证 | — | 7EF780 后检查对象类型并经多个虚调用构造元素攻击。现有附加伤害、属性攻击和灼伤分开结算，无法证明共用此类攻击对象。 |
 | [A1143](index.html#A1143) | `SendHitObjectPacketByAttackInfo` | 分散实现 | 业务 | [network](../../crates/game/src/global/network.rs#L84) | [dispatch.rs 行 258](../../crates/game/src/dungeon/battle/dispatch.rs#L258) |
-| [A1155](index.html#A1155) | `GetAbilityConvertRate` | 局部参照 | 业务 | [stage](../../crates/game/src/global/stage.rs#L28) | [character_hit.rs 行 1069](../../crates/game/src/combat/character_hit.rs#L1069) |
+| [A1155](index.html#A1155) | `GetAbilityConvertRate` | 局部参照 | 业务 | [stage](../../crates/game/src/global/stage.rs#L28) | [character_hit.rs 行 1060](../../crates/game/src/combat/character_hit.rs#L1060) |
 | [A1172](index.html#A1172) | `SetChangeStatusIntoAttackInfoWithEtc` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L97) | [mod.rs 行 224](../../crates/game/src/jobs/fighter/brawler/blood/mod.rs#L224) |
-| [A1173](index.html#A1173) | `SetChangeStatusIntoAttackInfo` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L105) | [peer.rs 行 447](../../crates/game/src/jobs/priest/exorcist/peer.rs#L447) |
-| [A1174](index.html#A1174) | `setAttackInfoType` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L65) | [mod.rs 行 45](../../crates/game/src/jobs/mage/witch/powder/mod.rs#L45) |
+| [A1173](index.html#A1173) | `SetChangeStatusIntoAttackInfo` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L105) | [peer.rs 行 452](../../crates/game/src/jobs/priest/exorcist/peer.rs#L452) |
+| [A1174](index.html#A1174) | `setAttackInfoType` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L65) | [mod.rs 行 47](../../crates/game/src/jobs/mage/witch/powder/mod.rs#L47) |
 | [A1204](index.html#A1204) | `GetCurrentAttackeDamageAct` | 公共入口 | 业务 | [attack](../../crates/game/src/global/attack.rs#L85) | [update.rs 行 120](../../crates/game/src/character/active_status/update.rs#L120) |
 | [A1205](index.html#A1205) | `GetAttackInfoHitDelayRateDamager` | 局部参照 | 业务 | [attack](../../crates/game/src/global/attack.rs#L192) | [damage.rs 行 687](../../crates/game/src/character/damage.rs#L687) |
 | [A1206](index.html#A1206) | `SetAttackInfoHitDelayRateDamager` | 局部参照 | 业务 | [attack](../../crates/game/src/global/attack.rs#L196) | [attack.rs 行 327](../../crates/game/src/attack.rs#L327) |
@@ -335,22 +335,22 @@
 |---|---|---|---|---|---|
 | [A1047](index.html#A1047) | `GetLevelData` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L16) | [native.rs 行 477](../../crates/game/src/character/equipment_effects/attack/native.rs#L477) |
 | [A1048](index.html#A1048) | `GetIntData` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L26) | [native.rs 行 476](../../crates/game/src/character/equipment_effects/attack/native.rs#L476) |
-| [A1049](index.html#A1049) | `GetSkillLevel` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L11) | [mastery.rs 行 255](../../crates/game/src/character/mastery.rs#L255) |
+| [A1049](index.html#A1049) | `GetSkillLevel` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L11) | [mastery.rs 行 285](../../crates/game/src/character/mastery.rs#L285) |
 | [A1094](index.html#A1094) | `GetPower` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L40) | [lantern_runner.rs 行 80](../../crates/game/src/dungeon/battle/lantern_runner.rs#L80) |
 | [A1095](index.html#A1095) | `GetAttackBonusRate` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L45) | [drop.rs 行 50](../../crates/game/src/dungeon/battle/mechanic_air/drop.rs#L50) |
 | [A1096](index.html#A1096) | `GetSkill` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L6) | [config.rs 行 369](../../crates/client/src/characters/config.rs#L369) |
-| [A1144](index.html#A1144) | `IsEnterCommand` | 公共入口 | 业务 | [input](../../crates/game/src/global/input.rs#L8) | [actions.rs 行 27](../../crates/game/src/character/actions.rs#L27) |
-| [A1145](index.html#A1145) | `IsDownKey` | 公共入口 | 业务 | [input](../../crates/game/src/global/input.rs#L13) | [common.rs 行 1421](../../crates/game/src/jobs/common.rs#L1421) |
-| [A1146](index.html#A1146) | `SetKeyxEnable` | 分散实现 | 业务 | [input](../../crates/game/src/global/input.rs#L33) | [skill_availability.rs 行 280](../../crates/game/src/character/skill_availability.rs#L280) |
+| [A1144](index.html#A1144) | `IsEnterCommand` | 公共入口 | 业务 | [input](../../crates/game/src/global/input.rs#L8) | [actions.rs 行 28](../../crates/game/src/character/actions.rs#L28) |
+| [A1145](index.html#A1145) | `IsDownKey` | 公共入口 | 业务 | [input](../../crates/game/src/global/input.rs#L13) | [common.rs 行 1414](../../crates/game/src/jobs/common.rs#L1414) |
+| [A1146](index.html#A1146) | `SetKeyxEnable` | 分散实现 | 业务 | [input](../../crates/game/src/global/input.rs#L33) | [skill_availability.rs 行 286](../../crates/game/src/character/skill_availability.rs#L286) |
 | [A1147](index.html#A1147) | `GetKeyxEnable` | 分散实现 | 业务 | [input](../../crates/game/src/global/input.rs#L38) | [command.rs 行 125](../../crates/game/src/command.rs#L125) |
-| [A1161](index.html#A1161) | `requestBuySkill` | 分散实现 | 业务 | [learning](../../crates/client/src/game_ui/learning.rs#L30) | [learning.rs 行 327](../../crates/client/src/game_ui/learning.rs#L327) |
-| [A1167](index.html#A1167) | `SetAllCommandEnable` | 分散实现 | 业务 | [input](../../crates/game/src/global/input.rs#L43) | [skill_availability.rs 行 242](../../crates/game/src/character/skill_availability.rs#L242) |
-| [A1185](index.html#A1185) | `GetBonusRateWithPassive` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L76) | [basic.rs 行 147](../../crates/game/src/jobs/basic.rs#L147) |
-| [A1186](index.html#A1186) | `GetPowerWithPassive` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L82) | [skill.rs 行 76](../../crates/game/src/skill.rs#L76) |
-| [A1247](index.html#A1247) | `SetStartCoolTime` | 局部参照 | 业务 | [skill](../../crates/game/src/global/skill.rs#L54) | [skill_install.rs 行 112](../../crates/game/src/jobs/player/skill_install.rs#L112) |
+| [A1161](index.html#A1161) | `requestBuySkill` | 分散实现 | 业务 | [learning](../../crates/client/src/game_ui/learning.rs#L30) | [learning.rs 行 328](../../crates/client/src/game_ui/learning.rs#L328) |
+| [A1167](index.html#A1167) | `SetAllCommandEnable` | 分散实现 | 业务 | [input](../../crates/game/src/global/input.rs#L43) | [skill_availability.rs 行 248](../../crates/game/src/character/skill_availability.rs#L248) |
+| [A1185](index.html#A1185) | `GetBonusRateWithPassive` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L76) | [basic.rs 行 177](../../crates/game/src/jobs/basic.rs#L177) |
+| [A1186](index.html#A1186) | `GetPowerWithPassive` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L82) | [skill.rs 行 82](../../crates/game/src/skill.rs#L82) |
+| [A1247](index.html#A1247) | `SetStartCoolTime` | 局部参照 | 业务 | [skill](../../crates/game/src/global/skill.rs#L54) | [skill_install.rs 行 123](../../crates/game/src/jobs/player/skill_install.rs#L123) |
 | [A1313](index.html#A1313) | `SetEnableKeyInputType` | 局部参照 | 无调用 | — | 以组、开启状态和优先级经 +3C 分派。60 的 B46FB0 检查组禁用，本项目只读组掩码，尚无按优先级成对设置和解除的调用点。 |
-| [A1314](index.html#A1314) | `ApplySkillCommand` | 局部参照 | 业务 | [input](../../crates/game/src/global/input.rs#L55) | [runtime.rs 行 949](../../crates/game/src/character/runtime.rs#L949) |
-| [A1333](index.html#A1333) | `GetCustomIntDataSize` | 局部参照 | 业务 | [skill](../../crates/game/src/global/skill.rs#L90) | [mod.rs 行 38](../../crates/game/src/jobs/gunner/launcher/mastery/mod.rs#L38) |
+| [A1314](index.html#A1314) | `ApplySkillCommand` | 局部参照 | 业务 | [input](../../crates/game/src/global/input.rs#L55) | [runtime.rs 行 983](../../crates/game/src/character/runtime.rs#L983) |
+| [A1333](index.html#A1333) | `GetCustomIntDataSize` | 局部参照 | 业务 | [skill](../../crates/game/src/global/skill.rs#L90) | [mod.rs 行 37](../../crates/game/src/jobs/gunner/launcher/mastery/mod.rs#L37) |
 | [A1336](index.html#A1336) | `IsKey` | 公共入口 | 业务 | [input](../../crates/game/src/global/input.rs#L18) | [input.rs 行 67](../../crates/game/src/input.rs#L67) |
 | [A1337](index.html#A1337) | `IsKeyDown` | 公共入口 | 业务 | [input](../../crates/game/src/global/input.rs#L23) | [input.rs 行 147](../../crates/game/src/input.rs#L147) |
 | [A1338](index.html#A1338) | `IsKeyUp` | 公共入口 | 测试 | [input](../../crates/game/src/global/input.rs#L28) | [global_test.rs 行 151](../../crates/game/src/global/global_test.rs#L151) |
@@ -360,7 +360,7 @@
 | 登记 | 接口 | 原对照 | 迁移 | 定义 | 调用示例或复用边界 |
 |---|---|---|---|---|---|
 | [A1128](index.html#A1128) | `isPVPMode` | 局部参照 | 业务 | [stage](../../crates/game/src/global/stage.rs#L23) | [runtime_regeneration.rs 行 71](../../crates/game/src/character/runtime_regeneration.rs#L71) |
-| [A1148](index.html#A1148) | `IsFixture` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L152) | [equipment.rs 行 240](../../crates/game/src/dungeon/battle/equipment.rs#L240) |
+| [A1148](index.html#A1148) | `IsFixture` | 分散实现 | 业务 | [object](../../crates/game/src/global/object.rs#L152) | [equipment.rs 行 245](../../crates/game/src/dungeon/battle/equipment.rs#L245) |
 | [A1154](index.html#A1154) | `AnimationProc` | 公共入口 | 业务 | [animation](../../crates/game/src/global/animation.rs#L95) | [attack_motion.rs 行 867](../../crates/game/src/dungeon/battle/attack_motion.rs#L867) |
 | [A1158](index.html#A1158) | `AddMessage` | 局部参照 | 业务 | [window](../../crates/client/src/global/window.rs#L84) | [characters.rs 行 2930](../../crates/client/src/characters.rs#L2930) |
 | [A1168](index.html#A1168) | `isDebugMode` | 脚本适配 | 脚本适配 | — | 脚本调试、断点及GM标志不代替服务端权限判断。 |
@@ -374,9 +374,9 @@
 | [A1194](index.html#A1194) | `IsAncientDungeon` | 待核实 | 业务 | [stage](../../crates/game/src/global/stage.rs#L16) | [play.rs 行 1713](../../crates/server/src/dungeon/play.rs#L1713) |
 | [A1195](index.html#A1195) | `IsItemRecover` | 局部参照 | 业务 | [status](../../crates/game/src/global/status.rs#L71) | [characters.rs 行 2522](../../crates/client/src/characters.rs#L2522) |
 | [A1198](index.html#A1198) | `GetCurrentModuleType` | 局部参照 | 业务 | [stage](../../crates/game/src/global/stage.rs#L32) | [player_skill_environment.rs 行 259](../../crates/game/src/character/player_skill_environment.rs#L259) |
-| [A1201](index.html#A1201) | `GetCastTime` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L35) | [equipment.rs 行 880](../../crates/client/src/dungeon/equipment.rs#L880) |
-| [A1202](index.html#A1202) | `StartDrawCastGauge` | 公共入口 | 业务 | [effects](../../crates/game/src/global/effects.rs#L9) | [mod.rs 行 319](../../crates/game/src/jobs/gunner/common/ordnance/mod.rs#L319) |
-| [A1203](index.html#A1203) | `EndDrawCastGauge` | 公共入口 | 业务 | [effects](../../crates/game/src/global/effects.rs#L17) | [mod.rs 行 377](../../crates/game/src/jobs/at_gunner/mechanic/g0/mod.rs#L377) |
+| [A1201](index.html#A1201) | `GetCastTime` | 公共入口 | 业务 | [skill](../../crates/game/src/global/skill.rs#L35) | [equipment.rs 行 877](../../crates/client/src/dungeon/equipment.rs#L877) |
+| [A1202](index.html#A1202) | `StartDrawCastGauge` | 公共入口 | 业务 | [effects](../../crates/game/src/global/effects.rs#L9) | [mod.rs 行 320](../../crates/game/src/jobs/gunner/common/ordnance/mod.rs#L320) |
+| [A1203](index.html#A1203) | `EndDrawCastGauge` | 公共入口 | 业务 | [effects](../../crates/game/src/global/effects.rs#L17) | [mod.rs 行 378](../../crates/game/src/jobs/at_gunner/mechanic/g0/mod.rs#L378) |
 | [A1246](index.html#A1246) | `AddMessagePrintf` | 局部参照 | 业务 | [window](../../crates/client/src/global/window.rs#L94) | [party.rs 行 1671](../../crates/client/src/characters/party.rs#L1671) |
 | [A1248](index.html#A1248) | `IsTowerDungeon` | 局部参照 | 业务 | [object](../../crates/game/src/global/object.rs#L139) | [dungeon.rs 行 263](../../crates/game/src/dungeon.rs#L263) |
 | [A1249](index.html#A1249) | `IsDownHotKeyCreatorCursor` | 待核实 | 后期 | — | 4B31F0 查询缔造者光标专用热键。60 没有该职业的输入模式。 |
@@ -396,7 +396,7 @@
 | [A1289](index.html#A1289) | `SetGlobalChattingVisible` | 局部参照 | 业务 | [window](../../crates/client/src/global/window.rs#L77) | [chatting.rs 行 429](../../crates/client/src/game_ui/chatting.rs#L429) |
 | [A1290](index.html#A1290) | `GetGlobalChatControl` | 局部参照 | 业务 | [window](../../crates/client/src/global/window.rs#L73) | [characters.rs 行 5606](../../crates/client/src/characters.rs#L5606) |
 | [A1291](index.html#A1291) | `GetGlobalMainControl` | 分散实现 | 无调用 | — | 读取当前全局对象 +3C 再取 +8。本版窗口应用持有场景，未设置独立全局主控件对象。 |
-| [A1292](index.html#A1292) | `GetStrikerSkillUi` | 局部参照 | 业务 | [effects](../../crates/game/src/global/effects.rs#L61) | [common.rs 行 73](../../crates/game/src/jobs/common.rs#L73) |
+| [A1292](index.html#A1292) | `GetStrikerSkillUi` | 局部参照 | 业务 | [effects](../../crates/game/src/global/effects.rs#L61) | [common.rs 行 74](../../crates/game/src/jobs/common.rs#L74) |
 | [A1293](index.html#A1293) | `SetEnableControl` | 公共入口 | 业务 | [window](../../crates/client/src/global/window.rs#L9) | [account.rs 行 168](../../crates/client/src/characters/account.rs#L168) |
 | [A1294](index.html#A1294) | `SetVisibleControl` | 公共入口 | 业务 | [window](../../crates/client/src/global/window.rs#L13) | [actor_view.rs 行 1147](../../crates/client/src/actor_view.rs#L1147) |
 | [A1295](index.html#A1295) | `IsESCClosableWindow` | 分散实现 | 缺证 | — | 逐窗调用虚表 +90。60 按焦点和窗口自身回调处理 Esc，处理事件不必然表示窗口允许关闭，不能以全局关闭结果代替。 |

@@ -8,17 +8,17 @@
 1	crates/client/src/dungeon/party.rs#receive_inner	crates/game/src/jobs/player/notifications.rs#object_kill	同步死亡结果保留本地与其他席的查找顺序	旧回归
 1	crates/game/src/jobs/player/notifications.rs#object_kill	crates/game/src/jobs/player.rs#object_defeated_target	攻击物件身份解析成功才报告	souls
 1	crates/game/src/jobs/player.rs#object_defeated_target	crates/game/src/jobs/swordman/berserker/blood_ball/mod.rs#object_defeated_target	怖拉修本体筛选和灵魂收取由职业处理	souls
-1	crates/game/src/jobs/player/state.rs#receive_state_entry	crates/game/src/jobs/player.rs#buff_caster	退出与进入各取得当前可借用的职业状态	buff
+1	crates/game/src/jobs/player/state.rs#receive_state_entry	crates/game/src/jobs/player/profession.rs#buff_caster	退出与进入各取得当前可借用的职业状态	buff
 1	crates/game/src/jobs/common.rs#enter	crates/game/src/jobs/mage/common/buffs/mod.rs#prepare_buff	施法前保存原跟随状态	buff
 1	crates/game/src/jobs/common.rs#exit	crates/game/src/jobs/mage/common/buffs/mod.rs#finish_special	打断或完成后按原时点恢复并释放	buff
 1	crates/game/src/jobs/common.rs#exit	crates/game/src/jobs/swordman/buff.rs#flush_before_entry	新动作前清理已结束的附层	旧回归
 1	crates/game/src/jobs/common.rs#decode	crates/game/src/jobs/priest/exorcist/magic/mod.rs#is_chakra	查验脉轮允许的动作参数	旧回归
 1	crates/game/src/jobs/basic.rs#load	crates/game/src/jobs/basic.rs#launch	上浮攻击读取对应职业的预载范围	旧回归
-1	crates/game/src/jobs/player/state.rs#receive_state	crates/game/src/jobs/priest/callbacks.rs#entering_death	死亡边沿先判断职业允许的清理	旧回归
+1	crates/game/src/jobs/player/state.rs#commit_entry	crates/game/src/jobs/priest/callbacks.rs#entering_death	预检通过后记录首次死亡，成功入态后才触发灵魂牺牲	旧回归
 1	crates/game/src/jobs/player/room.rs#leave_room_objects	crates/game/src/jobs/priest/callbacks.rs#clear_exorcist	按原时点清理驱魔动作与物件	旧回归
-1	crates/game/src/jobs/player/state.rs#receive_state_entry	crates/game/src/jobs/priest/callbacks.rs#leave_attack	退出基本攻击时交还驱魔武器判定	旧回归
+1	crates/game/src/jobs/player/state.rs#leave_cast	crates/game/src/jobs/priest/callbacks.rs#leave_attack	结束圣骑士攻击，正义审判出手时保留准备附层	旧回归
 1	crates/game/src/jobs/player/state.rs#receive_state_entry	crates/game/src/jobs/fighter/callbacks.rs#onSetState_Throw	投掷进入时检查状态与动作	B134
-1	crates/game/src/jobs/player/state.rs#receive_state_entry	crates/game/src/jobs/gunner/callbacks.rs#leave_throw_and_shoot	投掷与射击退出依旧使用原先的时钟	旧回归
+1	crates/game/src/jobs/gunner/callbacks.rs#leave_state	crates/game/src/jobs/gunner/callbacks.rs#leave_throw_and_shoot	先处理 C4 换段和乱射退出，再清理装配附层	旧回归
 1	crates/game/src/jobs/player/state.rs#receive_state_entry	crates/game/src/jobs/gunner/callbacks.rs#leave_cannon_draw	退出拔击时按控制权处理蓄力	旧回归
 1	crates/game/src/jobs/player/state.rs#receive_state_entry	crates/game/src/jobs/gunner/callbacks.rs#refresh_twin	双枪附层随动作切换	旧回归
 2	crates/game/src/combat/peer.rs#apply_state_notification	crates/game/src/passive_object/peer/publication.rs#mark_before_state	公共战斗只标记状态通知之前的所属物件	旧回归
@@ -69,17 +69,17 @@
 3	crates/game/src/passive_object/mage/devices.rs#device_effect_source	crates/game/src/passive_object/mage/devices.rs#fusion_rate_source	单字节速率登记不含光环和终结装置	device_source
 3	crates/game/src/jobs/mage/witch/devices/control.rs#receive_device_effect	crates/game/src/passive_object/mage/devices.rs#device_rate	当前技能与控制权通过后才改装置速率	fusion_notice
 3	crates/game/src/jobs/mage/witch/devices/fusion.rs#fusion_children	crates/game/src/passive_object/mage/devices.rs#fusion_rate_source	控制端提取真实工厂和旋转装置的子件事件	fusion_notice
-4	crates/client/src/dungeon/equipment.rs#update_auras	crates/game/src/jobs/player.rs#has_auras	无来源亦无受体时保留短路	aura
-4	crates/game/src/jobs/player.rs#has_auras	crates/game/src/jobs/priest/callbacks.rs#has_faith	信念光环86在圣职者中查等级	aura
-4	crates/game/src/jobs/player.rs#has_auras	crates/game/src/jobs/mage/summoner/skills/mod.rs#has_aura	召唤兽强化48需具备魔法师状态	aura
-4	crates/game/src/jobs/player.rs#has_auras	crates/game/src/jobs/swordman/callbacks.rs#has_dark_aura	恐惧光环89只在鬼剑士中读取	aura
-4	crates/game/src/jobs/player.rs#needs_aura_target_kinds	crates/game/src/passive_object/exorcist_field.rs#needs_field_target_kinds	场地物件按需读取怪物类别	旧回归
-4	crates/game/src/dungeon/battle/equipment.rs#object_aura_changes	crates/game/src/jobs/player.rs#advance_skill_auras	汇集活动对象与队伍后逐个推进	aura
+4	crates/game/src/dungeon/battle/equipment.rs#needs_aura_targets	crates/game/src/jobs/player/fields.rs#has_auras	战斗层先检查怪物，再查在场角色和可参与的 APC	aura
+4	crates/game/src/jobs/player/fields.rs#SKILL_AURAS	crates/game/src/jobs/priest/callbacks.rs#has_faith	生命源泉的受体和信念光环 86 的施法者分别请求目标	aura
+4	crates/game/src/jobs/player/fields.rs#has_auras	crates/game/src/jobs/mage/summoner/skills/mod.rs#has_aura	召唤兽强化48需具备魔法师状态	aura
+4	crates/game/src/jobs/player/fields.rs#SKILL_AURAS	crates/game/src/jobs/swordman/callbacks.rs#has_dark_aura	恐惧光环89只在鬼剑士中读取	aura
+4	crates/game/src/jobs/player/fields.rs#needs_field_target_kinds	crates/game/src/passive_object/exorcist_field.rs#needs_field_target_kinds	驱魔师已装载时按场地物件决定是否读取怪物类别	旧回归
+4	crates/game/src/dungeon/battle/equipment.rs#object_aura_changes	crates/game/src/jobs/player/fields.rs#advance_skill_auras	汇集活动对象与队伍后逐个推进	aura
 4	crates/game/src/dungeon/battle/equipment.rs#object_aura_changes	crates/game/src/jobs/mage/summoner/skills/mod.rs#advance_summon_aura	另按召唤物归属更新	旧回归
-4	crates/game/src/jobs/player.rs#advance_skill_auras	crates/game/src/jobs/gunner/launcher/satellite/mod.rs#advance_auras	先处理枪手雷达和机械改良	旧回归
-4	crates/game/src/jobs/player.rs#advance_skill_auras	crates/game/src/jobs/priest/callbacks.rs#advance_auras	接续信念光环和圣职者效果	aura
-4	crates/game/src/jobs/player.rs#advance_skill_auras	crates/game/src/jobs/fighter/striker/strongest/mod.rs#scan	格斗家按原蓄力状态和时点扫描	旧回归
-4	crates/game/src/jobs/player.rs#advance_skill_auras	crates/game/src/jobs/swordman/callbacks.rs#advance_auras	最后由鬼剑士处理恐惧光环和场地效果	aura
+4	crates/game/src/jobs/player/fields.rs#SKILL_AURAS	crates/game/src/jobs/gunner/launcher/satellite/mod.rs#advance_auras	先处理枪手雷达和机械改良	旧回归
+4	crates/game/src/jobs/player/fields.rs#SKILL_AURAS	crates/game/src/jobs/priest/callbacks.rs#advance_auras	接续信念光环和圣职者效果	aura
+4	crates/game/src/jobs/player/fields.rs#SKILL_AURAS	crates/game/src/jobs/fighter/striker/strongest/mod.rs#scan	格斗家按原蓄力状态和时点扫描	旧回归
+4	crates/game/src/jobs/player/fields.rs#SKILL_AURAS	crates/game/src/jobs/swordman/callbacks.rs#advance_auras	最后由鬼剑士处理恐惧光环和场地效果	aura
 4	crates/game/src/jobs/player/context.rs#airborne_skill	crates/game/src/jobs/swordman/callbacks.rs#airborne_follow_up	空中连斩17保留输入优先级与回退	aura
 4	crates/game/src/jobs/player/skill_install.rs#equipment_skill_level	crates/game/src/jobs/player/attributes.rs#refresh_job_passives	装备技能变化按职业枚举刷新	旧回归
 4	crates/game/src/jobs/player/room.rs#clear_object_effects	crates/game/src/jobs/player/attributes.rs#refresh_job_passives	清理物件影响后按受体刷新	旧回归
