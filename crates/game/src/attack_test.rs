@@ -29,3 +29,41 @@ fn replace_only_the_current_attack() {
     current.elemental_properties.insert(3);
     assert!(current.isValidElement(2) && current.isValidElement(3));
 }
+
+/// 944324 依次占用三个空槽，不覆盖原有附加参数，空槽号和查询号不能当作异常写入。
+#[test]
+fn active_status_slot_and_wire_limits() -> anyhow::Result<()> {
+    use dnf_protocol::peer::{ActiveStatusPacket, AddAttackActiveStatusPacket};
+    let mut attack = AttackInfo::default();
+    assert_eq!(attack.active_status.each_ref().map(|s| s.status), [18; 3]);
+    attack.active_status[1].duration = 77;
+    for status in [18, 19, 255, 0, 17, 11, 3] {
+        let request = AddAttackActiveStatusPacket {
+            identity: [0, 1],
+            status,
+            probability: 3000,
+            level: 2,
+        };
+        let wire = AddAttackActiveStatusPacket::decode_body(&request.encode_body());
+        assert_eq!(wire.is_ok(), status < 18);
+        assert_eq!(attack.add_active_status(request), matches!(status, 0 | 17 | 11));
+        let packet = ActiveStatusPacket {
+            target: [0, 1],
+            status,
+            level: 2,
+            source: None,
+            parent: None,
+            duration: 2000,
+            parameters: vec![],
+        };
+        if status < 18 {
+            assert_eq!(ActiveStatusPacket::decode_body(&packet.message()?.body)?, packet);
+        } else {
+            assert!(packet.message().is_err());
+        }
+    }
+    assert!(attack.first_empty_status().is_none());
+    assert_eq!(attack.active_status.each_ref().map(|s| s.status), [0, 17, 11]);
+    assert_eq!(attack.active_status[1].duration, 77);
+    Ok(())
+}

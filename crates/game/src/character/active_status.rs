@@ -207,7 +207,7 @@ impl CNRDActiveStatus {
 pub struct ActiveStatuses {
     pub numbers: Vec<(i32, Vec<(Option<[u16; 2]>, i32)>)>,
     pub table: ActiveStatusTable,
-    slots: [CNRDActiveStatus; 18],
+    slots: [CNRDActiveStatus; ActiveStatus::ALL.len()],
     /// 刚由空槽进入的异常。在现有战斗更新内消费，避免为装备另开全图查询。
     entered: u32,
     pub(crate) mode: i32,
@@ -580,7 +580,7 @@ impl CharacterRuntime {
         slot: &AttackActiveStatus,
         source: ActiveStatusSource,
     ) -> Result<bool> {
-        if !IsMyControlObject(self) || self.hp.dead || slot.status == 18 || slot.level <= 0 {
+        if !IsMyControlObject(self) || self.hp.dead || slot.is_empty() || slot.level <= 0 {
             return Ok(false);
         }
         let kind = ActiveStatus::from_id(slot.status)?;

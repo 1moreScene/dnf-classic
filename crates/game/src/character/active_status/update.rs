@@ -5,13 +5,14 @@ use crate::global::status::{IsSetActiveStatus, IsValidActiveStatus, ReleaseActiv
 use super::{ActiveStatus::*, *};
 use crate::attack::AttackInfo;
 use crate::character::attributes::AttributeValue;
+use dnf_pvf::character::STATUS_RESISTANCE_TAGS;
 
 #[derive(Clone, Debug, Default)]
 pub struct StatusModifiers {
     speed: [f32; 2],
     primary: [i32; 4],
     fire: i32,
-    resistance: [bool; 18],
+    resistance: [bool; STATUS_RESISTANCE_TAGS.len()],
     broken: [bool; 2],
 }
 impl StatusModifiers {
@@ -28,7 +29,7 @@ impl StatusModifiers {
                     if self.broken[i % 2] {
                         value.multiplier = 0.;
                     }
-                } else if let Some(i) = ATTRIBUTE_TAGS[19..].iter().position(|&s| s == tag)
+                } else if let Some(i) = STATUS_RESISTANCE_TAGS.iter().position(|&s| s == tag)
                     && self.resistance[i]
                 {
                     value.base = 1000;
@@ -45,6 +46,11 @@ impl ActiveStatuses {
         for (kind, s) in self.active() {
             for v in &s.instances {
                 let p = &v.parameters;
+                if matches!(kind, Freeze | Stun | Stone | Sleep | Hold)
+                    && let Some(i) = kind.resistance_index()
+                {
+                    m.resistance[i] = true;
+                }
                 match kind {
                     Slow | Haste => {
                         for (speed, &amount) in m.speed.iter_mut().zip(p) {
@@ -63,17 +69,8 @@ impl ActiveStatuses {
                             };
                         }
                     }
-                    Freeze => {
-                        m.fire = -20;
-                        m.resistance[1] = true;
-                    }
-                    Stun => m.resistance[3] = true,
-                    Stone => {
-                        m.primary[1] = m.primary[1].wrapping_add(100);
-                        m.resistance[7] = true;
-                    }
-                    Sleep => m.resistance[8] = true,
-                    Hold => m.resistance[15] = true,
+                    Freeze => m.fire = -20,
+                    Stone => m.primary[1] = m.primary[1].wrapping_add(100),
                     WeaponBreak | ArmorBreak if flags & 0x211 == 0x211 => {
                         m.broken[usize::from(kind == ArmorBreak)] = true
                     }
@@ -125,7 +122,7 @@ impl CharacterRuntime {
         let human =
             self.resources.statuses.uses_human_rate() && self.queue.object_flags & 0x111 == 0x111;
         for slot in &attack.active_status {
-            if human && slot.status != 18 {
+            if human && !slot.is_empty() {
                 let kind = ActiveStatus::from_id(slot.status)?;
                 IsSetActiveStatus(
                     self,

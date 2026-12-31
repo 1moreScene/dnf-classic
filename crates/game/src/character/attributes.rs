@@ -1,4 +1,5 @@
 //! CHR 基础属性与等级成长：保留原紧凑记录、换算与最终 getter 的不同精度边界。
+use dnf_pvf::equipment::change_status as stat;
 use crate::numeric::truncate_i32;
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{
@@ -6,7 +7,23 @@ use dnf_pvf::{
     character::{ATTRIBUTE_TAGS, Document},
 };
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::{borrow::Cow, collections::BTreeMap};
+
+/// CHR 属性键按 ASCII 小写查找。逐帧读取的标准标签可直接借用，外部混合大小写仍按原规则转换。
+fn attribute_key(tag: &str) -> Cow<'_, str> {
+    if tag.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Owned(tag.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(tag)
+    }
+}
+
+#[cfg(test)]
+#[path = "attributes_test.rs"]
+mod tests;
+
+/// 7A6C10 在角色攻防倍率结算后统一应用的下限。
+pub(crate) const MIN_COMBAT_STAT: i32 = -1500;
 
 /// 属性的整数基值和独立单精度倍率；最大 HP 采用 7A6D60 的整数→f32→乘法→CRT 顺序。
 #[derive(Clone, Copy, Debug, Serialize)]
@@ -24,6 +41,13 @@ impl Default for AttributeValue {
     }
 }
 impl AttributeValue {
+    /// 7A6C10 的战斗属性下限应用在倍率以后。临时加成只取相对于同一角色的差值。
+    pub(crate) fn combat_delta(mut self, amount: i32) -> f32 {
+        let base = self.integer().max(MIN_COMBAT_STAT);
+        self.add_base(amount);
+        self.integer().max(MIN_COMBAT_STAT) as f32 - base as f32
+    }
+
     /// 原 BD3B00 与装备整数安装保留 i32 回绕，直到最终 getter 才转换为单精度。
     pub fn add_base(&mut self, value: i32) {
         self.base = self.base.wrapping_add(value);
@@ -156,7 +180,7 @@ impl CharacterAttributes {
     /// 公共整数能力追加使用同一回绕加法，不经过浮点暂存或读回面板。
     pub fn add_base(&mut self, tag: &str, value: i32) -> Result<()> {
         self.values
-            .get_mut(&tag.to_ascii_lowercase())
+            .get_mut(attribute_key(tag).as_ref())
             .with_context(|| format!("unknown character attribute: {tag}"))?
             .add_base(value);
         Ok(())
@@ -302,10 +326,11 @@ impl CharacterAttributes {
 
     /// 按真实标签读取属性；未知属性不能静默退化成零。
     pub fn get(&self, tag: &str) -> Result<AttributeValue> {
-        let key = tag.to_ascii_lowercase();
+        let key = attribute_key(tag);
+        let key = key.as_ref();
         let mut value = self
             .values
-            .get(&key)
+            .get(key)
             .copied()
             .with_context(|| format!("unknown character attribute: {tag}"))?;
         for (rule, rate) in &self.hp_changes {
@@ -313,11 +338,11 @@ impl CharacterAttributes {
                 value.multiplier += rate;
             }
         }
-        value=self.status_modifiers.apply(&key,value);
+        value = self.status_modifiers.apply(key, value);
         if let Some(element)=["[fire resistance]","[water resistance]","[dark resistance]","[light resistance]"].iter().position(|s|*s==key) {
             // 5AD820 按元素或全部元素处理固定量和倍率，独立类别不反写装备基础值。
             for change in &self.element_tolerances {
-                if change.kind==20+element as i32 || change.kind==24 {
+                if change.kind==stat::FIRE_RESISTANCE+element as i32 || change.kind==stat::ALL_ELEMENT_RESISTANCE {
                     if change.percent {value.multiplier+=change.value*0.01_f32;}
                     else {value.add_base(crate::numeric::truncate_i32(f64::from(change.value)));}
                 }
@@ -333,10 +358,10 @@ impl CharacterAttributes {
     /// 原 4C43D0/4C4440/4F3110/4F3180 的四维公共读取，下界在消费者读取时钳制。
     pub fn primary_stats(&self) -> Result<[i32; 4]> {
         Ok([
-            self.integer("[physical attack]")?.max(-1500),
-            self.integer("[magical attack]")?.max(-1500),
-            self.integer("[physical defense]")?.max(-1500),
-            self.integer("[magical defense]")?.max(-1500),
+            self.integer("[physical attack]")?.max(MIN_COMBAT_STAT),
+            self.integer("[magical attack]")?.max(MIN_COMBAT_STAT),
+            self.integer("[physical defense]")?.max(MIN_COMBAT_STAT),
+            self.integer("[magical defense]")?.max(MIN_COMBAT_STAT),
         ])
     }
     /// 原 4C94B0/4C4570/4C9520 的动作速度下限一，面板百分比另读同一倍率字段。
@@ -374,8 +399,8 @@ impl CharacterAttributes {
             defender_level: self.level,
             mode6_level: 0,
             mode7_level: 0,
-            physical_defense: self.equipment_defense[0].integer().max(-1500),
-            magical_defense: self.equipment_defense[1].integer().max(-1500),
+            physical_defense: self.equipment_defense[0].integer().max(MIN_COMBAT_STAT),
+            magical_defense: self.equipment_defense[1].integer().max(MIN_COMBAT_STAT),
             physical_defense_bonus: self.defense_bonus_percent[0],
             magical_defense_bonus: self.defense_bonus_percent[1],
             physical_flat_reduction: self.flat_reduction[0],
@@ -416,7 +441,7 @@ impl CharacterAttributes {
         Ok(crate::combat::attack_power::AttackPowerContext {
             attack_type,
             mode: if self.pvp.is_some() { 4 } else { 0 },
-            base_attack: base_attack.max(-1500),
+            base_attack: base_attack.max(MIN_COMBAT_STAT),
             primary_stat: if attack_type == 0 { stats[0] } else { stats[1] },
             stat_divisor: if attack_type == 0 {
                 rules.physical_strength_divisor
@@ -434,7 +459,7 @@ impl CharacterAttributes {
     /// 属性来源发生变化时替换同一份基础值；所有派生消费者随后读取本所有者，禁止缓存另一份四维。
     pub fn set_base(&mut self, tag: &str, base: i32) -> Result<()> {
         self.values
-            .get_mut(&tag.to_ascii_lowercase())
+            .get_mut(attribute_key(tag).as_ref())
             .with_context(|| format!("unknown character attribute: {tag}"))?
             .base = base;
         Ok(())
@@ -443,7 +468,7 @@ impl CharacterAttributes {
     pub(crate) fn add_multiplier(&mut self, tag: &str, amount: f32, unit: f32) -> Result<()> {
         let current = self
             .values
-            .get(&tag.to_ascii_lowercase())
+            .get(attribute_key(tag).as_ref())
             .context("missing base attribute")?
             .multiplier;
         self.set_multiplier(
@@ -454,13 +479,14 @@ impl CharacterAttributes {
     /// 5ACBDB 按 +E8 起的八字节行寻址，5ACC0A 在当前值的位表示上做整数加法。
     /// 第 17 行恰与 4BD22B 读取的 +170 首个单精度倍率相同，不能解释成另一项整数抗性。
     pub(crate) fn add_resistance_row(&mut self, index: usize, amount: i32) -> Result<()> {
-        const FIRST: usize = 19;
-        const COUNT: usize = (0x170 - 0xe8) / 8;
+        use dnf_pvf::character::STATUS_RESISTANCE_TAGS;
+        const COUNT: usize = STATUS_RESISTANCE_TAGS.len();
+        const _: () = assert!(COUNT == (0x170 - 0xe8) / 8);
         ensure!(index <= COUNT, "invalid resistance row");
         if index < COUNT {
-            return self.add_base(ATTRIBUTE_TAGS[FIRST + index], amount);
+            return self.add_base(STATUS_RESISTANCE_TAGS[index], amount);
         }
-        let tag = ATTRIBUTE_TAGS[FIRST];
+        let tag = STATUS_RESISTANCE_TAGS[0];
         let bits = self.values.get(tag).context("missing resistance")?.multiplier.to_bits();
         self.set_multiplier(tag, f32::from_bits(bits.wrapping_add_signed(amount)))
     }
@@ -472,7 +498,7 @@ impl CharacterAttributes {
             "non-finite character attribute multiplier"
         );
         self.values
-            .get_mut(&tag.to_ascii_lowercase())
+            .get_mut(attribute_key(tag).as_ref())
             .with_context(|| format!("unknown character attribute: {tag}"))?
             .multiplier = multiplier;
         Ok(())
@@ -540,7 +566,7 @@ impl CharacterAttributes {
     fn add_apc_equipment(&mut self, job: u8, armor: i32) {
         let level = f64::from(self.level);
         // 4CE680、4CE6E0 在加常数前把等级乘积存回单精度。魔法师两列的权重互换。
-        let rates = if job == 3 { [0.9_f32, 1.] } else { [1., 0.9_f32] };
+        let rates = if i32::from(job) == crate::jobs::constants::job::MAGE { [0.9_f32, 1.] } else { [1., 0.9_f32] };
         for (attack, rate) in self.weapon_attack.iter_mut().zip(rates) {
             let growth = (f64::from(rate) * 8. * level) as f32;
             attack.add_base(truncate_i32(20. + f64::from(growth)));

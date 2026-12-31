@@ -53,7 +53,7 @@ impl HitTest {
             impacts: Default::default(),
             status_hud: Default::default(),
             select_self: false,
-            selected_status: 0,
+            selected_status: ActiveStatus::Slow as i32,
             // 测试等级沿用 7F6BF8 的五级调用样本。
             test_level: 5,
 

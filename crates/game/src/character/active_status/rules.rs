@@ -5,54 +5,54 @@ use crate::{
     numeric::truncate_i32,
 };
 use anyhow::{Context, Result};
-use dnf_pvf::{active_status::ActiveStatusTable, character::ATTRIBUTE_TAGS};
+use dnf_pvf::{
+    active_status::{self, ActiveStatusTable},
+    character::STATUS_RESISTANCE_TAGS,
+};
 use serde::Serialize;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
-#[repr(u8)]
-pub enum ActiveStatus {
-    Slow,
-    Freeze,
-    Poison,
-    Stun,
-    Curse,
-    Blind,
-    Lightning,
-    Stone,
-    Sleep,
-    Burn,
-    WeaponBreak,
-    Bleeding,
-    Haste,
-    Bless,
-    Element,
-    Confuse,
-    Hold,
-    ArmorBreak,
+/// 原客户端的槽号就是 FECD90 的顺序。变体、反查和名称表必须同步。
+macro_rules! define_active_status {
+    ($($kind:ident => ($tag:literal, $width:literal),)+) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+        #[repr(u8)]
+        pub enum ActiveStatus {
+            $(#[doc = $tag] $kind,)+
+        }
+
+        impl ActiveStatus {
+            /// 只包含能实例化的异常，不含 ATK 空槽或查询条件。
+            pub const ALL: [Self; active_status::COUNT] = [$(Self::$kind,)+];
+        }
+    };
 }
+dnf_pvf::active_status_table!(define_active_status);
+const _: () = assert!(active_status::COUNT == dnf_protocol::peer::ACTIVE_STATUS_COUNT as usize);
+const _: () = assert!(ActiveStatus::Bleeding as u8 == dnf_protocol::peer::DualSwordHitPacket::BLEEDING);
 use ActiveStatus::*;
 
 /// 45C53D..45C945 的三组逐槽加数和五个可改第一参数的槽。先在同一能力内覆盖，再按来源相加。
 #[derive(Default, Debug, Clone, Copy)]
 pub struct StatusControl {
-    pub probability: [i32; 18],
+    pub probability: [i32; active_status::COUNT],
     pub request: StatusRequestControl,
 }
 
 /// 4BFA57 只遍历 0..16，525215 的五项独立于该循环。随施加者取快照，不改变报文。
 #[derive(Default, Debug, Clone, Copy)]
 pub struct StatusRequestControl {
-    level: [i32; 17],
-    duration: [i32; 17],
-    power: [i32; 5],
+    level: [i32; ArmorBreak as usize],
+    duration: [i32; ArmorBreak as usize],
+    power: [i32; ActiveStatus::POWER.len()],
 }
 
 impl ActiveStatus {
     /// 8CFE40 的跳表次序，其他状态没有第一参数倍率。
+    const POWER: [Self; 5] = [Poison, Lightning, Stone, Burn, Bleeding];
+
+    /// 从实际异常槽取得独立的第一参数修正槽。
     fn power_index(self) -> Option<usize> {
-        [Poison, Lightning, Stone, Burn, Bleeding]
-            .iter()
-            .position(|&k| k == self)
+        Self::POWER.iter().position(|&k| k == self)
     }
 }
 
@@ -66,7 +66,9 @@ impl StatusControl {
             return;
         }
         for (i, kind) in ActiveStatus::ALL.into_iter().enumerate() {
-            if let Some(row) = rows.iter().rev().find(|r| r.status == i || r.status == 19) {
+            if let Some(row) = rows.iter().rev().find(|r| {
+                r.status == i || r.status == active_status::ALL as usize
+            }) {
                 self.probability[i] = self.probability[i].wrapping_add(row.probability);
                 if i < self.request.level.len() {
                     self.request.level[i] = self.request.level[i].wrapping_add(row.level);
@@ -138,31 +140,26 @@ impl ActiveStatusSource {
     }
 }
 impl ActiveStatus {
-    pub const ALL: [Self; 18] = [
-        Slow,
-        Freeze,
-        Poison,
-        Stun,
-        Curse,
-        Blind,
-        Lightning,
-        Stone,
-        Sleep,
-        Burn,
-        WeaponBreak,
-        Bleeding,
-        Haste,
-        Bless,
-        Element,
-        Confuse,
-        Hold,
-        ArmorBreak,
-    ];
+    /// 46CF63、53A600 的 any 按槽号跳过加速和祝福，仍然包括元素状态。
+    pub(crate) const ANY: [Self; active_status::COUNT - 2] = {
+        let mut entries = [Slow; active_status::COUNT - 2];
+        let (mut i, mut n) = (0, 0);
+        while i < Self::ALL.len() {
+            let kind = Self::ALL[i];
+            if !matches!(kind, Haste | Bless) {
+                entries[n] = kind;
+                n += 1;
+            }
+            i += 1;
+        }
+        assert!(n == entries.len());
+        entries
+    };
     /// 53A600 供 AI 自身和目标共用。18 跳过加速和祝福，19 检查全部，普通编号只查一个槽。
     pub(crate) fn ai_matches(id: i32, mut active: impl FnMut(Self) -> bool) -> Option<bool> {
         Some(match id {
-            18 => Self::ALL.into_iter().any(|s| !matches!(s, Haste | Bless) && active(s)),
-            19 => Self::ALL.into_iter().any(active),
+            active_status::ANY => Self::ANY.into_iter().any(active),
+            active_status::ALL => Self::ALL.into_iter().any(active),
             _ => active(*Self::ALL.get(usize::try_from(id).ok()?)?),
         })
     }
@@ -175,36 +172,32 @@ impl ActiveStatus {
     }
     /// 装备脚本在反引号中省略外层方括号，沿用 FECD90 的实际槽序。
     pub fn from_equipment_name(name: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.name().trim_matches(['[', ']']) == name)
+        Some(Self::ALL[active_status::equipment_index(name)?])
     }
     /// FECD90 的 PVF 名称，和中文编号表共享下标。
     pub fn name(self) -> &'static str {
-        dnf_pvf::active_status::NAMES[self as usize]
+        active_status::NAMES[self as usize]
     }
     /// 523C90 单独映射抗性表，跳过穿刺和回避两种非状态属性。
     pub fn resistance(self, attributes: &CharacterAttributes) -> Result<i32> {
         self.resistance_tag()
             .map_or(Ok(0), |tag| attributes.integer(tag))
     }
+    /// 523C90 将 CHR 里的穿刺、回避两列跳过，后段比异常表少一项。
+    pub(crate) fn resistance_index(self) -> Option<usize> {
+        match self {
+            Haste | Bless | Element => None,
+            Confuse | Hold | ArmorBreak => Some(self as usize - 1),
+            _ => Some(self as usize),
+        }
+    }
     /// 523C90 的属性表映射同时用于 MOB 声明。
     pub(crate) fn resistance_tag(self) -> Option<&'static str> {
-        let index = match self {
-            Haste | Bless | Element => return None,
-            Confuse | Hold | ArmorBreak => self as usize - 1,
-            _ => self as usize,
-        };
-        Some(ATTRIBUTE_TAGS[19 + index])
+        Some(STATUS_RESISTANCE_TAGS[self.resistance_index()?])
     }
     /// 938F70 的参数向量宽度，额外脚本参数仍在记录中保留。
     pub fn parameter_count(self) -> usize {
-        match self {
-            Slow | Blind | Haste => 2,
-            Curse | Burn | Bless => 4,
-            Poison | Lightning | Stone | WeaponBreak | Bleeding | Confuse | ArmorBreak => 1,
-            Freeze | Stun | Sleep | Element | Hold => 0,
-        }
+        active_status::PARAMETER_COUNTS[self as usize]
     }
     /// 原 92AF70 先判上界，再判下界，级数端点以一为起点。
     fn interpolate(table: &ActiveStatusTable, level: i32, [a, b]: [f32; 2]) -> f64 {

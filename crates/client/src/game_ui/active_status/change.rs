@@ -1,4 +1,5 @@
 //! CNChangeStatus 的图标与悬停明细。帧号属于界面，不改变能力的结算方式。
+use dnf_pvf::equipment::change_status as stat;
 use dnf_game::global::skill::GetSkill;
 use super::*;
 use dnf_game::{character::attributes::CharacterAttributes, numeric::truncate_i32};
@@ -7,31 +8,37 @@ use dnf_pvf::{character::ATTRIBUTE_TAGS, equipment::ChangeStatus};
 /// 5B60B0 先向零截断，A42BD0 按有符号整数选帧。74h 表示不登记。
 pub(super) fn frame(kind: i32, amount: i32) -> Option<i32> {
     let pair = match kind {
-        0 | 4 | 15 => [1, 5],
-        1 | 16 | 31 => [2, 6],
-        3 | 5 => [3, 7],
-        2 | 32 => [4, 8],
-        8 | 9 => [0x38, 0x3d],
-        10 => [0x37, 0x3c],
-        11 => [0x36, 0x3b],
-        12 => [0x42, 0x43],
-        13 => [0x31; 2],
-        14 => [0x40, 0x32],
-        20..=23 => [kind - 20 + 0xd, kind - 20 + 0x11],
-        24 => [0x56, 0x57],
-        26 => [0x58, 0x59],
-        27 => [0x70, 0x71],
-        29 => [0x41, 0x35],
-        33 => return Some(if amount > 0 { 0x6f } else { 0x6e }),
-        34 => [0x39, 0x3e],
-        38 => [0x5d; 2],
-        39 => [0x5b; 2],
-        40 => [0x5c; 2],
-        41 => [0x72, 0x73],
-        42..=45 => [kind - 42 + 0x64, kind - 42 + 0x68],
-        46 => [0x6c, 0x6d],
-        48 => [0x33, 0x34],
-        49 => [0x61; 2],
+        stat::STRENGTH | stat::PHYSICAL_ATTACK | stat::PHYSICAL_CRITICAL => [1, 5],
+        stat::INTELLIGENCE | stat::MAGICAL_CRITICAL | stat::MAGICAL_ATTACK => [2, 6],
+        stat::VITALITY | stat::PHYSICAL_DEFENSE => [3, 7],
+        stat::SPIRIT | stat::MAGICAL_DEFENSE => [4, 8],
+        stat::JUMP_POWER | stat::JUMP_POWER_ICON => [0x38, 0x3d],
+        stat::ATTACK_SPEED => [0x37, 0x3c],
+        stat::MOVE_SPEED => [0x36, 0x3b],
+        stat::CAST_SPEED => [0x42, 0x43],
+        stat::HP_MAX => [0x31; 2],
+        stat::HP_REGEN => [0x40, 0x32],
+        stat::FIRE_RESISTANCE..=stat::LIGHT_RESISTANCE => [
+            kind - stat::FIRE_RESISTANCE + 0xd,
+            kind - stat::FIRE_RESISTANCE + 0x11,
+        ],
+        stat::ALL_ELEMENT_RESISTANCE => [0x56, 0x57],
+        stat::ALL_ACTIVE_STATUS_RESISTANCE => [0x58, 0x59],
+        stat::STUCK_RESISTANCE => [0x70, 0x71],
+        stat::MP_REGEN => [0x41, 0x35],
+        stat::STUCK => return Some(if amount > 0 { 0x6f } else { 0x6e }),
+        stat::HIT_RECOVERY => [0x39, 0x3e],
+        stat::DUNGEON_CLEAR_EXP => [0x5d; 2],
+        stat::EXORCISM_BONUS => [0x5b; 2],
+        stat::EXORCISM_PENALTY => [0x5c; 2],
+        stat::RIGIDITY => [0x72, 0x73],
+        stat::FIRE_ATTACK..=stat::LIGHT_ATTACK => [
+            kind - stat::FIRE_ATTACK + 0x64,
+            kind - stat::FIRE_ATTACK + 0x68,
+        ],
+        stat::ALL_ELEMENT_ATTACK => [0x6c, 0x6d],
+        stat::MP_MAX => [0x33, 0x34],
+        stat::COOL_TIME => [0x61; 2],
         _ => return None,
     };
     Some(pair[usize::from(amount < 0)])
@@ -43,21 +50,21 @@ fn value(a: &CharacterAttributes, c: &ChangeStatus, raw: i32) -> Result<i32> {
         return Ok(raw);
     }
     let base = match c.kind {
-        0..=3 => a.primary_stats()?[[0, 1, 3, 2][c.kind as usize]],
-        4 | 31 => a.weapon_attack[usize::from(c.kind == 31)].integer(),
-        5 | 32 => a.equipment_defense[usize::from(c.kind == 32)].integer(),
-        8 => a.integer("[jump power]")?,
-        10 => a.action_speed("[attack speed]")?,
-        11 => a.action_speed("[move speed]")?,
-        12 => a.action_speed("[cast speed]")?,
-        15 | 16 => {
+        stat::STRENGTH..=stat::VITALITY => a.primary_stats()?[[0, 1, 3, 2][c.kind as usize]],
+        stat::PHYSICAL_ATTACK | stat::MAGICAL_ATTACK => a.weapon_attack[usize::from(c.kind == stat::MAGICAL_ATTACK)].integer(),
+        stat::PHYSICAL_DEFENSE | stat::MAGICAL_DEFENSE => a.equipment_defense[usize::from(c.kind == stat::MAGICAL_DEFENSE)].integer(),
+        stat::JUMP_POWER => a.integer("[jump power]")?,
+        stat::ATTACK_SPEED => a.action_speed("[attack speed]")?,
+        stat::MOVE_SPEED => a.action_speed("[move speed]")?,
+        stat::CAST_SPEED => a.action_speed("[cast speed]")?,
+        stat::PHYSICAL_CRITICAL | stat::MAGICAL_CRITICAL => {
             return Ok(truncate_i32(
-                f64::from(a.critical_hit[(c.kind - 15) as usize]) + f64::from(raw),
+                f64::from(a.critical_hit[(c.kind - stat::PHYSICAL_CRITICAL) as usize]) + f64::from(raw),
             ));
         }
-        20..=24 => a.integer(ATTRIBUTE_TAGS[6 + (c.kind as usize - 20) % 4])?,
-        41 => a.hit_stun.integer(),
-        42..=46 => a.elemental_damage[(c.kind as usize - 42) % 4].integer(),
+        stat::FIRE_RESISTANCE..=stat::ALL_ELEMENT_RESISTANCE => a.integer(ATTRIBUTE_TAGS[6 + (c.kind as usize - stat::FIRE_RESISTANCE as usize) % 4])?,
+        stat::RIGIDITY => a.hit_stun.integer(),
+        stat::FIRE_ATTACK..=stat::ALL_ELEMENT_ATTACK => a.elemental_damage[(c.kind as usize - stat::FIRE_ATTACK as usize) % 4].integer(),
         _ => return Ok(raw),
     };
     let n = truncate_i32(f64::from(base.wrapping_mul(raw)) * f64::from(0.01f32));
@@ -66,40 +73,40 @@ fn value(a: &CharacterAttributes, c: &ChangeStatus, raw: i32) -> Result<i32> {
 
 /// 9E866B..9E8BB9 中同帧的多项能力按调用顺序分行，不把装备攻击和力量合成一个值。
 const LABELS: &[(i32, i32)] = &[
-    (0, 0x151),
-    (4, 0x155),
-    (15, 0x526),
-    (1, 0x153),
-    (31, 0x157),
-    (16, 0x1569),
-    (3, 0x152),
-    (5, 0x156),
-    (2, 0x154),
-    (32, 0x158),
-    (8, 0x177),
-    (12, 0x175),
-    (11, 0x173),
-    (10, 0x174),
-    (34, 0x176),
-    (20, 0x507),
-    (21, 0x508),
-    (22, 0x509),
-    (23, 0x50a),
-    (24, 0x15d),
-    (13, 0x1d5b),
-    (48, 0x6986),
-    (14, 0x1d5c),
-    (29, 0x1d5d),
-    (26, 0x5477),
-    (42, 0x5424),
-    (43, 0x5426),
-    (44, 0x542a),
-    (45, 0x5428),
-    (46, 0x5476),
-    (33, 0x1000),
-    (27, 0xfef),
-    (41, 0x537e),
-    (49, 0xac73),
+    (stat::STRENGTH, 0x151),
+    (stat::PHYSICAL_ATTACK, 0x155),
+    (stat::PHYSICAL_CRITICAL, 0x526),
+    (stat::INTELLIGENCE, 0x153),
+    (stat::MAGICAL_ATTACK, 0x157),
+    (stat::MAGICAL_CRITICAL, 0x1569),
+    (stat::VITALITY, 0x152),
+    (stat::PHYSICAL_DEFENSE, 0x156),
+    (stat::SPIRIT, 0x154),
+    (stat::MAGICAL_DEFENSE, 0x158),
+    (stat::JUMP_POWER, 0x177),
+    (stat::CAST_SPEED, 0x175),
+    (stat::MOVE_SPEED, 0x173),
+    (stat::ATTACK_SPEED, 0x174),
+    (stat::HIT_RECOVERY, 0x176),
+    (stat::FIRE_RESISTANCE, 0x507),
+    (stat::WATER_RESISTANCE, 0x508),
+    (stat::DARK_RESISTANCE, 0x509),
+    (stat::LIGHT_RESISTANCE, 0x50a),
+    (stat::ALL_ELEMENT_RESISTANCE, 0x15d),
+    (stat::HP_MAX, 0x1d5b),
+    (stat::MP_MAX, 0x6986),
+    (stat::HP_REGEN, 0x1d5c),
+    (stat::MP_REGEN, 0x1d5d),
+    (stat::ALL_ACTIVE_STATUS_RESISTANCE, 0x5477),
+    (stat::FIRE_ATTACK, 0x5424),
+    (stat::WATER_ATTACK, 0x5426),
+    (stat::DARK_ATTACK, 0x542a),
+    (stat::LIGHT_ATTACK, 0x5428),
+    (stat::ALL_ELEMENT_ATTACK, 0x5476),
+    (stat::STUCK, 0x1000),
+    (stat::STUCK_RESISTANCE, 0xfef),
+    (stat::RIGIDITY, 0x537e),
+    (stat::COOL_TIME, 0xac73),
 ];
 
 #[derive(Default)]
@@ -126,7 +133,7 @@ impl Changes {
             if let Some(rate) = actor.attributes.exorcism_multiplier
                 && !(0.99_f32..=1.01_f32).contains(&rate)
             {
-                let kind = if rate > 1. { 39 } else { 40 };
+                let kind = if rate > 1. { stat::EXORCISM_BONUS } else { stat::EXORCISM_PENALTY };
                 if let Some(id) = frame(kind, 0) {
                     out.remember(id, None, None);
                     out.exorcism = Some(truncate_i32((f64::from(rate) - 1.) * 100.));
@@ -173,14 +180,14 @@ impl Changes {
         };
         self.remember(id, remaining, skill);
         // 9E881D 固定查询正向的 13，9E8ADF 固定查询负向的 49。
-        if matches!((c.kind, raw), (13, ..0) | (49, 0..)) {
+        if matches!((c.kind, raw), (stat::HP_MAX, ..0) | (stat::COOL_TIME, 0..)) {
             return Ok(());
         }
         let n = value(&actor.attributes, c, raw)? as f32;
         if let Some(row) = self
             .totals
             .iter_mut()
-            .find(|r| r.1 == c.kind && (c.kind == 33 || r.0 == id))
+            .find(|r| r.1 == c.kind && (c.kind == stat::STUCK || r.0 == id))
         {
             row.2 += n;
         } else {
@@ -251,7 +258,7 @@ impl Changes {
             let Some(row) = self
                 .totals
                 .iter()
-                .find(|r| r.1 == kind && (r.0 == id || (kind == 33 && matches!(id, 0x6e | 0x6f))))
+                .find(|r| r.1 == kind && (r.0 == id || (kind == stat::STUCK && matches!(id, 0x6e | 0x6f))))
             else {
                 continue;
             };
@@ -260,9 +267,9 @@ impl Changes {
                 continue;
             }
             let shown = match kind {
-                14 => truncate_i32(f64::from(n) * f64::from(0.59999996f32)),
-                29 => n.wrapping_mul(3),
-                33 => n.wrapping_neg(),
+                stat::HP_REGEN => truncate_i32(f64::from(n) * f64::from(0.59999996f32)),
+                stat::MP_REGEN => n.wrapping_mul(3),
+                stat::STUCK => n.wrapping_neg(),
                 _ => n,
             };
             lines.push(format!("{} : {shown:+}", assets.strings.getStr(label)?));

@@ -123,3 +123,79 @@ fn original_hit_matrix() -> Result<()> {
     }
     Ok(())
 }
+
+/// 独立固定 FECD90 的原号、ATK 名称、装备短名与 CHR 抗性顺序。
+#[test]
+fn active_status_native_table() -> Result<()> {
+    use ActiveStatus::*;
+    let original = [
+        (Slow, "slow"),
+        (Freeze, "freeze"),
+        (Poison, "poison"),
+        (Stun, "stun"),
+        (Curse, "curse"),
+        (Blind, "blind"),
+        (Lightning, "lightning"),
+        (Stone, "stone"),
+        (Sleep, "sleep"),
+        (Burn, "burn"),
+        (WeaponBreak, "weapon break"),
+        (Bleeding, "bleeding"),
+        (Haste, "haste"),
+        (Bless, "bless"),
+        (Element, "element"),
+        (Confuse, "confuse"),
+        (Hold, "hold"),
+        (ArmorBreak, "armor break"),
+    ];
+    assert_eq!(ActiveStatus::ALL.len(), original.len());
+    assert_eq!(
+        ActiveStatus::ALL.map(ActiveStatus::parameter_count),
+        [2, 0, 1, 0, 4, 2, 1, 1, 0, 4, 1, 1, 2, 4, 0, 1, 0, 1],
+    );
+    for (id, (kind, name)) in original.into_iter().enumerate() {
+        assert_eq!(kind as usize, id);
+        assert_eq!(ActiveStatus::from_id(id as i32)?, kind);
+        assert_eq!(kind.name(), format!("[{name}]"));
+        assert_eq!(ActiveStatus::from_equipment_name(name), Some(kind));
+        let tag = (!matches!(id, 12..=14)).then(|| format!("[{name} resistance]"));
+        assert_eq!(kind.resistance_tag(), tag.as_deref());
+    }
+    assert_eq!(dnf_pvf::active_status::NAMES[18], "[none]");
+    for id in [-1, 18, 19, i32::MAX] {
+        assert!(ActiveStatus::from_id(id).is_err());
+    }
+    for name in ["none", "any", "all", "[slow]"] {
+        assert_eq!(ActiveStatus::from_equipment_name(name), None);
+    }
+    Ok(())
+}
+
+/// 53A600 的两个查询值与 8D1040 的装备控制分开检查，抽签仍按原有顺序。
+#[test]
+fn active_status_query_and_control() {
+    use dnf_pvf::equipment::ActiveStatusControl;
+    assert_eq!(
+        ActiveStatus::ANY.map(|k| k as u8),
+        [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16, 17],
+    );
+    for kind in ActiveStatus::ALL {
+        let has = |k| k == kind;
+        assert_eq!(ActiveStatus::ai_matches(kind as i32, has), Some(true));
+        assert_eq!(ActiveStatus::ai_matches(18, has), Some(!matches!(kind as u8, 12 | 13)));
+        assert_eq!(ActiveStatus::ai_matches(19, has), Some(true));
+        assert_eq!(ActiveStatus::ai_matches(20, has), None);
+    }
+    let mut control = StatusControl::default();
+    let row = |status, probability| ActiveStatusControl {
+        status,
+        probability,
+        level: 1,
+        duration: 1,
+        power: None,
+    };
+    control.append(&[row(19, 5), row(11, 7), row(18, 9)]);
+    for (id, value) in control.probability.into_iter().enumerate() {
+        assert_eq!(value, if id == 11 { 7 } else { 5 });
+    }
+}
