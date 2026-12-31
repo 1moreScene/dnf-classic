@@ -1,5 +1,26 @@
 //! 男女枪手各动作的状态与输入顺序。武器、射击和装弹继续使用原 Gunner 与技能实例。
 use super::{Gunner, GunnerState, mechanic::gaebolg::Punch};
+
+impl Gunner {
+    /// 只有男枪手的反击才由主体携带致死效果，弹体保留自己的发射参数。
+    pub(in crate::jobs) fn counter_effect(&self,r:&CharacterRuntime,env:&PlayerSkillEnvironment)
+        ->Option<&std::sync::Arc<crate::passive_object::EffectClip>> {
+        (getJob(env)==i32::from(BasicJob::Gunner.native_code()) &&
+            GetState(&r.action).job::<GunnerState>()==Some(GunnerState::CounterShoot))
+            .then_some(&self.sudden_death)
+    }
+
+    /// 拔枪霸体在换动作前一律解除，连续普攻保留发射准备。
+    pub(in crate::jobs) fn leave_cannon_draw(
+        &mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects, next: CharacterState,
+    ) -> Result<()> {
+        self.end_cannon_draw(r)?;
+        if next != CharacterState::NormalAttack {
+            self.cancel_cannon(fx);
+        }
+        Ok(())
+    }
+}
 use crate::{
     character::{
         StateRequest, StateRequestQueue,
@@ -13,7 +34,7 @@ use crate::{
         weapon::WeaponSubType,
     },
     global::{
-        object::{GetState, IsMyControlObject},
+        object::{GetState, IsAiCharacter, IsMyControlObject, getGrowType, getJob},
         skill::GetSkillLevel,
     },
     jobs::{
@@ -37,11 +58,16 @@ pub(in crate::jobs) struct InputFrame<'a> {
     pub position: [i32; 3],
     pub rate: i32,
     pub network: Option<[u16; 2]>,
-    pub grow: u8,
     pub now_ms: i32,
-    pub g0_active: bool,
+    pub context: SkillInputContext,
     pub common: &'a crate::jobs::common::CommonSkills,
-    pub dance_random: Option<(
+}
+
+/// 在技能管理器被可变借用前取得的枪手职业资料，按键匹配与使用仍由原执行器仲裁。
+pub(in crate::jobs) struct SkillInputContext {
+    grow: u8,
+    g0_active: Option<bool>,
+    dance_random: Option<(
         std::rc::Rc<std::cell::RefCell<crate::random::SeededRandom>>,
         fn() -> u32,
     )>,
@@ -50,6 +76,8 @@ pub(in crate::jobs) struct InputFrame<'a> {
 /// 每项只有一个存储位置，未装载的转职或性别分支保持为空。
 #[derive(Default)]
 pub(crate) struct Actions {
+    /// 5D4ED0 同一抓取在角色受体上的首次原点和解抓参数，受体消失或离场时撤销。
+    pub(super) hold: Option<(crate::character::grab::Grab, [i32; 3])>,
     pub(in crate::jobs) tactical: Option<Box<super::spitfire::Tactical>>,
     pub(in crate::jobs) awakening: Option<Box<super::mechanic::awakening::Awakening>>,
     pub(in crate::jobs) random_shoot: Option<super::at_ranger_dance::RandomShoot>,
@@ -72,6 +100,48 @@ pub(crate) struct Actions {
 }
 #[allow(non_snake_case)]
 impl Actions {
+    /// 保留原来的随机流、时钟和主机体查询时点，角色帧只传入一次采样结果。
+    pub(in crate::jobs) fn skill_input_context(&self, r: &CharacterRuntime, w: &ObjectWorld) -> SkillInputContext {
+        SkillInputContext {
+            grow: getGrowType(&r.attributes),
+            dance_random: self.random_shoot.as_ref().map(|_| (r.damage.random.clone(), r.damage.clock)),
+            g0_active: self.g0_input_enabled(r, w),
+        }
+    }
+
+    /// 撤销原动作之后、提交新动作之前处理枪手状态对已登记物件的影响。
+    pub(in crate::jobs) fn before_enter_state(
+        &self,
+        r: &mut CharacterRuntime,
+        env: &mut PlayerSkillEnvironment,
+        world: &mut ObjectWorld,
+        request: &StateRequest,
+    ) -> Result<()> {
+        self.start_g0(r, env, world, request)
+    }
+
+    /// 公共指令仲裁前依次更新登炮、重火器、双鹰与狙击窗口。开放窗口不提前消费按键。
+    pub(in crate::jobs) fn prepare_commands(
+        &self,
+        r: &mut CharacterRuntime,
+        objects: &ObjectWorld,
+    ) -> Result<()> {
+        if let Some(gun) = &self.at_launcher {
+            gun.prepare(r)?;
+        }
+        if let Some(heavy) = &self.heavy {
+            heavy.prepare_commands(r)?;
+        }
+        if let Some(hawk) = &self.ranger_hawk {
+            hawk.double.prepare_commands(r)?;
+        }
+        // 瞄准间隔刚到时就同步开放 X、Z 和 78，避免仲裁后才开窗而丢失按下沿。
+        if let Some(tactical) = &self.tactical {
+            tactical.prepare_input(r, objects)?;
+        }
+        Ok(())
+    }
+
     /// 按角色装载的原顺序建立各动作，保留共用 CHR 和附层下标。按技能等级装载的项仍走刷新入口。
     pub(in crate::jobs) fn load(
         archive: &dnf_pvf::Archive,
@@ -129,7 +199,6 @@ impl Actions {
         guns: &Option<Gunner>,
         world: &ObjectWorld,
         female: bool,
-        can_start: impl FnOnce() -> bool,
     ) -> Result<Option<i32>> {
         // 先核对阶段再撤旧动作，旧包、错误席位和无机体的 43 不能复位 79。
         if guns.is_some() && request.state == at_gunner::at_mechanic::state() {
@@ -137,7 +206,7 @@ impl Actions {
                 self.at_mechanic
                     .as_ref()
                     .is_some_and(|a| a.accepts(&request.arguments))
-                    && (request.arguments != [0] || can_start()),
+                    && (request.arguments != [0] || self.can_start_g0(r, world)),
                 "invalid G0 sequence"
             );
         }
@@ -539,11 +608,9 @@ impl Actions {
             position,
             rate,
             network,
-            grow,
             now_ms,
-            g0_active,
             common,
-            dance_random,
+            context: SkillInputContext { grow, g0_active, dance_random },
         } = frame;
         let basic_attack = commands.attack;
         if let Some(t) = &mut self.twin
@@ -637,9 +704,8 @@ impl Actions {
         if self.mechanic_air.is_some() && super::mechanic::air::process(control, input, queue)? {
             return Ok(true);
         }
-        if self.at_mechanic.is_some()
-            && grow == 3
-            && at_gunner::at_mechanic::AtMechanic::process(control, input, queue, g0_active)?
+        if let Some(active) = g0_active
+            && at_gunner::at_mechanic::AtMechanic::process(control, input, queue, active)?
         {
             return Ok(true);
         }
@@ -686,9 +752,10 @@ impl Actions {
         if !leaving && let Some(emp) = &mut self.emp_storm {
             emp.clear();
         }
+        self.hold = None;
     }
     /// 51F313 → 704D00 → 4BDD8A 以状态零入场，28 转成的普攻也须退出。
-    pub(in crate::jobs) fn needs_room_exit(&self, r: &CharacterRuntime) -> bool {
+    fn needs_room_exit(&self, r: &CharacterRuntime) -> bool {
         if matches!(
             GetState(&r.action),
             CharacterState::JobSpecific(_)
@@ -773,32 +840,297 @@ impl Actions {
 }
 
 #[allow(non_snake_case)]
-impl crate::jobs::player::PlayerCharacter {
+impl Actions {
     /// B48、B110 单字节通知只进入本职业的当前技能。由原接收方法判定控制席和可接受的参数。
     pub(in crate::jobs) fn onChangeSkillEffect_Gunner(
         &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        job: BasicJob,
         p: dnf_protocol::peer::SkillEffectPacket<1>,
     ) -> Result<bool> {
         if i32::from(p.skill) == at_gunner::at_ranger::ID
-            && let Some(t) = &mut self.gunner_actions.twin
+            && let Some(t) = &mut self.twin
         {
-            return t.receive_effect(&self.runtime, p);
+            return t.receive_effect(r, p);
         }
-        if crate::global::object::getJob(&self.skill_environment) == 5
-            && i32::from(p.skill) == super::at_launcher_overheat::OVERHEAT
+        if job == BasicJob::AtGunner && i32::from(p.skill) == super::at_launcher_overheat::OVERHEAT
         {
-            return Ok(self.receive_overheat_effect(p));
+            return Ok(super::at_launcher_overheat::receive_overheat_effect(r, p));
         }
-        if let Some(h) = &mut self.gunner_actions.heavy {
-            if IsMyControlObject(&self.runtime)
-                || self.runtime.hp.dead
-                || Some(p.identity) != self.runtime.network_identity
+        if let Some(h) = &mut self.heavy {
+            if IsMyControlObject(r)
+                || r.hp.dead
+                || Some(p.identity) != r.network_identity
                 || i32::from(p.skill) != super::heavy::GATLING
             {
                 return Ok(false);
             }
-            return h.receive_direction(&mut self.runtime, &mut self.effects, p.data[0]);
+            return h.receive_direction(r, fx, p.data[0]);
         }
         Ok(false)
+    }
+}
+
+#[allow(non_snake_case)]
+impl Actions {
+    /// 物件更新之前记录刺弹分离键，按既有摄影机读取卫星视口，再结算反坦克炮的延时爆炸。
+    pub(in crate::jobs) fn before_objects(
+        &mut self,
+        r: &CharacterRuntime,
+        w: &mut ObjectWorld,
+        env: &mut PlayerSkillEnvironment,
+        held: &BTreeSet<i32>,
+        now: i32,
+        screen_origin_y: impl FnOnce() -> Option<i32>,
+    ) -> Result<()> {
+        if let Some(h) = &self.heavy {
+            h.update_stinger_input(r, &env.bindings, held, w);
+        }
+        if let Some(s) = &mut self.satellite {
+            s.advance_marks(now)?;
+            w.screen_origin_y = screen_origin_y();
+        }
+        if self.heavy.is_some() {
+            w.advance_steyr(r, &mut env.modifier)?;
+        }
+        Ok(())
+    }
+
+    /// 拳的反馈先于 EMP 的视角更新，控制席和 APC 的判断沿用各自入口。
+    pub(in crate::jobs) fn object_feedback(
+        &self,
+        r: &CharacterRuntime,
+        fx: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+        now: i32,
+        env: &PlayerSkillEnvironment,
+    ) {
+        let local=IsMyControlObject(r) && !IsAiCharacter(env);
+        if getJob(env)==i32::from(BasicJob::AtGunner.native_code()) {
+            w.g0_feedback(fx,now,local);
+        }
+        if let Some(a) = &self.awakening {
+            a.feedback(fx, w, now, local);
+        }
+        if self.emp_storm.is_some() && IsMyControlObject(r) {
+            for object in &mut w.instances {
+                object.emp_zoom(fx, now);
+            }
+        }
+    }
+
+    /// 48F8FF 当前瞄准按原 G-0、远古粒子炮、战术技能的先后返回；离开时再用公共回移。
+    pub(in crate::jobs) fn camera(
+        &self,
+        r: &CharacterRuntime,
+        w: &ObjectWorld,
+    ) -> Option<[i32; 3]> {
+        self.at_mechanic
+            .as_ref()
+            .and_then(|a| a.camera())
+            .or_else(|| self.at_launcher.as_ref()?.camera(r, w))
+            .or_else(|| self.tactical.as_ref()?.focus())
+    }
+
+    /// 退出场景时只有卫星、反坦克炮、机体和原本清理的觉醒离场，不引入新的站立通知。
+    pub(in crate::jobs) fn leave_scene(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+    ) {
+        if let Some(s) = &mut self.satellite {
+            s.leave(r, fx, false);
+            s.reset(r);
+        }
+        if let Some(h) = &mut self.heavy {
+            h.clear_steyr();
+        }
+        if let Some(a) = &mut self.at_mechanic {
+            a.leave(fx, w, true);
+        }
+        if let Some(dance) = &mut self.random_shoot {
+            dance.leave(r, CharacterState::Standing, fx);
+        }
+        if let Some(a) = &mut self.awakening {
+            a.reset(fx);
+        }
+    }
+
+    /// 换房先清反坦克炮瞄准，再撤加农炮拔枪霸体，只有原射击动作要求立即站立。
+    pub(in crate::jobs) fn clear_cannon(
+        &mut self,
+        gun: Option<&mut Gunner>,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+    ) -> Result<bool> {
+        if let Some(h) = &mut self.heavy {
+            h.clear_steyr();
+        }
+        let Some(g) = gun else { return Ok(false) };
+        g.end_cannon_draw(r)?;
+        Ok(g.cancel_cannon(fx) && GetState(&r.action) == CharacterState::NormalAttack)
+    }
+
+    /// 换房时原地撤销 G-0 与远古粒子炮后，移动射击退出才交还公共站立入口。
+    pub(in crate::jobs) fn clear_mobile_weapons(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+    ) -> bool {
+        if let Some(a) = &mut self.at_mechanic {
+            a.leave(fx, w, true);
+        }
+        if let Some(gun) = &mut self.at_launcher {
+            gun.leave(r, w);
+        }
+        if let Some(rapid) = &mut self.ranger_rapid
+            && rapid.active()
+        {
+            rapid.notification = None;
+            return true;
+        }
+        false
+    }
+
+    /// 换房末段只在原装配入口存在时清空登记，旧动作在同一时点检查是否需要站立。
+    pub(in crate::jobs) fn onEndMap_Gunner(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+    ) -> bool {
+        if self.ordnance.is_none() {
+            return false;
+        }
+        self.reset_ordnance(r, fx, false);
+        self.needs_room_exit(r)
+    }
+
+    /// 先决定是否中断 C4 投掷，再清理乱射。施法附层保留到圣职者对应的退出时点之后。
+    pub(in crate::jobs) fn leave_throw_and_shoot(
+        &mut self, r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment,
+        world: &mut ObjectWorld, fx: &mut PlayerEffects, next: CharacterState,
+    ) -> Result<()> {
+        if let Some(tactical) = &mut self.tactical {
+            tactical.transition(r, env, world, fx, next)?;
+        }
+        if let Some(dance) = &mut self.random_shoot {
+            dance.leave(r, next, fx);
+        }
+        Ok(())
+    }
+
+    /// 双枪疾射切入跑动先建跑动层，同状态重入也要按本次动作刷新可用位。
+    pub(in crate::jobs) fn refresh_twin(
+        &self, r: &mut CharacterRuntime, fx: &mut PlayerEffects, state: CharacterState,
+    ) -> Result<()> {
+        if let Some(twin) = &self.twin {
+            if state == CharacterState::Running {
+                twin.running(r, fx)?;
+            }
+            twin.refresh(r)?;
+        }
+        Ok(())
+    }
+
+    /// 离开动作先撤附层，再依次处理卫星出手与双枪动作，保持与公共施法检查的先后。
+    pub(in crate::jobs) fn leave_equipment(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        request: &StateRequest,
+    ) {
+        let state = request.state;
+        if self.punisher.is_some() {
+            super::ammo::detach(fx);
+        }
+        if let Some(s) = &mut self.satellite {
+            s.leave(
+                r,
+                fx,
+                state == CharacterState::Casting && request.arguments == [1],
+            );
+        }
+        if let Some(t) = &mut self.twin {
+            t.leave(r, fx, state);
+        }
+        super::ranger::detach(fx, state);
+    }
+
+    /// 退出旧施法保留战术视角回移，解除 EMP 与引爆准备阶段的瞄准，继续交给公共施法确认。
+    pub(in crate::jobs) fn leave_cast(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+        w: &mut ObjectWorld,
+        camera_return: &mut Option<camera::Return>,
+        job: i32,
+    ) -> Result<()> {
+        if let Some(t) = &mut self.tactical
+            && let Some(pos) = t.leave(r, fx, w)?
+        {
+            *camera_return = Some(camera::Return::new(pos, r.resources.now_ms, 300));
+        }
+        if let Some(emp) = &mut self.emp_storm {
+            emp.clear();
+        }
+        if matches!(job, 2 | 5)
+            && r.casting.is_some_and(|c| {
+                c.skill == super::mechanic::commands::DETONATION
+                    && c.phase == crate::character::state::CastingPhase::Preparing
+            })
+        {
+            r.drop_target_cursor();
+        }
+        Ok(())
+    }
+}
+
+/// 进入下一项之前角色必须已经完成上一次复位；不能先计算全部布尔值再统一切换。
+type RoomExit = fn(
+    &mut Actions,
+    Option<&mut Gunner>,
+    &mut CharacterRuntime,
+    &mut PlayerSkillEnvironment,
+    &mut ObjectWorld,
+    &mut PlayerEffects,
+) -> Result<bool>;
+
+impl Actions {
+    /// 旧场景投掷、射击与手持武器按原顺序退出。装填状态稍后由 onEndMap_Gunner 处理。
+    pub(in crate::jobs) const ROOM_EXITS: &'static [RoomExit] = &[
+        |s, _, r, _, _, _| Ok(s.spitfire_squad.as_mut().is_some_and(|squad| squad.clear_room(r))),
+        |s, _, r, env, world, _| match &mut s.tactical {
+            Some(tactical) => tactical.clear_room(r, env, world),
+            None => Ok(false),
+        },
+        |s, gun, r, _, _, fx| s.clear_cannon(gun, r, fx),
+        |_, gun, _, _, _, _| Ok(gun.is_some_and(Gunner::reset_napalm)),
+        |_, gun, r, _, _, _| Ok(gun.and_then(|g| g.melee.as_mut()).is_some_and(|m| m.leave_room(r))),
+        |s, _, r, _, _, _| Ok(s.heavy.as_mut().is_some_and(|heavy| heavy.clear_room(r))),
+        |s, _, r, _, world, fx| Ok(s.clear_mobile_weapons(r, fx, world)),
+        |s, _, r, _, _, fx| Ok(s.twin.as_mut().is_some_and(|twin| twin.room(r, fx))),
+        |s, _, r, _, _, _| Ok(s.ranger_hawk.as_mut().is_some_and(|hawk| hawk.clear_room(r))),
+    ];
+
+    /// 在格斗家目标和镜头清理之前移除 EMP 及觉醒层，不提前清空装填或复投。
+    pub(in crate::jobs) fn leave_room_effects(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) {
+        r.resources.statuses.emp.clear();
+        if let Some(awakening) = &mut self.awakening {
+            awakening.reset(fx);
+        }
+    }
+}
+
+impl Actions {
+    /// 取走 EZ-8 蓄力松键在本次动作登记的通知，未发动时不创建动作实例。
+    pub(in crate::jobs) fn take_mechanic_release(&mut self) -> Option<dnf_protocol::peer::SkillEffectPacket<2>> {
+        self.ordnance.as_mut()?.mechanic.release.take()
+    }
+    /// 取走枪手射击动作在本次动作登记的通知，未发动时不创建动作实例。
+    pub(in crate::jobs) fn take_rapid_notification(&mut self) -> Option<dnf_protocol::peer::SkillEffectPacket<0>> {
+        self.ranger_rapid.as_mut()?.notification.take()
     }
 }

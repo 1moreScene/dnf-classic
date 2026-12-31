@@ -29,10 +29,10 @@ mod dragon;
 mod paths;
 pub(crate) use dragon::Dragons;
 
-const NIRVANA: u16 = 24009;
-const DRAGON: u16 = 24030;
-const DARKNESS: u16 = 24033;
-const SHIKIGAMI: u16 = 24034;
+pub(crate) const NIRVANA: u16 = 24009;
+pub(crate) const DRAGON: u16 = 24030;
+pub(crate) const DARKNESS: u16 = 24033;
+pub(crate) const SHIKIGAMI: u16 = 24034;
 
 struct Delivery {
     local_view: bool,
@@ -1328,6 +1328,7 @@ impl ObjectWorld {
 }
 
 #[cfg(test)]
+#[path = "exorcist_magic/exorcist_magic_test.rs"]
 mod tests;
 
 impl PassiveObject {

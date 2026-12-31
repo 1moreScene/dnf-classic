@@ -1,6 +1,6 @@
 //! G-0 只接管旧 G 系机体。22248 继续按既有 PTL、ATK 及注销消息运行。
 use super::*;
-use crate::jobs::at_gunner::at_mechanic_gseries::{g0_overlay, g0_position};
+use crate::jobs::at_gunner::at_mechanic::{g0_overlay, g0_position};
 
 impl PassiveObject {
     /// 66F249 使用 ETC 0、1，670A38 保留当前 ETC 0 的进度，6724DD 按序号奇偶选择一张 ETC。

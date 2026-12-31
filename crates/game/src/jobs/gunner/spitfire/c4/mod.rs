@@ -397,7 +397,7 @@ impl Remote {
     ) -> Result<()> {
         if Self::handles(GetState(&r.action)) {
             self.phase = Throw::Idle;
-            fx.animations.retain(|e| e.path != self.motion.path);
+            fx.remove_state_layers(GetState(&r.action));
             if self.stock() <= 0 && !w.has_attached_slow() {
                 self.end(r, env, w)?;
             }

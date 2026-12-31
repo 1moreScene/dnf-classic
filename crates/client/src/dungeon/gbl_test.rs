@@ -12,7 +12,7 @@ fn gbl_entrance_pixels() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let (mut dungeon, mut active) =
-        super::super::meteor_test::setup_monsters(&mut assets, 0, 1, (9, 110))?;
+        super::super::room_fixture_test::setup_monsters(&mut assets, 0, 1, (9, 110))?;
     let mut font = Font::new(assets.font()?)?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let (rows, _) = maps.monster_rows(&dungeon.entry, 13001, 1, 10000, &[])?;

@@ -4,6 +4,7 @@ use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::GetIntData;
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
+use crate::passive_object::device;
 
 impl Devices {
     /// 73A58B 与 69054E 一次触发三次独立爆炸，方向随机数只由原控制席取得。
@@ -68,7 +69,7 @@ impl Devices {
         for o in &mut w.instances {
             if o.dead
                 || !o.isMyControlObject()
-                || !matches!(o.definition.index, 23047 | 23052 | 23054 | 23056 | 23058)
+                || !matches!(o.definition.index, device::ANTI_GRAVITY_STARTER | device::MEGA_DRILL | device::FLUORE_COLLIDER | device::HEATING_FURNACE | 23058)
             {
                 continue;
             }
@@ -135,7 +136,7 @@ impl Devices {
                 .instances
                 .iter_mut()
                 .rev()
-                .find(|o| !o.dead && o.definition.index == 23052)
+                .find(|o| !o.dead && o.definition.index == device::MEGA_DRILL)
             {
                 o.motion.position = r.position().map(|x| x as f32);
                 o.motion.right = GetDirection(&r.resources) == MovementDirection::Right;
@@ -193,7 +194,7 @@ impl Devices {
             .instances
             .iter_mut()
             .rev()
-            .find(|o| !o.dead && o.definition.index == 23052);
+            .find(|o| !o.dead && o.definition.index == device::MEGA_DRILL);
         let stop =
             elapsed >= self.duration || o.as_ref().is_none_or(|o| o.hp.is_some_and(|hp| hp <= 0));
         if let Some(o) = o {
@@ -290,14 +291,14 @@ impl Devices {
             for o in &mut w.instances {
                 if !o.dead {
                     o.finish_fusion_device(r.resources.now_ms);
-                    if o.definition.index == 23067 {
+                    if o.definition.index == device::FUSION_END {
                         o.finish_pluto(r.resources.now_ms)?;
                     }
                 }
             }
             if IsMyControlObject(r) {
                 for o in &mut w.instances {
-                    if !o.dead && matches!(o.definition.index, 23052 | 23054 | 23056) {
+                    if !o.dead && matches!(o.definition.index, device::MEGA_DRILL | device::FLUORE_COLLIDER | device::HEATING_FURNACE) {
                         o.destroy()?;
                     }
                 }
@@ -313,7 +314,7 @@ impl Devices {
                 && r.casting
                     .is_some_and(|c| c.skill == 104 && c.phase == CastingPhase::Casting)
             {
-                self.ready(r, w, 23052, MegaDrill, elapsed);
+                self.ready(r, w, device::MEGA_DRILL, MegaDrill, elapsed);
             }
             return Ok(());
         }
@@ -346,19 +347,19 @@ impl Devices {
                 _ => {}
             },
             FluoreColliderCast if self.stage == 1 => {
-                self.ready(r, w, 23054, FluoreCollider, elapsed)
+                self.ready(r, w, device::FLUORE_COLLIDER, FluoreCollider, elapsed)
             }
             HeatingFurnaceCast if self.stage == 2 => {
-                self.ready(r, w, 23056, HeatingFurnace, elapsed)
+                self.ready(r, w, device::HEATING_FURNACE, HeatingFurnace, elapsed)
             }
             HeatingFurnaceCast | FluoreColliderCast if elapsed >= self.duration => {
                 args = Some(vec![self.stage + 1])
             }
             HeatingFurnace | FluoreCollider => {
                 let index = if state == HeatingFurnace {
-                    23056
+                    device::HEATING_FURNACE
                 } else {
-                    23054
+                    device::FLUORE_COLLIDER
                 };
                 if let Some(o) = w
                     .instances

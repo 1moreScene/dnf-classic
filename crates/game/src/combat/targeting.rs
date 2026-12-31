@@ -185,4 +185,5 @@ impl Targeting {
 }
 
 #[cfg(test)]
+#[path = "targeting/targeting_test.rs"]
 mod tests;

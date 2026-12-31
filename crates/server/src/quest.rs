@@ -11,6 +11,7 @@ mod career;
 mod gm;
 mod letters;
 #[cfg(test)]
+#[path = "quest/audit_test.rs"]
 mod audit;
 use dnf_pvf::quest::{Grade, Objective, QuestCharacter};
 use dnf_pvf::quest::{QuestEvent, RewardType};

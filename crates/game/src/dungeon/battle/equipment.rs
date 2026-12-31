@@ -125,7 +125,7 @@ impl Battle {
                     }
                     m.native.sounds.push(ICON_SOUND);
                 } else if let Some(p)=characters.iter_mut().find(|p|p.runtime.network_identity==Some(id) && !p.runtime.hp.dead) {
-                    effect.apply_character(p)?;
+                    effect.apply_character(&mut p.runtime, &mut p.objects)?;
                 }
             }
         }
@@ -275,7 +275,7 @@ impl Battle {
         let mut collected_types=false;
         let mut participants=players.map(|p|(p,0)).collect::<Vec<_>>();
         // 6A2800 限 211h 的 1、2、3，6AA850 对无模板号的 APC 仍按 6、7、8 分档。
-        let has_fields=|p:&PlayerCharacter|p.exorcist.is_some() && p.objects.instances.iter()
+        let has_fields=|p:&PlayerCharacter|p.priest_actions.exorcist.is_some() && p.objects.instances.iter()
             .any(|o|!o.dead && matches!(o.definition.index,24010|24019));
         if participants.iter().any(|(p,_)|has_fields(p)) || self.apcs.iter().any(|a|has_fields(&a.player)){
             skills.monster_types.extend(self.monsters.iter().filter(|m|m.active()&&!m.acknowledged)
@@ -298,7 +298,7 @@ impl Battle {
             Some((team,bonus,p.gunner_actions.ordnance.as_ref()?.mechanic.power.clone(),p.runtime.network_identity))
         }).collect::<Vec<_>>();
         // 6A4500 的候选表先取快照，再通知同队的每个场地对象。
-        let mut nodes=participants.iter().filter(|(p,_)|p.exorcist.is_some()).flat_map(|(p,team)| {
+        let mut nodes=participants.iter().filter(|(p,_)|p.priest_actions.exorcist.is_some()).flat_map(|(p,team)| {
             let team=actors.iter().find(|a|Some(a.identity)==p.runtime.network_identity).map_or(*team,|a|a.team);
             p.objects.baekho_nodes(team)
         }).collect::<Vec<_>>();
@@ -319,7 +319,7 @@ impl Battle {
                     .map(|m|AuraActor {identity:m.identity(),team:m.team(),position:m.position(),excluded:m.hp<=0}),skills);
             }
             let team = owner.map_or(team, |a| a.team);
-            if player.exorcist.is_some(){player.objects.connect_baekho(team,&nodes);}
+            if player.priest_actions.exorcist.is_some(){player.objects.connect_baekho(team,&nodes);}
             player.apply_object_robotics(team, robotics.iter().map(|(team, values, ..)| (*team, *values)));
             let world = &mut player.objects;
             if let Some(id)=player.runtime.network_identity {
@@ -362,7 +362,7 @@ impl Battle {
         }
         mechanic_awakening::collect(&mut self.monsters,actors,skills,now);
         skills.append_to(&mut result);
-        let templates = participants.iter().find_map(|(p,_)|p.crusader_awakening.as_ref()?.templates.clone());
+        let templates = participants.iter().find_map(|(p,_)|p.priest_actions.crusader_awakening.as_ref()?.templates.clone());
         for (player,_) in participants {
             player.sync_awakening_auras(skills, now, templates.as_ref());
             let active=player.runtime.network_identity.is_some_and(|id|skills.has_installed(id,0x31));

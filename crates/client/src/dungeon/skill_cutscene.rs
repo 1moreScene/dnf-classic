@@ -222,4 +222,5 @@ impl DungeonScene {
 }
 
 #[cfg(test)]
+#[path = "skill_cutscene/skill_cutscene_test.rs"]
 mod tests;

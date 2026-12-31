@@ -2,6 +2,8 @@
 use crate::global::skill::{GetIntData, GetLevelData, GetSkill};
 pub mod commands;
 mod declarations;
+mod documents;
+pub(crate) use documents::SkillDocuments;
 use declarations::extend_levels;
 pub use declarations::{SkillDescription, SkillLearning};
 pub mod input;
@@ -545,7 +547,7 @@ pub struct SkillCollection {
     // 只为首次创建时读取静态列的常驻附加对象分配，停用期间仍由同一角色保留。
     initial_passives: BTreeMap<i32, Box<[i32]>>,
     // 70B4B5 读取每个目标的已有倍率再相乘。保留上一轮实际写入的项，避免撤掉改装的独立写入。
-    sub_weapon_mp: BTreeMap<i32, (f32, f32)>,
+    passive_mp_rates: BTreeMap<i32, (f32, f32)>,
 }
 impl SkillCollection {
     /// 791B85 非空时跳过初始化，重新挂接不再执行 562570。
@@ -566,59 +568,57 @@ impl SkillCollection {
     }
 
     /// 4F0E10 先恢复学习等级，依次消费穿戴来源，最后消费动作临时记录。
-    pub fn recalculate_levels(
+    pub(crate) fn recalculate_with_passives(
         &mut self,
         job: i32,
         maximums: &BTreeMap<i32, i32>,
         equipment: &[SkillLevelAdjustment],
         temporary: &[SkillLevelAdjustment],
-        modifier: &mut SkillModifierChain,
+        passives: impl FnOnce(&mut Self),
     ) {
         for skill in self.skills.values_mut() {
             skill.setLevel(SkillLevelChange::RestoreLearned);
         }
         self.apply_level_adjustments(job, maximums, equipment);
-        // 792700 的两段职业被动以静态表指定目标。装备等级快照保存这次结果，清临时等级时不丢失。
-        // 70B370…70B43A：男女枪炮师各从本职业重火器奥义逐列提高已学习目标。
-        if matches!(job, 0 | 2 | 5) {
-            for &source in if job == 0 { &[35, 27][..] } else { &[44][..] } {
-                if let Some(skill) = GetSkill(self, source).filter(|s| s.level > 0) {
-                    // 792767、792827 逐列传入施法者，允许同一装备或 AI 链修改目标编号。
-                    for column in 0..crate::global::skill::GetCustomIntDataSize(skill) {
-                        let target =
-                            GetIntData(&self.skills[&source], column as i32, Some(modifier));
-                        if let Some(s) = self.skills.get_mut(&target) {
-                            s.setLevel(SkillLevelChange::PassiveBonus);
-                        }
-                    }
-                }
-            }
-        }
-        // 70B43A…70B50F：清除旧倍率后，按本次穿戴后的精通等级重建指定技能的 MP 消耗。
-        if matches!(job, 2 | 5) {
-            for (target, (base, applied)) in std::mem::take(&mut self.sub_weapon_mp) {
-                if let Some(s) = self.skills.get_mut(&target) && s.mp_cost_rate == applied {
-                    s.mp_cost_rate = base;
-                }
-            }
-            if let Some(s) = GetSkill(self, 21).filter(|s| s.level > 0) {
-                let rate = (1.
-                    - f64::from(GetLevelData(s, 0, s.level, Some(modifier))) * f64::from(0.01_f32))
-                    as f32;
-                for col in 0..crate::global::skill::GetCustomIntDataSize(s) {
-                    let target = GetIntData(&self.skills[&21], col as i32, Some(modifier));
-                    if let Some(s) = self.skills.get_mut(&target) {
-                        let base = s.mp_cost_rate;
-                        s.mp_cost_rate = (base * rate).max(0.);
-                        self.sub_weapon_mp.entry(target).or_insert((base, base)).1 = s.mp_cost_rate;
-                    }
-                }
-            }
-        }
+        // 职业被动在穿戴调整之后、保存快照之前生效，清临时等级时不丢失。
+        passives(self);
         for skill in self.skills.values_mut() {
             skill.setLevel(SkillLevelChange::SaveEquipment);
         }
         self.apply_level_adjustments(job, maximums, temporary);
+    }
+
+    /// 70B4B5 只撤销仍能确认来源的倍率，保留改装等后续独立更新。
+    pub(crate) fn restore_passive_mp_rates(&mut self) {
+        for (target, (base, applied)) in std::mem::take(&mut self.passive_mp_rates) {
+            if let Some(skill) = self.skills.get_mut(&target)
+                && skill.mp_cost_rate == applied
+            {
+                skill.mp_cost_rate = base;
+            }
+        }
+    }
+
+    /// 同一技能可在原表出现多次，每列继续乘算，只记首个基值和最后一次写入值。
+    pub(crate) fn apply_passive_mp_rate(&mut self, target: i32, rate: f32) {
+        if let Some(skill) = self.skills.get_mut(&target) {
+            let base = skill.mp_cost_rate;
+            skill.mp_cost_rate = (base * rate).max(0.);
+            self.passive_mp_rates.entry(target).or_insert((base, base)).1 = skill.mp_cost_rate;
+        }
+    }
+
+    /// 792700、70B370 逐列提高已学习目标的等级。保留原列顺序及重复的目标编号。
+    pub(crate) fn apply_passive_bonus(&mut self, source: i32, modifier: &mut SkillModifierChain) {
+        if let Some(skill) = GetSkill(self, source).filter(|s| s.level > 0) {
+            // 792767、792827 逐列传入施法者，允许同一装备或 AI 链修改目标编号。
+            for column in 0..crate::global::skill::GetCustomIntDataSize(skill) {
+                let target = GetIntData(&self.skills[&source], column as i32, Some(modifier));
+                if let Some(s) = self.skills.get_mut(&target) {
+                    s.setLevel(SkillLevelChange::PassiveBonus);
+                }
+            }
+        }
     }
 
     /// 4E2F70 忽略其它职业、缺失和未学习的技能，逐条应用有符号调整。

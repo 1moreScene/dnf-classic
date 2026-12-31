@@ -613,7 +613,7 @@ impl Battle {
     pub fn has_summon_work_for(&self, player: &PlayerCharacter) -> bool {
         self.has_summon_work()
             || IsMyControlObject(&player.runtime)
-                && (player.has_nen_flowers() || player.fighter_illusions.cast.get().is_some()
+                && (player.has_nen_flowers() || player.illusion_cast().is_some_and(|slot| slot.get().is_some())
                     || player.pending_fighting_spirit()
                     || player.pending_lantern_runners()
                     || player.gunner_actions.mechanic_air.is_some() && player.objects.instances.iter().any(|o|o.mechanic_air.is_some() && !o.dead)
@@ -860,11 +860,12 @@ impl Battle {
             return Ok(true);
         }
         if packet.monsters.iter().any(|m| matches!(m.index,crate::jobs::fighter::illusion::MONSTER | crate::jobs::fighter::illusion::BOMB)) {
+            let Some(slot) = player.illusion_cast() else { return Ok(false) };
             let Some(cast) = self.check_illusion(player, &packet, sender, map) else {return Ok(false)};
             let id = packet.monsters[0].identity;
             if !self.create_summons(pvf, map, sender, packet, now, None)? {return Ok(false)}
             self.install_illusion(id, cast.duration, now)?;
-            player.fighter_illusions.cast.set(cast.remaining());
+            slot.set(cast.remaining());
             return Ok(true);
         }
         // 72C400 的 16h 由施术者发出，23063 是计算出生点的实际工厂。
@@ -1960,3 +1961,6 @@ impl Battle {
         Ok(())
     }
 }
+
+#[cfg(test)]
+include!("summon_test.rs");

@@ -12,6 +12,7 @@ mod firewitch_test;
 #[cfg(test)]
 mod enhanced_test;
 #[cfg(test)]
+#[path = "apc/network_audit_test.rs"]
 mod network_audit;
 #[cfg(test)]
 mod gunner_test;
@@ -71,23 +72,6 @@ fn checks_contacts(source: &PlayerCharacter, target: &PlayerCharacter) -> bool {
                         .iter()
                         .any(|o| !o.dead && !o.triggered_contact() && o.target_controls_contact(id))
             })
-}
-
-#[cfg(test)]
-/// 接收包只匹配已有对象。发起时不能因受体有场地判定权而扫描远端主体和普通子弹。
-pub(super) fn contacts(
-    score: Option<&mut dnf_game::dungeon::score::Score>,
-    source: &mut PlayerCharacter,
-    target: &mut PlayerCharacter,
-    rules: &DamageRules,
-    last: &mut Option<i32>,
-    stuck: &mut i32,
-    direct: Option<CollisionBox>,
-    received: Option<&HitPacket>,
-    now: i32,
-    effects: &mut Vec<dnf_game::combat::hit_effect::HitEffect>,
-) -> Result<Vec<HitPacket>> {
-    team_contacts([0,1],score,source,target,rules,last,stuck,direct,received,now,effects)
 }
 
 /// 4FB700 在请求 13 及回放前按真实来源分别应用关系附加，保留同队 APC 的实际组号。
@@ -572,3 +556,6 @@ impl DungeonScene {
         Ok(Some(accepted))
     }
 }
+
+#[cfg(test)]
+include!("apc_test.rs");

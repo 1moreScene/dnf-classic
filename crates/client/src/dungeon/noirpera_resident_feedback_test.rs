@@ -309,7 +309,7 @@ fn placed(
     row: u8,
     level: u8,
 ) -> Result<(DungeonScene, ActiveCharacter)> {
-    let (mut scene, active) = meteor_test::setup_monsters(assets, 0, 1, (11, 33))?;
+    let (mut scene, active) = room_fixture_test::setup_monsters(assets, 0, 1, (11, 33))?;
     assets.mount("dungeon-event-resources.json")?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let map = &maps.maps[&map_index];

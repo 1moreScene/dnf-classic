@@ -145,6 +145,7 @@ impl SceneAudio {
     }
 
     /// 同一张地图重建全部角色时停止旧对象的声音，保留界面和地图。
+    #[cfg(any(test, not(feature = "packaged"), feature = "probe"))]
     pub(crate) fn stop_objects(&mut self) {
         self.room_loops.clear();
         self.spirit_count = 0;

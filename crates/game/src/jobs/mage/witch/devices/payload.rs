@@ -27,11 +27,11 @@ pub(super) fn parameters(
 ) -> Result<(i32, Vec<u8>)> {
     ensure!((0..=2).contains(&grade), "invalid experiment grade");
     let id = match index {
-        23047 | 23050 => 103,
+        ANTI_GRAVITY_STARTER | 23050 => 103,
         23051..=23053 => 104,
-        23054 | 23055 => 105,
-        23056 | 23057 | 23061 => 106,
-        23062..=23067 => 109,
+        FLUORE_COLLIDER | 23055 => 105,
+        HEATING_FURNACE | 23057 | 23061 => 106,
+        FLUORE_RASA..=FUSION_END => 109,
         _ => anyhow::bail!("unknown device"),
     };
     let s = GetSkill(&r.skills, id)
@@ -41,7 +41,7 @@ pub(super) fn parameters(
     let a = |i, m: &mut SkillModifierChain| GetIntData(s, i, Some(m));
     let mut data = vec![];
     let param = match index {
-        23047 => {
+        ANTI_GRAVITY_STARTER => {
             data.extend((affinity(r, m, 85, 14, 100) as u16).to_le_bytes());
             grade
         }
@@ -53,13 +53,13 @@ pub(super) fn parameters(
             data.extend(150u16.to_le_bytes());
             GetPower(s, 5, Some(m))
         }
-        23052 => {
+        MEGA_DRILL => {
             data.extend(GetPower(s, 4, Some(m)).to_le_bytes());
             data.extend(l(0, m).wrapping_add(affinity(r, m, 87, 8, 0)).to_le_bytes());
             grade
         }
         23053 => GetPower(s, 4, Some(m)),
-        23054 => {
+        FLUORE_COLLIDER => {
             data.extend(l(0, m).to_le_bytes());
             for value in [
                 a(6, m),
@@ -89,7 +89,7 @@ pub(super) fn parameters(
             data.extend(150u16.to_le_bytes());
             GetPower(s, 5, Some(m))
         }
-        23056 => {
+        HEATING_FURNACE => {
             data.push(grade as u8);
             data.extend(
                 l(0, m)
@@ -104,7 +104,7 @@ pub(super) fn parameters(
             data.extend((a(13, m) as u16).to_le_bytes());
             GetPower(s, if grade == 2 { 5 } else { 1 }, Some(m))
         }
-        23062 => {
+        FLUORE_RASA => {
             for col in [1, 2] {
                 data.extend((a(col, m) as u16).to_le_bytes());
             }
@@ -113,17 +113,17 @@ pub(super) fn parameters(
             data.extend(l(3, m).to_le_bytes());
             GetPower(s, 0, Some(m))
         }
-        23063 | 23065 => {
-            let col = if index == 23063 { 3 } else { 7 };
+        LANTERN_FACTORY | FROST_SPIN_MACHINE => {
+            let col = if index == LANTERN_FACTORY { 3 } else { 7 };
             data.extend((a(col + 1, m) as u16).to_le_bytes());
             a(col, m)
         }
         23064 => anyhow::bail!("LanternRunner explosion requires a monster owner"),
-        23066 => {
+        FROST_SPIN => {
             data.push(grade as u8);
             GetPower(s, 6, Some(m))
         }
-        23067 => GetPower(s, 7, Some(m)),
+        FUSION_END => GetPower(s, 7, Some(m)),
         _ => unreachable!(),
     };
     Ok((param, data))
@@ -182,7 +182,7 @@ impl Devices {
         {
             return Ok(false);
         }
-        if matches!(p.index, 23047 | 23052 | 23054 | 23056) && self.grade != p.parameter {
+        if matches!(p.index, ANTI_GRAVITY_STARTER | MEGA_DRILL | FLUORE_COLLIDER | HEATING_FURNACE) && self.grade != p.parameter {
             return Ok(false);
         }
         let Ok((param, data)) = parameters(r, m, p.index, self.grade) else {

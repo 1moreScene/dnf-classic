@@ -136,7 +136,57 @@ pub trait SkillUseEnvironment: MpEnvironment {
     /// 原发送后的日志再次读取冷却值，不能挪到发送之前。
     fn trace_channel_skill_use(&mut self, skill: i32, cool_time: i32);
 }
+/// 4EEC60 计时器拒绝和材料不足触发不同的反馈；预览仅借用结果。
+pub(crate) enum MaterialCheck {
+    Ready,
+    Blocked,
+    Missing(i32),
+}
+
 impl SkillUseState {
+    /// 先查本地材料冷却，再按 SKL 原列序查首个匹配槽。预览不写库存，提交阶段另做整批复核。
+    pub(crate) fn check_materials(
+        &self,
+        environment: &mut impl SkillUseEnvironment,
+        skill: &CNRDSkill,
+        check_items: bool,
+        mut collect: impl FnMut(i32, u32),
+    ) -> Result<MaterialCheck> {
+        const DUEL: i32 = 4;
+        const EXEMPT_SUBMODE: i32 = 8;
+        if (environment.game_mode() == DUEL && environment.mode_four_submode() == EXEMPT_SUBMODE)
+            || !environment.is_local_player()
+        {
+            return Ok(MaterialCheck::Ready);
+        }
+        if environment.item_timer_started()
+            && environment.item_timer_elapsed_ms() < self.item_decrease_block_limit_ms
+        {
+            return Ok(MaterialCheck::Blocked);
+        }
+        if check_items {
+            for (item, count) in environment.item_requirements(skill)? {
+                if count == 0 {
+                    continue;
+                }
+                let item = environment.resolve_item(item)?;
+                if self.has_inventory {
+                    let Some(stack) = environment.find_item(item).filter(|s| s.quantity >= count as u32) else {
+                        return Ok(MaterialCheck::Missing(item));
+                    };
+                    collect(stack.slot, count as u32);
+                }
+            }
+        }
+        Ok(MaterialCheck::Ready)
+    }
+
+    /// 预览只检查正上限，正式执行在调用处保留 AI 豁免和原非零上限条件。
+    pub(crate) fn reached_limit(&self, index: i32, limit: i32) -> bool {
+        self.use_counts.get(&index).copied().unwrap_or_default() >= limit
+    }
+
+
     /// 原次数/冷却/MP 提示共用非 AI 消息门，声音和虚接口仍由各自失败分支执行。
     fn message(environment: &mut impl SkillUseEnvironment, failure: SkillUseFailure) {
         if !environment.is_ai() {
@@ -166,7 +216,7 @@ impl SkillUseState {
         let mut allowed = true;
         if !environment.is_ai()
             && limit != 0
-            && self.use_counts.get(&index).copied().unwrap_or(0) >= limit
+            && self.reached_limit(index, limit)
         {
             if options.show_alerts {
                 Self::message(environment, SkillUseFailure::LimitCount);
@@ -195,36 +245,23 @@ impl SkillUseState {
             }
             allowed = false;
         }
-        let mode = environment.game_mode();
-        if !(mode == 4 && environment.mode_four_submode() == 8)
-            && environment.is_local_player()
-            && options.consume_items
-        {
-            if environment.item_timer_started()
-                && environment.item_timer_elapsed_ms() < self.item_decrease_block_limit_ms
-            {
-                environment.signal_mp_or_item_failure();
-                environment.startCantUseSkillWarning();
-                return Ok(false);
-            }
+        if options.consume_items {
             let mut stacks = Vec::new();
-            for (item, count) in environment.item_requirements(skill)? {
-                if count == 0 {
-                    continue;
+            match self.check_materials(environment, skill, true, |slot, count| stacks.push((slot, count)))? {
+                MaterialCheck::Blocked => {
+                    environment.signal_mp_or_item_failure();
+                    environment.startCantUseSkillWarning();
+                    return Ok(false);
                 }
-                let item = environment.resolve_item(item)?;
-                if self.has_inventory {
-                    let stack = environment.find_item(item);
-                    if stack.is_none_or(|stack| stack.quantity < count as u32) {
-                        if options.show_alerts {
-                            Self::message(environment, SkillUseFailure::MissingItem(item));
-                            environment.signal_mp_or_item_failure();
-                            environment.startCantUseSkillWarning();
-                        }
-                        return Ok(false);
+                MaterialCheck::Missing(item) => {
+                    if options.show_alerts {
+                        Self::message(environment, SkillUseFailure::MissingItem(item));
+                        environment.signal_mp_or_item_failure();
+                        environment.startCantUseSkillWarning();
                     }
-                    stacks.push((stack.expect("checked native item stack").slot, count as u32));
+                    return Ok(false);
                 }
+                MaterialCheck::Ready => {}
             }
             if self.has_inventory
                 && allowed

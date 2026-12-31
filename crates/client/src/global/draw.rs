@@ -1,65 +1,65 @@
 //! 逻辑画布沿用当前投影、裁剪和局部重绘记录。
 use crate::canvas::Canvas;
 
-/// A1322 在现有画布绘制矩形，颜色仍按 RGBA 分量传入。
+/// A1322 在画布指定位置用给定的 RGBA 颜色填充矩形，超出当前裁剪范围的部分不绘制。
 pub fn DrawBox(canvas: &mut Canvas, x: i32, y: i32, width: i32, height: i32, rgba: [u8; 4]) {
     canvas.rect(x, y, width, height, rgba);
 }
-/// A1156 局部裁剪与父容器相交，返回本次绘制前的边界。
+/// A1156 将绘制范围限制在指定矩形与当前裁剪区的交集，返回原裁剪区供 `releaseClip` 恢复。
 pub fn setClip(canvas: &mut Canvas, rect: [i32; 4]) -> Option<[i32; 4]> {
     canvas.intersect_clip(rect)
 }
-/// A1157 恢复本次进入前的裁剪，避免清掉父窗口限制。
+/// A1157 恢复先前保存的裁剪区，返回被替换的裁剪区。传入 `None` 取消裁剪限制。
 pub fn releaseClip(canvas: &mut Canvas, previous: Option<[i32; 4]>) -> Option<[i32; 4]> {
     canvas.clip(previous)
 }
 
-/// A1259 快捷栏使用同一图标、等级、指令封印与冷却遮罩绘制顺序。
+/// A1259 在快捷栏指定位置绘制技能图标、等级、封印标记和冷却遮罩。
 pub(crate) use crate::game_ui::quickslot::DrawSkillIcon;
 
-/// A1184 ADB674、ADA3AF 解析实际播放实例的阴影覆盖位，未覆盖时沿用该层原有声明。
+/// A1184 判断本次动画绘制是否显示阴影。实例没有指定时沿用图层的设置。
 pub fn GetShadowTypeByAnimation(instance: Option<bool>, declared: bool) -> bool {
     instance.unwrap_or(declared)
 }
 
-/// A989 5A37A0 取每个整数的低八位，按小端 RGBA 顺序打包。
+/// A989 将红、绿、蓝和透明度合成一个颜色值。每个分量取低 8 位，红色在最低字节，透明度在最高字节。
 pub const fn RGBA(r: i32, g: i32, b: i32, a: i32) -> u32 {
     u32::from_le_bytes([r as u8, g as u8, b as u8, a as u8])
 }
-/// A988 5A3760 最高字节为不透明。
+/// A988 用红、绿、蓝三个分量生成完全不透明的颜色值。
 pub const fn RGB(r: i32, g: i32, b: i32) -> u32 {
     RGBA(r, g, b, 255)
 }
-/// A990 5A3780 仅改变白色的透明度。
+/// A990 生成指定透明度的白色，0 表示全透明，255 表示完全不透明。
 pub const fn ALPHA(a: i32) -> u32 {
     RGBA(255, 255, 255, a)
 }
 
-/// A1177 51BE10、48F660 根据当前层滚动率和相机横坐标投影，触控画布的留边仍由场景应用。
+/// A1177 将世界横坐标投影为屏幕横坐标，考虑相机位置和当前图层的水平滚动百分比。
 pub fn GetScreenXPos(x: i32, camera: i32, rate: i32) -> i32 {
     x - camera * rate / 100
 }
-/// A1178 51BE50、48F6C0 先扣除世界高度再应用地图的纵向原点。
+/// A1178 将世界纵深和离地高度投影为屏幕纵坐标，考虑相机位置和地图的纵向偏移。
 pub fn GetScreenYPos(y: i32, z: i32, camera: i32, offset: i32) -> i32 {
     y - z + offset - camera
 }
-/// A1324 5A3090 使用当前画布的单像素提交，保留裁剪、透明混合与局部重绘。
+/// A1324 将指定 RGBA 颜色混合到画布上的一个像素，遵守当前裁剪范围。
 pub fn PutPixel(canvas: &mut Canvas, x: i32, y: i32, rgba: [u8; 4]) {
     canvas.blend(x, y, rgba)
 }
 
 use crate::{assets::Sprite, canvas::SpriteStyle};
 
-/// A1318 11A9380 当前主体帧 IMG 的裁剪宽度，无 IMG 时返回负一。
+/// A1318 返回当前主体帧裁剪后的图像宽度（像素）。没有图像时返回 -1。
 pub fn GetWidthObject(image: Option<&Sprite>) -> i32 {
     image.map_or(-1, |s| s.width as i32)
 }
-/// A1319 11A9390 当前主体帧 IMG 的裁剪高度，不代替碰撞高度或逻辑身高。
+/// A1319 返回当前主体帧裁剪后的图像高度（像素）。没有图像时返回 -1。
 pub fn GetHeightObject(image: Option<&Sprite>) -> i32 {
     image.map_or(-1, |s| s.height as i32)
 }
 
-/// A1152 AD9230、54A6C0 提交已按当前实例采样的图像与锚点。附层顺序、裁剪与可见性由持有者协调。
+/// A1152 按指定锚点、帧偏移和绘制样式在画布上绘制动画当前帧。
 pub fn drawCurrentFrame(
     canvas: &mut Canvas,
     sprite: &Sprite,
@@ -69,7 +69,7 @@ pub fn drawCurrentFrame(
 ) {
     canvas.sprite_anchored(sprite, at, offset, style);
 }
-/// A1153 AD8760 对当前帧应用已有的效果与混色参数，独立于动画原始帧表。
+/// A1153 使用样式中已有的特效和混色绘制当前帧，不修改动画本身。
 pub fn drawCurrentFrameEffect_SIMPLE(
     canvas: &mut Canvas,
     sprite: &Sprite,
@@ -79,7 +79,7 @@ pub fn drawCurrentFrameEffect_SIMPLE(
 ) {
     drawCurrentFrame(canvas, sprite, at, offset, style);
 }
-/// A1258 AD95AE、AD95E5 额外一遍使用实例调制后的透明度，单色效果由独立颜色通道承载。
+/// A1258 为当前帧额外绘制一次指定效果，支持单色着色，效果透明度与实例透明度叠乘。
 pub fn DrawCurrentFrameEffect_SIMPLE(
     canvas: &mut Canvas,
     sprite: &Sprite,
@@ -103,7 +103,7 @@ pub fn DrawCurrentFrameEffect_SIMPLE(
     .to_le_bytes();
     drawCurrentFrameEffect_SIMPLE(canvas, sprite, at, offset, style);
 }
-/// A1256 AD8BD0 对队列中指定帧按已选择的 IMG、帧偏移和实例样式绘制。此处不推进播放器。
+/// A1256 在指定锚点绘制选定帧的图像，不改变动画的播放进度。
 pub fn DrawSpecificFrame(
     canvas: &mut Canvas,
     sprite: &Sprite,
@@ -113,7 +113,7 @@ pub fn DrawSpecificFrame(
 ) {
     canvas.sprite_anchored(sprite, at, offset, style);
 }
-/// A1257 AD5DA0 指定帧以独立混色、效果和缩放值绘制，保留原帧锚点。
+/// A1257 使用本次指定的缩放、混色和特效绘制选定帧，保留原帧锚点。
 pub fn DrawSpecificFrameEffect_SIMPLE(
     canvas: &mut Canvas,
     sprite: &Sprite,
@@ -137,7 +137,7 @@ pub fn DrawSpecificFrameEffect_SIMPLE(
     );
 }
 
-/// A1321 只接受正面积交集。保留交集供同一绘制指令裁剪，边缘相接时返回空。
+/// A1321 返回两个矩形重叠的区域。没有重叠或仅边缘相接时返回 `None`。
 pub fn IsIntersectRect(a: [i32; 4], b: [i32; 4]) -> Option<[i32; 4]> {
     let r = crate::canvas::intersection(a, b);
     (r[2] > 0 && r[3] > 0).then_some(r)
@@ -145,7 +145,7 @@ pub fn IsIntersectRect(a: [i32; 4], b: [i32; 4]) -> Option<[i32; 4]> {
 
 pub(crate) use crate::town::draw_order::ChangeDrawLayer;
 
-/// A1339 600FD0、601090 以本场景的普通层投影检测效果来源。保持当前宽屏的左闭右开范围。
+/// A1339 判断指定世界坐标投影到普通图层后是否落在当前视口内。
 pub(crate) fn IsInScreenCollisionObject(world: &crate::town::MapScene, origin: [i32; 3]) -> bool {
     world.in_view(origin)
 }

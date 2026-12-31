@@ -9,6 +9,7 @@ pub mod buff;
 pub(crate) mod damage;
 pub mod summon;
 #[cfg(test)]
+#[path = "equipment_effects/equipment_effects_test.rs"]
 mod tests;
 use super::equipment_sets::SetAbilitySelection;
 use crate::random::room_random;

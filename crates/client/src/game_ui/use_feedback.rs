@@ -1,5 +1,6 @@
 //! A5BD20 的本地使用失败消息。这里只消费实际失败事件，悬停和绘制不重复触发。
 #[cfg(test)]
+#[path = "use_feedback/use_feedback_test.rs"]
 mod tests;
 use super::GameUi;
 use crate::assets::Assets;

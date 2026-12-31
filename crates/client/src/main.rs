@@ -48,6 +48,7 @@ fn run() -> Result<()> {
 
 /// 按原有命令行选项选择客户端运行模式。
 fn dispatch(args: Vec<String>) -> Result<()> {
+    #[cfg(any(not(feature = "packaged"), feature = "probe"))]
     if args
         .iter()
         .any(|value| value == "--action-test" || value == "--hit-test")

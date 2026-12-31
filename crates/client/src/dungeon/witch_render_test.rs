@@ -65,7 +65,7 @@ fn frames(
         clock: || 0,
         ..Default::default()
     };
-    let (mut room, mut active) = meteor_test::setup_monsters(assets, 0, 0, meteor_test::LORIEN)?;
+    let (mut room, mut active) = room_fixture_test::setup_monsters(assets, 0, 0, room_fixture_test::LORIEN)?;
     room.combat.battle.install_control(active.actor_id, None, 0);
     assert!(room.world.mobile_wide);
     let mut pos = active.player.runtime.position();

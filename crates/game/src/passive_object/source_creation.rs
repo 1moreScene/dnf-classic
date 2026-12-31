@@ -97,3 +97,19 @@ impl ObjectWorld {
         self.source_creations.received.insert(p.identity);Ok(true)
     }
 }
+
+impl ObjectWorld {
+    /// 预警子件在接收和本地创建后、首次碰撞前读取发射源。每个附加区只交付一次。
+    pub(crate) fn install_source_parameters(&mut self, r:&crate::character::runtime::CharacterRuntime,
+        modifier:&mut crate::skill::SkillModifierChain)->Result<()> {
+        for object in &mut self.instances {
+            let Some(data)=object.pending_source_parameters.take() else {continue};
+            if matches!(object.definition.class,factory::Class::CNUraniumBomb(_)) {
+                object.start_uranium(crate::jobs::gunner::launcher::power_rate(r),&data)?;
+            } else {
+                object.install_mage_parameters(r,modifier,&data)?;
+            }
+        }
+        Ok(())
+    }
+}

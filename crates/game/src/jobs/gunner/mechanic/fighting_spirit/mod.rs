@@ -9,8 +9,7 @@ use crate::{
         skill_use::{SkillUseOptions, SkillUseState},
     },
     interval_timer::IntervalTimer,
-    jobs::player::PlayerCharacter,
-    skill::SkillModifierChain,
+    skill::{SkillCollection, SkillModifierChain},
 };
 use anyhow::{Context, Result};
 use std::cell::Cell;
@@ -54,9 +53,12 @@ impl FightingSpirit {
     }
 
     /// 7CDF97…7CE0A1 在创建机器人时取拥有者当时的等级和修正，直径从 L2 换成半径。
-    pub(crate) fn parameters(p: &PlayerCharacter) -> Result<(i32, i32, [i32; 2])> {
-        let s = GetSkill(&p.runtime.skills, SPIRIT).context("missing FightingSpirit skill")?;
-        let mut modifier = p.skill_environment.modifier.clone();
+    pub(crate) fn parameters(
+        skills: &SkillCollection,
+        modifier: &SkillModifierChain,
+    ) -> Result<(i32, i32, [i32; 2])> {
+        let s = GetSkill(skills, SPIRIT).context("missing FightingSpirit skill")?;
+        let mut modifier = modifier.clone();
         let mut lv =
             |column: LevelColumn| GetLevelData(s, column as i32, s.level, Some(&mut modifier));
         Ok((

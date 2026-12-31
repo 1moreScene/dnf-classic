@@ -535,7 +535,7 @@ impl ObjectWorld {
     }
 
     /// 944CEE 接受来自本席位现存落雷符的一次真实预警，不为观察端再次抽取随机目标。
-    pub(super) fn receive_talisman_warning(
+    pub(crate) fn receive_talisman_warning(
         &mut self,
         p: StationaryObjectPacket<0>,
         data: &[u8],

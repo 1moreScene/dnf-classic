@@ -1,13 +1,21 @@
 //! 4EE23D..4EE5F0 的公共技能输入、状态 14/15 和附加对象。
+use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation, IsEnd, ProcAnimation};
-use crate::global::attack::{GetAttackType, GetCurrentAttackBonusRate};
+use crate::global::attack::GetAttackType;
 use crate::global::input::{IsDownKey, IsEnterCommand};
-use crate::global::object::{GetCastSpeed, GetDirection, GetState, IsMyControlObject, getJob};
+use crate::global::object::{GetDirection, GetState, IsMyControlObject, getJob};
 use crate::global::skill::{
-    GetAttackBonusRate, GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel,
+    GetCastTime, GetIntData, GetLevelData, GetSkill, GetSkillLevel,
 };
 use crate::global::state::AddSetStatePacketActiveObject;
-use super::{basic, player::PlayerCharacter};
+use super::{
+    basic::{self, BasicJob},
+    mage::buffs::{self, Buffs},
+    player::{PlayerCharacter, PlayerEffects},
+    priest::exorcist_magic::is_chakra,
+};
+use crate::character::skill_use::SkillUseState;
+use crate::{particle_scene::ParticleScene, passive_object::ObjectWorld};
 use crate::{
     animation::CNRDAnimation,
     character::{
@@ -23,14 +31,16 @@ use crate::{
         skill_control::PlayerSkillControl,
         state::{CharacterState, PauseKind},
     },
-    input::KeyBinding,
     passive_object::EffectClip,
 };
 use anyhow::{Context, Result, ensure};
 use dnf_pvf::{Archive, equipment::ChangeStatus};
 use std::collections::BTreeSet;
 mod area;
+mod buff;
 mod linked;
+mod throwing;
+pub(super) mod quick_standing;
 mod status;
 pub(crate) use area::{AreaChange, TimedIcon, reduce_damage};
 
@@ -234,14 +244,11 @@ pub struct CommonSkills {
     pub(crate) ice_wall:bool,
     clips: std::sync::Arc<[EffectClip]>,
     pub(crate) area_changes: Vec<AreaChange>,
-    pub(super) awaiting_tiger: bool,
-    pub(super) pending_taunt: Option<super::fighter::brawler::Taunt>,
     pub(crate) taunt: Option<super::fighter::brawler::Taunt>,
     pub(crate) dispel: Option<super::mage::buffs::Dispel>,
     pub(crate) sacrifice: Option<super::mage::summoner_support::Sacrifice>,
     /// 5DB6D0 受击回调给跟随中的召唤物指定实际攻击者，命中与掉血是两个时点。
     pub(crate) follow_contact: Option<(i32, crate::action::Key)>,
-    close_follow: bool,
     pub(crate) camouflage_until: Option<i32>,
     pub(crate) camouflage_targets: Vec<([u16;2],i32)>,
     pub(crate) detonation: Option<super::gunner::mechanic::commands::Detonation>,
@@ -253,7 +260,7 @@ pub struct CommonSkills {
     pub(crate) passive: Vec<ChangeStatus>,
     /// 5CCA90 根据移动起点和当前坐标动态投影，不与重算的固定被动属性互相覆盖。
     pub(super) movement_bonus: Option<ChangeStatus>,
-    pub(crate) status_scan: Option<(i32, usize)>,
+    pub(super) bleeding_mastery: super::swordman::techniques::berserker::BleedingMastery,
     pub(crate) party_targets:Vec<([u16;2],[i32;3])>,
     /// 4E7D64 在确定本次施法之后、分配方向之前查询职业。顺序和活动表相同。
     pub(super) party_jobs: [Option<i32>; 4],
@@ -275,397 +282,12 @@ pub struct CommonSkills {
     /// 4BACF0 的第二参数为零时使用传入的毫秒值，不按当前动作速率再次换算。
     pub(crate) fixed_gauge: bool,
     pub(crate) cancel_requested: bool,
-    pub(crate) preparing_item: Option<dnf_protocol::avatar::Cell>,
-    /// 首次投掷出手后才能再次交给投掷入口。第二次准备不再登记下一次。
-    repeat_throw: Option<(u32, dnf_pvf::equipment::ThrowItem)>,
-    repeated_cooldown: Option<u32>,
-    /// 4E8D69 限制未决次数。4891BE 的类型 8 只在频道收到结果后依次出队。
-    throw_limit: usize,
-    pending_throws: std::collections::VecDeque<(dnf_protocol::avatar::Cell, i32)>,
-    pub(crate) released_item: Option<dnf_pvf::equipment::ThrowItem>,
-    pub(crate) mastery_target: Option<[u16; 2]>,
+    pub(crate) throwing: throwing::Throw,
     pub(crate) armor_hits: Vec<(i32, [i32; 3], bool, i32)>,
-    keys: Vec<KeyBinding>,
-    hold: [i32; 2],
-
+    quick: quick_standing::QuickStanding,
 }
 
-/// 784317、6DD00A、707E66、735D85、75D898 依次写 +2D40、+2D44、+2D48。
-pub(crate) fn throw_origin(job: i32) -> (i32, i32, usize) {
-    match job {
-        1 => (65, 50, 1),
-        2 => (44, 65, 2),
-        5 => (60, 50, 2),
-        3 | 4 => (43, 60, 1),
-        _ => (44, 65, 1),
-    }
-}
-
-impl PlayerCharacter {
-    /// 58B66A 请求准备动作。缺失 OBJ 或 PTL 的物品不扣库存。
-    pub fn prepare_throw(
-        &mut self,
-        pvf: &Archive,
-        cell: dnf_protocol::avatar::Cell,
-        item: &dnf_pvf::equipment::ThrowItem,
-    ) -> Result<bool> {
-        if !self.can_throw_item()
-            || !IsMyControlObject(&self.runtime)
-            || self.runtime.hp.dead
-            || self.runtime.common_skills.preparing_item.is_some()
-            || self.throw_pending()
-        {
-            return Ok(false);
-        }
-        let index = item.values[0];
-        if index != 0
-            && crate::passive_object::ObjectDefinition::load(pvf, index.try_into()?).is_err()
-            || (!item.particle.is_empty()
-                && crate::passive_object::load_motion(pvf, &item.particle).is_err())
-        {
-            return Ok(false);
-        }
-        if !self.request_throw(cell, item) {
-            return Ok(false);
-        }
-        self.runtime.common_skills.repeat_throw = self.double_throw_active(item).then(|| (cell.id, item.clone()));
-        Ok(true)
-    }
-
-    /// 58B5DD…58B766 两次进入都重新取速。默认 +4C8(3) 扣除武器攻速，STK 第五项为一才走 4C9520 施放速度。
-    fn request_throw(&mut self, cell: dnf_protocol::avatar::Cell, item: &dnf_pvf::equipment::ThrowItem) -> bool {
-        let [_, _, prepare, release, casting, percent] = item.values;
-        let stats = &self.runtime.resources.attributes;
-        let speed = if casting == 1 {
-            GetCastSpeed(stats)
-        } else {
-            stats.jump_attack_speed
-        };
-        let rate = speed.wrapping_mul(percent) / 100;
-        let args = vec![
-            0,
-            item.style,
-            cell.id as i32,
-            prepare,
-            release,
-            0,
-            0,
-            0,
-            rate,
-            rate,
-        ];
-        if rate <= 0
-            || !AddSetStatePacketActiveObject(
-                &mut self.runtime.queue,
-                CharacterState::Casting,
-                args,
-                0,
-                true,
-            )
-        {
-            return false;
-        }
-        self.runtime.common_skills.preparing_item = Some(cell);
-        self.runtime.common_skills.throw_limit =
-            1 + usize::from(GetState(&self.runtime.action) == CharacterState::Casting);
-        true
-    }
-
-    /// 频道拒绝首投后该次动作没有交付物品，清掉与本次确认关联的复投。
-    fn reject_throw(&mut self, id: u32) {
-        let repeat = &mut self.runtime.common_skills.repeat_throw;
-        if repeat.as_ref().is_some_and(|(first, _)| *first == id) {
-            *repeat = None;
-        }
-    }
-
-    /// 背包在途的类型 8 允许同一动作复投，其他手动背包命令须等待余量。
-    pub fn throw_pending(&self) -> bool {
-        !self.runtime.common_skills.pending_throws.is_empty()
-    }
-
-    /// 4891BE 只在命令交给频道后登记。保留出手时刻，防止两条回复同帧返回时第二条 18 被误判重放。
-    pub fn sent_throw(&mut self, cell: dnf_protocol::avatar::Cell, at: i32) {
-        self.runtime.common_skills.pending_throws.push_back((cell, at));
-    }
-
-    /// 417AA0 后按顺序核销。换房前的回复仍更新背包，不能在新房补发物件。
-    pub fn finish_throw(&mut self, cell: dnf_protocol::avatar::Cell, at: i32, ok: bool) -> bool {
-        let pending = &mut self.runtime.common_skills.pending_throws;
-        if pending.front() != Some(&(cell, at)) {
-            return false;
-        }
-        pending.pop_front();
-        if !ok {
-            self.reject_throw(cell.id);
-        }
-        ok
-    }
-
-    /// 6F65F1 仅格斗家样式一的物品允许重复，技能和放置式投掷不参与。
-    pub fn double_throw_active(&self, item: &dnf_pvf::equipment::ThrowItem) -> bool {
-        item.style == 1 && self.fighter.is_some()
-            && self.runtime.common_skills.active(super::fighter::DOUBLE_THROW)
-    }
-
-    /// 6E2E2F 清旧冷却，4E8D23 由下一次准备动作重启本机背包时钟。
-    pub fn take_repeated_cooldown(&mut self) -> Option<u32> {
-        self.runtime.common_skills.repeated_cooldown.take()
-    }
-
-    /// 6E2D45..6E2E44 出手阶段结束时再次使用同一投掷物，下一次出手仍须通过频道库存检查。
-    pub(super) fn repeat_throw(&mut self) {
-        let r=&mut self.runtime;
-        if r.common_skills.repeat_throw.is_none() || !IsMyControlObject(r) {return;}
-        let Some(cast)=r.casting.filter(|c| GetState(&r.action)==CharacterState::Casting && c.item_style==1 && !r.hp.dead
-            && r.common_skills.active(super::fighter::brawler::DOUBLE_THROW)) else {
-            r.common_skills.repeat_throw=None;
-            return;
-        };
-        if cast.phase!=crate::character::state::CastingPhase::Casting || crate::global::state::GetPauseType(&r.movement)==PauseKind::Full
-            || r.resources.GetStateTimer()<cast.getThrowShootTime() {return;}
-        if let Some((id, item)) = r.common_skills.repeat_throw.take()
-            && cast.skill == id as i32 && r.common_skills.preparing_item.is_none()
-            && let Some((cell, _)) = self.skill_environment.inventory.throw_slot(id)
-            && self.request_throw(cell, &item) {
-            self.runtime.common_skills.repeated_cooldown = Some(id);
-        }
-    }
-
-    /// 4E231B 出手帧只允许一次频道使用，受击取消时撤销等待。
-    pub fn release_throw(&mut self) -> Option<dnf_protocol::avatar::Cell> {
-        use crate::character::state::CastingPhase;
-        let r = &mut self.runtime;
-        let cell = r.common_skills.preparing_item?;
-        if let Some(cast) = r.casting.filter(|cast| {
-            GetState(&r.action) == CharacterState::Casting
-                && cast.skill == cell.id as i32
-                && !r.hp.dead
-        }) {
-            let (_, _, threshold) = throw_origin(getJob(&self.skill_environment));
-            if cast.phase == CastingPhase::Preparing
-                || (cast.item_style == 1
-                    && GetCurrentAnimation(&r.resources.motions)
-                        .and_then(|(_, a)| GetAnimationFrameIndex(a))
-                        .is_none_or(|i| i < threshold))
-            {
-                return None;
-            }
-            r.common_skills.preparing_item = None;
-            // 4ED61E 对已找到的第一堆比较未决数，不跳到另一堆。4890BD 还检查本次动作上限。
-            let count = r.common_skills.pending_throws.len();
-            if let Some((slot, amount)) = self.skill_environment.inventory.throw_slot(cell.id)
-                && amount as usize > count && count < r.common_skills.throw_limit {
-                return Some(slot);
-            }
-            r.common_skills.repeat_throw = None;
-            AddSetStatePacketActiveObject(&mut r.queue, CharacterState::Standing, vec![], 0, true);
-            return None;
-        }
-        r.common_skills.preparing_item = None;
-        None
-    }
-
-    /// 4E2382 频道确认后按创建顺序提交 18h、15h、11h。远端仅登记一次 STK 许可。
-    pub fn use_throw(
-        &mut self,
-        pvf: &Archive,
-        item: &dnf_pvf::equipment::ThrowItem,
-        seat: u8,
-        now: i32,
-        remote: bool,
-    ) -> Result<()> {
-        use crate::passive_object::{ObjectDefinition, ObjectSpawn, load_motion};
-        if item.values[0] == 0 {
-            return Ok(());
-        }
-        if remote {
-            self.runtime.common_skills.released_item = Some(item.clone());
-            return Ok(());
-        }
-        let owner = self
-            .runtime
-            .network_identity
-            .context("missing throw owner")?;
-        let net = dnf_protocol::peer::passive_network(seat);
-        let [index, level, ..] = item.values;
-        let (dx, dz, _) = if item.style == 0 {
-            (0, 0, 0)
-        } else {
-            throw_origin(getJob(&self.skill_environment))
-        };
-        let right = GetDirection(&self.runtime.resources) == MovementDirection::Right;
-        let [x, y, z] = self.runtime.position();
-        let pos = [
-            x + if right { dx } else { -dx },
-            y,
-            z + if item.style == 2 { 0 } else { dz },
-        ];
-        let spawn = ObjectSpawn {
-            definition: ObjectDefinition::load(pvf, index.try_into()?)?.into(),
-            level,
-            master: Some(crate::action::Key::Character(owner)),
-        };
-        let id = if item.particle.is_empty() {
-            self.objects
-                .send_child(owner, net, spawn, pos, right.into(), now)?
-        } else {
-            self.objects.create_moving(
-                spawn,
-                load_motion(pvf, &item.particle)?,
-                pos,
-                right,
-                now,
-                Some((owner, net)),
-            )?
-        };
-        let identity = [net, id as u16];
-        self.objects.published.insert(identity);
-        if item.style != 0 && let Some(p) = self.throw_mastery(identity, None)? {
-            self.objects.queue_throw_mastery(p);
-        }
-        Ok(())
-    }
-
-    /// 944F0D 用本地 STK 校验编号、等级、轨迹和所属者后才实例化。
-    pub fn receive_throw(
-        &mut self,
-        pvf: &Archive,
-        body: &[u8],
-        seat: u8,
-        now: i32,
-    ) -> Result<bool> {
-        use dnf_protocol::peer::{
-            ParticleMovement, PassiveObjectPacket, StationaryObjectPacket, passive_network,
-        };
-        let Some(item) = &self.runtime.common_skills.released_item else {
-            return Ok(false);
-        };
-        let owner = self
-            .runtime
-            .network_identity
-            .context("missing throw owner")?;
-        let [index, level, ..] = item.values;
-        let valid = |id: [u16; 2], n: u16, l: i32| {
-            id[0] == passive_network(seat) && index == i32::from(n) && l == level
-        };
-        let target = if item.particle.is_empty() {
-            let Ok(p) = StationaryObjectPacket::<0>::decode_body(body) else {
-                return Ok(false);
-            };
-            if p.owner != Some(owner)
-                || !p.direction.horizontal()
-                || !valid(p.identity, p.index, p.parameter)
-                || self
-                    .objects
-                    .instances
-                    .iter()
-                    .any(|o| o.local_identity() == p.identity)
-            {
-                return Ok(false);
-            }
-            self.objects.create_stationary(
-                crate::passive_object::ObjectDefinition::load(pvf, index.try_into()?)?.into(),
-                p.position.map(i32::from),
-                p.direction.initial_right(),
-                level,
-                now,
-                (p.identity[0], Some(p.identity[1])),
-            )?;
-            p.identity
-        } else {
-            let Ok(p) = PassiveObjectPacket::<ParticleMovement>::decode_particle(body) else {
-                return Ok(false);
-            };
-            if p.owner != owner
-                || !p.data.is_empty()
-                || p.secondary != [u16::MAX, 0]
-                || !valid(p.identity, p.index, p.parameter)
-                || !self.objects.accept_moving(
-                    pvf,
-                    &p,
-                    &item.particle,
-                    Some(crate::action::Key::Character(owner)),
-                    now,
-                )?
-            {
-                return Ok(false);
-            }
-            p.identity
-        };
-        self.runtime.common_skills.mastery_target = (item.style != 0).then_some(target);
-        self.runtime.common_skills.released_item = None;
-        Ok(true)
-    }
-
-    /// 只允许刚收到的本人投掷物叠加一次 11h。
-    pub fn receive_throw_bonus(
-        &mut self,
-        p: dnf_protocol::peer::ThrowMasteryPacket,
-    ) -> Result<bool> {
-        if self.runtime.common_skills.mastery_target != Some(p.identity)
-            || self.throw_mastery(p.identity, Some(p.bonus))?.is_none()
-        {
-            return Ok(false);
-        }
-        self.runtime.common_skills.mastery_target = None;
-        Ok(true)
-    }
-
-    /// 4DC7D0 的状态门。普攻中必须同时开放取消且持有 171。
-    pub fn can_throw_item(&self) -> bool {
-        let r = &self.runtime;
-        matches!(
-            GetState(&r.action),
-            CharacterState::Standing | CharacterState::Running
-        ) || (GetState(&r.action) == CharacterState::NormalAttack
-            && r.common_skills.cancel_requested
-            && GetSkillLevel(&r.skills, 171) > 0)
-    }
-
-    /// 4E238A..4E23F6 对本次生成的实例使用投掷精通，远端只核对等级列，不再扣费。
-    pub(crate) fn throw_mastery(
-        &mut self,
-        identity: [u16; 2],
-        received: Option<i16>,
-    ) -> Result<Option<dnf_protocol::peer::ThrowMasteryPacket>> {
-        let Some(attack) = self
-            .objects
-            .instances
-            .iter_mut()
-            .find(|o| o.local_identity() == identity && !o.dead)
-            .and_then(|o| o.attack.as_mut())
-        else {
-            return Ok(None);
-        };
-        let Some(skill) = GetSkill(&self.runtime.skills, 177).filter(|s| s.level > 0) else {
-            return Ok(None);
-        };
-        if received.is_none()
-            && !self.usage.try_use_skill(
-                177,
-                Some(skill),
-                crate::character::skill_use::SkillUseOptions {
-                    show_alerts: true,
-                    consume_mp: true,
-                    consume_items: true,
-                },
-                &mut self.skill_environment,
-            )?
-        {
-            return Ok(None);
-        }
-        let bonus = GetAttackBonusRate(skill, 0, None) as i16;
-        if received.is_some_and(|v| v != bonus) {
-            return Ok(None);
-        }
-        attack.damage_bonus = GetCurrentAttackBonusRate(attack).wrapping_add(i32::from(bonus));
-        Ok(Some(dnf_protocol::peer::ThrowMasteryPacket {
-            identity,
-            bonus,
-        }))
-    }
-}
+pub(crate) use throwing::throw_origin;
 
 /// 公共施法资源只预载一次，每次开始时单独建立时钟。
 pub(super) fn load(a: &Archive, r: &mut CharacterRuntime) -> Result<()> {
@@ -722,14 +344,7 @@ impl CommonSkills {
         self.detonation=None;
         self.detonation_packet=None;
         self.area_changes.clear();
-        self.awaiting_tiger=false;
-        self.pending_taunt=None;
-        self.repeat_throw=None;
-        self.repeated_cooldown=None;
-        self.preparing_item=None;
-        self.pending_throws.clear();
-        self.released_item=None;
-        self.mastery_target=None;
+        self.throwing.leave_room();
         self.taunt=None;
         self.party_effect = None;
         self.party_deliveries.clear();
@@ -742,19 +357,9 @@ impl CommonSkills {
     }
     /// 派生职业读取状态十四正在准备的技能，不以图标或动画路径推断施放身份。
     pub(crate) fn preparing_skill(&self)->Option<i32> {self.preparing}
-    /// 快速起身的持续时间沿用当前等级写入的原最大按住时长。
-    pub(super) fn quick_standing_limit(&self) -> i32 {
-        self.hold[1]
-    }
     /// 5C4A08 → B48BA0 的保护消息和装备共用 4BE277，不修改角色装备的持续时间。
     pub fn protection_alpha(&self) -> Option<u8> {
         (self.phased || self.recovering_fountain()).then_some(crate::character::equipment_effects::buff::PROTECTION_ALPHA)
-    }
-
-    /// 78AF1A、4770B0 直接附加一个限时能力变化，不经过施法准备和头顶图标。
-    #[cfg(test)]
-    pub(crate) fn timed_change(&mut self, skill: i32, now: i32, duration: i32, change: ChangeStatus) {
-        self.timed_changes(skill, now, duration, vec![change]);
     }
 
     /// 4F5920、4770B0 的本职技能，挂接时登记已填好的属性。
@@ -1295,7 +900,7 @@ impl PlayerCharacter {
         }
         if skills.waves.dispelled() {
             // 5C2B36 → 4E4700 先按原来的开关列表结算上次扣费至今的维持消耗。
-            advance_maintain_mp(self, true)?;
+            advance_maintain_mp(&mut self.runtime, &mut self.skill_environment, &mut self.usage, true)?;
             stop_sustain(&mut self.runtime, &mut self.skill_environment, super::swordman::buff::DOT_AREA)?;
         }
         Ok(())
@@ -1355,27 +960,7 @@ pub(super) fn process(
         return Ok(());
     }
     if control.state == CharacterState::Damage {
-        let mut keys = vec![];
-        if input
-            .input
-            .match_skill(
-                QUICK,
-                input.skills,
-                input.checker,
-                Some(&mut keys),
-                input.environment,
-            )?
-            .is_some()
-            && basic::request_matched_skill(
-                input,
-                queue,
-                QUICK,
-                CharacterState::QuickStanding,
-                &[QUICK],
-            )?
-        {
-            common.keys = keys;
-        }
+        common.quick.process(input, queue)?;
     } else if matches!(
         control.state,
         CharacterState::Standing | CharacterState::Running
@@ -1389,31 +974,45 @@ pub(super) fn process(
     Ok(())
 }
 
+/// 同一次状态交付只借用当前职业的增益执行器，不持有角色、队列或其他职业的可变状态。
+pub(super) enum BuffCaster<'a> {
+    Swordman,
+    Fighter(Option<&'a mut super::fighter::Fighter>),
+    Gunner(BasicJob),
+    Mage(Option<&'a mut Buffs>),
+    Priest(Option<&'a super::priest::exorcist::Exorcist>),
+}
+
+impl BuffCaster<'_> {
+    /// 先按公共技能号区分受身蹲伏和通用增益，再由实际职业解码自己的参数。
+    fn decode(&self, request: &StateRequest) -> Option<(i32, bool)> {
+        let args = request.arguments.as_slice();
+        match args {
+            [QUICK] if request.state == CharacterState::QuickStanding => Some((QUICK, false)),
+            _ if request.state != CharacterState::Buff => None,
+            &[id] if BUFFS.contains(&id) => Some((id, false)),
+            _ => match (self,args) {
+                (Self::Mage(_), args) => buffs::decode_buff(args),
+                (Self::Swordman, &[id]) if super::swordman::buff::accepts(id) => Some((id,false)),
+                (Self::Fighter(_), &[id]) if super::fighter::buff::accepts(id) => Some((id,false)),
+                (Self::Gunner(_), &[id]) if super::gunner::ammo::accepts(id) => Some((id,false)),
+                (Self::Priest(_), &[id]) if is_chakra(id) => Some((id,false)),
+                _ => None,
+            },
+        }
+    }
+}
+
 /// 4E937E 和 4E940B 在接收端验证技能与等级，再切换主体并安装动作速率。
-pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Result<()> {
+pub(super) fn enter(
+    r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment, fx: &mut PlayerEffects,
+    caster: BuffCaster<'_>, request: &StateRequest,
+) -> Result<()> {
     let buff = request.state == CharacterState::Buff;
-    // 7535A5 取向量第二项；中断或换动作不能在准备阶段提前解除跟随。
-    let (id, close_follow) = match request.arguments.as_slice() {
-        [30, flag @ (0 | 1)] if buff && getJob(&player.skill_environment) == 3 => (30, *flag == 0),
-        &[id] if id != 30 || getJob(&player.skill_environment) != 3 => (id, false),
-        _ => anyhow::bail!("invalid common skill state"),
-    };
-    ensure!(
-        if buff {
-            BUFFS.contains(&id) || player.skill_environment.job==4 && matches!(id,47|48) || player.skill_environment.job==3 && matches!(id,2|29|30|37|40|89|90)
-                || matches!(player.skill_environment.job, 2 | 5) && super::gunner::ammo::accepts(id)
-                || player.skill_environment.job==1 && super::fighter::buff::accepts(id) || (player.skill_environment.job == 0
-                && super::swordman::buff::accepts(id))
-        } else {
-            id == QUICK
-        },
-        "invalid common skill"
-    );
-    let r = &mut player.runtime;
+    let (id, close_follow) = caster.decode(request).context("invalid common skill state")?;
     let s = GetSkill(&r.skills, id)
         .filter(|s| s.level > 0)
         .context("unlearned common skill")?;
-    let env = &mut player.skill_environment;
     let res = &mut r.resources;
     let now = res.now_ms;
     let action = if buff {
@@ -1441,8 +1040,7 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
             .set_directions([MovementDirection::Stopped; 2], false, &mut r.physics, res)?;
-        r.movement.SetStaticSpeedInfo(
-            [0, 4],
+        r.movement.SetStaticSpeedInfo([RateSource::Fixed as i32, RateSource::Cast as i32],
             [1000; 2],
             [1., duration as f32 / ms as f32],
             &mut r.physics,
@@ -1450,40 +1048,20 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
         )?;
         c.gauge_ms = Some(duration);
         c.preparing = Some(id);
-        c.close_follow=close_follow;
         c.attached = Some(c.visual(0, now, r.height + ICON_SPACING, None)?);
         res.play("MOON_CURTAIN_LIGHT");
-        if getJob(env) == 0 {
-            super::swordman::buff::start(id, res);
-        }
-        if getJob(env) == 3
-            && !close_follow
-            && let Some(voice) = super::mage::buffs::voice(id, c.substitute_hp.is_some())
-        {
-            res.play(voice);
-        }
-        if getJob(env) == 1 {
-            super::fighter::buff::start(id, res);
-        }
-        if getJob(env) == 2 && id == 62 {
-            super::gunner::launcher::buff_layers(
-                &mut player.effects,
-                now,
-                Some(res.animation_percent),
-            )?;
-        }
-        if matches!(getJob(env), 2 | 5) {
-            super::gunner::ammo::start(id, res, getJob(env) == 5);
-        }
-        if getJob(env) == 4 && matches!(id, 47 | 48) {
-            let own = player.exorcist.as_ref().context("missing Chakra layers")?;
-            own.magic.start_chakra(r, &mut player.effects, id)?;
+        match caster {
+            BuffCaster::Swordman => super::swordman::buff::start(id, res),
+            BuffCaster::Fighter(_) => super::fighter::buff::start(id, res),
+            BuffCaster::Gunner(job) => super::gunner::ammo::start(id, res, job == BasicJob::AtGunner, fx)?,
+            BuffCaster::Mage(Some(buffs)) => buffs.prepare_buff(id, close_follow, r),
+            BuffCaster::Priest(own) if is_chakra(id) => {
+                own.context("missing Chakra layers")?.magic.start_chakra(r, fx, id)?;
+            }
+            _ => {}
         }
     } else {
-        c.hold = [
-            GetIntData(s, 0, Some(env)),
-            GetLevelData(s, 0, s.level, Some(env)),
-        ];
+        c.quick.enter(s,env);
         r.setEnableDamageBox(false);
         let c = &mut r.common_skills;
         c.attached = Some(c.visual(7, now, ICON_SPACING, None)?);
@@ -1491,44 +1069,26 @@ pub(super) fn enter(player: &mut PlayerCharacter, request: &StateRequest) -> Res
     }
     basic::finish_motion(
         r,
-        ActionEntryRequest {
-            state: request.state,
-            arguments: request.arguments.clone(),
-            reset_state_timer: true,
-            reset_body_motion: true,
-        },
+        ActionEntryRequest::from(request),
     )
 }
 
 /// 4E8976 只有切回站立才结算，4E7290 重新取实际等级和各列修正。
-pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Result<()> {
+pub(super) fn exit(
+    r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment, usage: &mut SkillUseState,
+    fx: &mut PlayerEffects, objects: &mut ObjectWorld, particles: &mut ParticleScene,
+    mut caster: BuffCaster<'_>, request: &StateRequest,
+) -> Result<()> {
     let next = request.state;
     // 4EA190 往非空列表加新技能前，按旧列表补齐不足一次扫描的时间。
-    if getJob(&player.skill_environment) == 0
-        && (next == CharacterState::Standing
-            && player.runtime.common_skills.preparing == Some(super::swordman::buff::DOT_AREA)
-            || next == CharacterState::Casting && request.arguments == [1]
-                && player.runtime.casting.is_some_and(|c| c.skill == 47))
+    if matches!(caster, BuffCaster::Swordman)
+        && super::swordman::buff::flush_before_entry(r, request)
     {
-        advance_maintain_mp(player, true)?;
+        advance_maintain_mp(r, env, usage, true)?;
     }
-    let r = &mut player.runtime;
-    let env = &mut player.skill_environment;
     let now = r.resources.now_ms;
     if GetState(&r.action) == CharacterState::QuickStanding {
-        r.setEnableDamageBox(true);
-        r.common_skills.keys.clear();
-        r.common_skills.attached = None;
-        if let Some(s) = GetSkill(&r.skills, QUICK) {
-            use crate::character::runtime::DefenseEvent;
-            let event = if GetIntData(s, 1, Some(env)) == 1 {
-                DefenseEvent::DisableDamageBox
-            } else {
-                DefenseEvent::SuperArmor
-            };
-            let duration = GetLevelData(s, 1, s.level, Some(env));
-            r.start_defense_event(event, duration)?;
-        }
+        quick_standing::exit(r, env)?;
     }
     let c = &mut r.common_skills;
     if GetState(&r.action) != CharacterState::Buff {
@@ -1537,52 +1097,38 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
     c.attached = None;
     c.gauge_ms = None;
     // 换房时准备技能号已先被清除。仅撤下已有槽，不依赖尚未完成的施放号。
-    if getJob(env) == 2 {
-        super::gunner::launcher::buff_layers(&mut player.effects, now, None)?;
+    if matches!(caster, BuffCaster::Gunner(BasicJob::Gunner)) {
+        super::gunner::launcher::buff_layers(fx, now, None)?;
     }
-    let Some(id) = c.preparing.take() else {
-        return Ok(());
-    };
+    let Some(id) = c.preparing.take() else { return Ok(()) };
     if next != CharacterState::Standing || r.hp.dead {
         return Ok(());
     }
-    let Some(s) = GetSkill(&r.skills, id).filter(|s| s.level > 0) else {
+    if let BuffCaster::Fighter(fighter) = &mut caster && super::fighter::buff::immediate(id) {
+        return fighter.as_deref_mut().context("missing Fighter buff executor")?
+            .finish_immediate(id, r, env, fx, objects, particles);
+    }
+    if GetSkillLevel(&r.skills, id) <= 0 {
         return Ok(());
-    };
-    if getJob(env) == 4 && matches!(id, 47 | 48) {
-        return super::priest::exorcist_magic::finish_chakra(r, env, id);
     }
-    if getJob(env) == 0 && id == super::swordman::buff::DOT_AREA {
-        return super::swordman::techniques::asura::start_dot_area(r, env);
-    }
-    if getJob(env) == 3 && id == 30 {
-        c.follow_contact = None;
-        if c.close_follow {
-            c.remove_effect(30);
-            return Ok(());
+    match &caster {
+        BuffCaster::Priest(_) if is_chakra(id) => return super::priest::exorcist_magic::finish_chakra(r, env, id),
+        BuffCaster::Swordman if id == super::swordman::buff::DOT_AREA => {
+            return super::swordman::techniques::asura::start_dot_area(r, env);
         }
+        BuffCaster::Mage(Some(buffs)) if buffs.finish_special(id, r, &mut env.modifier)? => return Ok(()),
+        _ => {}
     }
-    if getJob(env) == 3 && matches!(id, 89 | 90) {
-        return super::mage::powder::finish_buff(r, id, &mut env.modifier);
-    }
-    if getJob(env) == 1 && id == super::fighter::buff::SUPER_ARMOR {
-        super::fighter::buff::finish_armor(s, env, &mut c.super_armor, &mut r.resources)?;
-        player.flush_super_armor()?;
-        super::fighter::buff::armor_sounds(&mut player.runtime.resources);
-        return Ok(());
-    }
-    if getJob(env) == 1 && id == super::fighter::brawler::TAUNT {
-        return super::fighter::brawler::begin_taunt(player);
-    }
-    // 7375AE..7375BF 活动中的元素点燃重挂同一附加，保留本轮亮起的元素和当前能力行。
-    let refresh_chain = getJob(env) == 3 && id == 29 && c.effect_clock(id, now).is_some();
+    let s = GetSkill(&r.skills, id).context("missing buff skill")?;
+    let c = &mut r.common_skills;
+    let refresh_chain = matches!(caster, BuffCaster::Mage(_)) && Buffs::refreshing(id, c, now);
     let mut effect = TimedEffect {
         order: crate::character::appendage_order(),
         status: None,
         category:0,bound:true,particle:None,reduction:None,
         stock:None, parameters:[0;2], reference_hp:false,
         // 4E7290 的 175/176 为 D20144，180 为 D1FDAC；两张表的 +40 均为 9A00B0。
-        clear_on_death: !matches!(id,175|176|180),
+        clear_on_death: !BUFFS.contains(&id),
         dispellable: true,
         skill: id,
         duration: 0,
@@ -1594,52 +1140,29 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         weapon_wear_percent: None,
         armor_percent: 0.,
     };
-    match id {
-        175 | 176 => {
-            effect.duration = GetLevelData(s, 0, s.level, Some(env));
-            let (kind, value, frame, sound) = if id == 175 {
-                (8, GetIntData(s, 0, Some(env)), 4, "BUFF_LEAP")
-            } else {
-                (1, GetLevelData(s, 1, s.level, Some(env)), 5, "BUFF_INTUP")
-            };
-            effect.changes.push(crate::global::status::CreateChangeStatus(kind, false, value as f32));
-            effect.icon = frame;
-            effect.register_skill(0);
-            r.resources.play(sound);
+    match &caster {
+        _ if BUFFS.contains(&id) => effect.finish_common(s,env,&mut r.resources)?,
+        BuffCaster::Swordman => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
+        BuffCaster::Fighter(_) => super::fighter::buff::finish(s,env,&mut effect,&mut r.resources)?,
+        BuffCaster::Gunner(_) => {
+            super::gunner::ammo::finish(s, env, &mut effect, &mut r.resources, &mut c.robotics)?;
         }
-        180 => {
-            effect.duration = GetLevelData(s, 1, s.level, Some(env));
-            effect.armor_percent = GetLevelData(s, 0, s.level, Some(env)) as f32 * 0.1;
-            effect.icon = 0x15;
-        }
-        _ if getJob(env) == 0 => super::swordman::buff::finish(s, env, &mut effect, &mut r.resources)?,
-        _ if getJob(env) == 1 => super::fighter::buff::finish(s,env,&mut effect,&mut r.resources)?,
-        _ if matches!(getJob(env), 2 | 5) => {
-            super::gunner::ammo::finish(s,env,&mut effect)?;
-            // 728836…728878 仅在读条完成后读取四项，接收端不从自己的技能重算同伴增益。
-            if id == 46 {
-                c.robotics =
-                    Some([1, 2, 3, 4].map(|column| GetLevelData(s, column, s.level, Some(env))));
-                r.resources.play("POWER_UP");
-            }
-            if s.index == super::gunner::ranger::DEATH_BY_REVOLVER {r.resources.play("DEATH_BUFF");}
-        }
-        _ if getJob(env) == 3 => {
+        BuffCaster::Mage(_) => {
             if refresh_chain
                 && let Some(previous) = c.active.iter_mut().find(|v| v.bound && v.skill == id)
             {
                 effect.changes = std::mem::take(&mut previous.changes);
             }
             super::mage::buffs::finish(s,env,&mut effect)?;
-            if id==37 {c.held_effect=Some(id);}
+            if id == buffs::SHIELD { c.held_effect = Some(id); }
         }
         _ => anyhow::bail!("unknown buff skill"),
     }
     // 792379 的类别 36h 也受 FD63D8 的单份上限约束。其它职业的同号技能互不影响。
     c.active.retain(|v| !(v.bound && v.skill == id || effect.category != 0 && v.category == effect.category));
     let show_icon = !effect.ending;
-    if getJob(env) == 1 && id == super::fighter::brawler::POISON {
-        super::fighter::brawler::enchant(r, &mut env.modifier, effect.order, effect.duration);
+    if matches!(caster, BuffCaster::Fighter(_)) {
+        super::fighter::buff::before_registration(id, r, &mut env.modifier, &effect);
     }
     let c = &mut r.common_skills;
     c.active.push(effect);
@@ -1647,22 +1170,20 @@ pub(super) fn exit(player: &mut PlayerCharacter, request: &StateRequest) -> Resu
         c.icon(c.active.len() - 1, now, r.height, false)?;
         r.resources.play(ICON_SOUND);
     }
-    if matches!(getJob(env), 2 | 5) && id == 62 {
-        super::gunner::launcher::attach_buff(r, getJob(env) == 5)?;
-    }
-    if getJob(env) == 3 && !refresh_chain {
-        player.finish_mage_buff(id)?;
-    } else if getJob(env) == 1 {
-        player.finish_fighter_buff(id)?;
-        if id==79 { super::fighter::nen_buff::begin_tiger(player)?; }
+    match caster {
+        BuffCaster::Gunner(job) => super::gunner::launcher::attach_buff(r, id, job == BasicJob::AtGunner)?,
+        BuffCaster::Mage(Some(buffs)) if !refresh_chain => buffs.begin(r, fx, id)?,
+        BuffCaster::Fighter(fighter) => fighter.context("missing Fighter buff executor")?
+            .finish_buff(id, r, fx, &mut env.modifier, objects)?,
+        _ => {}
     }
     Ok(())
 }
 
 /// 4E2E40、4E2F26 重新取实际等级和装备修正，所有开关共用一次 MP 请求。
-pub(super) fn advance_maintain_mp(player: &mut PlayerCharacter, flush: bool) -> Result<()> {
-    let r = &mut player.runtime;
-    let env = &mut player.skill_environment;
+pub(super) fn advance_maintain_mp(
+    r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment, usage: &mut SkillUseState, flush: bool,
+) -> Result<()> {
     let now = r.resources.now_ms;
     let mp = &mut r.common_skills.maintain;
     let elapsed = now.wrapping_sub(mp.last);
@@ -1679,7 +1200,7 @@ pub(super) fn advance_maintain_mp(player: &mut PlayerCharacter, flush: bool) -> 
     let total = f64::from(mp.fraction) + f64::from(rate) * f64::from(elapsed) * f64::from(0.001f32);
     let cost = crate::numeric::truncate_i32(total);
     mp.fraction = (total - f64::from(cost)) as f32;
-    let available = player.usage.mp.value;
+    let available = usage.mp.value;
     // 77D450 两端均检查现有 MP，只有 +414 的实际 MP 请求需要控制权。
     if cost > available {
         while let Some(&(id, _)) = r.common_skills.maintain.active.last() {
@@ -1687,25 +1208,22 @@ pub(super) fn advance_maintain_mp(player: &mut PlayerCharacter, flush: bool) -> 
         }
     }
     if IsMyControlObject(r) && cost > 0 && !r.hp.dead {
-        player.usage.mp.sendSetMpPacket((available - cost).max(0), false, env)?;
+        usage.mp.sendSetMpPacket((available - cost).max(0), false, env)?;
     }
     Ok(())
 }
 
 /// 4EDAB1 按主体结束位请求站立，4EE3C5 先检查最短时间，再检查按键与最长时间。
-pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Result<()> {
+pub(super) fn advance(
+    r: &mut CharacterRuntime, env: &mut PlayerSkillEnvironment, usage: &mut SkillUseState,
+    fx: &mut PlayerEffects, objects: &mut ObjectWorld, particles: &mut ParticleScene, held: &BTreeSet<i32>,
+) -> Result<()> {
     // 4CD500 的 +40 仅令杀意波动父子两项失效，波动刻印的生成器和已有印均为空回调。
-    let end_wave = player.runtime.hp.dead
-        && getJob(&player.skill_environment) == 0
-        && player
-            .runtime
-            .common_skills
-            .active(super::swordman::buff::DOT_AREA);
-    advance_maintain_mp(player, end_wave)?;
+    let end_wave = r.hp.dead && getJob(env) == 0 && r.common_skills.active(super::swordman::buff::DOT_AREA);
+    advance_maintain_mp(r, env, usage, end_wave)?;
     if end_wave {
-        stop_sustain(&mut player.runtime, &mut player.skill_environment, super::swordman::buff::DOT_AREA)?;
+        stop_sustain(r, env, super::swordman::buff::DOT_AREA)?;
     }
-    let r = &mut player.runtime;
     r.advance_defense_events(false)?;
     if let Some(s) = &mut r.common_skills.sustain {
         let now = r.resources.now_ms;
@@ -1721,14 +1239,14 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
             r.request_hp((r.hp.value - cost).max(1), end)?;
         }
         if end {
-            stop_sustain(r, &mut player.skill_environment, skill)?;
+            stop_sustain(r, env, skill)?;
         }
     }
     let now = r.resources.now_ms;
     r.common_skills.tick(now, r.height, r.hp.dead)?;
-    r.advance_protection(&mut player.objects, &mut player.particles)?;
-    if matches!(getJob(&player.skill_environment), 2 | 5) {
-        super::gunner::launcher::advance_buff(r, &mut player.effects)?;
+    r.advance_protection(objects, particles)?;
+    if matches!(getJob(env), 2 | 5) {
+        super::gunner::launcher::advance_buff(r, fx)?;
     }
     r.sync_weapon_effects();
     if !r.common_skills.blessing_layers.is_empty() {
@@ -1743,7 +1261,7 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
     for (start, position, right, height) in c.armor_hits.drain(..) {
         let mut effect = c.clips[8].CreatePooledObject(start, position, right)?;
         effect.scale = height as f32 * f32::from_bits(0x3bea0ea1);
-        player.objects.effects.push(effect);
+        objects.effects.push(effect);
     }
     if let Some(v) = &mut c.attached {
         ProcAnimation(&mut v.animation, now)?;
@@ -1755,7 +1273,7 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
             };
         }
     }
-    if !r.controlling || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
+    if !IsMyControlObject(r) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
         return Ok(());
     }
     let done = match GetState(&r.action) {
@@ -1765,14 +1283,7 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
             .motion_snapshot()
             .is_some_and(|m| m.finished),
         CharacterState::QuickStanding => {
-            let age = r.resources.GetStateTimer();
-            age >= c.hold[0]
-                && (age >= c.hold[1]
-                    || !player.skill_environment.bindings.all_down(
-                        &c.keys,
-                        held,
-                        &r.resources.shortcut_down,
-                    ))
+            r.common_skills.quick.finished(&r.resources, env, held)
         }
         _ => false,
     };
@@ -1782,98 +1293,8 @@ pub(super) fn advance(player: &mut PlayerCharacter, held: &BTreeSet<i32>) -> Res
     Ok(())
 }
 
-/// 对照 4E6EC1、4E238A 与 94427E 核对被动重算、投掷出手、复制和一次性加成。
-#[test]
-fn common_skill_passives_and_throw() -> Result<()> {
-    use crate::character::{casting::Casting, equipment::EquipmentBonuses};
-    use dnf_protocol::{avatar::Cell, peer::*};
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &dnf_pvf::KeyMaterial::default(),
-    )?;
-    let catalog = dnf_pvf::equipment::Catalog::load_runtime(&a)?;
-    let cell = Cell { slot: 3, id: 6001 };
-    let item = catalog.1.stackables[&cell.id]
-        .projectile
-        .as_deref()
-        .context("missing disk")?;
-    let mut p = PlayerCharacter::load_initial(&a, [300., 200., 0.], 0, 0)?;
-    let mut copy = PlayerCharacter::load_initial(&a, [300., 200., 0.], 0, 0)?;
-    for player in [&mut p, &mut copy] {
-        player.runtime.level = 60;
-        player.runtime.network_identity = Some([0x111, 10000]);
-        player.install_skills(
-            &a,
-            &[
-                [171, 1],
-                [177, 1],
-                [178, 1],
-                [186, 1],
-                [188, 1],
-                [189, 1],
-                [200, 1],
-            ],
-        )?;
-    }
-    p.runtime.controlling = true;
-    p.skill_environment.controlling = true;
-    copy.runtime.controlling = false;
-    copy.objects.remote = true;
-    let mut bonuses = EquipmentBonuses::default();
-    assert!(bonuses.refresh_mastery(&mut p)?);
-    assert!(!bonuses.refresh_mastery(&mut p)?);
-    let stats = &mut p.runtime.attributes;
-    let old = stats.critical_hit;
-    let power = stats.integer("[physical attack]")?;
-    bonuses.apply(stats)?;
-    assert_eq!(stats.critical_hit, old.map(|n| n + 1.));
-    assert_eq!(stats.back_critical_hit, [1.5; 2]);
-    assert_eq!(stats.integer("[physical attack]")?, power + 4);
-    p.runtime.action.state = CharacterState::NormalAttack;
-    assert!(!p.can_throw_item());
-    p.runtime.common_skills.cancel_requested = true;
-    assert!(p.can_throw_item());
-    p.skill_environment.inventory.observe(&dnf_protocol::inventory::Item {
-        slot: cell.slot, id: cell.id, additional: 1, ..Default::default()
-    });
-    assert!(p.prepare_throw(&a, cell, item)?);
-    p.apply_local_notifications()?;
-    assert!(p.release_throw().is_none());
-    p.runtime.resources.now_ms = 70;
-    Casting::update(&mut p.runtime);
-    p.apply_local_notifications()?;
-    p.runtime.resources.motions.advance(400)?;
-    assert_eq!(p.release_throw(), Some(cell));
-    assert!(p.release_throw().is_none());
-    let before = p.usage.mp.value;
-    p.use_throw(&a, item, 0, 400, false)?;
-    assert!(p.usage.mp.value < before);
-    let messages = p.objects.take_messages();
-    let create = messages
-        .iter()
-        .find(|m| m.opcode == CREATE_PASSIVE_OBJECT)
-        .context("missing throw")?;
-    let increase = messages
-        .iter()
-        .find(|m| m.opcode == THROW_MASTERY)
-        .context("missing mastery")?;
-    let bonus = ThrowMasteryPacket::decode_body(&increase.body)?;
-    assert_eq!(bonus.bonus, 10);
-    assert!(!copy.receive_throw(&a, &create.body, 0, 400)?);
-    copy.use_throw(&a, item, 0, 400, true)?;
-    assert!(copy.receive_throw(&a, &create.body, 0, 400)?);
-    assert!(copy.receive_throw_bonus(bonus)?);
-    assert!(!copy.receive_throw_bonus(bonus)?);
-    assert_eq!(
-        p.objects.instances[0].attack.as_ref().unwrap().damage_bonus,
-        copy.objects.instances[0]
-            .attack
-            .as_ref()
-            .unwrap()
-            .damage_bonus
-    );
-    Ok(())
-}
+#[cfg(test)]
+include!("common/throw_test.rs");
 
 /// 4E7CC0 的候选表由所在房间提供，角色间只传目标身份及本次施放的效果。
 pub struct PartyEffect {
@@ -2004,3 +1425,6 @@ pub(super) fn select_party_target(r:&mut CharacterRuntime, env:&mut PlayerSkillE
     }
     Ok(())
 }
+
+#[cfg(test)]
+include!("common_test.rs");

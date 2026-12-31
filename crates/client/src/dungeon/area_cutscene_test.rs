@@ -1,5 +1,5 @@
 //! 按 TWN 与 DGN 登记表逐幅核对区域插图。只在离屏测试中直达特殊副本，不修改入场条件。
-use super::{Assets, DungeonEntry, DungeonScene, Scene, benchmark_room, meteor_test};
+use super::{Assets, DungeonEntry, DungeonScene, Scene, benchmark_room, room_fixture_test};
 use crate::{
     canvas::Canvas,
     font::Font,
@@ -329,7 +329,7 @@ fn registered_area_pictures() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     assets.load_chinese_numbered_strings()?;
-    let (mut room, _) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, _) = room_fixture_test::setup(&mut assets, 0)?;
     let mut font = Font::new(assets.font()?)?;
     let output = output()?;
     let dir = output.as_deref();

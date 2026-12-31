@@ -10,7 +10,6 @@ use crate::{
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
 use std::collections::BTreeMap;
 
-const EXPLOSION: u16 = 23024;
 type Target = [u16; 2];
 
 /// 737168…73718E 沿当前场景的活动对象和敌对关系筛选，物件不能充当横扫受体。
@@ -332,17 +331,47 @@ impl PlayerCharacter {
         )
     }
 
+    /// 统一交由角色可靠流发送，副本不会回传同一事件。
+    pub(crate) fn take_teana_effects(&mut self) -> Vec<dnf_protocol::nudp::PeerMessage> {
+        self.mage
+            .as_mut()
+            .map_or_else(Vec::new, |m| std::mem::take(&mut m.teana.messages))
+    }
+}
+
+impl Teana {
+    /// 739F2D 斗神意志一字节阶级。副本只接受所属角色发来的有效阶级。
+    pub(in crate::jobs) fn receive_combo_mastery(
+        &mut self,
+        r: &mut CharacterRuntime,
+        modifier: &mut SkillModifierChain,
+        p: SkillEffectPacket<1>,
+    ) -> Result<bool> {
+        if IsMyControlObject(r)
+            || r.hp.dead
+            || Some(p.identity) != r.network_identity
+            || p.skill != GROOVE as u8
+            || !learned(r, GROOVE)
+            || p.data[0] > 6
+            || self.groove == p.data[0]
+        {
+            return Ok(false);
+        }
+        self.combo(r, modifier, p.data[0]);
+        Ok(true)
+    }
+}
+
+impl Teana {
     /// 15h 只能消费该控制席本次登记的一名受体一次。给公共工厂前核对附加数据及攻击参数。
     pub(in crate::jobs) fn receive_bellatrix_explosion(
         &mut self,
+        r: &CharacterRuntime,
+        world: &mut ObjectWorld,
+        modifier: &mut SkillModifierChain,
         p: StationaryObjectPacket<37>,
         seat: u8,
     ) -> Result<bool> {
-        let r = &self.runtime;
-        let Some(mage) = &mut self.mage else {
-            return Ok(false);
-        };
-        let t = &mut mage.teana;
         let target = CNTemporaryHitData::decode(&p.data[18..36])?.target;
         if IsMyControlObject(r)
             || r.hp.dead
@@ -353,63 +382,24 @@ impl PlayerCharacter {
             || p.identity[1] == u16::MAX
             || p.index != EXPLOSION
             || !p.direction.horizontal()
-            || self
-                .objects
+            || world
                 .instances
                 .iter()
                 .any(|o| o.network_identity() == Some(p.identity))
-            || !t.swing.pending.contains_key(&target)
+            || !self.swing.pending.contains_key(&target)
             || p.data != payload(target, p.position.map(i32::from))
-            || p.parameter
-                != GetPower(
-                    &r.skills.skills[&TEANA],
-                    15,
-                    Some(&mut self.skill_environment.modifier),
-                )
-            || !self
-                .objects
-                .permits_creation(p.owner.map(Key::Character), u32::from(EXPLOSION))
+            || p.parameter != GetPower(&r.skills.skills[&TEANA], 15, Some(modifier))
+            || !world.permits_creation(p.owner.map(Key::Character), u32::from(EXPLOSION))
         {
             return Ok(false);
         }
         spawn(
-            t.loaded.as_ref().context("missing Bellatrix")?,
+            self.loaded.as_ref().context("missing Bellatrix")?,
             r,
-            &mut self.objects,
+            world,
             p,
         )?;
-        t.swing.pending.remove(&target);
+        self.swing.pending.remove(&target);
         Ok(true)
-    }
-
-    /// 739F2D 斗神意志一字节阶级。副本只接受所属角色发来的有效阶级。
-    pub(in crate::jobs) fn receive_combo_mastery(
-        &mut self,
-        p: SkillEffectPacket<1>,
-    ) -> Result<bool> {
-        let r = &mut self.runtime;
-        let Some(mage) = &mut self.mage else {
-            return Ok(false);
-        };
-        if IsMyControlObject(r)
-            || r.hp.dead
-            || Some(p.identity) != r.network_identity
-            || p.skill != GROOVE as u8
-            || !learned(r, GROOVE)
-            || p.data[0] > 6
-            || mage.teana.groove == p.data[0]
-        {
-            return Ok(false);
-        }
-        mage.teana
-            .combo(r, &mut self.skill_environment.modifier, p.data[0]);
-        Ok(true)
-    }
-
-    /// 统一交由角色可靠流发送，副本不会回传同一事件。
-    pub(crate) fn take_teana_effects(&mut self) -> Vec<dnf_protocol::nudp::PeerMessage> {
-        self.mage
-            .as_mut()
-            .map_or_else(Vec::new, |m| std::mem::take(&mut m.teana.messages))
     }
 }

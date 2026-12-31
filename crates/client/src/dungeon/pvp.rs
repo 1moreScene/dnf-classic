@@ -3,6 +3,7 @@ use dnf_game::global::animation::{CreateAnimation, GetAnimationFrameIndex, IsEnd
 use super::*;
 mod protection;
 #[cfg(test)]
+#[path = "pvp/team_render_test.rs"]
 pub(super) mod team_render;
 use dnf_game::animation::CNRDAnimation;
 use dnf_game::character::movement::MovementDirection;

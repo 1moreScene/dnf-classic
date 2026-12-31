@@ -331,4 +331,5 @@ impl Monk {
 }
 
 #[cfg(test)]
+#[path = "monk_test.rs"]
 mod tests;

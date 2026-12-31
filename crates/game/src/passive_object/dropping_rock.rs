@@ -328,4 +328,5 @@ impl ObjectWorld {
 }
 
 #[cfg(test)]
+#[path = "dropping_rock/dropping_rock_test.rs"]
 mod tests;

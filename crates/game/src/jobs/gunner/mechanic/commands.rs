@@ -26,7 +26,9 @@ use dnf_pvf::Archive;
 use std::collections::BTreeSet;
 
 /// 技能查询、施法接收和换图共用原机械指令顺序。
-pub(in crate::jobs::gunner) const SKILLS: [i32; 2] = [43, 50];
+pub(in crate::jobs) const DETONATION: i32 = 50;
+const ROBOTICS: i32 = 43;
+pub(in crate::jobs) const SKILLS: [i32; 2] = [ROBOTICS, DETONATION];
 const UNSET: [i32; 2] = [0xffff; 2];
 
 /// 每个出手状态只能接收一次同施法者的目标列表。
@@ -77,7 +79,7 @@ impl Commands {
             if GetSkillLevel(input.skills, id) <= 0 {
                 continue;
             }
-            let matched = if id == 50 {
+            let matched = if id == DETONATION {
                 self.input.matched(input, id)?
             } else {
                 input.match_skill(id)?.is_some()
@@ -104,7 +106,7 @@ impl Commands {
     ) -> Result<bool> {
         let Some(c) = r
             .casting
-            .filter(|c| c.skill == 50 && c.phase == CastingPhase::Preparing)
+            .filter(|c| c.skill == DETONATION && c.phase == CastingPhase::Preparing)
         else {
             return Ok(false);
         };
@@ -116,7 +118,7 @@ impl Commands {
         {
             return Ok(false);
         }
-        let s = &r.skills.skills[&50];
+        let s = &r.skills.skills[&DETONATION];
         if r.cursor_position().is_some() {
             return Ok(elapsed < GetIntData(s, 4, Some(env)));
         }
@@ -144,13 +146,13 @@ impl Commands {
     pub(in crate::jobs) fn hold(r: &CharacterRuntime, m: &mut SkillModifierChain) -> SkillHold {
         if !r
             .casting
-            .is_some_and(|c| c.skill == 50 && c.phase == CastingPhase::Preparing)
+            .is_some_and(|c| c.skill == DETONATION && c.phase == CastingPhase::Preparing)
         {
             return SkillHold::default();
         }
         SkillHold::active(
             ChargeTime::elapsed(&r.resources),
-            GetIntData(&r.skills.skills[&50], 4, Some(m)),
+            GetIntData(&r.skills.skills[&DETONATION], 4, Some(m)),
         )
     }
 
@@ -175,7 +177,7 @@ impl Commands {
                 && (entry.arguments == [1] || entry.arguments == arguments(s, env)),
             "invalid command cast"
         );
-        let point = if id == 50 {
+        let point = if id == DETONATION {
             r.cursor_position().unwrap_or(UNSET)
         } else {
             UNSET
@@ -183,7 +185,7 @@ impl Commands {
         let cast = Casting::enter_with_rate(r, entry, 4, 1)?;
         if cast.phase == CastingPhase::Preparing {
             self.awaiting = None;
-            if id == 43 {
+            if id == ROBOTICS {
                 r.resources.play(if getJob(env) == 5 {
                     "FG_KAMO"
                 } else {
@@ -193,12 +195,12 @@ impl Commands {
             return Ok(());
         }
         let s = &r.skills.skills[&id];
-        let diameter = if id == 43 {
+        let diameter = if id == ROBOTICS {
             GetIntData(s, 1, Some(env))
         } else {
             GetLevelData(s, 0, s.level, Some(env))
         };
-        if id == 50 {
+        if id == DETONATION {
             r.RemoveAimPointMark();
             r.resources.play("BOMB_AREA");
             for clip in &self.rings {
@@ -225,7 +227,7 @@ impl Commands {
                 None
             }
         });
-        if id == 43 && !targets.contains(&identity) {
+        if id == ROBOTICS && !targets.contains(&identity) {
             targets.push(identity);
         }
         apply(
@@ -246,7 +248,7 @@ impl Commands {
 fn accepts(id: i32, kind: Kind) -> bool {
     matches!(
         (id, kind),
-        (43, Kind::Character(_) | Kind::Apc) | (50, Kind::Monster(_))
+        (ROBOTICS, Kind::Character(_) | Kind::Apc) | (DETONATION, Kind::Monster(_))
     )
 }
 
@@ -258,8 +260,8 @@ fn apply(
     point: [i32; 2],
 ) {
     let c = &mut r.common_skills;
-    if list.skill == 43 {
-        let s = &r.skills.skills[&43];
+    if i32::from(list.skill) == ROBOTICS {
+        let s = &r.skills.skills[&ROBOTICS];
         let end = r
             .resources
             .now_ms
@@ -306,28 +308,47 @@ impl PlayerCharacter {
         let Some(o) = &mut self.gunner_actions.ordnance else {
             return false;
         };
-        let r = &mut self.runtime;
+        o.mechanic.commands.receive(
+            &mut self.runtime,
+            &mut self.skill_environment,
+            &self.objects,
+            p,
+            point,
+        )
+    }
+}
+
+impl Commands {
+    /// 7085C3 拒绝坏表时保持原出手资格，完整验证后才消费一次。
+    fn receive(
+        &mut self,
+        r: &mut CharacterRuntime,
+        env: &mut PlayerSkillEnvironment,
+        w: &ObjectWorld,
+        p: SkillTargetPacket,
+        point: Option<[i32; 2]>,
+    ) -> bool {
         let id = i32::from(p.skill);
         if IsMyControlObject(r)
             || r.hp.dead
-            || !matches!(getJob(&self.skill_environment), 2 | 5)
+            || !matches!(getJob(env), 2 | 5)
             || Some(p.identity) != r.network_identity
-            || o.mechanic.commands.awaiting != Some(id)
-            || (id == 50) != point.is_some()
-            || (id == 43 && !p.targets.contains(&p.identity))
+            || self.awaiting != Some(id)
+            || (id == DETONATION) != point.is_some()
+            || (id == ROBOTICS && !p.targets.contains(&p.identity))
             || point.is_some_and(|v| v != UNSET && v.contains(&0xffff))
             || GetSkillLevel(&r.skills, id) <= 0
         {
             return false;
         }
-        let scene = self.objects.action_scene();
+        let scene = w.action_scene();
         let owner = scene.iter().find(|c| c.network == Some(p.identity));
         let mut seen = BTreeSet::new();
         for &target in &p.targets {
             if !seen.insert(target) {
                 return false;
             }
-            if target == p.identity && id == 43 {
+            if target == p.identity && id == ROBOTICS {
                 continue;
             }
             if !scene.iter().any(|c| {
@@ -339,13 +360,8 @@ impl PlayerCharacter {
                 return false;
             }
         }
-        o.mechanic.commands.awaiting = None;
-        apply(
-            r,
-            &mut self.skill_environment.modifier,
-            p,
-            point.unwrap_or(UNSET),
-        );
+        self.awaiting = None;
+        apply(r, &mut env.modifier, p, point.unwrap_or(UNSET));
         true
     }
 }

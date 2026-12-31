@@ -8,10 +8,11 @@ use crate::global::skill::{GetLevelData, GetSkill};
 use super::*;
 use crate::{character::runtime::CharacterRuntime,skill::SkillModifierChain};
 #[cfg(test)]
+#[path = "mage/mage_test.rs"]
 mod tests;
 mod flame;
 mod storm;
-mod devices;
+pub(crate) mod devices;
 pub(super) use devices::{Device,DeviceDefinition};
 mod potions;
 pub(super) use potions::{PotionDefinition,Potion};
@@ -69,7 +70,7 @@ impl PassiveObject {
             factory::Class::Storm(_)=>self.install_storm(source,data),
             factory::Class::Device(_)=>self.install_device(source,modifier,data),
             factory::Class::FireExplosion(_) if matches!(self.definition.index,23059|23060) && data.len()==3=>self.apply_creation_data(&data[..2]),
-            factory::Class::FireExplosion(_) if (23047..=23067).contains(&self.definition.index)=>self.apply_creation_data(data),
+            factory::Class::FireExplosion(_) if (devices::ANTI_GRAVITY_STARTER..=devices::FUSION_END).contains(&self.definition.index)=>self.apply_creation_data(data),
             factory::Class::CNElementalShower(_)=>self.install_shower(data,source.skills.skills[&74].shake_screen(-1)),
             factory::Class::HalloweenBuster(_)|factory::Class::HalloweenBusterSub(_)=>self.install_halloween(source,modifier,data),
             factory::Class::EnhancedMagicMissile(_)=>self.install_enhanced(data),

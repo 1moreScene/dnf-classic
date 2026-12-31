@@ -1,4 +1,5 @@
 //! 767D50、768770、769D90、76A004。按下、连按及状态派生都由控制端提交。
+use crate::character::movement_control::RateSource;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::skill::GetSkill;
@@ -46,8 +47,7 @@ impl Jab {
             / r.resources.attributes.attack_speed.max(1);
         self.attacks.setParameter(interval, max, false, false);
         let rate = interpolate(100, v.data(MACHINE_GUN_JAB, 5), n, full) as f32 * 0.01;
-        r.movement.SetStaticSpeedInfo(
-            [2; 2],
+        r.movement.SetStaticSpeedInfo([RateSource::Attack as i32; 2],
             [1000; 2],
             [rate; 2],
             &mut r.physics,
@@ -59,28 +59,39 @@ impl Jab {
 impl PlayerCharacter {
     /// 76A04B 仅本机发布连按频率。远端不转发，重复到达只重设相同参数。
     pub(crate) fn take_machine_jab(&mut self) -> Option<SkillEffectPacket<4>> {
-        self.monk.as_mut()?.jab.packet.take()
+        self.priest_actions.monk.as_mut()?.jab.packet.take()
     }
-    /// 7614C8 复核身份、阶段、位宽及非负频率，不允许旧包恢复已结束的连击。
+    /// 76A04B 在当前角色的蓝拳实例上接收连按频率。
     pub fn receive_machine_jab(&mut self, p: SkillEffectPacket<4>) -> Result<bool> {
-        let Some(monk) = &mut self.monk else {
+        let Some(monk) = &mut self.priest_actions.monk else {
             return Ok(false);
         };
-        let r = &mut self.runtime;
+        monk.onChangeSkillEffect_MachineGunJab(&mut self.runtime, &mut self.skill_environment.modifier, p)
+    }
+}
+
+impl Monk {
+    /// 7614C8 复核身份、阶段、位宽及非负频率，不允许旧包恢复已结束的连击。
+    #[allow(non_snake_case)]
+    fn onChangeSkillEffect_MachineGunJab(
+        &mut self,
+        r: &mut CharacterRuntime,
+        modifier: &mut SkillModifierChain,
+        p: SkillEffectPacket<4>,
+    ) -> Result<bool> {
         let rate = f32::from_le_bytes(p.data);
         if i32::from(p.skill) != MACHINE_GUN_JAB
             || IsMyControlObject(r)
             || r.hp.dead
             || r.network_identity != Some(p.identity)
             || GetState(&r.action).job::<State>() != Some(State::MachineGunJab)
-            || monk.phase != 0
+            || self.phase != 0
             || !rate.is_finite()
             || rate < 0.
         {
             return Ok(false);
         }
-        monk.jab
-            .speed(r, &mut self.skill_environment.modifier, rate)?;
+        self.jab.speed(r, modifier, rate)?;
         Ok(true)
     }
 }

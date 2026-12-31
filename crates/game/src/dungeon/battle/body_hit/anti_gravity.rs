@@ -205,7 +205,7 @@ impl Battle {
             if o.dead {
                 continue;
             }
-            if o.definition.index == 23047 && IsMyControlObject(&p.runtime) {
+            if o.anti_gravity_starter() && IsMyControlObject(&p.runtime) {
                 let ids = o.take_gravity_targets();
                 if !ids.is_empty() {
                     launches.push((o.level, ids));
@@ -341,7 +341,7 @@ impl Battle {
                 .instances
                 .iter()
                 .rev()
-                .find(|o| o.definition.index == 23047 && o.level > 0)
+                .find(|o| o.anti_gravity_starter() && o.level > 0)
             else {
                 return Ok(false);
             };

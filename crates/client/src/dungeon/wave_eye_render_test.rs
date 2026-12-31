@@ -17,7 +17,7 @@ fn swordman_render_wave_eye() -> Result<()> {
         (MovementDirection::Right, 0),
     ] {
         assets.apply_channel_age("123", group);
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let [x, y] = room.world.ground_position([
             if facing == MovementDirection::Right {
                 120

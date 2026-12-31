@@ -1,28 +1,28 @@
 //! 客户端按当前会话借用本机角色和副本。角色创建前、离线及城镇场景允许空值。
 use crate::{active_character::ActiveCharacter, characters::Page, dungeon::DungeonScene};
 
-/// A1149 9E9AE0 读取本机会话角色，不按控制席寻找 APC。
+/// A1149 返回当前会话的本机玩家角色。尚未选择角色时返回 `None`。
 pub fn getMyCharacter(active: &Option<ActiveCharacter>) -> Option<&ActiveCharacter> {
     active.as_ref()
 }
-/// A1310 0627 与 A1149 同址 5A2DC0。直接返回本机角色，不取房主或召唤物的父链。
+/// A1310 返回本机玩家角色，与 `getMyCharacter` 相同。尚无本机角色时返回 `None`。
 pub fn GetMyMasterCharacter(active: &Option<ActiveCharacter>) -> Option<&ActiveCharacter> {
     getMyCharacter(active)
 }
-/// A1190 5A3250 仅在当前会话已有地下城实例时提供场景，保留进入与离房边界。
+/// A1190 返回当前会话中的地下城场景。尚未进入或已经离开时返回 `None`。
 pub(crate) fn GetGlobaludpModuleStage(stage: &Option<DungeonScene>) -> Option<&DungeonScene> {
     stage.as_ref()
 }
-/// A1183 5A3280 合并战斗分支。项目在进入战斗视图后统一使用 Dungeon 页，决斗房间大厅仍走原界面。
+/// A1183 判断当前界面是否为战斗画面。决斗场大厅不计入战斗。
 pub fn IsInBattle(page: Page) -> bool {
     page == Page::Dungeon
 }
 
-/// A1305 从本版结算窗口取得当前阶段。无窗口时由场景保留空值。
+/// A1305 返回通关结算窗口当前所处的阶段名称，进入发牌流程后返回具体领奖阶段。
 pub(crate) fn GetResultState(window: &crate::dungeon::ResultWindow) -> &'static str {
     window.stage()
 }
-/// A1304 发牌后的领奖子阶段，由窗口继续使用原有已揭示与关闭条件。
+/// A1304 返回本机玩家当前的领奖阶段，区分发牌、等待翻牌、已翻牌和领奖结束。
 pub(crate) fn GetRewardState(window: &crate::dungeon::ResultWindow) -> &'static str {
     window.reward_stage()
 }

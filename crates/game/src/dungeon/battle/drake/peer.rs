@@ -1,6 +1,9 @@
 //! 945CFC 派发 1A，链条与喷射物仍由各自的 15h 创建。
 use super::*;
 impl Battle {
+    pub(in crate::dungeon::battle) const DRAKE_COLUMN: u8 = 3;
+    pub(in crate::dungeon::battle) const DRAKE_POINTS: u8 = 4;
+
     /// 7E4B80 只在对应攻击槽接收本次预警。核对原九格的抖动和不重复抽取。
     pub fn receive_drake_points<const N: usize>(
         &mut self,
@@ -30,12 +33,12 @@ impl Battle {
             return false;
         }
         match (p.skill, N) {
-            (3, 2) => {
+            (Self::DRAKE_COLUMN, 2) => {
                 let tx = i32::from(u16::from_le_bytes([p.data[0], p.data[1]]));
                 d.points
                     .extend(h.args[11..14].iter().map(|off| [tx, y + off]));
             }
-            (4, 36) => {
+            (Self::DRAKE_POINTS, 36) => {
                 let mut remaining = GRID.to_vec();
                 let mut points = Vec::new();
                 for bytes in p.data.chunks_exact(4) {

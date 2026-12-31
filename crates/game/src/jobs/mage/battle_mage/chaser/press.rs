@@ -1,4 +1,5 @@
 //! 74923A 状态 28。发动后按第六帧、独立施放时间和第九帧推进，不查询持续按键。
+use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetFrameStartTime, IsEnd};
 use crate::global::motion::{GetAccel, GetUniformVelocity};
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
@@ -151,7 +152,7 @@ impl Chasers {
         basic::begin_extra(r, 8, None)?;
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
         r.movement
-            .SetStaticSpeedInfo([4; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([RateSource::Cast as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         e.reset_body_motion = stage == 0;
         basic::finish_motion(r, e)?;
@@ -295,7 +296,7 @@ impl Chasers {
                             if let Some(identity) = r.network_identity {
                                 self.messages.push(SkillEffectPacket {
                                     identity,
-                                    skill: 10,
+                                    skill: PlayerCharacter::CHASER_EFFECT,
                                     data,
                                 });
                             }
@@ -319,7 +320,7 @@ impl Chasers {
                     let [x, y, z] = r.position();
                     let pos = [x + if right { 77 } else { -77 }, y + 1, z];
                     Spells::stationary(
-                        &self.templates[&23030],
+                        &self.templates[&CHASERS_EXPLOSION],
                         r,
                         w,
                         p.damage,
@@ -351,7 +352,7 @@ impl Chasers {
 impl PlayerCharacter {
     /// 1A 十字节只供非控制席接收当前角色交付的强压汇聚结果。
     pub fn receive_chaser_effect(&mut self, p: SkillEffectPacket<10>) -> Result<bool> {
-        if p.skill != 10
+        if p.skill != PlayerCharacter::CHASER_EFFECT
             || IsMyControlObject(&self.runtime)
             || Some(p.identity) != self.runtime.network_identity
         {

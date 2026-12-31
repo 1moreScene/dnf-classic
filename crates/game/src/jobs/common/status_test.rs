@@ -4,7 +4,6 @@ use crate::{
     jobs::player::PlayerCharacter,
 };
 use anyhow::Result;
-use dnf_pvf::{Archive, KeyMaterial};
 
 /// 109 项由原 PVF 命令确定。历史图标清单的项目进度列不能作为当前站立允许位。
 /// 75C370 刷新职业表，75C3BE、75C839 依持械状态分流。78D92A 检查死亡抗拒的 HP 门槛。
@@ -17,7 +16,7 @@ fn skill_status_command_inventory() -> Result<()> {
     const PRIEST: u8 = BasicJob::Priest.native_code();
 
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let a = Archive::open(root.join("dnf-client/Script.pvf"), &KeyMaterial::default())?;
+    let a = crate::test_archive()?;
     let list = std::fs::read_to_string(root.join("docs/resources/status-skill-audit.tsv"))?;
     let mut total = 0;
     for (job, label) in [
@@ -177,10 +176,7 @@ fn skill_status_mind_flash_dispel() {
 /// 六职业叠加三种公共增益。受体只展示跃翔和远古记忆，不屈意志的命中判定另查活跃附加。
 #[test]
 fn skill_status_common_six_jobs() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &KeyMaterial::default(),
-    )?;
+    let a = crate::test_archive()?;
     for job in 0..6 {
         let mut p = PlayerCharacter::load_job(&a, job, [300., 230., 0.], 0, 0, 60, 0)?;
         p.install_skills(&a, &[[175, 1], [176, 1], [180, 1]])?;
@@ -227,10 +223,7 @@ fn skill_status_common_six_jobs() -> Result<()> {
 /// 用真实 PVF 从状态十四进入和退出，分别检查本机、接收端、跨房及解除。
 #[test]
 fn skill_status_cast() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &KeyMaterial::default(),
-    )?;
+    let a = crate::test_archive()?;
     let cases: &[(u8, u8, &[i32])] = &[
         (0, 175, &[8]),
         (0, 176, &[1]),

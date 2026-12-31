@@ -6,13 +6,21 @@ use dnf_game::{
     jobs::player::PlayerCharacter,
 };
 use std::path::Path;
+#[path = "fighter_skill_render_test/brawler_test.rs"]
 mod brawler;
+#[path = "fighter_skill_render_test/brawler_grab_test.rs"]
 mod brawler_grab;
+#[path = "fighter_skill_render_test/grappler_test.rs"]
 mod grappler;
+#[path = "fighter_skill_render_test/striker_test.rs"]
 mod striker;
+#[path = "fighter_skill_render_test/striker_combo_test.rs"]
 mod striker_combo;
+#[path = "fighter_skill_render_test/striker_status_test.rs"]
 mod striker_status;
+#[path = "fighter_skill_render_test/strongest_test.rs"]
 mod strongest;
+#[path = "fighter_skill_render_test/status_icons_test.rs"]
 mod status_icons;
 
 /// 格斗家技能共用同一个离屏资源入口，挂载与副本一致的角色和技能清单。
@@ -47,7 +55,7 @@ fn setup_job(
     right: bool,
     growth: u8,
 ) -> Result<(DungeonScene, ActiveCharacter)> {
-    let (mut room, mut actor) = meteor_test::setup(assets, 0)?;
+    let (mut room, mut actor) = room_fixture_test::setup(assets, 0)?;
     room.combat.battle.monsters.clear();
     room.combat.battle.install_control(actor.actor_id, None, 0);
     let [x, y] = room.world.ground_position([320, 340]);

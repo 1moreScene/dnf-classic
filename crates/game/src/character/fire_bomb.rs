@@ -80,8 +80,10 @@ impl CNFireBomb {
         ))
     }
     /// 5B85A0 收到 CNShootingStarExp 的接触通知后撤销整个计数效果，包括尚未凑满的标记。
-    pub(crate) fn explosion_contact(&mut self) {
-        self.marks.clear();
+    pub(crate) fn explosion_contact(&mut self, index: u32) {
+        if crate::passive_object::shooting_star_explosion(index) {
+            self.marks.clear();
+        }
     }
     /// 5B8C40 首次安装已经有一格；后续命中才调用 5B8CC0 的递增路径。
     fn new(definition: Arc<Definition>, now: i32) -> Result<Self> {

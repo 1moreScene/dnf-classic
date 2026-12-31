@@ -25,8 +25,8 @@ def build():
     shutil.copytree(ROOT / 'crates', WORK / 'crates', dirs_exist_ok=True)
     replace(SRC / 'map_objects.rs', 'fn gravity_change_back(', 'pub(crate) fn gravity_change_back(')
     replace(SRC / 'town/tile_layer.rs', 'VIEW_WIDTH + TILE_WIDTH', 'audit::width() + TILE_WIDTH')
-    replace(SRC / 'controls.rs', 'anchor + offset < right_edge',
-            'anchor + offset < crate::town::audit::width()')
+    replace(SRC / 'controls.rs', 'anchor + offset < view.left + view.width',
+            'anchor + offset < view.left + crate::town::audit::width()')
     replace(SRC / 'controls.rs', '0x27232b', 'crate::town::audit::color()')
     replace(SRC / 'town/tile_layer.rs', 'scene.tile_controls = first..scene.states.len();\n        scene.tile_camera = self.camera;', """
         // 仅在独立的试铺轮次左右各追加一列，绝不移动原列和物件。
@@ -42,8 +42,9 @@ def build():
         }
         scene.tile_controls = first..scene.states.len();
         scene.tile_camera = self.camera;""")
-    with (SRC / 'assets.rs').open('a', encoding='utf8') as stream:
-        stream.write('\n' + (HERE / 'source.rs').read_text(encoding='utf-8-sig'))
+    # 只在隔离副本将测试挂载改成审计入口，防止同一套资源读取方法被追加两次。
+    marker = '#[cfg(test)]\ninclude!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tools/wide_audit/source_test.rs"));'
+    replace(SRC / 'assets.rs', marker, (HERE / 'source_test.rs').read_text(encoding='utf-8-sig'))
     with (SRC / 'town.rs').open('a', encoding='utf8') as stream:
         stream.write('\npub mod audit;\n')
     shutil.copy2(HERE / 'probe.rs', SRC / 'town/audit.rs')

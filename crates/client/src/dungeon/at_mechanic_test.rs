@@ -1,5 +1,6 @@
 //! 从 79 的实际快捷槽进入女机械 96；桌面和手机共用洛兰、正式渲染及对象和粒子生命周期。
 use super::*;
+#[path = "at_mechanic_test/air_test.rs"]
 mod air;
 use crate::{canvas::Canvas, font::Font, touch_pad::Pad, town::mobile, window::TouchPhase};
 use dnf_game::character::{
@@ -32,7 +33,7 @@ fn setup(assets: &mut Assets, right: bool) -> Result<(DungeonScene, ActiveCharac
         .context("缺少女枪武器槽")?;
     gun.item = weapon;
     gun.look = weapon;
-    let mut details = meteor_test::swordman_details(assets, old.actor_id, 60)?;
+    let mut details = room_fixture_test::swordman_details(assets, old.actor_id, 60)?;
     let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, ch.job)?;
     details.stats =
         CharacterStats::new(AttributeRecord::for_level(&doc, 60, ch.grow_type())?.wire(100))?;

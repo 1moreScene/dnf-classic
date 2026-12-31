@@ -306,9 +306,7 @@ fn receive_character_hit(
             object.peer_contact_ms = Some(t.resources.now_ms);
             object.ancient_pull_hit(packet.target, false, t.skill_effects.ungrabbable, t.resources.now_ms);
             // 690E30 的 +310 只在非 STUCK 且接受抓取时挂状态九，不覆盖受体的位移。
-            if object.definition.index==23054 && crate::character::grab::Grab::eligible(t) {
-                object.collider_hold(packet.target,t.resources.now_ms);
-            }
+            object.collider_hold(packet.target, t.resources.now_ms, || crate::character::grab::Grab::eligible(t));
             if object.definition.index==20026 && let Some(a)=pair.attacker.as_deref_mut() {
                 let height=t.resources.motions.current_frame().and_then(|f|
                     f.damage_boxes.iter().map(|b|b[2]+b[5]).max()).unwrap_or_default();
@@ -463,7 +461,7 @@ impl Pair<'_, '_> {
                 true,
             )?;
         }
-        if !stuck && self.enemy && object.definition.index == 23047 {
+        if !stuck && self.enemy && object.anti_gravity_starter() {
             object.gravity_character(actor, self.target)?;
         }
         if object.gunner_bullet {

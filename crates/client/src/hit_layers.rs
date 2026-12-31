@@ -2,6 +2,7 @@
 use crate::global::draw::{releaseClip, setClip};
 use dnf_game::global::animation::{CreateAnimation, IsEnd, ProcAnimation};
 #[cfg(test)]
+#[path = "hit_layers/hit_layers_test.rs"]
 pub(crate) mod tests;
 
 use crate::{

@@ -13,7 +13,7 @@ fn soulbringer_ghost_step_render() -> Result<()> {
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Right, MovementDirection::Left] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let [x, y] = room.world.ground_position([320, 340]);
         let make = || -> Result<PlayerCharacter> {
             let mut p =

@@ -5,7 +5,7 @@ use super::*;
 fn noirpera_apc_frame_afterimages_native_sampling()->Result<()> {
     use crate::jobs::player::PlayerCharacter;
     let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pvf=dnf_pvf::Archive::open(root.join("dnf-client/Script.pvf"),&dnf_pvf::KeyMaterial::default())?;
+    let pvf=crate::test_archive()?;
     let evidence:serde_json::Value=serde_json::from_slice(&std::fs::read(root.join("docs/pvf-script/evidence/gunner-melee.json"))?)?;
     let mut actor=PlayerCharacter::load_job(&pvf,2,[300.,300.,0.],0,0,60,0)?;
     actor.update(0,&Default::default(),None)?;
@@ -30,8 +30,7 @@ fn noirpera_apc_frame_afterimages_native_sampling()->Result<()> {
 /// 在已有一帧的情况下重复停止，越过下一次取样时刻仍保留原起点，到期才解除。
 #[test]
 fn end_preserves_existing_frame() -> Result<()> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pvf = dnf_pvf::Archive::open(root.join("dnf-client/Script.pvf"), &dnf_pvf::KeyMaterial::default())?;
+    let pvf = crate::test_archive()?;
     let mut actor = crate::jobs::player::PlayerCharacter::load_job(&pvf, 2, [300., 300., 0.], 0, 0, 60, 0)?;
     actor.update(0, &Default::default(), None)?;
     let parameters = FrameAfterimageParameters {

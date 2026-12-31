@@ -220,11 +220,6 @@ impl Battle {
 }
 
 impl Monster {
-    /// 测试只读 +3050，不在测试里给投射物填充伤害或强制指定受体。
-    #[cfg(test)]
-    pub(super) fn nen_test_charge(&self) -> i32 {
-        self.nen_flower.as_ref().map_or(0, |f| f.charge)
-    }
     /// 05 只提交原状态对应的一列。进入死亡以后交还公共 05 和 17 回收。
     pub(super) fn nen_flower_packet(&self) -> Option<SetStatePacket> {
         let f = self.nen_flower.as_ref()?;
@@ -628,3 +623,6 @@ impl Monster {
         Ok(())
     }
 }
+
+#[cfg(test)]
+include!("nen_flower_test.rs");

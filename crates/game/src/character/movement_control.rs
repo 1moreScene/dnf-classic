@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 #[repr(i32)]
 #[derive(Clone, Copy)]
 pub(crate) enum RateSource {
+    /// 4C8F20 直接采用该轴的固定倍率，不读取属性。
+    Fixed = 0,
     Movement = 1,
     Attack = 2,
     JumpAttack = 3,
@@ -196,7 +198,7 @@ impl MovementControlState {
         self.rate_multipliers = multipliers;
         let mut rates = fixed_rates;
         for axis in 0..2 {
-            if sources[axis] != 0 {
+            if sources[axis] != RateSource::Fixed as i32 {
                 rates[axis] = truncate_i32(
                     f64::from(environment.rate_for_source(sources[axis]))
                         * f64::from(multipliers[axis]),

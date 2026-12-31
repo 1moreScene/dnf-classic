@@ -2,6 +2,7 @@
 use super::*;
 
 #[cfg(test)]
+#[path = "sets/verification_test.rs"]
 mod verification;
 
 /// 4F7A10：有最大耐久的物品在当前耐久为零时不点亮成员名。

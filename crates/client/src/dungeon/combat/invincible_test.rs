@@ -87,7 +87,7 @@ fn monster_invincible_pixels() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut dungeon, active) = super::super::meteor_test::setup(&mut assets, 0)?;
+    let (mut dungeon, active) = super::super::room_fixture_test::setup(&mut assets, 0)?;
     let mut maps = MapCatalog::load(&assets.pvf)?;
     for index in [11, 17] {
         let room = dungeon.entry.loading_room()?;
@@ -223,7 +223,7 @@ fn monster_invincible_pixels() -> Result<()> {
 fn invincible_pvf_image_rate() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
-    let (mut dungeon, _) = super::super::meteor_test::setup(&mut assets, 0)?;
+    let (mut dungeon, _) = super::super::room_fixture_test::setup(&mut assets, 0)?;
     let m = &mut dungeon.combat.battle.monsters[0];
     let path = "monster/newmonsters/gbl/vangelis/animation/attack2.ani";
     let mut clip = assets.game_animation(path)?;

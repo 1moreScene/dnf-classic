@@ -43,32 +43,6 @@ const FIELDS: &[(usize, usize)] = &[
     (0x38, 2),
 ];
 
-/// 原映像测试以相同的 CHR 成长记录为输入，独立执行附加和倍率运算并逐字节比较。
-#[cfg(test)]
-#[test]
-fn ai_attribute_records() -> Result<()> {
-    use dnf_pvf::monster::ai::character::Character;
-    let pvf = dnf_pvf::Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &dnf_pvf::KeyMaterial::default(),
-    )?;
-    let mut count = 0;
-    let trace = std::env::var_os("DNF_TEST_AIC_ATTRIBUTES").is_some();
-    for entry in pvf.entries().iter().filter(|e| e.path.ends_with(".aic")) {
-        let p = Character::parse(&entry.path, &pvf.read_entry(entry)?)?.profile;
-        let (_, doc) = Document::for_job(&pvf, p.identity.job)?;
-        let level = p.identity.level.try_into()?;
-        let base = AttributeRecord::for_level(&doc, level, p.identity.growth)?.wire(100);
-        let result = AttributeRecord::for_apc(&doc, level, &p)?.wire(100);
-        if trace {
-            println!("AIC_RECORD {}", serde_json::to_string(&(&entry.path,base,result))?);
-        }
-        count += 1;
-    }
-    assert_eq!(count, 214);
-    Ok(())
-}
-
 /// 与原 0x57 字节记录对应的属性字段；保持声明乘十后的整数，不能每级提前除十。
 pub struct AttributeRecord([u32; 36]);
 impl AttributeRecord {
@@ -222,3 +196,6 @@ impl AttributeRecord {
         }
     }
 }
+
+#[cfg(test)]
+include!("attribute_record_test.rs");

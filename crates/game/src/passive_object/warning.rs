@@ -6,7 +6,7 @@ use crate::character::equipment_effects::attack::{AttackInstances, AttackWarning
 use dnf_protocol::peer::{PassiveObjectPacket, StationaryObjectPacket, WarningChild, WarningData};
 
 /// 618CC4、61942B、618F6B、6191B7 对应工厂类，索引由原分派表决定。
-pub(crate) const MAGIC_TARGET_WARNING: u32 = 0xbb8c;
+pub const MAGIC_TARGET_WARNING: u32 = 0xbb8c;
 
 pub(crate) struct Warning {
     additional:Vec<u8>,

@@ -10,6 +10,12 @@ pub struct DefenseResponse {
 }
 
 impl DefenseResponse {
+    /// 4BE4D2 响应二阻止当前接触产生对应的受击反应，伤害百分比仍独立交付。
+    pub(crate) fn permits_contact_reaction(self) -> bool {
+        self.kind != 2
+    }
+
+
     /// 6FD500、77D060 的单次格挡只能降低剩余伤害，不能覆盖类型三。
     pub(crate) fn with_guard(mut self, percent: i32) -> Self {
         if self.kind != 3 {

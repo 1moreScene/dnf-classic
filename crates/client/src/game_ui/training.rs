@@ -186,15 +186,6 @@ impl Training {
         };
     }
 
-    /// 离屏检查覆盖全部真实下拉项及其模型，而非另建测试用怪物表。
-    #[cfg(test)]
-    pub(crate) fn target_rows(&self) -> Vec<(u16, u8, String)> {
-        self.targets
-            .iter()
-            .map(|t| (t.id, t.kind, t.name.clone()))
-            .collect()
-    }
-
     /// 地图列表下标只供窗口使用，装图使用原 map.lst 编号。
     pub fn map_id(&self) -> u16 {
         self.previews[self.map].map_id
@@ -893,3 +884,6 @@ impl Training {
         scene.register_fixed_panel(first, 0, rect)
     }
 }
+
+#[cfg(test)]
+include!("training_test.rs");

@@ -18,9 +18,8 @@ use std::{
 
 mod dialect;
 #[cfg(test)]
+#[path = "db/fixture_test.rs"]
 mod fixture;
-#[cfg(test)]
-pub(crate) use fixture::TestDatabase;
 use dialect::Plan;
 
 #[derive(serde::Deserialize)]
@@ -662,3 +661,6 @@ impl<T: ToSql> Bind for Vec<T> {
 pub fn params_from_iter<T: ToSql>(args: impl IntoIterator<Item = T>) -> Vec<T> {
     args.into_iter().collect()
 }
+
+#[cfg(test)]
+include!("db_test.rs");

@@ -1,5 +1,6 @@
 //! 山脊领主房同时驱动两席的状态、预警、下落和多段创建。
 use super::*;
+#[path = "ridge_test/ridge_slots_test.rs"]
 mod ridge_slots;
 use dnf_protocol::peer::{
     CREATE_PASSIVE_OBJECT, StationaryObjectPacket, WarningChild, WarningData,
@@ -27,7 +28,7 @@ fn ridge_shout() -> Result<()> {
     m.advance_avalanche(false, 802)?;
     assert!(m.shouting());
     let player = actor(&pvf, 11, [300, 280, 0])?;
-    m.vapor.scene = Arc::from([super::scasa::character(11, 0, player.runtime.position())]);
+    m.vapor.scene = Arc::from([super::candidate_test::character(11, 0, player.runtime.position())]);
     m.switch(State::Knockback(0), 802)?;
     m.resolve_avalanche(true, 1, &player);
     assert!(!m.shouting() && m.native.lotus.is_empty());
@@ -43,8 +44,8 @@ fn ridge_avalanche_peers() -> Result<()> {
     let mut local = actor(&pvf, 11, [x - 90, y, 0])?;
     let mut other = actor(&pvf, 22, [x + 190, y, 0])?;
     let scene: Arc<[_]> = Arc::from([
-        super::scasa::character(11, 0, local.runtime.position()),
-        super::scasa::character(22, 1, other.runtime.position()),
+        super::candidate_test::character(11, 0, local.runtime.position()),
+        super::candidate_test::character(22, 1, other.runtime.position()),
     ]);
     for (id, p, b) in [(11, &mut local, &mut host), (22, &mut other, &mut peer)] {
         b.install_control(id, Some(group), 0);
@@ -161,7 +162,7 @@ fn ridge_ricu_order() -> Result<()> {
     let mut p = actor(&pvf, 11, pos)?;
     p.runtime.hit_enabled = false;
     p.runtime.attack_enabled = false;
-    let target = super::scasa::character(11, 0, pos);
+    let target = super::candidate_test::character(11, 0, pos);
     p.objects
         .install_scene([0x111, 11], false, Arc::from([target]));
     let m = &mut b.monsters[0];

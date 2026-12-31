@@ -6,6 +6,7 @@ use crate::global::animation::{
 use crate::global::motion::{GetOppositeDirection, SetVelocity, SetZVelocityByHeight};
 mod constructor;
 #[cfg(test)]
+#[path = "reaction/reaction_test.rs"]
 mod tests;
 
 use super::*;
@@ -210,15 +211,6 @@ impl Monster {
             && native_rtti::spirit(self.info.monster_index)
             && self.reaction.arguments.get(5) == Some(&2))
             .then(|| [0x0c, 0x68, 0xff, self.alpha()])
-    }
-
-    /// 4BE410 先检查反应和霸体，再由 4C1E82 决定受击动作。只有目标控制端抽取受击序号。
-    #[cfg(test)]
-    pub(super) fn react(
-        &mut self, attack: &AttackInfo, direction: MovementDirection,
-        rigidity: i32, counter: bool, character: bool, now: i32,
-    ) -> Result<()> {
-        self.react_with_body(None, attack, direction, rigidity, counter, character, now)
     }
 
     /// 708125…70827C 只有实际倒地才取角色本体覆写，不能改变死亡、霸体和硬直的处理。
@@ -617,3 +609,6 @@ impl Monster {
         Ok(true)
     }
 }
+
+#[cfg(test)]
+include!("reaction_test.rs");

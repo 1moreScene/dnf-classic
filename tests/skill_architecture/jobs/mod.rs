@@ -1,0 +1,12 @@
+//! 跨模块行为测试，只使用公共角色入口。
+mod continuation_test;
+mod effect_test;
+mod equipment_test;
+mod external_test;
+mod fighter_scope_test;
+mod grab_test;
+mod gun_actions_test;
+mod gunner_load_test;
+mod missile_test;
+mod standing_test;
+mod phase8;

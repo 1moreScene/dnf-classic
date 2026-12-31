@@ -213,7 +213,7 @@ fn noirpera_fighter_dash_actual_contacts_canvas() -> Result<()> {
     let mut rows = Vec::new();
     for right in [false, true] {
         for stuck in [false, true] {
-            let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
             assets.mount("dungeon-noirpera-apc-resources.json")?;
             let point = room.world.ground_position([300, 340]);
             room.combat.battle.monsters.clear();
@@ -596,7 +596,7 @@ fn noirpera_fighter_temporary_equipment_canvas() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let mut rows = Vec::new();
     for right in [false, true] {
-        let (mut room, active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, active) = room_fixture_test::setup(&mut assets, 0)?;
         assets.mount("dungeon-noirpera-apc-resources.json")?;
         let p = room.world.ground_position([300, 340]);
         room.combat.battle.monsters.clear();

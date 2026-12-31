@@ -82,10 +82,7 @@ fn submit<const N: usize>(
 /// 改动实际等级列及静态列，验证碰触后产生一个眩晕判定和独立的 FireExplosion。
 #[test]
 fn flash_mine_packet_and_contact() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let mut host = actor(&a, FLASH, 3, false)?;
     let mut peer = actor(&a, FLASH, 3, true)?;
     // 延迟 04h 时 15h 建雷位置仍以施放席为准。
@@ -180,10 +177,7 @@ fn at_spitfire_catalog_niel_party() -> Result<()> {
 #[test]
 fn niel_first_ready_frame() -> Result<()> {
     use crate::character::input::LogicalKey;
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     for job in [BasicJob::Gunner, BasicJob::AtGunner] {
         let mut p = actor_for_job(&a, job, NIEL, 1, false)?;
         let interval = p.runtime.skills.skills[&NIEL].static_data(2, None);
@@ -228,10 +222,7 @@ fn niel_first_ready_frame() -> Result<()> {
 
 /// 经 05h、15h 流转，检查额外输入仍能开枪、只扣一次材料和本机装填显示。
 fn niel_party_for_job(job: BasicJob) -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let mut host = actor_for_job(&a, job, NIEL, 1, false)?;
     let mut peer = actor_for_job(&a, job, NIEL, 1, true)?;
     for p in [&mut host, &mut peer] {
@@ -393,10 +384,7 @@ fn c4_for_job(job: BasicJob) -> Result<()> {
         passive_object::GraphicObject,
     };
     use dnf_protocol::peer::{CHANGE_SKILL_EFFECT, SkillEffectPacket};
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let mut host = actor_for_job(&a, job, C4, 2, false)?;
     let mut peer = actor_for_job(&a, job, C4, 2, true)?;
     // 只冻结测试角色的自动恢复时钟。长按跨过自然回蓝时刻时仍能精确检查没有重复消费。
@@ -638,10 +626,7 @@ fn c4_for_job(job: BasicJob) -> Result<()> {
 /// 决斗场表在实例化时切换，生成的准星参数不沿用地下城的五发和方向速度。
 #[test]
 fn niel_arena_and_timeout() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let mut p = actor(&a, NIEL, 1, false)?;
     let table = Arc::new(
         dnf_pvf::parameter::EtcParameterDocument::parse(&a.read("etc/etcparameter.etc")?)?
@@ -693,10 +678,7 @@ fn niel_arena_and_timeout() -> Result<()> {
 #[test]
 fn niel_secondary_device_aim_release() -> Result<()> {
     use crate::character::input::LogicalKey;
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     for right in [false, true] {
         let mut p = actor(&a, NIEL, 1, false)?;
         let mut keys = BindingInputContext {
@@ -754,10 +736,7 @@ fn niel_secondary_device_aim_release() -> Result<()> {
 fn c4_character_direct_then_area() -> Result<()> {
     use crate::combat::hit_history::HitHistory;
     use dnf_protocol::peer::HitPacket;
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let a = crate::test_archive()?;
     let def = Arc::new(ObjectDefinition::load(&a, SpitfireObject::C4Remote as u32)?);
     let owner = [APC_NETWORK, 11];
     let target = [APC_NETWORK, 22];
@@ -834,3 +813,5 @@ fn c4_character_direct_then_area() -> Result<()> {
 
 #[path = "c4_stock_test.rs"]
 mod c4_stock_test;
+#[path = "c4_layers_test.rs"]
+mod c4_layers_test;

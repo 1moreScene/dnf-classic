@@ -8,11 +8,11 @@ use crate::{
 };
 use anyhow::Result;
 
-/// A1017 449870 保留垂直方向与停止态。
+/// A1017 返回相反的移动方向。左右互换，上下互换，停止时仍返回停止。
 pub fn GetOppositeDirection(direction: MovementDirection) -> MovementDirection {
     direction.opposite()
 }
-/// A1021 4A701C 朝左减去距离，朝右加上距离，保留整数回绕。
+/// A1021 返回从 X 坐标沿朝向移动指定距离后的横坐标。距离为负时向身后偏移。
 pub fn GetDistancePos(x: i32, right: bool, distance: i32) -> i32 {
     if right {
         x.wrapping_add(distance)
@@ -20,15 +20,15 @@ pub fn GetDistancePos(x: i32, right: bool, distance: i32) -> i32 {
         x.wrapping_sub(distance)
     }
 }
-/// A1035 先按原单精度端点求值，再在整数消费者处截断。
+/// A1035 返回从起点匀速变化到终点时，给定时刻对应的整数值。达到总时长后返回终值。
 pub fn GetUniformVelocity(first: f32, last: f32, elapsed: i32, duration: i32) -> i32 {
     truncate_i32(interpolate_range(first, last, elapsed, duration))
 }
-/// A1037 BC7430 保留末参的加减速方向。
+/// A1037 返回从起点变到终点时，给定时刻对应的整数值。`slow` 为真时先快后慢，为假时先慢后快。
 pub fn GetAccel(first: f32, last: f32, elapsed: i32, duration: i32, slow: bool) -> i32 {
     truncate_i32(interpolate_curve(first, last, elapsed, duration, slow))
 }
-/// A1334 4A2510 只用于整数输出，单独消费相位的调用方继续使用 triangle_phase。
+/// A1334 返回在两个端点间匀速往返的当前整数值。`half` 是单程时长，必须大于零。
 pub fn GetShuttleValue(first: i32, last: i32, elapsed: u64, half: i32) -> Result<i32> {
     let phase = crate::animation::triangle_phase(elapsed, half.try_into()?)?;
     Ok(GetUniformVelocity(
@@ -38,33 +38,33 @@ pub fn GetShuttleValue(first: i32, last: i32, elapsed: u64, half: i32) -> Result
         half,
     ))
 }
-/// A1034 521C40 直接写当前轴位置，调用方先处理碰撞和控制权。
+/// A1034 直接设置对象在指定轴上的位置，不检查控制权或碰撞。轴号 0、1、2 分别对应 X、Y、Z。
 pub fn setCurrentAxisPos(physics: &mut PhysicsControlState, axis: usize, value: i32) {
     physics.axes[axis].position = value as f32;
 }
-/// A1033 4A5D00 依序写三轴，不改变速度或加速度。
+/// A1033 将对象直接移到指定的三维世界坐标，保留速度和加速度，不检查碰撞。
 pub fn SetCurrentPos(physics: &mut PhysicsControlState, position: [i32; 3]) {
     for (axis, value) in position.into_iter().enumerate() {
         setCurrentAxisPos(physics, axis, value);
     }
 }
-/// A1165 4A8EE0 读取单精度速度。
+/// A1165 返回对象在指定轴上的当前速度。轴号 0、1、2 分别对应 X、Y、Z。
 pub fn GetVelocity(physics: &PhysicsControlState, axis: usize) -> f32 {
     physics.axes[axis].velocity
 }
-/// A1327 共用角色的 522130 控制与同步检查，强制分支仍直接安装记录。
+/// A1327 尝试设置对象在指定轴上的速度。仅本端控制且速度实际改变时返回真并标记需要同步。
 pub fn SetVelocity(physics: &mut PhysicsControlState, axis: usize, value: f32) -> Result<bool> {
     physics.set_velocity(axis, value)
 }
-/// A1166 指定 Z 轴初速，不覆盖原重力。
+/// A1166 尝试设置对象的垂直速度，返回速度是否改变。原有重力保持不变。
 pub fn SetZVelocity(physics: &mut PhysicsControlState, value: f32) -> Result<bool> {
     SetVelocity(physics, 2, value)
 }
-/// A1115 522B60 从当前加速度和高度差求初速。
+/// A1115 根据目标高度差和当前垂直加速度设置起跳速度，返回速度是否改变。高度差为负时向下运动。
 pub fn SetZVelocityByHeight(physics: &mut PhysicsControlState, distance: i32) -> Result<bool> {
     physics.set_vertical_distance_velocity(distance)
 }
-/// A1036 4F8320 只查可达边界，不提前移动角色。
+/// A1036 返回角色沿指定轴向目标移动时能到达的最远坐标，不实际移动角色。未提供地图时返回目标坐标。
 pub fn FindLastMovablePos(
     actor: &CharacterRuntime,
     axis: usize,
@@ -74,7 +74,7 @@ pub fn FindLastMovablePos(
 ) -> i32 {
     actor.reachable_axis(axis, target, map, objects)
 }
-/// A1200 4F81E0 角色足迹同时检查地图和房间内其他阻挡物。
+/// A1200 判断角色能否放在指定位置，同时检查地图通行条件和房间内的阻挡物。
 pub fn IsMovablePosCollisionObject(
     map: &CNRDMap,
     foot: &CollisionFootprint,
@@ -84,7 +84,7 @@ pub fn IsMovablePosCollisionObject(
     map.can_place_character(foot, height, objects)
 }
 
-/// 4A6CE0 先修正纵轴，Z 高度由各技能单独判断。
+/// 返回两点在 XY 平面上的距离平方，供范围比较使用。`planar` 为假时修正纵深距离。
 pub(crate) fn distance_squared(from: [i32; 3], to: [i32; 3], planar: bool) -> i32 {
     let x = to[0].wrapping_sub(from[0]);
     let dy = to[1].wrapping_sub(from[1]);
@@ -96,19 +96,19 @@ pub(crate) fn distance_squared(from: [i32; 3], to: [i32; 3], planar: bool) -> i3
     x.wrapping_mul(x).wrapping_add(y.wrapping_mul(y))
 }
 
-/// A1229 4A6CE0 保留原纵轴修正、回绕和开方后的截断。
+/// A1229 返回两个平面坐标之间的整数距离。`planar` 为真时两轴等比例，为假时按地图纵深比例修正 Y。
 pub fn GetDistance(from: [i32; 2], to: [i32; 2], planar: bool) -> i32 {
     let sum = distance_squared([from[0], from[1], 0], [to[0], to[1], 0], planar);
     truncate_i32(f64::from(sum).sqrt())
 }
 
-/// A1214 408580 对已取出的世界坐标计算平面距离，Z 单独判断。
+/// A1214 返回两个对象在世界 XY 平面上的整数距离，忽略离地高度。`planar` 为假时修正纵深距离。
 pub fn GetDistanceObject(from: [i32; 3], to: [i32; 3], planar: bool) -> i32 {
     use super::object::ObjectPosition;
     from.getDistance(&to, planar)
 }
 
-/// A1126 覆盖 4A6770 的方向零、步长三释放路径。返回实际落点，调用方负责写回受体。
+/// A1126 在目标位置附近寻找解除抓取后的可通行落点，返回三维坐标，调用方负责移动角色。
 pub fn MoveToNearMovablePos(
     map: &CNRDMap,
     actor: CollisionFootprint,
@@ -119,12 +119,12 @@ pub fn MoveToNearMovablePos(
     map.release_position(actor, height, origin, limit)
 }
 
-/// A1245 当前碰撞地图的坐标范围。通行、障碍与地图区域事件另行判定。
+/// A1245 判断平面坐标是否落在地图边界内，不检查该点能否通行。
 pub fn IsinMapArea(map: &CNRDMap, position: [i32; 2]) -> bool {
     map.contains_position(position)
 }
 
-/// A1127 5A3E27 方向负一、步长三。复用本版 4A61A0 等高搜索，失败处理和写回归对象自己的移动入口。
+/// A1127 在给定范围内搜索满足 `valid` 的平面位置。找不到时返回 `None`，不会移动对象。
 pub fn SimpleMoveToNearMovablePos(
     point: [i32; 2],
     limit: i32,
@@ -133,7 +133,7 @@ pub fn SimpleMoveToNearMovablePos(
     CNRDMap::find_position(point, limit, valid)
 }
 
-/// A1065 521B70 按绑定时的两组三轴位置建立相对关系。偏移不随父对象翻转。
+/// A1065 建立跟随父对象移动的关系，保持绑定时的三轴偏移。父对象转身时偏移不翻转。
 pub(crate) fn moveWithParent(
     position: [i32; 3],
     parent: [i32; 3],
@@ -141,7 +141,7 @@ pub(crate) fn moveWithParent(
     crate::physics::RelativePosition::bind(position, parent)
 }
 
-/// A1132 5AC4A0 建立以持有者为中心的范围牵引，保留双轴速度与高度上限。
+/// A1132 创建以持有者为中心的牵引区域，可指定作用半径、两轴牵引速度和受影响目标的高度上限。
 pub(crate) fn AttractToMe(
     radius: i32,
     speed: [i32; 2],
@@ -149,7 +149,7 @@ pub(crate) fn AttractToMe(
 ) -> crate::character::pull::PullField {
     crate::character::pull::PullField::new(radius, speed, maximum_z)
 }
-/// A1133 对接触目标单独建牵引计时，实际位移与范围牵引共用 5AC180 的通行检查。
+/// A1133 让指定接触目标按两轴速度移向给定位置。再次指定同一目标会重置其牵引计时。
 pub(crate) fn AtrractionForce(
     pulls: &mut crate::character::pull::ContactPulls,
     id: [u16; 2],
@@ -159,7 +159,7 @@ pub(crate) fn AtrractionForce(
 ) {
     pulls.attach(id, target, speed, now);
 }
-/// A1053 4A5D90 只允许写入水平朝向。播放快照和强制绑定的恢复不经主动转向。
+/// A1053 将未暂停的角色转向左侧或右侧。暂停中或传入其他方向时保持原朝向。
 pub fn SetCurrentDirection(
     direction: MovementDirection,
     movement: &crate::character::movement_control::MovementControlState,
@@ -174,7 +174,7 @@ pub fn SetCurrentDirection(
     }
 }
 
-/// A1330 60 版移动输入受睡眠、束缚和挣脱控制。失明仍可移动，方向请求与地图通行另查。
+/// A1330 判断当前异常状态是否允许移动输入。睡眠、束缚或可挣脱状态会阻止移动，地图通行需另行检查。
 pub fn IsEnableMove(statuses: &crate::character::active_status::ActiveStatuses) -> bool {
     use crate::character::active_status::ActiveStatus;
     !statuses.has(ActiveStatus::Sleep)

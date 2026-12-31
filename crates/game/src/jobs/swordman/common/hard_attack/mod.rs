@@ -78,12 +78,7 @@ impl HardAttack {
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         basic::finish_motion(
             r,
-            ActionEntryRequest {
-                state: request.state,
-                arguments: request.arguments.clone(),
-                reset_state_timer: true,
-                reset_body_motion: true,
-            },
+            ActionEntryRequest::from(request),
         )?;
         effects.attach_melee_range(r, scale, [40, 0], 0..EFFECTS.len())
     }

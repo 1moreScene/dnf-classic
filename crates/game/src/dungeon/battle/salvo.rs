@@ -1,6 +1,7 @@
 //! 7FF7C0、8501D0。派生攻击仍走通用投掷、静止创建、预警及控制席位的对象编号。
 use crate::global::animation::{GetAnimationFrameIndex, GetDelaySum, IsEnd};
 use super::*;
+use super::thrown::THROW_WARNING;
 use crate::passive_object::ObjectDefinition;
 
 /// 800373 的五份粒子各自携带角度，不能用相同的直线模板覆盖。
@@ -205,10 +206,10 @@ pub(super) fn stationary(pvf: &Archive, id: u16) -> Result<BTreeMap<u16, Arc<Obj
         result.insert(40008,ObjectDefinition::load(pvf,40008)?.into());
     }
     if id == 17 {
-        result.insert(30250, ObjectDefinition::load(pvf, 30250)?.into());
+        result.insert(THROWN_BODY, ObjectDefinition::load(pvf, u32::from(THROWN_BODY))?.into());
     }
     if matches!(id, 17 | 1006 | 50073..=50076 | 50095) {
-        result.insert(48012, ObjectDefinition::standalone_warning(pvf, 1)?.into());
+        result.insert(THROW_WARNING, ObjectDefinition::standalone_warning(pvf, 1)?.into());
     }
     for &index in match id {
         500 => &[30051u16,30052][..],

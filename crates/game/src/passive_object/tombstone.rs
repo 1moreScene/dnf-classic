@@ -2,24 +2,11 @@
 use crate::global::motion::IsMovablePosCollisionObject;
 use crate::global::skill::GetLevelData;
 use super::*;
-use crate::skill::{CNRDSkill, SkillDataTables};
-use dnf_pvf::{appearance::numbered_paths, skill::SkillDocument};
+use crate::skill::{CNRDSkill, learning};
 
 /// 5658E0 通过职业和技能编号读取原脚本，不要求玩家学习技能。
 pub(crate) fn skill(pvf: &Archive) -> Result<CNRDSkill> {
-    let lists = numbered_paths(&pvf.read("skill/skilllist.lst")?)?;
-    let paths = numbered_paths(&pvf.read(&format!(
-        "skill/{}",
-        lists.get(&0).context("swordman skills")?
-    ))?)?;
-    let doc = SkillDocument::parse(&pvf.read(&format!(
-        "skill/{}",
-        paths.get(&44).context("tombstone rain")?
-    ))?)?;
-    Ok(CNRDSkill::new(
-        44,
-        SkillDataTables::from_document(&doc, 0, 0)?,
-    ))
+    Ok(CNRDSkill::new(44, learning::load(pvf, 0, 44)?))
 }
 
 pub(crate) struct Rain {

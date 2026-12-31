@@ -80,7 +80,7 @@ fn dark_moon_icons() -> Result<()> {
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Right, MovementDirection::Left] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let owner = [0x111, active.actor_id];
         room.combat.battle.install_control(
             owner[1],

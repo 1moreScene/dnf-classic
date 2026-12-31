@@ -88,4 +88,5 @@ impl PassiveObject {
 }
 
 #[cfg(test)]
+#[path = "decoy/decoy_test.rs"]
 mod tests;

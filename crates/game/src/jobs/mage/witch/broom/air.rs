@@ -1,4 +1,5 @@
 //! 738A70 掌握扫把的普通、飘浮、平飞、斜飞四种模式。三份 PTL 各自保留发射时钟。
+use crate::character::movement_control::RateSource;
 use crate::global::animation::GetCurrentFrameIndex;
 use crate::global::attack::SetCurrentAttacknUpForce;
 use crate::global::motion::{GetVelocity, SetVelocity, SetZVelocity, SetZVelocityByHeight};
@@ -404,8 +405,7 @@ impl Broom {
                 self.air.previous = Some((idx as usize, now));
                 let wav = r.resources.weapon_sound(1);
                 if idx == 0 {
-                    r.movement.SetStaticSpeedInfo(
-                        [1, 3],
+                    r.movement.SetStaticSpeedInfo([RateSource::Movement as i32, RateSource::JumpAttack as i32],
                         [1000; 2],
                         [1., 1.5],
                         &mut r.physics,

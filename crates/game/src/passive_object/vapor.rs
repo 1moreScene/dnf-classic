@@ -4,6 +4,7 @@ use crate::global::attack::GetAttackType;
 use crate::global::object::GetState;
 use super::*;
 #[cfg(test)]
+#[path = "vapor/vapor_test.rs"]
 mod tests;
 
 /// 活动对象的原生虚接口快照；状态、身高和睡眠不能由 Candidate 的图像名推测。

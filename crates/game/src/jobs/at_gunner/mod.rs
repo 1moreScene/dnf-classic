@@ -1,9 +1,15 @@
 //! 女神枪手的构造参数、职业状态与初始技能。
+#[path = "mechanic/g0/mod.rs"]
 pub(crate) mod at_mechanic;
+#[path = "mechanic/g_extension/mod.rs"]
 pub(crate) mod at_mechanic_gseries;
+#[path = "spitfire/emp/mod.rs"]
 pub(super) mod at_spitfire;
+#[path = "ranger/dual_blade/mod.rs"]
 pub(in crate::jobs) mod at_ranger;
+#[path = "ranger/veiled_cut/mod.rs"]
 pub(in crate::jobs) mod at_ranger_cut;
+#[path = "launcher/ancient_trigger/mod.rs"]
 pub(in crate::jobs) mod at_launcher;
 use super::gunner::GunnerState;
 use super::{
@@ -75,4 +81,5 @@ pub(super) fn launch() -> Launch {
 }
 
 #[cfg(test)]
+#[path = "spitfire/catalog_test.rs"]
 mod at_spitfire_catalog;

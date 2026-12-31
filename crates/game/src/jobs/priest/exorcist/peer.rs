@@ -4,7 +4,7 @@ use crate::global::attack::{
 };
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::{GetAttackBonusRate, GetIntData, GetLevelData, GetPower, GetSkill};
-use super::physical::mix;
+use super::physical::{THROW_WEAPON, mix};
 use super::*;
 use crate::passive_object::equipment_creation::{EquipmentCreation, Released};
 use crate::{
@@ -30,12 +30,12 @@ pub(super) struct Delivery {
 impl PlayerCharacter {
     /// 每个已交付的 15h 独立占号，后续技能不能借用正在等穿戴的旧物件身份。
     pub fn pending_equipment_creations(&self) -> impl Iterator<Item = (u16, [u16; 2])> + '_ {
-        self.exorcist.iter().flat_map(|x| {
+        self.priest_actions.exorcist.iter().flat_map(|x| {
             x.peer
                 .flying
                 .as_ref()
                 .and_then(|f| f.pending_identity())
-                .map(|id| (24014, id))
+                .map(|id| (THROW_WEAPON, id))
                 .into_iter()
                 .chain(
                     x.peer
@@ -50,7 +50,7 @@ impl PlayerCharacter {
     /// 单独查询投掷占用的房间编号。
     pub fn pending_throw_identity(&self) -> Option<[u16; 2]> {
         self.pending_equipment_creations()
-            .find(|p| p.0 == 24014)
+            .find(|p| p.0 == THROW_WEAPON)
             .map(|p| p.1)
     }
 
@@ -61,7 +61,7 @@ impl PlayerCharacter {
 
     /// 17h 可在装备详情之前到达。撤掉对应预留，不能影响同角色的下一次出手。
     pub fn cancel_equipment_identity(&mut self, id: [u16; 2]) -> bool {
-        let Some(x) = &mut self.exorcist else {
+        let Some(x) = &mut self.priest_actions.exorcist else {
             return false;
         };
         if let Some(f) = &mut x.peer.flying
@@ -77,7 +77,7 @@ impl PlayerCharacter {
 
     /// 频道确认全部装备修正和有效技能等级后重验原 15h。控制者不会借此重新发射。
     pub(crate) fn confirm_projectile_equipment(&mut self) -> Result<()> {
-        let Some(x) = &mut self.exorcist else {
+        let Some(x) = &mut self.priest_actions.exorcist else {
             return Ok(());
         };
         let r = &self.runtime;
@@ -122,7 +122,7 @@ impl PlayerCharacter {
 impl PlayerCharacter {
     /// 与其余职业的技能通知一起取走本帧消息，单机也消费队列以免积压。
     pub(crate) fn take_exorcist_effects(&mut self) -> Vec<PeerMessage> {
-        self.exorcist
+        self.priest_actions.exorcist
             .as_mut()
             .map(|x| std::mem::take(&mut x.peer.out))
             .unwrap_or_default()
@@ -133,7 +133,7 @@ impl PlayerCharacter {
         let WeaponSubType::Priest(weapon) = self.weapon() else {
             return Ok(false);
         };
-        let Some(x) = &mut self.exorcist else {
+        let Some(x) = &mut self.priest_actions.exorcist else {
             return Ok(false);
         };
         let r = &mut self.runtime;
@@ -224,47 +224,68 @@ impl PlayerCharacter {
 
     /// 94500B 保留发射者的量化坐标，检查其余运动、附加区和网络域后一次性消费创建资格。
     pub fn receive_exorcist_weapon(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
-        let Some(x) = &mut self.exorcist else {
+        let Some(x) = &mut self.priest_actions.exorcist else {
             return Ok(false);
         };
-        if IsMyControlObject(&self.runtime) || self.runtime.hp.dead {
+        x.receive_weapon(
+            &self.runtime,
+            &mut self.skill_environment,
+            &mut self.objects,
+            body,
+            seat,
+            now,
+        )
+    }
+}
+
+impl Exorcist {
+    /// 巨旋风与定点冲击共用本次穿戴、待交付和物件表。运动报文一经识别，拒绝时也直接返回。
+    fn receive_weapon(
+        &mut self,
+        r: &CharacterRuntime,
+        env: &mut PlayerSkillEnvironment,
+        w: &mut ObjectWorld,
+        body: &[u8],
+        seat: u8,
+        now: i32,
+    ) -> Result<bool> {
+        if IsMyControlObject(r) || r.hp.dead {
             return Ok(false);
         }
-        let w = &mut self.objects;
         let available = |id: [u16; 2]| {
             id[0] == passive_network(seat)
                 && id[1] != u16::MAX
                 && !w.instances.iter().any(|o| o.peer_id == Some(id))
         };
         if let Ok(p) = Packet::decode_particle(body)
-            && p.index == 24014
+            && p.index == THROW_WEAPON
         {
-            if x.peer
+            if self.peer
                 .released
                 .iter()
                 .any(|(s, _)| s.packet.identity == p.identity)
             {
                 return Ok(false);
             }
-            return x.receive_throw(&self.runtime, &mut self.skill_environment, w, p, seat, now);
+            return self.receive_throw(r, env, w, p, seat, now);
         }
         let Ok((p, data)) = StationaryObjectPacket::<0>::decode_stationary_data(body) else {
             return Ok(false);
         };
-        let Some((expected, bytes)) = x.peer.expected.get(&p.index) else {
+        let Some((expected, bytes)) = self.peer.expected.get(&p.index) else {
             return Ok(false);
         };
         if !available(p.identity)
             || p.owner.is_none()
-            || p.owner != self.runtime.network_identity
+            || p.owner != r.network_identity
             || !p.matches_creation(expected)
             || data != bytes
         {
             return Ok(false);
         }
         let index = p.index;
-        x.place_wave(w, p, data.to_vec(), now, false)?;
-        x.peer.expected.remove(&index);
+        self.place_wave(w, p, data.to_vec(), now, false)?;
+        self.peer.expected.remove(&index);
         Ok(true)
     }
 }
@@ -502,7 +523,7 @@ impl Exorcist {
         let packet = Packet {
             owner: r.network_identity.unwrap_or([u16::MAX, 0]),
             secondary: [u16::MAX, 0],
-            index: 24014,
+            index: THROW_WEAPON,
             identity: [u16::MAX; 2],
             parameter,
             motion,

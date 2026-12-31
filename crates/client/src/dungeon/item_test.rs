@@ -9,7 +9,7 @@ use dnf_protocol::dungeon::Notification;
 fn consumable_summons() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
-    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    let (mut scene, mut actor) = room_fixture_test::setup(&mut assets, 0)?;
     let mut font = crate::font::Font::new(assets.font()?)?;
     let mut canvas = crate::canvas::Canvas::desktop()?;
     let pvf = &assets.pvf;
@@ -124,7 +124,7 @@ fn consumable_summons_blocked() -> Result<()> {
     use dnf_game::{character::movement::MovementDirection, world::CNRDMap};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
-    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    let (mut scene, mut actor) = room_fixture_test::setup(&mut assets, 0)?;
     scene.entry.release_loading()?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let mut owner = actor.player.runtime.collision_footprint();
@@ -214,7 +214,7 @@ fn consumable_summons_rooms() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let mut font = crate::font::Font::new(assets.font()?)?;
     let maps = MapCatalog::load(&assets.pvf)?;
-    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    let (mut scene, mut actor) = room_fixture_test::setup(&mut assets, 0)?;
     let first = scene.combat.position;
     let next = scene
         .entry
@@ -366,7 +366,7 @@ fn consumable_weapon_pixels() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     let mut font = crate::font::Font::new(assets.font()?)?;
     let mut times = StackableCoolTimes::default();
-    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    let (mut scene, mut actor) = room_fixture_test::setup(&mut assets, 0)?;
     scene.await_finish()?;
     scene.confirm(
         &assets,
@@ -455,7 +455,7 @@ fn consumable_item_stats() -> Result<()> {
     use dnf_game::character::equipment_effects::StatusIconSource;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
-    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    let (mut scene, mut actor) = room_fixture_test::setup(&mut assets, 0)?;
     let pvf = &assets.pvf;
     let mut times = StackableCoolTimes::default();
     let mut count = 0;
@@ -556,7 +556,7 @@ fn consumable_holy_blessing() -> Result<()> {
     use dnf_protocol::dungeon::{CHANGE_CHARAC_LIVE, REVIVAL_CHARAC_TIMEOUT};
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
-    let (mut scene, mut actor) = meteor_test::setup(&mut assets, 0)?;
+    let (mut scene, mut actor) = room_fixture_test::setup(&mut assets, 0)?;
     scene.await_finish()?;
     scene.confirm(
         &assets, &MapCatalog::load(&assets.pvf)?, &Notification::FinishLoading.frame()?, 0,

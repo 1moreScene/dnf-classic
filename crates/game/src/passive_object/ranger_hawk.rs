@@ -99,18 +99,6 @@ fn shot_interval(stage: usize, grade: usize) -> Result<i32> {
         * multiplier.get(grade).context("invalid DoubleGunhawk grade")?)
 }
 
-/// 662A26 的十二种入参以同版 EXE 隔离执行值为准，不能将自动档改成高档。
-#[test]
-fn at_ranger_hawk_effect_grade() -> Result<()> {
-    for (stage, row) in [[150, 100, 50, 2500], [120, 80, 40, 2000], [90, 60, 30, 1500]].into_iter().enumerate() {
-        for (grade, expected) in row.into_iter().enumerate() {
-            assert_eq!(shot_interval(stage, grade)?, expected);
-        }
-    }
-    assert!(shot_interval(0, 4).is_err() && shot_interval(3, 0).is_err());
-    Ok(())
-}
-
 impl PassiveObject {
     /// 6626F0、662800。创建参数是攻击加成，附加区第一个 WORD 有符号。保留原 OBJ 的 ATK。
     pub(crate) fn start_gunhawk(
@@ -327,3 +315,6 @@ impl PassiveObject {
         Ok(())
     }
 }
+
+#[cfg(test)]
+include!("ranger_hawk_test.rs");

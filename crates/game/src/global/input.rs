@@ -4,42 +4,42 @@ use crate::{
     input::KeyboardState,
 };
 
-/// A1144 B472E0 只识别本次触发。优惠位仍由技能指令匹配器提交。
+/// A1144 判断一条已启用的指令是否在本次输入中触发。
 pub fn IsEnterCommand(command: &KeyCommand) -> bool {
     command.matched()
 }
 
-/// A1145 B46720 按逻辑键倒查历史，可要求本帧改变。
+/// A1145 判断指定逻辑键是否按住。`once` 为真时只在刚按下的这一帧返回真。
 pub fn IsDownKey(checker: &CNCommandChecker, key: i32, once: bool) -> bool {
     checker.key_down(key, once)
 }
 
-/// A1336 BCE810 使用设备内部键号，组合键及扩展设备仍由绑定层处理。
+/// A1336 判断指定物理键是否按住，持续按住期间每帧都返回真。
 pub fn IsKey(keyboard: &KeyboardState, key: i32) -> bool {
     keyboard.down(key)
 }
 
-/// A1337 BCE7B0 只在按住沿返回真。
+/// A1337 判断指定物理键是否在本帧刚按下，持续按住不会重复触发。
 pub fn IsKeyDown(keyboard: &KeyboardState, key: i32) -> bool {
     keyboard.down_once(key)
 }
 
-/// A1338 B46850 只查询已有逻辑键的本帧松开沿。
+/// A1338 判断指定逻辑键是否在本帧刚松开。没有该键的输入记录时返回假。
 pub fn IsKeyUp(checker: &CNCommandChecker, key: i32) -> bool {
     checker.key_up(key, true)
 }
 
-/// A1146 4DC87D 仅更新指令记录的允许位，保留锁存。
+/// A1146 启用或禁用指定指令，保留已记录的触发状态。
 pub fn SetKeyxEnable(command: &mut KeyCommand, enabled: bool) {
     command.enabled = enabled;
 }
 
-/// A1147 B4699A 读取实际指令，查询不会触发技能或修改优惠。
+/// A1147 查询指定指令是否已启用，不判断本次输入是否匹配。
 pub fn GetKeyxEnable(command: &KeyCommand) -> bool {
     command.enabled
 }
 
-/// A1167 56ABE0 按管理器的原顺序更新技能指令，基本指令仍由 4DC850 独立处理。
+/// A1167 统一允许或禁止角色使用已登记的技能指令，不影响基本动作指令。
 pub fn SetAllCommandEnable(
     context: &mut crate::character::skill_availability::SkillAvailabilityContext<'_>,
     enabled: bool,
@@ -51,7 +51,7 @@ pub fn SetAllCommandEnable(
     Ok(())
 }
 
-/// A1314 4E8140 角色重建时逐项注册当前模式的技能指令，沿用公共检查器的排序和按键历史。
+/// A1314 为当前模式注册技能的按键指令，返回该技能与指令检查器之间的绑定关系。
 pub fn ApplySkillCommand(
     document: &dnf_pvf::skill::SkillDocument,
     mode: usize,

@@ -4,19 +4,19 @@ use anyhow::Result;
 
 pub(crate) use crate::combat::peer::SendChangeSkillEffectPacket;
 
-/// A1117 4083C0 返回对象所属网络域。
+/// A1117 返回对象网络身份中的网络域编号。
 pub const fn GetGroup(identity: [u16; 2]) -> u16 {
     identity[0]
 }
-/// A1118 408880 取同一域内的实例号。
+/// A1118 返回对象在所属网络域内的实例编号。不同网络域可使用相同的实例编号。
 pub const fn GetUniqueId(identity: [u16; 2]) -> u16 {
     identity[1]
 }
-/// A1239 408890 两个无符号半字合成完整身份。
+/// A1239 返回可跨网络域区分对象的完整编号，高 16 位为网络域，低 16 位为实例编号。
 pub const fn GetObjectId(identity: [u16; 2]) -> u32 {
     ((GetGroup(identity) as u32) << 16) | GetUniqueId(identity) as u32
 }
-/// A1108 51CC50 由当前接收环境查找对象，命中归属在查找成功后另行解析。
+/// A1108 按网络身份查找接收端对应的本地碰撞对象编号。当前场景中没有该对象时返回 `None`。
 pub fn GetObject(
     environment: &mut impl HitReceiveEnvironment,
     identity: [u16; 2],
@@ -31,25 +31,25 @@ use crate::{
 };
 use dnf_protocol::peer::HitPacket;
 
-/// 4FB215 只借用控制端的种子来源，不从它推导攻击身份。
+/// 为命中报文提供控制端的随机数和时钟。攻击者身份由调用方单独指定。
 pub trait HitPacketSource {
     /// 取得发包方的随机状态和时钟。
     fn hit_random(&mut self) -> &mut DamageRuntime;
 }
 impl HitPacketSource for PlayerCharacter {
-    /// 角色与其控制的被动对象使用相同的抽取次序。
+    /// 返回角色及其控制的被动对象共用的命中随机源。
     fn hit_random(&mut self) -> &mut DamageRuntime {
         &mut self.runtime.damage
     }
 }
 impl HitPacketSource for DamageRuntime {
-    /// 房间机关显式提供本机随机源。
+    /// 返回房间机关使用的本机命中随机源。
     fn hit_random(&mut self) -> &mut DamageRuntime {
         self
     }
 }
 
-/// A1029 4FAF50 的 13h 提交阶段。资格和 STUCK 已由实际控制者决定，返回本次待投递正文。
+/// A1029 根据已有的 STUCK 结果和接触位置构造命中报文正文。会抽取本次命中的随机种子，报文由调用方投递。
 pub fn SendHitObjectPacket(
     source: &mut impl HitPacketSource,
     attacker: [u16; 2],
@@ -69,7 +69,7 @@ pub fn SendHitObjectPacket(
             as u16,
     }
 }
-/// A1030 已获准跳过 STUCK 的命中仍量化接触并抽取本次 13h 种子。
+/// A1030 为无需判定 STUCK 的攻击构造命中报文。仍会抽取随机种子，返回的正文由调用方投递。
 pub fn SendHitObjectPacketWithNoStuck(
     source: &mut impl HitPacketSource,
     attacker: [u16; 2],
@@ -79,8 +79,8 @@ pub fn SendHitObjectPacketWithNoStuck(
     SendHitObjectPacket(source, attacker, target, bounds, false)
 }
 
-/// A1143 6BE920 指定本次攻击实例后先计算目标的 STUCK，再按 4FAF50 生成 13h 正文。
-/// 接收端、跳过试探的致死攻击和没有主动发包权的受体均不在这里抽取。
+/// A1143 根据本次攻击资料判定目标是否出现 STUCK，返回待投递的命中报文正文。
+/// 仅由负责本次命中判定的控制端调用，接收端无需再次判定。
 pub(crate) fn SendHitObjectPacketByAttackInfo(
     damage: &mut DamageRuntime,
     attacker: [u16; 2],

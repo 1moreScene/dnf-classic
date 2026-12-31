@@ -152,7 +152,10 @@ impl Battle {
             .iter_mut()
             .find(|m| m.identity() == id)
             .context("missing FightingSpirit")?;
-        let (duration, radius, attributes) = FightingSpirit::parameters(player)?;
+        let (duration, radius, attributes) = FightingSpirit::parameters(
+            &player.runtime.skills,
+            &player.skill_environment.modifier,
+        )?;
         let changes = std::array::from_fn(|i| crate::global::status::CreateChangeStatus(
             i as i32,
             false,

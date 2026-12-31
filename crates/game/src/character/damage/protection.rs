@@ -5,6 +5,7 @@ use super::{CharacterRuntime, CharacterState, DamagePhase, GravityMode, Result, 
 use crate::character::action_entry::CommonActionState;
 use dnf_protocol::peer::{HitPacket, HpDamagePacket};
 #[cfg(test)]
+#[path = "protection/protection_test.rs"]
 mod tests;
 
 // D26228、D26230。战斗结算与保护条共用原百分数。

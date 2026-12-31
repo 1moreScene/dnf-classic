@@ -2,6 +2,7 @@
 use crate::global::window::SetEnableControl;
 mod input;
 #[cfg(all(test, not(mobile_platform)))]
+#[path = "chatting/chatting_test.rs"]
 mod tests;
 use crate::{
     assets::Assets,

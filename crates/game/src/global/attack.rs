@@ -13,11 +13,11 @@ use crate::{
 use anyhow::Result;
 use dnf_pvf::Archive;
 
-/// A1087 43E3B0 返回正在使用的攻击副本，不能从模板重新取值。
+/// A1087 返回角色当前攻击实际使用的攻击资料，包含本次攻击已生效的修正。
 pub fn GetCurrentAttackInfo(player: &CharacterMotionPlayer) -> &AttackInfo {
     &player.attack
 }
-/// A1088 被动对象按本身的额外表取副本，不与角色的 ATK 句柄混用。
+/// A1088 按额外攻击槽号读取被动对象的攻击资料副本。空槽返回 `None`，槽号越界时报错。
 pub fn GetCustomAttackInfo(
     def: &ObjectDefinition,
     archive: &Archive,
@@ -25,15 +25,15 @@ pub fn GetCustomAttackInfo(
 ) -> Result<Option<AttackInfo>> {
     def.additional_attack(archive, index)
 }
-/// A1116 4AC2F0 使用被动对象定义的默认攻击，允许空位。
+/// A1116 返回被动对象模板的默认攻击资料。未配置时返回 `None`。
 pub fn GetDefaultAttackInfo(def: &ObjectDefinition) -> Option<&AttackInfo> {
     def.getDefaultAttackInfo()
 }
-/// A1090 角色走完整的安装链，包括双历史清除、CHR 缺省和装备修正。
+/// A1090 替换角色当前的攻击资料，应用角色和装备修正，并清空上一次攻击的命中记录。
 pub fn SetCurrentAttackInfo(resources: &mut CharacterResources, info: Option<&AttackInfo>) {
     resources.install_attack(info);
 }
-/// A1091 被动对象换攻击时应用实例固伤倍率并清空命中历史。
+/// A1091 将被动对象切换到指定的额外攻击，应用该实例的固定伤害倍率并重置命中记录。
 pub fn SetCurrentAttackInfoFromCustomIndex(
     object: &mut PassiveObject,
     archive: &Archive,
@@ -41,51 +41,51 @@ pub fn SetCurrentAttackInfoFromCustomIndex(
 ) -> Result<()> {
     object.select_attack(archive, Some(index))
 }
-/// A1083 写入 ATK 相对于基础百分比的加成。
+/// A1083 设置本次攻击相对于基础 100% 的攻击力加成。传入 0 表示维持基础倍率。
 pub fn SetCurrentAttackBonusRate(info: &mut AttackInfo, value: i32) {
     info.damage_bonus = value;
 }
-/// A1084 404540 固伤字段为单精度。保留调用方已经执行的整数除法或浮点修正。
+/// A1084 设置本次攻击的固定攻击力。
 pub fn SetCurrentAttackPower(info: &mut AttackInfo, value: f32) {
     info.damage = value;
 }
-/// A1085 只改变武器伤害参与位。
+/// A1085 设置本次攻击是否计入武器伤害。
 pub fn SetAddWeaponDamage(info: &mut AttackInfo, enabled: bool) {
     info.weapon_damage_apply = enabled;
 }
-/// A1086 402180 返回当前加成，基础百分比由结算方加回。
+/// A1086 返回本次攻击的攻击力加成，不含基础的 100%。
 pub fn GetCurrentAttackBonusRate(info: &AttackInfo) -> i32 {
     info.damage_bonus
 }
-/// A1093 读取物理或魔法等攻击类型，不从技能类型推导。
+/// A1093 返回本次攻击的类型，如物理攻击或魔法攻击。
 pub fn GetAttackType(info: &AttackInfo) -> i32 {
     info.attack_type
 }
-/// A1174 仅修改本次攻击类型，元素属性集独立。
+/// A1174 设置本次攻击的类型，保留原有的元素属性。
 pub fn setAttackInfoType(info: &mut AttackInfo, value: i32) {
     info.setAttackType(value);
 }
-/// A1097 写击退力，对应 ATK 的 push aside。
+/// A1097 设置本次攻击命中时对目标施加的击退力。
 pub fn SetCurrentAttacknBackForce(info: &mut AttackInfo, value: i32) {
     info.push_aside = value;
 }
-/// A1098 写浮空力，实际起跳速度由受体按重量计算。
+/// A1098 设置本次攻击的浮空力。目标实际的浮空速度还受其重量影响。
 pub fn SetCurrentAttacknUpForce(info: &mut AttackInfo, value: i32) {
     info.lift_up = value;
 }
-/// A1099 写攻击方向，不修改受体朝向和攻击者的运动方向。
+/// A1099 设置本次攻击的作用方向，不改变攻击者或目标的朝向。
 pub fn SetCurrentAttackDirection(info: &mut AttackInfo, value: i32) {
     info.attack_direction = value;
 }
-/// A1100 写入当次受击反应，受体继续独立判断霸体。
+/// A1100 设置本次攻击要求目标做出的受击动作。目标处于霸体等状态时实际反应可能不同。
 pub fn SetCurrentAttackeDamageAct(info: &mut AttackInfo, value: i32) {
     info.damage_reaction = value;
 }
-/// A1204 4BE49D 读取当前受击动作类别。
+/// A1204 返回本次攻击指定的受击动作类型。
 pub fn GetCurrentAttackeDamageAct(info: &AttackInfo) -> i32 {
     info.damage_reaction
 }
-/// A1022 4F8D60 空值撤掉覆盖并恢复帧类别。
+/// A1022 临时覆盖角色的受击类型。传入 `None` 取消覆盖，装备提供的霸体仍可生效。
 pub fn SetCustomDamageType(
     player: &mut CharacterMotionPlayer,
     kind: Option<i16>,
@@ -93,7 +93,7 @@ pub fn SetCustomDamageType(
 ) -> Result<()> {
     player.set_damage_type_override(kind, now)
 }
-/// A1172 逐槽安装完整异常，不裁剪附加参数。协议追加另走首空槽规则。
+/// A1172 用完整的异常状态配置替换本次攻击的指定槽位，包含该异常的专用参数。槽号须有效。
 pub fn SetChangeStatusIntoAttackInfoWithEtc(
     info: &mut AttackInfo,
     index: usize,
@@ -101,7 +101,7 @@ pub fn SetChangeStatusIntoAttackInfoWithEtc(
 ) {
     info.active_status[index] = status;
 }
-/// A1173 没有专有参数时明确清除旧槽参数。
+/// A1173 为本次攻击的指定槽位设置异常类型、概率、等级和时长，清除旧的专用参数。槽号须有效。
 pub fn SetChangeStatusIntoAttackInfo(
     info: &mut AttackInfo,
     index: usize,
@@ -122,47 +122,47 @@ pub fn SetChangeStatusIntoAttackInfo(
         },
     );
 }
-/// A1107 4FEC00 在已解析归属的普通历史中登记，返回是否首次命中。重复时钟独立。
+/// A1107 记录本次攻击已命中的目标。仅当目标首次加入这份命中记录时返回真。
 pub fn AddHitObject(history: &mut HitHistory, target: u32) -> bool {
     history.objects.insert(target)
 }
-/// A1078 4BC280 用本次攻击者重新取目标防御和抓取资格。
+/// A1078 判断指定攻击者当前能否对目标发动普通抓取。
 pub fn IsGrabable(target: &mut dyn HitCharacter, attacker: u32) -> Result<bool> {
     Grab::can_grab(target, attacker)
 }
-/// A1079 43E4F0 拘束使用受击资格，不额外要求可抛起。
+/// A1079 判断指定攻击者当前能否拘束目标，无需目标具备被抛起的条件。
 pub fn IsHoldable(target: &mut dyn HitCharacter, attacker: u32) -> Result<bool> {
     GrabCheck::Hittable.contact(target, attacker)
 }
-/// A1212 4FF050 先保存单精度半宽再截断。
+/// A1212 返回碰撞框中心的横向坐标 X，向零取整。
 pub fn GetCenterXPos(bounds: &CollisionBox) -> i32 {
     bounds.axis_center(0)
 }
-/// A1213 4FF0B0 按高度计算 Z 中心。
+/// A1213 返回碰撞框中心的高度坐标 Z，向零取整。
 pub fn GetCenterZPos(bounds: &CollisionBox) -> i32 {
     bounds.axis_center(2)
 }
 
-/// A1250 操作已经选定的实例帧，保留 ANI 的原始六整数与追加次序。
+/// A1250 为指定动画帧追加一个攻击框。六个值依次为 X、Y、Z 起点和宽度、纵深、高度。
 pub fn AddAttackBox(frame: &mut crate::animation::AnimationFrame, bounds: [i32; 6]) {
     frame.attack_boxes.push(bounds);
 }
 
-/// A1251 只清除这一帧的攻击框，受击框和攻击历史由各自持有者管理。
+/// A1251 清空指定动画帧的全部攻击框，保留受击框和已记录的命中目标。
 pub fn ClearAttackBox(frame: &mut crate::animation::AnimationFrame) {
     frame.attack_boxes.clear();
 }
 
-/// A1272 取碰撞框的实际单精度横向跨度，未转成贴图像素。
+/// A1272 返回碰撞框沿世界 X 轴的宽度。
 pub fn GetBoundingBoxXSize(bounds: &CollisionBox) -> f32 {
     bounds.size[0]
 }
 
-/// A1027 1092E30 整数起点转为浮点，三个尺寸为零。
+/// A1027 在指定世界坐标创建一个表示单个点的碰撞框，三个方向的尺寸均为零。
 pub fn GetBoundRect(x: i32, y: i32, z: i32) -> crate::collision::CollisionBox {
     crate::collision::CollisionBox::from_bounds([x, y, z, 0, 0, 0])
 }
-/// A1028 5B05D0 将世界位置与有符号偏移逐轴相加，调用者已经处理朝向。
+/// A1028 在对象的世界位置加上三轴偏移，返回该处的点状碰撞框。偏移须已按朝向调整。
 pub fn GetActObjectOffsetBoundRect(
     position: [i32; 3],
     offset: [i32; 3],
@@ -170,7 +170,7 @@ pub fn GetActObjectOffsetBoundRect(
     let [x, y, z] = std::array::from_fn(|i| position[i].wrapping_add(offset[i]));
     GetBoundRect(x, y, z)
 }
-/// A1092 5A45E0…5A4607 只交换物理与魔法，忽略防御及其他类型保持不变。
+/// A1092 将本次攻击的物理类型与魔法类型互换，其他攻击类型保持不变。
 pub fn ChangeAttackTypeToOpposite(info: &mut AttackInfo) {
     match GetAttackType(info) {
         0 => setAttackInfoType(info, 1),
@@ -179,20 +179,20 @@ pub fn ChangeAttackTypeToOpposite(info: &mut AttackInfo) {
     }
 }
 
-/// A1271 5CC6B0…5CC7C9 读取当前帧首个六分量攻击框。调用者先取得实例帧，空帧没有可改写的框。
+/// A1271 返回可修改的当前帧第一个攻击框。该帧没有攻击框时返回 `None`。
 pub fn GetAttackBoundRect(frame: &mut crate::animation::AnimationFrame) -> Option<&mut [i32; 6]> {
     frame.attack_boxes.first_mut()
 }
 
-/// A1101 12D1356 与 60 版 8A2A14 读入 [hit info] 整数。4F935B 以它决定命中停顿。
+/// A1101 设置本次攻击命中时的停顿时长（毫秒）。安装角色攻击资料时，-1 表示使用默认时长。
 pub fn SetCurrentAttackeHitStunTime(info: &mut AttackInfo, value: i32) {
     info.hit_integer = value;
 }
-/// A1205 5AE1EA 读取 [hit info] 浮点列。60 版 8A2A3E 写入 +188，4C1F16 读取并合成受击参数。
+/// A1205 返回本次攻击对目标受击硬直时长的倍率。
 pub fn GetAttackInfoHitDelayRateDamager(info: &AttackInfo) -> f32 {
     info.hit_scale
 }
-/// A1206 5AE21F 写入同一浮点列，保留负一作为武器默认值的选择条件。
+/// A1206 设置本次攻击对目标受击硬直时长的倍率。安装角色攻击资料时，-1 表示使用默认倍率。
 pub fn SetAttackInfoHitDelayRateDamager(info: &mut AttackInfo, value: f32) {
     info.hit_scale = value;
 }

@@ -87,7 +87,6 @@ impl Casting {
         self.phase
     }
 
-
     /// 7A6B10 在职业入口中撤掉即时技能的读条，保留公共状态计时。
     pub(crate) fn hide_gauge(&mut self) {
         self.gauge_ms = None;
@@ -137,19 +136,51 @@ impl Casting {
     }
     /// 4E8BC4 各职业允许的出手速度类型由调用方指定，不能让其他职业借用卡赞的参数。
     pub(crate) fn enter_with_rate(r:&mut CharacterRuntime,request:ActionEntryRequest,release_rate:i32, motion:i32)->Result<Self>{
-        Self::enter_qualified(r,request,release_rate,motion,false)
+        Self::resolve(r, &request.arguments, release_rate, motion, false)?.apply(r, request)
     }
-    /// 7407DD 的法师入口保留十二至十四项向量；公共 4E8AED 只消费其基础字段，派生入口读取蓄力和空中参数。
-    pub(crate) fn enter_mage(r:&mut CharacterRuntime,request:ActionEntryRequest)->Result<Self>{
-        let motion=if request.arguments.first()==Some(&0) {
-            *request.arguments.get(5).context("missing mage casting motion")?
-        } else {r.casting.context("mage cast without preparation")?.motion as i32};
-        ensure!((0..=3).contains(&motion),"invalid mage casting motion");
-        Self::enter_qualified(r,request,4,motion,true)
+
+    /// 4E8AED 投掷和放置先于职业施法处理。后续只有 [1] 的出手沿用首段物品标记。
+    pub(crate) fn is_item_request(r: &CharacterRuntime, args: &[i32]) -> bool {
+        matches!(args, [0, 1 | 2, ..])
+            || args == [1] && r.casting.is_some_and(|c| c.item_style != 0)
     }
-    /// 公共入口只由所属职业声明扩展向量，其他职业继续使用其已核实的字段数。
-    fn enter_qualified(r:&mut CharacterRuntime,request:ActionEntryRequest,release_rate:i32,motion:i32,native_mage:bool)->Result<Self>{
-        let mut cast = match request.arguments.as_slice() {
+
+    /// 7407DD 保留法师扩展的蓄力、目标和空中参数。退出旧动作前先核实两段动作组。
+    pub(crate) fn resolve_mage(r: &CharacterRuntime, args: &[i32]) -> Result<Self> {
+        let motion = if args.first() == Some(&0) {
+            *args.get(5).context("missing mage casting motion")?
+        } else {
+            r.casting.context("mage cast without preparation")?.motion as i32
+        };
+        ensure!((0..=3).contains(&motion), "invalid mage casting motion");
+        let cast = Self::resolve(r, args, 4, motion, true)?;
+        if cast.phase != CastingPhase::Recovery {
+            cast.body_motion(r)?;
+        }
+        Ok(cast)
+    }
+
+    /// 4E8AED 准备和出手各查所属的 CHR 动作。预检与提交共用动作选择，缺失时不先撤销旧施法。
+    fn body_motion(&self, r: &CharacterRuntime) -> Result<super::motion_player::BodyMotion> {
+        let action = if self.item_style == 2 {
+            ActionMotion::Waiting
+        } else if self.phase == CastingPhase::Preparing {
+            ActionMotion::ThrowPrepare
+        } else {
+            ActionMotion::ThrowRelease
+        };
+        r.resources.motions.body_motion(action, self.motion).context("throw motion missing")
+    }
+
+    /// 各职业只解析一次参数，准备、移动施法、选点和出手均读取进入前的原状态。
+    fn resolve(
+        r: &CharacterRuntime,
+        args: &[i32],
+        release_rate: i32,
+        motion: i32,
+        native_mage: bool,
+    ) -> Result<Self> {
+        let cast = match args {
             // 73539B、735529 连续施法阶段。准备项 -1 由输入或超时触发，不再重复计算施放速度。
             &[0,0,55,-1,release,3,0,4] if native_mage && release>=0
                 && r.casting.is_some_and(|v|v.skill==55 && v.phase==CastingPhase::Casting) =>
@@ -244,17 +275,14 @@ impl Casting {
             [2] if GetState(&r.action)==CharacterState::Casting => {
                 let mut cast=r.casting.context("target selection without preparation")?;
                 ensure!(cast.getThrowState()==CastingPhase::Preparing && cast.target_range.is_some(),"invalid target selection");
-                r.begin_personal_cast();
                 cast.phase=CastingPhase::Recovery;
                 cast.gauge_ms=None;
-                r.resources.ResetStateTimer();
-                r.casting=Some(cast);
-                return Ok(cast);
+                cast
             }
             [1] | [1, _]
                 if GetState(&r.action) == CharacterState::Casting
                     || native_mage
-                        && request.arguments.len() == 2
+                        && args.len() == 2
                         && matches!(
                             GetState(&r.action),
                             CharacterState::Standing | CharacterState::Running
@@ -265,8 +293,8 @@ impl Casting {
                 ensure!(
                     (cast.getThrowState() == CastingPhase::Preparing || cast.getThrowState()==CastingPhase::Recovery
                         // 740D27 只查雷击间隔。首次准星出现后的出手动作尚未播完时也允许首次落雷。
-                        || native_mage && cast.getThrowIndex()==55 && request.arguments==[1])
-                    && (request.arguments.len()==1 || cast.target_range.is_some() || native_mage),
+                        || native_mage && cast.getThrowIndex()==55 && args==[1])
+                    && (args.len()==1 || cast.target_range.is_some() || native_mage),
                     "duplicate cast release"
                 );
                 cast.phase = CastingPhase::Casting;
@@ -274,17 +302,21 @@ impl Casting {
             }
             _ => anyhow::bail!("unsupported casting parameters"),
         };
+        Ok(cast)
+    }
+
+    /// 原 4E8AED 的写入阶段。选点只重置本段时钟，准备和出手仍按动作速率换算一次。
+    pub(crate) fn apply(self, r: &mut CharacterRuntime, request: ActionEntryRequest) -> Result<Self> {
+        let mut cast = self;
+        if cast.phase == CastingPhase::Recovery {
+            r.begin_personal_cast();
+            r.resources.ResetStateTimer();
+            r.casting = Some(cast);
+            return Ok(cast);
+        }
         let index = cast.getThrowState().native_code() as usize;
-        let action = if cast.item_style == 2 {
-            ActionMotion::Waiting
-        } else {
-            [ActionMotion::ThrowPrepare, ActionMotion::ThrowRelease][index]
-        };
+        let body = cast.body_motion(r)?;
         let res = &mut r.resources;
-        let body = res
-            .motions
-            .body_motion(action, cast.motion)
-            .context("throw motion missing")?;
         r.character.begin_common_entry(GetState(&r.action), res);
         r.action.begin_common_entry(res);
         res.install_attack_info(None)?;

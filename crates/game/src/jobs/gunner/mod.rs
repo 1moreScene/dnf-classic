@@ -91,6 +91,8 @@ super::basic::job_state!(GunnerState,
 pub(super) const LIFT_SHOT: i32 = 47;
 pub(super) const HEAD_SHOT: i32 = 5;
 mod callbacks;
+#[path = "common/grab/mod.rs"]
+mod grab;
 pub(crate) use callbacks::Actions;
 pub(in crate::jobs) use callbacks::InputFrame;
 mod common;
@@ -150,47 +152,83 @@ fn enable_male(
     ranger_hawk::enable(state, access)
 }
 
+/// 70D975 两职业均以 4 标识普通膝撞，BBQ 仅在试探动作共用攻击列。
+const AERIAL_KNEE: i32 = 4;
+
 /// 原职业入口的技能下标、参数与 CHR 资源索引。
 pub(super) fn launch() -> Launch {
     Launch {
+        preload: 0..9,
         state: CharacterState::for_job(GunnerState::AerialKnee),
-        skill: 4,
+        skill: AERIAL_KNEE,
         passive: 84,
-        arguments: &[4],
+        arguments: &[AERIAL_KNEE],
         motion: 11,
         attack: 1,
         effects: &["character/gunner/effect/animation/aerialkneekick.ani"],
     }
 }
+#[path = "ranger/hawk/mod.rs"]
 pub(in crate::jobs) mod ranger_hawk;
+#[path = "common/ammo/mod.rs"]
 pub(in crate::jobs) mod ammo;
+#[path = "launcher/heavy/mod.rs"]
 pub(in crate::jobs) mod heavy;
+#[path = "launcher/laser/mod.rs"]
 mod launcher_laser;
+#[path = "launcher/satellite/mod.rs"]
 pub(in crate::jobs) mod launcher_satellite;
+#[path = "launcher/mastery/mod.rs"]
 pub(crate) mod launcher;
+#[path = "../at_gunner/launcher/overheat/mod.rs"]
 pub(in crate::jobs) mod at_launcher_overheat;
+#[path = "common/ordnance/mod.rs"]
 pub(crate) mod ordnance;
+#[path = "spitfire/squad/mod.rs"]
 pub(in crate::jobs) mod spitfire_squad;
 pub(in crate::jobs) mod spitfire;
 pub(crate) mod mechanic;
+#[path = "common/punisher/mod.rs"]
 pub(in crate::jobs) mod punisher;
+#[path = "ranger/dance/mod.rs"]
 pub(in crate::jobs) mod at_ranger_dance;
+#[path = "ranger/awakening/mod.rs"]
 pub(crate) mod ranger_awakening;
+#[path = "ranger/skills/mod.rs"]
 pub(crate) mod ranger;
+#[path = "common/projectile/mod.rs"]
+mod projectile;
+pub use heavy::BOOST_OBJECT;
+pub use projectile::{gunner_stationary_object, mechanic_air_object, gseries_stationary_object};
+mod resources;
+#[path = "common/shooting/mod.rs"]
 mod shooting;
+mod shortcut;
+#[path = "ranger/rapid/mod.rs"]
 pub(crate) mod ranger_rapid;
+#[path = "common/slide/mod.rs"]
 mod slide;
 #[cfg(test)]
+#[path = "learning_test.rs"]
 mod learning_tests;
 #[cfg(test)]
+#[path = "switch_common_test.rs"]
 mod switch_common_tests;
 #[cfg(test)]
+#[path = "switch_profession_test.rs"]
 mod switch_profession_tests;
+#[path = "common/windmill/mod.rs"]
 mod windmill;
+#[path = "ranger/sonic/mod.rs"]
 pub(in crate::jobs) mod at_ranger_sonic;
-pub(super) use shooting::{GunResources, Gunner, LAUNCHER_CANNON, NAPALM};
+pub(super) use shooting::{ADVANCED, GunResources, Gunner, LAUNCHER_CANNON, NAPALM};
 
-use super::basic::{LaunchPhase, directions};
+use super::basic::{BasicJob, LaunchPhase, directions};
+use super::player::PlayerEffects;
+use crate::{
+    character::{action_entry::ActionEntryRequest, movement_control::RateSource},
+    skill::SkillModifierChain,
+};
 use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
 
 /// DF2844 +648 → 6FE990。男女枪只限制武器部位，读取已进入的动作而非技能号或下一条请求。
@@ -203,35 +241,56 @@ pub(super) fn can_change_equipment(slot: u16, state: CharacterState) -> bool {
         ))
 }
 
-/// 70D975..70DA75 两种性别共用等级列与动作倍率。
-pub(super) fn parameters(v: &mut super::basic::LaunchValues<'_>) -> (i32, i32, i32, f32) {
-    (v.percent(0), v.damage(3), v.level(2), 1. + v.level(1) as f32 * 0.01)
-}
-/// 70DB95..70DBD1 只在入口采样一次前方向。
-pub(super) fn start(r: &mut CharacterRuntime, female: bool) -> Result<LaunchPhase> {
-    // 70DA8A 和 71EB01..71EB3C，播放门先于前移标志检查。
-    r.resources.play(if female {
+/// 仅在本次技能起手采到前方向时保留，离开状态或同号重入即撤销。
+pub(super) struct AerialKnee;
+
+/// B134、70D975…70DBD1。20 的 BBQ 参数先由 Heavy 消费，普通膝撞与后撩踢各取本职业 CHR。
+#[allow(non_snake_case)]
+pub(super) fn onSetState_AerialKnee(
+    job: BasicJob,
+    r: &mut CharacterRuntime,
+    request: ActionEntryRequest,
+    attack: u32,
+    modifier: &mut SkillModifierChain,
+    effects: &mut PlayerEffects,
+) -> Result<LaunchPhase> {
+    job.launch().begin(
+        r,
+        &request,
+        attack,
+        modifier,
+        RateSource::JumpAttack,
+        |v, _| (v.percent(0), v.damage(3), v.level(2), 1. + v.level(1) as f32 * 0.01),
+    )?;
+    // 70DA8A、71EB01…71EB3C，播放门先于前移标志检查。
+    r.resources.play(if job == BasicJob::AtGunner {
         "R_FG_MROSE"
     } else {
         "R_GN_JACKSPIKE"
     });
     r.resources.sound_at_frame(1, "JACKSPIKE_SWING");
-    let forward =
-        IsMyControlObject(r) && r.resources.input_directions[0] == GetDirection(&r.resources);
-    directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
+    let facing = GetDirection(&r.resources);
+    let forward = IsMyControlObject(r) && r.resources.input_directions[0] == facing;
+    directions(r, [facing, MovementDirection::Stopped])?;
+    super::basic::finish_motion(r, request)?;
+    effects.attach(r, 1., 0)?;
     Ok(if forward {
-        LaunchPhase::AerialKnee
+        LaunchPhase::Gunner(AerialKnee)
     } else {
         LaunchPhase::Complete
     })
 }
-/// 71EAFB..71EB61 首个攻击帧才执行前移。
-pub(super) fn kick(r: &mut CharacterRuntime, frame: i32) -> Result<bool> {
-    if frame < 1 {
-        return Ok(false);
+
+impl AerialKnee {
+    /// B130、71EAFB…71EB61。首次到达或越过攻击帧才启动前移，完成即交还公共阶段槽。
+    #[allow(non_snake_case)]
+    pub(super) fn onProc_AerialKnee(&mut self, r: &mut CharacterRuntime, frame: i32) -> Result<bool> {
+        if frame < 1 {
+            return Ok(false);
+        }
+        super::basic::decelerate(r, 0, 600, -8000)?;
+        Ok(true)
     }
-    super::basic::decelerate(r, 0, 600, -8000)?;
-    Ok(true)
 }
 
 /// 6FD550 的强制关系由 initial_job 同时更新普通攻击开关和站立允许表。

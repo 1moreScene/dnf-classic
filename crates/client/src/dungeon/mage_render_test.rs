@@ -11,7 +11,7 @@ fn mage_buff_frames() -> Result<()> {
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let position = active.player.runtime.position();
         let mut p =
             PlayerCharacter::load_job(&assets.pvf, 3, position.map(|v| v as f32), 4, 0, 60, 0)?;
@@ -105,7 +105,7 @@ fn mage_buff_frames_weapons() -> Result<()> {
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let position = active.player.runtime.position();
         let mut retained = Canvas::mobile()?;
         let mut poses = Vec::new();
@@ -173,7 +173,7 @@ fn mage_buff_frames_projectiles() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
         for (skill, prepare, motion) in [(16, 500, 3), (18, 600, 0)] {
-            let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
             let mut position = active.player.runtime.position();
             position[0] = room.world.collision_map().columns() as i32 * 8;
             room.world.follow_world([position[0], position[1]]);

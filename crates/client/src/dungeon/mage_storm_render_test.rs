@@ -15,7 +15,7 @@ fn mage_elementalist_storm_frames() -> Result<()> {
             (56, 1000, 800, 2, 0, 5000),
             (59, 1000, 900, 1, 800, 13000),
         ] {
-            let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
             let mut pos = active.player.runtime.position();
             pos[0] = room.world.collision_map().columns() as i32 * 8;
             room.world.follow_world([pos[0], pos[1]]);
@@ -196,7 +196,7 @@ fn mage_elementalist_storm_contacts() -> Result<()> {
     let rules = dnf_game::combat::damage::DamageRules::load(&assets.pvf)?;
     for id in [55, 56, 59] {
         for character in [true, false] {
-            let (mut room, active) = meteor_test::setup(&mut assets, 0)?;
+            let (mut room, active) = room_fixture_test::setup(&mut assets, 0)?;
             let [x, y, _] = room.combat.battle.monsters[0].position();
             let actor = match id {
                 56 => [x, y - 37, 0],

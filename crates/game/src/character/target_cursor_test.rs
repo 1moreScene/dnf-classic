@@ -5,10 +5,7 @@ use crate::action::{Candidate, Key, Kind};
 /// 存活目标覆盖准星，失效后退回准星，开始消失时立即回到调用方坐标。
 #[test]
 fn aim_point_precedence_and_retirement() -> Result<()> {
-    let archive = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     let mut player = crate::jobs::player::PlayerCharacter::load_job(
         &archive, 2, [300., 300., 0.], 0, 0, 60, 0,
     )?;

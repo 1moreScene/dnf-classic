@@ -24,6 +24,8 @@ pub(crate) enum BodyContact {
 }
 
 impl ObjectWorld {
+    pub(crate) const JOL_EXPLOSION: u32 = 23016;
+
     /// 6E0675 → 4A8E70。只有同席创建能立即分配编号，异席共用 51E7F0 受击者的分配器。
     pub(crate) fn body_contact_creation(
         &mut self,
@@ -412,6 +414,6 @@ impl PassiveObject {
     }
     /// 受击席分配的爆炸仍由原攻击者结算，必须核对实例的直接创建者。
     pub fn is_contact_explosion_of(&self, owner: [u16; 2]) -> bool {
-        self.definition.index == 23016 && self.master == Some(Key::Character(owner))
+        self.definition.index == ObjectWorld::JOL_EXPLOSION && self.master == Some(Key::Character(owner))
     }
 }

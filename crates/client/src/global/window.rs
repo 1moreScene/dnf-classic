@@ -5,23 +5,23 @@ use crate::{
 };
 use anyhow::Result;
 
-/// A1293 原场景存储禁用位，正向允许位在此转换一次。
+/// A1293 启用或禁用指定控件。禁用时取消该控件正在处理的输入。
 pub fn SetEnableControl(scene: &mut Scene, id: ControlId, enabled: bool) -> Result<()> {
     scene.set_disabled(id, !enabled)
 }
-/// A1294 隐藏时仍执行场景内的输入和焦点清理。
+/// A1294 显示或隐藏指定控件。隐藏时取消该控件的输入并清理焦点。
 pub fn SetVisibleControl(scene: &mut Scene, id: ControlId, visible: bool) -> Result<()> {
     scene.set_visible(id, visible)
 }
-/// A1297 9512A6 说明窗口不接管焦点。
+/// A1297 判断指定类型的窗口打开时是否保留原窗口的输入焦点。
 pub fn IsIgnoreWindowFocusOnOpen(kind: WindowKind) -> bool {
     !kind.takes_focus_on_open()
 }
-/// A1302 按类型查询活动实例，沿用延迟关闭的生效时刻。
+/// A1302 判断指定类型的弹窗是否仍然打开。已请求关闭的弹窗在实际关闭前仍返回真。
 pub fn IsPopupWindowOpened(manager: &CNRDInterfaceManager, id: u16) -> bool {
     manager.find(WindowKind::Popup(id)).is_some()
 }
-/// A1303 按现有绘制顺序借用弹窗，逆序遍历用于 Esc 分发。
+/// A1303 按绘制顺序遍历可见弹窗和物品领取窗口。反向遍历时先访问最上层窗口。
 pub fn GetPopupWindows(
     manager: &CNRDInterfaceManager,
 ) -> impl DoubleEndedIterator<Item = &IRDWindow> {
@@ -29,7 +29,7 @@ pub fn GetPopupWindows(
         .visible()
         .filter(|w| matches!(w.kind, WindowKind::Popup(_) | WindowKind::ItemClaim))
 }
-/// A1331 951100 沿用实例容量、复用池和焦点规则。
+/// A1331 在指定位置打开对应类型的弹窗，返回可用于后续操作的窗口句柄。
 pub fn OpenPopupWindow(
     manager: &mut CNRDInterfaceManager,
     id: u16,
@@ -37,17 +37,17 @@ pub fn OpenPopupWindow(
 ) -> Result<WindowHandle> {
     manager.open(WindowKind::Popup(id), position)
 }
-/// A1300 查询当前商城实际开启状态。
+/// A1300 判断当前是否已打开商城。
 pub fn GetStateCashShop(ui: &GameUi) -> bool {
     ui.cash_open()
 }
 
-/// A1180 BCF120 从输入层已换算好的逻辑指针位置读取 X，不重新执行宽屏偏移。
+/// A1180 返回鼠标在游戏逻辑画布上的横坐标，无需再补偿宽屏偏移。
 pub fn GetMouseXPos(pointer: [i32; 2]) -> i32 {
     pointer[0]
 }
 
-/// A1181 BCF130 从同一输入事件或已保存的弹窗锚点读取 Y。
+/// A1181 返回鼠标在游戏逻辑画布上的纵坐标。
 pub fn GetMouseYPos(pointer: [i32; 2]) -> i32 {
     pointer[1]
 }
@@ -55,7 +55,7 @@ pub fn GetMouseYPos(pointer: [i32; 2]) -> i32 {
 /// 学习窗口保留预览和确认状态，复用同一弹窗管理器。
 pub(crate) use crate::game_ui::requestBuySkill;
 
-/// A1296 仅已登记非空标题拖动区的控件窗口可进入标题捕获。
+/// A1296 判断弹窗是否有可供拖动窗口的标题区域。
 pub(crate) fn IsDraggablePopupWindow(window: &crate::control_windows::ControlWindow) -> bool {
     window.title_rect[2] > 0 && window.title_rect[3] > 0
 }
@@ -65,22 +65,22 @@ pub(crate) use crate::game_ui::quickslot::SetSkillSlotEnable;
 pub(crate) use crate::game_ui::quickslot::SetSkillSlotPos;
 pub(crate) use crate::game_ui::quickslot::SetSkillSlotVisible;
 
-/// A1160 A41B46 返回本次 HUD 图标序列的长度，过渡中的图标仍占位。
+/// A1160 返回当前 HUD 上的状态图标数量，包含仍在过渡动画中占位的图标。
 pub(crate) fn getMyBuffInfoCount(icons: &[crate::game_ui::ChangeStatusIconInfo]) -> usize {
     icons.len()
 }
-/// A1290 当前游戏界面持有的聊天控制器，切换界面时不保存裸引用。
+/// A1290 返回当前游戏界面的聊天控制器，供调用方修改聊天状态或添加消息。
 pub(crate) fn GetGlobalChatControl(ui: &mut GameUi) -> &mut crate::game_ui::CNRDChatting {
     &mut ui.chatting
 }
-/// A1289 隐藏聊天操作区时同时关闭两层筛选菜单，消息队列和显示期限继续保留。
+/// A1289 显示或隐藏聊天操作区。隐藏时关闭筛选菜单，保留已有聊天消息。
 pub(crate) fn SetGlobalChattingVisible(chat: &mut crate::game_ui::CNRDChatting, visible: bool) {
     chat.visible = visible;
     if !visible {
         chat.close_filter();
     }
 }
-/// A1158 保留本版调用者的消息类别，文字必须取自已加载的原版字符串表。
+/// A1158 按字符串编号取得提示文本，在聊天区添加指定类别的系统消息。
 pub(crate) fn AddMessage(
     ui: &mut GameUi,
     assets: &crate::assets::Assets,
@@ -90,7 +90,7 @@ pub(crate) fn AddMessage(
     GetGlobalChatControl(ui).system_notice(category, assets.strings.getStr(key)?.to_owned());
     Ok(())
 }
-/// A1246 415F93 的数量提示仅替换首个整数占位符，保留消息类别与显示顺序。
+/// A1246 在聊天区添加带数量的系统消息。只将提示文本中的第一个 `%d` 替换为指定数量。
 pub(crate) fn AddMessagePrintf(
     ui: &mut GameUi,
     assets: &crate::assets::Assets,
@@ -107,15 +107,15 @@ pub(crate) fn AddMessagePrintf(
     );
     Ok(())
 }
-/// A1285 平台已将视口外位置转换为空，使用转换后的逻辑坐标，焦点单独判断。
+/// A1285 判断鼠标是否位于游戏视口内。传入经视口换算的逻辑坐标，视口外传 `None`。
 pub fn IsMousePtInWindowRect(pointer: Option<[i32; 2]>) -> bool {
     pointer.is_some()
 }
-/// A1279 11B39C0 查询本帧游戏指针可见位。系统箭头由视口和焦点控制。
+/// A1279 判断游戏内的鼠标指针当前是否可见，不涉及系统指针。
 pub fn IsVisibleCursor(cursor: &crate::cursor::CNRDCursor) -> bool {
     cursor.visible
 }
-/// A1280 FFDA30 同一可见位既控制悬停判定也供绘制读取。
+/// A1280 显示或隐藏游戏内的鼠标指针，同时影响悬停判定。
 pub fn SetVisibleCursor(cursor: &mut crate::cursor::CNRDCursor, visible: bool) {
     cursor.visible = visible;
 }

@@ -9,6 +9,42 @@ use crate::{
     passive_object::{ObjectDefinition, ObjectSpawn, PassiveObject, ResourceCheck},
 };
 use dnf_protocol::peer::{StationaryObjectPacket, passive_network};
+/// 844096 被抛角色本人发布的碰撞物。格斗家 48028 的所有者和附加区不同。
+pub const THROWN_BODY: u16 = 30250;
+
+impl crate::passive_object::ObjectWorld {
+    /// 取本帧已经推进的承载者动作。来源相同的其他 CNBodyHit 在各自的绑定处更新。
+    pub(crate) fn follow_owner_body(&mut self, owner: &crate::character::runtime::CharacterRuntime) -> Result<()> {
+        for o in self.instances.iter_mut().filter(|o| !o.dead
+            && o.definition.index == u32::from(THROWN_BODY) && o.body_target.is_some())
+        {
+            o.follow_thrown_body(owner)?;
+        }
+        Ok(())
+    }
+}
+
+impl PassiveObject {
+    /// 6B6337、6B6462 以被投掷者的受击框替换本体攻击框，恢复阶段移除碰撞物。
+    pub(crate) fn follow_thrown_body(&mut self, t: &crate::character::runtime::CharacterRuntime) -> Result<()> {
+        use crate::global::object::{GetDirection, GetState};
+        use crate::character::state::CharacterState;
+        if GetState(&t.action) != CharacterState::Damage
+            || t.hp.dead
+            || crate::global::state::GetDownState(&t.action) == crate::character::state::DamagePhase::Recovery
+        {
+            self.destroy()?;
+        } else {
+            self.copy_body_boxes(
+                t.position(),
+                GetDirection(&t.resources) == crate::character::movement::MovementDirection::Right,
+                t.resources.motions.current_frame(),
+            );
+        }
+        Ok(())
+    }
+}
+
 mod palm;
 mod smasher;
 mod anti_gravity;

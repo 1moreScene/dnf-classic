@@ -7,6 +7,7 @@ mod party;
 pub(crate) mod protection;
 pub(crate) use party::{Gift, deliver};
 #[cfg(test)]
+#[path = "crusader_test.rs"]
 mod tests;
 mod visual;
 mod wind;
@@ -223,13 +224,25 @@ impl Blessings {
     }
 }
 
-impl PlayerCharacter {
-    /// 775568 的个人受体在释放时解析。远端群体动作等待控制端的名单，不能按当前坐标自行重选。
-    pub(crate) fn enter_blessing(&mut self, entry: ActionEntryRequest) -> Result<()> {
-        if entry.state == CharacterState::for_job(PriestState::HealWind) {
-            return self.enter_heal_wind(entry);
-        }
-        let r = &mut self.runtime;
+use super::cast::PersonalTarget;
+use crate::{character::skill_use::SkillUseState, particle_scene::ParticleScene};
+
+/// 本次出手交给角色的实际投递方式，不保留下一帧的副本。
+enum Release {
+    Group { id: i32, range: i32 },
+    Personal { id: i32, target: PersonalTarget },
+}
+
+impl Blessings {
+    /// 775568 个人受体在释放时解析。群体施法只传递范围，名单仍由控制席确定。
+    fn enter(
+        &mut self,
+        r: &mut CharacterRuntime,
+        entry: ActionEntryRequest,
+        modifier: &mut SkillModifierChain,
+        fx: &mut PlayerEffects,
+        particles: &mut ParticleScene,
+    ) -> Result<Option<Release>> {
         let id = if entry.arguments.first() == Some(&0) {
             entry.arguments[2]
         } else {
@@ -241,10 +254,10 @@ impl PlayerCharacter {
             .context("missing blessing")?;
         let range = match entry.arguments.as_slice() {
             [0, 0, _, _, _, 3, 4, 4] | [1] if group => {
-                GetIntData(skill, 0, Some(&mut self.skill_environment.modifier)) / 2
+                GetIntData(skill, 0, Some(&mut *modifier)) / 2
             }
             [0, 0, _, _, _, 2, 4, 4, 1000, 1000, received] if !group => {
-                let range = GetIntData(skill, 0, Some(&mut self.skill_environment.modifier)) / 2;
+                let range = GetIntData(skill, 0, Some(&mut *modifier)) / 2;
                 ensure!(*received == range, "invalid blessing range");
                 range
             }
@@ -254,17 +267,12 @@ impl PlayerCharacter {
                 .context("missing priest range")?,
             _ => anyhow::bail!("invalid blessing entry"),
         };
-        use super::cast::PersonalTarget;
         let target = if group {
             PersonalTarget::SelfCast
         } else {
             super::cast::personal_target(r, &entry.arguments, range)?
         };
         let cast = Casting::enter_with_rate(r, entry, 4, if group { 3 } else { 2 })?;
-        let b = self
-            .blessings
-            .as_mut()
-            .context("missing blessing resources")?;
         if cast.phase == CastingPhase::Recovery {
             // 776095、777447 为选人提示。圣光守护在 777FBC 对非出手阶段直接返回。
             match id {
@@ -273,14 +281,50 @@ impl PlayerCharacter {
                 _ => {}
             }
         } else if cast.phase == CastingPhase::Preparing {
-            b.visuals
-                .cast(r, &mut self.effects, &mut self.particles, id, false)?;
+            self.visuals.cast(r, fx, particles, id, false)?;
         } else if cast.phase == CastingPhase::Casting {
-            b.visuals
-                .cast(r, &mut self.effects, &mut self.particles, id, true)?;
-            if group {
-                self.send_blessing_list(id, 0, range)?;
+            self.visuals.cast(r, fx, particles, id, true)?;
+
+            return Ok(Some(if group {
+                Release::Group { id, range }
             } else {
+                Release::Personal { id, target }
+            }));
+        }
+        Ok(None)
+    }
+}
+
+impl PlayerCharacter {
+    /// 交付祝福后才结算圣光守护的释放次数，未选中目标也保留原结算顺序。
+    pub(crate) fn enter_blessing(&mut self, entry: ActionEntryRequest) -> Result<()> {
+        let b = self
+            .priest_actions
+            .blessings
+            .as_mut()
+            .context("missing blessing resources")?;
+        if entry.state == CharacterState::for_job(PriestState::HealWind) {
+            if let Some(radius) = b.onSetState_HealWind(
+                &mut self.runtime,
+                entry,
+                &mut self.skill_environment,
+                &mut self.effects,
+                &mut self.usage,
+            )? {
+                self.send_blessing_list(26, 0, radius)?;
+            }
+            return Ok(());
+        }
+        match b.enter(
+            &mut self.runtime,
+            entry,
+            &mut self.skill_environment.modifier,
+            &mut self.effects,
+            &mut self.particles,
+        )? {
+            None => {}
+            Some(Release::Group { id, range }) => self.send_blessing_list(id, 0, range)?,
+            Some(Release::Personal { id, target }) => {
                 match target {
                     PersonalTarget::SelfCast => self.give_blessing(id, 0, None)?,
                     PersonalTarget::Member(key) => self.give_blessing(id, 0, Some(key))?,

@@ -8,6 +8,7 @@ pub mod fighter;
 pub mod gunner;
 pub mod mage;
 mod melee;
+mod passives;
 pub mod priest;
 
 pub mod player;
@@ -78,3 +79,7 @@ pub trait CharacterJob {
         attack_index: i32,
     ) -> Result<Option<i32>>;
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/skill_architecture/jobs/mod.rs"]
+mod phase6_jobs;

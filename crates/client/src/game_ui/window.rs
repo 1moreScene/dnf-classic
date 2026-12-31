@@ -367,23 +367,6 @@ pub(super) fn question(
     scene.register_window(scene.id(scene.modal_start)?, 0, rect, [0; 4], true)
 }
 
-/// 自动化回放可选导出完整逻辑画布，正常单测也经过实际的字体和 IMG 消费者。
-#[cfg(test)]
-pub(super) fn snapshot(
-    scene: &mut Scene,
-    assets: &mut Assets,
-    font: &mut Font,
-    name: &str,
-) -> Result<Vec<u32>> {
-    scene.enable_wide_preview();
-    let mut canvas = crate::canvas::Canvas::mobile()?;
-    scene.render(assets, font, &mut canvas)?;
-    if let Some(directory) = std::env::var_os("DNF_WINDOW_FRAMES") {
-        canvas.save(&std::path::Path::new(&directory).join(format!("{name}.png")))?;
-    }
-    Ok(canvas.pixels)
-}
-
 /// 只替换来源标题模板中的一个字符串参数；未知格式明确失败，不改写官方词条。
 pub fn title(assets: &Assets, id: i32, key: &str) -> Result<String> {
     let source = assets
@@ -664,3 +647,6 @@ impl CNRDInterfaceManager {
         !self.waiting && !self.gameplay_focus_kept
     }
 }
+
+#[cfg(test)]
+include!("window_test.rs");

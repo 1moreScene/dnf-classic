@@ -147,7 +147,7 @@ fn ghost_field_performance() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let skills = [[25, 1], [36, 1], [41, 1], [75, 1]];
     for mask in [0, 1, 2, 4, 8, 15] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let [x, y] = room.world.ground_position([300, 340]);
         let mut p = PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 2)?;
         p.runtime.network_identity = Some([0x111, active.actor_id]);
@@ -257,7 +257,7 @@ fn swordman_render_ghost_fields() -> Result<()> {
         (36, 500, 600, MovementDirection::Left),
         (41, 400, 550, MovementDirection::Left),
     ] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let actor = &mut active.player;
         actor.install_skills(&assets.pvf, &[[skill, 1]])?;
         actor.runtime.resources.facing = facing;
@@ -365,7 +365,7 @@ fn swordman_render_asura_waves() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     for skill in [21, 22] {
         for facing in [MovementDirection::Left, MovementDirection::Right] {
-            let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
             let [x, y] = room.world.ground_position([420, 340]);
             active.player =
                 PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 4)?;
@@ -434,7 +434,7 @@ fn swordman_render_ashen_fork() -> Result<()> {
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Right, MovementDirection::Left] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let actor = &mut active.player;
         actor.install_skills(&assets.pvf, &[[16, 1]])?;
         actor.runtime.resources.facing = facing;
@@ -553,7 +553,7 @@ fn berserker_render_hellbenter() -> Result<()> {
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Right, MovementDirection::Left] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let [x, y] = room.world.ground_position([320, 340]);
         room.world.follow_world([x, y]);
         let actor = &mut active.player;
@@ -705,7 +705,7 @@ fn berserker_render_blood() -> Result<()> {
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Right, MovementDirection::Left] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let [x, y] = room.world.ground_position([320, 340]);
         room.world.follow_world([x, y]);
         let mut actor =
@@ -879,7 +879,7 @@ fn berserker_column_frames() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
     let [x, y] = room.world.ground_position([220, 340]);
     room.world.follow_world([x + 260, y]);
     let actor = &mut active.player;
@@ -978,7 +978,7 @@ fn swordman_render_jump_chain() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
     let [x, y] = room.world.ground_position([320, 340]);
     for kind in [0, 1, 2, 3, 5] {
         for facing in [MovementDirection::Right, MovementDirection::Left] {

@@ -23,7 +23,7 @@ fn inflict(a: &mut ActiveCharacter, kind: ActiveStatus, level: i32) -> Result<()
 
 /// 从独立词法清单读取预期总量，逐件走角色的实际恢复和解除入口，验证上限裁剪。
 fn check_all_items(assets: &mut Assets, tsv: &str) -> Result<()> {
-    let (_, mut actor) = meteor_test::setup(assets, 0)?;
+    let (_, mut actor) = room_fixture_test::setup(assets, 0)?;
     let hp = actor.player.runtime.attributes.integer("[hp max]")?;
     let mp = actor.player.skill_environment.maximum_mp;
     for row in tsv.lines() {
@@ -126,7 +126,7 @@ fn force_roll(actor: &mut ActiveCharacter, roll: u32) {
 /// 逐件核对百分数两侧的控制端结果。解除冰冻不要求当前存在冰冻，均走原返回分支。
 fn check_food(assets: &mut Assets) -> Result<dnf_protocol::peer::ActiveStatusPacket> {
     use ActiveStatus::*;
-    let (mut room, mut a) = meteor_test::setup(assets, 0)?;
+    let (mut room, mut a) = room_fixture_test::setup(assets, 0)?;
     let mut sleep = None;
     for (id, kind, chance, parameter) in [
         (1013, Poison, 10, Some(90)),
@@ -202,7 +202,7 @@ fn check_food(assets: &mut Assets) -> Result<dnf_protocol::peer::ActiveStatusPac
 
 /// 物品工厂直接乘 0.3 与乘 30 再乘 0.01 的取整不同，按原始指令的上限 1000 样本检查。
 fn check_factory_recovery(assets: &mut Assets) -> Result<()> {
-    let (mut room, mut a) = meteor_test::setup(assets, 0)?;
+    let (mut room, mut a) = room_fixture_test::setup(assets, 0)?;
     let hp = a.player.runtime.attributes.integer("[hp max]")?;
     a.player.skill_environment.maximum_mp = 1000;
     let mut times = StackableCoolTimes::default();
@@ -256,7 +256,7 @@ fn check_factory_recovery(assets: &mut Assets) -> Result<()> {
         }
     }
     for (id, duration) in [(1142, 600000), (2600022, 60000)] {
-        let (mut room, mut actor) = meteor_test::setup(assets, 0)?;
+        let (mut room, mut actor) = room_fixture_test::setup(assets, 0)?;
         room.used_stackable(&mut actor, &assets.pvf, id, 0, &mut times)?;
         for now in [0, duration - 1, duration] {
             actor.effects.buffs.sync(&mut actor.player, &assets.pvf, now)?;
@@ -296,7 +296,7 @@ fn consumable_recovery() -> Result<()> {
     use ActiveStatus::*;
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
-    let (mut room, mut a) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, mut a) = room_fixture_test::setup(&mut assets, 0)?;
     let tsv = std::fs::read_to_string(root.join("../docs/pvf-script/items/consumables.tsv"))?;
     let expected: std::collections::BTreeSet<u32> = tsv
         .lines()
@@ -716,7 +716,7 @@ fn consumable_fortune() -> Result<()> {
         (2600011, 50, true, 30. * f64::from(0.01_f32)),
         (2600011, 51, false, 25. * f64::from(0.01_f32)),
     ] {
-        let (mut room, mut a) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut a) = room_fixture_test::setup(&mut assets, 0)?;
         assets.sprite("Common/Etc/FortuneCoin.img", 0)?;
         assets.sprite("Common/CommonEffect/ThunderBolt1.img", 0)?;
         let max = a.player.runtime.attributes.integer("[hp max]")?;

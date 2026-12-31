@@ -89,3 +89,21 @@ mod c4_delivery;
 
 #[path = "support/melee_delivery_test.rs"]
 mod melee_delivery;
+
+#[path = "phase6/jobs_test.rs"]
+mod phase6;
+
+#[path = "phase6/lift_upper_test.rs"]
+mod lift_upper_test;
+
+#[path = "phase6/aerial_knee_test.rs"]
+mod aerial_knee_test;
+
+#[path = "phase6/upper_test.rs"]
+mod upper_test;
+
+#[path = "phase6/fighter_melee_test.rs"]
+mod fighter_melee_test;
+
+#[path = "phase6/gunner_test.rs"]
+mod gunner_test;

@@ -1,5 +1,6 @@
 //! 51C590 在普通层的主体之前绘制阴影。复用已选中的外观帧，不创建第二套动画。
 #[cfg(test)]
+#[path = "shadow/shadow_test.rs"]
 mod tests;
 
 use crate::{

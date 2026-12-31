@@ -1,4 +1,5 @@
 //! 状态 37。控制端决定出手方向和连按频率，观察席消费 05、04、1A 和 15。
+use crate::character::movement_control::RateSource;
 use crate::global::attack::{SetCurrentAttackBonusRate, SetCurrentAttackeDamageAct};
 use crate::global::motion::{GetUniformVelocity, GetVelocity, SetZVelocity};
 use crate::global::object::{GetDirection, GetObjectTime, GetZPos, IsMyControlObject};
@@ -52,7 +53,7 @@ impl Broom {
             self.clips.insert(clip.path, clip);
         }
         self.crash = Some(Template {
-            definition: Arc::new(ObjectDefinition::load(a, 23040)?),
+            definition: Arc::new(ObjectDefinition::load(a, u32::from(BROOM_SPIN_CRASH))?),
             particle: None,
         });
         Ok(())
@@ -107,7 +108,7 @@ impl Broom {
             (stage == 1).then(|| self.attacks[&26]),
         )?;
         r.movement
-            .SetStaticSpeedInfo([0; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+            .SetStaticSpeedInfo([RateSource::Fixed as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
         if stage < 2 {
             r.action
                 .SetZAccel(GravityMode::Explicit, 0, &mut r.physics, &mut r.resources)?;
@@ -237,8 +238,7 @@ impl Broom {
         }
         r.resources.motions.hit_history.reset_for_attack();
         spin.timer.setParameter(ms, -1, false, false);
-        r.movement.SetStaticSpeedInfo(
-            [0; 2],
+        r.movement.SetStaticSpeedInfo([RateSource::Fixed as i32; 2],
             [1000; 2],
             [1., base as f32 / ms as f32],
             &mut r.physics,
@@ -393,7 +393,7 @@ impl Broom {
         if IsMyControlObject(r)
             || r.hp.dead
             || N != 0
-            || p.index != 23040
+            || p.index != BROOM_SPIN_CRASH
             || p.owner.is_none()
             || p.owner != r.network_identity
             || p.parameter != damage
@@ -404,7 +404,7 @@ impl Broom {
             || w.instances
                 .iter()
                 .any(|o| o.network_identity() == Some(p.identity))
-            || !w.permits_creation(p.owner.map(crate::action::Key::Character), 23040)
+            || !w.permits_creation(p.owner.map(crate::action::Key::Character), u32::from(BROOM_SPIN_CRASH))
         {
             return Ok(false);
         }

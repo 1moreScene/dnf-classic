@@ -311,7 +311,7 @@ impl PassiveObject {
             s.phase = 3;
             s.start = now;
             match i {
-                23062 => {
+                FLUORE_RASA => {
                     self.machine_motion(
                         d,
                         None,
@@ -321,20 +321,20 @@ impl PassiveObject {
                     self.attached[0].ground = true;
                     self.play_motion_sound(10000, "FCRAFT_CIRCLE_LOOP");
                 }
-                23063 => {
+                LANTERN_FACTORY => {
                     self.machine_motion(d, None, &[(1, 1), (2, 2), (3, 3), (4, 4)], now)?;
                     self.play_motion_sound(10000, "HFURNACE_SUCC_LOOP");
                 }
-                23065 => {
+                FROST_SPIN_MACHINE => {
                     self.machine_motion(d, None, &[(1, 1), (2, 2), (3, -1)], now)?;
                     self.class_sound("FCRAFT_FROST_START");
                 }
-                23067 => self.machine_motion(d, None, &[(1, 1)], now)?,
+                FUSION_END => self.machine_motion(d, None, &[(1, 1)], now)?,
                 _ => unreachable!(),
             }
-        } else if i == 23067 {
+        } else if i == FUSION_END {
             self.advance_pluto(s, d, now, elapsed)?;
-        } else if s.phase == 3 && matches!(i, 23063 | 23065) {
+        } else if s.phase == 3 && matches!(i, LANTERN_FACTORY | FROST_SPIN_MACHINE) {
             // 694436 先走完十次加速。最后一次加速的同一帧也检查发射时钟。
             if let Some(t) = s.scan.as_mut() {
                 if t.isOnEvent(now) {
@@ -351,10 +351,10 @@ impl PassiveObject {
                 }
             }
             if s.emission.as_mut().is_some_and(|t| t.isOnEvent(now)) && self.native_controls() {
-                s.event = Some(if i == 23063 { 23064 } else { 23066 });
+                s.event = Some(if i == LANTERN_FACTORY { 23064 } else { 23066 });
             }
             // 698C10 只覆盖 1 至 3 层当前缓存的 Y 倍率，按原计划发射时刻计算。
-            if i == 23063
+            if i == LANTERN_FACTORY
                 && let Some(t) = s.emission.as_ref()
                 && t.count() > 0
                 && let Some(start) = t.getLastEventTime()
@@ -423,11 +423,11 @@ impl PassiveObject {
         let elapsed = now.wrapping_sub(s.start).max(0);
         let done = self.animation.as_ref().is_some_and(|a| IsEnd(a));
         match self.definition.index {
-            23047 => self.advance_gravity(&mut s, &d, now)?,
+            ANTI_GRAVITY_STARTER => self.advance_gravity(&mut s, &d, now)?,
             23049 if done && self.native_controls() => self.destroy()?,
-            23052 => self.advance_drill(&mut s, &d, now, elapsed, done)?,
-            23054 => self.advance_collider(&mut s, &d, now, elapsed, done, fx)?,
-            23056 => self.advance_furnace(&mut s, &d, now, elapsed, done)?,
+            MEGA_DRILL => self.advance_drill(&mut s, &d, now, elapsed, done)?,
+            FLUORE_COLLIDER => self.advance_collider(&mut s, &d, now, elapsed, done, fx)?,
+            HEATING_FURNACE => self.advance_furnace(&mut s, &d, now, elapsed, done)?,
             23058 if !s.signalled => {
                 // 697A00 横向 750 毫秒，纵向先 250 毫秒减速上升，再 500 毫秒加速落地。
                 use crate::{
@@ -457,10 +457,10 @@ impl PassiveObject {
                     self.stone_impact(&mut s)?;
                 }
             }
-            23062 | 23063 | 23065 | 23067 => self.advance_fusion(&mut s, &d, now, elapsed)?,
+            FLUORE_RASA | LANTERN_FACTORY | FROST_SPIN_MACHINE | FUSION_END => self.advance_fusion(&mut s, &d, now, elapsed)?,
             _ => {}
         }
-        if self.definition.index == 23062 {
+        if self.definition.index == FLUORE_RASA {
             self.advance_rasa_holds(&mut s, now)?;
         }
         if s.fusion_exit(self.definition.index)

@@ -230,7 +230,7 @@ impl Battle {
         if !IsMyControlObject(&player.runtime) {
             return Ok(());
         }
-        let Some(mut cast) = player.fighter_illusions.cast.take() else {
+        let Some(mut cast) = player.illusion_cast().and_then(|slot| slot.take()) else {
             return Ok(());
         };
         let source = [0x111, self.local_actor()];
@@ -267,7 +267,7 @@ impl Battle {
         sender: u16,
         map: &CNRDMap,
     ) -> Option<crate::jobs::fighter::illusion::Cast> {
-        let mut cast = player.fighter_illusions.cast.get()?;
+        let mut cast = player.illusion_cast()?.get()?;
         let row = packet.monsters.first()?;
         let expected = cast.next_packet(
             [0x111, sender],

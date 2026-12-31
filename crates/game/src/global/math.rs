@@ -1,15 +1,15 @@
 //! 角度和随机数。保留调用者原有浮点精度、控制端随机源和读取顺序。
 use crate::numeric::degree_sin_cos;
 
-/// A1220 11D9940 和 BD2E80 按整数度取正余数，查表后保留原单精度值。
+/// A1220 计算余弦值，输入为整数度数。
 pub fn CosTable(degrees: i32) -> f64 {
     degree_sin_cos(degrees).1
 }
-/// A1221 11D9900 和 BD2E60 与余弦共用同一张三百六十项表。
+/// A1221 计算正弦值，输入为整数度数。
 pub fn SinTable(degrees: i32) -> f64 {
     degree_sin_cos(degrees).0
 }
-/// A1199 7F0750、4A6AD0 先截断横向分量，方向为零时取反。
+/// A1199 返回从给定 X 坐标沿指定角度和距离移动后的横坐标。角度以度为单位，朝左时水平偏移反向。
 pub fn GetAngleDistanceXPos(x: i32, degrees: i32, distance: i32, right: bool) -> i32 {
     let delta = crate::numeric::truncate_i32(CosTable(degrees) * f64::from(distance));
     if right {
@@ -18,44 +18,44 @@ pub fn GetAngleDistanceXPos(x: i32, degrees: i32, distance: i32, right: bool) ->
         x.wrapping_sub(delta)
     }
 }
-/// A1228 5A5203 使用符号扩展和异或相减，最小负数仍保留原位模式。
+/// A1228 返回整数的绝对值。`i32::MIN` 没有可表示的正值，原样返回。
 pub const fn Abs(x: i32) -> i32 {
     x.wrapping_abs()
 }
 
-/// 角度换算保持原有 60 版调用点的单精度或双精度，避免在运算中间改变舍入时机。
+/// 为单精度和双精度角度提供三角函数和单位换算，返回值与输入精度相同。
 pub trait Angle: Copy {
-    /// 按 Y、X 顺序取带象限的弧度。
+    /// 以自身为 Y 分量，返回向量相对 X 轴正方向的有符号角度（弧度）。
     fn atan2(self, x: Self) -> Self;
     /// 弧度余弦。
     fn cos(self) -> Self;
     /// 弧度正弦。
     fn sin(self) -> Self;
-    /// 整数度查表以外的连续角度换算。
+    /// 将度数转换为弧度。
     fn to_radians(self) -> Self;
-    /// 返回连续角度，整数截断由消费处执行。
+    /// 将弧度转换为度数。
     fn to_degrees(self) -> Self;
 }
 macro_rules! angle {
     ($ty:ty) => {
         impl Angle for $ty {
-            /// 保留符号零与完整象限。
+            /// 返回向量 `(x, self)` 的方向角（弧度）。
             fn atan2(self, x: Self) -> Self {
                 self.atan2(x)
             }
-            /// 同精度余弦。
+            /// 返回给定弧度角的余弦值。
             fn cos(self) -> Self {
                 self.cos()
             }
-            /// 同精度正弦。
+            /// 返回给定弧度角的正弦值。
             fn sin(self) -> Self {
                 self.sin()
             }
-            /// 同精度转弧度。
+            /// 将度数转换为弧度。
             fn to_radians(self) -> Self {
                 self.to_radians()
             }
-            /// 同精度转角度。
+            /// 将弧度转换为度数。
             fn to_degrees(self) -> Self {
                 self.to_degrees()
             }
@@ -64,28 +64,28 @@ macro_rules! angle {
 }
 angle!(f32);
 angle!(f64);
-/// A1227 5A51F9 按 FPATAN 操作数顺序，第一参数为 Y。
+/// A1227 返回向量 `(x, y)` 相对 X 轴正方向的有符号角度（弧度）。调用时先传 Y，再传 X。
 pub fn Atan2<T: Angle>(y: T, x: T) -> T {
     y.atan2(x)
 }
-/// A1230 5A5226 输入为弧度。
+/// A1230 返回给定弧度角的余弦值。
 pub fn Cos<T: Angle>(angle: T) -> T {
     angle.cos()
 }
-/// A1231 5A5236 输入为弧度。
+/// A1231 返回给定弧度角的正弦值。
 pub fn Sin<T: Angle>(angle: T) -> T {
     angle.sin()
 }
-/// A1232 5A5246 使用 0157B6A0 的 π/180。
+/// A1232 将度数转换为弧度。
 pub fn ToRadian<T: Angle>(degrees: T) -> T {
     degrees.to_radians()
 }
-/// A1233 5A5256 使用 01582BB0 的 180/π。
+/// A1233 将弧度转换为度数。
 pub fn ToDegree<T: Angle>(radians: T) -> T {
     radians.to_degrees()
 }
 
-/// A1008 5A3820 整数闭区间。上下界倒置或相等时返回下界，不推进随机源。
+/// A1008 在包含两端的整数范围内随机取值。上界不大于下界时直接返回下界，不消耗随机数。
 pub fn getRandom(min: i32, max: i32, draw: impl FnOnce() -> u32) -> i32 {
     if max <= min {
         return min;
@@ -96,7 +96,7 @@ pub fn getRandom(min: i32, max: i32, draw: impl FnOnce() -> u32) -> i32 {
     }
     min.wrapping_add((draw() as i32).wrapping_rem(width))
 }
-/// A1007 5A3850 上界不包含在内，整数取余后再乘倍率。上界或跨度为零时不抽取。
+/// A1007 从含下界、不含上界的整数范围随机取值，返回乘以 `scale` 后的浮点数。上界为零或两端相等时直接返回 0。
 pub fn getRandomFloat(min: i32, max: i32, scale: f32, draw: impl FnOnce() -> u32) -> f32 {
     let width = max.wrapping_sub(min);
     if max == 0 || width == 0 {

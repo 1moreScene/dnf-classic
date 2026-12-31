@@ -1,30 +1,132 @@
 //! 魔法师读条和出手共用同一 Caster，药剂在普通法术分派之前接收。
-use super::{missile::MagicMissile, native::Mage};
+use super::native::Mage;
 use crate::{
     character::{
-        action_entry::ActionEntryRequest, player_skill_environment::PlayerSkillEnvironment,
+        StateRequest,
+        action_entry::ActionEntryRequest,
+        actions::CommonCommandMatches,
+        casting::Casting,
+        charge::SkillHold,
+        player_skill_environment::PlayerSkillEnvironment,
         runtime::CharacterRuntime,
+        skill_use::{SkillShortcut, SkillUseOptions},
+        weapon::WeaponSubType,
     },
     global::object::{GetState, IsMyControlObject},
     jobs::player::PlayerEffects,
     passive_object::ObjectWorld,
-    skill::SkillModifierChain,
+    skill::{CNRDSkill, SkillModifierChain},
+    world::{CNRDMap, PassiveObjectCollision},
 };
-use anyhow::{Context, Result};
+use anyhow::Result;
 #[allow(non_snake_case)]
 impl Mage {
+    /// 职业施法先校验连续阶段和技能身份，物品投掷的首段及出手留给公共分派。
+    pub(in crate::jobs) fn validate_state(
+        &self,
+        r: &CharacterRuntime,
+        request: &StateRequest,
+        modifier: &SkillModifierChain,
+    ) -> Result<Option<Casting>> {
+        if request.state == crate::character::state::CharacterState::Casting
+            && !Casting::is_item_request(r, &request.arguments)
+        {
+            return super::caster::Caster::validate_cast(r, &request.arguments, modifier).map(Some);
+        }
+        Ok(None)
+    }
+
+    /// 先读取受击替身资格，再让扫把在公共按键匹配前检查飞行、空中连击与掉头。
+    pub(in crate::jobs) fn prepare_input(
+        &mut self,
+        r: &mut CharacterRuntime,
+        weapon: WeaponSubType,
+        modifier: &mut SkillModifierChain,
+        fx: &mut PlayerEffects,
+        world: &mut ObjectWorld,
+        map: Option<&CNRDMap>,
+        objects: &[PassiveObjectCollision],
+        held: &std::collections::BTreeSet<i32>,
+        commands: CommonCommandMatches,
+    ) -> Result<()> {
+        self.warp.prepare_input(r, map, objects, modifier)?;
+        self.broom
+            .flight_input(r, weapon, modifier, fx, world, held, commands)
+    }
+
+    /// 公共撤销之前读取旧动作，先解除扫把状态，再用当前粒子设置准备变身或返身。
+    pub(in crate::jobs) fn before_entry(
+        &mut self,
+        r: &mut CharacterRuntime,
+        request: &StateRequest,
+        modifier: &mut SkillModifierChain,
+        fx: &mut PlayerEffects,
+        world: &mut ObjectWorld,
+        quality: usize,
+    ) -> Result<()> {
+        self.broom.before_entry(r, request, modifier, fx, world)?;
+        self.teana.quality = quality;
+        self.teana
+            .before_entry(request.state, r, fx, &mut self.chaser);
+        Ok(())
+    }
+
+    /// 显示和输入共用当前的设备连按、炫纹数量、变身条件及召唤生命检查。
+    pub(in crate::jobs) fn shortcut(
+        &self,
+        r: &CharacterRuntime,
+        skill: &CNRDSkill,
+        env: &mut PlayerSkillEnvironment,
+    ) -> SkillShortcut {
+        use super::{battle_mage::teana, summoner};
+        let id = skill.index;
+        if self.devices.accepts(id)
+            || self.broom.accepts_press(id)
+            || id == 66 && self.pierce.accepting_presses()
+        {
+            return SkillShortcut::InputOnly;
+        }
+        if id == 37 && r.common_skills.active(id) {
+            return SkillShortcut::Use(SkillUseOptions::NO_COST);
+        }
+        if id == 10 && !self.chaser.can_press()
+            || id == teana::TEANA
+                && !matches!(
+                    teana::missing_chasers(skill, &mut env.modifier, &self.chaser),
+                    Ok(0)
+                )
+        {
+            return SkillShortcut::Disabled;
+        }
+        summoner::shortcut(skill, r, env).unwrap_or(SkillShortcut::Use(SkillUseOptions::STANDARD))
+    }
+
+    /// 落花掌、强袭流星打各读本动作的蓄力，其余读正在使用的施法实例。
+    pub(in crate::jobs) fn skill_hold(
+        &self,
+        r: &CharacterRuntime,
+        id: i32,
+        modifier: &mut SkillModifierChain,
+    ) -> Option<SkillHold> {
+        match id {
+            14 => self.melee.skill_hold(r),
+            68 => self.battle.skill_hold(r),
+            _ => self.caster.skill_hold(r, id, modifier),
+        }
+    }
+
     /// B134 先由施法实例解析准备与释放，再将本段参数及蓄力比例交给实际法术。
     pub(in crate::jobs) fn onSetState_Casting(
         &mut self,
         r: &mut CharacterRuntime,
         entry: ActionEntryRequest,
+        resolved: Casting,
         arguments: &[i32],
-        missile: Option<&MagicMissile>,
         modifier: &mut SkillModifierChain,
         fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
     ) -> Result<()> {
-        let (cast, fraction) = self.caster.enter(r, entry, modifier, fx)?;
+        let (cast, fraction) = self.caster.enter(r, entry, resolved, modifier, fx)?;
         if matches!(cast.skill, 43 | 99 | 101) {
             self.spells.potions.enter(r, cast, arguments, fx)?;
         }
@@ -53,9 +155,7 @@ impl Mage {
         } else if matches!(cast.skill, 28 | 41 | 97) {
             self.buffs.cast(r, modifier, cast, arguments, fx, world)?;
         } else if cast.skill == super::MAGIC_MISSILE {
-            missile
-                .context("missing magic missile")?
-                .entered(r, cast, modifier, fx, world, false, fraction)?;
+            self.missile.entered(r, cast, modifier, fx, world, fraction)?;
         } else {
             self.spells
                 .entered(r, cast, fraction, self.caster.air, modifier, world)?;
@@ -110,31 +210,72 @@ impl Mage {
 }
 
 #[allow(non_snake_case)]
-impl crate::jobs::player::PlayerCharacter {
-    /// B48、B110 单字节通知只进入本职业的当前技能。由原接收方法判定控制席和可接受的参数。
+impl Mage {
+    /// B48、B110。按一字节载荷选斗神意志、扫把或糖果。原接收入口继续检查控制席和技能阶段。
     pub(in crate::jobs) fn onChangeSkillEffect_Mage(
         &mut self,
+        r: &mut CharacterRuntime,
+        weapon: WeaponSubType,
+        m: &mut SkillModifierChain,
+        fx: &mut PlayerEffects,
+        world: &mut ObjectWorld,
         p: dnf_protocol::peer::SkillEffectPacket<1>,
     ) -> Result<bool> {
-        if self.mage.is_some() && i32::from(p.skill) == super::battle_mage::teana::GROOVE {
-            return self.receive_combo_mastery(p);
+        match i32::from(p.skill) {
+            super::battle_mage::teana::GROOVE => self.teana.receive_combo_mastery(r, m, p),
+            super::witch::broom::BROOM_SKILL => self.broom.receive(r, weapon, m, fx, world, p),
+            super::witch::CANDY_SKILL => Ok(super::witch::receive_candy(r, p)),
+            _ => Ok(false),
         }
-        let weapon = self.weapon();
-        if let Some(mage) = &mut self.mage
-            && i32::from(p.skill) == super::witch::broom::BROOM_SKILL
+    }
+
+    /// 945D8B 的两字节通知。扫把飞行、旋转扫把与连刺速度各走原接收器。
+    pub(in crate::jobs) fn receive_word_skill_effect(
+        &mut self,
+        r: &mut CharacterRuntime,
+        weapon: WeaponSubType,
+        m: &mut SkillModifierChain,
+        fx: &mut PlayerEffects,
+        world: &mut ObjectWorld,
+        p: dnf_protocol::peer::SkillEffectPacket<2>,
+    ) -> Result<bool> {
+        if matches!(i32::from(p.skill), super::witch::broom::BROOM_SKILL | 98) {
+            return self.broom.receive(r, weapon, m, fx, world, p);
+        }
+        self.pierce.receive(r, p, m)
+    }
+}
+
+impl Mage {
+    /// 48F8FF 按原优先级取持续施法、陨星幻灭和卡西利亚斯追击的镜头。最后一种保留施放者高度。
+    pub(in crate::jobs) fn camera_position(
+        &self,
+        r: &CharacterRuntime,
+        env: &PlayerSkillEnvironment,
+        z: i32,
+    ) -> Option<[i32; 3]> {
+        if let Some(point) = self.storm.camera(r) {
+            return Some(point);
+        }
+        if let Some(point) = self.awakening.camera_position(r) {
+            return Some(point);
+        }
+        if GetState(&r.action).job::<super::MageState>() == Some(super::MageState::CasillasSword)
+            && let Some([x, y, _]) = env.summoner.camera
         {
-            return mage.broom.receive(
-                &mut self.runtime,
-                weapon,
-                &mut self.skill_environment.modifier,
-                &mut self.effects,
-                &mut self.objects,
-                p,
-            );
+            return Some([x, y, z]);
         }
-        if self.mage.is_some() && i32::from(p.skill) == super::witch::CANDY_SKILL {
-            return Ok(super::witch::receive_candy(&mut self.runtime, p));
-        }
-        Ok(false)
+        None
+    }
+
+    /// 整个副本结束时先解除变身，再清空炫纹。普通过门沿用 onEndMap_Mage。
+    pub(in crate::jobs) fn clear_transformation(
+        &mut self,
+        r: &mut CharacterRuntime,
+        fx: &mut PlayerEffects,
+    ) -> Result<()> {
+        self.teana.clear(r, fx, &mut self.chaser)?;
+        self.chaser.clear(r, fx);
+        Ok(())
     }
 }

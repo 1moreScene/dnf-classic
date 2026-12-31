@@ -83,12 +83,6 @@ pub(super) struct Instance {pub(super) grade:u32,contract:Option<(i32,i32)>,conf
     layers:AttachedLayers,overlay:AttachedLayers,symbol_loop:bool,area_loop:bool,provoked:Option<Provoked>,removed:bool,exploded:bool}
 
 impl Monster {
-    /// 回归读取实际初始化后的三个原字段，不由测试再次执行技能列换算。
-    #[cfg(test)]
-    pub(super) fn doll_parameters(&self)->Option<[i32;3]> {
-        self.doll.configuration.as_ref().map(|c|[c.lifetime,c.radius,c.defense])
-    }
-
     /// 7D4A30 从实际角色来源的 43 号技能读取持续、直径和固定魔防削减，参数不来自构造等级。
     pub(super) fn initialize_doll(&mut self,r:&crate::character::runtime::CharacterRuntime,modifier:&mut SkillModifierChain,now:i32)->Result<()> {
         let Some(p)=self.data.doll.clone() else{return Ok(())};
@@ -293,9 +287,11 @@ impl Monster {
 }
 
 impl Battle {
+    pub(super) const DOLL_RECALL: u8 = 43;
+
     /// 7D46A0 处理 1A 的四字节计时值，只允许原施法者传 7D4FE0 实际写出的零。
     pub fn receive_doll_recall(&mut self,sender:u16,p:SkillEffectPacket<4>)->bool {
-        if sender==self.local_actor() || p.skill!=43 || p.data!=[0;4]{return false;}
+        if sender==self.local_actor() || p.skill!=Self::DOLL_RECALL || p.data!=[0;4]{return false;}
         let Some(m)=self.monsters.iter_mut().find(|m|m.identity()==p.identity && m.source()==Some([0x111,sender])
             && m.hp>0 && !m.acknowledged) else{return false};
         let Some(c)=m.doll.configuration.as_mut().filter(|c|c.lifetime>0) else{return false};
@@ -376,3 +372,6 @@ impl Battle {
         Ok(())
     }
 }
+
+#[cfg(test)]
+include!("provocation_doll_test.rs");

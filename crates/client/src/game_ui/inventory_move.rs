@@ -15,6 +15,7 @@ use dnf_protocol::{
 };
 
 #[cfg(test)]
+#[path = "inventory_move/gunner_switch_test.rs"]
 mod gunner_switch;
 
 /// A42FAF 和 449CC4 共用设置表的六个快捷物品动作。

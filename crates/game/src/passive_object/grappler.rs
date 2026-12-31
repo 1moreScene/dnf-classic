@@ -161,6 +161,9 @@ pub(super) struct Storm {
 }
 
 impl PassiveObject {
+    pub(crate) const TYPHOON_SUB: u32 = 21017;
+    pub(crate) const TYPHOON_TARGET: u8 = 2;
+
     /// 6F17DE…6F1921 先登记首个目标。固定物与不可抓取受体只承受攻击。
     pub(crate) fn bind_typhoon(
         &mut self,
@@ -326,7 +329,7 @@ impl PassiveObject {
 
     /// 6588A0 登记首个目标之后才开放追加，同一网络身份的重复包不重置轨迹。
     pub fn receive_typhoon(&mut self, p: dnf_protocol::peer::SkillEffectPacket<5>) -> bool {
-        if !self.remote || self.dead || self.network_identity() != Some(p.identity) || p.skill != 2
+        if !self.remote || self.dead || self.network_identity() != Some(p.identity) || p.skill != Self::TYPHOON_TARGET
         {
             return false;
         }
@@ -444,7 +447,7 @@ impl PassiveObject {
     pub(crate) fn accepts_typhoon_finish(&self, state: u8, args: &[i32]) -> bool {
         self.remote
             && !self.dead
-            && self.definition.index == 21017
+            && self.definition.index == Self::TYPHOON_SUB
             && state == 4
             && matches!(args,&[a,b,r] if a>=0 && b>=0 && r>0)
             && self.additional.typhoon.as_ref().is_some_and(|s| !s.finish)

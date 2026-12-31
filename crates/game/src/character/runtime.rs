@@ -456,9 +456,7 @@ impl CharacterRuntime {
         self.attributes.elemental_weak.clear();
         self.kalla_contacts.clear();
         self.common_skills.delayed_hits=Default::default();
-        self.common_skills.preparing_item=None;
-        self.common_skills.released_item=None;
-        self.common_skills.mastery_target=None;
+        self.common_skills.throwing.cancel();
         self.resources.advance_enchantments(now);
         self.setEnableDamageBox(true);
         self.held_by_object = false;
@@ -923,28 +921,33 @@ impl CharacterRuntime {
         list_path: &str,
         levels: &[[u8; 2]],
     ) -> Result<()> {
+        let mut documents = crate::skill::SkillDocuments::new(archive, list_path);
+        self.install_skill_documents(archive, &mut documents, levels)
+    }
+
+    /// 详情和学习通知共用暂存的 SKL。管理器按原顺序提交指令句柄。
+    pub(crate) fn install_skill_documents(
+        &mut self,
+        archive: &Archive,
+        documents: &mut crate::skill::SkillDocuments<'_>,
+        levels: &[[u8; 2]],
+    ) -> Result<()> {
         let mode = self.resources.statuses.mode;
         self.skill_input.install_levels(
             &mut self.skills,
             &mut self.checker,
             levels,
             |missing, checker| {
-                let paths = dnf_pvf::appearance::numbered_paths(&archive.read(list_path)?)?;
                 let keys = dnf_pvf::skill::command_key_indexes(
                     &archive.read("skill/rdarkeyindex.dat")?,
                 )?;
                 let mut commands = BTreeMap::new();
                 for &index in missing {
-                    let path = paths
-                        .get(&u32::try_from(index)?)
-                        .context("skill path missing")?;
-                    let source = dnf_pvf::skill::SkillDocument::parse(
-                        &archive.read(&format!("skill/{path}"))?,
-                    )?;
+                    let source = documents.get(index)?;
                     commands.insert(
                         index,
                         crate::global::input::ApplySkillCommand(
-                            &source, mode.try_into()?, &keys, checker,
+                            source, mode.try_into()?, &keys, checker,
                         )?,
                     );
                 }
@@ -1276,36 +1279,5 @@ impl CharacterRuntime {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::jobs::player::PlayerCharacter;
-
-    /// 用六份原 CHR 验证待机和休息双向切换，非待机或已死亡时不抢占主体。
-    #[test]
-    fn room_rest_all_jobs() -> Result<()> {
-        let pvf = Archive::open(
-            concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-            &dnf_pvf::KeyMaterial::default(),
-        )?;
-        for job in 0..=5 {
-            let mut player = PlayerCharacter::load_job(&pvf, job, [180., 60., 0.], 0, 0, 1, 0)?;
-            player.update(32, &BTreeSet::new(), None)?;
-            let actor = &mut player.runtime;
-            let motion = |a: &CharacterRuntime| a.resources.motions.getCurrentAnimation().unwrap().0.action;
-            assert_eq!(motion(actor), ActionMotion::Waiting, "job {job}");
-            actor.action.waiting = false;
-            actor.refresh_room_motion(true)?;
-            assert_eq!(motion(actor), ActionMotion::Waiting);
-            actor.action.waiting = true;
-            actor.hp.dead = true;
-            actor.refresh_room_motion(true)?;
-            assert_eq!(motion(actor), ActionMotion::Waiting);
-            actor.hp.dead = false;
-            actor.refresh_room_motion(true)?;
-            assert_eq!(motion(actor), ActionMotion::Rest, "job {job}");
-            actor.refresh_room_motion(false)?;
-            assert_eq!(motion(actor), ActionMotion::Waiting);
-        }
-        Ok(())
-    }
-}
+#[path = "runtime_test.rs"]
+mod tests;

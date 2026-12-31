@@ -4,10 +4,7 @@ use super::*;
 /// 普通装备和装扮都应保留每份 LAYER，不能把末层的攻击配到第一层。
 #[test]
 fn monster_equipment_layers() -> Result<()> {
-    let pvf = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let pvf = crate::test_archive()?;
     let mut counts = [0; 2];
     for entry in pvf.entries() {
         let path = entry.path.to_ascii_lowercase();

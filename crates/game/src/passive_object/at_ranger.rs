@@ -4,6 +4,13 @@ use crate::global::motion::GetUniformVelocity;
 use super::*;
 use dnf_protocol::peer::{ObjectMessage, SetStatePacket};
 
+/// 610710 的两把旋转刀刃和站立、前冲、空中三种子弹。工厂使用 DWORD，15h 只发送 WORD。
+pub const TWIN_BLADE: u32 = 22273;
+pub const TWIN_TRACE: u32 = 22274;
+pub const TWIN_GUN: u32 = 22275;
+pub const TWIN_DASH_GUN: u32 = 22276;
+pub const TWIN_JUMP_GUN: u32 = 22277;
+
 pub(super) struct Blade {
     motion: Arc<ParticleDocument>,
     delay: Option<i32>,
@@ -127,7 +134,7 @@ impl PassiveObject {
     /// 68520A 的动作通知由控制席发出，双方在 6853D7 选择原 OBJ 的基本动作。
     pub(super) fn twin_state(&mut self, state: u8, now: i32) -> Result<()> {
         ensure!(
-            self.definition.index == 22274 && self.received_state == Some(2) && state == 3,
+            self.definition.index == TWIN_TRACE && self.received_state == Some(2) && state == 3,
             "invalid trace state"
         );
         let b = &self.definition.basic;
@@ -173,7 +180,7 @@ impl PassiveObject {
             hit.CreateDrawOnlyObject(now, [point[0], t.position[1], point[2]], self.motion.right)?;
         // 6148B9、6148F5、614931 → 602A80 → 5EBA30。三种枪口共用一个类型，+87C 对应 0、1、2。
         match self.definition.index {
-            22273 | 22274 => {
+            TWIN_BLADE | TWIN_TRACE => {
                 // 6859AC、685EB2 → D248F4+14C → 4A5EC0，4A73D4 交 AD7AA0 叠加实例角度。
                 if let Some(f) = &mut self.additional.twin {
                     let n =
@@ -185,7 +192,7 @@ impl PassiveObject {
                     );
                 }
             }
-            22276 => {
+            TWIN_DASH_GUN => {
                 fx.right = true;
                 if let Some(owner) = self
                     .native_targets
@@ -200,7 +207,7 @@ impl PassiveObject {
                     );
                 }
             }
-            22277 => SetfRotateAngle(&mut fx.animation, -std::f32::consts::FRAC_PI_4),
+            TWIN_JUMP_GUN => SetfRotateAngle(&mut fx.animation, -std::f32::consts::FRAC_PI_4),
             _ => {}
         }
         self.contact_effects.push(fx);
@@ -279,7 +286,7 @@ impl PassiveObject {
         self.additional
             .twin
             .as_ref()
-            .is_none_or(|_| self.definition.index != 22274 || self.received_state == Some(3))
+            .is_none_or(|_| self.definition.index != TWIN_TRACE || self.received_state == Some(3))
     }
 
     /// 已登记的指定受体才可从 4FAF50 旁路普通碰撞历史，普通帧不能再次命中。

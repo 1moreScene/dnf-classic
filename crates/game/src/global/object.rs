@@ -15,12 +15,12 @@ use crate::{
     world::CNRDMap,
 };
 
-/// 4A5D60 按受体实际持有的物理记录取单轴坐标。
+/// 提供对象的世界坐标和对象间的距离查询。
 pub trait ObjectPosition {
-    /// 以原物理坐标舍入一次，保留世界坐标系。
+    /// 返回指定轴上的整数坐标。轴号 0、1、2 分别对应 X、Y、Z。
     fn axis_position(&self, axis: usize) -> i32;
 
-    /// A84 408580 读取双方当前平面坐标。4A6CE0 的纵深开关与取整由全局坐标算法统一处理。
+    /// A84 返回自身与目标在世界 XY 平面上的距离。`planar` 为假时修正纵深距离。
     fn getDistance(&self, target: &impl ObjectPosition, planar: bool) -> i32 {
         super::motion::GetDistance(
             [self.axis_position(0), self.axis_position(1)],
@@ -29,117 +29,117 @@ pub trait ObjectPosition {
         )
     }
 
-    /// A89 408520 对两个虚槽 +98 的有符号整数作差，再按原 32 位运算取绝对值。
+    /// A89 返回自身与目标在 X 轴上的距离，不计纵深和高度差。
     fn getXDistance(&self, target: &impl ObjectPosition) -> i32 {
         self.axis_position(0).wrapping_sub(target.axis_position(0)).wrapping_abs()
     }
 
-    /// A90 408550 只读 +9C 的纵轴，不叠加地图投影或离地高度。
+    /// A90 返回自身与目标在 Y 轴上的纵深距离，不计横向和高度差。
     fn getYDistance(&self, target: &impl ObjectPosition) -> i32 {
         self.axis_position(1).wrapping_sub(target.axis_position(1)).wrapping_abs()
     }
 }
 impl ObjectPosition for [i32; 3] {
-    /// 已经取整的对象快照只读给定轴，不再经历物理浮点转换。
+    /// 返回坐标快照中指定轴的值。
     fn axis_position(&self, axis: usize) -> i32 {
         self[axis]
     }
 }
 impl ObjectPosition for CharacterRuntime {
-    /// 角色的位置由物理控制器持有。
+    /// 返回角色在指定轴上的当前坐标。
     fn axis_position(&self, axis: usize) -> i32 {
         round_coordinate(self.physics.axes[axis].position)
     }
 }
 impl ObjectPosition for crate::action::Candidate {
-    /// 场景候选已记录当前对象的整数坐标，供目标筛选读取同一次快照。
+    /// 返回筛选目标时记录的候选对象坐标。
     fn axis_position(&self, axis: usize) -> i32 {
         self.position[axis]
     }
 }
 impl ObjectPosition for PassiveObject {
-    /// 被动对象的运动记录独立于创建者。
+    /// 返回被动对象自身在指定轴上的当前坐标。
     fn axis_position(&self, axis: usize) -> i32 {
         round_coordinate(self.motion.position[axis])
     }
 }
-/// A1018 408480 横向世界坐标。
+/// A1018 返回对象在世界中的横坐标 X。
 pub fn GetXPos(object: &impl ObjectPosition) -> i32 {
     object.axis_position(0)
 }
-/// A1019 408490 纵深世界坐标。
+/// A1019 返回对象在世界中的纵深坐标 Y，不含高度投影。
 pub fn GetYPos(object: &impl ObjectPosition) -> i32 {
     object.axis_position(1)
 }
-/// A1020 4084A0 离地高度。
+/// A1020 返回对象当前的离地高度 Z。
 pub fn GetZPos(object: &impl ObjectPosition) -> i32 {
     object.axis_position(2)
 }
-/// A1010 读取已进入的角色状态，不读取待提交的请求。
+/// A1010 返回角色已经进入的状态，不包含尚未生效的切换请求。
 pub fn GetState(action: &CommonActionState) -> CharacterState {
     action.getState()
 }
-/// A1016 当前角色朝向独立于输入方向及物理速度。
+/// A1016 返回角色当前的面朝方向。角色后退时朝向和移动方向可能相反。
 pub fn GetDirection(resources: &CharacterResources) -> MovementDirection {
     resources.facing
 }
-/// A1026 这里只查询已解析完归属的角色控制权，APC 也可能由本端控制。
+/// A1026 判断本端是否拥有该角色的控制权。由本端控制的 APC 也返回真。
 pub fn IsMyControlObject(actor: &CharacterRuntime) -> bool {
     actor.isMyControlObject()
 }
-/// A1150 已解码的转职分支，保留职业自己的成长编号。
+/// A1150 返回角色在当前职业中的转职分支编号。
 pub fn getGrowType(attributes: &CharacterAttributes) -> u8 {
     attributes.grow_type
 }
-/// A1151 读取角色技能环境的职业，未按性别合并编号。
+/// A1151 返回角色所属的职业编号，男女职业分别编号。
 pub fn getJob(owner: &PlayerSkillEnvironment) -> i32 {
     owner.job
 }
-/// A1270 玩家技能环境以 AI 修正表存在区分 APC，允许空表。
+/// A1270 判断技能的持有者是否为 APC。即使 AI 修正表为空，只要已配置该表也返回真。
 pub fn IsAiCharacter(owner: &PlayerSkillEnvironment) -> bool {
     owner.modifier.ai.is_some()
 }
-/// A1187 当前属性已经应用重量倍率。
+/// A1187 返回对象当前的有效重量，已包含重量倍率的影响。
 pub fn GetObjectWeight(attributes: &RuntimeAttributes) -> i32 {
     attributes.weight
 }
-/// A1311 施放速度与攻击速度分开读取。
+/// A1311 返回角色当前的施放速度，供计算施法时长使用。
 pub fn GetCastSpeed(attributes: &RuntimeAttributes) -> i32 {
     attributes.cast_speed
 }
-/// A1335 仅复用对象经过时间，状态起点和世界时钟另有来源。
+/// A1335 返回自角色创建以来经过的毫秒数。角色暂停期间仍计时，切换状态不会重新计时。
 pub fn GetObjectTime(actor: &CharacterRuntime) -> i32 {
     actor.elapsed_ms()
 }
-/// A1267 501350 按模板编号识别绿名。
+/// A1267 根据怪物模板编号判断该怪物是否为绿名怪物。
 pub fn IsNamed(index: impl Into<u32>) -> bool {
     crate::combat::named_monster(index)
 }
-/// A1268 422DC0 怪物和 APC 共用同一类别判断。
+/// A1268 判断指定的怪物或 APC 类型是否属于领主。
 pub const fn IsBoss(kind: u8) -> bool {
     crate::combat::is_boss(kind)
 }
-/// A1082 470BD0 只检查当前受体的类别集合。
+/// A1082 判断对象是否具有指定的类别标签。
 pub fn IsInCategory(categories: &[usize], category: usize) -> bool {
     categories.contains(&category)
 }
-/// A1282 地图借用限于当前房间，不跨房间保存。
+/// A1282 返回当前房间用于通行和碰撞判定的地图。
 pub fn GetMap(room: &Room) -> &CNRDMap {
     &room.collision
 }
-/// A1189 当前房间的地图编号，非迷宫坐标。
+/// A1189 返回当前房间使用的地图编号。
 pub fn GetMapIndex(room: &Room) -> u16 {
     room.map_index
 }
-/// A1188 保留原登记拼写。无地下城的场景返回空值。
+/// A1188 返回当前地下城的编号。没有对应地下城时返回 `None`。
 pub fn GetDuegonIndex(entry: &DungeonEntry) -> Option<u16> {
     entry.dungeon_index()
 }
-/// A1248 使用本房间实际安装的塔类标记。
+/// A1248 判断当前房间是否属于塔类地下城。
 pub fn IsTowerDungeon(room: &Room) -> bool {
     room.tower_dungeon()
 }
-/// A1223 保留所属者过滤与实例遍历顺序，由调用方决定取第几项。
+/// A1223 按场景顺序遍历模板编号和直接所有者均匹配的存活被动对象。传入 `None` 只匹配没有所有者的对象。
 pub(crate) fn GetPassiveObject(
     world: &ObjectWorld,
     index: u32,
@@ -148,16 +148,16 @@ pub(crate) fn GetPassiveObject(
     world.owned_skill_objects(index, owner)
 }
 
-/// A1148 固定物仅检查受体的 24 类标签，不按移动速度推断。
+/// A1148 判断目标是否属于固定物。暂时停止移动的目标不一定是固定物。
 pub fn IsFixture(categories: &[usize]) -> bool {
     IsInCategory(categories, 24)
 }
-/// A1051 4086E0 读取实际角色高度缓存，不取当前 Z 或攻击框高度。
+/// A1051 返回角色的身高。查询离地高度请用 `GetZPos`。
 pub fn GetObjectHeight(actor: &CharacterRuntime) -> i32 {
     actor.height
 }
 
-/// A1266 保留 60 对目标类别的实际优先级，调用方继续区分普通精英和超级精英。
+/// A1266 返回技能判定使用的怪物类别。目标同时符合多种类别时，依次优先选取地狱怪物、绿名、领主和精英。
 pub(crate) fn GetGrade(
     index: u32,
     kind: u8,
@@ -167,7 +167,7 @@ pub(crate) fn GetGrade(
     crate::combat::target_kind::TargetKind::monster(index, kind, hell, categories)
 }
 
-/// A1308 50EAE0 在已经完成阵营、视野、状态筛选和评分的候选中按原次序决定是否更换目标。
+/// A1308 为 AI 选择攻击目标。返回所选目标在候选列表中的下标，并指明是否应更新目标、目标是否发生变化。
 pub fn FindEnemyTarget(
     mode: i32,
     allowed: bool,
@@ -177,7 +177,7 @@ pub fn FindEnemyTarget(
     crate::combat::targeting::select_candidate(mode, allowed, current, candidates)
 }
 
-/// A1316 7A2940 地图和 2Eh 召唤都在装载 AIC、装备和技能前选择模式，登记位置与队伍由各来源提供。
+/// A1316 根据地图或召唤提供的位置、队伍和模式创建 APC，返回已加载装备和技能的角色实例。
 pub fn CreateAICharacter(
     archive: &dnf_pvf::Archive,
     catalog: &dnf_pvf::equipment::Catalog,
@@ -194,27 +194,27 @@ pub fn CreateAICharacter(
     )
 }
 
-/// A1171 5A4E40 比较两个已解析对象的实例地址，区分共享模板的不同实例。
+/// A1171 判断两个引用是否指向同一个对象实例。使用同一模板创建的不同对象返回假。
 pub fn isSameObject<T>(first: &T, second: &T) -> bool {
     std::ptr::eq(first, second)
 }
-/// A1326 5A30B0 和 5B6005 比较本机玩家实例，控制本地 APC 不会通过此判断。
+/// A1326 判断目标是否就是本机玩家角色。本端控制的 APC 返回假。
 pub fn IsMyCharacter(
     actor: &crate::jobs::player::PlayerCharacter,
     local: &crate::jobs::player::PlayerCharacter,
 ) -> bool {
     isSameObject(actor, local)
 }
-/// A1269 66A0C8、5C6703 只读怪物自己的地狱属性，精英与领主资格由原调用方分别判断。
+/// A1269 判断怪物自身是否具有地狱怪物标记。
 pub fn IsHellMonster(monster: &crate::dungeon::battle::Monster) -> bool {
     monster.hell_monster()
 }
 
-/// A1123 51C4D0 按本场景实例身份查找。沿用技能调用方对已标死待清理实例的过滤。
+/// A1123 按场景实例编号判断被动对象是否仍存在。已标记死亡、尚待清理的对象返回假。
 pub fn IsExistObject(world: &ObjectWorld, id: u32) -> bool {
     world.instances.iter().any(|o| o.id == id && !o.dead)
 }
-/// A1210 456960 绑定实际宿主。表压缩后按编号恢复缓存的位置，不跨帧持有实例引用。
+/// A1210 按实例编号查找粒子发射器跟随的父物件，并更新缓存的槽位。父物件不存在或已死亡时返回 `None`。
 pub fn GetMoveParent<'a>(
     world: &'a ObjectWorld,
     id: Option<u32>,
@@ -229,7 +229,7 @@ pub fn GetMoveParent<'a>(
     (!object.dead).then_some(object)
 }
 
-/// A1211 5AE2D6…5AE307 从调用者已按直接所有者、物件类型及实例筛过的集合取首个指定状态。
+/// A1211 返回候选中第一个仍存活且处于指定状态的被动对象。没有匹配项时返回 `None`。
 pub(crate) fn GetPassiveObjectByState<'a>(
     candidates: impl IntoIterator<Item = &'a PassiveObject>,
     state: u8,
@@ -238,7 +238,7 @@ pub(crate) fn GetPassiveObjectByState<'a>(
         .into_iter()
         .find(|o| !o.dead && o.getState() == Some(state))
 }
-/// A1238 51CCE0 按组合网络身份查找本次场景快照，排除尚未分配网络身份的本地对象。
+/// A1238 按完整网络对象编号查找场景中的对象。没有网络身份的本地对象不参与匹配。
 pub fn GetObjectByObjectId(
     scene: &[crate::action::Candidate],
     key: u32,
@@ -249,7 +249,7 @@ pub fn GetObjectByObjectId(
     })
 }
 
-/// A1309 8D91F4、8D924F 写入 AI 已选定的当前目标。60 的保持、重新评分及清空资格由 APC 先判定。
+/// A1309 设置 APC 当前的攻击目标，并更新其被动对象使用的目标信息。传入 `None` 清除目标。
 pub fn SetTargetObjectAICharacter(
     actor: &mut crate::dungeon::battle::Apc,
     target: Option<crate::action::Key>,
@@ -257,8 +257,8 @@ pub fn SetTargetObjectAICharacter(
     actor.install_ai_target(target);
 }
 
-/// A1244 5DE0B0、68CEC0。按活动表顺序接收通过敌我关系、受击与存活检查的候选。
-/// 124FB40 与 92AD50 以中心点检查半开矩形，高度上限可取等号，同距离保留首个。
+/// A1244 从候选中选出前方矩形范围内、高度不超过上限的最近目标。没有合适目标时返回 `None`。
+/// 调用方先筛除无效目标。矩形包含左边和上边，排除右边和下边。距离相同时选择先出现的目标。
 pub(crate) fn FindTarget<T>(
     origin: [i32; 3],
     right: bool,

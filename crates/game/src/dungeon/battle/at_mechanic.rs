@@ -3,10 +3,10 @@ use super::*;
 use crate::jobs::at_gunner::at_mechanic::Target;
 impl Battle {
     /// 66A0A0 优先查地狱、稀有、领主与人型护甲，66BA4C 同锁定数按当前 HP 排序。
-    pub(crate) fn g0_targets(&self, p: &PlayerCharacter) -> Vec<Target> {
+    pub(crate) fn g0_targets(&self, p: &crate::character::runtime::CharacterRuntime) -> Vec<Target> {
         self.monsters
             .iter()
-            .filter(|m| m.active() && !m.acknowledged && m.hp > 0 && m.enemy_of_character(p, 0))
+            .filter(|m| m.active() && !m.acknowledged && m.hp > 0 && m.enemy_of_runtime(p, 0))
             .filter_map(|m| {
                 let bounds = m
                     .attack_body()

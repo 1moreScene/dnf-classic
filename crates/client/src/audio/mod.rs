@@ -7,6 +7,7 @@ mod mechanic;
 mod bgm;
 pub(crate) use bgm::CNRDBgmPlayer;
 #[cfg(test)]
+#[path = "audio_test.rs"]
 mod tests;
 pub(crate) use device::Output;
 pub use interaction::SceneAudio;

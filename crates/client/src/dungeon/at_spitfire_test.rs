@@ -47,7 +47,7 @@ pub(super) fn setup_targets(
         .context("missing gun")?;
     gun.item = weapon;
     gun.look = weapon;
-    let mut details = meteor_test::swordman_details(assets, old.actor_id, 60)?;
+    let mut details = room_fixture_test::swordman_details(assets, old.actor_id, 60)?;
     let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, job)?;
     details.stats = CharacterStats::new(AttributeRecord::for_level(&doc, 60, 4)?.wire(100))?;
     details.skills = vec![

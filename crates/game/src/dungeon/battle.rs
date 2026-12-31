@@ -18,6 +18,7 @@ mod act_effects;
 mod act_target;
 mod thrown;
 mod body_hit;
+pub use body_hit::THROWN_BODY;
 mod act_summon;
 mod seal_stone;
 mod speech;
@@ -2953,15 +2954,8 @@ impl Monster {
             if state == State::Held && let Some(summon) = &mut self.summon {
                 summon.launch = None;
             }
-            // 7EC904、7EDD57 在 +238 内将提交的原槽改为专用状态，保留实际接受的两端。
             #[cfg(test)]
-            if let State::Attack(i)=requested && state!=requested && self.audit_attack_entries.is_some() {
-                self.audit_replaced_entries.entry(self.data.skills[i].index).or_insert_with(||(now,format!("{state:?}")));
-            }
-            #[cfg(test)]
-            if let State::Attack(i) = state && let Some(log) = &mut self.audit_attack_entries {
-                log.entry(self.data.skills[i].index).or_insert(now);
-            }
+            self.record_attack_entry(requested, state, now);
             // 7EA82B…7EA83A 进入 Eat 时两端立即退出追踪，接收端不另行选择或抽取。
             if self.info.monster_index == 50096 && self.native_ai_mode.mode == 25
                 && matches!(state, State::Attack(i) if self.data.skills[i].index == 3)
@@ -5784,7 +5778,6 @@ impl MapCatalog {
     }
 }
 
-
 impl Monster {
     /// 先推进在场物件，再处理预警、落地与延时创建。物件独立于来源怪物的当前招式。
     fn advance_projectiles(&mut self,player:&mut PlayerCharacter,party:&mut PartyFrame<'_>,map:&CNRDMap,now:i32)->Result<()> {
@@ -5862,3 +5855,6 @@ impl Monster {
         Ok(())
     }
 }
+
+#[cfg(test)]
+include!("battle_hooks_test.rs");

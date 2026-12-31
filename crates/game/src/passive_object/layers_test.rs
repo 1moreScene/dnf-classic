@@ -35,10 +35,7 @@ fn remove_by_signed_layer() -> Result<()> {
 /// 两个同名同层剪辑的时钟各自独立，重排、移除和越界都不能改用其他槽。
 #[test]
 fn custom_animation_uses_declaration_index() -> Result<()> {
-    let archive = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     let path = "passiveobject/character/swordman/animation/outragebreak/bloodexp1_none.ani";
     let ani = Animation::parse_for_playback(&archive.read(path)?)?;
     let mut clips = Vec::new();

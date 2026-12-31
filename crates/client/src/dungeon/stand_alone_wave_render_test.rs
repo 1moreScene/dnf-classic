@@ -1,7 +1,14 @@
 //! 无双波接收端的地图地面、牵引和攻击叠层。
 use super::*;
-use dnf_game::{character::equipment_effects::AuraActor, jobs::player::PlayerCharacter};
-use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, passive_network};
+use dnf_game::{
+    character::equipment_effects::AuraActor,
+    global::animation::IsEnd,
+    jobs::{player::PlayerCharacter, swordman::state::SwordmanState},
+};
+use dnf_protocol::peer::{
+    APC_NETWORK, DestroyObjectPacket, ObjectDirection, ObjectMessage, StationaryObjectPacket,
+    passive_network,
+};
 
 /// 在副本真实地形、敌人和附层上收状态。比较地面排序、两边裁剪、收招及局部重绘。
 #[test]
@@ -11,24 +18,26 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
     for right in [true, false] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let [mx, y, _] = room.combat.battle.monsters[0].position();
         let x = if right { mx - 100 } else { mx + 100 };
         active.player =
             PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 4)?;
         let p = &mut active.player;
         p.install_skills(&assets.pvf, &[[62, 1]])?;
-        p.runtime.network_identity = Some([0x111, 22]);
+        let owner = [APC_NETWORK, 22];
+        let seat = 1;
+        let wave_id = [passive_network(seat), 7];
+        p.runtime.network_identity = Some(owner);
         p.runtime.resources.facing = if right {
             MovementDirection::Right
         } else {
             MovementDirection::Left
         };
         p.runtime.controlling = false;
-        p.objects
-            .install_scene([0x111, 22], true, Default::default());
+        p.objects.install_scene(owner, true, Default::default());
         room.view = ActorView::prepare(&mut assets, p, room.view.character.clone())?;
-        let mut retained = Canvas::mobile()?;
+        let mut retained = Canvas::desktop()?;
         room.world.follow_world([x, y]);
         let mut saw_eye = false;
         let mut saw_wave = false;
@@ -37,7 +46,7 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
             if matches!(now, 0 | 1100 | 2140) {
                 p.receive_state(&StateRequest {
                     state: if now < 2140 {
-                        CharacterState::JobSpecific(34)
+                        CharacterState::for_job(SwordmanState::StandAloneWave)
                     } else {
                         CharacterState::Standing
                     },
@@ -53,7 +62,7 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
             if now == 1460 {
                 let packet = StationaryObjectPacket {
                     owner: p.runtime.network_identity,
-                    identity: [passive_network(1), 7],
+                    identity: wave_id,
                     index: 20027,
                     parameter: 160,
                     direction: ObjectDirection::from(right),
@@ -61,11 +70,34 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
                     data: 100u16.to_le_bytes(),
                 }
                 .message();
-                assert!(p.receive_mastery_object(&packet.body, 1, now)?);
+                assert!(p.receive_mastery_object(&packet.body, seat, now)?);
+            }
+            if now == 2360 {
+                // 4A5DD0 只允许控制席申请注销。刻意迟送 17h，确认收招和 ANI 结束不会抢先回收。
+                let wave = p
+                    .objects
+                    .instances
+                    .iter()
+                    .find(|o| o.network_identity() == Some(wave_id))
+                    .context("无双波在收到注销前丢失")?;
+                assert!(!wave.dead && wave.animation.as_ref().is_some_and(IsEnd));
+                assert!(wave.attack_boxes().is_empty());
+                let map = room.world.collision_map();
+                for (sender, id, expected) in [
+                    (0, wave_id, false),
+                    (seat, [wave_id[0], wave_id[1] + 1], false),
+                    (seat, wave_id, true),
+                    (seat, wave_id, false),
+                ] {
+                    let packet = DestroyObjectPacket(id).message();
+                    let msg = ObjectMessage::decode(&packet, [0; 2], owner, |_| None)?
+                        .context("无双波注销包未解码")?;
+                    assert_eq!(p.receive_object(msg, sender, map, &mut None)?, expected);
+                }
             }
             if p.charging_stand_alone() {
                 let mut actors = vec![AuraActor {
-                    identity: [0x111, 22],
+                    identity: owner,
                     team: 0,
                     position: p.runtime.position(),
                     excluded: false,
@@ -126,6 +158,9 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
             }
             if now == 2360 {
                 assert!(p.objects.instances.is_empty());
+                let mut outbound = Vec::new();
+                p.objects.publish_removals(&mut outbound)?;
+                assert!(outbound.is_empty());
             }
             room.world.follow_world([
                 x + if (340..1000).contains(&now) {
@@ -150,7 +185,7 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
                 let rate = clock.image_rate.context("missing floor scale")?;
                 assert!(rate[0] > 1. && (rate[1] - rate[0] * 0.86).abs() < 1e-5);
             }
-            let mut full = Canvas::mobile()?;
+            let mut full = Canvas::desktop()?;
             scene.render(&mut assets, &mut font, &mut full)?;
             retained.begin_frame();
             scene.render_frame(&mut assets, &mut font, &mut retained)?;
@@ -159,7 +194,7 @@ fn swordman_render_stand_alone_wave() -> Result<()> {
             if now == 200 {
                 let slot = floor.unwrap();
                 active.player.effects.animations[slot].attached = false;
-                let mut hidden = Canvas::mobile()?;
+                let mut hidden = Canvas::desktop()?;
                 room.scene(&mut assets, &mut font, &active)?.render(
                     &mut assets,
                     &mut font,

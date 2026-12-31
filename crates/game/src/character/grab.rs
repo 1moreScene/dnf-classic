@@ -156,7 +156,26 @@ pub(crate) struct GrabPose {
     pub clear_status: Option<super::active_status::ActiveStatus>,
 }
 
+/// 抓取的受体只提供既有命中实例和该角色自己的状态通知。控制席与确认顺序由公共抓取入口决定。
+pub trait GrabTarget: crate::combat::character_hit::HitCharacter {
+    /// 受体已登记的冲击只允许已确认的抓取者取走一次。
+    fn take_held_impact(&mut self) -> Option<i32>;
+
+
+    /// 4FD040 仅提交当前受体已经胜出的状态，不额外消费技能与 MP 通知。
+    fn apply_state_notification(
+        &mut self,
+        out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
+    ) -> Result<()>;
+}
+
 impl Grab {
+    /// 05 抓取确认向量按 GetObjectId 的原高低半字还原。独立的两列仍各自检查 u16 范围。
+    pub(crate) fn target_identity(key:i32)->[u16;2] {
+        [(key as u32 >> 16) as u16, key as u16]
+    }
+
+
     /// 6EFAD7…6EFAF7 使用倒地末帧的原始纹理宽度。AD61F0 的边距已包含实例缩放。
     pub(crate) fn mount_offset([width,left]:[i32;2])->i32 {
         (width / 4 + 40).max(80) - left
@@ -175,7 +194,7 @@ impl Grab {
     /// 5C5110、78ABA1、763AF0 持续检查已确认目标。仅首次记录原点，起身后仍可申请状态九。
     pub fn maintain(
         held: &mut Option<Self>,
-        target: &mut crate::jobs::player::PlayerCharacter,
+        target: &mut (impl GrabTarget + ?Sized),
         id: u32,
         out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
     ) -> Result<()> {
@@ -185,12 +204,12 @@ impl Grab {
     /// 5D8151、5D8160 为煌龙偃月各追加一个零，5C5151 等普通抓取则传空参数。
     pub(crate) fn maintain_with(
         held: &mut Option<Self>,
-        target: &mut crate::jobs::player::PlayerCharacter,
+        target: &mut (impl GrabTarget + ?Sized),
         id: u32,
         arguments: &[i32],
         out: Option<&mut Vec<dnf_protocol::nudp::PeerMessage>>,
     ) -> Result<()> {
-        let r = &mut target.runtime;
+        let r = target.runtime_mut();
         if r.hp.dead || GetState(&r.action) == CharacterState::Dead {
             return Ok(());
         }

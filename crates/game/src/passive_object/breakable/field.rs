@@ -715,4 +715,5 @@ impl FieldContact {
 }
 
 #[cfg(test)]
+#[path = "field/field_test.rs"]
 mod tests;

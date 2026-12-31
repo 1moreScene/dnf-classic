@@ -28,10 +28,10 @@ impl PotionDefinition {
         names: &[String],
     ) -> Result<Arc<Self>> {
         let (count, indices): (_, &[u32]) = match id {
-            23041 => (5, &[23042]),
-            23042 => (2, &[]),
-            23044 => (9, &[]),
-            23046 => (1, &[23044, 23045]),
+            23041 => (5, &[ObjectWorld::ACID_CLOUD_THUNDER]),
+            ObjectWorld::ACID_CLOUD_THUNDER => (2, &[]),
+            ObjectWorld::LAVA_POTION => (9, &[]),
+            23046 => (1, &[ObjectWorld::LAVA_POTION, ObjectWorld::LAVA_POTION_EXPLOSION]),
             _ => unreachable!(),
         };
         ensure!(names.len() == count, "invalid potion motion list");
@@ -174,8 +174,8 @@ impl PassiveObject {
                 d.phase(self, None, &[(3, 1)], 1., now)?;
                 self.class_sound("ACIDCLOUD_CREATE");
             }
-            23042 => d.phase(self, None, &[(0, 1), (1, -1)], 1., now)?,
-            23044 => d.phase(self, None, &[(0, 1)], 1., now)?,
+            ObjectWorld::ACID_CLOUD_THUNDER => d.phase(self, None, &[(0, 1), (1, -1)], 1., now)?,
+            ObjectWorld::LAVA_POTION => d.phase(self, None, &[(0, 1)], 1., now)?,
             _ => {}
         }
         Ok(())
@@ -195,7 +195,7 @@ impl PassiveObject {
                     received: 0,
                 }
             }
-            23042 => {
+            ObjectWorld::ACID_CLOUD_THUNDER => {
                 self.attack.as_mut().context("missing thunder ATK")?.damage = f32::from(r.u16()?);
                 Potion::Thunder
             }
@@ -231,7 +231,7 @@ impl PassiveObject {
                     flash: None,
                 }
             }
-            23044 => {
+            ObjectWorld::LAVA_POTION => {
                 let duration = i32::from(r.u16()?);
                 let timer = IntervalTimer::new(r.u16()?.into(), -1, true, false);
                 let attack = self.attack.as_mut().context("missing lava ATK")?;
@@ -402,7 +402,7 @@ impl PassiveObject {
             [
                 x.wrapping_add(if self.motion.right { 160 } else { -160 }),
                 y.wrapping_add(15),
-                z.wrapping_add(if definition.index == 23045 { 30 } else { 0 }),
+                z.wrapping_add(if definition.index == ObjectWorld::LAVA_POTION_EXPLOSION { 30 } else { 0 }),
             ]
         });
         Creation {
@@ -605,6 +605,10 @@ impl PassiveObject {
 }
 
 impl ObjectWorld {
+    pub(crate) const ACID_CLOUD_THUNDER: u32 = 23042;
+    pub(crate) const LAVA_POTION: u32 = 23044;
+    pub(crate) const LAVA_POTION_EXPLOSION: u32 = 23045;
+
     /// 先核对控制席和存活父实例，再以该实例已收的档位及当前技能值校验子 15。失败档的两份爆炸分别核销。
     pub(crate) fn receive_potion_child<const N: usize>(
         &mut self,

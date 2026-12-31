@@ -1,4 +1,7 @@
 //! 610710 按 OBJ 编号选择已装载的工厂。运动和身份来自创建消息，伤害配置由对象所属的工厂解释。
+mod publication;
+mod receive;
+pub(super) mod state;
 use super::{ObjectEmitter, ObjectWorld, PassiveObject, Projectile};
 use crate::{
     character::runtime::CharacterRuntime, particle::Spawn, physics::round_coordinate,

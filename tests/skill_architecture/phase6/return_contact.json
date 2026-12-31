@@ -1,0 +1,11 @@
+{
+  "return_contact": {
+    "roles": [
+      {"job": 5, "growth": 1, "skills": [[51, 1], [20, 1], [72, 5], [9, 3]], "press": [[400, 440]]},
+      {"job": 3, "growth": 1, "skills": [[17, 1]], "press": []}
+    ],
+    "duration": 10400,
+    "followups": 2,
+    "approach": {"start": 240, "distance": 65, "followup": [[0, 1560]]}
+  }
+}

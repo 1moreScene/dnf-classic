@@ -55,7 +55,6 @@ impl FlashScreen {
         }
     }
 
-
     /// AEFFB3 的七整数按同一顺序交给屏幕层，来源与受体不另造动画或计时参数。
     pub(crate) fn from_act(origin: [i32; 3], start: i32, [rise, hold, fall, alpha, r, g, b]: [i32; 7]) -> Self {
         Self { origin, start, spans: [rise, hold, fall], rgba: [r as u8, g as u8, b as u8, alpha as u8],
@@ -505,5 +504,5 @@ impl CNDrawTail {
 }
 
 #[cfg(test)]
-#[path="action_effects/tail_tests.rs"]
+#[path="action_effects/tail_test.rs"]
 mod tail_tests;

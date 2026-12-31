@@ -14,7 +14,7 @@ fn setup(
     slot: i32,
     right: bool,
 ) -> Result<(DungeonScene, ActiveCharacter, [i32; 2])> {
-    let (mut scene, mut active) = meteor_test::setup_monsters(assets, 0, 1, (11, 33))?;
+    let (mut scene, mut active) = room_fixture_test::setup_monsters(assets, 0, 1, (11, 33))?;
     assets.mount("dungeon-event-resources.json")?;
     let maps = MapCatalog::load(&assets.pvf)?;
     let source = &maps.maps[&7106];

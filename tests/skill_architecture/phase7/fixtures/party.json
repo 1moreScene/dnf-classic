@@ -1,0 +1,14 @@
+{
+  "shield_follow": [
+    {"job":3,"growth":0,"skills":[[37,1]],"press":[[400,440]]},
+    {"job":3,"growth":2,"skills":[[30,1],[48,1]],"press":[[1000,1040]]}
+  ],
+  "corona_baekho": [
+    {"job":2,"growth":3,"skills":[[79,7],[80,5],[81,1]],"press":[[400,440]]},
+    {"job":4,"growth":3,"skills":[[70,1]],"press":[[1000,1040]]}
+  ],
+  "wall_aura": [
+    {"job":3,"growth":1,"skills":[[56,1]],"press":[[400,440]]},
+    {"job":4,"growth":17,"skills":[[1,5],[86,1]],"press":[[1000,1040]]}
+  ]
+}

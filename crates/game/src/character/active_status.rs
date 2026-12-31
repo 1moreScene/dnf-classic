@@ -6,6 +6,7 @@ mod damage;
 mod effects;
 pub use effects::StatusLayer;
 #[cfg(test)]
+#[path = "active_status/active_status_test.rs"]
 mod tests;
 pub use damage::StatusAttack;
 mod update;

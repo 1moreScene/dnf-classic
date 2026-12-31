@@ -339,18 +339,8 @@ impl Battle {
     }
 }
 #[cfg(test)]
-mod tests {
-    use super::*;
-    /// 正时长跨越时钟回绕，非正时长保留至下一次改写。
-    #[test]
-    fn mob_command_time() {
-        let now = i32::MAX - 2;
-        let o = Order::new(3, 5, Some([0x111, 7]), now);
-        assert!(!o.expired(now.wrapping_add(4)));
-        assert!(o.expired(now.wrapping_add(5)));
-        assert!(!Order::new(3, 0, None, 0).expired(5000));
-    }
-}
+#[path = "commands_test.rs"]
+mod tests;
 
 impl Battle {
     /// 被动对象与其 33h 回放共用受体判定，攻击请求仍由目标控制者切换动作并发布 05h。

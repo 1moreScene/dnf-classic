@@ -18,4 +18,5 @@ pub mod math;
 pub mod particle;
 pub mod stage;
 #[cfg(test)]
+#[path = "global_test.rs"]
 mod tests;

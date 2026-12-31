@@ -7,7 +7,7 @@ fn noirpera_fighter_ai_natural_actions()->Result<()> {
     use dnf_protocol::peer::{USE_SKILL,UseSkillPacket};
     use crate::character::state::CharacterState;
     let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pvf=Archive::open(root.join("dnf-client/Script.pvf"),&dnf_pvf::KeyMaterial::default())?;
+    let pvf=crate::test_archive()?;
     let maps=MapCatalog::load(&pvf)?;let map=&maps.maps[&7106];
     let collision=CNRDMap::load(&pvf,&map.path,&map.map)?;
     let catalog=Catalog::load_runtime(&pvf)?;let rules=EquipmentRules::load(&pvf)?;
@@ -66,8 +66,7 @@ fn noirpera_fighter_ai_natural_actions()->Result<()> {
 #[test]
 fn noirpera_fighter_super_armor_actual_room()->Result<()> {
     use crate::character::{StateRequest,state::CharacterState};
-    let root=std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pvf=Archive::open(root.join("dnf-client/Script.pvf"),&dnf_pvf::KeyMaterial::default())?;
+    let pvf=crate::test_archive()?;
     let catalog=Catalog::load_runtime(&pvf)?;let rules=EquipmentRules::load(&pvf)?;
     let values=dnf_pvf::monster::ai::OperatingValues::load(&pvf)?;
     let path="aicharacter/_weresist/fighter/patlabor/body.aic";

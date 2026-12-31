@@ -56,6 +56,12 @@ impl DamageRuntime {
 }
 
 impl PlayerCharacter {
+    /// 只在职业已装载冲击动作时向受体查询击退恢复资料。
+    pub(crate) fn has_crusader_attack(&self) -> bool {
+        self.priest_actions.crusader_attacks.is_some()
+    }
+
+
     /// 75EC7E 的检查顺序对应 TargetKind。普通目标无静态列修正。
     pub(crate) fn crusader_impact(
         &mut self,
@@ -66,7 +72,7 @@ impl PlayerCharacter {
         grounded_recovery: Option<i32>,
         target: &mut DamageRuntime,
     ) -> Result<()> {
-        let Some(a) = &mut self.crusader_attacks else {
+        let Some(a) = &mut self.priest_actions.crusader_attacks else {
             return Ok(());
         };
         let r = &mut self.runtime;
@@ -175,7 +181,7 @@ impl PlayerCharacter {
                     self.objects.contact_messages.push(
                         SkillEffectPacket {
                             identity: owner,
-                            skill: 74,
+                            skill: PlayerCharacter::CONTRITION_EFFECT,
                             data: bytes,
                         }
                         .message(),
@@ -201,14 +207,14 @@ impl PlayerCharacter {
     /// 76127E 从同一次已命中受体读取四字节身份和时长。收到通知的副本不再抽样或重送。
     pub fn receive_contrition(&mut self, p: SkillEffectPacket<8>) -> bool {
         if IsMyControlObject(&self.runtime)
-            || p.skill != 74
+            || p.skill != PlayerCharacter::CONTRITION_EFFECT
             || self.runtime.network_identity != Some(p.identity)
         {
             return false;
         }
         let [a, b, c, d, ..] = p.data;
         let id = [u16::from_le_bytes([a, b]), u16::from_le_bytes([c, d])];
-        self.crusader_attacks
+        self.priest_actions.crusader_attacks
             .as_mut()
             .and_then(|s| s.contacts.get(&id))
             .is_some_and(|v| {

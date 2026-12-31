@@ -51,6 +51,38 @@ pub(crate) struct SuperArmorAppendages {
 }
 
 impl SuperArmorAppendages {
+    /// 由调用端给出当前帧时钟，统一交付原附加与解除事件，不推进效果期限。
+    pub(crate) fn flush(
+        r: &mut crate::character::runtime::CharacterRuntime,
+        effects: &mut crate::jobs::player::PlayerEffects,
+        particles: &mut ParticleScene,
+        now: i32,
+    ) -> Result<()> {
+        let armor = &mut r.common_skills.super_armor;
+        let attached = std::mem::take(&mut armor.attached);
+        let removed = std::mem::take(&mut armor.removed);
+        if removed != 0 {
+            armor.enabled = false;
+            r.resources.motions.set_equipment_super_armor(false, now)?;
+            effects.body.clear_armor_hit();
+            if particles.quality != 2 && !r.hp.dead && !r.native_2c7e {
+                let source = armor
+                    .particle
+                    .as_ref()
+                    .context("CNSuperArmor particle not loaded")?
+                    .clone();
+                let position = r.position();
+                let parent = r.resources.statuses.particle_parent(position);
+                for _ in 0..removed {
+                    emit_break(particles, &source, parent, r.height, now)?;
+                }
+            }
+        }
+        for _ in 0..attached {
+            r.resources.play("SUPERARMOR");
+        }
+        Ok(())
+    }
     /// 5BBBA0 固定读取的 GraphicSource 只解析一次，各解除发射器分别持有运行状态。
     pub(crate) fn load(&mut self, archive: &Archive) -> Result<()> {
         self.particle = Some(crate::global::particle::CreateParticleCreater(archive, BREAK_PARTICLE)?);
@@ -246,31 +278,7 @@ impl PlayerCharacter {
 
     /// 场景的装备投影可早于角色更新时间，发射与动画回拨统一使用调用者的同一帧时钟。
     fn flush_super_armor_at(&mut self, now: i32) -> Result<()> {
-        let r = &mut self.runtime;
-        let armor = &mut r.common_skills.super_armor;
-        let attached = std::mem::take(&mut armor.attached);
-        let removed = std::mem::take(&mut armor.removed);
-        if removed != 0 {
-            armor.enabled = false;
-            r.resources.motions.set_equipment_super_armor(false, now)?;
-            self.effects.body.clear_armor_hit();
-            if self.particles.quality != 2 && !r.hp.dead && !r.native_2c7e {
-                let source = armor
-                    .particle
-                    .as_ref()
-                    .context("CNSuperArmor particle not loaded")?
-                    .clone();
-                let position = r.position();
-                let parent = r.resources.statuses.particle_parent(position);
-                for _ in 0..removed {
-                    emit_break(&mut self.particles, &source, parent, r.height, now)?;
-                }
-            }
-        }
-        for _ in 0..attached {
-            r.resources.play("SUPERARMOR");
-        }
-        Ok(())
+        SuperArmorAppendages::flush(&mut self.runtime, &mut self.effects, &mut self.particles, now)
     }
 
     /// 4CBD70 驱动完整附加列表，HP 死亡不会代替原 +40 空回调删除 CNSuperArmor。
@@ -296,4 +304,5 @@ impl PlayerCharacter {
 }
 
 #[cfg(test)]
+#[path = "super_armor/super_armor_test.rs"]
 mod tests;

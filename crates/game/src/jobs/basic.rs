@@ -118,11 +118,14 @@ pub(super) fn set_skill_damage(
     Ok(())
 }
 
+/// 保持先做 32 位回绕乘法再有符号整除。职业在这一步之后追加倍率或累加固定值。
+pub(super) fn normalized_power(percent: i32, fixed: i32) -> Option<i32> {
+    fixed.wrapping_mul(100).checked_div(percent)
+}
+
 /// 77864D…778673 主动攻击与 15h 的定点对象共用整数换算，写入攻击实例时才转单精度。
 pub(super) fn skill_damage_parts(percent: i32, fixed: i32) -> Result<(i32, i32)> {
-    let damage = fixed
-        .wrapping_mul(100)
-        .checked_div(percent)
+    let damage = normalized_power(percent, fixed)
         .context("invalid skill damage percentage")?;
     Ok((percent.wrapping_sub(100), damage))
 }
@@ -279,6 +282,8 @@ pub struct Launch {
     pub passive: i32,
     pub arguments: &'static [i32],
     pub motion: usize,
+    /// 主动作之后按职业表顺序预载的其他 CHR 动作，右端不含。
+    pub preload: std::ops::Range<usize>,
     pub attack: usize,
     pub effects: &'static [&'static str],
 }
@@ -307,10 +312,9 @@ impl BasicJob {
     /// 普攻状态通知和连段允许帧共用同一职业资料，静态职业直接使用构造表。
     pub fn normal_attack(self, r: &CharacterRuntime, index: i32, modifier: &crate::skill::SkillModifierChain) -> ActionTable {
         match self {
-            Self::Priest if !r.resources.motions.isCarryWeapon() => priest::monk::basic_attack::table(r, modifier, index),
-            Self::Priest if priest::exorcist_mastery::force_active(r) => priest::exorcist_mastery::force_table(),
+            Self::Priest => priest::normal_attack(r, index, modifier),
             Self::Mage => mage::normal_attack(r, index),
-            Self::Fighter => fighter::nen_aura::normal_attack(r),
+            Self::Fighter => fighter::normal_attack(r),
             _ => self.table(),
         }
     }
@@ -337,63 +341,19 @@ impl BasicJob {
         basic_attack: bool,
     ) -> Result<bool> {
         match self {
-            Self::Gunner | Self::AtGunner => {
-                return gunner::process_ground(self, control, input, queue, basic_attack);
-            }
-            Self::Fighter => return fighter::Fighter::process_ground(control, input, queue),
-            Self::Mage | Self::Priest => {}
+            Self::Gunner | Self::AtGunner => gunner::process_ground(self, control, input, queue, basic_attack),
+            Self::Fighter => fighter::Fighter::process_ground(control, input, queue),
+            Self::Mage => mage::process_ground(control, input, queue),
+            Self::Priest => priest::process_ground(control, input, queue),
         }
-        // 736DB8 的龙牙命中开放天击，未命中时由技能的允许位阻止消费。
-        let thrust = self == Self::Mage && control.controlling && control.pause_kind != PauseKind::Full
-            && control.state.job::<mage::MageState>()==Some(mage::MageState::Thrust);
-        if ground_skill_allowed(control) || thrust {
-            let z = self.launch();
-            if request_skill(input, queue, z.skill, z.state, z.arguments)? {
-                return Ok(true);
-            }
-            if self == Self::Priest {
-                return request_skill(input, queue, priest::SMASHER, priest::smasher::state(), &[0]);
-            }
-            let id = mage::MAGIC_MISSILE;
-            if input.match_skill(id)?.is_some()
-                && input.use_skill(
-                    id,
-                    SkillUseOptions {
-                        show_alerts: true,
-                        consume_mp: true,
-                        consume_items: true,
-                    },
-                )?
-            {
-                let args = crate::character::casting::Casting::arguments(
-                    id,
-                    input.casting_time(id)?,
-                    input.static_skill_data(id, 0)?,
-                    0,
-                );
-                return Ok(AddSetStatePacketActiveObject(
-                    queue,
-                    CharacterState::Casting,
-                    args.to_vec(),
-                    1,
-                    true,
-                ));
-            }
-        }
-        Ok(false)
     }
     /// 装载职业声明引用的 ANI 和 ATK，保留原 etc 下标。
     pub fn load(self, runtime: &mut CharacterRuntime, archive: &Archive) -> Result<u32> {
         let z = self.launch();
         let res = &mut runtime.resources;
         res.motions.load_extra(archive, z.motion, res.now_ms)?;
-        if self == Self::Mage {
-            res.motions.load_extra(archive, 0, res.now_ms)?;
-        }
-        if self.gunner() {
-            for index in 0..=8 {
-                res.motions.load_extra(archive, index, res.now_ms)?;
-            }
+        for index in z.preload {
+            res.motions.load_extra(archive, index, res.now_ms)?;
         }
         res.load_attack(
             archive,
@@ -401,44 +361,51 @@ impl BasicJob {
         )?
         .context("job attack missing")
     }
-    /// 原各入口对当前攻击资料副本写入等级列，动作状态保留职业值。
+    /// 沿用职业原状态号，只有职业动作能决定起手、附层以及是否保留下一帧工作。
     pub(super) fn enter(
         self,
         r: &mut CharacterRuntime,
         request: ActionEntryRequest,
         attack: u32,
         modifier: &mut crate::skill::SkillModifierChain,
+        effects: &mut super::player::PlayerEffects,
     ) -> Result<LaunchPhase> {
-        let z = self.launch();
+        match self {
+            Self::Fighter => fighter::onSetState_LiftUpper(r, request, attack, modifier, effects),
+            Self::Gunner | Self::AtGunner => {
+                gunner::onSetState_AerialKnee(self, r, request, attack, modifier, effects)
+            }
+            Self::Mage => mage::onSetState_UpperSwing(r, request, attack, modifier, effects),
+            Self::Priest => priest::onSetState_AntiairUpper(r, request, attack, modifier),
+        }
+    }
+}
+impl Launch {
+    /// 原 6F02CB、70DA8A 等入口共用的安装顺序。职业直接在本次 ATK 上解释等级列。
+    pub(super) fn begin(
+        self,
+        r: &mut CharacterRuntime,
+        request: &ActionEntryRequest,
+        attack: u32,
+        modifier: &mut crate::skill::SkillModifierChain,
+        source: crate::character::movement_control::RateSource,
+        columns: impl FnOnce(&mut LaunchValues<'_>, &mut crate::attack::AttackInfo) -> (i32, i32, i32, f32),
+    ) -> Result<()> {
         ensure!(
-            request.state == z.state && request.arguments == z.arguments,
+            request.state == self.state && request.arguments == self.arguments,
             "invalid job state or arguments"
         );
-        begin_motion(r, z.motion, attack)?;
-        let skill = GetSkill(&r.skills, z.skill).context("job skill missing")?;
-        let mut value = LaunchValues { skill, modifier };
+        begin_motion(r, self.motion, attack)?;
+        let skill = GetSkill(&r.skills, self.skill).context("job skill missing")?;
         let res = &mut r.resources;
         let info = &mut res.motions.attack;
-        let (percent, fixed, lift, rate) = match self {
-            Self::Fighter => fighter::parameters(&mut value),
-            Self::Gunner | Self::AtGunner => gunner::parameters(&mut value),
-            Self::Mage => mage::parameters(&mut value, info),
-            Self::Priest => priest::parameters(&mut value),
-        };
+        let (percent, fixed, lift, rate) = columns(&mut LaunchValues { skill, modifier }, info);
         set_skill_damage(info, percent, fixed)?;
         SetCurrentAttacknUpForce(info, lift);
         CommonActionState::zero_axes(&mut r.movement, &mut r.physics)?;
-        let source = if self.gunner() { 3 } else { 2 };
-        r.movement
-            .SetStaticSpeedInfo([source; 2], [1000; 2], [rate; 2], &mut r.physics, res)?;
-        let phase = match self {
-            Self::Fighter => fighter::start(r)?,
-            Self::Gunner | Self::AtGunner => gunner::start(r, self == Self::AtGunner)?,
-            Self::Mage => mage::start(r)?,
-            Self::Priest => priest::start(r)?,
-        };
-        finish_motion(r, request)?;
-        Ok(phase)
+        r.movement.SetStaticSpeedInfo(
+            [source as i32; 2], [1000; 2], [rate; 2], &mut r.physics, res,
+        )
     }
 }
 impl BasicJob {
@@ -447,10 +414,7 @@ impl BasicJob {
         match self {
             Self::Fighter => r.refresh_availability(&fighter::CNFighter),
             Self::Gunner => r.refresh_availability(&gunner::CNGunner),
-            Self::Mage => {
-                r.refresh_availability(&mage::CNMage)?;
-                mage::battle_mage::teana::refresh_skills(r)
-            }
+            Self::Mage => mage::refresh_availability(r),
             Self::Priest => r.refresh_availability(&priest::CNPriest),
             Self::AtGunner => r.refresh_availability(&at_gunner::CNAtGunner),
         }
@@ -462,12 +426,22 @@ impl BasicJob {
 pub(super) enum LaunchPhase {
     #[default]
     Complete,
-    LiftUpper,
-    AerialKnee,
-    UpperSwing(MovementDirection),
-    AntiairUpper,
+    Fighter(fighter::LiftUpper),
+    Gunner(gunner::AerialKnee),
+    Mage(mage::UpperSwing),
+    Priest(priest::AntiairUpper),
 }
 impl LaunchPhase {
+    /// 状态重入也丢弃待处理阶段，只摘当前动作的非持久层。
+    pub(super) fn leave(
+        &mut self, job: BasicJob, r: &CharacterRuntime, effects: &mut super::player::PlayerEffects,
+    ) {
+        *self = Self::Complete;
+        if GetState(&r.action) == job.launch().state {
+            effects.clear_layers_from(0);
+        }
+    }
+
     /// 公共角色完成时钟更新后，职业按状态时间或实际主体帧推进一次。
     pub fn update(
         &mut self,
@@ -478,22 +452,16 @@ impl LaunchPhase {
         let Some(body) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
-        let elapsed = r.resources.GetStateTimer();
-        match *self {
-            Self::LiftUpper if fighter::swing(r, elapsed)? => {}
-            Self::AerialKnee if gunner::kick(r, GetCurrentFrameIndex(&body))? => {}
-            Self::UpperSwing(vertical) if mage::swing(r, vertical, GetCurrentFrameIndex(&body))? => {}
-            Self::AntiairUpper => {
-                let crate::character::weapon::WeaponSubType::Priest(kind) = weapon else {
-                    anyhow::bail!("invalid antiair upper weapon");
-                };
-                if !priest::swing(r, effects, kind, GetCurrentFrameIndex(&body))? {
-                    return Ok(());
-                }
-            }
-            _ => return Ok(()),
+        let done = match self {
+            Self::Complete => return Ok(()),
+            Self::Fighter(action) => action.onProc_LiftUpper(r)?,
+            Self::Gunner(action) => action.onProc_AerialKnee(r, GetCurrentFrameIndex(&body))?,
+            Self::Mage(action) => action.onProc_UpperSwing(r, GetCurrentFrameIndex(&body))?,
+            Self::Priest(action) => action.onProc_AntiairUpper(r, effects, weapon, GetCurrentFrameIndex(&body))?,
+        };
+        if done {
+            *self = Self::Complete;
         }
-        *self = Self::Complete;
         Ok(())
     }
 }

@@ -8,7 +8,7 @@ fn ador_scene(assets:&mut Assets,right:bool)->Result<(DungeonScene,ActiveCharact
     use dnf_game::{ai_character::Scripts,dungeon::battle::Apc};
     use dnf_protocol::{dungeon::MapMonster,party::Party,peer::{MotionPacket,ObjectMessage}};
     use std::sync::Arc;
-    let (mut scene,mut active)=meteor_test::setup(assets,0)?;
+    let (mut scene,mut active)=room_fixture_test::setup(assets,0)?;
     assets.mount("dungeon-event-resources.json")?;assets.mount("dungeon-noirpera-apc-resources.json")?;
     scene.combat.battle.monsters.clear();
     let point=scene.world.ground_position([300,360]);let pvf=&assets.pvf;
@@ -110,7 +110,7 @@ fn noirpera_native_objects_scene() -> Result<()> {
     let mut results = Vec::new();
     for index in [30351, 30069] {
         for right in [false, true] {
-            let (room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let (room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
             assets.mount("dungeon-event-resources.json")?;
             let mut font = Font::new(assets.font()?)?;
             let [x, y] = room.world.ground_position([300, 340]);

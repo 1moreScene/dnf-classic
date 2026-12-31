@@ -18,7 +18,7 @@ use dnf_pvf::ui::{TextStyle, parameters::SpriteRef};
 use serde::Serialize;
 
 #[cfg(test)]
-#[path = "at_launcher_overheat.rs"]
+#[path = "at_launcher_overheat_test.rs"]
 mod at_launcher_overheat;
 #[cfg(test)]
 #[path = "battle_mage_slot_test.rs"]
@@ -117,7 +117,7 @@ pub(crate) struct SkillIcon {
     remaining_ms: i32,
 }
 
-/// A1259 561AB0 绘制图标、等级和指令封印，冷却遮罩在等级之后，键帽之前。
+/// A1259 在快捷栏指定位置绘制技能图标、等级、封印标记和冷却遮罩。
 #[allow(non_snake_case)]
 pub(crate) fn DrawSkillIcon(
     skill: &SkillIcon,
@@ -632,7 +632,7 @@ pub(crate) fn draw_slot_highlight(
     Ok(())
 }
 
-/// A1252 A42F50 只让桌面扩展行占用快捷栏上沿，触控布局独立计算。
+/// A1252 根据桌面扩展技能栏的显示状态更新快捷栏上边界，供其他图标定位和界面缩放使用。
 #[allow(non_snake_case)]
 pub(crate) fn SetExSkillSlotVisible(scene: &mut Scene, extended: bool) {
     scene.hud_layout.skill_edge = (extended && !scene.touch_controls).then_some([
@@ -642,7 +642,7 @@ pub(crate) fn SetExSkillSlotVisible(scene: &mut Scene, extended: bool) {
     ]);
 }
 
-/// A1253 A4BD90 将框、键帽和命中原点放在同一槽位，触控版额外保留外框。
+/// A1253 在指定列创建技能快捷槽的按键控件，返回控件编号和绑定的键号。
 #[allow(non_snake_case)]
 pub(crate) fn SetSkillSlotPos(
     scene: &mut Scene, assets: &mut Assets, slot: u8, column: usize,
@@ -662,7 +662,7 @@ pub(crate) fn SetSkillSlotPos(
     scene.shortcut_key(assets, &format!("hud:skill:{slot}"), 20 + column, position)
 }
 
-/// A1254 在新场景构建时只为可见槽登记控件。隐藏扩展行不会删除角色已学技能。
+/// A1254 构建快捷栏时为可见的技能槽创建并登记控件。隐藏槽位时跳过创建，保留角色的技能。
 #[allow(non_snake_case)]
 pub(crate) fn SetSkillSlotVisible(
     scene: &mut Scene, assets: &mut Assets, slot: u8, column: usize, visible: bool,
@@ -685,7 +685,7 @@ pub(crate) fn SetSkillSlotVisible(
     Ok(())
 }
 
-/// A1255 只选择快捷栏的可用或禁用帧，输入资格由角色的 shortcut_status 决定。
+/// A1255 切换快捷栏技能图标的可用或禁用外观，不改变角色实际使用技能的权限。
 #[allow(non_snake_case)]
 pub(crate) fn SetSkillSlotEnable(icon: &mut SkillIcon, enabled: bool, disabled: impl FnOnce() -> SpriteRef) {
     icon.disabled = (!enabled).then(disabled);

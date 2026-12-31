@@ -10,7 +10,7 @@ fn mage_elementalist_awakening_frames() -> Result<()> {
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let mut pos = active.player.runtime.position();
         pos[0] = room.world.collision_map().columns() as i32 * 8;
         room.world.follow_world([pos[0], pos[1]]);

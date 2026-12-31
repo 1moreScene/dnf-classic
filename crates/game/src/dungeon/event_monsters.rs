@@ -133,5 +133,5 @@ pub fn declared(script: &DungeonScript, index: u16) -> bool {
 }
 
 #[cfg(test)]
-#[path = "event_monsters/event2_tests.rs"]
+#[path = "event_monsters/event2_test.rs"]
 mod event2_tests;

@@ -14,7 +14,28 @@ pub(crate) struct HitConditions {
     incoming: Vec<EquipmentCondition>,
 }
 
+/// 5A6790 与 5A67D5 同一件武器在命中时作用于目标，在 STUCK 时作用于攻击者。
+const SWING_WEAPON: u32 = 33061;
+
+/// 仅在两条各自满足前提的回调上抽取，保持原随机源和次数。
+fn swing_proc(value: u32) -> bool {
+    value % 100 < 5
+}
+
 impl crate::character::runtime::CharacterRuntime {
+    /// 5A67D5 只在攻击者的接触回调读取动作。碎霸和鞭挞共用 Swing，不能改查技能号。
+    pub(crate) fn weapon_stuck(&mut self) -> Result<()> {
+        use crate::global::object::GetState;
+        use crate::jobs::mage::MageState;
+        if IsMyControlObject(self) && self.has_weapon_effect(SWING_WEAPON) && !self.hp.dead
+            && GetState(&self.action).job::<MageState>() == Some(MageState::Swing)
+            && swing_proc(self.damage.random_value())
+        {
+            self.request_hp(0, true)?;
+        }
+        Ok(())
+    }
+
     /// 58E5A7、5A9817 读取当前攻击的技能通知，直接覆盖本击 ATK +1BC，随后进入普通条件分派。
     pub(crate) fn apply_equipment_hit(&self, input: &mut DamageCalculationInput, to: [i32; 3]) {
         let conditions = &self.resources.equipment_damage;
@@ -202,7 +223,7 @@ pub(crate) fn target_request(
         return None;
     }
     match weapon {
-        33061 if skill == 13 && draw() % 100 < 5 => Some(TargetRequest::Hp(0)),
+        SWING_WEAPON if skill == crate::jobs::mage::battle_mage::SWING && swing_proc(draw()) => Some(TargetRequest::Hp(0)),
         27651 if draw() % 100 < 2 => Some(TargetRequest::Hp(crate::numeric::truncate_i32(
             f64::from(hp) * f64::from(0.8_f32),
         ))),

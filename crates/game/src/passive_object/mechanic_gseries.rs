@@ -8,6 +8,14 @@ use crate::interval_timer::IntervalTimer;
 use factory::Class;
 mod at_mechanic;
 
+// 601470…601A50 主件、子弹、旋翼和无人机的 OBJ 号。
+pub(crate) const CORONA_MANAGER: u32 = 22247;
+pub(crate) const CORONA_BULLET: u32 = 22248;
+pub(crate) const THUNDER_MANAGER: u32 = 22249;
+pub(crate) const ROTOR: u32 = 22250;
+pub(crate) const RAPTOR_MANAGER: u32 = 22251;
+pub(crate) const DRONE: u32 = 22252;
+
 /// 4FA3A0 的标识顺序是网络号在高位，序号在低位。
 pub(crate) fn packed([net, uid]: Identity) -> i32 {
     (i32::from(net) << 16) | i32::from(uid)
@@ -42,15 +50,15 @@ impl Resources {
         } else {
             None
         };
-        let muzzle = (index == 22247)
+        let muzzle = (index == CORONA_MANAGER)
             .then(|| EffectClip::load(a, "passiveobject/character/gunner/animation/g1/attack2.ani"))
             .transpose()?;
         let transform = match index {
-            22247 => Some(EffectClip::load(
+            CORONA_MANAGER => Some(EffectClip::load(
                 a,
                 "passiveobject/character/gunner/animation/g1/transformeffect.ani",
             )?),
-            22250 => Some(EffectClip::load(
+            ROTOR => Some(EffectClip::load(
                 a,
                 "passiveobject/character/gunner/animation/g2/transformeffect.ani",
             )?),
@@ -122,23 +130,23 @@ impl Parameters {
         let signed =
             |r: &mut dnf_protocol::Reader<'_>| -> Result<i32> { Ok(i32::from(r.u16()? as i16)) };
         Ok(match id {
-            22247 => Self::Corona {
+            CORONA_MANAGER => Self::Corona {
                 start: r.u8()?,
                 count: r.u8()?,
                 interval: [word(r)?, word(r)?],
                 age: age(r)?,
             },
-            22248 => Self::Bullet {
+            CORONA_BULLET => Self::Bullet {
                 hit: word(r)?,
                 react: r.u8()? != 0,
                 size: word(r)?,
             },
-            22249 => Self::Thunder {
+            THUNDER_MANAGER => Self::Thunder {
                 start: r.u8()?,
                 charge: word(r)?,
                 age: age(r)?,
             },
-            22250 => Self::Rotor {
+            ROTOR => Self::Rotor {
                 parent: r.u32()? as i32,
                 period: word(r)?,
                 radius: word(r)?,
@@ -146,7 +154,7 @@ impl Parameters {
                 charged: r.u8()? != 0,
                 bonus: [signed(r)?, signed(r)?],
             },
-            22251 => {
+            RAPTOR_MANAGER => {
                 let start = r.u8()?;
                 let radius = word(r)?;
                 let age = age(r)?;
@@ -165,7 +173,7 @@ impl Parameters {
                     from,
                 }
             }
-            22252 => Self::Drone {
+            DRONE => Self::Drone {
                 parent: r.u32()? as i32,
                 period: word(r)?,
                 recovery: word(r)?,
@@ -221,11 +229,8 @@ impl Instance {
 impl ObjectWorld {
     /// 66F0AA 是 05 内的发射调用，先发布主对象的这条命令，再发布同帧的子弹。
     pub(crate) fn publish_g_shot(&mut self, out: &mut Vec<PeerMessage>) {
-        let Some(id) = self
-            .instances
-            .iter()
-            .find(|o| o.definition.index == 22247 && !o.dead)
-            .and_then(|o| o.peer_id)
+        let Some(manager) = self.instances.iter_mut().find(|o| o.definition.index == CORONA_MANAGER && !o.dead) else { return };
+        let Some(id) = manager.peer_id
         else {
             return;
         };
@@ -237,10 +242,8 @@ impl ObjectWorld {
         };
         if let Some(i) = self.messages.iter().position(fired) {
             out.push(self.messages.remove(i));
-        } else if let Some(o) = self.instances.iter_mut().find(|o| o.peer_id == Some(id))
-            && let Some(i) = o.messages.iter().position(fired)
-        {
-            out.push(o.messages.remove(i));
+        } else if let Some(i) = manager.messages.iter().position(fired) {
+            out.push(manager.messages.remove(i));
         }
     }
 
@@ -252,10 +255,14 @@ impl ObjectWorld {
             return Ok(());
         };
         let parent = i32::from_le_bytes(data[..4].try_into()?);
-        let index = self.instances[i].definition.index;
+        let manager = match self.instances[i].definition.index {
+            ROTOR => THUNDER_MANAGER,
+            DRONE => RAPTOR_MANAGER,
+            _ => return Ok(()),
+        };
         let id = self.instances[..i]
             .iter()
-            .find(|o| o.definition.index + 1 == index && packed([1, o.id as u16]) == parent)
+            .find(|o| o.definition.index == manager && packed([1, o.id as u16]) == parent)
             .and_then(|o| o.peer_id)
             .context("unpublished G-series manager")?;
         if let Some(StationaryCreation::Additional(_, data)) =
@@ -368,7 +375,7 @@ impl PassiveObject {
 
     /// 66DF20、66DF60 由控制席在落地、受阻或接触时请求相同的 05。
     pub(super) fn g_bullet_contact(&mut self, now: i32) -> Result<()> {
-        if self.definition.index == 22248
+        if self.definition.index == CORONA_BULLET
             && self.received_state == Some(2)
             && self.native_controls()
         {
@@ -424,30 +431,30 @@ impl PassiveObject {
 
     /// 三个主对象和两个子件的 05 不走 ACT 自定义状态表。
     pub(crate) fn g_actor(&self) -> bool {
-        self.additional.gseries.is_some() && self.definition.index != 22248
+        self.additional.gseries.is_some() && self.definition.index != CORONA_BULLET
     }
 
     /// 05 的参数个数由各发送点决定。2 的自然复位和旋雷者子件的 3 由主件本地传播。
     pub(crate) fn accepts_g_state(&self, state: u8, args: &[i32]) -> bool {
         match (self.definition.index, state, args) {
-            (22247, 3, [0]) => {
+            (CORONA_MANAGER, 3, [0]) => {
                 matches!(self.received_state, Some(2 | 4..=6)) && !self.g_shot_pending()
             }
-            (22247, 7..=9, []) => matches!(self.received_state, Some(2..=6)),
-            (22248, 3, []) => self.received_state == Some(2),
-            (22249, 3, [elapsed]) => {
+            (CORONA_MANAGER, 7..=9, []) => matches!(self.received_state, Some(2..=6)),
+            (CORONA_BULLET, 3, []) => self.received_state == Some(2),
+            (THUNDER_MANAGER, 3, [elapsed]) => {
                 *elapsed >= 0 && matches!(self.received_state, Some(2 | 4 | 5))
             }
-            (22249 | 22251, 6..=8, []) => matches!(self.received_state, Some(2..=5)),
-            (22252, 2, [] | [0..=359]) => matches!(self.received_state, Some(2..=5)),
-            (22252, 3, [id]) => {
+            (THUNDER_MANAGER | RAPTOR_MANAGER, 6..=8, []) => matches!(self.received_state, Some(2..=5)),
+            (DRONE, 2, [] | [0..=359]) => matches!(self.received_state, Some(2..=5)),
+            (DRONE, 3, [id]) => {
                 matches!(self.received_state, Some(2..=5))
                     && self
                         .scene
                         .iter()
                         .any(|entry| entry.alive && entry.network.map(packed) == Some(*id))
             }
-            (22252, 1, [_, remaining, _, _, _, net, uid]) => {
+            (DRONE, 1, [_, remaining, _, _, _, net, uid]) => {
                 self.g_max_hp().is_some_and(|hp| *remaining <= hp)
                     && u16::try_from(*net).is_ok()
                     && u16::try_from(*uid).is_ok()
@@ -491,8 +498,8 @@ impl PassiveObject {
         let params = self.g_parameters()?;
         let current = self.received_state;
         match (id, state, args) {
-            (22247, 2, []) => self.g_motion(&[0, 1], now)?,
-            (22247, 3, [0]) if matches!(current, Some(2 | 4..=6)) => {
+            (CORONA_MANAGER, 2, []) => self.g_motion(&[0, 1], now)?,
+            (CORONA_MANAGER, 3, [0]) if matches!(current, Some(2 | 4..=6)) => {
                 self.g_motion(&[2], now)?;
                 self.class_sound("G1_SHOT");
                 let def = self.definition.clone();
@@ -503,15 +510,15 @@ impl PassiveObject {
                 }
                 self.additional.gseries.as_mut().unwrap().pending_shot = true;
             }
-            (22247, 7 | 8, []) => {
+            (CORONA_MANAGER, 7 | 8, []) => {
                 self.g_motion(&[4], now)?;
                 self.g_transform_effect(now)?;
             }
-            (22249, 2, []) => self.play_motion_sound(10000, "G2_LOOP"),
-            (22249, 3, [_]) => self.class_sound("THUNDERC_LIGHTNING"),
-            (22251, 2, []) => self.play_motion_sound(10000, "G3_LOOP"),
-            (22249 | 22251, 6 | 7, []) => self.stop_motion_sound(),
-            (22250, 2, []) => {
+            (THUNDER_MANAGER, 2, []) => self.play_motion_sound(10000, "G2_LOOP"),
+            (THUNDER_MANAGER, 3, [_]) => self.class_sound("THUNDERC_LIGHTNING"),
+            (RAPTOR_MANAGER, 2, []) => self.play_motion_sound(10000, "G3_LOOP"),
+            (THUNDER_MANAGER | RAPTOR_MANAGER, 6 | 7, []) => self.stop_motion_sound(),
+            (ROTOR, 2, []) => {
                 let Parameters::Rotor { bonus, react, .. } = params else {
                     unreachable!()
                 };
@@ -528,7 +535,7 @@ impl PassiveObject {
                 self.attack_enabled = charged;
                 self.g_motion(if charged { &[2, 3] } else { &[0, 1] }, now)?;
             }
-            (22250, 3, []) => {
+            (ROTOR, 3, []) => {
                 let Parameters::Rotor { bonus, .. } = params else {
                     unreachable!()
                 };
@@ -541,27 +548,27 @@ impl PassiveObject {
                 self.additional.gseries.as_mut().unwrap().charged = false;
                 self.g_motion(&[4, 5, 9, 8], now)?;
             }
-            (22250, 4 | 6, []) => {
+            (ROTOR, 4 | 6, []) => {
                 self.attack_enabled = false;
                 self.g_motion(&[0], now)?;
             }
-            (22250, 5 | 7, []) => {
+            (ROTOR, 5 | 7, []) => {
                 self.attack_enabled = false;
                 self.g_motion(&[if state == 5 { 6 } else { 7 }], now)?;
                 self.g_transform_effect(now)?;
             }
-            (22252, 2, [] | [0..=359]) | (22252, 3, [_]) | (22252, 6 | 7, []) => {
+            (DRONE, 2, [] | [0..=359]) | (DRONE, 3, [_]) | (DRONE, 6 | 7, []) => {
                 self.attack_enabled = false;
                 self.native_hits.clear();
                 self.g_motion(&[(self.level & 1) as usize], now)?;
                 self.additional.gseries.as_mut().unwrap().moving = true;
                 self.class_sound("G3_MOVE");
             }
-            (22247, 9, []) | (22249..=22252, 8, []) => self.g0_motion(now)?,
+            (CORONA_MANAGER, 9, []) | (THUNDER_MANAGER..=DRONE, 8, []) => self.g0_motion(now)?,
             _ => anyhow::bail!("invalid G-series state"),
         }
         self.received_state = Some(state);
-        if id == 22252 {
+        if id == DRONE {
             // 672200 召回、重选、改装都会撤销之前受体的直击资格。
             self.notified_contacts = None;
         }
@@ -682,7 +689,7 @@ impl PassiveObject {
             }
         });
         // 671D1E 对移动中的捕食者比较起终点 X，671EE7 绕行阶段固定朝右。
-        self.motion.right = if self.definition.index == 22252 {
+        self.motion.right = if self.definition.index == DRONE {
             (elapsed >= travel && !matches!(self.received_state, Some(6..=8)))
                 || inst.start[0] < pos[0]
         } else {
@@ -714,7 +721,7 @@ impl PassiveObject {
 
     /// 05 指向哪个目标，随后 13 就只能由该受体消费。
     pub(super) fn g_accepts(&self, key: Key) -> bool {
-        self.definition.index != 22252
+        self.definition.index != DRONE
             || self
                 .additional
                 .gseries
@@ -903,7 +910,7 @@ impl PassiveObject {
     /// 6714DE…6716CB 匹配实例所用的 ETC 动画，返回本次绘制的目标与是否为光束。
     /// 出手标记关闭后不再绘制命中层，后侧的机体只绘制光束。
     pub fn g3_layer(&self, clock: &CNRDAnimation) -> Option<([i32; 3], bool, bool)> {
-        if self.definition.index != 22252 {
+        if self.definition.index != DRONE {
             return None;
         }
         let Class::GSeries(res) = &self.definition.class else {

@@ -2,6 +2,7 @@
 use crate::global::animation::GetAnimationFrameIndex;
 use super::*;
 use dnf_protocol::peer::StationaryObjectPacket;
+use super::peer::state::StateReceiver;
 
 /// 6BA400 在收到自身移除时产生的 0x15。原对象已经销毁，后续验证不能再从活动表读取它。
 pub(crate) struct RemovalChild {
@@ -34,7 +35,6 @@ impl RemovalChild {
         }
         Ok(())
     }
-
 
     /// 原生结束回调和销毁回调共用单次后继验收，直接父对象仍取原调用中的怪物。
     pub(super) fn native(c:super::sunken::Creation, network:u16) -> Self {
@@ -1120,7 +1120,18 @@ impl ObjectWorld {
         self.receive_state_with_source(p, now, None)
     }
     /// 63F3A4 从当前状态的来源取技能，不把预警时刻的等级当成异常等级。
-    pub(crate) fn receive_state_with_source(&mut self, p: &SetStatePacket, now: i32, mut source: Option<crate::skill::SkillSource<'_>>) -> Result<()> {
+    pub(crate) fn receive_state_with_source(&mut self, p: &SetStatePacket, now: i32, source: Option<crate::skill::SkillSource<'_>>) -> Result<()> {
+        self.receive_object_transition(p, now, source, None)
+    }
+
+    /// 地图机关优先使用原通道。角色报文复用入口已选定的处理函数，其他来源在定位后选取。
+    pub(super) fn receive_object_transition(
+        &mut self,
+        p: &SetStatePacket,
+        now: i32,
+        mut source: Option<crate::skill::SkillSource<'_>>,
+        selected: Option<StateReceiver>,
+    ) -> Result<()> {
         if p.network_id == dnf_protocol::peer::MAP_OBJECT_NETWORK
             && self.receive_gravity(p, now)?
         {
@@ -1154,36 +1165,22 @@ impl ObjectWorld {
         {
             return Ok(());
         }
-        if p.state == 1 {
-            let o = self.received([p.network_id, p.object_id])?;
-            return o.receive_damage_state(&p.arguments, now);
-        }
         let o = self.received([p.network_id, p.object_id])?;
-        if o.additional.tempester.is_some() {return o.air_missile_state(p.state,&p.arguments,now);}
-        if o.g_actor() {return o.g_state(p.state,&p.arguments,now);}
-        if o.additional.g0.is_some() { return o.g0_state(p.state, &p.arguments, now); }
-        if o.additional.rose.is_some(){return o.black_rose_state(p.state,&p.arguments,now);}
-        if o.additional.c4.is_some(){return o.c4_state(p.state,&p.arguments,now);}
-        if o.mage_enhanced.is_some() {return o.enhanced_state(p.state,&p.arguments,now);}
-        if o.gunhawk.is_some() {return o.gunhawk_return(p.state,&p.arguments,now);}
-        if o.additional.extruder.is_some() {return o.extruder_state(p.state,&p.arguments,now);}
-        if o.mage_chaser.is_some() {return o.chaser_state(p.state,&p.arguments,now);}
-        if o.accepts_typhoon_finish(p.state,&p.arguments) {
-            let [direct,area,size]=<[i32;3]>::try_from(p.arguments.as_slice())?;
-            if let Some(floor)=o.end_typhoon(now,[direct,area],size)? {self.effects.push(floor);}
-            return Ok(());
+        let receiver = selected
+            .or_else(|| o.state_receiver(p, false))
+            .context("unknown object state")?;
+        match receiver {
+            StateReceiver::Native(receive) => return receive(o, p.state, &p.arguments, now),
+            StateReceiver::Damage => return o.receive_damage_state(&p.arguments, now),
+            StateReceiver::Rasa => return o.rasa_state(&p.arguments, now, source.as_mut()),
+            StateReceiver::Typhoon([direct, area, size]) => {
+                if let Some(floor) = o.end_typhoon(now, [direct, area], size)? {
+                    self.effects.push(floor);
+                }
+                return Ok(());
+            }
+            StateReceiver::Action => {}
         }
-        if o.accepts_dragon_turn(p.state,&p.arguments){
-            return o.dragon_turn(p.arguments[0] as u8);
-        }
-        if o.accepts_energy_burst(p.state,&p.arguments) {
-            return o.energy_burst(p.arguments.as_slice().try_into()?,now);
-        }
-        if o.rasa.is_some() && p.state==2 {
-            return o.rasa_state(&p.arguments,now,source.as_mut());
-        }
-        if o.crusader_attack.is_some() {return o.crusader_state(p.state,&p.arguments,now);}
-        if o.additional.priest_field.is_some() {return o.priest_state(p.state,&p.arguments,now);}
         ensure!(p.arguments.is_empty(), "unsupported object state arguments");
         if o.additional.twin.is_some() { return o.twin_state(p.state,now); }
         if o.black_hole.is_some() || o.ancient_trigger.is_some() {return o.receive_action_state(p.state,now);}
@@ -1201,7 +1198,7 @@ impl ObjectWorld {
                 || (p.state==3 && o.received_state==Some(2) && o.additional.mine.is_some())
                 || (matches!(p.state,3..=5) && o.additional.emp.is_some())
                 || o.scope_transition(p.state)
-                || (p.state==3 && o.received_state==Some(2) && o.definition.index==22248)
+                || (p.state==3 && o.received_state==Some(2) && o.definition.index==mechanic_gseries::CORONA_BULLET)
                 || (o.definition.index==22236 && p.state==2 && o.received_state!=Some(2))
                 || o.grenade_transition(p.state)
                 || p.state.checked_sub(o.definition.first_custom_state())

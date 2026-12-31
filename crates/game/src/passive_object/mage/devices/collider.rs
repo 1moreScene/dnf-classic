@@ -44,7 +44,7 @@ impl ObjectWorld {
         let Some(i) = self
             .instances
             .iter()
-            .position(|o| !o.dead && o.definition.index == 23054 && o.isMyControlObject())
+            .position(|o| !o.dead && o.definition.index == FLUORE_COLLIDER && o.isMyControlObject())
         else {
             return Ok(());
         };
@@ -115,7 +115,7 @@ impl ObjectWorld {
     /// 692730 只能操作同一创建席的 23054，观察端不依据本地 HP 再作排序。
     pub(crate) fn receive_collider_targets(&mut self, packet: SkillTargetPacket) -> bool {
         let Some(o) = self.instances.iter_mut().find(|o| {
-            o.remote && !o.dead && o.definition.index == 23054 && o.peer_id == Some(packet.identity)
+            o.remote && !o.dead && o.definition.index == FLUORE_COLLIDER && o.peer_id == Some(packet.identity)
         }) else {
             return false;
         };
@@ -243,8 +243,9 @@ impl PassiveObject {
     }
 
     /// 690E30 通过 +310 的接触在目标上安装 648810。拘束只占状态九，不固定浮空位置。
-    pub(crate) fn collider_hold(&mut self, id: Identity, now: i32) {
-        if let Some(d) = self.mage_device.as_mut()
+    pub(crate) fn collider_hold(&mut self, id: Identity, now: i32, eligible: impl FnOnce() -> bool) {
+        if self.definition.index == FLUORE_COLLIDER && eligible()
+            && let Some(d) = self.mage_device.as_mut()
             && let Some(c) = &mut d.collider
         {
             c.holds.insert(id, now.wrapping_add(d.interval[1]));

@@ -8,6 +8,9 @@ use crate::global::motion::GetUniformVelocity;
 use super::*;
 use crate::particle_scene::{GraphicSource, ParticleScene, Visual};
 
+/// 63A0C0 触发灵魂吸收的攻击本体，沼泽与附层没有该回调。
+pub(crate) const BLACHE_BODY: u16 = 20054;
+
 #[derive(Default)]
 pub(crate) struct Visuals {
     pub(crate) started: bool,
@@ -110,7 +113,7 @@ impl Blache {
         for clip in &mut bubbles {
             crate::global::animation::SetFrameDelayTime(&mut Arc::make_mut(&mut clip.clip).frames[0], 0);
         }
-        let (owner, body) = PassiveObjectDocument::load(a, 20054)?;
+        let (owner, body) = PassiveObjectDocument::load(a, u32::from(BLACHE_BODY))?;
         let smoke = crate::global::particle::CreateParticleCreater(a, &relative(&owner, "Particle/BlacheSmoke.ptl")?)?;
         let splash = crate::global::particle::CreateParticleCreater(a, &relative(&owner, "Particle/BlacheSplash.ptl")?)?;
         ensure!(body.motions.len() >= 12, "missing Blache motions");

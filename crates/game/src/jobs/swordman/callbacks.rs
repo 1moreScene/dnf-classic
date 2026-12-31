@@ -8,7 +8,31 @@ use crate::{
     global::object::GetState,
     jobs::player::PlayerEffects,
 };
-use crate::{global::skill::GetSkillLevel, skill::CoolTimeRequest};
+use crate::{global::skill::{GetSkill,GetSkillLevel}, skill::CoolTimeRequest};
+use crate::character::equipment_effects::{AuraActor,AuraChanges};
+
+const DARK_AURA: i32=89;
+
+impl Swordman {
+    /// 空中连斩是已有跳攻的追加段，独立技能可用时让出快捷入口。
+    pub(in crate::jobs) fn airborne_follow_up(&self,id:i32)->bool {
+        id==super::techniques::AIR_CHAIN_SLASH
+    }
+
+    /// 预筛只要求有效等级。死亡、范围和阵营仍在扫描时复核。
+    pub(in crate::jobs) fn has_dark_aura(&self,r:&CharacterRuntime)->bool {
+        GetSkillLevel(&r.skills,DARK_AURA)>0
+    }
+
+    /// 按原顺序登记波动眼、沼泽、杀意波动及恐惧光环，扫描时沿用本角色的修正链。
+    pub(in crate::jobs) fn advance_auras(&mut self,r:&mut CharacterRuntime,
+        env:&mut PlayerSkillEnvironment,now:i32,owner:AuraActor,actors:&[AuraActor],changes:&mut AuraChanges) {
+        self.techniques.eye.scan(now,owner,actors,changes);
+        self.techniques.scan_swamp(now,owner,actors,changes);
+        super::techniques::asura::scan_dot_area(r,now,owner,actors,changes);
+        self.techniques.dark_aura.advance(GetSkill(&r.skills,DARK_AURA),env,now,owner,actors,changes);
+    }
+}
 use anyhow::{Result, ensure};
 
 #[allow(non_snake_case)]
@@ -38,10 +62,10 @@ impl Swordman {
         env: &mut PlayerSkillEnvironment,
     ) -> Result<()> {
         if r.casting.is_some_and(|c| {
-            c.skill == 47 && c.phase == crate::character::state::CastingPhase::Preparing
+            c.skill == super::techniques::asura::WAVE_MARK && c.phase == crate::character::state::CastingPhase::Preparing
         }) {
             r.skills.start_cool_time(
-                47,
+                super::techniques::asura::WAVE_MARK,
                 CoolTimeRequest {
                     level: -1,
                     multiplier: 1.,
@@ -186,5 +210,35 @@ impl Swordman {
             .emit(r, world, modifier, self.job.input_state.weapon_kind)?;
 
         Ok(())
+    }
+}
+
+impl Swordman {
+    /// 5A6410 只有三段斩的第三段满足装备给定的连段条件。
+    pub(in crate::jobs) fn equipment_combo(
+        &self,
+        r: &CharacterRuntime,
+    ) -> Option<crate::character::equipment_effects::attack::Combo> {
+        (GetState(&r.action).job::<SwordmanState>() == Some(SwordmanState::TripleSlash)
+            && self.techniques.phase == 2)
+            .then_some(crate::character::equipment_effects::attack::Combo::TripleSlash)
+    }
+
+    /// 重放 05h 的鬼影闪第二段只在旧动作相同且本房碰撞图已经就绪时落点。
+    pub(in crate::jobs) fn prepare_movement(
+        &mut self,
+        r: &CharacterRuntime,
+        request: &StateRequest,
+        objects: &crate::passive_object::ObjectWorld,
+        map: &crate::world::CNRDMap,
+        modifier: &mut crate::skill::SkillModifierChain,
+    ) {
+        if request.state.job::<SwordmanState>() == Some(SwordmanState::GhostStepSlash)
+            && request.arguments == [1]
+            && GetState(&r.action) == request.state
+        {
+            self.techniques
+                .prepare_slash_move(r, objects, Some(map), modifier);
+        }
     }
 }

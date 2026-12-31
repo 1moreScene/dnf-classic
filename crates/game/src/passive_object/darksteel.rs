@@ -3,6 +3,7 @@ use crate::global::animation::IsEnd;
 use crate::global::object::{GetXPos, GetYPos, GetZPos};
 use super::*;
 #[cfg(test)]
+#[path = "darksteel/darksteel_test.rs"]
 mod tests;
 pub(super) struct Steel {ground:AttachedClip,dust:EffectClip}
 impl Steel {

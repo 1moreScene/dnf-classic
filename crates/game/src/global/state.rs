@@ -4,7 +4,7 @@ use crate::{
     jobs::JumpFrames,
 };
 
-/// A1011 活动对象按当前控制权提交，不能绕开控制检查。
+/// A1011 为本端控制的活动对象请求切换状态。返回请求是否入队，入队时尚未切换状态。
 pub fn AddSetStatePacketActiveObject(
     queue: &mut StateRequestQueue,
     state: CharacterState,
@@ -15,7 +15,7 @@ pub fn AddSetStatePacketActiveObject(
     AddSetStatePacketCollisionObject(queue, state, arguments, priority, controlling, false)
 }
 
-/// A1307 4FC5B0 显式强制位只影响控制权，待死亡保护和优先级仍由队列检查。
+/// A1307 请求切换碰撞对象的状态，返回请求是否入队。`force` 可跳过控制权检查，仍受优先级和怪物待死亡状态限制。
 pub fn AddSetStatePacketCollisionObject(
     queue: &mut StateRequestQueue,
     state: CharacterState,
@@ -27,46 +27,46 @@ pub fn AddSetStatePacketCollisionObject(
     queue.addSetStatePacket(state, arguments, priority, controlling, force)
 }
 
-/// A1162 7A6AC0 取本次职业帧表的起跳帧。
+/// A1162 返回该职业跳跃动作开始上升的帧号。
 pub fn GetJumpUpStartFrame(frames: JumpFrames) -> i32 {
     frames.getJumpUpStartFrame()
 }
-/// A1163 7A6AD0 取下落首帧。
+/// A1163 返回该职业跳跃动作开始下落的帧号。
 pub fn GetJumpDownStartFrame(frames: JumpFrames) -> i32 {
     frames.getJumpDownStartFrame()
 }
-/// A1164 7A6AE0 取落地首帧。
+/// A1164 返回该职业跳跃动作开始落地的帧号。
 pub fn GetJumpLandStartFrame(frames: JumpFrames) -> i32 {
     frames.getJumpLandStartFrame()
 }
 
-/// A1013 408750 读取角色当前对象暂停类型，动画实例暂停独立查询。
+/// A1013 返回角色当前的暂停类型。查询单个动画是否暂停请用 `IsPause`。
 pub fn GetPauseType(
     movement: &crate::character::movement_control::MovementControlState,
 ) -> crate::character::state::PauseKind {
     movement.pause_kind
 }
 
-/// A1060 7A6FA0 读取受击阶段。进入倒地状态与落地后的恢复计时分别处理。
+/// A1060 返回角色当前所处的受击或倒地阶段。
 pub fn GetDownState(
     action: &crate::character::action_entry::CommonActionState,
 ) -> crate::character::state::DamagePhase {
     action.getDownState()
 }
 
-/// A1023 7A70A0 写入怪物的可抓取开关。忽略开关的攻击和其他资格检查仍由受击方分别处理。
+/// A1023 设置怪物是否允许普通抓取。允许后仍须满足本次攻击的其他抓取条件。
 pub fn SetGrabable(grab_disabled: &mut bool, allowed: bool) {
     *grab_disabled = !allowed;
 }
 
-/// A1159 4A7BD9、4A7C3B 读取本版对象 +80 世界时间的样本。受击造成的第一层停顿仍计时。
+/// A1159 将对象的世界时钟推进到指定时刻，返回累计毫秒数。受击停顿期间仍计时，完全暂停期间停止计时。
 pub fn GetObjectWorldTime(
     clock: &mut crate::character::regeneration::RegenerationClock,
     now: i32,
 ) -> anyhow::Result<i32> {
     clock.advance(now)
 }
-/// A1059 4A7960 对象世界时钟的暂停分支。原时钟先结算旧状态，再判断是否跨过第二层。
+/// A1059 根据暂停类型暂停或恢复对象的世界时钟。只有完全暂停才会停表。
 pub fn SetPause(
     clock: &mut crate::character::regeneration::RegenerationClock,
     kind: crate::character::state::PauseKind,
@@ -75,7 +75,7 @@ pub fn SetPause(
     clock.set_pause(kind, now)
 }
 
-/// A1138 5D7EA0、5D81FC 仅控制端存活且仍有延迟死亡附着时截获致死请求。
+/// A1138 返回应用延迟死亡效果后的 HP。本端控制的存活角色触发该效果后，HP 保持为 1，直到效果解除。
 pub(crate) fn HoldAndDelayDie(
     actor: &mut crate::character::runtime::CharacterRuntime,
     value: i32,

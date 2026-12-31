@@ -16,6 +16,7 @@ use crate::{
 mod device;
 mod nen_guard;
 #[cfg(test)]
+#[path = "object_hit/object_hit_test.rs"]
 mod tests;
 
 enum Origin<'a> {

@@ -56,6 +56,18 @@ pub struct ActionEntryRequest {
     pub reset_state_timer: bool,
     pub reset_body_motion: bool,
 }
+impl From<&super::StateRequest> for ActionEntryRequest {
+    /// 05 完整重入动作，保留职业原参数。续段和保留时钟的入口仍自行指定。
+    fn from(request: &super::StateRequest) -> Self {
+        Self {
+            state: request.state,
+            arguments: request.arguments.clone(),
+            reset_state_timer: true,
+            reset_body_motion: true,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "probe", derive(Deserialize, Serialize))]
 pub struct CommonActionState {

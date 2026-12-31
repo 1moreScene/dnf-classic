@@ -10,6 +10,8 @@ macro_rules! eprintln {
     }};
 }
 
+#[cfg(any(test, not(feature = "packaged"), feature = "probe"))]
+#[path = "diagnostics/action.rs"]
 pub mod action_test;
 pub mod active_character;
 mod actor_hit;
@@ -37,6 +39,8 @@ pub mod game_ui;
 pub mod global;
 pub mod help;
 mod hit_layers;
+#[cfg(any(test, not(feature = "packaged"), feature = "probe"))]
+#[path = "diagnostics/hit.rs"]
 mod hit_test;
 mod input;
 pub mod layout;

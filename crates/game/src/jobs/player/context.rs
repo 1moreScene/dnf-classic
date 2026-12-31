@@ -6,7 +6,7 @@ use super::{PlayerCharacter, Profession, SkillHold};
 use crate::{
     character::{
         player_skill_environment::PlayerSkillEnvironment,
-        skill_use::{SkillShortcut, SkillUseEnvironment, SkillUseState},
+        skill_use::{MaterialCheck, SkillShortcut, SkillUseEnvironment, SkillUseState},
         state::{CharacterState, DamagePhase, JumpMode, JumpPhase},
     },
     input::KEYBOARD_SCAN_CODES,
@@ -47,30 +47,10 @@ fn materials(
     usage: &SkillUseState,
     skill: &CNRDSkill,
 ) -> anyhow::Result<bool> {
-    if !env.is_local_player() || env.game_mode() == 4 && env.mode_four_submode() == 8 {
-        return Ok(true);
-    }
-    // 4EEC60 先查沉默时间，空材料表同样不能绕开 4DD390 设下的限制。
-    if env.item_timer_started() && env.item_timer_elapsed_ms() < usage.item_decrease_block_limit_ms
-    {
-        return Ok(false);
-    }
-    if usage.has_inventory && !skill.data.consume_items.is_empty() {
-        for (item, count) in env.item_requirements(skill)? {
-            if count == 0 {
-                continue;
-            }
-            let item = env.resolve_item(item)?;
-            if !env.inventory.can_submit()
-                || env
-                    .find_item(item)
-                    .is_none_or(|stack| stack.quantity < count as u32)
-            {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
+    let mut required = false;
+    let check_items = usage.has_inventory && !skill.data.consume_items.is_empty();
+    let result = usage.check_materials(env, skill, check_items, |_, _| required = true)?;
+    Ok(matches!(result, MaterialCheck::Ready) && (!required || env.inventory.can_submit()))
 }
 
 impl PlayerCharacter {
@@ -131,7 +111,7 @@ impl PlayerCharacter {
         } else if self.usage.mp.value < mp {
             Some("mp")
         } else if skill.limit_count(-1).is_ok_and(|limit| {
-            limit > 0 && self.usage.use_counts.get(&id).copied().unwrap_or_default() >= limit
+            limit > 0 && self.usage.reached_limit(id, limit)
         }) {
             Some("limit")
         } else if uses_items && !materials(env, &self.usage, skill).unwrap_or(false) {
@@ -191,7 +171,7 @@ impl PlayerCharacter {
             if !self.context_allowed(id) {
                 continue;
             }
-            if matches!(self.profession, Profession::Swordman(_)) && id == 17 {
+            if matches!(&self.profession, Profession::Swordman(s) if s.airborne_follow_up(id)) {
                 follow_up = Some(id);
                 continue;
             }

@@ -81,6 +81,12 @@ fn screen(assets: &mut Assets, c: &Case) -> Result<Vec<Value>> {
     if c.skill == Skill::FastKnee {
         assets.mount("dungeon-noirpera-apc-resources.json")?;
     }
+    // 正式副本中的职业动作会引用同一批怪物、APC 和魔法师图集。
+    if matches!(c.skill, Skill::Job(_)) {
+        for manifest in ["dungeon-noirpera-apc-resources.json", "dungeon-monster-objects-resources.json", "mage-resources.json"] {
+            assets.mount(manifest)?;
+        }
+    }
     let mut flow = ActionTest::load(assets, c.job)?;
     let mut scene = Scene::from_document(
         "",
@@ -174,3 +180,6 @@ fn screen(assets: &mut Assets, c: &Case) -> Result<Vec<Value>> {
     }
     Ok(trace)
 }
+
+#[path = "phase6/jobs_test.rs"]
+mod phase6;

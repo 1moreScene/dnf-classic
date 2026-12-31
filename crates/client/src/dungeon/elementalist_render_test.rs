@@ -20,7 +20,7 @@ fn elementalist_weapons_and_fire_frames() -> Result<()> {
             (2, 33622, 27),
             (3, 33925, 57),
         ] {
-            let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
             let mut pos = active.player.runtime.position();
             pos[0] = room.world.collision_map().columns() as i32 * 8;
             room.world.follow_world([pos[0], pos[1]]);

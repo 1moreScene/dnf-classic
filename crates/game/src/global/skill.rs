@@ -2,17 +2,17 @@
 //! 已固定技能的动作和被动对象可以直接借用该实例，避免再次查表。
 use crate::skill::{CNRDSkill, SkillCollection, SkillValueModifier};
 
-/// A1096 只读查询不触发学习、指令登记或冷却初始化。
+/// A1096 按技能编号查找角色已有的技能实例。找不到时返回 `None`，不会创建或学习技能。
 pub fn GetSkill(skills: &SkillCollection, id: i32) -> Option<&CNRDSkill> {
     skills.skills.get(&id)
 }
 
-/// A1049 4DE8E0 空槽为零。学习等级仍由学习、洗点和面板分别读取。
+/// A1049 返回指定技能的当前生效等级，包含装备等来源的等级加成。没有该技能实例时返回 0。
 pub fn GetSkillLevel(skills: &SkillCollection, id: i32) -> i32 {
     GetSkill(skills, id).map_or(0, |skill| skill.level)
 }
 
-/// A1047 562690 显式等级从一开始，保留原列号、越界处理与修正次序。
+/// A1047 读取技能在指定等级下的参数，可传入角色的属性修正。列号从 0 开始，等级从 1 开始，越界返回 0。
 pub fn GetLevelData(
     skill: &CNRDSkill,
     column: i32,
@@ -22,7 +22,7 @@ pub fn GetLevelData(
     skill.level_data(column, level, owner)
 }
 
-/// A1048 562570 缺列不调用修正器，已有零值列仍需调用。
+/// A1048 读取技能的静态整数参数。缺列时直接返回 0，列值为 0 时仍可由所有者修正。
 pub fn GetIntData(
     skill: &CNRDSkill,
     column: i32,
@@ -31,17 +31,17 @@ pub fn GetIntData(
     skill.static_data(column, owner)
 }
 
-/// A1201 562520 只取准备时间，动作速率和释放时间由施法入口另算。
+/// A1201 返回当前技能等级下经角色修正的施法准备时间（毫秒），不含释放动作的时长。
 pub fn GetCastTime(skill: &CNRDSkill, owner: &mut impl SkillValueModifier) -> i32 {
     skill.casting_time(owner)
 }
 
-/// A1094 562760 固定攻击力沿用登记等级、可学等级和决斗场换算。
+/// A1094 返回指定技能参数列对应的固定攻击力，决斗场中包含等级换算。
 pub fn GetPower(skill: &CNRDSkill, column: i32, owner: Option<&mut dyn SkillValueModifier>) -> i32 {
     skill.fixed_damage(column, owner)
 }
 
-/// A1095 百分比走 4D9B00 分类 13，不套用固定攻击力的等级倍率。
+/// A1095 返回指定技能参数列对应的攻击力百分比，不计入固定攻击力专用的等级倍率。
 pub fn GetAttackBonusRate(
     skill: &CNRDSkill,
     column: i32,
@@ -50,7 +50,7 @@ pub fn GetAttackBonusRate(
     skill.attack_percent(column, owner)
 }
 
-/// A1247 4E0950 对角色的已学技能启动正值开场冷却，按原编号序保留关联技能覆盖。
+/// A1247 从指定时刻开始计算已学技能的开场冷却。只启动时长大于零的冷却，也会影响关联技能。
 pub fn SetStartCoolTime(skills: &mut SkillCollection, now_ms: i32) -> anyhow::Result<()> {
     use crate::skill::CoolTimeRequest;
     for index in skills.skills.keys().copied().collect::<Vec<_>>() {
@@ -72,13 +72,13 @@ pub fn SetStartCoolTime(skills: &mut SkillCollection, now_ms: i32) -> anyhow::Re
     Ok(())
 }
 
-/// A1185 72DA60 已算出相对倍率和被动增幅后再合成，保留原乘法回绕与整数除法。
+/// A1185 返回被动增幅生效后的攻击力百分比加成。传入和返回的加成均不含基础的 100%。
 pub fn GetBonusRateWithPassive(bonus: i32, passive: Option<i32>) -> i32 {
     let Some(rate) = passive else { return bonus };
     (rate.wrapping_add(100).wrapping_mul(bonus.wrapping_add(100)) / 100).wrapping_sub(100)
 }
 
-/// A1186 72D990 固伤只对增量作截断，精度沿用 D15FF4 的单精度常数。
+/// A1186 返回被动增幅生效后的固定攻击力。未指定增幅时返回原值。
 pub fn GetPowerWithPassive(fixed: i32, passive: Option<i32>) -> i32 {
     let Some(rate) = passive else { return fixed };
     fixed.wrapping_add(crate::numeric::truncate_i32(
@@ -86,7 +86,7 @@ pub fn GetPowerWithPassive(fixed: i32, passive: Option<i32>) -> i32 {
     ))
 }
 
-/// A1333 这里只取 60 实例中已按模式解析的静态整数列数，不执行列值修正。
+/// A1333 返回技能在当前模式下的静态整数参数列数。
 pub fn GetCustomIntDataSize(skill: &CNRDSkill) -> usize {
     skill.data.static_data.len()
 }

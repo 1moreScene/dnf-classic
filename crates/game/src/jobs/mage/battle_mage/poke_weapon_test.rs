@@ -5,13 +5,13 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use dnf_protocol::player::EquippedItem;
-use dnf_pvf::{Archive, KeyMaterial, character::Document, equipment::Catalog};
+use dnf_pvf::{character::Document, equipment::Catalog};
 
 /// 同一个玩家切换普通、特殊、多层和空层武器，直接验证原 Try.ani 的挂接参数。
 #[test]
 fn battle_mage_poke_weapon_bounds() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let archive = Archive::open(root.join("dnf-client/Script.pvf"), &KeyMaterial::default())?;
+    let archive = crate::test_archive()?;
     let data: serde_json::Value = serde_json::from_slice(&std::fs::read(
         root.join("docs/pvf-script/evidence/battle-mage-weapon.json"),
     )?)?;

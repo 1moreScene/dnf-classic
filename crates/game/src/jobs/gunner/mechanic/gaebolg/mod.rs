@@ -122,7 +122,7 @@ impl Punch {
     /// 70C6CB 退出本体时只卸开关，已经离手的拳和按键火花不再依赖施放者动作。
     #[allow(non_snake_case)]
     pub(super) fn onEndState_GaebolgPunch(&mut self, fx: &mut PlayerEffects) {
-        fx.animations.retain(|layer| layer.path != SWITCH);
+        fx.remove_state_layers(CharacterState::for_job(GunnerState::GaebolgPunch));
         self.phase = Switch::Ready;
     }
 

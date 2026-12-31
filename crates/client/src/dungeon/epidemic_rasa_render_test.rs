@@ -64,7 +64,7 @@ fn epidemic_rasa_mark() -> Result<()> {
     let mut font = Font::new(assets.font()?)?;
     let mut previous = None;
     for right in [true, false] {
-        let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
         let [x, y] = room.world.ground_position([300, 340]);
         let owner = [0x111, active.actor_id];
         let mut p =

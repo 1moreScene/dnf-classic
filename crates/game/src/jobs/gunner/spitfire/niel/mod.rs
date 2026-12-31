@@ -89,7 +89,7 @@ impl Sniping {
             animation.setSpeedRate(speed, now)?;
             // 7186DE…7186E6 的第七参数仅让出现光播完卸下，无线电主体留到收招换层。
             animation.detach_on_finish = first != 0 || index == 1;
-            fx.animations.push(EffectAnimation {
+            fx.push_state_layer(CharacterState::Casting, EffectAnimation {
                 variation: None,
                 ground: false,
                 alpha: None,
@@ -106,8 +106,7 @@ impl Sniping {
 
     /// 删除本次施放的两层，不影响其他技能的持续特效。
     fn remove(&self, fx: &mut PlayerEffects) {
-        fx.animations
-            .retain(|a| !self.radio.iter().any(|c| c.path == a.path));
+        fx.remove_state_layers(CharacterState::Casting);
     }
 
     /// 718770…718851 创建参数是最大射击数。仅 S6 与 S7 转为半径。

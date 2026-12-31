@@ -6,6 +6,9 @@ use super::*;
 use crate::character::state::{CharacterState, GravityMode};
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket, passive_network};
 
+/// 844096 在被抛者名下创建空附加区预警，不等同于技能使用的有附加区报文。
+pub(super) const THROW_WARNING: u16 = crate::passive_object::MAGIC_TARGET_WARNING as u16;
+
 pub(super) struct Throw {
     target: [u16; 2],
     phase: Phase,
@@ -164,7 +167,7 @@ impl Battle {
                 let defs = &m.data.attack_motion.stationary;
                 let pos = [x, y, z];
                 let uid = player.objects.create_stationary(
-                    defs[&30250].clone(),
+                    defs[&THROWN_BODY].clone(),
                     pos,
                     true,
                     packed(id),
@@ -177,7 +180,7 @@ impl Battle {
                         StationaryObjectPacket {
                             owner: Some(id),
                             identity: [net, uid as u16],
-                            index: 30250,
+                            index: THROWN_BODY,
                             parameter: packed(id),
                             direction: ObjectDirection::Neutral,
                             position: pos.map(|v| v as i16),
@@ -187,7 +190,7 @@ impl Battle {
                     );
                 }
                 let uid = player.objects.create_stationary(
-                    defs[&48012].clone(),
+                    defs[&THROW_WARNING].clone(),
                     [x, y, 0],
                     false,
                     1,
@@ -199,7 +202,7 @@ impl Battle {
                         StationaryObjectPacket {
                             owner: Some(id),
                             identity: [net, uid as u16],
-                            index: 48012,
+                            index: THROW_WARNING,
                             parameter: 1,
                             direction: ObjectDirection::Left,
                             position: [x as i16, y as i16, 0],
@@ -253,7 +256,7 @@ impl Battle {
         let m = &mut self.monsters[i];
         let t = m.native.thrown.as_mut().unwrap();
         let defs = &m.data.attack_motion.stationary;
-        if h.index == 30250 {
+        if h.index == THROWN_BODY {
             let Ok(p) = StationaryObjectPacket::<4>::decode_body(body) else {
                 return Ok(Some(false));
             };
@@ -270,7 +273,7 @@ impl Battle {
                 return Ok(Some(false));
             }
             player.objects.create_stationary(
-                defs[&30250].clone(),
+                defs[&THROWN_BODY].clone(),
                 [x, y, z],
                 true,
                 p.parameter,
@@ -279,7 +282,7 @@ impl Battle {
             )?;
             bind_body(player, id, u32::from_le_bytes(p.data))?;
             t.phase = Phase::Received([p.position[0], p.position[1]]);
-        } else if h.index == 48012 {
+        } else if h.index == THROW_WARNING {
             let Phase::Received([x, y]) = t.phase else {
                 return Ok(None);
             };
@@ -290,7 +293,7 @@ impl Battle {
                 return Ok(Some(false));
             }
             player.objects.create_stationary(
-                defs[&48012].clone(),
+                defs[&THROW_WARNING].clone(),
                 p.position.map(i32::from),
                 false,
                 1,

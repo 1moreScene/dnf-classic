@@ -5,8 +5,6 @@ use super::*;
 use Breakable::*;
 use super::super::map_child::Child;
 use dnf_protocol::peer::{MAP_OBJECT_NETWORK, StationaryObjectPacket};
-#[cfg(test)]
-use dnf_protocol::peer::passive_network;
 
 /// +51C、+434(16)、+208 和 +20C 与 ACT 的角色选择、受击资格相互独立。
 pub(crate) struct Target {
@@ -587,4 +585,8 @@ impl ObjectWorld {
     }
 }
 #[cfg(test)]
+#[path = "plants/plants_test.rs"]
 mod tests;
+
+#[cfg(test)]
+include!("plants_test.rs");

@@ -79,28 +79,6 @@ pub(super) fn movement(
     )?)))
 }
 
-/// 鹰犬首房喷火兵同一行为关掉目标转向并切换攻击，两套执行状态都必须保留。
-#[test]
-fn fireman_shoot_facing_and_attack() -> Result<()> {
-    use crate::action::{FrameTriggers, TriggerAction, TriggerOverrides};
-    let pvf = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &dnf_pvf::KeyMaterial::default(),
-    )?;
-    let doc = crate::action::playback_document(
-        &pvf.read("monster/newmonsters/ranjerus/fireman/action/shoot.act")?,
-    )?;
-    let triggers = FrameTriggers::read(&doc)?;
-    let mut facing = Doc::parse(b"[is direction to move] 0")?.facing()?;
-    let mut state = TriggerOverrides::default();
-    triggers.enter(&mut state, &mut facing, TriggerAction::Attack(0), 0);
-    assert!(facing.by_target);
-    triggers.enter(&mut state, &mut facing, TriggerAction::Attack(0), 1);
-    assert!(!facing.by_target);
-    assert!(movement(&doc, false)?.unwrap().attack_successor(1));
-    Ok(())
-}
-
 #[derive(Default, Clone)]
 pub(super) struct AttackState {
     pub(super) file: Option<String>,
@@ -1635,3 +1613,6 @@ pub(super) fn restored(hp: i32, max: i32, n: i32, percent: bool) -> i32 {
     };
     (i64::from(hp) + delta).clamp(0, i64::from(max.max(0))) as i32
 }
+
+#[cfg(test)]
+include!("act_test.rs");

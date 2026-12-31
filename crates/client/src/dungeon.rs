@@ -7,6 +7,7 @@ mod dispatch;
 #[cfg(all(test, feature = "probe"))]
 mod area_cutscene_test;
 #[cfg(test)]
+#[path = "dungeon/room_audit_test.rs"]
 mod room_audit;
 #[cfg(any(test,feature="probe"))]
 mod benchmark_room;
@@ -65,18 +66,22 @@ mod summoner_support;
 #[cfg(test)]
 mod meteor_test;
 #[cfg(test)]
+mod room_fixture_test;
+#[cfg(test)]
 mod skill_render_test;
 #[cfg(test)]
 mod fighter_skill_render_test;
 #[cfg(test)]
 mod gunner_robot_test;
 #[cfg(test)]
+#[path = "dungeon/at_launcher_test.rs"]
 mod at_launcher;
 #[cfg(test)]
 mod at_mechanic_test;
 #[cfg(test)]
 mod at_spitfire_test;
 #[cfg(test)]
+#[path = "dungeon/at_spitfire_photon_test.rs"]
 mod at_spitfire_photon;
 #[cfg(test)]
 mod mechanic_awakening_test;
@@ -91,6 +96,7 @@ mod gunner_mechanic_gseries_test;
 #[cfg(test)]
 pub(crate) mod wide_effects_test;
 #[cfg(test)]
+#[path = "dungeon/render_benchmark_test.rs"]
 mod render_benchmark;
 mod objects;
 mod party;
@@ -102,8 +108,10 @@ mod npc;
 #[cfg(test)]
 mod recovery_test;
 #[cfg(test)]
+#[path = "dungeon/at_ranger_touch_party_test.rs"]
 mod at_ranger_touch_party;
 #[cfg(test)]
+#[path = "dungeon/ranger_awakening_weapon_test.rs"]
 mod ranger_awakening_weapon;
 #[cfg(test)]
 mod item_test;
@@ -459,18 +467,6 @@ fn dungeon_title(name: &str, difficulty: u8) -> Result<String> {
         .get(usize::from(difficulty))
         .context("invalid dungeon difficulty")?;
     Ok(format!("{name} - {label}"))
-}
-
-/// 核对通知 28 的难度编号顺序，非法值不能当作普通难度。
-#[test]
-fn localized_dungeon_titles() {
-    for (level, label) in ["普通", "冒险", "勇者", "王者"].iter().enumerate() {
-        assert_eq!(
-            dungeon_title("洛兰", level as u8).unwrap(),
-            format!("洛兰 - {label}")
-        );
-    }
-    assert!(dungeon_title("洛兰", 4).is_err());
 }
 
 impl DungeonScene {
@@ -1669,12 +1665,10 @@ impl DungeonScene {
         snapshot["combo"] = serde_json::json!(self.combat.battle.score.combo_counts());
         snapshot["live_score"] = serde_json::json!(self.combat.battle.score.report(self.others.len() + 1));
         #[cfg(test)]
-        {
-            snapshot["device_events"] = serde_json::json!(self.device_events);
-            // 组队回放按武器层的实际时钟记录每个有效附魔。
-            snapshot["weapon_colors"] = serde_json::json!(r.resources.enchantments.iter()
-                .filter_map(|e| e.color(r.resources.now_ms)).collect::<Vec<_>>());
-        }
+        self.append_fixture_snapshot(&mut snapshot, r);
         snapshot
     }
 }
+
+#[cfg(test)]
+include!("dungeon_test.rs");

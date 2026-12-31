@@ -68,3 +68,151 @@ pub fn dispatch_character_effect<'a>(
         };
     deliver(p, recipient, receive)
 }
+
+use super::{BasicJob, Profession};
+use dnf_protocol::peer::SkillTargetPacket;
+
+impl PlayerCharacter {
+    /// 圣职者的受体可能是第三席 APC，按角色的实际职业识别，不能从技能编号推断。
+    pub fn is_priest(&self) -> bool {
+        crate::global::object::getJob(&self.skill_environment)
+            == i32::from(BasicJob::Priest.native_code())
+    }
+}
+
+/// 945CFC 先按完整角色身份选择受体，再区分同号的圣职者、枪手和变长目标表。
+/// 尚未认领的 43 包仍可属于人偶，已认领的名单和射击序号不会转给其他职业。
+pub fn dispatch_profession_effect<'a>(
+    body: &[u8],
+    recipient: impl FnOnce([u16; 2]) -> Option<&'a mut PlayerCharacter>,
+) -> Result<Option<bool>> {
+    let Ok((h, data)) = SkillEffectPacket::decode_data(body) else {
+        return Ok(None);
+    };
+    use crate::jobs::{
+        at_gunner::at_mechanic::G0,
+        gunner::mechanic::{commands, robots::EZ8},
+    };
+    // 1A 只用这一份职业包号范围，短名单和变长目标名单的接收条件仍由各自的职业核实。
+    const EXORCIST: [i32; 6] = [1, 5, 41, 49, 66, 88];
+    const BLESSINGS: [i32; 4] = [24, 25, 26, 45];
+    let skill = i32::from(h.skill);
+    if !matches!(skill, EZ8 | gunner::ADVANCED | G0)
+        && !commands::SKILLS.contains(&skill)
+        && !EXORCIST.contains(&skill)
+        && !BLESSINGS.contains(&skill)
+    {
+        return Ok(None);
+    }
+    let actor = recipient(h.identity);
+    // 708CAE 的 7 字节锁定通知没有其他受体。错误归属必须拒绝。
+    if skill == G0
+        && let Ok(bytes) = <&[u8; 7]>::try_from(data)
+    {
+        return Ok(Some(
+            actor.is_some_and(|p| p.receive_g0_mark(h.with_data(*bytes))),
+        ));
+    }
+    let Some(p) = actor else { return Ok(None) };
+    match (&p.profession, skill) {
+        (Profession::Basic(BasicJob::Priest), id) if EXORCIST.contains(&id) => {
+            p.receive_exorcist_effect(body).map(Some)
+        }
+        (Profession::Basic(BasicJob::Priest), id) if BLESSINGS.contains(&id) => {
+            p.receive_priest_blessing(body).map(Some)
+        }
+        (Profession::Basic(BasicJob::Gunner), gunner::ADVANCED) => {
+            let Ok((_, shots)) = SkillEffectPacket::decode_shot_numbers(body) else {
+                return Ok(Some(false));
+            };
+            Ok(Some(p.receive_advanced_bullet(shots)))
+        }
+        (Profession::Basic(BasicJob::Gunner | BasicJob::AtGunner), id)
+            if commands::SKILLS.contains(&id) =>
+        {
+            let decoded = if id == commands::DETONATION {
+                SkillTargetPacket::decode_detonation(body).map(|(q, at)| (q, Some(at)))
+            } else {
+                SkillTargetPacket::decode_body(body).map(|q| (q, None))
+            };
+            let Ok((q, at)) = decoded else {
+                return Ok(None);
+            };
+            Ok(Some(p.receive_robot_command(q, at)))
+        }
+        (Profession::Basic(BasicJob::Gunner | BasicJob::AtGunner), EZ8) if data.len() == 2 => p
+            .receive_ez8_charge(h.with_data(data.try_into()?))
+            .map(Some),
+        _ => Ok(None),
+    }
+}
+
+impl PlayerCharacter {
+    pub(in crate::jobs) const CONTRITION_EFFECT: u8 = 74;
+    pub(in crate::jobs) const CHASER_EFFECT: u8 = 10;
+    pub(in crate::jobs) const DISPEL_EFFECT: u8 = 28;
+    pub(in crate::jobs) const DARK_MOON_EFFECT: u8 = 30;
+}
+
+/// 945D8B 交付由本人或在场 APC 发出的目标、抓取与回复通知。暴走回血只认发送席本人。
+pub(crate) fn dispatch_target_effect<'a>(
+    h: SkillEffectPacket<0>,
+    data: &[u8],
+    body: &[u8],
+    owner: [u16; 2],
+    recipient: impl FnOnce([u16; 2]) -> Option<&'a mut PlayerCharacter>,
+) -> Result<Option<bool>> {
+    use crate::jobs::fighter::{
+        brawler::TAUNT,
+        grappler::strikes::NECK,
+        throw::holds::{SPIKE, SPIRE},
+    };
+    let skill = i32::from(h.skill);
+    if matches!(
+        h.skill,
+        PlayerCharacter::DISPEL_EFFECT | PlayerCharacter::DARK_MOON_EFFECT
+    ) || skill == TAUNT
+    {
+        let targets = SkillTargetPacket::decode_body(body)?;
+        let Some(actor) = recipient(h.identity) else {
+            return Ok(Some(false));
+        };
+        return actor.receive_skill_targets(targets).map(Some);
+    }
+    // 其余 74 号载荷由不动明王阵严格检查，错误长度也不能误交给吸收或回血。
+    if h.skill == dnf_protocol::peer::WaveSpinEffect::SKILL && data.len() != 8 {
+        return Ok(None);
+    }
+    match data.len() {
+        8 if h.skill == PlayerCharacter::CONTRITION_EFFECT => {
+            deliver(h.with_data(data.try_into()?), recipient, |p, packet| {
+                Ok(p.receive_contrition(packet))
+            })
+        }
+        5 if matches!(skill, SPIRE | SPIKE) => {
+            deliver(h.with_data(data.try_into()?), recipient, |p, packet| {
+                Ok(p.receive_fighter_grab(packet))
+            })
+        }
+        10 if h.skill == PlayerCharacter::CHASER_EFFECT => deliver(
+            h.with_data(data.try_into()?),
+            recipient,
+            PlayerCharacter::receive_chaser_effect,
+        ),
+        10 if skill == NECK => deliver(h.with_data(data.try_into()?), recipient, |p, packet| {
+            Ok(p.receive_neck(packet))
+        }),
+        10 => {
+            if h.identity != owner {
+                return Ok(Some(false));
+            }
+            deliver(h.with_data(data.try_into()?), recipient, |p, packet| {
+                Ok(p.receive_frenzy_heal(packet))
+            })
+        }
+        6 => deliver(h.with_data(data.try_into()?), recipient, |p, packet| {
+            Ok(p.receive_absorption(packet))
+        }),
+        _ => Ok(None),
+    }
+}

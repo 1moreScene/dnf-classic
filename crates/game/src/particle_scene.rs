@@ -17,6 +17,7 @@ use std::{
     sync::Arc,
 };
 #[cfg(test)]
+#[path = "particle_scene/particle_scene_test.rs"]
 mod tests;
 
 #[derive(Clone)]
@@ -515,7 +516,6 @@ impl MotionEmitter {
     pub(crate) fn SetPos(&mut self, point: [i32; 3]) {
         self.point = point;
     }
-
 
     /// 同一份 PTL 在不同原点使用独立发射时钟，共享不可变资源。
     pub(crate) fn new(source:&Arc<GraphicSource>,point:[i32;3],scale:f32,start:i32)->Self {

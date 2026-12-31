@@ -564,28 +564,6 @@ impl ActorView {
         )?;
         Ok(())
     }
-    /// 离屏绘制单个角色时没有地图排序循环，仍复用相同的显示粒子消费者。
-    #[cfg(test)]
-    pub fn draw(
-        &self,
-        scene: &mut Scene,
-        assets: &mut Assets,
-        world: &MapScene,
-        actor: &PlayerCharacter,
-        local: bool,
-    ) -> Result<()> {
-        self.draw_in_map(scene, assets, world, actor, local)?;
-        for (index, p) in actor.particles.particles.iter().enumerate() {
-            world.draw_particle(
-                scene,
-                assets,
-                format!("action-test-particle-{}-{index}", self.character.slot),
-                p,
-                p.layer()?,
-            )?;
-        }
-        Ok(())
-    }
 
     /// 4A7300 和 4A6E70 的角色附层共用实例颜色、朝向和缩放，区分地面和身体锚点。
     pub(crate) fn draw_attachment(
@@ -1615,3 +1593,6 @@ impl Impact {
         Ok(())
     }
 }
+
+#[cfg(test)]
+include!("actor_view_test.rs");

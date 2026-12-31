@@ -68,7 +68,7 @@ impl FrostDefinition {
                 a,
                 "passiveobject/character/mage/animation/launchfrostheaddisappear.ani",
             )?,
-            explosion: Arc::new(ObjectDefinition::load(a, 23026)?),
+            explosion: Arc::new(ObjectDefinition::load(a, ObjectWorld::FROST_EXPLOSION)?),
         }))
     }
 }
@@ -543,6 +543,8 @@ impl PassiveObject {
 }
 
 impl ObjectWorld {
+    pub(crate) const FROST_EXPLOSION: u32 = 23026;
+
     /// 614FF9 与其他爆炸均经 5EEDC0，复用附加参数解析、目标排除和四份 PTL。
     fn install_frost_explosion(
         &mut self,

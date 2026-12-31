@@ -1,0 +1,14 @@
+[
+  {"name": "fighter_19_action", "job": 1, "growth": 2, "rank": 1, "stage": "Action", "end": 1400, "step": 20, "keys": [["KeyA", 40, 80]], "skill": {"Job": 19}},
+  {"name": "fighter_19_stop_action", "job": 1, "growth": 2, "rank": 1, "stage": "Action", "end": 640, "step": 20, "keys": [["KeyA", 40, 80]], "skill": {"Job": 19}, "events": [[80, "Stop"]], "left": true},
+  {"name": "fighter_19_screen", "job": 1, "growth": 2, "rank": 1, "stage": "Screen", "end": 1400, "step": 40, "keys": [["KeyA", 40, 80]], "skill": {"Job": 19}},
+  {"name": "fighter_19_stop_screen", "job": 1, "growth": 2, "rank": 1, "stage": "Screen", "end": 640, "step": 40, "keys": [["KeyA", 40, 80]], "skill": {"Job": 19}, "events": [[80, "Stop"]], "left": true},
+  {"name": "fighter_80_action", "job": 1, "growth": 2, "rank": 1, "stage": "Action", "end": 1400, "step": 20, "keys": [["KeyA", 40, 80]], "skill": {"Job": 80}},
+  {"name": "fighter_80_stop_action", "job": 1, "growth": 2, "rank": 1, "stage": "Action", "end": 640, "step": 20, "keys": [["KeyA", 40, 80]], "skill": {"Job": 80}, "events": [[80, "Stop"]], "left": true},
+  {"name": "fighter_80_screen", "job": 1, "growth": 2, "rank": 1, "stage": "Screen", "end": 1400, "step": 40, "keys": [["KeyA", 40, 80]], "skill": {"Job": 80}},
+  {"name": "fighter_80_stop_screen", "job": 1, "growth": 2, "rank": 1, "stage": "Screen", "end": 640, "step": 40, "keys": [["KeyA", 40, 80]], "skill": {"Job": 80}, "events": [[80, "Stop"]], "left": true},
+  {"name": "fighter_81_action", "job": 1, "growth": 4, "rank": 1, "stage": "Action", "end": 1400, "step": 20, "keys": [["KeyA", 40, 80]], "skill": {"Job": 81}},
+  {"name": "fighter_81_stop_action", "job": 1, "growth": 4, "rank": 1, "stage": "Action", "end": 640, "step": 20, "keys": [["KeyA", 40, 80]], "skill": {"Job": 81}, "events": [[80, "Stop"]], "left": true},
+  {"name": "fighter_81_screen", "job": 1, "growth": 4, "rank": 1, "stage": "Screen", "end": 1400, "step": 40, "keys": [["KeyA", 40, 80]], "skill": {"Job": 81}},
+  {"name": "fighter_81_stop_screen", "job": 1, "growth": 4, "rank": 1, "stage": "Screen", "end": 640, "step": 40, "keys": [["KeyA", 40, 80]], "skill": {"Job": 81}, "events": [[80, "Stop"]], "left": true}
+]

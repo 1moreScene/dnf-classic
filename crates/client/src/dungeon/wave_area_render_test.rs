@@ -16,7 +16,7 @@ fn wave_area_render() -> Result<()> {
     for facing in [MovementDirection::Right, MovementDirection::Left] {
         for present in [false, true] {
             let right = facing == MovementDirection::Right;
-            let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+            let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
             let [x, y] = room.world.ground_position([420, 340]);
             let mut p =
                 PlayerCharacter::load_job(&assets.pvf, 0, [x as f32, y as f32, 0.], 0, 0, 60, 4)?;
@@ -81,7 +81,7 @@ fn wave_area_render() -> Result<()> {
             // 对端必须进副本对象表，由 scene_with_layers 一起按脚底 Y 排序，不能画完电球再补角色。
             if present {
                 let data = dnf_protocol::player::PlayerData {
-                    details: vec![meteor_test::swordman_details(&assets, foe[1], 60)?],
+                    details: vec![room_fixture_test::swordman_details(&assets, foe[1], 60)?],
                     ..Default::default()
                 };
                 room.install_remote(&mut assets, foe[1], 1, &[(foe[1], ch)].into(), &data, 0)?;

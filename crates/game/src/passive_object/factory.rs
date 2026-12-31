@@ -13,6 +13,7 @@ use crate::global::status::ReleaseActiveStatus;
 
 // OBJ 表使用 DWORD，协议模板使用 WORD。在工厂入口扩宽，不截掉未知模板的高位。
 use dnf_protocol::peer::SpitfireObject;
+const SPEAR_OF_VICTORY: u32 = crate::jobs::player::SPEAR_OF_VICTORY as u32;
 const GAEBOLG_PUNCH: u32 = dnf_protocol::peer::GAEBOLG_PUNCH as u32;
 const FLASH_MINE: u32 = SpitfireObject::FlashMine as u32;
 const FLASH_EXPLOSION: u32 = SpitfireObject::FlashExplosion as u32;
@@ -579,7 +580,7 @@ impl Class {
             // 5F7950 → 6753E0，本次只安装已核对参数的无属性手雷。
             22269 | 22271 | 22272 => Self::CNG0(super::at_mechanic::Resources::load(pvf, owner, d, index)?),
             GAEBOLG_PUNCH => Self::CNGaebolgPunch(super::mechanic_gaebolg::Resources::load(pvf,owner,d)?),
-            22247..=22252 => Self::GSeries(Box::new(super::mechanic_gseries::Resources::load(pvf,owner,d,index)?)),
+            mechanic_gseries::CORONA_MANAGER..=mechanic_gseries::DRONE => Self::GSeries(Box::new(super::mechanic_gseries::Resources::load(pvf,owner,d,index)?)),
             22209 | 22258 => Self::CNNapalmBomb(super::spitfire_napalm::Resources::load(pvf,owner,d,index==22258)?),
             22210 | 22259 => Self::CNNapalmBombExplosion(Box::new(AttachedClip::load(pvf,owner,
                 d.motions.first().context("missing NapalmBombExplosion layer")?,0,-1)?)),
@@ -618,8 +619,8 @@ impl Class {
             22207 => Self::CNTreadShootSub,
             // 610710 → 603B00，六个入口共用 CNVeiledCut。
             22263..=22268 => Self::CNVeiledCut,
-            22273 | 22274 => Self::TwinBlade(super::at_ranger::Blade::load(pvf, index==22274)?),
-            22275..=22277 => Self::TwinBullet(EffectClip::load(pvf,
+            TWIN_BLADE | TWIN_TRACE => Self::TwinBlade(super::at_ranger::Blade::load(pvf, index==TWIN_TRACE)?),
+            TWIN_GUN..=TWIN_JUMP_GUN => Self::TwinBullet(EffectClip::load(pvf,
                 "passiveobject/character/gunner/animation/twingunblade/gunhit.ani")?),
             22229 => Self::CNBlackRoseManager(super::spitfire_squad_rose::Manager::load(pvf)?),
             22230..=22233 => Self::CNBlackRose(super::spitfire_squad_rose::Member::load(pvf,owner,d)?),
@@ -666,7 +667,7 @@ impl Class {
             // 61592D→61ADFC。附加区由 CNPriest 和收到的 15 共用。
             24004 => Self::CNDeflectWall,
             24005 => Self::CNFlashGlobe,
-            24022 => Self::CNSpearOfVictory,
+            SPEAR_OF_VICTORY => Self::CNSpearOfVictory,
             24023 => Self::CNHammerOfContrition,
             24026 => Self::CNJudgement,
             24002 => {
@@ -677,7 +678,7 @@ impl Class {
             }
             // 5FBD90、5FCA90 的参数分别是百分比修正和固定伤害。
             20015 => Self::TombStone(Box::new(tombstone::skill(pvf)?)),
-            20045 | 20046 => Self::KallaShadow(Box::new([
+            n if u16::try_from(n).is_ok_and(|id| super::kalla::SHADOWS.contains(&id)) => Self::KallaShadow(Box::new([
                 EffectClip::load(pvf, "character/swordman/effect/animation/kalla/expeffect1.ani")?,
                 EffectClip::load(pvf, "character/swordman/effect/animation/kalla/expeffect2.ani")?,
             ])),
@@ -896,7 +897,10 @@ impl Class {
             23002..=23006|23037=>Self::CNChaser(mage::ChaserDefinition::load(pvf,owner,&d.motions,index)?),
             23030=>Self::CNChasersExplosion(EffectClip::load(pvf,"passiveobject/character/mage/animation/chasersexplosion/exp.ani")?),
             23023 => Self::FlameStrike(mage::FlameDefinition::load(pvf,owner,&d.motions)?),
-            23047..=23049|23052..=23054|23056|23058|23062|23063|23065..=23067=>Self::Device(mage::DeviceDefinition::load(pvf,index,owner,&d.motions)?),
+            device::ANTI_GRAVITY_STARTER..=23049
+            | device::MEGA_DRILL..=device::FLUORE_COLLIDER
+            | device::HEATING_FURNACE | 23058 | device::FLUORE_RASA | device::LANTERN_FACTORY
+            | device::FROST_SPIN_MACHINE..=device::FUSION_END => Self::Device(mage::DeviceDefinition::load(pvf,index,owner,&d.motions)?),
             23020..=23022|23027=>Self::Storm(mage::StormDefinition::load(pvf,index,owner,&d.motions)?),
             23033..=23036 => Self::CNElementalShower(mage::ShowerDefinition::load(pvf,owner,d)?),
             21024..=21027 => Self::MountSub(EffectClip::load(
@@ -1021,7 +1025,7 @@ impl Class {
                 Self::ShootingStar(Arc::new(ObjectDefinition::load(pvf, index + 1)?))
             }
             // 618743、6BBFAD 的模式 1 跳过随机派生，仍插值攻击力并在主体结束后回收。
-            30067 | 30363 | 40005 | 40008 | 48031 => Self::ShootingStarExplosion,
+            n if super::shooting_star_explosion(n) => Self::ShootingStarExplosion,
             48045 | 48049 | 48053 => Self::SnowFall,
             1070
             | 8175
@@ -1374,7 +1378,7 @@ impl PassiveObject {
         }
         if self.short_fuse_contact()
             || self.received_state == Some(2)
-                && (self.additional.tempester.is_some() || self.definition.index == 22248)
+                && (self.additional.tempester.is_some() || self.definition.index == mechanic_gseries::CORONA_BULLET)
             || self.received_state != Some(2)
                 && matches!(self.definition.class, Class::CNBlackRoseBulletGrenade(_))
         {
@@ -2064,7 +2068,7 @@ impl PassiveObject {
         if self.additional.g0.is_some() { return self.advance_g0(now); }
         if matches!(self.definition.class, Class::CNGaebolgPunch(_)) { return self.advance_gaebolg(now); }
         if matches!(self.definition.class, Class::CNEmp(_) | Class::CNEmpLightningHit(_) | Class::CNEmpBombSub(_) | Class::CNEmpBombExp(_)) && self.advance_emp(now,effects)? {return Ok(());}
-        if self.definition.index==22248 {return self.advance_g_bullet(now,finished);}
+        if self.definition.index==mechanic_gseries::CORONA_BULLET {return self.advance_g_bullet(now,finished);}
         if self.advance_rose_grenade(now,finished)? {return Ok(());}
         if matches!(self.definition.class,Class::CNNapalmBomb(_) | Class::CNNapalmBombExplosion(_)) {
             self.advance_napalm(now,finished)?;

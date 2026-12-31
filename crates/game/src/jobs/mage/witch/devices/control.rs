@@ -1,8 +1,10 @@
 //! 5C37C0 → 4F8E50 → 945CFC。同一次操纵可以分别通知施术者与装置。
+use crate::character::movement_control::RateSource;
 use crate::global::motion::GetUniformVelocity;
 use crate::global::object::{GetDirection, GetState, IsMyControlObject};
 use crate::global::skill::GetIntData;
 use super::*;
+use crate::passive_object::device;
 use crate::{
     character::movement_control::MovementEnvironment, interval_timer::IntervalTimer,
     jobs::player::PlayerCharacter, numeric::truncate_i32,
@@ -126,9 +128,16 @@ impl Devices {
         &mut self,
         now: i32,
         r: &CharacterRuntime,
+        world: &mut ObjectWorld,
         actors: &[crate::character::pull::PullActor],
         out: &mut Vec<([u16; 2], [i32; 2])>,
     ) {
+        // 碰撞机按物件顺序先于钻孔车提交牵引，死亡物件不能再采样。
+        for o in &mut world.instances {
+            if !o.dead && o.definition.index == device::FLUORE_COLLIDER {
+                o.collider_pulls(now, actors, out);
+            }
+        }
         if let Some(field) = &mut self.pull
             && !r.hp.dead
             && GetState(&r.action).job::<MageState>() == Some(MegaDrill)
@@ -163,8 +172,7 @@ impl Devices {
             limit,
         );
         let speed = blend(100, 200, rate, limit);
-        r.movement.SetStaticSpeedInfo(
-            [0; 2],
+        r.movement.SetStaticSpeedInfo([RateSource::Fixed as i32; 2],
             [1000, speed * 10],
             [1.; 2],
             &mut r.physics,
@@ -173,7 +181,7 @@ impl Devices {
         if let Some(o) = w
             .instances
             .iter_mut()
-            .find(|o| !o.dead && o.definition.index == 23054)
+            .find(|o| !o.dead && o.definition.index == device::FLUORE_COLLIDER)
         {
             o.collider_speed(n, speed as f32, r.resources.now_ms)?;
         }
@@ -263,7 +271,7 @@ impl Devices {
             .instances
             .iter_mut()
             .rev()
-            .find(|o| o.definition.index == 23052)
+            .find(|o| o.definition.index == device::MEGA_DRILL)
         {
             o.device_pieces(at, r.resources.now_ms);
         }
@@ -316,7 +324,7 @@ impl PlayerCharacter {
                 let Some(o) = w.instances.iter_mut().find(|o| {
                     !o.dead
                         && !o.isMyControlObject()
-                        && matches!(o.definition.index, 23063 | 23065)
+                        && o.fusion_rate_source()
                         && o.network_identity() == Some(p.identity)
                 }) else {
                     return Ok(false);
@@ -359,7 +367,7 @@ impl PlayerCharacter {
                     .instances
                     .iter_mut()
                     .rev()
-                    .find(|o| !o.dead && o.definition.index == 23052)
+                    .find(|o| !o.dead && o.definition.index == device::MEGA_DRILL)
                 else {
                     return Ok(false);
                 };
@@ -390,7 +398,7 @@ impl PlayerCharacter {
                     let Some(o) = w.instances.iter_mut().find(|o| {
                         o.network_identity() == Some(p.identity)
                             && !o.dead
-                            && o.definition.index == 23056
+                            && o.definition.index == device::HEATING_FURNACE
                     }) else {
                         return Ok(false);
                     };
@@ -425,7 +433,7 @@ impl PlayerCharacter {
                     let Some(o) = w.instances.iter().find(|o| {
                         o.network_identity() == Some(p.identity)
                             && !o.dead
-                            && o.definition.index == 23056
+                            && o.definition.index == device::HEATING_FURNACE
                     }) else {
                         return Ok(false);
                     };
@@ -436,5 +444,28 @@ impl PlayerCharacter {
             _ => return Ok(false),
         }
         Ok(true)
+    }
+}
+
+impl Devices {
+    /// 66300C 先推进装置，再按实际物件类型提交碰撞机、技艺融合和重力烟雾的本帧图形。
+    pub(in crate::jobs) fn advance_graphics(
+        &self,
+        world: &mut ObjectWorld,
+        particles: &mut crate::particle_scene::ParticleScene,
+        now_ms: i32,
+    ) -> Result<()> {
+        for o in &mut world.instances {
+            if o.definition.index == device::FLUORE_COLLIDER {
+                o.collider_graphics(particles, now_ms)?;
+            }
+            if matches!(o.definition.index, device::FLUORE_RASA | device::LANTERN_FACTORY | device::FROST_SPIN_MACHINE | device::FUSION_END) {
+                o.fusion_graphics(particles, now_ms)?;
+            }
+            if o.gravity_direct() {
+                o.gravity_smoke(particles, now_ms)?;
+            }
+        }
+        Ok(())
     }
 }

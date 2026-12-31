@@ -4,27 +4,27 @@ use anyhow::Result;
 use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::sync::Arc;
 
-/// A1344 450D20、4A2350 读取调用者已解析路径的 PTL，具体类型与缺失资源由各消费者验证。
+/// A1344 从 PVF 的指定路径读取并解析 PTL，返回粒子播放参数。
 pub fn GetParticleInfo(archive: &Archive, path: &str) -> Result<ParticleDocument> {
     ParticleDocument::parse_for_playback(&archive.read(path)?)
 }
-/// A1074 4B07E0、93B340 每次装载 PTL 与图层。缓存命中时可复用资源，发射时钟按实例另建。
+/// A1074 加载粒子发射所需的 PTL 和图层资源，返回可供多个发射器共用的资源。此时尚未发射粒子。
 pub fn CreateParticleCreater(archive: &Archive, path: &str) -> Result<Arc<GraphicSource>> {
     GraphicSource::load(archive, path)
 }
-/// A1068 520160 登记已配置的动作发射器。换动作由持有者清理，已生成的粒子独立推进。
+/// A1068 将已配置的粒子发射器加入当前动作的发射器列表。换动作后，已生成的粒子仍可继续运动。
 pub(crate) fn AddParticleObject(emitter: MotionEmitter, emitters: &mut Vec<MotionEmitter>) {
     emitters.push(emitter)
 }
-/// A1067 450D40 写入下次发射的原点，不移动已生成的粒子。
+/// A1067 设置粒子发射器下一次发射的原点，不移动已生成的粒子。
 pub(crate) fn SetCNRDObjectParticlePos(emitter: &mut MotionEmitter, point: [i32; 3]) {
     emitter.SetPos(point);
 }
-/// A1069 456910 重置已有时钟。延迟建立的时钟仍以新的起点初始化。
+/// A1069 让粒子发射器从指定时刻重新开始计时。
 pub(crate) fn RestartParticle(emitter: &mut MotionEmitter, now: i32) {
     emitter.Restart(now);
 }
-/// A1076 93BDA0、520160 以已加载的图形资源在场景登记独立发射。位置与方向交给原 PTL 运动块。
+/// A1076 在指定世界位置按给定朝向启动一次独立的粒子发射，无需绑定角色动作。
 pub(crate) fn CreateParticle(
     scene: &mut ParticleScene,
     source: &Arc<GraphicSource>,
@@ -35,14 +35,14 @@ pub(crate) fn CreateParticle(
     scene.emit_at_position(source, point, right, now);
 }
 
-/// A1052 5A3AB9、5A3AD0 与本版 84FF09、84FF63 逐轴设置第一组速度的两个端点。
-/// 调用者先取得 PTL 实例副本，第二组运动和其他轴保持原值。
+/// A1052 将 PTL 实例指定轴上的第一组速度固定为给定值。
+/// 其他轴及第二组速度保持不变，修改前应取得该实例的参数副本。
 pub(crate) fn SetSpeedToMoveParticle(doc: &mut ParticleDocument, axis: usize, speed: i32) {
     doc.axes[axis].first = [speed; 2];
 }
 
-/// A1345 弹跳时沿用落地点 XY，从高度 1 重新起跳。5A55E5 和本版 674BF4 只改 +22。
-/// 调用者负责衰减与控制席判定，随后按原路径安装运动或用 09h 同步，保留 +26 的另一端点。
+/// A1345 设置物件落地后再次弹起的垂直初速，返回原落点 X、Y 和起跳高度 1。
+/// 只修改第一组垂直速度的起始值。调用方负责计算衰减、应用运动参数及同步。
 pub(crate) fn SetObjectBounding(
     doc: &mut ParticleDocument,
     [x, y]: [i32; 2],

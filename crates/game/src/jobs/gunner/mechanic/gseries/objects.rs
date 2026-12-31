@@ -75,16 +75,6 @@ fn raptor_attack_time(duration: i32, elapsed: i32) -> bool {
     elapsed <= raptor_attack_end(duration)
 }
 
-/// 670C9E 累加后可越过有符号上界，避免把末段判断改写为总寿命减去累计值。
-#[cfg(test)]
-#[test]
-fn gunner_mechanic_gseries_raptor_attack_time() {
-    assert!(raptor_attack_time(15_000, 14_700));
-    assert!(!raptor_attack_time(15_000, 14_701));
-    assert!(!raptor_attack_time(15_000, i32::MAX));
-    assert!(raptor_attack_time(15_000, i32::MAX.wrapping_add(1)));
-}
-
 impl Form {
     /// 672780、672910 过滤已由其他编队追击的受体，按 +240 当前 HP 降序插入等价的候选表。
     fn available(&self, w: &ObjectWorld, owner: Identity, pos: [i32; 3], radius: i32) -> Vec<i32> {
@@ -501,7 +491,7 @@ impl GSeries {
                         f.last_shot = Some(now);
                         let packet = self.bullet(r, m, manager.g_muzzle_position(), right)?;
                         manager.g_shot_delivered();
-                        if w.permits_creation(r.network_identity.map(Key::Character), 22248) {
+                        if w.permits_creation(r.network_identity.map(Key::Character), crate::passive_object::mechanic_gseries::CORONA_BULLET) {
                             w.skill_motion(
                                 self.definitions[1].clone(),
                                 self.particle.clone(),
@@ -531,3 +521,6 @@ impl GSeries {
         Ok(())
     }
 }
+
+#[cfg(test)]
+include!("objects_test.rs");

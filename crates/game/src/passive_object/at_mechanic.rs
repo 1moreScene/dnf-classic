@@ -2,6 +2,7 @@
 use crate::global::object::{GetDirection, GetYPos, GetZPos};
 use crate::global::skill::{GetIntData, GetPower, GetSkill};
 #[cfg(test)]
+#[path = "at_mechanic/at_mechanic_footprint_test.rs"]
 mod at_mechanic_footprint;
 mod flight;
 mod laser;
@@ -17,7 +18,7 @@ use dnf_protocol::peer::{ObjectMessage, StationaryObjectPacket};
 use flight::Flight;
 
 type Header = StationaryObjectPacket<0>;
-const BODY: u16 = 22269;
+pub(crate) const BODY: u16 = 22269;
 const MISSILE: u16 = 22271;
 const LASER: u16 = 22272;
 pub(super) struct Resources {

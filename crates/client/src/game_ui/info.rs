@@ -40,11 +40,6 @@ impl InfoPage {
     pub(super) fn entries(&self) -> impl Iterator<Item = (i32, &str, u32, u8)> {
         self.entries.iter().map(|e| (e.row, e.text.as_str(), e.color, e.alignment))
     }
-    /// 测试只检查真正提交给绘制器的行，避免另建套装状态报告。
-    #[cfg(test)]
-    pub(in crate::game_ui) fn lines(&self) -> impl Iterator<Item = (&str, u32)> {
-        self.entries.iter().map(|e| (e.text.as_str(), e.color))
-    }
 
     /// 9DAFF0 按行登记，施放时间和 MP 占同一行。
     pub(super) fn add(&mut self, text: &str, color: u32, alignment: u8) {
@@ -199,3 +194,6 @@ pub(super) fn decimal(value: f32, precision: usize) -> String {
     }
     format!("{value:.places$}")
 }
+
+#[cfg(test)]
+include!("info_test.rs");

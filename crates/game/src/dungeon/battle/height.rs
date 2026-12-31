@@ -1,5 +1,6 @@
 //! 4CBDCB 与 5AF5C6 分别消费怪物的缓存高度和待机主体首帧。
 #[cfg(test)]
+#[path = "height/height_test.rs"]
 mod tests;
 use super::{Animation, AnimationClip, Archive, Doc, Monster, MonsterResources};
 use crate::{numeric::truncate_i32, passive_object::visibility::BodySize};

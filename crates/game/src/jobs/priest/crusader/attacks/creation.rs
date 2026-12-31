@@ -269,22 +269,23 @@ impl Attacks {
     }
 
     /// 15 定点对象先经玩家入口验证席位号与重复标识，再验证实际出手。
-    pub(crate) fn receive_stationary<const N: usize>(
+    /// 无对应模板才返回 None，拒绝已识别的报文时返回 Some(false) 并终止派发。
+    pub(in crate::jobs::priest) fn receive_stationary<const N: usize>(
         &mut self,
         r: &CharacterRuntime,
         w: &mut ObjectWorld,
         m: &mut SkillModifierChain,
-        p: StationaryObjectPacket<N>,
-    ) -> Result<bool> {
+        p: &StationaryObjectPacket<N>,
+    ) -> Result<Option<bool>> {
         let id = match p.index {
-            24004 => 27,
-            24005 => 28,
-            24023 => 74,
-            24026 => 81,
-            _ => return Ok(false),
+            DEFLECT_WALL => 27,
+            FLASH_GLOBE => 28,
+            HAMMER_OF_CONTRITION => 74,
+            JUDGEMENT => 81,
+            _ => return Ok(None),
         };
         if !p.direction.horizontal() || !self.valid(id, r, w, m, p.owner, p.parameter, &p.data)? {
-            return Ok(false);
+            return Ok(Some(false));
         }
         self.create(
             id,
@@ -295,7 +296,7 @@ impl Attacks {
             p.direction.initial_right(),
             Some(p.identity),
         )?;
-        Ok(true)
+        Ok(Some(true))
     }
 
     /// 胜利之矛必须携带完整的 PTL，包括 [stop]、速度与俯角；不可替换为其他运动类型。
@@ -307,7 +308,7 @@ impl Attacks {
         p: PassiveObjectPacket<ParticleMovement>,
         seat: u8,
     ) -> Result<bool> {
-        if p.index != 24022
+        if p.index != SPEAR_OF_VICTORY
             || p.secondary != [u16::MAX, 0]
             || p.identity[0] != passive_network(seat)
             || p.identity[1] == u16::MAX

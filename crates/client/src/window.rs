@@ -421,7 +421,7 @@ impl App {
         );
         // 性能测试循环使用已在指定技能时刻生成的场景，禁止墙钟再推进快照。
         #[cfg(all(test, windows))]
-        let frozen = std::env::var_os("DNF_RENDER_BENCHMARK").is_some();
+        let frozen = render_benchmark_active();
         #[cfg(not(all(test, windows)))]
         let frozen = false;
         if !frozen {
@@ -1453,10 +1453,7 @@ fn run_window(
         WindowMode::Game(controller) => (controller, Some(metrics::GameMetrics::default())),
     };
     #[cfg(all(test, windows))]
-    let event_loop = {
-        use winit::platform::windows::EventLoopBuilderExtWindows;
-        EventLoop::builder().with_any_thread(true).build()?
-    };
+    let event_loop = test_event_loop()?;
     #[cfg(target_os = "macos")]
     let event_loop = {
         use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
@@ -1563,3 +1560,6 @@ fn run_window(
     }
     Ok(app.frames)
 }
+
+#[cfg(all(test, windows))]
+include!("window_test.rs");

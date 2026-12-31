@@ -1,4 +1,5 @@
 //! 749788 暗影斗篷、74ADFC 变异苍蝇拍。捕获列表只认一轮动作内的网络对象号。
+use crate::character::movement_control::RateSource;
 use crate::global::animation::{GetAnimationFrameIndex, GetCurrentAnimation, GetFrameStartTime, IsEnd};
 use crate::global::attack::SetCustomDamageType;
 use crate::global::motion::{GetUniformVelocity, SetZVelocity, SetZVelocityByHeight};
@@ -237,8 +238,7 @@ impl Broom {
         basic::directions(r, [MovementDirection::Stopped; 2])?;
         if mantle {
             let rate = 1. + level(r, m, BLACK_MANTLE, 7) as f32 * 0.01;
-            r.movement.SetStaticSpeedInfo(
-                [2; 2],
+            r.movement.SetStaticSpeedInfo([RateSource::Attack as i32; 2],
                 [1000; 2],
                 [rate; 2],
                 &mut r.physics,
@@ -263,7 +263,7 @@ impl Broom {
             r.resources.play("WZ_FLAPPER");
             attack(r, m, 95)?;
             r.movement
-                .SetStaticSpeedInfo([3; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
+                .SetStaticSpeedInfo([RateSource::JumpAttack as i32; 2], [1000; 2], [1.; 2], &mut r.physics, &mut r.resources)?;
             r.action.SetZAccel(
                 GravityMode::Explicit,
                 if air { 0 } else { -200 },

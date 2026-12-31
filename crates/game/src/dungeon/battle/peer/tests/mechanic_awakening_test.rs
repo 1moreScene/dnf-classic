@@ -65,7 +65,7 @@ fn frame(p: &mut PlayerCharacter, t: i32, press: bool) -> Result<()> {
 #[test]
 fn mechanic_awakening_teacher() -> Result<()> {
     use crate::skill::learning::{load, teacher_limit};
-    let (a, _) = antberr_archive();
+    let a = &crate::test_archive()?;
     for (id, limit) in [(PUNCH as u8, 20), (SPIRIT as u8, 10)] {
         let s = load(a, BasicJob::Gunner.native_code(), id)?;
         assert_eq!(teacher_limit(&s, 3), None);

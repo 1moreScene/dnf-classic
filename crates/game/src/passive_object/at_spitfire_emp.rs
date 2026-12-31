@@ -349,4 +349,5 @@ impl PassiveObject {
 }
 
 #[cfg(test)]
+#[path = "at_spitfire_emp/at_spitfire_emp_test.rs"]
 mod tests;

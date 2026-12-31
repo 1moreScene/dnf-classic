@@ -14,7 +14,7 @@ fn battle_mage_clip_assets() -> Result<()> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client");
     let mut assets = Assets::open(&root)?;
     assets.mount("common-skill-resources.json")?;
-    let _ = meteor_test::setup(&mut assets, 0)?;
+    let _ = room_fixture_test::setup(&mut assets, 0)?;
     let metadata: serde_json::Value =
         serde_json::from_slice(&std::fs::read(root.join("battle-mage-resources.json"))?)?;
     let mut frames = BTreeSet::new();
@@ -66,7 +66,7 @@ fn prepare(
         3
     };
     ch.appearance[0].item = item;
-    let mut details = meteor_test::swordman_details(assets, 9, 60)?;
+    let mut details = room_fixture_test::swordman_details(assets, 9, 60)?;
     let (_, doc) = dnf_pvf::character::Document::for_job(&assets.pvf, ch.job)?;
     details.stats =
         CharacterStats::new(AttributeRecord::for_level(&doc, 60, ch.grow_type())?.wire(100))?;
@@ -211,7 +211,7 @@ fn battle_mage_weapon_frames() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, _) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, _) = room_fixture_test::setup(&mut assets, 0)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
         let mut poses = Vec::new();
         let mut retained = Canvas::desktop()?;
@@ -360,7 +360,7 @@ fn battle_mage_skill_frames() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, _) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, _) = room_fixture_test::setup(&mut assets, 0)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
         for (skill, first, last, until) in [
             (65, 6, 6, 2000),
@@ -447,7 +447,7 @@ fn battle_mage_teana_frames() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, _) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, _) = room_fixture_test::setup(&mut assets, 0)?;
     let sd = dnf_pvf::sd::Document::parse(&assets.pvf.read("data/skill/mage.sd")?)?;
     let change = CharacterState::for_job(ChangeBellatrix);
     let back = CharacterState::for_job(ReturnBellatrix);
@@ -587,7 +587,7 @@ fn battle_mage_chaser_frames() -> Result<()> {
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
-        let (mut room, _) = meteor_test::setup(&mut assets, 0)?;
+        let (mut room, _) = room_fixture_test::setup(&mut assets, 0)?;
         let mut actor = prepare(
             &mut assets,
             &mut room,
@@ -724,7 +724,7 @@ fn battle_mage_press_frames() -> Result<()> {
     let mut assets = Assets::open(&root)?;
     assets.mount("common-skill-resources.json")?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, _) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, _) = room_fixture_test::setup(&mut assets, 0)?;
     for facing in [MovementDirection::Left, MovementDirection::Right] {
         let mut actor = prepare(
             &mut assets,

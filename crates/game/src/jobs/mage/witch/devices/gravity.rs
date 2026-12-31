@@ -18,7 +18,7 @@ impl PlayerCharacter {
                     .objects
                     .instances
                     .iter()
-                    .any(|o| !o.dead && matches!(o.definition.index, 23047 | 23048))
+                    .any(|o| !o.dead && matches!(o.definition.index, crate::passive_object::device::ANTI_GRAVITY_STARTER | 23048))
         })
     }
 

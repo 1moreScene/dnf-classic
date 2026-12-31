@@ -10,7 +10,7 @@ use anyhow::Result;
 use dnf_pvf::{Archive, particle::ParticleDocument};
 use std::sync::Arc;
 
-/// A1122 51F090 在首帧事件前安装等级、直接创建者、粒子运动与可选网络绑定。
+/// A1122 将被动对象加入当前场景，返回本地实例编号。首帧事件生效前已确定创建者、等级、运动参数和可选的网络身份。
 pub(crate) fn AddObject(
     world: &mut ObjectWorld,
     spawn: ObjectSpawn,
@@ -22,12 +22,12 @@ pub(crate) fn AddObject(
     world.spawn_registered(spawn, particle, motion, bounded, binding)
 }
 
-/// A1073 4A5DD0 本地终止请求走原生命周期。已经收到 17h 的注销仍走不回送分支。
+/// A1073 请求销毁本地被动对象并通知对端。处理对端发来的销毁通知时不要调用，以免回送。
 pub fn SendDestroyPacketPassiveObject(object: &mut PassiveObject) -> Result<()> {
     object.destroy_with_request(true)
 }
 
-/// A1224 4E43F0 从已经筛选过敌我的候选中按横距选取，返回原候选下标与两个角度增量。
+/// A1224 在瞄准范围内选择横向距离最近的目标，返回候选下标和水平、垂直修正角（度）。无目标时返回 `(None, [0, 0])`。
 pub(crate) fn FindShootingTarget(
     targets: &[AimTarget],
     cone: &AimCone,
@@ -35,7 +35,7 @@ pub(crate) fn FindShootingTarget(
     crate::passive_object::aim(targets, cone)
 }
 
-/// A1241 4FA3A0 显式坐标已写入正文。控制端排入 15h，观察端沿用收到的身份且不回送。
+/// A1241 在报文指定的位置创建被动对象，返回本地实例编号。控制端负责发布创建通知，接收端沿用报文身份。
 pub(crate) fn SendCreatePassiveObjectPacketPos(
     world: &mut ObjectWorld,
     definition: Arc<crate::passive_object::ObjectDefinition>,
@@ -47,7 +47,7 @@ pub(crate) fn SendCreatePassiveObjectPacketPos(
     world.spawn_skill_stationary(definition, packet, data, now, controlling)
 }
 
-/// A1240 4FA3A0 以已解析的父身份提交定点子对象，发送用控制席的网络域单独传入。
+/// A1240 在指定位置为父对象创建子物件，将创建通知加入待发队列并返回子物件的本地编号。仅限控制端调用。
 pub(crate) fn SendCreatePassiveObjectPacketFromPassivePos(
     world: &mut ObjectWorld,
     parent: [u16; 2],
@@ -60,7 +60,7 @@ pub(crate) fn SendCreatePassiveObjectPacketFromPassivePos(
     world.send_child(parent, network, spawn, position, direction, now)
 }
 
-/// A1281 4FAA40、6CBF00 先安装预警标记。子对象资料留在标记上，由完成事件决定创建及发送时机。
+/// A1281 放置预警标记，待预警完成后再创建子物件。返回的是预警标记的本地编号。
 pub(crate) fn CreatePassiveObjectAfterWarning(
     world: &mut ObjectWorld,
     archive: &Archive,
@@ -77,12 +77,12 @@ pub(crate) fn CreatePassiveObjectAfterWarning(
     )
 }
 
-/// 4E43F0 按当前角度求增量，先截断目标角度再限制偏转范围。
+/// 返回从当前角度转向目标斜率所需的修正角（度），偏转量不超过 `limit`。
 fn aim_delta(slope: f64, base: i32, limit: i32) -> i32 {
     let wanted = crate::numeric::truncate_i32(crate::global::math::ToDegree(slope.atan()));
     (wanted - base).clamp(-limit, limit)
 }
-/// A1225 5AE540 横向为零时无修正，纵深按本版世界轴比率换算。
+/// A1225 返回朝目标纵深位置瞄准所需的水平修正角（度），以 `limit` 为最大偏转量。横向距离为零时返回 0。
 pub fn GetShootingHorizonAngle(y: i32, origin: i32, base: i32, limit: i32, distance: i32) -> i32 {
     if distance == 0 {
         return 0;
@@ -96,7 +96,7 @@ pub fn GetShootingHorizonAngle(y: i32, origin: i32, base: i32, limit: i32, dista
         limit,
     )
 }
-/// A1226 5AE5F0 用目标静态身高的三分之二与离地高度，不取攻击框中心。
+/// A1226 返回瞄准目标身高三分之二处所需的垂直修正角（度），以 `limit` 为最大偏转量。横向距离为零时返回 0。
 pub fn GetShootingVerticalAngle(
     z: i32,
     height: i32,
@@ -112,7 +112,7 @@ pub fn GetShootingVerticalAngle(
     aim_delta(f64::from(dz) / f64::from(distance), base, limit)
 }
 
-/// A1063 4FA8F0、4FA3A0 由各类物件读取创建参数，再由控制端按 15h 的原次序发布。
+/// A1063 创建定点被动对象并用 `install` 应用专用参数，返回本地实例编号。只有控制端会安排发送创建通知。
 pub(crate) fn SendCreatePassiveObjectPacket(
     world: &mut ObjectWorld,
     definition: Arc<ObjectDefinition>,
@@ -124,7 +124,7 @@ pub(crate) fn SendCreatePassiveObjectPacket(
 ) -> Result<u32> {
     world.spawn_skill_stationary_with(definition, packet, data, now, controlling, install)
 }
-/// A1064 6BA2C3 销毁派生物使用创建者快照。父对象消失时沿用已选定的自身身份。
+/// A1064 按父物件移除时记录的位置和朝向创建后继物件。缺少网络身份时只在本地创建。
 pub(crate) fn SendCreatePassiveObjectPacketFromPassive(
     world: &mut ObjectWorld,
     child: crate::passive_object::RemovalChild,
@@ -132,7 +132,7 @@ pub(crate) fn SendCreatePassiveObjectPacketFromPassive(
 ) -> Result<()> {
     child.publish(world, now)
 }
-/// A1343 4FA848 单个运动物件的 15h 正文及报头。排队位置由原发射者决定，成组发射走 93BA69。
+/// A1343 构造单个运动被动对象的创建消息，包含粒子运动参数。返回完整消息，由调用方加入发送队列。
 pub(crate) fn SendCreatePassiveObjectPacketParticleInfo(
     packet: &dnf_protocol::peer::PassiveObjectPacket<dnf_protocol::peer::ParticleMovement>,
 ) -> Result<dnf_protocol::nudp::PeerMessage> {

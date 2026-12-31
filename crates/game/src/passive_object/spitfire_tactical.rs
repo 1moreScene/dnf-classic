@@ -371,3 +371,6 @@ impl ObjectWorld {
 }
 pub(super) mod c4;
 pub(super) mod niel;
+
+#[cfg(test)]
+mod peer_state_test;

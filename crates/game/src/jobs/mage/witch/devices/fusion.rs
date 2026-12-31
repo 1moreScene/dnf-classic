@@ -5,12 +5,13 @@ use crate::global::object::{GetState, IsMyControlObject};
 use crate::global::skill::GetIntData;
 use crate::global::state::AddSetStatePacketActiveObject;
 use super::*;
+use crate::passive_object::device;
 use crate::jobs::{mage::spells::Spells, player::PlayerCharacter};
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket, passive_network};
 
 /// 698EC0 在工厂朝向一侧偏移十，694519 在旋转装置上方 135 发射。
 fn origin(index: u32, [x, y, z]: [i32; 3], right: bool) -> [i32; 3] {
-    if index == 23063 {
+    if index == device::LANTERN_FACTORY {
         [x + if right { 10 } else { -10 }, y + 5, z]
     } else {
         [x, y, z + 135]
@@ -45,7 +46,7 @@ impl Devices {
             && self.stage == 1
             && w.instances
                 .iter_mut()
-                .any(|o| o.definition.index == 23067 && o.take_device_event() == Some(23067))
+                .any(|o| o.definition.index == device::FUSION_END && o.take_device_event() == Some(device::FUSION_END))
             && IsMyControlObject(r)
             && !r.hp.dead
             && self.spin_start.is_none()
@@ -114,7 +115,7 @@ impl Devices {
         let mut shots = Vec::new();
         for o in &mut w.instances {
             let index = o.definition.index;
-            if o.dead || !matches!(index, 23063 | 23065) || !o.isMyControlObject() {
+            if o.dead || !o.fusion_rate_source() || !o.isMyControlObject() {
                 continue;
             }
             let Some(kind) = o.take_device_event() else {
@@ -129,25 +130,25 @@ impl Devices {
             let at = origin(index, o.position(), o.motion.right);
             match kind {
                 23064 => self.runners.push((at, o.motion.right, notice)),
-                23066 => shots.push(at),
+                v if v == u32::from(FROST_SPIN) => shots.push(at),
                 _ => anyhow::bail!("unexpected FusionCraft factory event {kind}"),
             }
         }
         for position in shots {
-            let t = &self.templates[&23066];
+            let t = &self.templates[&FROST_SPIN];
             let mut doc = t
                 .particle
                 .as_deref()
                 .context("missing FrostSpin PTL")?
                 .clone();
             let (variant, right) = frost_spin(&mut doc, || r.damage.random_value());
-            let (parameter, data) = payload::parameters(r, m, 23066, variant)?;
+            let (parameter, data) = payload::parameters(r, m, FROST_SPIN, variant)?;
             let motion = moving::movement(&doc, position, right)?;
             let packet = PassiveObjectPacket {
                 owner: r.network_identity.unwrap_or([u16::MAX, 0]),
                 identity: [u16::MAX, 0],
                 secondary: [u16::MAX, 0],
-                index: 23066,
+                index: FROST_SPIN,
                 parameter,
                 motion,
                 data,
@@ -166,7 +167,7 @@ impl Devices {
         p: PassiveObjectPacket<ParticleMovement>,
         seat: u8,
     ) -> Result<bool> {
-        if p.index != 23066
+        if p.index != FROST_SPIN
             || IsMyControlObject(r)
             || r.network_identity != Some(p.owner)
             || p.secondary != [u16::MAX, 0]
@@ -174,22 +175,22 @@ impl Devices {
             || p.identity[1] == u16::MAX
             || p.owner == p.identity
             || !matches!(p.data.as_slice(), [0..=2])
-            || !w.permits_creation(Some(crate::action::Key::Character(p.owner)), 23066)
+            || !w.permits_creation(Some(crate::action::Key::Character(p.owner)), u32::from(FROST_SPIN))
             || w.instances
                 .iter()
                 .any(|o| o.network_identity() == Some(p.identity))
             || !w.instances.iter().any(|o| {
-                o.definition.index == 23065
+                o.definition.index == device::FROST_SPIN_MACHINE
                     && !o.dead
-                    && origin(23065, o.position(), o.motion.right) == p.motion.position
+                    && origin(device::FROST_SPIN_MACHINE, o.position(), o.motion.right) == p.motion.position
             })
         {
             return Ok(false);
         }
-        let Some(t) = self.templates.get(&23066) else {
+        let Some(t) = self.templates.get(&FROST_SPIN) else {
             return Ok(false);
         };
-        let Ok((damage, _)) = payload::parameters(r, m, 23066, p.data[0].into()) else {
+        let Ok((damage, _)) = payload::parameters(r, m, FROST_SPIN, p.data[0].into()) else {
             return Ok(false);
         };
         if p.parameter != damage {
@@ -215,31 +216,6 @@ impl Devices {
     }
 }
 
-/// 对照 72EE90 六次随机调用和 4FA610 实参，包含左右、正负 Y 与各增量上界。
-#[test]
-fn witch_frost_spin_original() -> Result<()> {
-    let a = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &dnf_pvf::KeyMaterial::default(),
-    )?;
-    let template = moving::load_motion(&a, "character/mage/particle/frostspin.ptl")?;
-    let original: serde_json::Value = serde_json::from_slice(include_bytes!(
-        "../../../../../../../docs/pvf-script/evidence/witch-exe.json"
-    ))?;
-    for row in original["frost_spin"].as_array().unwrap() {
-        let mut doc = template.as_ref().clone();
-        let draws: [u32; 6] = serde_json::from_value(row["draw"].clone())?;
-        let mut iter = draws.into_iter();
-        let (variant, right) = frost_spin(&mut doc, || iter.next().unwrap());
-        assert!(iter.next().is_none());
-        let motion = moving::movement(&doc, [450, 230, 135], right)?;
-        assert_eq!(serde_json::json!(motion.first.map(|p| p[0])), row["axes"]);
-        assert_eq!(motion.raw_block()[88], row["left"].as_u64().unwrap() as u8);
-        assert_eq!(variant, row["variant"].as_i64().unwrap() as i32);
-    }
-    Ok(())
-}
-
 impl PlayerCharacter {
     /// 698F09 本轮待投递的 16h 也需要驱动没有其他怪物的决斗场。
     pub(crate) fn pending_lantern_runners(&self) -> bool {
@@ -261,9 +237,12 @@ impl PlayerCharacter {
     pub(crate) fn has_lantern_factory(&self, pos: [i32; 3], right: bool) -> bool {
         self.objects.instances.iter().any(|o| {
             !o.dead
-                && o.definition.index == 23063
+                && o.definition.index == device::LANTERN_FACTORY
                 && o.motion.right == right
-                && origin(23063, o.position(), right) == pos
+                && origin(device::LANTERN_FACTORY, o.position(), right) == pos
         })
     }
 }
+
+#[cfg(test)]
+include!("fusion_test.rs");

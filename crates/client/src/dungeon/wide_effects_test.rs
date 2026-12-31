@@ -168,7 +168,7 @@ fn flash_origin() -> Result<()> {
     let mut assets =
         Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
     let mut font = Font::new(assets.font()?)?;
-    let (room, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let (room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
     assert!(room.world.mobile_wide);
     for width in [844, 854, 1067] {
         mobile::configure(width, 480);
@@ -206,7 +206,7 @@ fn side_effects() -> Result<()> {
         Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
     assets.mount_swordman()?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
     assert!(room.world.mobile_wide);
     let actor = &mut active.player.runtime;
     let source = ActiveStatusSource::character(actor)?;
@@ -252,7 +252,7 @@ fn blind_projection() -> Result<()> {
     let mut assets =
         Assets::open(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dnf-client"))?;
     let mut font = Font::new(assets.font()?)?;
-    let (mut room, mut active) = meteor_test::setup(&mut assets, 0)?;
+    let (mut room, mut active) = room_fixture_test::setup(&mut assets, 0)?;
     assert!(room.world.mobile_wide);
     let actor = &mut active.player.runtime;
     let source = ActiveStatusSource::character(actor)?;

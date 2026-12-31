@@ -28,6 +28,7 @@ enum Skill {
     UpperSlash,
     Gaebolg,
     C4,
+    Job(i32),
 }
 impl Skill {
     /// 同版本职业技能表序号。鬼剑士上挑参数与技能号相同。
@@ -39,6 +40,7 @@ impl Skill {
             Self::UpperSlash => SwordmanAttackState::UpperSlash.native_code(),
             Self::Gaebolg => 67,
             Self::C4 => 77,
+            Self::Job(id) => id,
         }
     }
 }
@@ -82,6 +84,10 @@ struct Case {
     weapon_layers: Option<u32>,
     #[serde(default)]
     cancel: bool,
+    #[serde(default)]
+    basic: bool,
+    #[serde(default)]
+    learned: Vec<[u8; 2]>,
 }
 
 /// 默认 Cargo 回归只执行断言，跨版本回放显式指定结果目录。
@@ -132,6 +138,7 @@ impl Case {
         )?;
         let id = self.skill.id();
         let mut skills = vec![[id as u8, self.rank]];
+        skills.extend_from_slice(&self.learned);
         if self.skill == Skill::Gaebolg {
             skills.extend([[63, 5], [68, 1]]);
         }
@@ -248,7 +255,7 @@ fn snapshot(c: &Case, p: &mut PlayerCharacter, t: i32) -> Value {
     });
     if matches!(
         c.skill,
-        Skill::HardAttack | Skill::SingleKick | Skill::FastKnee
+        Skill::HardAttack | Skill::SingleKick | Skill::FastKnee | Skill::Job(_)
     ) {
         result["melee"] = json!({
             "attack": res.motions.attack,

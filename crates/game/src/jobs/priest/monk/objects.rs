@@ -9,6 +9,9 @@ use crate::passive_object::{AttachedAnimation, GraphicObject, GraphicReference, 
 use dnf_protocol::peer::{ObjectDirection, StationaryObjectPacket};
 use std::sync::Arc;
 
+const CHOPPING_HAMMER: u16 = 24006;
+const DIVINE_CRUSH: u16 = 24024;
+
 pub(super) struct Objects {
     visual: crate::random::SeededRandom,
     waves: [Arc<ObjectDefinition>; 2],
@@ -44,8 +47,8 @@ impl Objects {
                 seed: crate::random::INITIAL_GLOBAL_RANDOM_SEED,
             },
             waves: [
-                Arc::new(ObjectDefinition::load(a, 24006)?),
-                Arc::new(ObjectDefinition::load(a, 24024)?),
+                Arc::new(ObjectDefinition::load(a, u32::from(CHOPPING_HAMMER))?),
+                Arc::new(ObjectDefinition::load(a, u32::from(DIVINE_CRUSH))?),
             ],
             back: EffectClip::load(
                 a,
@@ -114,7 +117,7 @@ impl Objects {
         now: i32,
         local: bool,
     ) -> Result<()> {
-        let hammer = p.index == 24006;
+        let hammer = p.index == CHOPPING_HAMMER;
         crate::global::projectile::SendCreatePassiveObjectPacket(
             w,             self.waves[usize::from(!hammer)].clone(),
             p,
@@ -152,7 +155,7 @@ impl Objects {
         if !IsMyControlObject(r) {
             return Ok(());
         }
-        let index = if id == 33 { 24006 } else { 24024 };
+        let index = if id == 33 { CHOPPING_HAMMER } else { DIVINE_CRUSH };
         let parameter = GetPower(&r.skills.skills[&id], 1, Some(m));
         self.spawn(
             w,
@@ -357,18 +360,19 @@ impl Monk {
     }
 
     /// 94500B 先核验所有者和物件号，再检查参数及同次施放的单发约束。
-    pub(in crate::jobs) fn receive_object<const N: usize>(
+    /// 无对应模板才返回 None，拒绝已识别的报文时返回 Some(false) 并终止派发。
+    pub(in crate::jobs::priest) fn receive_object<const N: usize>(
         &mut self,
         r: &CharacterRuntime,
         m: &mut SkillModifierChain,
         w: &mut ObjectWorld,
-        p: StationaryObjectPacket<N>,
+        p: &StationaryObjectPacket<N>,
         now: i32,
-    ) -> Result<bool> {
+    ) -> Result<Option<bool>> {
         let id = match p.index {
-            24006 => 33,
-            24024 => 76,
-            _ => return Ok(false),
+            CHOPPING_HAMMER => 33,
+            DIVINE_CRUSH => 76,
+            _ => return Ok(None),
         };
         if N != 0
             || IsMyControlObject(r)
@@ -383,7 +387,7 @@ impl Monk {
             || !GetSkill(&r.skills, id)
                 .is_some_and(|s| s.level > 0 && GetPower(s, 1, Some(m)) == p.parameter)
         {
-            return Ok(false);
+            return Ok(Some(false));
         }
         self.objects.spawn(
             w,
@@ -404,6 +408,6 @@ impl Monk {
         } else {
             self.objects.crush_sent = true;
         }
-        Ok(true)
+        Ok(Some(true))
     }
 }

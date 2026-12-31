@@ -40,13 +40,18 @@ pub(crate) struct ChargeInput {
 }
 
 impl ChargeInput {
+    /// 换房、动作离开或重新匹配时仅释放本次绑定，保留原有按键缓存。
+    pub(crate) fn clear(&mut self) {
+        self.keys.clear();
+    }
+
     /// 78F96C、7908DB 将绑定组交给同一个技能管理器，失败时不保留上次的键。
     pub fn matched(
         &mut self,
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
         skill: i32,
     ) -> Result<bool> {
-        self.keys.clear();
+        self.clear();
         Ok(input
             .input
             .match_skill(

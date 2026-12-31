@@ -290,6 +290,7 @@ impl ObjectWorld {
 }
 
 #[cfg(test)]
+#[path = "at_spitfire_reinforcement/at_spitfire_reinforcement_test.rs"]
 mod tests;
 
 impl crate::jobs::player::PlayerCharacter {

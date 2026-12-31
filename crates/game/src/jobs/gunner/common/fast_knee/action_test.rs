@@ -61,10 +61,7 @@ fn press(p: &mut PlayerCharacter, now: i32, slot: usize, command: bool) -> Resul
 /// 多个快捷键同时按下只选择最前面的槽。该槽未开放时不能改用后面的劫击。
 #[test]
 fn fast_knee_shortcut_priority() -> Result<()> {
-    let archive = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     for job in [2, 5] {
         let mut p = actor(&archive, job, false)?;
         press(&mut p, 1, 0, false)?;
@@ -82,10 +79,7 @@ fn fast_knee_shortcut_priority() -> Result<()> {
 /// 回旋命中后同时按踢击快捷键和劫击指令，只能消耗先通过的技能。三重控制开启时继续接浮空弹。
 #[test]
 fn fast_knee_followup_priority() -> Result<()> {
-    let archive = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     for job in [2, 5] {
         for learned in [false, true] {
             let mut p = actor(&archive, job, learned)?;
@@ -135,10 +129,7 @@ fn fast_knee_followup_priority() -> Result<()> {
 /// 重新进入同号动作时清除上次三重控制的续招许可，旧残影按原 240 毫秒淡出。
 #[test]
 fn fast_knee_reentry_and_modifiers() -> Result<()> {
-    let archive = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     for job in [2, 5] {
         let mut p = actor(&archive, job, true)?;
         press(&mut p, 1, 0, false)?;
@@ -202,10 +193,7 @@ fn fast_knee_reentry_and_modifiers() -> Result<()> {
 /// 先保留踢击和待确认的浮空弹，再投递损坏的 28。拒绝不能影响旧动作或吞掉下一次确认。
 #[test]
 fn invalid_shot_keeps_knee_and_pending_request() -> Result<()> {
-    let archive = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     for job in [2, 5] {
         let mut p = actor(&archive, job, true)?;
         press(&mut p, 1, 0, false)?;

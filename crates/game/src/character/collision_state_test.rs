@@ -5,10 +5,7 @@ use crate::jobs::player::PlayerCharacter;
 /// 待机位在非状态零时无效。攻击和受击框互不覆盖，开关不改变普攻段号。
 #[test]
 fn attack_index_collision() -> Result<()> {
-    let archive = dnf_pvf::Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     let mut player = PlayerCharacter::load_job(&archive, 0, [300., 300., 0.], 0, 0, 60, 0)?;
     let actor = &mut player.runtime;
     actor.action.waiting = true;
@@ -33,10 +30,7 @@ fn attack_index_collision() -> Result<()> {
 /// 身高覆盖不改变粒子宽度，失效后重取待机首帧。技能通知号与普攻段号分开读取。
 #[test]
 fn skill_index_and_waiting_height() -> Result<()> {
-    let archive = dnf_pvf::Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     let mut player = PlayerCharacter::load_job(&archive, 0, [300., 300., 0.], 0, 0, 60, 0)?;
     let r = &mut player.runtime;
     let bounds = crate::passive_object::visibility::FrameBounds {

@@ -202,3 +202,31 @@ required-features = ["probe"]
 [[example]]
 name = "back_step_probe"
 required-features = ["probe"]
+
+[[test]]
+name = "at_mechanic_air"
+path = "tests/at_mechanic_air_test.rs"
+
+[[test]]
+name = "at_mechanic_cross"
+path = "tests/at_mechanic_cross_test.rs"
+
+[[test]]
+name = "at_mechanic_interrupt"
+path = "tests/at_mechanic_interrupt_test.rs"
+
+[[test]]
+name = "at_mechanic_learning"
+path = "tests/at_mechanic_learning_test.rs"
+
+[[test]]
+name = "at_mechanic_render"
+path = "tests/at_mechanic_render_test.rs"
+
+[[test]]
+name = "priest_area_input"
+path = "tests/priest_area_input_test.rs"
+
+[[test]]
+name = "priest_learning"
+path = "tests/priest_learning_test.rs"

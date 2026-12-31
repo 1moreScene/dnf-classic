@@ -18,6 +18,7 @@ mod nen_flower;
 pub(crate) mod mechanic_air;
 mod magic_mirror;
 mod mage;
+pub(crate) use mage::devices as device;
 pub(crate) use mage::CNChaser;
 mod source_creation;
 mod doll;
@@ -55,6 +56,11 @@ mod contact_creation;
 pub(crate) use contact_creation::BodyContact;
 mod damage;
 mod factory;
+
+/// 5B85A0 只匹配原 CNShootingStarExp 工厂成员，独立的宇宙恶魔爆炸类不在此列。
+pub(crate) fn shooting_star_explosion(index: u32) -> bool {
+    matches!(index, 30067 | 30363 | 40005 | 40008 | 48031)
+}
 mod aim;
 pub use aim::AimTarget;
 pub(crate) use aim::{aim, Cone as AimCone, aim_horizontal};
@@ -91,6 +97,7 @@ mod spitfire_napalm;
 pub(crate) mod mechanic_gseries;
 mod at_spitfire_emp;
 mod at_ranger;
+pub use at_ranger::{TWIN_BLADE, TWIN_TRACE, TWIN_GUN, TWIN_DASH_GUN, TWIN_JUMP_GUN};
 pub(crate) mod at_mechanic;
 mod mechanic_gaebolg;
 mod room_follow;
@@ -113,6 +120,7 @@ mod hellbenter;
 pub(crate) mod crusader_attacks;
 mod apocalypse;
 pub(crate) mod exorcist_field;
+pub use exorcist_field::priest_field_object;
 pub(crate) mod priest_monk;
 mod will_driver;
 pub(crate) mod equipment_creation;
@@ -171,7 +179,8 @@ mod dropping_rock;
 mod mantis;
 mod nen_guard;
 pub use map_native::native_map_object;
-pub(crate) use warning::{MAGIC_TARGET_WARNING, MonsterWarning, Warning, WarningMarker};
+pub use warning::MAGIC_TARGET_WARNING;
+pub(crate) use warning::{MonsterWarning, Warning, WarningMarker};
 
 #[derive(Clone)]
 pub(crate) struct AttachedClip {
@@ -2322,7 +2331,7 @@ impl PassiveObject {
         if self.flash_state(state,now)? {return Ok(());}
         if self.additional.twin.is_some() { return self.twin_state(state, now); }
         if self.additional.emp.is_some() && self.emp_state(state,now)? {return Ok(());}
-        if self.definition.index==22248 {return self.g_explode(state,now);}
+        if self.definition.index==mechanic_gseries::CORONA_BULLET {return self.g_explode(state,now);}
         if self.rose_grenade_state(state,now)? {return Ok(());}
         if self.grenade_state(state,now)? {return Ok(());}
         if self.ancient_trigger.is_some() && self.ancient_state(state, now)? { return Ok(()); }
@@ -3005,7 +3014,7 @@ impl PassiveObject {
             } else if self.launcher_bomb.is_some() && (step == ParticleStep::Landed || position[2] <= 0) {
                 // 683443 由子弹的状态三接管落地，不按一般 PTL 落地直接销毁。
                 self.motion.position[2] = 0.;
-            } else if blocked && definition.index==22248 {
+            } else if blocked && definition.index==mechanic_gseries::CORONA_BULLET {
                 self.g_bullet_contact(now)?;
             } else if matches!(definition.class,factory::Class::CNBlackRoseBulletGrenade(_))
                 && (blocked || step==ParticleStep::Landed || position[2]<=0) {
@@ -4296,7 +4305,8 @@ impl ObjectWorld {
             let (scene, triggers) = context.as_ref().unwrap();
             has_emp |= object.additional.emp.is_some();
             has_cannon |= object.definition.index==22238;
-            has_wall |= matches!(object.definition.index,23021|23022);
+            has_wall |= object.definition.index == u32::from(crate::jobs::mage::ICE_WALL)
+                || object.definition.index == u32::from(Self::ICE_WALL_PIECE);
             self.effects.append(&mut object.contact_effects);
             object.hold_targets=self.hold_targets.clone();
             if let Some(h)=&mut object.hurricane {h.reference_hp=self.reference_hp;}
@@ -4413,7 +4423,7 @@ impl ObjectWorld {
             }
             if !object.dead && !object.awaiting_removal {
                 object.update_class(now, &mut self.effects,map,&self.bodies,source.as_ref())?;
-                if object.definition.index == 22269 { object.collect_g0_children(&mut g0_children); }
+                if object.definition.index == u32::from(at_mechanic::BODY) { object.collect_g0_children(&mut g0_children); }
                 if object.mage_shower.is_some() {object.advance_shower(now,self.shower_shake.as_deref())?;}
                 if object.mage_projectile.is_some() {
                     object.advance_elemental_projectile(now,pos,&mut self.effects)?;

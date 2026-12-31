@@ -4,10 +4,7 @@ use super::*;
 /// 同一个 PTL 分配两个发射器。定位与重启只作用于目标，延迟创建时钟的起点仍然生效。
 #[test]
 fn shared_document_and_local_emission() -> Result<()> {
-    let archive = Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &dnf_pvf::KeyMaterial::default(),
-    )?;
+    let archive = crate::test_archive()?;
     let source = crate::global::particle::CreateParticleCreater(
         &archive,
         "passiveobject/character/swordman/particle/waveeyefinishflash.ptl",

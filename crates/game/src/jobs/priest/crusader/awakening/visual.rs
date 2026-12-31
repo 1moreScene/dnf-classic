@@ -125,7 +125,7 @@ impl PlayerCharacter {
             return;
         };
         let aura = self
-            .crusader_awakening
+            .priest_actions.crusader_awakening
             .as_ref()
             .and_then(|a| a.faith.as_ref())
             .map(|_| AuraSource {

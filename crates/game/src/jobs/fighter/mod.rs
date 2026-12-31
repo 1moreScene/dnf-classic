@@ -1,8 +1,7 @@
 //! 格斗家的构造参数、职业状态与初始技能。
-use crate::global::object::{GetDirection, GetState};
 use super::{
     JumpFrames,
-    basic::{ActionTable, Launch, initial_job},
+    basic::{ActionTable, initial_job},
 };
 use crate::character::state::{CharacterState, JobState};
 use anyhow::Result;
@@ -86,14 +85,23 @@ pub(super) const TABLE: ActionTable = ActionTable {
     forward: [1200, -10000],
 };
 mod common;
+#[path = "nen_master/aura/character/mod.rs"]
+mod aura_character;
+#[path = "common/contact/mod.rs"]
+mod body_contact;
+#[path = "common/dash_punch/mod.rs"]
+mod dash_punch;
+pub(super) mod objects;
+pub(super) use common::lift_upper::{LiftUpper, launch, onSetState_LiftUpper};
+pub(super) use nen_aura::normal_attack;
 use common::single_kick::SKILL as SINGLE_KICK;
 // 6D8B80 的 DCEC58 表中，前踢对应强制技能 47。
 initial_job!(CNFighter, FighterState, [12, 21], [6, 24], [13, 25], [9, 27],
-    [18, 28], [49, 53], [81, 95],
+    [18, 28], [49, 53], [grappler::strikes::NECK, 95],
     [60, 61], [75, 96],
     [3, 48],
-    [4, 24], [19, 26], [1, 94],
-    [SINGLE_KICK, 47], [86, 92], [80, 93], [58, 59], availability);
+    [4, 24], [striker::CLOSE, 26], [1, 94],
+    [SINGLE_KICK, 47], [86, 92], [dash_punch::SKILL, 93], [58, 59], availability);
 /// 6DC730 在站立、奔跑打开强拳和霸体；二者没有强制技能配对，不借普攻取消位开放。
 fn availability(state:&crate::character::skill_availability::SkillAvailabilityState,
     access:&mut impl crate::character::skill_availability::SkillAvailabilityAccess)->Result<()> {
@@ -154,100 +162,66 @@ fn availability(state:&crate::character::skill_availability::SkillAvailabilitySt
     Ok(())
 }
 mod callbacks;
+#[path = "common/actions/mod.rs"]
 mod actions;
+#[path = "brawler/strikes/mod.rs"]
 pub(crate) mod brawler_strikes;
+#[path = "brawler/venom/mod.rs"]
 pub(crate) mod brawler_venom;
+#[path = "brawler/skills/mod.rs"]
 pub(crate) mod brawler;
 pub use brawler::DOUBLE_THROW;
+#[path = "striker/close_combat/mod.rs"]
 pub(super) mod striker;
+#[path = "striker/status/mod.rs"]
 pub(super) mod striker_status;
+#[path = "striker/combo/mod.rs"]
 pub(super) mod striker_combo;
+#[path = "striker/strongest/mod.rs"]
 pub(super) mod strongest;
+#[path = "common/crouch/mod.rs"]
 mod crouch;
+#[path = "nen_master/illusion/mod.rs"]
 pub(crate) mod illusion;
+#[path = "nen_master/aura/mod.rs"]
 pub(crate) mod nen_aura;
+#[path = "nen_master/flower/mod.rs"]
 pub(crate) mod nen_flower;
+#[path = "nen_master/attack/mod.rs"]
 pub(super) mod nen_attack;
+pub use nen_attack::nen_object;
+pub(crate) use nen_attack::dragon_child;
+#[path = "nen_master/buff/mod.rs"]
 pub(crate) mod nen_buff;
+#[path = "common/projectiles/mod.rs"]
 pub(super) mod projectiles;
+#[path = "common/strikes/mod.rs"]
 pub(super) mod strikes;
+#[path = "common/throw/mod.rs"]
 pub(super) mod throw;
+pub use throw::holds::BODY_OBJECT;
+#[path = "grappler/skills/mod.rs"]
 pub(crate) mod grappler;
+#[path = "common/whirl/mod.rs"]
 mod whirl;
 #[cfg(test)]
+#[path = "ai_test.rs"]
 mod ai_tests;
 #[cfg(test)]
+#[path = "common_test.rs"]
 mod common_tests;
 #[cfg(test)]
+#[path = "weapon_test.rs"]
 mod weapon_tests;
 #[cfg(test)]
+#[path = "nen_master/nen_test.rs"]
 mod nen_tests;
 #[cfg(test)]
+#[path = "status_test.rs"]
 mod status_tests;
+#[path = "common/buff/mod.rs"]
 pub(super) mod buff;
 pub(super) use actions::Fighter;
-
-/// 原职业入口的技能下标、参数与 CHR 资源索引。
-pub(super) fn launch() -> Launch {
-    Launch {
-        state: CharacterState::for_job(FighterState::LiftUpper),
-        skill: 5,
-        passive: 23,
-        arguments: &[],
-        motion: 2,
-        attack: 1,
-        effects: &["character/fighter/effect/animation/upper.ani"],
-    }
-}
-
-use super::basic::{LaunchPhase, directions};
-use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
-
-/// 6F02CB..6F03F6 按等级列装入攻击力、浮空力与速度。
-pub(super) fn parameters(v: &mut super::basic::LaunchValues<'_>) -> (i32, i32, i32, f32) {
-    (v.percent(1), v.damage(3), v.level(2), 1. + v.level(0) as f32 * 0.01)
-}
-/// 6F0406 保留面向，蓄势阶段轴参数为零。
-pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
-    directions(r, [GetDirection(&r.resources), MovementDirection::Stopped])?;
-    r.resources.play("FT_UPPER_READY");
-    r.resources.weapon_attack(1, 3);
-    Ok(LaunchPhase::LiftUpper)
-}
-/// 6E833C..6E83B6 的状态时钟到达 200 毫秒才启动前冲，不能每帧重置速度。
-pub(super) fn swing(r: &mut CharacterRuntime, elapsed: i32) -> Result<bool> {
-    if elapsed < 200 {
-        return Ok(false);
-    }
-    super::basic::decelerate(r, 0, 800, -4000)?;
-    r.resources.play("FT_UPPER_SWING");
-    r.resources.play("SWING_UPPER");
-    Ok(true)
-}
-
-/// 6F5E3D..6F5F91、6F640D。跳攻在公共 +508 之后另有两次 +118 调用。
-pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
-    let res = &mut r.resources;
-    match GetState(&r.action) {
-        CharacterState::NormalAttack => match r.action.getAttackIndex() {
-            index @ 0..=2 => {
-                res.play("R_FT_ATK");
-                let slot = usize::from(index != 0);
-                res.weapon_attack(slot, slot + 2);
-            }
-            3 => {
-                res.play("R_FT_KICK_AX");
-                res.play("KICK_AX");
-            }
-            _ => {}
-        },
-        CharacterState::JumpAttack => {
-            res.play("JUMP_KICK");
-            res.play("R_FT_KICK_JUMP");
-        }
-        _ => {}
-    }
-}
 
 impl crate::jobs::player::PlayerCharacter {
     /// 1Ah 空附加区由当前职业解释，各技能继续检查自身状态。

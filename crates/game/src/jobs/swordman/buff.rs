@@ -10,6 +10,18 @@ use crate::{
 use anyhow::Result;
 use crate::character::equipment_effects::{AuraActor, AuraChanges, CNRDAuraModule};
 
+/// 792700 先封印解除后武器奥义，目标由各自 SKL 静态列和角色修正链提供。
+pub(in crate::jobs) fn apply_mastery(
+    skills: &mut crate::skill::SkillCollection,
+    modifier: &mut crate::skill::SkillModifierChain,
+) {
+    const UNSEAL: i32 = 35;
+    const WEAPON_MASTERY: i32 = 27;
+    for source in [UNSEAL, WEAPON_MASTERY] {
+        skills.apply_passive_bonus(source, modifier);
+    }
+}
+
 /// 791E70 → 7A27C0。恐惧光环的扫描记录由施法者持有，不借用脚下的被动对象。
 #[derive(Default)]
 pub(crate) struct DarkAura(Option<CNRDAuraModule>);
@@ -84,6 +96,7 @@ pub(crate) fn critical(
 }
 
 #[cfg(test)]
+#[path = "buff/buff_test.rs"]
 mod tests;
 
 /// 78C554 和 78DE3D 分开检查输入，接收端同样限定职业与已接入技能。
@@ -198,4 +211,40 @@ pub(crate) fn passive_defense(
         defense.counter_stuck = crate::numeric::truncate_i32(f64::from(percent) * 10.);
     }
     defense
+}
+
+/// 77D3C0 疾影手只修改武器的穿脱冷却，等级和倍率来自当前装备环境。
+pub(in crate::jobs) fn equipment_cool_time(r:&crate::character::runtime::CharacterRuntime,env:&mut PlayerSkillEnvironment,equipment:&dnf_pvf::equipment::Equipment,duration:i32)->i32 {
+    if equipment.slot==9 && let Some(skill)=GetSkill(&r.skills,37) && skill.level>0 {
+        duration.wrapping_mul(GetLevelData(skill,0,skill.level,Some(env)))/100
+    } else { duration }
+}
+
+/// 77DA70 每个满足装备条件的部位各赠送一次波动刻印，在磨损前使用同一物件时间。
+pub(in crate::jobs) fn equipment_skill_use(r:&mut crate::character::runtime::CharacterRuntime,modifier:&mut crate::skill::SkillModifierChain,index:i32)->Result<()> {
+    use crate::character::equipment_effects::attack::SkillUseEffect;
+    for i in 0..modifier.slots.len() {
+        if let Some(SkillUseEffect::WaveMark)=modifier.slots[i].skill_use_effect(index) {
+            let now=r.resources.now_ms;
+            super::techniques::asura::grant_mark(r,modifier,now)?;
+        }
+    }
+    Ok(())
+}
+
+/// 4E9DCB 暗天波动眼期间三种波动剑按觉醒列取值，其余由血之狂暴判定。
+pub(in crate::jobs) fn cool_time(r:&crate::character::runtime::CharacterRuntime,env:&mut PlayerSkillEnvironment,id:i32,level:i32)->Result<Option<i32>> {
+    if r.common_skills.active(88) && (20..=22).contains(&id) {
+        Ok(super::techniques::wave_eye::cool_time(r,env,id))
+    } else { super::techniques::berserker::cool_time(r,env,id,level) }
+}
+
+/// 4EA190 加入杀意波动或释放刻印前，先按旧开关列表结算维持消耗。
+pub(in crate::jobs) fn flush_before_entry(
+    r: &crate::character::runtime::CharacterRuntime, request: &crate::character::StateRequest,
+) -> bool {
+    use crate::character::state::CharacterState;
+    request.state == CharacterState::Standing && r.common_skills.preparing_skill() == Some(DOT_AREA)
+        || request.state == CharacterState::Casting && request.arguments == [1]
+            && r.casting.is_some_and(|c| c.skill == super::techniques::asura::WAVE_MARK)
 }

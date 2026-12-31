@@ -22,7 +22,7 @@ fn noirpera_apc_firewitch_contacts_canvas()->Result<()> {
     let out=root.join("artifacts/noirpera/render/firewitch");std::fs::create_dir_all(&out)?;
     let mut assets=Assets::open(&root.join("dnf-client"))?;let mut rows=vec![];
     for index in [8090,8089,8094,40002] {for right in [false,true] {
-        let (mut room,mut active)=meteor_test::setup(&mut assets,0)?;
+        let (mut room,mut active)=room_fixture_test::setup(&mut assets,0)?;
         assets.mount("dungeon-noirpera-apc-resources.json")?;
         let point=room.world.ground_position([300,340]);room.combat.battle.monsters.clear();
         room.combat.battle.apcs.push(firewitch(&assets,[point[0],point[1],0],right)?);

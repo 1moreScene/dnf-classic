@@ -4,10 +4,7 @@ use crate::jobs::player::PlayerCharacter;
 
 /// 初始化后进入站立，以便同时检查动作与状态时钟。
 fn standing_player() -> Result<PlayerCharacter> {
-    let archive = dnf_pvf::Archive::open(
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../dnf-client/Script.pvf"),
-        &Default::default(),
-    )?;
+    let archive = crate::test_archive()?;
     let mut player = PlayerCharacter::load_job(&archive, 0, [300., 300., 0.], 0, 0, 60, 0)?;
     player.update(0, &Default::default(), None)?;
     Ok(player)

@@ -1,5 +1,5 @@
 //! 首房角色对象按频道座次安装，对等通知只交给发送座位的角色。
-use dnf_game::global::object::{GetState, GetZPos, IsMyControlObject, getGrowType, getJob};
+use dnf_game::global::object::{GetState, GetZPos, IsMyControlObject, getGrowType};
 use dnf_game::global::skill::GetSkill;
 use super::*;
 use dnf_protocol::{nudp::PeerMessage, party::Party, peer::*, player::PlayerData};
@@ -28,6 +28,25 @@ pub(super) struct Member {
 }
 
 impl Member {
+    /// 944CEE 定长载荷只解码一次。发送成员和 APC 共享职业消费，后者额外验证实际控制席、存活及 AIC。
+    fn receive_skill_object<const N:usize>(&mut self, battle:&mut dnf_game::dungeon::battle::Battle,
+        p:StationaryObjectPacket<N>,now:i32)->Result<bool> {
+        if p.owner==self.active.player.runtime.network_identity {
+            return self.active.player.receive_skill_object(p,self.seat,now);
+        }
+        battle.receive_apc_skill_object(self.active.actor_id,now,p)
+    }
+
+    /// 已登记的攻击按施放者查找，原入口只排除已解散的 APC，不额外施加 KEY 的许可表。
+    fn attack_owner<'a>(&'a mut self,battle:&'a mut dnf_game::dungeon::battle::Battle,owner:Option<[u16;2]>)
+        ->Option<(&'a mut dnf_game::jobs::player::PlayerCharacter,u8)> {
+        if owner==self.active.player.runtime.network_identity {
+            return Some((&mut self.active.player,self.seat));
+        }
+        let a=battle.remote_apc(self.active.actor_id,owner?)?;
+        (!a.unsummoning()).then_some((&mut a.player,self.seat))
+    }
+
     /// 过图后网络槽位可以重用，前一房间的命中时钟、声明和差分运动不能继续匹配。
     pub(super) fn reset_room(&mut self) {
         self.motion = None;
@@ -74,16 +93,6 @@ impl DungeonScene {
             runtime.resources.now_ms = now;
         }
         Ok(())
-    }
-
-    /// 不持有本机角色的双席回放仍经过频道的全部穿戴与重验入口。
-    #[cfg(test)]
-    pub(crate) fn member_equipment(
-        &mut self,
-        assets: &mut Assets,
-        details: dnf_protocol::player::CharacterDetails,
-    ) -> Result<bool> {
-        self.member_equipment_in_scene(assets, details, None)
     }
 
     /// 按 ActorId 更新已入场的队友或对手。穿戴回执晚于 15h 时再次核实本房的编号和席位。
@@ -296,32 +305,6 @@ impl DungeonScene {
             }
         }
     }
-    /// 双进程测试只预置同一落石父对象。其行为、销毁、子对象都走正式收发。
-    #[cfg(test)]
-    pub(crate) fn fixture_object(
-        &mut self,
-        local: &mut ActiveCharacter,
-        pvf: &dnf_pvf::Archive,
-        send: bool,
-    ) -> Result<()> {
-        let (actor, seat) = if send {
-            (local, self.local_seat.context("missing seat")?)
-        } else {
-            let member = self.others.first_mut().context("missing member")?;
-            (&mut member.active, member.seat)
-        };
-        let r = &actor.player.runtime;
-        let [x, y, _] = r.position();
-        actor.player.objects.create_stationary(
-            dnf_game::passive_object::ObjectDefinition::load(pvf, 8854)?.into(),
-            [x, y, 3],
-            true,
-            4,
-            r.resources.now_ms,
-            (passive_network(seat), Some(5)),
-        )?;
-        Ok(())
-    }
     /// 7A7E60 按控制者原席位确定对象网络号，状态通知先于其生成的对象。
     pub(super) fn collect_objects(&mut self, active: &mut ActiveCharacter) -> Result<()> {
         #[cfg(test)]
@@ -352,9 +335,7 @@ impl DungeonScene {
             world.take_messages();
         }
         #[cfg(test)]
-        for msg in &self.outgoing[first..]{
-            if let Some(e)=Self::device_event(msg){self.device_events.insert(e);}
-        }
+        self.record_outgoing_devices(first);
         Ok(())
     }
     /// 对等路由就绪时重新发送控制对象的基准，避免刚连通的队友从增量开始解码。
@@ -404,24 +385,6 @@ impl DungeonScene {
             motion.collect(&mut self.previous, now, &mut self.outgoing);
         }
         Ok(())
-    }
-    /// 回放只记录真正提交和通过接收校验的 MAP 状态 3 与子对象，避免取样时短命对象已消失。
-    #[cfg(test)]
-    fn device_event(message: &PeerMessage) -> Option<(u16, u16)> {
-        match message.opcode {
-            SET_STATE => {
-                let p = SetStatePacket::decode_body(&message.body).ok()?;
-                (p.network_id == MAP_OBJECT_NETWORK && p.state == 3).then_some((p.object_id, 0))
-            }
-            CREATE_PASSIVE_OBJECT => {
-                let p = PassiveObjectHeader::decode(&message.body).ok()?;
-                let [MAP_OBJECT_NETWORK, row] = p.owner? else {
-                    return None;
-                };
-                Some((row, p.index))
-            }
-            _ => None,
-        }
     }
     /// 719D1F 的装弹与 775568 的祝福在同一批状态中立即交付，不能等下一帧再结算。
     pub(super) fn deliver_party_effects(&mut self, local: &mut ActiveCharacter, sender: u16) -> Result<()> {
@@ -483,9 +446,7 @@ impl DungeonScene {
             self.collect_pvp_strike(local);
         }
         #[cfg(test)]
-        if accepted && let Some(e) = event {
-            self.device_events.insert(e);
-        }
+        self.record_received_device(accepted, event);
         Ok(accepted)
     }
     /// 7A7E60、51E7F0 按席位分配空闲编号。受击者创建的后继可寄存在其他角色的物件表。
@@ -1169,24 +1130,18 @@ impl DungeonScene {
                 && header.owner.is_some_and(|id|self.combat.battle.apcs.iter().any(|a|a.identity()==id
                     && a.ai.scripts.creates_object(header.index)))
                 && let Ok(p)=StationaryObjectPacket::<0>::decode_body(&message.body)
-                && self.combat.battle.receive_apc_object(pvf,sender,local.player.runtime.resources.now_ms,None,Some(&p))? {
-                return Ok(true);
+            {
+                return self.combat.battle.receive_apc_object(pvf,sender,local.player.runtime.resources.now_ms,None,Some(&p));
             }
             // 764543 的矛没有第二来源，必须保留完整 PTL。无效形态不能回落到普通 ACT 的直线物件。
-            if header.index==24022 && (!header.moving || header.owner.is_none() || header.secondary != [u16::MAX,0]) {
+            if header.index==dnf_game::jobs::player::SPEAR_OF_VICTORY && (!header.moving || header.owner.is_none() || header.secondary != [u16::MAX,0]) {
                 return Ok(false);
             }
             // 76620C、778749 的符咒和式神以施放者为父，预警、落雷和白虎球以各自场地对象为父。
-            if !header.moving && matches!(header.index,24010|24011|24013|24019|24020)
-                || header.index==48012 && StationaryObjectPacket::<24>::decode_body(&message.body)
-                    .is_ok_and(|p|p.data[..2]==24013u16.to_le_bytes())
-                || header.moving && header.index==24021 {
+            if dnf_game::passive_object::priest_field_object(&header,&message.body) {
                 let Some(m)=self.others.iter_mut().find(|m|m.active.actor_id==sender) else{return Ok(false)};
                 let p=&mut m.active.player;
-                // 预警结束前落雷符可先退场，子落雷仍按预警登记的父物件交付。
-                if header.owner!=p.runtime.network_identity
-                    && !p.objects.instances.iter().any(|o|o.network_identity()==header.owner)
-                    && !header.owner.is_some_and(|id|header.index==24013&&p.objects.has_warning_owner(id)) {
+                if header.owner!=p.runtime.network_identity && !p.objects.owns_field_parent(&header) {
                     return self.combat.battle.receive_apc_priest_field(sender,&message.body,now);
                 }
                 if header.moving {return p.receive_baekho(&message.body,m.seat,now);}
@@ -1195,12 +1150,8 @@ impl DungeonScene {
             if matches!(header.index,24014..=24018) {
                 let Some(m)=self.others.iter_mut().find(|m|m.active.actor_id==sender) else{return Ok(false)};
                 let now=local.player.runtime.resources.now_ms;
-                if header.owner==m.active.player.runtime.network_identity {
-                    return m.active.player.receive_exorcist_weapon(&message.body,m.seat,now);
-                }
-                let Some(owner)=header.owner else {return Ok(false)};
-                let Some(a)=self.combat.battle.remote_apc(sender,owner) else{return Ok(false)};
-                return Ok(!a.unsummoning()&&a.player.receive_exorcist_weapon(&message.body,m.seat,now)?);
+                let Some((owner,seat))=m.attack_owner(&mut self.combat.battle,header.owner) else{return Ok(false)};
+                return owner.receive_exorcist_weapon(&message.body,seat,now);
             }
             // 70FC1D、683F56 和 717EEF 都保持原施法者身份。APC 的控制角色只提供发送席。
             if (header.moving && matches!(header.index, 22240 | 22241 | 22260 | 22261))
@@ -1297,7 +1248,7 @@ impl DungeonScene {
             }
             if let Some(member)=self.others.iter_mut().find(|m|m.active.actor_id==sender)
                 && member.active.player.receive_throw(pvf,&message.body,member.seat,now)? {return Ok(true);}
-            if !header.moving && matches!(header.index, 22247 | 22249..=22252)
+            if !header.moving && dnf_game::jobs::gunner::gseries_stationary_object(header.index)
                 && let Some(member) = self.others.iter_mut().find(|m| m.active.actor_id == sender)
             {
                 if header.owner != member.active.player.runtime.network_identity {
@@ -1317,7 +1268,7 @@ impl DungeonScene {
                 let Ok(p)=StationaryObjectPacket::<4>::decode_body(&message.body) else{return Ok(false)};
                 return self.combat.battle.receive_air_explosion(sender,&p,&mut local.player.particles,now);
             }
-            if !header.moving && matches!(header.index,22223|22255)
+            if !header.moving && dnf_game::jobs::gunner::mechanic_air_object(header.index)
                 && let Some(member)=self.others.iter_mut().find(|m|m.active.actor_id==sender) {
                 if header.owner != member.active.player.runtime.network_identity {
                     return self.combat.battle.receive_apc_air(sender,&message.body,now);
@@ -1412,17 +1363,7 @@ impl DungeonScene {
             // 应交由原施法者按技能表复核，不能落到只读直线运动的 ObjectMessage::Create。
             matches!(header.index,22234..=22236) ||
             !header.moving
-                || dnf_game::jobs::player::PlayerCharacter::fighter_following(header.index, header.owner, header.secondary)
-                || (header.secondary == [u16::MAX, 0]
-                    // 764543 的 24022 含 PTL 多轴块与 11 字节参数，须保留到职业入口复核。
-                    && (dnf_game::jobs::swordman::moving_mastery_object(header.index) || matches!(header.index,22248|24022) || dnf_game::jobs::player::PlayerCharacter::fighter_moving(header.index)
-                        // 6FED30 的手雷含附加区，玩家和 APC 必须同样走完整运动包。
-                        || dnf_game::jobs::player::PlayerCharacter::napalm_moving(header.index)
-                        || dnf_game::jobs::player::PlayerCharacter::grenade_moving(header.index)
-                        || header.owner.is_some_and(|id| id[0] == APC_NETWORK)
-                            && dnf_game::jobs::mage::moving_spell_object(header.index)
-                        || PassiveObjectPacket::<ParticleMovement>::decode_particle(&message.body)?
-                            .data.is_empty()))
+                || dnf_game::jobs::player::PlayerCharacter::accepts_moving_payload(&header, &message.body)?
         } else {
             false
         };
@@ -1491,7 +1432,7 @@ impl DungeonScene {
             && let Some(actor)=std::iter::once(&mut local.player)
                 .chain(self.others.iter_mut().map(|m|&mut m.active.player))
                 .chain(self.combat.battle.apcs.iter_mut().map(|a|&mut a.player))
-                .find(|p0|p0.runtime.network_identity==Some(p.identity)&&getJob(&p0.skill_environment)==4)
+                .find(|p0|p0.runtime.network_identity==Some(p.identity)&&p0.is_priest())
         {
             if !self.combat.battle.monsters.iter_mut().any(|m|m.accept_nirvana_kill(sender,p.identity)){
                 return Ok(false);
@@ -1522,270 +1463,9 @@ impl DungeonScene {
                 return self.combat.battle.receive_pause(sender, player, &packet, now);
             }
             (2, CHANGE_SKILL_EFFECT) => {
-                if matches!(message.body.get(4), Some(1 | 5 | 41 | 49 | 66 | 88)) {
-                    let source = [
-                        u16::from_le_bytes([message.body[0], message.body[1]]),
-                        u16::from_le_bytes([message.body[2], message.body[3]]),
-                    ];
-                    if source == identity && getJob(&player.skill_environment) == 4 {
-                        return player.receive_exorcist_effect(&message.body);
-                    }
-                    if source != identity
-                        && let Some(a) = self.combat.battle.remote_apc(sender, source)
-                        && !a.unsummoning()
-                        && getJob(&a.player.skill_environment) == 4
-                    {
-                        return a.player.receive_exorcist_effect(&message.body);
-                    }
-                }
-                if matches!(message.body.get(4),Some(20|22))
-                    && let Some(receiver)=dnf_game::jobs::player::PlayerCharacter::protection_recipient(&message.body) {
-                    let target = if receiver == identity {Some(&mut *player)} else {
-                        self.combat.battle.remote_apc(sender,receiver)
-                            .filter(|a|!a.unsummoning()).map(|a|&mut a.player)
-                    };
-                    if let Some(target) = target
-                        && let Some(result)=target.receive_protection_event(&mut local.player,&message.body,|_|shared_target)? {
-                        return Ok(result);
-                    }
-                }
-                // 945CFC 用双标识查施法者，职业 4 才按祝福名单或 26 分段解读。
-                if matches!(message.body.get(4), Some(24 | 25 | 26 | 45)) {
-                    let source = [
-                        u16::from_le_bytes([message.body[0], message.body[1]]),
-                        u16::from_le_bytes([message.body[2], message.body[3]]),
-                    ];
-                    if source == identity && getJob(&player.skill_environment) == 4 {
-                        return player.receive_priest_blessing(&message.body);
-                    }
-                    if source != identity
-                        && let Some(a) = self.combat.battle.remote_apc(sender, source)
-                        && !a.unsummoning()
-                        && getJob(&a.player.skill_environment) == 4
-                    {
-                        return a.player.receive_priest_blessing(&message.body);
-                    }
-                }
-                // 7CF8E2…7CF905 只有空战机械的 1Ah 才以首字节传俯仰档，其他来源继续走各自的分派。
-                if let Ok(p) = SkillEffectPacket::<0>::decode_body(&message.body)
-                    && p.identity != identity && p.skill < 7
-                    && self.combat.battle.receive_tempester_angle(sender, p)? {
-                    return Ok(true);
-                }
-                // 708CAE 的七字节锁定通知只交给同一席位的施法者，不能转发到受体或 22269。
-                if let Ok(p) = SkillEffectPacket::<7>::decode_body(&message.body) && p.skill == 96 {
-                    if p.identity == identity {
-                        return Ok(player.receive_g0_mark(p));
-                    }
-                    let Some(apc) = self.combat.battle.remote_apc(sender, p.identity) else {
-                        return Ok(false);
-                    };
-                    return Ok(!apc.unsummoning() && apc.player.receive_g0_mark(p));
-                }
-                // 708B02 只允许真实的施放角色改变本轮射击序号，APC 仍须归属发送席位。
-                if message.body.get(4) == Some(&69)
-                    && let Ok((header, shots)) = SkillEffectPacket::<0>::decode_shot_numbers(&message.body)
-                {
-                    if header.identity == identity && getJob(&player.skill_environment) == 2 {
-                        return Ok(player.receive_advanced_bullet(shots));
-                    }
-                    if let Some(apc) = self.combat.battle.remote_apc(sender, header.identity)
-                        && getJob(&apc.player.skill_environment) == 2
-                    {
-                        return Ok(!apc.unsummoning() && apc.player.receive_advanced_bullet(shots));
-                    }
-                }
-                // 717A25、718018 与其它职业重号。只在角色类型与附加区都符合时分派。
-                if matches!(message.body.get(4), Some(43 | 50)) {
-                    let decoded = if message.body[4] == 50 {
-                        SkillTargetPacket::decode_detonation(&message.body)
-                            .map(|(p, at)| (p, Some(at)))
-                    } else {
-                        SkillTargetPacket::decode_body(&message.body).map(|p| (p, None))
-                    };
-                    if let Ok((p, point)) = decoded {
-                        if p.identity == identity {
-                            if matches!(getJob(&player.skill_environment), 2 | 5) {
-                                return Ok(player.receive_robot_command(p, point));
-                            }
-                        } else if let Some(apc) = self.combat.battle.remote_apc(sender, p.identity)
-                            && matches!(getJob(&apc.player.skill_environment), 2 | 5)
-                        {
-                            return Ok(
-                                !apc.unsummoning() && apc.player.receive_robot_command(p, point)
-                            );
-                        }
-                    }
-                }
-                // 708C36 的 WORD 与法师空目标表同长，先解析真正施法者，法师仍由下方 4EA520 读取。
-                if message.body.get(4) == Some(&28)
-                    && let Ok(p) = SkillEffectPacket::<2>::decode_body(&message.body)
-                {
-                    if p.identity == identity {
-                        if matches!(getJob(&player.skill_environment), 2 | 5) {
-                            return player.receive_ez8_charge(p);
-                        }
-                    } else if let Some(apc) = self.combat.battle.remote_apc(sender, p.identity)
-                        && matches!(getJob(&apc.player.skill_environment), 2 | 5)
-                    {
-                        return Ok(!apc.unsummoning() && apc.player.receive_ez8_charge(p)?);
-                    }
-                }
-                if let Ok(p) = SkillEffectPacket::<0>::decode_body(&message.body) && p.skill <= 3
-                    && p.identity[0] == passive_network(member.seat) {
-                    // 66FFD8 的 1A 来自子件本身。22270 使用同一长度和编号，要先分辨对象身份。
-                    if p.skill == 2 {
-                        if player.receive_gseries_charge(p.clone(), member.seat, now)? {
-                            return Ok(true);
-                        }
-                        let battle = &mut self.combat.battle;
-                        if let Some(owner) = battle.apcs.iter().find(|a| a.owns(p.identity)).map(|a| a.identity())
-                            && let Some(apc) = battle.remote_apc(sender, owner)
-                            && !apc.unsummoning()
-                            && apc.player.receive_gseries_charge(p.clone(), member.seat, now)?
-                        {
-                            return Ok(true);
-                        }
-                    }
-                    if player.objects.instances.iter().any(|o| !o.dead && o.definition.index == 22270
-                        && o.network_identity() == Some(p.identity)) {
-                        return player.receive_ancient_effect(p);
-                    }
-                    if self.combat.battle.receive_apc_ancient_effect(sender, p)? { return Ok(true); }
-                }
-                // 68898C 在 23050 创建前由 23047 发出空附加区，不能交给角色的同号通知。
-                if let Ok(p)=SkillEffectPacket::<0>::decode_body(&message.body) && p.skill==0 {
-                    if player.objects.instances.iter().any(|o|o.gravity_direct() && o.network_identity()==Some(p.identity)){
-                        return player.receive_device_effect(&message.body);
-                    }
-                    if self.combat.battle.receive_apc_device_effect(sender,p.identity,&message.body)?{return Ok(true);}
-                }
-                // 6AF400 分派给式神自身。先按实际控制席的物件域查找对应角色和 APC。
-                if let Ok(p) = SkillEffectPacket::<1>::decode_body(&message.body)
-                    && p.skill <= 1 && p.identity[0] == passive_network(member.seat)
-                {
-                    let now = local.player.runtime.resources.now_ms;
-                    if player.objects.receive_shikigami(p, now)?
-                        || self.combat.battle.receive_apc_shikigami(sender, p, now)? { return Ok(true); }
-                }
-                // 694548、698F1A 由工厂或冰霜装置发送一个连按百分比，先匹配对象再解释单字节。
-                if let Ok(p)=SkillEffectPacket::<1>::decode_body(&message.body) && p.skill==0 {
-                    if player.objects.instances.iter().any(|o|matches!(o.definition.index,23063|23065)&&o.network_identity()==Some(p.identity)){
-                        return player.receive_device_effect(&message.body);
-                    }
-                    if self.combat.battle.receive_apc_device_effect(sender,p.identity,&message.body)?{return Ok(true);}
-                }
-                // 693A61 的通知以电圈为来源，用 WORD 计数，与 692730 的 BYTE 计数区分。
-                if message.body.get(4)==Some(&0) && let Ok(p)=dnf_protocol::peer::SkillTargetPacket::decode_body(&message.body) {
-                    if player.objects.instances.iter().any(|o|o.fluore_circle() && o.network_identity()==Some(p.identity)){
-                        return player.receive_device_effect(&message.body);
-                    }
-                    if self.combat.battle.receive_apc_device_effect(sender,p.identity,&message.body)?{return Ok(true);}
-                }
-                // 690CD1、690DD0 的 0/1 指向碰撞机。其他职业共用该编号，仅在物件身份相符时消费。
-                if matches!(message.body.get(4),Some(0|1)) && let Ok(p)=dnf_protocol::peer::SkillTargetPacket::decode_byte_count(&message.body){
-                    if player.objects.instances.iter().any(|o|o.definition.index==23054 && o.network_identity()==Some(p.identity)){
-                        return player.receive_device_effect(&message.body);
-                    }
-                    if self.combat.battle.receive_apc_device_effect(sender,p.identity,&message.body)?{return Ok(true);}
-                }
-                // 742C78、73EA0A、73EA26 既可通知角色，也可通知该角色登记的炉体。
-                if matches!(message.body.get(4),Some(104..=106)){
-                    let id=[u16::from_le_bytes([message.body[0],message.body[1]]),u16::from_le_bytes([message.body[2],message.body[3]])];
-                    if id==identity || player.objects.instances.iter().any(|o|o.definition.index==23056&&o.network_identity()==Some(id)) {
-                        return player.receive_device_effect(&message.body);
-                    }
-                    return self.combat.battle.receive_apc_device_effect(sender,id,&message.body);
-                }
-                if message.body.get(4)==Some(&74) && let Ok(p)=SkillEffectPacket::<8>::decode_body(&message.body) {
-                    if p.identity==identity {return Ok(player.receive_contrition(p));}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_contrition(p));
-                }
-                if message.body.get(4)==Some(&43) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body) {
-                    return Ok(self.combat.battle.receive_doll_recall(sender,p));
-                }
-                if message.body.get(4)==Some(&0) && let Ok(p)=SkillEffectPacket::<8>::decode_body(&message.body) {
-                    if let Some(o)=player.objects.instances.iter_mut().find(|o|o.definition.index==24022 && o.network_identity()==Some(p.identity)){
-                        return Ok(o.receive_spear_target(p));
-                    }
-                    if self.combat.battle.receive_apc_spear(sender,p) {return Ok(true);}
-                }
-                if message.body.get(4)==Some(&0) && let Ok(p)=SkillEffectPacket::<4>::decode_body(&message.body) {
-                    if let Some(o)=player.objects.instances.iter_mut().find(|o|o.definition.index==22237 && o.network_identity()==Some(p.identity)){
-                        return Ok(o.receive_extruder_target(p));
-                    }
-                    if self.combat.battle.receive_apc_extruder(sender,p) {return Ok(true);}
-                }
-                if message.body.get(4)==Some(&2) && let Ok(p)=SkillEffectPacket::<5>::decode_body(&message.body)
-                    && let Some(o)=player.objects.instances.iter_mut().find(|o|o.definition.index==21017 && o.network_identity()==Some(p.identity)){
-                    return Ok(o.receive_typhoon(p));
-                }
-                if matches!(message.body.get(4),Some(18|88)) && let Ok(p)=SkillEffectPacket::<5>::decode_body(&message.body){
-                    if p.identity==identity {return Ok(player.receive_fighter_grab(p));}
-                    let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_fighter_grab(p));
-                }
-                if message.body.get(4)==Some(&3) && let Ok(p)=SkillEffectPacket::<2>::decode_body(&message.body){
-                    return Ok(self.combat.battle.receive_drake_points(sender,&p));
-                }
-                if message.body.get(4)==Some(&4) && let Ok(p)=SkillEffectPacket::<36>::decode_body(&message.body){
-                    return Ok(self.combat.battle.receive_drake_points(sender,&p));
-                }
-                if matches!(message.body.get(4),Some(28|30|44)) {
-                    let packet=SkillTargetPacket::decode_body(&message.body)?;
-                    if packet.identity==identity {return player.receive_skill_targets(packet);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,packet.identity) else{return Ok(false)};
-                    if a.unsummoning() {return Ok(false);}
-                    return a.player.receive_skill_targets(packet);
-                }
-                if message.body.get(4)==Some(&74) {
-                    let packet=WaveSpinEffect::decode_body(&message.body)?;
-                    if packet.identity==identity {return player.receive_wave_spin_effect(packet);}
-                    let Some(a)=self.combat.battle.remote_apc(sender,packet.identity) else{return Ok(false)};
-                    return a.player.receive_wave_spin_effect(packet);
-                }
-                if let Ok(p)=SkillEffectPacket::<10>::decode_body(&message.body){
-                    if p.skill==10 {
-                        if p.identity==identity {return player.receive_chaser_effect(p);}
-                        let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                        if a.unsummoning(){return Ok(false);}
-                        return a.player.receive_chaser_effect(p);
-                    }
-                    if p.skill==81 {
-                        if p.identity==identity {return Ok(player.receive_neck(p));}
-                        let Some(a)=self.combat.battle.remote_apc(sender,p.identity) else{return Ok(false)};
-                        return Ok(!a.unsummoning() && a.player.receive_neck(p));
-                    }
-                    return Ok(p.identity==identity && player.receive_frenzy_heal(p));
-                }
-                if let Ok(p) = SkillEffectPacket::<6>::decode_body(&message.body) {
-                    if p.identity == identity {
-                        return Ok(player.receive_absorption(p));
-                    }
-                    let Some(a) = self.combat.battle.remote_apc(sender, p.identity) else {
-                        return Ok(false);
-                    };
-                    return Ok(!a.unsummoning() && a.player.receive_absorption(p));
-                }
-                // 945D8B 先找发送席的角色或仍在场的 APC，角色按实际长度交付一次。
-                if let Some(accepted) = dnf_game::jobs::player::dispatch_character_effect(&message.body, |id| {
-                    if id == identity {
-                        return Some(&mut *player);
-                    }
-                    self.combat.battle.remote_apc(sender, id)
-                        .filter(|a| !a.unsummoning()).map(|a| &mut a.player)
-                })? {
-                    return Ok(accepted);
-                }
-                let packet = DualSwordHitPacket::decode_body(&message.body)?;
-                if packet.identity[0] != passive_network(member.seat) {
-                    return Ok(false);
-                }
-                if self.combat.battle.has_object(packet.identity) {
-                    return Ok(self.combat.battle.receive_apc_dual(sender, packet));
-                }
-                return Ok(player.receive_dual_hit(packet));
+                return self.combat.battle.receive_remote_skill_effect(
+                    sender, member.seat, player, &mut local.player, &message.body, shared_target, now,
+                );
             }
             (2, INPUT_SHAKE) => {
                 let packet = InputShakePacket::decode_body(&message.body)?;
@@ -1926,8 +1606,8 @@ impl DungeonScene {
                 let h=PassiveObjectHeader::decode(&message.body)?;
                 // 5442A2 的原 KEY 也能发出同号 PTL，先按 APC 已登记的原粒子和空附加区核对。
                 if h.owner!=Some(identity) && let Ok(p)=PassiveObjectPacket::<ParticleMovement>::decode_particle(&message.body)
-                    && p.data.is_empty() && self.combat.battle.receive_apc_object(pvf,sender,now,Some(&p),None)?{
-                    return Ok(true);
+                    && p.data.is_empty() && self.combat.battle.apcs.iter().any(|a|a.identity()==p.owner && a.ai.scripts.creates_object(p.index)) {
+                    return self.combat.battle.receive_apc_object(pvf,sender,now,Some(&p),None);
                 }
                 if h.owner==Some(identity) {
                     return player.receive_mastery_object(&message.body,member.seat,now);
@@ -1955,17 +1635,17 @@ impl DungeonScene {
                     }
                 }
                 // 684E50、684FD0 两种旋转刀刃有不同附加区，定点子弹无附加区。
-                if matches!(header.index, 22273..=22277) {
+                use dnf_game::passive_object::{TWIN_BLADE, TWIN_TRACE, TWIN_JUMP_GUN};
+                if matches!(u32::from(header.index), TWIN_BLADE..=TWIN_JUMP_GUN) {
                     macro_rules! twin_body {
                         ($len:literal) => {{
                             let Ok(p) = StationaryObjectPacket::<$len>::decode_body(&message.body) else { return Ok(false) };
-                            if p.owner == Some(identity) { return player.receive_skill_object(p, member.seat, now); }
-                            return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                            return member.receive_skill_object(&mut self.combat.battle,p,now);
                         }};
                     }
-                    match header.index {
-                        22273 => twin_body!(6),
-                        22274 => twin_body!(7),
+                    match u32::from(header.index) {
+                        TWIN_BLADE => twin_body!(6),
+                        TWIN_TRACE => twin_body!(7),
                         _ => twin_body!(0),
                     }
                 }
@@ -1973,26 +1653,23 @@ impl DungeonScene {
                 if matches!(header.index, 22263..=22268) {
                     let Some(owner) = header.owner else { return Ok(false) };
                     let Ok(p) = StationaryObjectPacket::<14>::decode_with_secondary(&message.body, owner) else { return Ok(false) };
-                    if owner == identity {
-                        return player.receive_skill_object(p, member.seat, now);
-                    }
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 // 67B3D8 按发射角色选择反坦克炮的爆炸，接收端再与源弹持有的 OBJ 比对。
                 if header.index==22239 {
                     let p=StationaryObjectPacket::<4>::decode_body(&message.body)?;
-                    if p.owner==Some(identity) {return player.receive_cannon_explosion(p,member.seat,now);}
-                    let Some(a)=p.owner.and_then(|owner|self.combat.battle.remote_apc(sender,owner)) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_cannon_explosion(p,member.seat,now)?);
+                    let Some((source, seat)) = member.attack_owner(&mut self.combat.battle, p.owner) else {
+                        return Ok(false);
+                    };
+                    return source.receive_cannon_explosion(p, seat, now);
                 }
                 if matches!(header.index, 22218 | 22262) {
                     let Some(owner) = header.owner else { return Ok(false) };
                     let p = StationaryObjectPacket::<36>::decode_body(&message.body)?;
-                    if owner == identity {
-                        return player.receive_steyr_explosion(p, member.seat, now);
-                    }
-                    let Some(a) = self.combat.battle.remote_apc(sender, owner) else { return Ok(false) };
-                    return Ok(!a.unsummoning() && a.player.receive_steyr_explosion(p, member.seat, now)?);
+                    let Some((source, seat)) = member.attack_owner(&mut self.combat.battle, Some(owner)) else {
+                        return Ok(false);
+                    };
+                    return source.receive_steyr_explosion(p, seat, now);
                 }
                 if header.index == 22213 {
                     let network = passive_network(member.seat);
@@ -2043,10 +1720,10 @@ impl DungeonScene {
                     return self.combat.battle.receive_apc_earth_break(sender, p);
                 }
                 if matches!(header.index,22229..=22233|22253) {
-                    if header.owner==Some(identity) {return player.receive_spitfire_stationary(&message.body,member.seat,now);}
-                    let Some(owner)=header.owner else{return Ok(false)};
-                    let Some(a)=self.combat.battle.remote_apc(sender,owner) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_spitfire_stationary(&message.body,member.seat,now)?);
+                    let Some((source, seat)) = member.attack_owner(&mut self.combat.battle, header.owner) else {
+                        return Ok(false);
+                    };
+                    return source.receive_spitfire_stationary(&message.body, seat, now);
                 }
                 if matches!(header.index, 22278..=22281) {
                     if player.receive_emp_storm(&message.body, member.seat, now)? { return Ok(true); }
@@ -2057,10 +1734,10 @@ impl DungeonScene {
                 }
                 if header.index == 22237 {
                     let p=StationaryObjectPacket::<12>::decode_body(&message.body)?;
-                    if header.owner==Some(identity){return player.receive_extruder(p,member.seat);}
-                    let Some(owner)=header.owner else{return Ok(false)};
-                    let Some(a)=self.combat.battle.remote_apc(sender,owner) else{return Ok(false)};
-                    return Ok(!a.unsummoning() && a.player.receive_extruder(p,member.seat)?);
+                    let Some((source, seat)) = member.attack_owner(&mut self.combat.battle, header.owner) else {
+                        return Ok(false);
+                    };
+                    return source.receive_extruder(p, seat);
                 }
                 if header.index == 22270 {
                     if header.owner == Some(identity) { return player.receive_ancient_trigger(&message.body, member.seat); }
@@ -2070,25 +1747,23 @@ impl DungeonScene {
                     return player.receive_satellite(&message.body, member.seat);
                 }
                 // 7106EA、944FEC → 521B70。聚焦喷火器的第二标识必须是施放者，APC 仍经控制席校验。
-                if header.index == 22204 {
+                if header.index == dnf_game::jobs::gunner::BOOST_OBJECT {
                     let Some(owner) = header.owner else { return Ok(false) };
                     let Ok(p) = StationaryObjectPacket::<0>::decode_with_secondary(&message.body, owner)
                         else { return Ok(false) };
-                    if owner == identity { return player.receive_gunner_stationary(p, member.seat); }
+                    if owner == identity { return Ok(player.receive_stationary_attack(&p,member.seat)?.unwrap_or(false)); }
                     return self.combat.battle.receive_apc_object(pvf, sender, now, None, Some(&p));
                 }
-                if matches!(header.index, 22017 | 22201 | 22207) && header.owner == Some(identity) {
+                if dnf_game::jobs::gunner::gunner_stationary_object(header.index) && header.owner == Some(identity) {
                     let p = StationaryObjectPacket::<0>::decode_body(&message.body)?;
-                    return player.receive_gunner_stationary(p, member.seat);
+                    return Ok(player.receive_stationary_attack(&p,member.seat)?.unwrap_or(false));
                 }
                 if matches!(header.index,21018|21019|21028) {
-                    if header.owner==Some(identity){return player.receive_venom_object(&message.body,member.seat);}
-                    let Some(owner)=header.owner else{return Ok(false)};
-                    let Some(a)=self.combat.battle.remote_apc(sender,owner)else{return Ok(false)};
-                    return Ok(!a.unsummoning()&&a.player.receive_venom_object(&message.body,member.seat)?);
+                    let Some((owner,seat))=member.attack_owner(&mut self.combat.battle,header.owner) else{return Ok(false)};
+                    return owner.receive_venom_object(&message.body,seat);
                 }
-                if matches!(header.index,21005|21006|21041..=21043) {
-                    if header.owner==Some(identity) || player.objects.instances.iter().any(|o|o.definition.index==21041 && Some(o.local_identity())==header.owner) {
+                if dnf_game::jobs::fighter::nen_object(header.index) {
+                    if header.owner==Some(identity) || player.objects.owns_dragon_head(header.owner,false) {
                         return player.receive_nen_object(&message.body,member.seat);
                     }
                     return self.combat.battle.receive_apc_nen(sender,&message.body);
@@ -2099,7 +1774,8 @@ impl DungeonScene {
                 }
                 if dnf_game::jobs::player::PlayerCharacter::fighter_stationary(header.index)
                     && header.owner==Some(identity) && header.secondary==[u16::MAX,0] {
-                    return player.receive_fighter_stationary(StationaryObjectPacket::<0>::decode_body(&message.body)?,member.seat);
+                    let p=StationaryObjectPacket::<0>::decode_body(&message.body)?;
+                    return Ok(player.receive_stationary_attack(&p,member.seat)?.unwrap_or(false));
                 }
                 if header.index==48012 && header.secondary==[u16::MAX,0]
                     && let Ok(p)=StationaryObjectPacket::<41>::decode_body(&message.body) && p.data[..2]==24012u16.to_le_bytes() {
@@ -2112,20 +1788,11 @@ impl DungeonScene {
                 }
                 if matches!(header.index,23008|23016)
                     && let Some(ok)=self.combat.battle.receive_statue_jol(sender,&message.body,now)? {return Ok(ok);}
-                if matches!(header.index,23022|23057..=23061|23038|23039|23041|23042|23044|23045|23046) {
-                    if header.owner==Some(identity) || player.objects.instances.iter().any(|o|o.network_identity()==header.owner) {
+                if dnf_game::jobs::mage::stationary_spell_object(&header,&message.body) {
+                    if header.owner==Some(identity) || dnf_game::jobs::mage::can_have_object_parent(header.index)
+                        && player.objects.instances.iter().any(|o|o.network_identity()==header.owner) {
                         return player.receive_mage_stationary_body(&message.body,member.seat,now);
                     }
-                    return self.combat.battle.receive_apc_mage_stationary(sender,&message.body,now);
-                }
-                if matches!(header.index,23028|23031|23032)
-                    || matches!(header.index,23001|23002..=23006|23008|23011|23015|23025|23016|23021|23023|23024|23026|23027|23030|23037|23040|23043|23047..=23067)
-                    || matches!(header.index,30550|30551)
-                    || header.index==48011 && StationaryObjectPacket::<25>::decode_body(&message.body).is_ok()
-                    || header.index==48012 && header.parameter==1 && StationaryObjectPacket::<41>::decode_body(&message.body).is_ok_and(|p|p.data[..2]==23019u16.to_le_bytes())
-                    || header.index==48012 && header.parameter==2 && (StationaryObjectPacket::<24>::decode_body(&message.body).is_ok_and(|p|p.data[..2]==23020u16.to_le_bytes())
-                        || StationaryObjectPacket::<34>::decode_body(&message.body).is_ok_and(|p|p.data[..2]==23020u16.to_le_bytes())) {
-                    if header.owner==Some(identity) {return player.receive_mage_stationary_body(&message.body,member.seat,now);}
                     return self.combat.battle.receive_apc_mage_stationary(sender,&message.body,now);
                 }
                 if let Ok(p)=StationaryObjectPacket::<0>::decode_body(&message.body) {
@@ -2152,15 +1819,13 @@ impl DungeonScene {
                 }
                 if header.index==22254 {
                     let Ok(p)=StationaryObjectPacket::<20>::decode_body(&message.body) else {return Ok(false)};
-                    if p.owner==Some(identity){return player.receive_skill_object(p,member.seat,now);}
-                    return self.combat.battle.receive_apc_skill_object(sender,now,p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
-                if header.index==48028 {
+                if header.index==dnf_game::jobs::fighter::BODY_OBJECT {
                     macro_rules! fighter_body {
                         ($n:literal) => {
                             if let Ok(p)=StationaryObjectPacket::<$n>::decode_body(&message.body){
-                                if p.owner==Some(identity){return player.receive_skill_object(p,member.seat,now);}
-                                return self.combat.battle.receive_apc_skill_object(sender,now,p);
+                                return member.receive_skill_object(&mut self.combat.battle,p,now);
                             }
                         };
                     }
@@ -2170,8 +1835,8 @@ impl DungeonScene {
                     let p=StationaryObjectPacket::<23>::decode_body(&message.body)?;
                     return self.combat.battle.receive_body_hit(player,member.seat,&p,self.world.collision_map(),now);
                 }
-                if header.owner == Some(identity) && (header.index == 30250 ||
-                    header.index == 48012 && StationaryObjectPacket::<0>::decode_body(&message.body).is_ok()) {
+                if header.owner == Some(identity) && (header.index == dnf_game::dungeon::battle::THROWN_BODY ||
+                    u32::from(header.index) == dnf_game::passive_object::MAGIC_TARGET_WARNING && StationaryObjectPacket::<0>::decode_body(&message.body).is_ok()) {
                     if let Some(handled) = self.combat.battle.receive_thrown(player, member.seat, &message.body, self.world.collision_map(), now)? {
                         return Ok(handled);
                     }
@@ -2195,10 +1860,7 @@ impl DungeonScene {
                     macro_rules! tactical_packet {
                         ($packet:expr) => {{
                             let p = $packet;
-                            if p.owner == Some(identity) {
-                                return player.receive_skill_object(p, member.seat, now);
-                            }
-                            return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                            return member.receive_skill_object(&mut self.combat.battle,p,now);
                         }};
                     }
                     match kind {
@@ -2230,33 +1892,27 @@ impl DungeonScene {
                 // 71EE15…71EE4A 两个 WORD 和一个 BYTE 的 CNGaebolgPunch 创建数据。
                 if header.index == dnf_protocol::peer::GAEBOLG_PUNCH {
                     let p = StationaryObjectPacket::<{ dnf_protocol::peer::GAEBOLG_DATA_SIZE }>::decode_body(&message.body)?;
-                    if p.owner == Some(identity) { return player.receive_skill_object(p, member.seat, now); }
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 if header.index == 21013 {
                     let p = StationaryObjectPacket::<12>::decode_body(&message.body)?;
-                    if p.owner == Some(identity) {return player.receive_skill_object(p, member.seat, now);}
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 // 6E89A6 受体已消失时仅发送无直击的火焰爆炸前缀。
                 if header.index == 21014 {
                     if let Ok(p) = StationaryObjectPacket::<37>::decode_body(&message.body) {
-                        if p.owner == Some(identity) {return player.receive_skill_object(p, member.seat, now);}
-                        return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                        return member.receive_skill_object(&mut self.combat.battle,p,now);
                     }
                     let p = StationaryObjectPacket::<18>::decode_body(&message.body)?;
-                    if p.owner == Some(identity) {return player.receive_skill_object(p, member.seat, now);}
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 if header.index == 21011 {
                     let p = StationaryObjectPacket::<35>::decode_body(&message.body)?;
-                    if p.owner == Some(identity) {return player.receive_skill_object(p, member.seat, now);}
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 if header.index == 21021 {
                     let p = StationaryObjectPacket::<3>::decode_body(&message.body)?;
-                    if p.owner == Some(identity) {return player.receive_skill_object(p, member.seat, now);}
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 // 655A60 读完排除列表之后，摔技强化还携带一个缩放 WORD。
                 if header.index==21008 {
@@ -2268,10 +1924,7 @@ impl DungeonScene {
                     macro_rules! suplex_packet {
                         ($n:literal) => {
                             if let Ok(p) = StationaryObjectPacket::<$n>::decode_body(&message.body) {
-                                if p.owner == Some(identity) {
-                                    return player.receive_skill_object(p, member.seat, now);
-                                }
-                                return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                                return member.receive_skill_object(&mut self.combat.battle,p,now);
                             }
                         };
                     }
@@ -2286,36 +1939,25 @@ impl DungeonScene {
                 }
                 // 766022、76AA36、767A9A、778428。按创建者登记，同一控制席的 APC 拥有独立的技能状态。
                 if matches!(header.index, 24009 | 24030 | 24033 | 24034) {
-                    if header.owner == Some(identity) {
-                        return player.receive_exorcist_magic(&message.body, member.seat, now);
-                    }
-                    let Some(owner) = header.owner else { return Ok(false) };
-                    let Some(a) = self.combat.battle.remote_apc(sender, owner) else { return Ok(false) };
-                    return Ok(!a.unsummoning() && a.player.receive_exorcist_magic(&message.body, member.seat, now)?);
+                    let Some((owner,seat))=member.attack_owner(&mut self.combat.battle,header.owner) else{return Ok(false)};
+                    return owner.receive_exorcist_magic(&message.body,seat,now);
                 }
                 // 75BB55、7649E1 均以方向 4 发射无附加数据的定点物件，按原所有者分流。
                 if matches!(header.index,24006|24024) {
                     let p=StationaryObjectPacket::<0>::decode_body(&message.body)?;
-                    if p.owner==Some(identity) {return player.receive_skill_object(p,member.seat,now);}
-                    return self.combat.battle.receive_apc_skill_object(sender,now,p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 // 7627CB 由落凤锤控制端创建，5F81D4 只读取一个 WORD。
                 if header.index == 24001 {
                     let p = StationaryObjectPacket::<2>::decode_body(&message.body)?;
-                    if p.owner == Some(identity) {
-                        return player.receive_skill_object(p, member.seat, now);
-                    }
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 // 7642FF、777F49、7645EF、7782E3 的静止物件附加字节数。
                 if matches!(header.index, 24003 | 24004 | 24005 | 24023 | 24026 | 24027 | 24028 | 24032) {
                     macro_rules! priest_attack {
                         ($size:literal) => {{
                             let p = StationaryObjectPacket::<$size>::decode_body(&message.body)?;
-                            if p.owner == Some(identity) {
-                                return player.receive_skill_object(p, member.seat, now);
-                            }
-                            return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                            return member.receive_skill_object(&mut self.combat.battle,p,now);
                         }};
                     }
                     match header.index {
@@ -2333,8 +1975,7 @@ impl DungeonScene {
                 // 77478D 天启之珠固定 11 个 WORD 和 1 个 DWORD。控制席和 APC 各自核对归属。
                 if header.index == 24029 {
                     let p = StationaryObjectPacket::<26>::decode_body(&message.body)?;
-                    if p.owner == Some(identity) { return player.receive_skill_object(p, member.seat, now); }
-                    return self.combat.battle.receive_apc_skill_object(sender, now, p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 // 5E0C2F、75F19F、76340E。幻影和追击沿技能实际次数读取，飓风共用同一归属校验。
                 if matches!(header.index, 24007 | 24008 | 24025) {
@@ -2345,10 +1986,7 @@ impl DungeonScene {
                 }
                 if matches!(header.index, 21024..=21027 | 24002) {
                     let p = StationaryObjectPacket::<6>::decode_body(&message.body)?;
-                    if p.owner==Some(identity) {
-                        return player.receive_skill_object(p,member.seat,now);
-                    }
-                    return self.combat.battle.receive_apc_skill_object(sender,now,p);
+                    return member.receive_skill_object(&mut self.combat.battle,p,now);
                 }
                 // 944CEE 按归属将同一批静止技能物件分给玩家和 APC。怪物墓碑仍交给战斗场景。
                 if matches!(header.index,
@@ -2356,10 +1994,10 @@ impl DungeonScene {
                     20038..=20041 | 20043 | 20044 | 20047..=20059)
                 {
                     if header.owner != Some(identity) {
-                        if self.combat.battle.receive_apc_mastery(sender, &message.body, now)? {
-                            return Ok(true);
+                        if header.owner.is_some_and(|id|self.combat.battle.apcs.iter().any(|a|a.identity()==id)) {
+                            return self.combat.battle.receive_apc_mastery(sender,&message.body,now);
                         }
-                        // 普通无附加数据的 KEY 对象还需经过后面的脚本、来源及参数校验。
+                        // 怪物等来源未认领，继续按场景处理。
                     } else {
                         return player.receive_mastery_object(&message.body, member.seat, now);
                     }
@@ -2731,29 +2369,11 @@ impl DungeonScene {
                     }
                     return player.receive_rose_projectile(moving, member.seat, now);
                 }
-                if moving.index == 24022 {
-                    if moving.owner==identity {
-                        return player.receive_spear_of_victory(moving, member.seat);
-                    }
-                    return self.combat.battle.receive_apc_object(pvf,sender,now,Some(&moving),None);
+                if moving.owner==identity && let Some(accepted)=player.receive_moving_skill(&moving,member.seat,now)? {
+                    return Ok(accepted);
                 }
-                if moving.owner == identity && dnf_game::jobs::mage::moving_spell_object(moving.index) {
-                    return player.receive_mage_moving(moving, member.seat, now);
-                }
-                if moving.owner == identity && dnf_game::jobs::player::PlayerCharacter::fighter_moving(moving.index) {
-                    return player.receive_fighter_moving(moving, member.seat);
-                }
-                if moving.owner == identity && moving.index == 22203 {
-                    return player.receive_steyr_projectile(moving, member.seat);
-                }
-                if moving.owner == identity && moving.index==22248 {
-                    return player.receive_gseries_moving(moving,member.seat,now);
-                }
-                if moving.owner==identity && dnf_game::jobs::player::PlayerCharacter::napalm_moving(moving.index) {return player.receive_napalm(moving,member.seat,now);}
-                if moving.owner == identity && dnf_game::jobs::player::PlayerCharacter::grenade_moving(moving.index) {
-                    return player.receive_grenade_moving(moving, member.seat, now);
-                }
-                if self.combat.battle.apcs.iter().any(|a|a.identity()==moving.owner){
+                if moving.index==dnf_game::jobs::player::SPEAR_OF_VICTORY
+                    || self.combat.battle.apcs.iter().any(|a|a.identity()==moving.owner) {
                     return self.combat.battle.receive_apc_object(pvf,sender,now,Some(&moving),None);
                 }
                 if self.combat.battle.monsters.iter().any(|m|m.identity()==moving.owner){
@@ -2908,24 +2528,7 @@ impl DungeonScene {
     /// 离屏回放只观察已创建的远端执行器，同一成员必须同时满足动作、高度和技能条件。
     pub fn matches_members(&self, expected: &serde_json::Value) -> bool {
         #[cfg(test)]
-        if let Some(index) = expected["controlled_monster"].as_u64()
-            && !self.combat.battle.monsters.iter().any(|m| {
-                u64::from(m.info.monster_index) == index
-                    && m.master() == Some(self.combat.battle.local_actor())
-            })
-        {
-            return false;
-        }
-        #[cfg(test)]
-        if let Some(count) = expected["device_rows"].as_u64()
-            && self
-                .device_events
-                .iter()
-                .map(|e| e.0)
-                .collect::<std::collections::BTreeSet<_>>()
-                .len()
-                < count as usize
-        {
+        if !self.matches_fixture(expected) {
             return false;
         }
         if let Some(name) = expected["apc_status"].as_str()
@@ -3047,3 +2650,6 @@ fn receive_warning<const N: usize>(
     pending.remove(n);
     Ok(true)
 }
+
+#[cfg(test)]
+include!("party_test.rs");

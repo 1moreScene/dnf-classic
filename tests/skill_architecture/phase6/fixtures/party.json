@@ -1,0 +1,30 @@
+{
+  "lift_swing": [
+    {"job": 1, "growth": 0, "skills": [[5, 5]], "press": [[400, 440]], "action": {"state": 30, "arguments": [], "motion": "character/fighter/animation/liftupper.ani"}},
+    {"job": 3, "growth": 0, "skills": [[12, 5]], "press": [[1000, 1040]], "action": {"state": 23, "arguments": [12], "motion": "character/mage/animation/upperswing.ani"}}
+  ],
+  "knee": [
+    {"job": 2, "growth": 0, "skills": [[4, 5]], "press": [[400, 440]], "action": {"state": 20, "arguments": [4], "motion": "character/gunner/animation/aerialknee.ani"}},
+    {"job": 5, "growth": 0, "skills": [[4, 5]], "press": [[1000, 1040]], "action": {"state": 20, "arguments": [4], "motion": "character/gunner/atanimation/aerialknee.ani"}}
+  ],
+  "antiair": [
+    {"job": 4, "growth": 0, "skills": [[1, 5]], "press": [[400, 440]], "action": {"state": 20, "arguments": [], "motion": "character/priest/animation/antiairupper.ani"}},
+    {"job": 1, "growth": 0, "skills": [[5, 1]], "press": [[1000, 1040]], "action": {"state": 30, "arguments": [], "motion": "character/fighter/animation/liftupper.ani"}}
+  ],
+  "cast": [
+    {"job": 0, "growth": 0, "skills": [[176, 1]], "press": [[400, 440]]},
+    {"job": 3, "growth": 0, "skills": [[175, 1]], "press": [[1000, 1040]]}
+  ],
+  "charge": [
+    {"job": 1, "growth": 1, "skills": [[12, 1], [78, 1]], "press": [[400, 1040]]},
+    {"job": 3, "growth": 1, "skills": [[14, 1]], "press": [[1400, 1440]]}
+  ],
+  "objects": [
+    {"job": 2, "growth": 2, "skills": [[9, 1]], "press": [[400, 440]]},
+    {"job": 5, "growth": 2, "skills": [[9, 1]], "press": [[1000, 1040]]}
+  ],
+  "grab": [
+    {"job": 0, "growth": 0, "skills": [[58, 1]], "press": [[400, 440]]},
+    {"job": 4, "growth": 0, "skills": [[8, 1]], "press": [[1000, 1040]]}
+  ]
+}

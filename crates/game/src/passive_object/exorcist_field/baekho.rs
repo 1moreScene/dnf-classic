@@ -1,7 +1,6 @@
 //! 6A4500 按同队场地对象的创建顺序连接白虎。6A4DF0 以相邻两只的实际距离派生运动块。
 use crate::global::attack::SetCurrentAttackBonusRate;
 use crate::global::motion::GetUniformVelocity;
-use crate::global::object::IsMyControlObject;
 use super::*;
 use crate::particle_scene::{GraphicSource, MotionEmitter};
 use dnf_protocol::peer::{ParticleMovement, PassiveObjectPacket};
@@ -733,18 +732,16 @@ impl Node {
     }
 }
 
-impl PlayerCharacter {
+impl ObjectWorld {
     /// 944F1F 验证生成席、第一归属、完整运动参数及所有五个附加字节。
-    pub fn receive_baekho(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
+    pub(crate) fn receive_baekho_orb(&mut self, body: &[u8], seat: u8, now: i32) -> Result<bool> {
         let Ok(packet) = Packet::decode_particle(body) else {
             return Ok(false);
         };
-        if IsMyControlObject(&self.runtime)
-            || packet.index != ORB
+        if packet.index != ORB
             || packet.identity[0] != passive_network(seat)
             || packet.identity[1] == u16::MAX
             || self
-                .objects
                 .instances
                 .iter()
                 .any(|o| o.peer_id == Some(packet.identity))
@@ -752,7 +749,6 @@ impl PlayerCharacter {
             return Ok(false);
         }
         let Some(index) = self
-            .objects
             .instances
             .iter()
             .position(|o| !o.dead && o.remote && o.peer_id == Some(packet.owner))
@@ -762,7 +758,7 @@ impl PlayerCharacter {
         let Some(Field {
             mode: Mode::BaekHo(b),
             ..
-        }) = self.objects.instances[index]
+        }) = self.instances[index]
             .additional
             .priest_field
             .as_deref_mut()
@@ -779,7 +775,7 @@ impl PlayerCharacter {
         }
         b.pending = None;
         b.before_local_update = None;
-        self.objects.place_baekho(index, packet, now, true)?;
+        self.place_baekho(index, packet, now, true)?;
         Ok(true)
     }
 }

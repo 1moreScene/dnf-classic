@@ -18,8 +18,10 @@ pub(super) mod room_random;
 mod gm;
 mod revival;
 #[cfg(test)]
+#[path = "play/play_test.rs"]
 mod tests;
 #[cfg(test)]
+#[path = "play/loot_test.rs"]
 mod loot_tests;
 #[derive(Clone, Default)]
 pub(crate) struct Combat {
@@ -596,19 +598,6 @@ impl Combat {
             self.clear = Some((self.elapsed, members));
             frames.push(notification(DUNGEON_CLEAR, vec![]));
         }
-    }
-    #[cfg(test)]
-    /// 单人拾取和无选择的金币回放共用正式结算入口。
-    fn pickup(
-        &mut self,
-        uid: u16,
-        position: [u8; 2],
-        actor: u16,
-        store: &crate::db::Connection,
-        seats: [Option<(u16, i64)>; 4],
-        updates: &mut Vec<(u16, Frame)>,
-    ) -> Result<Result<Frame, u8>> {
-        self.distribute(uid, position, actor, store, seats, updates, None, false)
     }
 
     /// pickupPartyItem 保留四个席位的原顺序。金币含死亡成员，物品只分给存活且可完整入包者。
@@ -1881,3 +1870,6 @@ impl Store {
         Ok(paid)
     }
 }
+
+#[cfg(test)]
+include!("play_test.rs");

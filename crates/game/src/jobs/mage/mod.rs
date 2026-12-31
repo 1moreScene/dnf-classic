@@ -1,11 +1,10 @@
 //! 魔法师的构造参数、职业状态与初始技能。
-use crate::global::attack::SetCurrentAttacknBackForce;
-use crate::global::motion::GetOppositeDirection;
-use crate::global::object::{GetDirection, GetState, IsMyControlObject};
+use crate::global::object::GetState;
+use crate::character::runtime::CharacterRuntime;
 use crate::global::skill::GetSkillLevel;
 use super::{
     JumpFrames,
-    basic::{ActionTable, Launch, initial_job},
+    basic::{ActionTable, initial_job},
 };
 use crate::character::state::{CharacterState, JobState};
 use anyhow::Result;
@@ -124,29 +123,53 @@ pub(super) const TABLE: ActionTable = ActionTable {
     release: [100, -300],
     forward: [200, -300],
 };
+/// 基础允许表生效后再按当前变身状态覆盖炫纹与变身技能。
+pub(super) fn refresh_availability(r: &mut CharacterRuntime) -> Result<()> {
+    r.refresh_availability(&CNMage)?;
+    battle_mage::teana::refresh_skills(r)
+}
+
 mod callbacks;
+#[path = "common/missile/mod.rs"]
 pub(super) mod missile;
+#[path = "elementalist/dark/mod.rs"]
 pub(crate) mod dark;
+#[path = "elementalist/storm/mod.rs"]
 pub(crate) mod storm;
+#[path = "elementalist/awakening/mod.rs"]
 pub(crate) mod awakening;
+#[path = "elementalist/skills/mod.rs"]
 pub(in crate::jobs) mod elementalist;
 #[cfg(test)]
+#[path = "elementalist/elementalist_test.rs"]
 mod elementalist_tests;
+#[path = "common/buffs/mod.rs"]
 pub(crate) mod buffs;
+#[path = "summoner/support/mod.rs"]
 pub(crate) mod summoner_support;
 pub use summoner_support::MarkContact;
+#[path = "summoner/skills/mod.rs"]
 pub(crate) mod summoner;
+#[path = "common/summon/mod.rs"]
 mod summon;
+#[path = "common/melee/mod.rs"]
 pub(crate) mod melee;
 pub(crate) mod battle_mage;
 pub(crate) mod witch;
+#[path = "common/caster/mod.rs"]
 pub(super) mod caster;
+#[path = "witch/powder/mod.rs"]
 pub(super) mod powder;
+#[path = "common/native/mod.rs"]
 pub(super) mod native;
+#[path = "common/spells/mod.rs"]
 pub(super) mod spells;
+#[path = "battle_mage/pierce/mod.rs"]
 pub(super) mod pierce;
+#[path = "common/warp/mod.rs"]
 pub(super) mod warp;
 #[cfg(test)]
+#[path = "mage_test.rs"]
 mod tests;
 pub(super) const MAGIC_MISSILE: i32 = 11;
 
@@ -163,74 +186,26 @@ fn element_group(skill: i32) -> Option<usize> {
 
 /// 4FA610 的魔法师运动物件由同一职业入口复核轨迹和附加参数，角色与 APC 共用。
 pub fn moving_spell_object(index: u16) -> bool {
-    matches!(index, 23008 | 23009 | 23010 | 23012 | 23013 | 23017 | 23018 | 23033..=23036 | 23066 | 30552)
+    matches!(
+        index,
+        spells::LAUNCH_JOL
+            | spells::LAUNCH_FROST_HEAD
+            | spells::LAUNCH_FLUORESCENT
+            | dark::VOID
+            | spells::HALLOWEEN_BUSTER
+            | spells::PROVOCATION_DOLL_CREATER
+            | summoner_support::TARGET_IT_BALL
+            | witch::devices::FROST_SPIN
+            | summoner_support::NAIAS_WAVE
+    ) || awakening::ELEMENTAL_SHOWER.contains(&index)
 }
 // 72CDA0 按技能逐项查询取消被动，龙牙命中后另有独立的三项开放。
 initial_job!(CNMage, MageState, [MAGIC_MISSILE, 32], [14, 33], [65, 70], [4, 71], [13, 72], [92, 94], [95, 96], native::availability);
-/// 原职业入口的技能下标、参数与 CHR 资源索引。
-pub(super) fn launch() -> Launch {
-    Launch {
-        state: CharacterState::for_job(MageState::UpperSwing),
-        skill: 12,
-        passive: 34,
-        arguments: &[12],
-        motion: 2,
-        attack: 1,
-        effects: &["character/mage/effect/animation/upperswing.ani"],
-    }
-}
+#[path = "common/upper_swing/mod.rs"]
+mod upper_swing;
+pub(super) use upper_swing::{UpperSwing, launch, onSetState_UpperSwing, process_ground};
+#[path = "common/tumble/mod.rs"]
 mod tumble;
-pub(super) use tumble::{tumble, update_mage};
-
-use super::basic::{LaunchPhase, directions};
-use crate::character::{movement::MovementDirection, runtime::CharacterRuntime};
-
-/// 74740C..747556 独立写回击退力，速度列使用千分比。
-pub(super) fn parameters(
-    v: &mut super::basic::LaunchValues<'_>,
-    info: &mut crate::attack::AttackInfo,
-) -> (i32, i32, i32, f32) {
-    let percent = v.percent(0);
-    let fixed = v.damage(4);
-    let lift = v.level(2);
-    SetCurrentAttacknBackForce(info, v.level(3));
-    (percent, fixed, lift, 1. + v.level(1) as f32 * 0.001)
-}
-/// 74755E..7475D1 保存纵轴输入，横轴始终沿角色面向。
-pub(super) fn start(r: &mut CharacterRuntime) -> Result<LaunchPhase> {
-    r.resources.play("WZ_PRE_HEAVENHIT");
-    r.resources.play("HEAVEN_HIT_MOVE");
-    r.resources.motions.attack.hit_wav = r.resources.weapon_sound(1);
-    if !IsMyControlObject(r) {
-        return Ok(LaunchPhase::Complete);
-    }
-    let vertical = r.resources.input_directions[1];
-    super::basic::decelerate(r, 0, 360, -1800)?;
-    super::basic::decelerate(r, 1, 300, -1500)?;
-    directions(r, [GetDirection(&r.resources), vertical])?;
-    Ok(LaunchPhase::UpperSwing(vertical))
-}
-/// 73C534..73C5F1 天击第 1 帧重新设置横向速度并反转初始纵向。
-pub(super) fn swing(
-    r: &mut CharacterRuntime,
-    vertical: MovementDirection,
-    frame: i32,
-) -> Result<bool> {
-    if frame < 1 {
-        return Ok(false);
-    }
-    if IsMyControlObject(r) {
-        super::basic::decelerate(r, 0, 500, -1500)?;
-        directions(
-            r,
-            [GetDirection(&r.resources), GetOppositeDirection(vertical)],
-        )?;
-    }
-    // 72C2B0 初始武器没有粉末附加状态。
-    r.resources.play("HEAVEN_HIT");
-    r.resources.play("WZ_HEAVEN_HIT");
-    Ok(true)
-}
 
 /// 原 +670 查询技能 1 的已学等级，普攻和冲刺攻击共用。初始 CHR 未学习。
 pub(super) fn finish_attack_enabled(r: &CharacterRuntime) -> bool {
@@ -284,4 +259,23 @@ pub(super) fn attack_sounds(r: &mut CharacterRuntime) {
 }
 
 #[cfg(test)]
+#[path = "common/warp/warp_test.rs"]
 mod warp_tests;
+
+mod objects;
+pub(crate) use spells::ICE_WALL;
+pub use objects::{stationary_spell_object, can_have_object_parent};
+pub(crate) use objects::apc_parent_only;
+
+/// 圆舞棍只有已确认的第二段携带被抓取者组合身份，不借用其它职业同号状态的参数。
+pub(super) fn peer_grab_request(action: CharacterState, args: &[i32]) -> Option<[u16; 2]> {
+    match (action.job::<MageState>(), args) {
+        (Some(MageState::PokeThrow), &[1, key]) => {
+            Some(crate::character::grab::Grab::target_identity(key))
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod casting_test;

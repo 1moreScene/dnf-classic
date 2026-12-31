@@ -103,9 +103,9 @@ pub(in crate::jobs) fn process_ground(
         || request_skill(
             input,
             queue,
-            14,
-            CharacterState::for_job(GunnerState::AerialKnee),
-            &[14],
+            super::heavy::BBQ,
+            launch.state,
+            &[super::heavy::BBQ],
         )?
         || checkExecutableSkill_FastKnee(input, queue)?
         || request_skill(

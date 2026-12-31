@@ -33,7 +33,7 @@ fn underfoot_knights_scene() -> Result<()> {
         (5004, 50033, &[(8, vec![1])][..]),
         (5005, 50034, &[(8, vec![1])][..]),
     ] {
-        let (mut scene, mut active) = meteor_test::setup_monsters(&mut assets, 0, 1, (11, 33))?;
+        let (mut scene, mut active) = room_fixture_test::setup_monsters(&mut assets, 0, 1, (11, 33))?;
         let actor = active.actor_id;
         let room = scene.entry.loading_room()?;
         room.map_index = map;

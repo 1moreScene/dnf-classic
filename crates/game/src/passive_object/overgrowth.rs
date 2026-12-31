@@ -5,6 +5,7 @@ use super::*;
 use dnf_protocol::peer::SummonPacket;
 
 #[cfg(test)]
+#[path = "overgrowth/overgrowth_test.rs"]
 mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
