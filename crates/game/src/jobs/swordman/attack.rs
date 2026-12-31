@@ -30,7 +30,7 @@ pub struct Swordman {
     pub defense: SwordmanDefense,
     pub(in crate::jobs) job: CNSwordman,
     pub(in crate::jobs) techniques: Techniques,
-    pub(in crate::jobs) attack_state: SwordmanAttackState,
+    pub(super) attack_state: SwordmanAttackState,
     upper_slash: Option<UpperSlashState>,
     hard_attack: Option<HardAttack>,
 }
@@ -216,7 +216,7 @@ impl Swordman {
         }
         let weapon = self.job.input_state.weapon_kind;
         self.techniques
-            .prepare(r, state, &request.arguments, weapon, modifier)?;
+            .prepare(r, state, &request.arguments, self.attack_state, weapon, modifier)?;
         let upper = normal && self.attack_state == SwordmanAttackState::UpperSlash;
         let saved =
             upper.then(|| std::mem::replace(&mut r.action.attack_sound, upper_slash::SOUND.into()));

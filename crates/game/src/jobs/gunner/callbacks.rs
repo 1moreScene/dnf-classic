@@ -1,5 +1,5 @@
 //! 男女枪手各动作的状态与输入顺序。武器、射击和装弹继续使用原 Gunner 与技能实例。
-use super::{Gunner, GunnerState};
+use super::{Gunner, GunnerState, mechanic::gaebolg::Punch};
 use crate::{
     character::{
         StateRequest, StateRequestQueue,
@@ -50,6 +50,8 @@ pub(in crate::jobs) struct InputFrame<'a> {
 /// 每项只有一个存储位置，未装载的转职或性别分支保持为空。
 #[derive(Default)]
 pub(crate) struct Actions {
+    pub(in crate::jobs) tactical: Option<Box<super::spitfire::Tactical>>,
+    pub(in crate::jobs) awakening: Option<Box<super::mechanic::awakening::Awakening>>,
     pub(in crate::jobs) random_shoot: Option<super::at_ranger_dance::RandomShoot>,
     pub(crate) desperado: Option<super::ranger_awakening::Desperado>,
     pub(in crate::jobs) ranger_hawk: Option<super::ranger_hawk::RangerHawk>,
@@ -76,7 +78,7 @@ impl Actions {
         runtime: &mut CharacterRuntime,
         effects: &mut Vec<EffectAnimation>,
         female_gunner: bool,
-    ) -> Result<(Self, Box<super::spitfire::Tactical>)> {
+    ) -> Result<Self> {
         let random_shoot = Some(super::at_ranger_dance::RandomShoot::load(
             archive,
             runtime,
@@ -97,29 +99,27 @@ impl Actions {
             runtime,
             female_gunner,
         )?);
-        Ok((
-            Self {
-                random_shoot,
-                desperado,
-                ranger_hawk,
-                mechanic_air: Some(super::mechanic::air::Air::load(archive, runtime)?),
-                ranger_rapid: Some(super::ranger_rapid::Rapid::load(archive, runtime)?),
-                ordnance: Some(super::ordnance::Ordnance::load(
-                    archive,
-                    runtime,
-                    female_gunner,
-                )?),
-                heavy: Some(super::heavy::Heavy::load(archive, runtime, female_gunner)?),
-                punisher: Some(super::punisher::Punisher::load(
-                    archive,
-                    runtime,
-                    effects,
-                    female_gunner,
-                )?),
-                ..Self::default()
-            },
-            tactical,
-        ))
+        Ok(Self {
+            tactical: Some(tactical),
+            random_shoot,
+            desperado,
+            ranger_hawk,
+            mechanic_air: Some(super::mechanic::air::Air::load(archive, runtime)?),
+            ranger_rapid: Some(super::ranger_rapid::Rapid::load(archive, runtime)?),
+            ordnance: Some(super::ordnance::Ordnance::load(
+                archive,
+                runtime,
+                female_gunner,
+            )?),
+            heavy: Some(super::heavy::Heavy::load(archive, runtime, female_gunner)?),
+            punisher: Some(super::punisher::Punisher::load(
+                archive,
+                runtime,
+                effects,
+                female_gunner,
+            )?),
+            ..Self::default()
+        })
     }
     /// B79 先验证转换和同号重入。G-0 只在准备段检查实际机体，尚未撤出旧动作。
     pub(in crate::jobs) fn validate_state(
@@ -167,7 +167,13 @@ impl Actions {
             if let Some(melee) = &g.melee {
                 melee.validate(r, request)?;
             }
-            g.validate_awakening(r, request)?;
+            // 723E56、7112B5 未学习、错误参数或同号重入均不得卸掉原动作开关。
+            if Punch::handles(request.state) {
+                ensure!(
+                    self.awakening.is_some() && Punch::accepts(r, request),
+                    "invalid GaebolgPunch transition"
+                );
+            }
         }
         if let Some(dance) = &self.random_shoot
             && dance.handles(request.state)
@@ -237,14 +243,14 @@ impl Actions {
         &mut self,
         r: &mut CharacterRuntime,
         request: &StateRequest,
-        guns: &mut Option<Gunner>,
+        guns: Option<&Gunner>,
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
         camera_return: &mut Option<camera::Return>,
     ) -> Result<()> {
         let state = request.state;
-        if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns.as_ref()) {
+        if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns) {
             rapid.leave(r, env, fx, gun, state)?;
         }
         if let Some(s) = &mut self.desperado {
@@ -278,7 +284,7 @@ impl Actions {
         if let Some(s) = &mut self.spitfire_squad {
             s.leave(r, fx);
         }
-        if let Some(a) = guns.as_mut().and_then(Gunner::awakening_mut) {
+        if let Some(a) = &mut self.awakening {
             a.transition(GetState(&r.action), state, fx);
         }
         if let Some(o) = &mut self.ordnance {
@@ -295,7 +301,7 @@ impl Actions {
         &mut self,
         r: &mut CharacterRuntime,
         entry: &ActionEntryRequest,
-        guns: &mut Option<Gunner>,
+        guns: Option<&Gunner>,
         env: &mut PlayerSkillEnvironment,
         fx: &mut PlayerEffects,
         world: &mut ObjectWorld,
@@ -313,7 +319,7 @@ impl Actions {
                 &mut env.modifier,
                 fx,
                 world,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
             )?;
         } else if let Some(t) = &mut self.punisher
             && t.handles(state)
@@ -324,7 +330,7 @@ impl Actions {
                 &mut env.modifier,
                 fx,
                 world,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
                 weapon,
                 particles,
             )?;
@@ -336,7 +342,7 @@ impl Actions {
                 entry.clone(),
                 &mut env.modifier,
                 fx,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
                 quality,
             )?;
         } else if let Some(s) = &mut self.desperado
@@ -347,7 +353,7 @@ impl Actions {
                 entry.clone(),
                 &mut env.modifier,
                 fx,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
             )?;
         } else if let Some(hawk) = &mut self.ranger_hawk
             && state == super::ranger_hawk::double::state()
@@ -357,7 +363,7 @@ impl Actions {
                 entry.clone(),
                 &mut env.modifier,
                 fx,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
                 world,
                 quality as usize,
             )?;
@@ -387,20 +393,21 @@ impl Actions {
                 entry.clone(),
                 &mut env.modifier,
                 fx,
-                guns.as_ref().context("missing gun")?,
+                guns.context("missing gun")?,
                 world,
             )?
         {
-        } else if let Some(t) = guns.as_mut().and_then(Gunner::tactical_mut)
+        } else if let Some(t) = &mut self.tactical
             && t.enter(r, entry.clone(), env, world, fx, quality)?
         {
         } else if let Some(a) = &mut self.at_mechanic
             && state == at_gunner::at_mechanic::state()
         {
             a.enter(r, entry.clone(), env, fx)?;
-        } else if let Some(g) = guns.as_mut()
-            && g.enter_awakening(r, entry, fx)?
+        } else if let Some(a) = &mut self.awakening
+            && Punch::handles(entry.state)
         {
+            a.punch.onSetState_GaebolgPunch(r, entry.clone(), fx)?;
         } else if let Some(g) = &mut self.gseries
             && g.enter(r, entry.clone(), env, world)?
         {
@@ -413,7 +420,7 @@ impl Actions {
         } else if let Some(emp) = &mut self.emp_storm
             && emp.enter(r, entry, env, world)?
         {
-        } else if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns.as_ref())
+        } else if let (Some(rapid), Some(gun)) = (&mut self.ranger_rapid, guns)
             && rapid.handles(entry)
         {
             rapid.enter(r, entry.clone(), &mut env.modifier, fx, world, gun)?;
@@ -486,8 +493,8 @@ impl Actions {
         if let Some(a) = &mut self.at_mechanic {
             a.advance(r, &mut env.modifier, world, fx, held, map)?;
         }
-        if let Some(a) = guns.as_mut().and_then(Gunner::awakening_mut) {
-            a.advance(r, &mut env.modifier, world)?;
+        if let Some(a) = &mut self.awakening {
+            a.punch.onProc_GaebolgPunch(r, &mut env.modifier, world)?;
         }
         if let Some(o) = &mut self.ordnance {
             let down = o
@@ -617,7 +624,7 @@ impl Actions {
         if self.satellite.is_some() && super::launcher_satellite::process(control, input, queue)? {
             return Ok(true);
         }
-        if let Some(t) = guns.as_mut().and_then(Gunner::tactical_mut)
+        if let Some(t) = &mut self.tactical
             && t.process(control, input, queue, commands)?
         {
             return Ok(true);
@@ -636,8 +643,8 @@ impl Actions {
         {
             return Ok(true);
         }
-        if let Some(g) = guns.as_ref()
-            && g.process_awakening(control, input, queue)?
+        if self.awakening.is_some()
+            && Punch::checkExecutableSkill_GaebolgPunch(control, input, queue)?
         {
             return Ok(true);
         }
@@ -723,7 +730,6 @@ impl Actions {
     pub(in crate::jobs) fn receive_stationary<const N: usize>(
         &mut self,
         r: &mut CharacterRuntime,
-        guns: &mut Option<Gunner>,
         world: &mut ObjectWorld,
         fx: &mut PlayerEffects,
         modifier: &mut SkillModifierChain,
@@ -746,7 +752,7 @@ impl Actions {
         {
             return cut.receive(r, modifier, world, p, now);
         }
-        if let Some(t) = guns.as_mut().and_then(Gunner::tactical_mut)
+        if let Some(t) = &mut self.tactical
             && let Some(accepted) = t.receive(r, modifier, world, &p, now)?
         {
             return Ok(accepted);
@@ -756,10 +762,10 @@ impl Actions {
         {
             return a.receive(r, modifier, world, fx, p, now);
         }
-        if let Some(g) = guns.as_mut()
-            && let Some(accepted) = g.receive_awakening(r, modifier, world, &p, now)?
+        if p.index == dnf_protocol::peer::GAEBOLG_PUNCH
+            && let Some(a) = &mut self.awakening
         {
-            return Ok(accepted);
+            return a.punch.receive(r, modifier, world, &p, now);
         }
 
         Ok(false)

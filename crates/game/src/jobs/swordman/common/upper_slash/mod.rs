@@ -19,7 +19,10 @@ use crate::skill::SkillModifierChain;
 pub(in crate::jobs::swordman) use effects::EffectEnvironment;
 
 // swordmanskill.lst 的 UpperSlash 和强制上挑，及 78FF63、79D14A、7878B2 的动作参数。
-pub(in crate::jobs::swordman) const SKILL: i32 = 46;
+pub(in crate::jobs) const SKILL: i32 = SwordmanAttackState::UpperSlash.native_code();
+// 78FE6E、79ADDC 在输入与 05h 重放时均按短剑精通 S2 核对派生条件。
+pub(in crate::jobs::swordman) const FOLLOW_UP: &[(SwordmanWeapon, i32)] =
+    &[(SwordmanWeapon::ShortSword, 2)];
 pub(in crate::jobs::swordman) const CANCEL: i32 = 48;
 const ATTACK_INDEX: i32 = 2;
 const ATTACK: AttackSelection = AttackSelection::Extra(11);
@@ -59,10 +62,11 @@ impl CNSwordman {
     ) -> Result<bool> {
         if !crate::jobs::basic::ground_skill_allowed(control)
             || attack_state == SwordmanAttackState::UpperSlash
+            || input.match_skill(SKILL)?.is_none()
         {
             return Ok(false);
         }
-        crate::jobs::basic::request_skill(
+        crate::jobs::basic::request_matched_skill(
             input,
             queue,
             SKILL,

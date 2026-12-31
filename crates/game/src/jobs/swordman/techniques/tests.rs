@@ -2484,3 +2484,6 @@ fn deliver_removals(p: &mut PlayerCharacter, peer: &mut PlayerCharacter) -> Resu
     assert!(replies.iter().all(|m| m.opcode != DESTROY_OBJECT));
     Ok(removed)
 }
+
+#[path = "upper_slash_test.rs"]
+mod upper_slash_test;

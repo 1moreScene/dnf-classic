@@ -138,8 +138,6 @@ impl GunResources {
 
 pub struct Gunner {
     pub(in crate::jobs) melee: Option<super::Melee>,
-    pub(in crate::jobs) tactical: Option<Box<super::spitfire::Tactical>>,
-    pub(super) awakening: Option<Box<super::mechanic::awakening::Awakening>>,
     pub(in crate::jobs) cannon:launcher_cannon::Cannon,
     napalm: Option<Napalm>,
     pub(in crate::jobs) rapid: super::ranger_rapid::Resources,
@@ -259,8 +257,6 @@ impl Gunner {
             info,
             emitters,
             melee: None,
-            tactical: None,
-            awakening: None,
             female,
             delay_rate,
             draw_rate,

@@ -35,42 +35,33 @@ mod object;
 const PRESS_FRAME: i32 = 4;
 const SWITCH_LAYER: i32 = 0x867;
 
-#[derive(PartialEq, Eq)]
+/// 第四帧与 15h 可能先后到达。提前收到时仍要播放一次点击，不能再创建实例。
 enum Switch {
     Ready,
+    ReceivedEarly,
+    Waiting(StationaryObjectPacket<GAEBOLG_DATA_SIZE>),
     Pressed,
 }
 
-/// 控制席为创建者，观察席绑定报文中的实例身份。
-enum Origin {
-    Controller,
-    Observer,
-}
-
-/// 接收端保留出手时的快照，重复通知不再创建。
-enum Delivery {
-    Open,
-    Waiting(StationaryObjectPacket<GAEBOLG_DATA_SIZE>),
-    Received,
-}
-
-pub(super) struct Punch {
+pub(in crate::jobs::gunner) struct Punch {
     definition: Arc<ObjectDefinition>,
     switch: EffectClip,
     click: EffectClip,
     gate_x: i32,
     phase: Switch,
-    delivery: Delivery,
 }
 
 impl Punch {
     /// 用职业枚举解码。未识别的状态继续交由原来的职业入口处理。
-    pub(super) fn handles(state: CharacterState) -> bool {
+    pub(in crate::jobs::gunner) fn handles(state: CharacterState) -> bool {
         state.job::<GunnerState>() == Some(GunnerState::GaebolgPunch)
     }
 
     /// 723E56 和 7112B5 在任何退出清理之前拒绝无效请求。
-    pub(super) fn accepts(r: &CharacterRuntime, request: &crate::character::StateRequest) -> bool {
+    pub(in crate::jobs::gunner) fn accepts(
+        r: &CharacterRuntime,
+        request: &crate::character::StateRequest,
+    ) -> bool {
         request.arguments.is_empty()
             && GetSkillLevel(&r.skills, PUNCH) > 0
             && GetState(&r.action) != request.state
@@ -87,13 +78,12 @@ impl Punch {
             click: EffectClip::load(a, CLICK)?,
             gate_x: sd.int("gp gate x offset")?,
             phase: Switch::Ready,
-            delivery: Delivery::Open,
         })
     }
 
     /// 723E56…723EB0 仅站立和跑步查询技能。状态 34 不带参数。
     #[allow(non_snake_case)]
-    pub(super) fn checkExecutableSkill_GaebolgPunch(
+    pub(in crate::jobs::gunner) fn checkExecutableSkill_GaebolgPunch(
         c: &CommonActionControl,
         input: &mut impl PlayerSkillInput,
         queue: &mut StateRequestQueue,
@@ -116,7 +106,7 @@ impl Punch {
 
     /// 7112B5…7113AD 两轴停下，角色额外动作与层 867h 同步重新开始。
     #[allow(non_snake_case)]
-    pub(super) fn onSetState_GaebolgPunch(
+    pub(in crate::jobs::gunner) fn onSetState_GaebolgPunch(
         &mut self,
         r: &mut CharacterRuntime,
         entry: ActionEntryRequest,
@@ -126,7 +116,6 @@ impl Punch {
         basic::stationary_extra(r, entry, MOTION, None, RateSource::Cast)?;
         r.resources.play("GN_GPUNCH_01");
         self.phase = Switch::Ready;
-        self.delivery = Delivery::Open;
         fx.AddStateLayerAnimation(r, SWITCH_LAYER, &self.switch, [0; 2])
     }
 
@@ -135,30 +124,38 @@ impl Punch {
     pub(super) fn onEndState_GaebolgPunch(&mut self, fx: &mut PlayerEffects) {
         fx.animations.retain(|layer| layer.path != SWITCH);
         self.phase = Switch::Ready;
-        self.delivery = Delivery::Open;
     }
 
     /// 71EDBA、723EB0 分别检查首次到达第 4 帧及动作结束；分离按键时的场景特效。
     #[allow(non_snake_case)]
-    pub(super) fn onProc_GaebolgPunch(
+    pub(in crate::jobs::gunner) fn onProc_GaebolgPunch(
         &mut self,
         r: &mut CharacterRuntime,
         m: &mut SkillModifierChain,
         w: &mut ObjectWorld,
     ) -> Result<()> {
-        if !Self::handles(GetState(&r.action)) || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full {
+        if !Self::handles(GetState(&r.action))
+            || crate::global::state::GetPauseType(&r.movement) == PauseKind::Full
+        {
             return Ok(());
         }
         let Some(s) = r.resources.motions.motion_snapshot() else {
             return Ok(());
         };
         let now = r.resources.now_ms;
-        if self.phase == Switch::Ready && GetCurrentFrameIndex(&s) >= PRESS_FRAME {
-            let p = self.packet(r, m);
-            if IsMyControlObject(r) {
-                self.create(w, p, now, Origin::Controller)?;
-            } else if !matches!(self.delivery, Delivery::Received) {
-                self.delivery = Delivery::Waiting(p);
+        if matches!(self.phase, Switch::Ready | Switch::ReceivedEarly)
+            && GetCurrentFrameIndex(&s) >= PRESS_FRAME
+        {
+            if matches!(self.phase, Switch::Ready) {
+                let packet = self.packet(r, m)?;
+                if IsMyControlObject(r) {
+                    self.create(w, packet, now, true)?;
+                    self.phase = Switch::Pressed;
+                } else {
+                    self.phase = Switch::Waiting(packet);
+                }
+            } else {
+                self.phase = Switch::Pressed;
             }
             w.effects.push(self.click.CreateDrawOnlyObject(
                 now,
@@ -167,7 +164,6 @@ impl Punch {
             )?);
             r.resources.play("GN_GPUNCH_02");
             r.resources.play("SG_KNOCK");
-            self.phase = Switch::Pressed;
         }
         if IsMyControlObject(r) {
             Self::onProcCon_GaebolgPunch(&mut r.queue, s.finished);

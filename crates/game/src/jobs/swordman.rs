@@ -65,6 +65,41 @@ pub struct CNSwordman {
     combo_accept_frames: super::basic::AttackCancelFrames,
     pub input_state: SwordmanInputState,
 }
+impl Swordman {
+    /// 77EA80 普攻段、实际武器与血之狂暴共同决定本帧的取消表。
+    pub(in crate::jobs) fn combo_context(&self) -> SwordmanComboContext {
+        SwordmanComboContext {
+            attack_skill: self.attack_state,
+            weapon_kind: self.job.input_state.weapon_kind,
+            alternate_combo: self.techniques.frenzy_combo,
+        }
+    }
+
+    /// 78C38D…790063 先处理职业续段，再查普通鬼斩和上挑。只有未接管时才继续匹配。
+    pub(in crate::jobs) fn process(
+        &mut self,
+        control: &CommonActionControl,
+        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
+        queue: &mut StateRequestQueue,
+        held: &std::collections::BTreeSet<i32>,
+        resources: &mut crate::character::runtime_resources::CharacterResources,
+        effects: &mut super::player::PlayerEffects,
+        attack: bool,
+        hp: i32,
+        hp_scale: f64,
+        max_hp: i32,
+        common: &super::common::CommonSkills,
+    ) -> Result<()> {
+        if !self.techniques.process(
+            control, self.attack_state, self.job.input_state.weapon_kind, input, queue, held,
+            resources, effects, attack, hp, hp_scale, max_hp, common,
+        )? && !common::hard_attack::checkExecutableSkill_HardAttack(control, input, queue)? {
+            self.job.checkExecutableSkill_UpperSlash(control, self.attack_state, input, queue)?;
+        }
+        Ok(())
+    }
+}
+
 impl CNSwordman {
     /// 7842ED..784426 的职业动作与声音字段交给公共装载入口。
     pub(super) fn action_table(&self) -> super::basic::ActionTable {
@@ -88,20 +123,6 @@ impl CNSwordman {
         }
     }
 
-    /// 78C38D..78C44E 先查鬼斩。初始未学技能 6，只请求无蓄力阶段。
-    pub(super) fn process(
-        &self,
-        control: &CommonActionControl,
-        attack_state: SwordmanAttackState,
-        input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
-        queue: &mut StateRequestQueue,
-    ) -> Result<()> {
-        if common::hard_attack::checkExecutableSkill_HardAttack(control, input, queue)? {
-            return Ok(());
-        }
-        self.checkExecutableSkill_UpperSlash(control, attack_state, input, queue)?;
-        Ok(())
-    }
     /// 原 784232..7842ED 初始化跳跃 1/8/15 及普通连段接受帧 5/4。
     pub fn new() -> Self {
         Self {

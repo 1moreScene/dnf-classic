@@ -1,7 +1,7 @@
 //! 男神枪手的机械师与机械战神。
 pub(crate) mod air;
 pub(crate) mod awakening;
-mod gaebolg;
+pub(super) mod gaebolg;
 mod fighting_spirit;
 pub(crate) mod commands;
 pub(crate) mod gseries;

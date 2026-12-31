@@ -695,3 +695,6 @@ fn mechanic_awakening_delayed_punch() -> Result<()> {
         host.monsters[0].hp
     )
 }
+
+#[path = "gaebolg_switch_test.rs"]
+mod gaebolg_switch_test;

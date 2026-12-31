@@ -437,22 +437,12 @@ impl Tactical {
         self.niel.focus
     }
 }
-impl super::Gunner {
-    /// 仅完整角色装配战术技能，预览用枪械资源不持有技能状态。
-    pub(in crate::jobs) fn tactical_mut(&mut self) -> Option<&mut Tactical> {
-        self.tactical.as_deref_mut()
-    }
-    /// 快捷栏和瞄准查询只借用职业的当前状态。
-    pub(in crate::jobs) fn tactical(&self) -> Option<&Tactical> {
-        self.tactical.as_deref()
-    }
-}
 impl PlayerCharacter {
     /// 维持手雷、弹药技能和 G 系余量的原顺序。
     pub(in crate::jobs) fn tactical_gauge(&self) -> Option<crate::jobs::common::CountedGauge> {
-        self.gunner
+        self.gunner_actions
+            .tactical
             .as_ref()?
-            .tactical()?
             .c4
             .gauge(&self.runtime, || self.grenade_gauge().count() as i32)
     }
@@ -463,7 +453,7 @@ impl PlayerCharacter {
         bounds: crate::collision::CollisionBox,
         stuck: bool,
     ) -> Result<()> {
-        let Some(t) = self.gunner.as_mut().and_then(super::Gunner::tactical_mut) else {
+        let Some(t) = &mut self.gunner_actions.tactical else {
             return Ok(());
         };
         t.c4.onAttack_C4Remote(
@@ -477,11 +467,11 @@ impl PlayerCharacter {
     }
     /// 在公共提交点取出原空载荷，网络层统一编码并维持发送次序。
     pub(crate) fn take_tactical_effect(&mut self) -> Option<SkillEffectPacket<0>> {
-        self.gunner.as_mut()?.tactical_mut()?.c4.take_notification()
+        self.gunner_actions.tactical.as_mut()?.c4.take_notification()
     }
     /// 945CFC 完成席位和身份路由后，由职业判定该技能号与阶段是否有效。
     pub fn receive_c4_effect(&mut self, p: SkillEffectPacket<0>) -> Result<bool> {
-        let Some(t) = self.gunner.as_mut().and_then(super::Gunner::tactical_mut) else {
+        let Some(t) = &mut self.gunner_actions.tactical else {
             return Ok(false);
         };
         t.c4.onChangeSkillEffect_C4Remote(&mut self.runtime, &mut self.effects, p)

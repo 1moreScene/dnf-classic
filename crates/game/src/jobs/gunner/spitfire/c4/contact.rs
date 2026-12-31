@@ -7,7 +7,7 @@ use crate::global::skill::{GetIntData, GetLevelData, GetPower};
 impl Remote {
     /// 70AA78 和 944FEC 都在安装参数后按本席受体位置绑定。使用登记时的对象，避免重复搜索。
     fn attach(
-        &self,
+        definition: &Arc<ObjectDefinition>,
         w: &mut ObjectWorld,
         creation: Creation,
         key: Key,
@@ -16,7 +16,8 @@ impl Remote {
         controlling: bool,
     ) -> Result<()> {
         crate::global::projectile::SendCreatePassiveObjectPacket(
-            w,             self.definition.clone(),
+            w,
+            definition.clone(),
             creation.head,
             creation.data,
             now,
@@ -37,19 +38,25 @@ impl Remote {
         data: &[u8],
         now: i32,
     ) -> Result<bool> {
-        let Some((e, key, at)) = &mut self.expected else {
+        let Some(inventory) = &mut self.inventory else {
+            return Ok(false);
+        };
+        let Some((e, key, at)) = &inventory.expected else {
             return Ok(false);
         };
         if !matches!(p.direction, ObjectDirection::Left | ObjectDirection::Right) {
             return Ok(false);
         }
-        e.head.direction = p.direction;
-        if !e.accepts(&p, data) {
+        // 方向由控制席随机确定，错误包不能改写上次命中时的待收资料。
+        let mut candidate = p.clone();
+        candidate.direction = e.head.direction;
+        if !e.accepts(&candidate, data) {
             return Ok(false);
         }
         // 944FC0 先写 15h 的绝对位置，944FEC 再以本席受体的三轴位置建立跟随。
         let (key, at) = (*key, *at);
-        self.attach(
+        Self::attach(
+            &self.definition,
             w,
             Creation {
                 head: p,
@@ -60,7 +67,7 @@ impl Remote {
             now,
             false,
         )?;
-        self.expected = None;
+        inventory.expected = None;
         Ok(true)
     }
     /// 70A807、70A93D…70AAC4 在攻击方阶段只绑定首个合格受体。
@@ -74,7 +81,10 @@ impl Remote {
         contact: crate::collision::CollisionBox,
         stuck: bool,
     ) -> Result<()> {
-        if stuck || !self.repeat() || self.phase != Throw::InFlight {
+        let Some(inventory) = &mut self.inventory else {
+            return Ok(());
+        };
+        if stuck || self.phase != Throw::InFlight {
             return Ok(());
         }
         let Some(BodyTarget {
@@ -91,7 +101,7 @@ impl Remote {
             Key::Character(id) | Key::Monster(id) => id,
             _ => return Ok(()),
         };
-        let s = &r.skills.skills[&C4];
+        let s = GetSkill(&r.skills, C4).context("missing C4 skill")?;
         let count = w
             .instances
             .iter()
@@ -131,10 +141,10 @@ impl Remote {
         );
         if IsMyControlObject(r) {
             if w.permits_creation(p.head.owner.map(Key::Character), self.definition.index) {
-                self.attach(w, p, key, at, r.resources.now_ms, true)?;
+                Self::attach(&self.definition, w, p, key, at, r.resources.now_ms, true)?;
             }
         } else {
-            self.expected = Some((p, key, at));
+            inventory.expected = Some((p, key, at));
         }
         // 70AB3C…70ABA4：命中图形只在登记时引用受体，独立播放，不跟随炸弹。
         let [x, _, z] = contact.center();

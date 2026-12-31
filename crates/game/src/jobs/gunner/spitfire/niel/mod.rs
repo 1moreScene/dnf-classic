@@ -29,7 +29,7 @@ pub(in crate::jobs) struct Sniping {
 impl PlayerCharacter {
     /// 48F660、48F6C0 使用场景相机原点，宽屏额外像素不改动地图坐标。
     pub fn skill_camera_origin(&mut self, origin: [i32; 2]) {
-        if let Some(t) = self.gunner.as_mut().and_then(super::super::Gunner::tactical_mut) {
+        if let Some(t) = &mut self.gunner_actions.tactical {
             t.niel.origin = origin;
         }
     }

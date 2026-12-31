@@ -10,20 +10,26 @@ pub(super) struct Dual {
     observed: BTreeMap<([u16; 2], u16), (DualSwordHitPacket, AttackInfo, [i32; 3])>,
 }
 
-impl Techniques {
+impl crate::jobs::swordman::Swordman {
     /// 原 +334C 在对象离场后失效。光剑连击与太刀空中连斩共用同一实例。
     pub(crate) fn dual_contact(
         &mut self,
         r: &CharacterRuntime,
         objects: &mut ObjectWorld,
-        kind: SwordmanWeapon,
         modifier: &mut SkillModifierChain,
         target: [u16; 2],
         point: [i32; 3],
         contact: CollisionBox,
     ) -> Result<()> {
+        // 78585E 普攻重入后仍按 +333C 核对，不能用上一次的技能通知冒充里鬼。
+        if GetState(&r.action) == Action::NormalAttack
+            && self.attack_state != SwordmanAttackState::WeaponCombo && !self.techniques.frenzy_combo
+        {
+            return Ok(());
+        }
+        let kind = self.job.input_state.weapon_kind;
         // 78592D 只在状态八的普通子状态使用，不影响里鬼和上挑。
-        let bleeding = if self.frenzy_combo && GetState(&r.action) == Action::NormalAttack {
+        let bleeding = if self.techniques.frenzy_combo && GetState(&r.action) == Action::NormalAttack {
             let mut v = Values { skills:&r.skills, modifier };
             let level = v.level(76,6) + if v.rank(90)>0 {v.level(90,0)} else {0};
             Some(((v.level(76,5) as f32 * 0.1).to_bits(),level as u16,v.level(76,7),v.level(76,8)))
@@ -34,9 +40,9 @@ impl Techniques {
             (Action::NormalAttack, 67, LightSword) => *[1, 2, 1]
                 .get(r.action.getAttackIndex() as usize)
                 .context("invalid dual combo")?,
-            (Action::JumpAttack, 17, Katana) if self.katana => u8::from(self.airborne != Some(1)),
+            (Action::JumpAttack, 17, Katana) if self.techniques.katana => u8::from(self.techniques.airborne != Some(1)),
             (state, 72, _)
-                if state.job::<State>() == Some(State::RapidMoveSlash) && self.phase == 1 =>
+                if state.job::<State>() == Some(State::RapidMoveSlash) && self.techniques.phase == 1 =>
             {
                 r.resources.motions.attack.attack_direction as u8
             }
@@ -61,17 +67,19 @@ impl Techniques {
             point
         };
         let count = if packet.follow_owner {
-            self.rapid_hits
+            self.techniques.rapid_hits
         } else {
             1
         };
         for i in 1..=count {
             let delay = u16::try_from(i * i32::from(packet.delay))?;
-            self.schedule(r, objects, DualSwordHitPacket { delay, ..packet }, point)?;
+            self.techniques.schedule(r, objects, DualSwordHitPacket { delay, ..packet }, point)?;
         }
         Ok(())
     }
+}
 
+impl Techniques {
     /// 785F2E 同一次冲刺可按静态表数量登记多次命中，间隔为 200 毫秒。
     fn schedule(
         &mut self,

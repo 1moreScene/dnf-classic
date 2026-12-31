@@ -91,7 +91,6 @@ pub(super) struct Remote {
     keys: ChargeInput,
     phase: Throw,
     notification: Option<SkillEffectPacket<0>>,
-    expected: Option<(Creation, Key, [i32; 3])>,
 }
 
 impl Remote {
@@ -107,17 +106,15 @@ impl Remote {
             Activation::Equip
         }
     }
-    /// 7251B0 已装配时可免消耗续投，也可在库存用尽后请求引爆。
-    fn repeat(&self) -> bool {
-        self.activation() == Activation::Continue
-    }
     /// 7251B0 只有续投或空仓引爆覆盖公共消耗选项，快捷栏与执行共用。
     pub(super) fn cost_override(&self) -> Option<SkillUseOptions> {
-        self.repeat().then_some(SkillUseOptions::NO_COST)
+        self.inventory.as_ref().map(|_| SkillUseOptions::NO_COST)
     }
     /// 库存结束后视为零，末枚飞行中仍允许附着。
     fn stock(&self) -> i32 {
-        self.inventory.as_ref().map_or(0, |s| s.stock)
+        self.inventory
+            .as_ref()
+            .map_or(0, |s| s.load.getRemainLoadNumber())
     }
     /// 712F32、712F47 准备与投掷使用同一份 ETC ATK 6。
     pub(super) fn load(
@@ -145,7 +142,6 @@ impl Remote {
             phase: Throw::Idle,
             keys: Default::default(),
             notification: None,
-            expected: None,
         })
     }
 
@@ -168,7 +164,7 @@ impl Remote {
         }
         if self.stock() <= 0 && activation == Activation::Continue {
             Self::trigger(
-                &input.skills.skills[&C4],
+                GetSkill(input.skills, C4).context("missing C4 skill")?,
                 &mut input.environment.modifier,
                 queue,
             );
@@ -220,7 +216,8 @@ impl Remote {
             .filter(|s| s.level > 0)
             .context("unlearned C4")?;
         ensure!(
-            entry.arguments == [self.activation() as i32] && (!self.repeat() || self.stock() > 0),
+            entry.arguments == [self.activation() as i32]
+                && (self.inventory.is_none() || self.stock() > 0),
             "invalid C4 activation"
         );
         if self.inventory.is_none() {
@@ -241,11 +238,12 @@ impl Remote {
     fn throw(&mut self, r: &mut CharacterRuntime, fx: &mut PlayerEffects) -> Result<()> {
         let inventory = self.inventory.as_mut().context("C4 throw without stock")?;
         ensure!(
-            self.phase == Throw::Ready && inventory.stock > 0,
+            self.phase == Throw::Ready && inventory.load.getRemainLoadNumber() > 0,
             "C4 throw without ready animation"
         );
         self.phase = Throw::InFlight;
-        inventory.stock -= 1;
+        // 末枚仍可附着。空仓冷却要等动作离开且没有受体或本次装配失效。
+        inventory.load.decreaseLoadCount();
         basic::select_extra_motion(r, THROW_MOTION)?;
         fx.AddStateLayerAnimation(r, THROW_LAYER, &self.motion, self.presentation.offset)
     }
@@ -261,7 +259,7 @@ impl Remote {
         let s = GetSkill(&r.skills, C4)
             .filter(|s| s.level > 0)
             .context("unlearned C4")?;
-        ensure!(self.repeat(), "C4 no longer active");
+        ensure!(self.inventory.is_some(), "C4 no longer active");
         if entry.arguments.first() == Some(&CastingPhase::Preparing.native_code()) {
             ensure!(
                 entry.arguments == Self::trigger_arguments(s, m),
@@ -306,7 +304,7 @@ impl Remote {
             || !casting
                 && (inventory.expired(now)
                     || matches!(self.phase, Throw::Idle | Throw::Ready)
-                        && inventory.stock <= 0
+                        && inventory.load.getRemainLoadNumber() <= 0
                         && !installed)
         {
             self.end(r, env, w)?;
@@ -339,9 +337,17 @@ impl Remote {
     ) -> Result<()> {
         let finished = GetCurrentAnimation(&r.resources.motions).is_some_and(|(_, a)| IsEnd(a));
         if self.phase == Throw::Ready {
-            if installed && self.keys.isDownSkillLastKey(&env.bindings, held, &r.resources) {
+            if installed
+                && self
+                    .keys
+                    .isDownSkillLastKey(&env.bindings, held, &r.resources)
+            {
                 if ChargeTime::elapsed(&r.resources) >= self.threshold {
-                    Self::trigger(&r.skills.skills[&C4], &mut env.modifier, &mut r.queue);
+                    Self::trigger(
+                        GetSkill(&r.skills, C4).context("missing C4 skill")?,
+                        &mut env.modifier,
+                        &mut r.queue,
+                    );
                 }
             } else if finished {
                 self.throw(r, fx)?;
@@ -363,7 +369,6 @@ impl Remote {
         if self.inventory.take().is_none() {
             return Ok(());
         }
-        self.expected = None;
         for o in &mut w.instances {
             o.discard_c4()?;
         }
@@ -418,7 +423,9 @@ impl Remote {
         w: &mut ObjectWorld,
     ) -> Result<()> {
         self.notification = None;
-        self.expected = None;
+        if let Some(inventory) = &mut self.inventory {
+            inventory.expected = None;
+        }
         if self.stock() <= 0 {
             self.end(r, env, w)?;
         }
@@ -451,7 +458,7 @@ impl Remote {
             || r.network_identity != Some(p.identity)
             || p.skill != C4 as u8
             || self.phase != Throw::Ready
-            || !self.repeat()
+            || self.inventory.is_none()
         {
             return Ok(false);
         }

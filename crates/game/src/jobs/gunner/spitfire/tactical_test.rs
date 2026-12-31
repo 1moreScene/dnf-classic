@@ -327,10 +327,9 @@ fn niel_party_for_job(job: BasicJob) -> Result<()> {
         p.leave_room_objects(p.runtime.resources.now_ms)?;
         assert!(p.runtime.resources.motions.object_damage_type().is_none());
         assert!(
-            p.gunner
+            p.gunner_actions
+                .tactical
                 .as_ref()
-                .unwrap()
-                .tactical()
                 .unwrap()
                 .niel
                 .scope
@@ -832,3 +831,6 @@ fn c4_character_direct_then_area() -> Result<()> {
     );
     Ok(())
 }
+
+#[path = "c4_stock_test.rs"]
+mod c4_stock_test;

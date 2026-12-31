@@ -39,7 +39,7 @@ mod landing;
 mod moonlight;
 mod rapid;
 use crate::character::weapon::SwordmanWeapon::{self, Blunt, GreatSword, Katana, LightSword, ShortSword};
-use super::upper_slash::SKILL as UPPER_SLASH;
+use super::upper_slash::{SKILL as UPPER_SLASH, FOLLOW_UP, UpperSlashAnimation};
 use super::state::{SwordmanAttackState, SwordmanState as State};
 use crate::passive_object::{ObjectDefinition, ObjectWorld};
 use crate::{
@@ -102,20 +102,20 @@ impl Values<'_> {
     }
     /// 原 +6A0 取得技能后按实际等级查列。
     fn level(&mut self, id: i32, column: i32) -> i32 {
-        let s = &self.skills.skills[&id];
+        let s = GetSkill(self.skills, id).expect("loaded swordman skill");
         GetLevelData(s, column, s.level, Some(self.modifier))
     }
     /// 4D9B00 末参 13，发送和接收用同一个角色的百分比伤害列。
     fn percent(&mut self, id: i32, column: i32) -> i32 {
-        GetAttackBonusRate(&self.skills.skills[&id], column, Some(self.modifier))
+        GetAttackBonusRate(GetSkill(self.skills, id).expect("loaded swordman skill"), column, Some(self.modifier))
     }
     /// 4D9B00 末参 0，读取固定伤害。
     fn damage(&mut self, id: i32, column: i32) -> i32 {
-        GetPower(&self.skills.skills[&id], column, Some(self.modifier))
+        GetPower(GetSkill(self.skills, id).expect("loaded swordman skill"), column, Some(self.modifier))
     }
     /// 原 562570 的职业参数从本人的 SKL 获取。
     fn fixed(&mut self, id: i32, column: i32) -> i32 {
-        GetIntData(&self.skills.skills[&id], column, Some(self.modifier))
+        GetIntData(GetSkill(self.skills, id).expect("loaded swordman skill"), column, Some(self.modifier))
     }
     /// 641360、64581A 均按连续三列覆盖 ATK 已声明的首个冰冻槽，概率单位为千分之一。
     fn install_freeze(
@@ -130,7 +130,7 @@ impl Values<'_> {
             status.status == crate::character::active_status::ActiveStatus::Freeze as i32,
             "missing freeze status for skill {id}"
         );
-        let skill = &self.skills.skills[&id];
+        let skill = GetSkill(self.skills, id).expect("loaded swordman skill");
         let mut read = |column| GetLevelData(skill, column, rank, Some(self.modifier));
         status.probability = read(first) as f32 * 0.1;
         status.level = read(first + 1);
@@ -243,38 +243,39 @@ impl Techniques {
         self.phase == 0 || self.phase == 1 && GetSkillLevel(skills, 80) > 0
     }
 
+}
+impl super::Swordman {
     /// 仅为已经开放的技能区分使用、追加按键和消耗，不能在预览时单独开放指令。
     pub(crate) fn shortcut_usage(
         &self,
         r: &CharacterRuntime,
         id: i32,
-        attack: SwordmanAttackState,
-        kind: SwordmanWeapon,
         modifier: &mut SkillModifierChain,
     ) -> Option<SkillShortcut> {
+        let kind = self.job.input_state.weapon_kind;
         use SkillShortcut::{Disabled, InputOnly, Use};
         let state = GetState(&r.action);
         let common = &r.common_skills;
         let mut v = Values { skills: &r.skills, modifier };
         match (state.job::<State>(), id) {
             (Some(State::RapidMoveSlash), 72) => return Some(Use(SkillUseOptions::MP_ONLY)),
-            (Some(State::MoonlightSlash), 77) => return Some(if self.can_continue_moonlight(&r.skills) {
+            (Some(State::MoonlightSlash), 77) => return Some(if self.techniques.can_continue_moonlight(&r.skills) {
                 InputOnly
             } else { Disabled }),
-            (Some(State::MomentarySlash), 9) => return Some(if self.phase == 0
+            (Some(State::MomentarySlash), 9) => return Some(if self.techniques.phase == 0
                 && v.unlocked(kind, &[(Katana, 2), (LightSword, 3)]) {
                 InputOnly
             } else { Disabled }),
-            (Some(State::StandAloneWave), 62) if self.charging_stand_alone(r) => return Some(InputOnly),
-            (Some(State::IllusionSlash), 73) => return Some(if self.illusion.accepting_presses() {
+            (Some(State::StandAloneWave), 62) if self.techniques.charging_stand_alone(r) => return Some(InputOnly),
+            (Some(State::IllusionSlash), 73) => return Some(if self.techniques.illusion.accepting_presses() {
                 InputOnly
             } else { Disabled }),
             _ => {}
         }
-        if state == Action::NormalAttack && attack == SwordmanAttackState::UpperSlash && id == UPPER_SLASH {
+        if state == Action::NormalAttack && self.attack_state == SwordmanAttackState::UpperSlash && id == UPPER_SLASH {
             return Some(InputOnly);
         }
-        if state == Action::Casting && id == 74 && self.wave_area.spinning() {
+        if state == Action::Casting && id == 74 && self.techniques.wave_area.spinning() {
             return Some(InputOnly);
         }
         // 追加操作在上面已经返回。普通起手先核对职业入口的生命、持续状态和场上对象条件。
@@ -296,7 +297,7 @@ impl Techniques {
             }
             79 if !berserker::rave_allowed(common, hp) => Some(Disabled),
             81 if !common.active(76) || hp <= outrage::cost(&mut v) => Some(Disabled),
-            87 if !self.ghost.enough => Some(Disabled),
+            87 if !self.techniques.ghost.enough => Some(Disabled),
             // 终结技只查询按键，主动关闭与波动眼替代技仍走使用入口，保留冷却和次数判定。
             82 | 88 if common.active(id) => Some(InputOnly),
             85 if common.meter.as_ref().is_some_and(|m| m.skill == id) => Some(InputOnly),
@@ -307,7 +308,8 @@ impl Techniques {
             _ => None,
         }
     }
-
+}
+impl Techniques {
     /// 查询各持续动作的真实阶段，松键、强制出手、命中停顿和中断仍由各自的状态入口处理。
     pub(crate) fn skill_hold(
         &self,
@@ -1206,7 +1208,7 @@ impl Techniques {
             self.armored = false;
         }
         if GetState(&r.action).job::<State>() == Some(State::UpperSlashAfter) {
-            fx.animations[1].attached = false;
+            fx.animations[UpperSlashAnimation::Second as usize].attached = false;
         }
         for (slot,e) in fx.animations.iter_mut().enumerate().skip(fx.melee_end) {
             if self.eye.keeps_layer(slot) || fx.persistent_slots.contains(&slot) { continue; }
@@ -1294,13 +1296,16 @@ impl Techniques {
         r: &mut CharacterRuntime,
         state: Action,
         args: &[i32],
+        attack: SwordmanAttackState,
         kind: SwordmanWeapon,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
         let res = &mut r.resources;
-        self.frenzy_combo = state == Action::NormalAttack && matches!(args, [_] | [_, -1])
+        let ordinary = state == Action::NormalAttack && attack == SwordmanAttackState::Normal
+            && matches!(args, [_] | [_, _]);
+        self.frenzy_combo = ordinary
             && r.common_skills.active(76) && self.loaded.contains(&76);
-        self.eye.combo = state == Action::NormalAttack && matches!(args, [_] | [_, -1])
+        self.eye.combo = ordinary
             && r.common_skills.active(88) && self.loaded.contains(&88);
         if self.eye.combo {
             let n = usize::try_from(args[0])?;
@@ -1315,7 +1320,8 @@ impl Techniques {
             res.attack_motion = Some((ActionMotion::NormalAttack, 57+n, Some(self.attacks[&(49+n)])));
         }
         if state == Action::NormalAttack
-            && let [n, 67] = args
+            && attack == SwordmanAttackState::WeaponCombo
+            && let [n, _] = args
         {
             let &(motion, index) = COMBO
                 .get(kind.index())
@@ -1410,9 +1416,10 @@ impl Techniques {
                 (GetCurrentAttackBonusRate(info) + 100) * v.fixed(76, 2) / 100 - 100;
             info.damage *= v.fixed(76, 3) as f32 * 0.01;
         } else if GetState(&r.action) == Action::NormalAttack
-            && let [n, 67] = request.arguments.as_slice()
+            && attack == SwordmanAttackState::WeaponCombo
+            && let [n, _] = request.arguments.as_slice()
         {
-            r.action.current_attack_skill = 67;
+            r.action.current_attack_skill = attack.native_code();
             let table = COMBO[kind.index()];
             if *n as usize + 1 == table.len() {
                 let (name, layer) = match kind {
@@ -1607,7 +1614,7 @@ impl Techniques {
             }
             State::UpperSlashAfter => {
                 ensure!(
-                    args.is_empty() && v.unlocked(kind, &[(ShortSword, 2)]),
+                    args.is_empty() && v.unlocked(kind, FOLLOW_UP),
                     "invalid upper slash followup"
                 );
                 (UPPER_SLASH, 16, 19)
@@ -1848,16 +1855,18 @@ impl Techniques {
         Ok(())
     }
 
+}
+impl super::Swordman {
     /// 78FE38..78FF17、78FCB9..78FD44 与 78E16B..78E1E1 经 5619D0 同步技能和指令。
     pub(crate) fn update_frame_commands(
-        &self,
+        &mut self,
         r: &mut CharacterRuntime,
         combo_accept_frame: Option<i32>,
-        attack: SwordmanAttackState,
-        kind: SwordmanWeapon,
         modifier: &mut SkillModifierChain,
     ) -> Result<()> {
-        if IsMyControlObject(r) && self.loaded.contains(&34) {
+        self.techniques.refresh_stand_alone(r, &mut self.job.input_state, modifier)?;
+        let kind = self.job.input_state.weapon_kind;
+        if IsMyControlObject(r) && self.techniques.loaded.contains(&34) {
             let available = matches!(GetState(&r.action), Action::Standing | Action::Running)
                 && berserker::can_recover(r, modifier)?;
             if let Some(skill) = r.skills.skills.get_mut(&34) {
@@ -1867,28 +1876,32 @@ impl Techniques {
         // 78C6E9 读取 DE9FB4，四个可接续段均从帧 3 开始。78EEC1 只检查猛龙移动段。
         match GetState(&r.action).job::<State>() {
             Some(State::TripleSlash) => {
-                r.set_follow_up_frame(8, self.can_continue_triple().then_some(3))?;
+                r.set_follow_up_frame(8, self.techniques.can_continue_triple().then_some(3))?;
             }
             Some(State::RapidMoveSlash) => {
-                r.set_follow_up_frame(72, self.can_continue_rapid().then_some(2))?;
+                r.set_follow_up_frame(72, self.techniques.can_continue_rapid().then_some(2))?;
             }
             _ => {}
         }
         if IsMyControlObject(r) && GetState(&r.action) == Action::NormalAttack {
-            if attack == SwordmanAttackState::UpperSlash {
+            if self.attack_state == SwordmanAttackState::UpperSlash {
                 let mut v = Values { skills: &r.skills, modifier };
-                let allowed = v.rank(UPPER_SLASH) > 0 && v.unlocked(kind, &[(ShortSword, 2)]);
-                r.set_follow_up_frame(UPPER_SLASH, allowed.then_some(self.upper_frame))?;
+                let allowed = v.rank(UPPER_SLASH) > 0 && v.unlocked(kind, FOLLOW_UP);
+                r.set_follow_up_frame(UPPER_SLASH, allowed.then_some(self.techniques.upper_frame))?;
             }
             let cancel = r.common_skills.cancel_requested && crate::global::state::GetPauseType(&r.movement) == PauseKind::None;
-            r.set_follow_up_frame(67, combo_accept_frame.filter(|_| cancel))?;
+            r.set_follow_up_frame(
+                SwordmanAttackState::WeaponCombo.native_code(),
+                combo_accept_frame.filter(|_| cancel),
+            )?;
         }
-        if GetState(&r.action) == Action::DashAttack && self.loaded.contains(&11) {
-            r.set_follow_up_frame(11, Some(self.dash_frame))?;
+        if GetState(&r.action) == Action::DashAttack && self.techniques.loaded.contains(&11) {
+            r.set_follow_up_frame(11, Some(self.techniques.dash_frame))?;
         }
         Ok(())
     }
-
+}
+impl Techniques {
     /// 78C62A 和 78C712 的三段斩每段独立使用技能，并传递本次输入方向。
     fn triple(
         input: &mut PlayerSkillControl<'_, PlayerSkillEnvironment>,
@@ -1929,7 +1942,7 @@ impl Techniques {
                 self.attach(res, fx, "dashattackmultihit2", 1, [0; 2])?;
             }
             Some(State::UpperSlashAfter) if frame >= 2 => {
-                Self::play(res, &mut fx.animations[1], 2, [0; 2])?
+                Self::play(res, &mut fx.animations[UpperSlashAnimation::Second as usize], 2, [0; 2])?
             }
             Some(State::MomentarySlash) if frame >= 2 => {
                 let color = if self.phase == 0 {
@@ -2375,10 +2388,15 @@ impl Techniques {
             return Ok(true);
         }
         // 78FDBF..78FE06 始终从 +3358 取里鬼段号。当前动作只决定接续窗口。
-        if self.loaded.contains(&67) {
+        let skill = SwordmanAttackState::WeaponCombo.native_code();
+        if self.loaded.contains(&skill) {
             let next = self.combo.weapon.map_or(0, |n| n.wrapping_add(1));
             if COMBO[kind.index()].get(next as usize).is_some()
-                && basic::request_skill(input, queue, 67, Action::NormalAttack, &[next, 67])?
+                && input.match_skill(skill)?.is_some()
+                && basic::request_matched_skill(
+                    input, queue, skill, Action::NormalAttack,
+                    &SwordmanAttackState::WeaponCombo.arguments(next),
+                )?
             {
                 return Ok(true);
             }
